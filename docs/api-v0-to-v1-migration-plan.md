@@ -84,7 +84,7 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-10 | open; JSON over a threshold gets 413 | style §2.4 |
 | D-11 | partly: every collection is paginated and bounded; the style is open | style §8.3 |
 | D-12 | partly: background work is a job resource; generic vs per-feature is open | style §1.3 |
-| D-13 | **open** | |
+| D-13 | decided 2026-11-28: cursor polling over a persisted event log | §3.3 below |
 | D-14 | decided (RFC 9457) | style §9 |
 | D-15 | decided (additive within a version; `/api/v2` is the break) | style §6 |
 | D-16 | direction: a version and capabilities endpoint; its shape is open | style §6.3 |
@@ -92,10 +92,10 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-18 | partly: anonymous access for public data, `vcellguest` retired in v2; the legacy token is open | style §10.3 |
 | D-19 | decided; roles come from VCell's database | style §10 |
 | D-20 | partly; limits and numbers open | style §8.3–8.4 |
-| D-21 | open | |
-| D-22 | direction recorded (API areas, one image configured at run time); not yet confirmed as decided | §3.5 below |
+| D-21 | decided 2026-11-28 | §3.5 below |
+| D-22 | decided 2026-11-28: API areas, one image configured at run time | §3.5 below |
 | D-23 | decided | style §3 |
-| D-24 | open; needed to call the pilot done | |
+| D-24 | decided 2026-11-28 | §3.6 below |
 
 ### 3.1 Resource modelling and URLs
 
@@ -177,7 +177,7 @@ event history.
 optimization, time-series and future work; (b) per-feature job endpoints (today: export and
 optimization each have their own). Retention and cleanup of job records.
 
-**D-13. Event delivery.** The desktop polls `/api/v0/events` for sim-job status, export and data-job
+**D-13. Event delivery.** _Decided 2026-11-28: (a) polling with an opaque cursor over a persisted event log. Events are rows in a database table with sequence ids (not wall-clock times), one envelope with a `type` field, kept for a bounded time (about 24 h); a client polls `?after=<cursor>`. This keeps the desktop's polling model, is consistent across replicas and survives restarts. SSE may be added later on the same envelope._ The desktop polls `/api/v0/events` for sim-job status, export and data-job
 events and broadcasts. Options: (a) polling with a cursor (`?after=<eventId>`, today uses wall-clock
 timestamps from per-replica clocks); (b) Server-Sent Events (a hidden SSE endpoint already exists for
 exports); (c) WebSocket; (d) no general stream — clients poll per-resource status. Sub-questions:
@@ -226,7 +226,7 @@ Also the role source: Auth0 `roles` claim
 cost limits (mesh size, rows, points); `Cache-Control`/`ETag` for immutable results (a finished
 simulation's data does not change; a running one does); robots policy for the new public URLs.
 
-**D-21. Scope cuts.** Which RPC families are not worth a public API? Candidates to drop or keep
+**D-21. Scope cuts.** _Decided 2026-11-28: `getSpecialUsers` is not ported (roles on `/users/me` replace it); the dead stubs are deleted; the testing framework (B5, B16, B17) is left out of the migration, and is dropped if prod telemetry shows no calls for 30 days, otherwise it gets an admin-only endpoint later._ Which RPC families are not worth a public API? Candidates to drop or keep
 admin-only: testing framework (B5, B16, B17); `getSpecialUsers` (replaceable by roles on
 `/users/me`); dead stubs (inv §2.4).
 
@@ -239,7 +239,7 @@ today); (c) the data service becomes its own HTTP service behind the ingress, wi
 authorizing (the capability-token idea in `docs/3d-renderer-design.md`, "geometry-server spike").
 This decision drives Phase 3 effort more than any other.
 
-_Direction (2026-11-27): **API areas, routed by path prefix.**_ The v2 data endpoints are served by a
+_Decided 2026-11-28 (direction recorded 2026-11-27): **API areas, routed by path prefix.**_ The v2 data endpoints are served by a
 data-serving deployable, and the API is divided into a small number of **areas**, each a path prefix
 that the ingress routes with a plain prefix rule:
 
@@ -318,9 +318,13 @@ anonymous/guest and cross-user permission cases; a live-service test against rea
 `LiveVCInfoContainerRoundTripTest`); payload-size and latency budgets for data endpoints; webapp-ng
 `ng build` and pyvcell regeneration as part of "downstream compile".
 
-**D-24. Definition of done for a port.** Candidates: spec + three clients regenerated; desktop facade
-switched; RPC client stub removed; server handler deprecated, removed after telemetry shows no use;
-docs (user help if behaviour changed); CHANGELOG.
+**D-24. Definition of done for a port.** _Decided 2026-11-28._ A port is done when:
+- the spec passes Spectral and oasdiff (style §4);
+- the Java, Python and TypeScript clients and pyvcell are regenerated, and webapp-ng builds;
+- the D-23 tests are in place (style §3);
+- the desktop facade is switched to the new endpoint, **keeping the RPC call as a fallback** (the RPC client stub is removed in Phase 6, not at port time);
+- the server handler is kept until telemetry shows no use (Phase 7);
+- the CHANGELOG has an entry, and the user help is updated if behaviour changed.
 
 ### 3.7 Observed v1 conventions (input, not prescription)
 
@@ -363,7 +367,7 @@ would replace and the design questions it depends on.
 
 ## 5. Phases
 
-Ordering principle: agree the design before building; measure before switching off; move read-only
+Ordering principle (phase order decided 2026-11-28): after the pilot, Phases 3, 4 and 5 run in parallel, run control (Phase 5) first; agree the design before building; measure before switching off; move read-only
 and low-risk first; keep the old server path until telemetry says it is unused.
 
 ### Phase 0 — Preparation (no new endpoints)
@@ -398,16 +402,13 @@ and low-risk first; keep the old server path until telemetry says it is unused.
    lane; create `vcell-api-dto` and `vcell-api-mapping`; add an `/api/v2/` ingress route in vcell-fluxcd
    (today every overlay routes only `/api/v1/export`, `/api/v1/` and `/api/v0/`).
 
-_Status 2026-11-28: open. Item 2 is mostly done (the style guide, with the time-series plan as its worked
-example). Items 1, 3, 4 and 5 remain._
+_Status 2026-11-28: items 1, 3 and 4 decided for what gates the pilot and the parallel phases (D-13, D-21, D-22, D-24, the pilot group, the phase order; the rest of §3 is decided when its phase starts). Item 2 is mostly done (the style guide, with the time-series plan as its worked example). Item 5 is in progress; the `/api/v2/` ingress route needs a vcell-fluxcd change._
 
 No endpoint work starts before this phase closes.
 
 ### Phase 2 — Pilot (one small, read-only group)
 
-Pick one group that exercises the style guide without the hard decisions — candidates: Preferences,
-Dataset metadata, or Simulation status. Build it end to end: endpoint, DTOs, round-trip test, three
-regenerated clients plus pyvcell, desktop facade switch, RPC stub retired, server handler kept.
+**Preferences (B11, B23)**, decided 2026-11-28: the smallest group, with no D-22 dependency, that still exercises the whole path. Build it end to end to the D-24 definition of done: endpoint, DTOs, round-trip test, three regenerated clients plus pyvcell, desktop facade switch with the RPC fallback kept, server handler kept. Dataset metadata becomes the first item of Phase 3.
 Review the result against the style guide and amend the guide.
 
 A pilot without numeric data (Preferences, say) is fine: the binary wire format (D-6) is an API-layer
@@ -642,13 +643,12 @@ serialization.
 ## 10. Decisions needed from the lead architect
 
 1. All of §3 (D-1 to D-24); status in §3.0. Of the four that gate the most work, D-6 and D-19 are
-   decided, **D-13** (event delivery) is open, and **D-22** (where data-serving code runs) has a
-   direction to confirm.
+   decided, and **D-13** and **D-22** were decided on 2026-11-28 (with D-21 and D-24).
 2. Whether to restyle existing v1 endpoints to the new guide or leave them (D-1). _Decided: no; they get
    v2 equivalents (style §6.2)._
-3. The candidate grouping in §4, and the pilot group for Phase 2.
-4. Scope cuts (D-21): testing framework, `getSpecialUsers`, dead stubs.
-5. Phase order, in particular whether dispatch/events (Phase 5) goes before data (Phase 3).
+3. The candidate grouping in §4, and the pilot group for Phase 2. _Pilot decided 2026-11-28: Preferences._
+4. Scope cuts (D-21): testing framework, `getSpecialUsers`, dead stubs. _Decided 2026-11-28 (§3.5)._
+5. Phase order, in particular whether dispatch/events (Phase 5) goes before data (Phase 3). _Decided 2026-11-28: Phases 3–5 in parallel after the pilot, run control first._
 6. The oldest client version the server must keep serving, and the telemetry threshold for removing
    a v0 method.
 7. What happens to public v0 URLs (redirect, keep, 410) per pattern.
