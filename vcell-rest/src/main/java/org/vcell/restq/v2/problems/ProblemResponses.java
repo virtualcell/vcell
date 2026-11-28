@@ -1,0 +1,122 @@
+package org.vcell.restq.v2.problems;
+
+import java.util.List;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import io.vertx.core.http.HttpServerResponse;
+import io.vertx.ext.web.RoutingContext;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.Response;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.vcell.api.dto.problem.FieldError;
+import org.vcell.api.dto.problem.Problem;
+import org.vcell.api.dto.problem.ProblemType;
+import org.vcell.api.mapping.problem.ProblemMapper;
+import org.vcell.restq.telemetry.RequestLogFilter;
+import org.vcell.restq.v2.ApiV2;
+
+/**
+ * Builds the RFC 9457 responses of {@code /api/v2} (docs/api-style-guide.md §9): the problem body from
+ * {@code vcell-api-mapping}, {@code Content-Type: application/problem+json}, the request path as
+ * {@code instance} and the request id (§7.2). Logs per §9.5: 4xx at DEBUG (the request log line already
+ * records the outcome), 5xx at ERROR with the stack trace and request id.
+ */
+@ApplicationScoped
+public class ProblemResponses {
+
+    private static final Logger lg = LogManager.getLogger(ProblemResponses.class);
+
+    @Inject
+    RoutingContext routingContext;
+
+    /** True when the current request is an {@code /api/v2} request. */
+    public boolean isV2Request() {
+        try {
+            return ApiV2.isV2Path(routingContext.normalizedPath());
+        } catch (RuntimeException e) {
+            return false;   // no active request
+        }
+    }
+
+    /** The response for a problem of a catalogued type. */
+    public Response of(ProblemType type, String detail, List<FieldError> errors, Throwable cause) {
+        String requestId = requestId(routingContext);
+        log(type.status(), type.slug(), requestId, cause);
+        return build(ProblemMapper.problem(type, detail, path(), requestId, errors));
+    }
+
+    /**
+     * The response for an exception no endpoint handled. A framework exception keeps its status (an
+     * unreadable body is 400, a wrong media type 415); a domain exception gets its problem type from
+     * vcell-api-mapping. No exception message is put on the wire (§9.1); it goes to the log.
+     */
+    public Response ofThrowable(Throwable e) {
+        if (e instanceof ProblemException pe) {
+            return of(pe.type(), pe.detail(), pe.errors(), pe.getCause());
+        }
+        if (e instanceof WebApplicationException wae && wae.getResponse() != null && wae.getResponse().getStatus() >= 400) {
+            Response.StatusType status = wae.getResponse().getStatusInfo();
+            Problem problem = forStatus(status.getStatusCode(), status.getReasonPhrase(), e);
+            return build(problem);
+        }
+        if (e instanceof JsonProcessingException) {
+            return of(ProblemType.BAD_REQUEST, "The request body is not valid JSON for this operation.", null, e);
+        }
+        return of(ProblemMapper.typeOf(e), null, null, e);
+    }
+
+    /** The problem body for an error status the framework produced (no route, unreadable body, refused login). */
+    public Problem forStatus(int status, String reasonPhrase) {
+        return forStatus(status, reasonPhrase, null);
+    }
+
+    private Problem forStatus(int status, String reasonPhrase, Throwable cause) {
+        String requestId = requestId(routingContext);
+        log(status, "status " + status, requestId, cause);
+        return ProblemMapper.forStatus(status, reasonPhrase, path(), requestId);
+    }
+
+    static Response build(Problem problem) {
+        return Response.status(problem.status()).type(Problem.MEDIA_TYPE).entity(problem).build();
+    }
+
+    private String path() {
+        try {
+            return routingContext.normalizedPath();
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * The request id of this request: the one the request log filter already returned, otherwise the
+     * caller's {@code X-Request-Id} if it is a sane token, otherwise a new one; returned to the caller in
+     * either of the last two cases. (Requests refused before routing never pass the log filter.)
+     */
+    static String requestId(RoutingContext rc) {
+        try {
+            HttpServerResponse response = rc.response();
+            String id = response.headers().get(RequestLogFilter.REQUEST_ID_HEADER);
+            if (id == null) {
+                id = RequestLogFilter.requestId(rc.request().getHeader(RequestLogFilter.REQUEST_ID_HEADER));
+                if (!response.headWritten()) {
+                    response.putHeader(RequestLogFilter.REQUEST_ID_HEADER, id);
+                }
+            }
+            return id;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    static void log(int status, String what, String requestId, Throwable cause) {
+        if (status >= 500) {
+            lg.error("api v2 problem " + what + " (request id " + requestId + ")", cause);
+        } else if (lg.isDebugEnabled()) {
+            lg.debug("api v2 problem " + what + " (request id " + requestId + ")", cause);
+        }
+    }
+}

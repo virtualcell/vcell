@@ -187,6 +187,36 @@
         </exclusion>
       </exclusions>
     </dependency>
+    <!-- /api/v2 wire types and their mappers (docs/api-style-guide.md §2.1) -->
+    <dependency>
+      <groupId>org.vcell</groupId>
+      <artifactId>vcell-api-dto</artifactId>
+      <version>0.0.1-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <groupId>org.vcell</groupId>
+      <artifactId>vcell-api-mapping</artifactId>
+      <version>0.0.1-SNAPSHOT</version>
+      <exclusions>
+        <!-- declared above, with this module's logging exclusions -->
+        <exclusion>
+          <groupId>org.vcell</groupId>
+          <artifactId>vcell-core</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>com.tngtech.archunit</groupId>
+      <artifactId>archunit</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- validates /api/v2 responses against tools/openapi.yaml in the HTTP tests (docs/api-style-guide.md §3.1.4) -->
+    <dependency>
+      <groupId>com.atlassian.oai</groupId>
+      <artifactId>swagger-request-validator-restassured</artifactId>
+      <version>2.44.9</version>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>org.jboss.logmanager</groupId>
       <artifactId>log4j-jboss-logmanager</artifactId>

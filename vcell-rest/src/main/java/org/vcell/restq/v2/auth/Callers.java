@@ -1,0 +1,47 @@
+package org.vcell.restq.v2.auth;
+
+import io.quarkus.security.identity.SecurityIdentity;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import org.vcell.api.dto.problem.ProblemType;
+import org.vcell.restq.errors.exceptions.DataAccessWebException;
+import org.vcell.restq.services.UserRestService;
+import org.vcell.restq.v2.problems.ProblemException;
+import org.vcell.util.document.User;
+
+/**
+ * Resolves the VCell user behind an {@code /api/v2} request (docs/api-style-guide.md §10). The token
+ * proves identity only (§10.7); the VCell user comes from VCell's database (the identity mapping), never
+ * from a claim in the token.
+ */
+@ApplicationScoped
+public class Callers {
+
+    @Inject
+    UserRestService userRestService;
+
+    /**
+     * The VCell user linked to the signed-in caller.
+     *
+     * @throws ProblemException {@code not-authenticated} (401) for an anonymous caller;
+     *                          {@code account-not-linked} (403) for a login with no linked VCell account
+     */
+    public User requireLinkedUser(SecurityIdentity identity) {
+        if (identity == null || identity.isAnonymous()) {
+            // @Authenticated normally refuses these first; this keeps the method safe on its own
+            throw new ProblemException(ProblemType.NOT_AUTHENTICATED, "Sign in to use this endpoint.");
+        }
+        User user;
+        try {
+            user = userRestService.getUserOrAnonymousFromIdentity(identity);
+        } catch (DataAccessWebException e) {
+            // a v1 exception type: not declared here, so SmallRye does not document v1's error body on v2
+            throw new ProblemException(ProblemType.INTERNAL_ERROR, null, null, e);
+        }
+        if (user == null) {
+            throw new ProblemException(ProblemType.ACCOUNT_NOT_LINKED,
+                    "This login is not linked to a VCell account. Link one, then try again.");
+        }
+        return user;
+    }
+}
