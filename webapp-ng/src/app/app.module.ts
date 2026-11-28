@@ -26,6 +26,7 @@ import {HomeContentComponent} from './components/home-content/home-content.compo
 import {LoadingComponent} from './components/loading/loading.component';
 import {AuthHttpInterceptor, AuthModule} from '@auth0/auth0-angular';
 import { siteOrigin } from './site-origin';
+import { ClientIdentificationInterceptor } from './core/interceptors/client-identification.interceptor';
 import {PublicationListComponent} from './components/publication-list/publication-list.component';
 import {PublicationEditComponent} from './components/publication-edit/publication-edit.component';
 import {ApiModule, Configuration as ApiConfiguration} from "./core/modules/openapi";
@@ -101,6 +102,11 @@ export function apiConfigFactory() {
     {
       provide: HTTP_INTERCEPTORS,
       useClass: AuthHttpInterceptor,
+      multi: true,
+    },
+    {
+      provide: HTTP_INTERCEPTORS,
+      useClass: ClientIdentificationInterceptor,
       multi: true,
     },
     {
