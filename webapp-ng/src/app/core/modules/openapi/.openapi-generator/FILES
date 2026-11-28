@@ -24,6 +24,8 @@ api/simulation-resource.service.ts
 api/simulation-resource.serviceInterface.ts
 api/solver-resource.service.ts
 api/solver-resource.serviceInterface.ts
+api/users-accounts.service.ts
+api/users-accounts.serviceInterface.ts
 api/users-resource.service.ts
 api/users-resource.serviceInterface.ts
 api/vc-image-resource.service.ts
@@ -65,6 +67,7 @@ model/field-data-reference.ts
 model/field-data-saved-results.ts
 model/field-data-shape.ts
 model/field-data.ts
+model/field-error.ts
 model/function-category.ts
 model/geometry-mode.ts
 model/geometry-spec-dto.ts
@@ -91,7 +94,10 @@ model/opt-result-set.ts
 model/optimization-job-status.ts
 model/origin.ts
 model/parameter-description.ts
+model/preference.ts
+model/preferences.ts
 model/preview-rep.ts
+model/problem.ts
 model/publication-info-rep.ts
 model/publication.ts
 model/publish-models-request.ts

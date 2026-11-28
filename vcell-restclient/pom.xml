@@ -209,6 +209,13 @@
             <artifactId>vcell-core</artifactId>
             <version>0.0.1-SNAPSHOT</version>
         </dependency>
+        <!-- /api/v2 bodies are the shared records, not generated models (docs/api-style-guide.md §2.2;
+             tools/openapi-clients.sh maps the schemas onto them) -->
+        <dependency>
+            <groupId>org.vcell</groupId>
+            <artifactId>vcell-api-dto</artifactId>
+            <version>0.0.1-SNAPSHOT</version>
+        </dependency>
 
         <!-- JSON processing: jackson -->
         <dependency>

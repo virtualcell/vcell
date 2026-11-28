@@ -30,6 +30,7 @@ from vcell_client.api.publication_resource_api import PublicationResourceApi
 from vcell_client.api.simulation_resource_api import SimulationResourceApi
 from vcell_client.api.solver_resource_api import SolverResourceApi
 from vcell_client.api.users_resource_api import UsersResourceApi
+from vcell_client.api.users_accounts_api import UsersAccountsApi
 from vcell_client.api.vc_image_resource_api import VCImageResourceApi
 from vcell_client.api.vc_info_container_resource_api import VCInfoContainerResourceApi
 
@@ -76,6 +77,7 @@ from vcell_client.models.field_data import FieldData
 from vcell_client.models.field_data_reference import FieldDataReference
 from vcell_client.models.field_data_saved_results import FieldDataSavedResults
 from vcell_client.models.field_data_shape import FieldDataShape
+from vcell_client.models.field_error import FieldError
 from vcell_client.models.function_category import FunctionCategory
 from vcell_client.models.geometry_mode import GeometryMode
 from vcell_client.models.geometry_spec_dto import GeometrySpecDTO
@@ -101,7 +103,10 @@ from vcell_client.models.opt_result_set import OptResultSet
 from vcell_client.models.optimization_job_status import OptimizationJobStatus
 from vcell_client.models.origin import Origin
 from vcell_client.models.parameter_description import ParameterDescription
+from vcell_client.models.preference import Preference
+from vcell_client.models.preferences import Preferences
 from vcell_client.models.preview_rep import PreviewRep
+from vcell_client.models.problem import Problem
 from vcell_client.models.publication import Publication
 from vcell_client.models.publication_info_rep import PublicationInfoRep
 from vcell_client.models.publish_models_request import PublishModelsRequest

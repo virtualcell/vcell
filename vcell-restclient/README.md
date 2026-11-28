@@ -193,6 +193,10 @@ Class | Method | HTTP request | Description
 *SolverResourceApi* | [**getFVSolverInputFromSBMLWithHttpInfo**](docs/SolverResourceApi.md#getFVSolverInputFromSBMLWithHttpInfo) | **POST** /api/v1/solver/getFVSolverInput | Retrieve finite volume input from SBML spatial model.
 *SolverResourceApi* | [**getFVSolverInputFromVCML**](docs/SolverResourceApi.md#getFVSolverInputFromVCML) | **POST** /api/v1/solver/getFVSolverInputFromVCML | Retrieve finite volume input from SBML spatial model.
 *SolverResourceApi* | [**getFVSolverInputFromVCMLWithHttpInfo**](docs/SolverResourceApi.md#getFVSolverInputFromVCMLWithHttpInfo) | **POST** /api/v1/solver/getFVSolverInputFromVCML | Retrieve finite volume input from SBML spatial model.
+*UsersAccountsApi* | [**getMyPreferences**](docs/UsersAccountsApi.md#getMyPreferences) | **GET** /api/v2/users/me/preferences | Get your preferences
+*UsersAccountsApi* | [**getMyPreferencesWithHttpInfo**](docs/UsersAccountsApi.md#getMyPreferencesWithHttpInfo) | **GET** /api/v2/users/me/preferences | Get your preferences
+*UsersAccountsApi* | [**replaceMyPreferences**](docs/UsersAccountsApi.md#replaceMyPreferences) | **PUT** /api/v2/users/me/preferences | Replace your preferences
+*UsersAccountsApi* | [**replaceMyPreferencesWithHttpInfo**](docs/UsersAccountsApi.md#replaceMyPreferencesWithHttpInfo) | **PUT** /api/v2/users/me/preferences | Replace your preferences
 *UsersResourceApi* | [**forgotLegacyPassword**](docs/UsersResourceApi.md#forgotLegacyPassword) | **POST** /api/v1/users/forgotLegacyPassword | The end user has forgotten the legacy password they used for VCell, so they will be emailed it.
 *UsersResourceApi* | [**forgotLegacyPasswordWithHttpInfo**](docs/UsersResourceApi.md#forgotLegacyPasswordWithHttpInfo) | **POST** /api/v1/users/forgotLegacyPassword | The end user has forgotten the legacy password they used for VCell, so they will be emailed it.
 *UsersResourceApi* | [**getGuestLegacyApiToken**](docs/UsersResourceApi.md#getGuestLegacyApiToken) | **POST** /api/v1/users/guestBearerToken | Method to get legacy tokens for guest users

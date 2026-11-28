@@ -99,6 +99,7 @@ docs/UserIdentityJSONSafe.md
 docs/UserLoginInfoForMapping.md
 docs/UserRegistrationInfo.md
 docs/UserRep.md
+docs/UsersAccountsApi.md
 docs/UsersResourceApi.md
 docs/VCImageSummary.md
 docs/VCInfoContainerSummary.md
@@ -134,6 +135,7 @@ src/main/java/org/vcell/restclient/api/OptimizationResourceApi.java
 src/main/java/org/vcell/restclient/api/PublicationResourceApi.java
 src/main/java/org/vcell/restclient/api/SimulationResourceApi.java
 src/main/java/org/vcell/restclient/api/SolverResourceApi.java
+src/main/java/org/vcell/restclient/api/UsersAccountsApi.java
 src/main/java/org/vcell/restclient/api/UsersResourceApi.java
 src/main/java/org/vcell/restclient/api/VcImageResourceApi.java
 src/main/java/org/vcell/restclient/api/VcInfoContainerResourceApi.java
@@ -236,3 +238,4 @@ src/main/java/org/vcell/restclient/model/VariableType.java
 src/main/java/org/vcell/restclient/model/Vcellopt.java
 src/main/java/org/vcell/restclient/model/VcelloptStatus.java
 src/main/java/org/vcell/restclient/model/VersionRep.java
+src/test/java/org/vcell/restclient/api/UsersAccountsApiTest.java
