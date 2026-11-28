@@ -216,7 +216,7 @@ Stub lines: `vcell-core/.../bootstrap/client/RpcDbServerProxy.java`; impl lines:
 | B8 | `getBoundSpecies` (62 / 479) | `DBFormalSpecies` → `DBSpecies` | Species dictionary | `ClientDocumentManager` | no | none | M |
 | B9 | `getDatabaseSpecies` (66 / 497) | like-string, flags, type, limits → `DBFormalSpecies[]` | Species search | `DatabaseSearchPanel`, `SpeciesQueryPanel` | no | none | M |
 | B10 | `getDictionaryReactions` (70 / 525) | `ReactionQuerySpec` → `ReactionDescription[]` | Reaction dictionary search | `DBReactionWizardPanel` | no | none | M |
-| B11 | `getPreferences` (74 / 677) | — → `Preference[]` | User preferences at login | `ClientServerManager`, `ClientDocumentManager` | yes | none | L |
+| B11 | `getPreferences` (74 / 677) | — → `Preference[]` | User preferences at login | `ClientServerManager`, `ClientDocumentManager` | yes | **v2:** `GET /api/v2/users/me/preferences` (Phase 2 pilot, 2026-11-28); LUMDSM calls it first and falls back to this RPC method; stub and handler kept | L |
 | B12 | `getReactionStepAsModel` (78 / 691) | key → `String` (VCML) | Import a reaction from the DB | `DBReactionWizardPanel` | no | none | L |
 | B13 | `getReactionStepInfos` (82 / 711) | `KeyValue[]` → `ReactionStepInfo[]` | Reaction metadata | `ClientDocumentManager` | no | none | M |
 | B14 | `getSimulationStatus` ×2 (86, 90 / 738, 775) | `KeyValue[]` / `KeyValue` → `SimulationStatusPersistent` | — | only `HybridSolverTester`; broken through RpcRestlet (2.2 item 6) | no | — | — |
@@ -228,7 +228,7 @@ Stub lines: `vcell-core/.../bootstrap/client/RpcDbServerProxy.java`; impl lines:
 | B20 | `groupRemoveUser` (115 / 1015) | same → `VersionInfo` | Unshare | same | no | none | M |
 | B21 | `groupSetPrivate` (119 / 1042) | `VersionableType`, key → `VersionInfo` | Make private | same | no | none | M |
 | B22 | `groupSetPublic` (123 / 1068) | same → `VersionInfo` | Make public | same | no | none | M |
-| B23 | `replacePreferences` (127 / 1130) | `Preference[]` → void | Save preferences | `UserPreferences`, `ClientDocumentManager` | no | none | L |
+| B23 | `replacePreferences` (127 / 1130) | `Preference[]` → void | Save preferences | `UserPreferences`, `ClientDocumentManager` | no | **v2:** `PUT /api/v2/users/me/preferences` (Phase 2 pilot, 2026-11-28); LUMDSM calls it first and falls back to this RPC method; stub and handler kept | L |
 | B24 | `saveSimulation` (156 / 1298) | `BigString`, boolean → `BigString` | — | **no desktop caller** (v0 `/biomodel/../simulation/../save` uses the DB directly) | no | none | — |
 
 Live: 19 (B1, B2, B5, B6, B8–B13, B15–B23). B19–B22 together are the document-sharing model;

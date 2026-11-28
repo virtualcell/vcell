@@ -5,8 +5,9 @@ design question at a time; the questions and their options are in
 [`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §3 (D-1 to D-24). Each rule
 below names the question it settles. Questions not listed here are still open.
 
-Implemented so far: client identification (§6.3) and the request log line (§7.1), from 8.3.5.02. No
-`/api/v2` endpoint exists yet, and none of the §4 checks run in CI yet.
+Implemented so far: client identification (§6.3) and the request log line (§7.1), from 8.3.5.02. The
+first `/api/v2` endpoints are the Phase 2 pilot, `GET`/`PUT /api/v2/users/me/preferences` (branch
+`api-v2/pilot-preferences`), with RFC 9457 problems (§9) and the vcell-rest ArchUnit rules (§4.1).
 
 Every `/api/v2` endpoint is reviewed against this guide (§6).
 

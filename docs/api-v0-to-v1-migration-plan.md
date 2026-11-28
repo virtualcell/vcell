@@ -411,6 +411,13 @@ No endpoint work starts before this phase closes.
 **Preferences (B11, B23)**, decided 2026-11-28: the smallest group, with no D-22 dependency, that still exercises the whole path. Build it end to end to the D-24 definition of done: endpoint, DTOs, round-trip test, three regenerated clients plus pyvcell, desktop facade switch with the RPC fallback kept, server handler kept. Dataset metadata becomes the first item of Phase 3.
 Review the result against the style guide and amend the guide.
 
+_Status 2026-11-28: built on branch `api-v2/pilot-preferences` (draft PR): `GET`/`PUT /api/v2/users/me/preferences`
+with DTOs in `vcell-api-dto`, mappers and round-trip tests in `vcell-api-mapping`, RFC 9457 problems for every
+`/api/v2` error (v1 unchanged), the deferred ArchUnit rules, the Java client on the shared records (style §2.2),
+Python and TypeScript clients regenerated, and `LocalUserMetaDbServerMessaging` switched with the RPC call kept as
+fallback; the server handler and the RPC stub stay. Not done in the pilot: pyvcell regeneration (separate repo) and
+the `/api/v2/` ingress route (vcell-fluxcd). Guide amendments proposed in the PR._
+
 A pilot without numeric data (Preferences, say) is fine: the binary wire format (D-6) is an API-layer
 choice, made with the first numeric endpoint at the start of Phase 3 if the pilot has none, and it never
 changes solver output formats (a server-side translation layer converts). A data-area pilot also needs
