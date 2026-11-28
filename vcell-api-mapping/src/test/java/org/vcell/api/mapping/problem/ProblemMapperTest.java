@@ -1,0 +1,93 @@
+package org.vcell.api.mapping.problem;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.vcell.api.dto.problem.FieldError;
+import org.vcell.api.dto.problem.Problem;
+import org.vcell.api.dto.problem.ProblemType;
+import org.vcell.util.DataAccessException;
+import org.vcell.util.ObjectNotFoundException;
+import org.vcell.util.PermissionException;
+
+/** DB-free tests for {@link ProblemMapper} (docs/api-style-guide.md §9.4). */
+@Tag("Fast")
+public class ProblemMapperTest {
+
+    @Test
+    public void aProblemCarriesItsTypesUriTitleAndStatus() {
+        Problem p = ProblemMapper.problem(ProblemType.NOT_AUTHENTICATED, "Sign in.", "/api/v2/x", "req-12345678", null);
+        assertEquals("/api/problems/not-authenticated", p.type());
+        assertEquals(ProblemType.NOT_AUTHENTICATED.title(), p.title());
+        assertEquals(401, p.status());
+        assertEquals("/api/v2/x", p.instance());
+        assertEquals("req-12345678", p.requestId());
+        assertNull(p.errors(), "no errors[] unless validation failed");
+    }
+
+    @Test
+    public void theServerNeverSendsUnknown() {
+        assertThrows(IllegalArgumentException.class, () -> ProblemMapper.problem(ProblemType.UNKNOWN, null, null, null, null));
+    }
+
+    @Test
+    public void frameworkStatusesWithOneCataloguedTypeUseIt() {
+        assertEquals(ProblemType.NOT_FOUND.type(), ProblemMapper.forStatus(404, "Not Found", null, null).type());
+        assertEquals(ProblemType.INTERNAL_ERROR.type(), ProblemMapper.forStatus(500, "Internal Server Error", null, null).type());
+        assertEquals(ProblemType.INTERNAL_ERROR.type(), ProblemMapper.forStatus(502, "Bad Gateway", null, null).type());
+    }
+
+    @Test
+    public void otherFrameworkStatusesAreAboutBlankWithTheReasonPhrase() {
+        Problem p = ProblemMapper.forStatus(405, "Method Not Allowed", "/api/v2/x", null);
+        assertEquals(ProblemType.ABOUT_BLANK, p.type());
+        assertEquals("Method Not Allowed", p.title());
+        assertEquals(405, p.status());
+    }
+
+    @Test
+    public void domainExceptionsMapToTheirTypes() {
+        assertEquals(ProblemType.NOT_FOUND, ProblemMapper.typeOf(new ObjectNotFoundException("x")));
+        assertEquals(ProblemType.FORBIDDEN, ProblemMapper.typeOf(new PermissionException("x")));
+        assertEquals(ProblemType.INTERNAL_ERROR, ProblemMapper.typeOf(new DataAccessException("x")));
+        assertEquals(ProblemType.INTERNAL_ERROR, ProblemMapper.typeOf(new NullPointerException()));
+    }
+
+    @Test
+    public void problemsMapBackToTheDomainExceptionsTheDesktopHandles() {
+        assertInstanceOf(ObjectNotFoundException.class, back(ProblemType.NOT_FOUND));
+        assertInstanceOf(PermissionException.class, back(ProblemType.FORBIDDEN));
+        assertInstanceOf(PermissionException.class, back(ProblemType.NOT_AUTHENTICATED));
+        assertInstanceOf(PermissionException.class, back(ProblemType.ACCOUNT_NOT_LINKED));
+        assertInstanceOf(IllegalArgumentException.class, back(ProblemType.VALIDATION_FAILED));
+        assertInstanceOf(IllegalArgumentException.class, back(ProblemType.REQUEST_TOO_LARGE));
+        Exception e = back(ProblemType.INTERNAL_ERROR);
+        assertEquals(DataAccessException.class, e.getClass());
+    }
+
+    @Test
+    public void anUnknownProblemTypeIsADataAccessException() {
+        Problem future = new Problem("/api/problems/added-later", "Something new", 409, null, null, null, null);
+        assertEquals(DataAccessException.class, ProblemMapper.toDomainException(future).getClass());
+    }
+
+    @Test
+    public void theDesktopMessageNamesTheFieldsAndRequestId() {
+        Problem p = ProblemMapper.problem(ProblemType.VALIDATION_FAILED, null, null, "req-abcdefgh",
+                List.of(new FieldError("preferences[0].key", FieldError.DUPLICATE, "dup")));
+        String message = ProblemMapper.toDomainException(p).getMessage();
+        assertTrue(message.contains("preferences[0].key duplicate"), message);
+        assertTrue(message.contains("req-abcdefgh"), message);
+    }
+
+    private static Exception back(ProblemType type) {
+        return ProblemMapper.toDomainException(ProblemMapper.problem(type, "d", null, null, null));
+    }
+}
