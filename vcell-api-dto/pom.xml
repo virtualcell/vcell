@@ -13,7 +13,7 @@
     <description>
         Wire types of the /api/v2 REST API: Java records only, shared by the server and the Java
         client (docs/api-style-guide.md §2.1). Depends on Jackson and MicroProfile OpenAPI
-        annotations and nothing else; the enforcer rules below keep it so.
+        annotations and nothing else; the enforcer rules below and the ArchUnit tests keep it so.
     </description>
     <inceptionYear>2026</inceptionYear>
 
@@ -32,6 +32,11 @@
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

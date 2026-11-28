@@ -116,6 +116,7 @@
 
 		<activemq-broker.version>5.18.3</activemq-broker.version>
 		<activemq-client.version>5.18.3</activemq-client.version>
+		<archunit.version>1.5.1</archunit.version>
 		<axis.version>1.4</axis.version>
 		<bio-formats.version>6.1.1</bio-formats.version>
 		<biojava.version>6.0.4</biojava.version>
@@ -442,6 +443,12 @@
 				<groupId>org.bitbucket.b_c</groupId>
 				<artifactId>jose4j</artifactId>
 				<version>${jose4j.version}</version>
+			</dependency>
+			<!-- ArchUnit: architecture rules as Fast tests (docs/api-style-guide.md §4.1). -->
+			<dependency>
+				<groupId>com.tngtech.archunit</groupId>
+				<artifactId>archunit</artifactId>
+				<version>${archunit.version}</version>
 			</dependency>
 		</dependencies>
 	</dependencyManagement>
