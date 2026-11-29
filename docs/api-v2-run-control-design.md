@@ -39,8 +39,9 @@ a behaviour was read from code and not run, the text says so.
   from the client; the desktop sends `sim.getJobCount()` (`vcell-client/.../task/RunSims.java:264`), which is
   `getScanCount() * getNumTrials()` (`vcell-core/.../solver/Simulation.java:560-562`). That
   `SolverTaskDescription.numTrials` (added 2025-01, `f02258b7da`) is set only by the VCML/XML readers, never by
-  the UI, so it is 1 in practice and every path starts `scanCount` jobs. v2 uses the scan count and does not
-  expose `SolverTaskDescription.numTrials`.
+  the UI, so it is 1 in practice and every path starts `scanCount` jobs. It and `TrialIndex` are left from an
+  intermediate version that was never used, and can be removed later. v2 uses the scan count and does not
+  expose them.
 - **Per-scan limit.** All paths share the check: a non-admin with more jobs than `maxJobsPerScan` gets one
   `FAILED` job status, not an error (sched `SimulationDispatcherEngine.java:101-110`, copy
   `vcell-rest/.../Simulations/SimulationDispatcherEngine.java:85-91`). Admin comes from the database's special
