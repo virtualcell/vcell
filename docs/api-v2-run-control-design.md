@@ -569,8 +569,7 @@ pyvcell is generated from its own trimmed spec (`scripts/openapi.yaml`, generato
    `failed`, `stopped` and requires `hasData` for success.
 3. Expose stop (`SimulationJob.stop()`), which pyvcell has never had.
 4. Version fallback, like the desktop's: probe once; against a server without Phase 5, use the v1 calls
-   it uses today. v1 keeps working (frozen, style §6.2), with its start and stop routed through the shared
-   code (§4.3), so even old pyvcell versions get correct stops and job counts.
+   it uses today. v1 keeps working unchanged (frozen, style §6.2; decided 2026-11-28).
 
 ### 4.3 Server: one state machine
 
@@ -584,7 +583,8 @@ pyvcell is generated from its own trimmed spec (`scripts/openapi.yaml`, generato
 This is what removes the duplicate:
 
 **Sched is the only writer of job rows, for starts and stops alike** (decided 2026-11-28, O-1 and O-2).
-vcell-rest never writes `vc_simulationjob`; it records a request, and sched carries it out.
+For **v2**, vcell-rest never writes `vc_simulationjob`; it records a request, and sched carries it out. v1
+is unchanged and keeps its own path until it retires (item 4).
 
 1. **A run-request table, `vc_simrunrequest`** (Oracle and PostgreSQL DDL per
    `docs/database-design-patterns.md`): request id (from the key sequence), simulation key, kind
@@ -605,11 +605,13 @@ vcell-rest never writes `vc_simulationjob`; it records a request, and sched carr
      status, service-control message, batch-job kill, event; request `ACCEPTED`. A stop of an ended run is a
      no-op, `ACCEPTED`.
    Sched's RPC start and stop keep calling the same code directly (sched already is the writer).
-4. **v1 keeps its synchronous contract** by recording the request and waiting for its outcome (polling the
-   row, up to a bounded time of about 15 s, then `503`). Its responses do not change.
-5. **Delete** `vcell-rest/.../Simulations/SimulationStateMachine.java`, `SimulationDispatcherEngine.java`
-   and the v1-only records once v1 delegates (the records stay only as v1's response types). Turn off the
-   status cache in vcell-rest's `SimulationDatabaseDirect` (`SimulationRestService.java:38`).
+4. **v1 start and stop stay exactly as they are** (decided 2026-11-28). v1 keeps writing job rows through
+   vcell-rest's copy of the state machine, as today, so a v1 start never depends on sched being up and never
+   waits for its pass. An earlier draft routed v1 through the request table with a ~15 s wait and `503`; that
+   was rejected because it made v1 starts fail whenever sched is slow or down, and could report failure for
+   a start that later runs. vcell-rest's copy (`SimulationStateMachine.java`, `SimulationDispatcherEngine.java`)
+   therefore stays until v1 retires. Whether v1 stop of a running job is overwritten by sched's cache
+   (§1.2) is a hypothesis for the sched review, not a change made here.
 
 ---
 
@@ -714,7 +716,7 @@ vcell-rest never writes `vc_simulationjob`; it records a request, and sched carr
 | P5-18 | Event scope in Phase 5 | `simulation-job`, `export-job`, `announcement`; `data-job` with Phase 3 | exports already have a v2-shaped producer; background time series becomes a job in Phase 3 |
 | P5-19 | Broadcasts | an `Announcement` singleton (#10/#11) plus an event on change | a client starting after 24 h still sees the current message, as v0 does today |
 | P5-20 | Cleanup | Quarkus `@Scheduled` in vcell-rest, 15 min, batched deletes | idempotent, so multiple replicas need no lock |
-| P5-21 | v1 start/stop | keep the v1 shapes, route both through the shared code (§4.3); delete the copied state machine | v1 is frozen but takes correctness fixes (style §6.2); pyvcell uses v1 start |
+| P5-21 | v1 start/stop | **decided 2026-11-28: unchanged**; v1 keeps its own path and the copied state machine until v1 retires | a v1 start must not depend on sched being up; pyvcell uses v1 start |
 | P5-22 | Desktop fallback | one capability decision per session for all Phase 5 calls; start/stop never fall back per call | a 404 is ambiguous for id paths (§4.1); a repeated start or stop is not harmless |
 | P5-23 | v0 `/events` during transition | sched keeps publishing on JMS; the api pod keeps collecting | released desktops keep working until telemetry retires v0 |
 
@@ -752,7 +754,7 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
 | # | PR | Contents | Size |
 |---|---|---|---|
 | 1 | Characterize today | the two §5.2 tests (v1 stop overwritten, `All`-addressed aborts), marked expected-to-fail where they fail | ~300 |
-| 2 | One state machine | `SimulationRunControl` (start: scan count, limit, owner from DB) in vcell-server; `vc_simrunrequest` (start and stop) + sched pass + Oracle DDL, v1 waiting on the request; v1 start/stop delegate; delete vcell-rest's copies; cache off in vcell-rest. §5.2 tests pass | ~700 added, ~800 deleted |
+| 2 | One state machine | `SimulationRunControl` (start: scan count, limit, owner from DB) in vcell-server; `vc_simrunrequest` (start and stop, v2 only) + sched pass + Oracle DDL; v1 unchanged. **Behind the §4.3 review gate.** §5.2 tests pass | ~700 added, ~800 deleted |
 | 3 | Event log store | `EventLogTable`, DbDriver/TopLevel methods (insert with the status update; poll; cleanup), multi-column index helper, `init.sql` regenerated, Oracle DDL, sched writes `simulation-job` events (with JMS unchanged), cleanup job; §5.4 store tests | ~700 |
 | 4 | DTOs and mappers | `org.vcell.api.dto.simulations`/`events` records, catalogue entries, mappers and round-trip tests; style guide amendments (§1.1 stop action, §9.2 `410`, D-11 rule) | ~700 |
 | 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients | ~1,000 |
