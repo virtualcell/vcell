@@ -824,7 +824,7 @@ public class SEDMLExporter {
             for (String unscannedParamName : unscannedParamHash.values()) {
                 SymbolTableEntry ste = getSymbolTableEntryForModelEntity(mathSymbolMapping, unscannedParamName);
                 Expression unscannedParamExpr = mathOverrides.getActualExpression(unscannedParamName, MathOverrides.ScanIndex.ZERO);
-                unscannedParamExpr = this.adjustIfRateParam(vcSimulation, ste, unscannedParamExpr);
+                unscannedParamExpr = this.adjustIfRateParam(vcSimulation, ste, unscannedParamExpr, l2gMap == null);
                 if (unscannedParamExpr.isNumeric()) {
                     // if expression is numeric, add ChangeAttribute to model created above
                     XPathTarget targetXpath = this.getTargetAttributeXPath(ste, l2gMap, simContext);
@@ -923,7 +923,7 @@ public class SEDMLExporter {
             for (String unscannedParamName : unscannedParamHash.values()) {
                 SymbolTableEntry ste = getSymbolTableEntryForModelEntity(mathSymbolMapping, unscannedParamName);
                 Expression unscannedParamExpr = mathOverrides.getActualExpression(unscannedParamName, MathOverrides.ScanIndex.ZERO);
-                unscannedParamExpr = this.adjustIfRateParam(vcSimulation, ste, unscannedParamExpr);
+                unscannedParamExpr = this.adjustIfRateParam(vcSimulation, ste, unscannedParamExpr, l2gMap == null);
                 if (unscannedParamExpr.isNumeric()) {
                     // if expression is numeric, add ChangeAttribute to model created above
                     XPathTarget targetXpath = this.getTargetAttributeXPath(ste, l2gMap, simContext);
@@ -997,8 +997,11 @@ public class SEDMLExporter {
         }
     }
 
-    private Expression adjustIfRateParam(Simulation vcSimulation, SymbolTableEntry ste, Expression unscannedParamExpr)
+    private Expression adjustIfRateParam(Simulation vcSimulation, SymbolTableEntry ste, Expression unscannedParamExpr, boolean vcmlTarget)
             throws ExpressionException {
+        // Only SBML converts a distributed reaction rate to a lumped rate.
+        // VCML targets the native kinetic parameter, whose units stay unchanged.
+        if (vcmlTarget) return unscannedParamExpr;
         if (ste instanceof KineticsParameter kp) {
             if (kp.getKinetics().getAuthoritativeParameter() == kp) {
                 SimulationContext simulationContext = (SimulationContext) vcSimulation.getSimulationOwner();
@@ -1060,9 +1063,9 @@ public class SEDMLExporter {
                 // now make a FunctionalRange with expressions
                 FunctionalRange fr = new FunctionalRange(this.uniqueSId("fr_" + rangeId.string(), "range"), rangeId);
                 Expression expMin = constantArraySpec.getMinValue();
-                expMin = this.adjustIfRateParam(vcSim, ste, expMin);
+                expMin = this.adjustIfRateParam(vcSim, ste, expMin, l2gMap == null);
                 Expression expMax = constantArraySpec.getMaxValue();
-                expMax = this.adjustIfRateParam(vcSim, ste, expMax);
+                expMax = this.adjustIfRateParam(vcSim, ste, expMax, l2gMap == null);
                 Expression trans = Expression.add(new Expression(rangeId.string()), new Expression("-1"));
                 Expression func = Expression.add(expMax, Expression.negate(expMin));
                 func = Expression.mult(func, trans);
@@ -1094,7 +1097,7 @@ public class SEDMLExporter {
             // now make a FunctionalRange with expressions
             FunctionalRange fr = new FunctionalRange(this.uniqueSId("fr_" + rangeId.string(), "range"), rangeId);
             expFact = Expression.mult(new Expression(rangeId.string()), expFact);
-            expFact = this.adjustIfRateParam(vcSim, ste, expFact);
+            expFact = this.adjustIfRateParam(vcSim, ste, expFact, l2gMap == null);
             this.createFunctionalRangeElements(fr, expFact, simContext, l2gMap, modelReferenceId);
             rt.addRange(fr);
             return fr;
@@ -1313,7 +1316,9 @@ public class SEDMLExporter {
     }
 
 
-    private XPathTarget getVCMLTargetXPath(SymbolTableEntry ste, SimulationContext simContext) {
+    // Shared with native import: resolving the generated XPath back to a
+    // biological entity must use the same application/reaction qualification.
+    static XPathTarget getVCMLTargetXPath(SymbolTableEntry ste, SimulationContext simContext) {
         XPathTarget targetXpath;
         if (ste instanceof SpeciesContextSpecParameter scsp) {
             String paramXpath = "";
