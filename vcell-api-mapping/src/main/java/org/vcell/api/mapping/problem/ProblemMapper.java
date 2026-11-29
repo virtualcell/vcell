@@ -1,0 +1,103 @@
+package org.vcell.api.mapping.problem;
+
+import java.util.List;
+
+import org.vcell.api.dto.problem.FieldError;
+import org.vcell.api.dto.problem.Problem;
+import org.vcell.api.dto.problem.ProblemType;
+import org.vcell.util.DataAccessException;
+import org.vcell.util.ObjectNotFoundException;
+import org.vcell.util.PermissionException;
+
+/**
+ * Builds RFC 9457 {@link Problem} bodies and maps between problem types and the domain exceptions the
+ * desktop already handles (docs/api-style-guide.md §9.4): the server turns a domain exception into a
+ * problem type, the desktop turns a problem back into a domain exception.
+ */
+public final class ProblemMapper {
+
+    private ProblemMapper() {
+    }
+
+    /** A problem of a catalogued type. {@code detail} must be safe to show to a user (§9.1). */
+    public static Problem problem(ProblemType type, String detail, String instance, String requestId,
+                                  List<FieldError> errors) {
+        if (type == ProblemType.UNKNOWN) {
+            throw new IllegalArgumentException("the server never sends " + ProblemType.UNKNOWN);
+        }
+        return new Problem(type.type(), type.title(), type.status(), detail, instance, requestId,
+                errors == null || errors.isEmpty() ? null : List.copyOf(errors));
+    }
+
+    /**
+     * A problem for an error status the framework produced (no route, wrong method, unreadable body, an
+     * unexpected exception): the catalogued type for that status where there is exactly one, otherwise
+     * RFC 9457's {@code about:blank} with the status's reason phrase as title.
+     */
+    public static Problem forStatus(int status, String reasonPhrase, String instance, String requestId) {
+        ProblemType type = switch (status) {
+            case 400 -> ProblemType.BAD_REQUEST;
+            case 401 -> ProblemType.NOT_AUTHENTICATED;
+            case 403 -> ProblemType.FORBIDDEN;
+            case 404 -> ProblemType.NOT_FOUND;
+            case 413 -> ProblemType.REQUEST_TOO_LARGE;
+            case 503 -> ProblemType.SERVICE_UNAVAILABLE;
+            default -> status >= 500 ? ProblemType.INTERNAL_ERROR : null;
+        };
+        if (type != null) {
+            return problem(type, null, instance, requestId, null);
+        }
+        return new Problem(ProblemType.ABOUT_BLANK, reasonPhrase == null ? "HTTP " + status : reasonPhrase,
+                status, null, instance, requestId, null);
+    }
+
+    /**
+     * The problem type for a domain exception raised while serving a request. Anything not recognised is
+     * a server fault ({@link ProblemType#INTERNAL_ERROR}); its message is not put on the wire.
+     */
+    public static ProblemType typeOf(Throwable e) {
+        if (e instanceof ObjectNotFoundException) {
+            return ProblemType.NOT_FOUND;
+        }
+        if (e instanceof PermissionException) {
+            return ProblemType.FORBIDDEN;
+        }
+        return ProblemType.INTERNAL_ERROR;
+    }
+
+    /**
+     * The domain exception the desktop throws for a problem it received: not found is an
+     * {@link ObjectNotFoundException}; refusals are a {@link PermissionException}; a refused request is
+     * an {@link IllegalArgumentException}; everything else (server faults, unknown types) is a
+     * {@link DataAccessException}.
+     */
+    public static Exception toDomainException(Problem problem) {
+        ProblemType type = problem == null ? ProblemType.UNKNOWN : ProblemType.fromType(problem.type());
+        String message = message(problem);
+        return switch (type) {
+            case NOT_FOUND -> new ObjectNotFoundException(message);
+            case NOT_AUTHENTICATED, ACCOUNT_NOT_LINKED, FORBIDDEN -> new PermissionException(message);
+            case BAD_REQUEST, VALIDATION_FAILED, REQUEST_TOO_LARGE -> new IllegalArgumentException(message);
+            case INTERNAL_ERROR, SERVICE_UNAVAILABLE, UNKNOWN -> new DataAccessException(message);
+        };
+    }
+
+    private static String message(Problem problem) {
+        if (problem == null) {
+            return "server error (no problem details)";
+        }
+        StringBuilder sb = new StringBuilder(problem.title() == null ? "HTTP " + problem.status() : problem.title());
+        if (problem.detail() != null) {
+            sb.append(": ").append(problem.detail());
+        }
+        if (problem.errors() != null) {
+            for (FieldError fe : problem.errors()) {
+                sb.append("; ").append(fe.field()).append(" ").append(fe.code());
+            }
+        }
+        if (problem.requestId() != null) {
+            sb.append(" (request id ").append(problem.requestId()).append(")");
+        }
+        return sb.toString();
+    }
+}

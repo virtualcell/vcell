@@ -98,7 +98,7 @@ public class RequestLogFilter {
 	}
 
 	/** The caller's request id if it is a sane token, else a new one. */
-	static String requestId(String incoming) {
+	public static String requestId(String incoming) {
 		if (incoming != null && REQUEST_ID.matcher(incoming).matches()) {
 			return incoming;
 		}

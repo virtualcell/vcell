@@ -143,6 +143,8 @@ Class | Method | HTTP request | Description
 *UsersResourceApi* | [**process_magic_link**](docs/UsersResourceApi.md#process_magic_link) | **GET** /api/v1/users/processMagicLink | Process the magic link and map the user
 *UsersResourceApi* | [**request_recovery_email**](docs/UsersResourceApi.md#request_recovery_email) | **POST** /api/v1/users/requestRecoveryEmail | request a recovery email to link a VCell account.
 *UsersResourceApi* | [**unmap_user**](docs/UsersResourceApi.md#unmap_user) | **PUT** /api/v1/users/unmapUser/{userName} | remove vcell identity mapping
+*UsersAccountsApi* | [**get_my_preferences**](docs/UsersAccountsApi.md#get_my_preferences) | **GET** /api/v2/users/me/preferences | Get your preferences
+*UsersAccountsApi* | [**replace_my_preferences**](docs/UsersAccountsApi.md#replace_my_preferences) | **PUT** /api/v2/users/me/preferences | Replace your preferences
 *VCImageResourceApi* | [**delete_image_vcml**](docs/VCImageResourceApi.md#delete_image_vcml) | **DELETE** /api/v1/image/{id} | 
 *VCImageResourceApi* | [**get_image_summaries**](docs/VCImageResourceApi.md#get_image_summaries) | **GET** /api/v1/image/summaries | 
 *VCImageResourceApi* | [**get_image_summary**](docs/VCImageResourceApi.md#get_image_summary) | **GET** /api/v1/image/summary/{id} | 
@@ -184,6 +186,7 @@ Class | Method | HTTP request | Description
  - [FieldDataReference](docs/FieldDataReference.md)
  - [FieldDataSavedResults](docs/FieldDataSavedResults.md)
  - [FieldDataShape](docs/FieldDataShape.md)
+ - [FieldError](docs/FieldError.md)
  - [FunctionCategory](docs/FunctionCategory.md)
  - [GeometryMode](docs/GeometryMode.md)
  - [GeometrySpecDTO](docs/GeometrySpecDTO.md)
@@ -209,7 +212,10 @@ Class | Method | HTTP request | Description
  - [OptimizationJobStatus](docs/OptimizationJobStatus.md)
  - [Origin](docs/Origin.md)
  - [ParameterDescription](docs/ParameterDescription.md)
+ - [Preference](docs/Preference.md)
+ - [Preferences](docs/Preferences.md)
  - [PreviewRep](docs/PreviewRep.md)
+ - [Problem](docs/Problem.md)
  - [Publication](docs/Publication.md)
  - [PublicationInfoRep](docs/PublicationInfoRep.md)
  - [PublishModelsRequest](docs/PublishModelsRequest.md)

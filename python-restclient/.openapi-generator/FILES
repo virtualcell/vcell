@@ -36,6 +36,7 @@ docs/FieldDataReference.md
 docs/FieldDataResourceApi.md
 docs/FieldDataSavedResults.md
 docs/FieldDataShape.md
+docs/FieldError.md
 docs/FunctionCategory.md
 docs/GeometryMode.md
 docs/GeometryResourceApi.md
@@ -65,7 +66,10 @@ docs/OptimizationJobStatus.md
 docs/OptimizationResourceApi.md
 docs/Origin.md
 docs/ParameterDescription.md
+docs/Preference.md
+docs/Preferences.md
 docs/PreviewRep.md
+docs/Problem.md
 docs/Publication.md
 docs/PublicationInfoRep.md
 docs/PublicationResourceApi.md
@@ -99,6 +103,7 @@ docs/UserIdentityJSONSafe.md
 docs/UserLoginInfoForMapping.md
 docs/UserRegistrationInfo.md
 docs/UserRep.md
+docs/UsersAccountsApi.md
 docs/UsersResourceApi.md
 docs/VCImageResourceApi.md
 docs/VCImageSummary.md
@@ -114,6 +119,11 @@ docs/Vcellopt.md
 docs/VcelloptStatus.md
 docs/VersionRep.md
 test/__init__.py
+test/test_field_error.py
+test/test_preference.py
+test/test_preferences.py
+test/test_problem.py
+test/test_users_accounts_api.py
 tox.ini
 vcell_client/__init__.py
 vcell_client/api/__init__.py
@@ -128,6 +138,7 @@ vcell_client/api/optimization_resource_api.py
 vcell_client/api/publication_resource_api.py
 vcell_client/api/simulation_resource_api.py
 vcell_client/api/solver_resource_api.py
+vcell_client/api/users_accounts_api.py
 vcell_client/api/users_resource_api.py
 vcell_client/api/vc_image_resource_api.py
 vcell_client/api/vc_info_container_resource_api.py
@@ -167,6 +178,7 @@ vcell_client/models/field_data.py
 vcell_client/models/field_data_reference.py
 vcell_client/models/field_data_saved_results.py
 vcell_client/models/field_data_shape.py
+vcell_client/models/field_error.py
 vcell_client/models/function_category.py
 vcell_client/models/geometry_mode.py
 vcell_client/models/geometry_spec_dto.py
@@ -192,7 +204,10 @@ vcell_client/models/opt_result_set.py
 vcell_client/models/optimization_job_status.py
 vcell_client/models/origin.py
 vcell_client/models/parameter_description.py
+vcell_client/models/preference.py
+vcell_client/models/preferences.py
 vcell_client/models/preview_rep.py
+vcell_client/models/problem.py
 vcell_client/models/publication.py
 vcell_client/models/publication_info_rep.py
 vcell_client/models/publish_models_request.py

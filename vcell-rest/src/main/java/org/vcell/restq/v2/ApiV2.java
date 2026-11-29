@@ -1,0 +1,23 @@
+package org.vcell.restq.v2;
+
+/**
+ * Constants shared by the {@code /api/v2} endpoints (docs/api-style-guide.md). Everything under
+ * {@code org.vcell.restq.v2} serves {@code /api/v2} only; v1 code never depends on it, except the one
+ * hook that hands v2 errors to {@link org.vcell.restq.v2.problems.ProblemResponses}.
+ */
+public final class ApiV2 {
+
+    /** Path prefix of every v2 endpoint. */
+    public static final String PATH = "/api/v2";
+
+    /** Swagger tag of the signed-in user's own resources (style guide §5.1: "Users & accounts"). */
+    public static final String TAG_USERS = "Users & accounts";
+
+    private ApiV2() {
+    }
+
+    /** True for a request path under {@code /api/v2}. */
+    public static boolean isV2Path(String path) {
+        return path != null && (path.equals(PATH) || path.startsWith(PATH + "/"));
+    }
+}

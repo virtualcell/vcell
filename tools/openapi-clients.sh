@@ -63,6 +63,25 @@ if [ $? -ne 0 ]; then
 fi
 
 # Step 3: Generate Java client
+# The /api/v2 schemas are the vcell-api-dto records themselves (docs/api-style-guide.md §2.1 rule 6,
+# §2.2): every schema in the spec whose name is a top-level type of vcell-api-dto is mapped onto that
+# type, so the generator emits no Java model for it. The list is derived from the module, never kept
+# by hand.
+dtoMappings=""
+dtoRoot="${parentDir}/vcell-api-dto/src/main/java"
+while IFS= read -r src; do
+    name="$(basename "${src}" .java)"
+    fqcn="$(echo "${src#"${dtoRoot}/"}" | sed -e 's/\.java$//' -e 's#/#.#g')"
+    if grep -qE "^    ${name}:\$" "${scriptDir}/openapi.yaml"; then
+        dtoMappings="${dtoMappings:+${dtoMappings},}${name}=${fqcn}"
+    fi
+done < <(find "${dtoRoot}" -name '*.java' ! -name 'package-info.java' | sort)
+echo "==> Java client: schemas mapped onto vcell-api-dto: ${dtoMappings:-<none>}"
+dtoMappingArgs=()
+if [ -n "${dtoMappings}" ]; then
+    dtoMappingArgs=(--schema-mappings "${dtoMappings}" --import-mappings "${dtoMappings}")
+fi
+
 echo "==> Generating Java client (vcell-restclient)..."
 docker run --rm -v "${parentDir}:/vcell" \
     ${generatorCliImage} \
@@ -70,7 +89,8 @@ docker run --rm -v "${parentDir}:/vcell" \
     -g java \
     -i /vcell/tools/openapi.yaml \
     -o /vcell/vcell-restclient \
-    -c /vcell/tools/java-config.yaml
+    -c /vcell/tools/java-config.yaml \
+    "${dtoMappingArgs[@]}"
 
 # Apply patch for FieldDataResourceApi
 pushd "${parentDir}" > /dev/null || { echo "Failed to cd to ${parentDir}"; exit 1; }

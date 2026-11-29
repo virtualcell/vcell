@@ -19,6 +19,7 @@ import org.vcell.restq.config.CDIVCellConfigProvider;
 
 import cbit.vcell.resource.PropertyLoader;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.keycloak.client.KeycloakTestClient;
 import io.restassured.response.Response;
 
 /** Real requests through the filter: the log line carries the route template, status, client and request id. */
@@ -86,5 +87,22 @@ public class RequestLogFilterTest {
 		assertNotNull(line);
 		assertEquals("/api/v1/helloworld", line.getMdc("http.route"));
 		assertEquals(null, line.getMdc("user_agent.version"), "absent, not a placeholder");
+	}
+
+	@Test
+	public void anApiV2RequestIsLoggedWithItsRouteTemplateAndUser() throws InterruptedException {
+		// the v2 endpoints get the request log line from the same filter, with no per-endpoint code (style guide §7.1)
+		String bob = new KeycloakTestClient().getAccessToken("bob");   // signed in, no linked VCell account: 403
+		Response response = given().auth().oauth2(bob).header(RequestLogFilter.REQUEST_ID_HEADER, "test-req-v2-0001")
+				.header(RequestLogFilter.CLIENT_HEADER, "vcell-desktop")
+				.when().get("/api/v2/users/me/preferences");
+		ExtLogRecord line = lineFor("test-req-v2-0001");
+		assertNotNull(line, "one line per v2 request");
+		assertEquals("/api/v2/users/me/preferences", line.getMdc("http.route"));
+		assertEquals("GET", line.getMdc("http.request.method"));
+		assertEquals(Integer.toString(response.statusCode()), line.getMdc("http.response.status_code"));
+		assertEquals("failure", line.getMdc("event.outcome"));
+		assertNotNull(line.getMdc("user.id"), "the authenticated principal");
+		assertEquals("vcell-desktop", line.getMdc("user_agent.name"));
 	}
 }

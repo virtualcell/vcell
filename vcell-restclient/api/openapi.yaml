@@ -13,6 +13,9 @@ info:
   version: 1.0.1
 servers:
 - url: https://vcell.cam.uchc.edu
+tags:
+- description: The signed-in user's account and own settings.
+  name: Users & accounts
 paths:
   /api/v1/Simulation/{simID}/simulationStatus:
     get:
@@ -2430,6 +2433,115 @@ paths:
       tags:
       - VC Info Container Resource
       x-accepts: application/json
+  /api/v2/users/me/preferences:
+    get:
+      description: "Returns all preferences stored for the signed-in user, sorted\
+        \ by key; an empty list if there are none. Requires a signed-in user with\
+        \ a linked VCell account, and acts on that user's own preferences only. Anonymous\
+        \ callers get 401 (not-authenticated): anonymous desktop users keep preferences\
+        \ locally. A login with no linked VCell account gets 403 (account-not-linked)."
+      operationId: getMyPreferences
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Preferences'
+          description: The user's preferences.
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: no valid sign-in."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+      security:
+      - openId: []
+      summary: Get your preferences
+      tags:
+      - Users & accounts
+      x-accepts: application/json
+    put:
+      description: "Replaces all preferences of the signed-in user with the ones sent,\
+        \ in one transaction, and returns what is now stored (sorted by key). Preferences\
+        \ not in the request are removed; an empty list removes them all. Keys must\
+        \ be unique; keys and values must be non-empty and at most 128 and 4000 characters\
+        \ as stored (a single quote is stored as 6 characters); at most 500 preferences.\
+        \ Requires a signed-in user with a linked VCell account, and acts on that\
+        \ user's own preferences only. Anonymous callers get 401 (not-authenticated):\
+        \ anonymous desktop users keep preferences locally. A login with no linked\
+        \ VCell account gets 403 (account-not-linked)."
+      operationId: replaceMyPreferences
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Preferences'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Preferences'
+          description: The preferences now stored.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed (with errors[] naming each invalid\
+            \ field: required, too-long, duplicate) or bad-request (unreadable body)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: no valid sign-in."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem request-too-large: more than 500 preferences."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request body is not application/json."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+      security:
+      - openId: []
+      summary: Replace your preferences
+      tags:
+      - Users & accounts
+      x-content-type: application/json
+      x-accepts: application/json
 components:
   schemas:
     AccesTokenRepresentationRecord:
@@ -3517,6 +3629,25 @@ components:
             type: number
           type: array
       type: object
+    FieldError:
+      description: One invalid field of a request that failed validation.
+      properties:
+        field:
+          description: "Path of the field in the request body, for example 'preferences[2].value'."
+          example: "preferences[2].value"
+          type: string
+        code:
+          description: "Stable machine-readable reason: 'required', 'too-long' or\
+            \ 'duplicate'. Clients branch on this, not on the message."
+          example: too-long
+          type: string
+        message:
+          description: "Human-readable explanation, safe to show to a user."
+          type: string
+      required:
+      - code
+      - field
+      type: object
     FunctionCategory:
       enum:
       - PREDEFINED
@@ -4443,6 +4574,59 @@ components:
           format: double
           type: number
       type: object
+    Preference:
+      description: "One preference of the signed-in user: an opaque key and its value.\
+        \ The desktop client decides what keys mean; the server stores them unchanged."
+      example:
+        value: "true"
+        key: WARN3
+      properties:
+        key:
+          description: "Preference key, unique within the user's preferences. At most\
+            \ 128 characters as stored, where each single quote (') is stored as 6\
+            \ characters."
+          example: WARN3
+          maxLength: 128
+          minLength: 1
+          type: string
+        value:
+          description: "Preference value. At most 4000 characters as stored, where\
+            \ each single quote (') is stored as 6 characters."
+          example: "true"
+          maxLength: 4000
+          minLength: 1
+          type: string
+      required:
+      - key
+      - value
+      type: object
+    Preferences:
+      description: All preferences of the signed-in user. Read with GET; PUT replaces
+        the whole set with the one sent. Keys are unique; responses list them sorted
+        by key.
+      example:
+        preferences:
+        - value: "true"
+          key: WARN3
+        - value: "true"
+          key: WARN3
+        - value: "true"
+          key: WARN3
+        - value: "true"
+          key: WARN3
+        - value: "true"
+          key: WARN3
+      properties:
+        preferences:
+          description: "The preferences, at most 500, with unique keys. An empty list\
+            \ means none."
+          items:
+            $ref: '#/components/schemas/Preference'
+          maxItems: 500
+          type: array
+      required:
+      - preferences
+      type: object
     PreviewRep:
       example:
         width: 0
@@ -4457,6 +4641,48 @@ components:
         height:
           format: int32
           type: integer
+      type: object
+    Problem:
+      description: "RFC 9457 problem details: the body of every /api/v2 error, sent\
+        \ as application/problem+json. Clients branch on 'type'. Problem types (under\
+        \ /api/problems/): bad-request (400), validation-failed (400), not-authenticated\
+        \ (401), account-not-linked (403), forbidden (403), not-found (404), request-too-large\
+        \ (413), internal-error (500), service-unavailable (503)."
+      properties:
+        type:
+          description: "The machine-readable problem type: a relative URI /api/problems/<slug>,\
+            \ stable once published, or 'about:blank' for a plain HTTP status."
+          example: /api/problems/not-authenticated
+          type: string
+        title:
+          description: Fixed human-readable label of the problem type.
+          example: Authentication required
+          type: string
+        status:
+          description: "The HTTP status code, repeated."
+          example: 401
+          format: int32
+          type: integer
+        detail:
+          description: "Explanation for this occurrence, safe to show to a user."
+          type: string
+        instance:
+          description: The request path.
+          example: /api/v2/users/me/preferences
+          type: string
+        requestId:
+          description: "The request id (also in the X-Request-Id header), to quote\
+            \ in a support request."
+          type: string
+        errors:
+          description: "For a failed validation: one entry per invalid field."
+          items:
+            $ref: '#/components/schemas/FieldError'
+          type: array
+      required:
+      - status
+      - title
+      - type
       type: object
     Publication:
       example:
