@@ -764,6 +764,62 @@ public class SimulationDispatcher {
 	}
 
 
+	void onWorkerEvent(WorkerEvent workerEvent) {
+		boolean refusedAsAlreadyDone = simDispatcherEngine.onWorkerEvent(workerEvent, simulationDatabase, clientStatusTopicSession_int);
+		if (refusedAsAlreadyDone) {
+			stopSolverOfJobStoppedElsewhere(workerEvent);
+		}
+	}
+
+	/**
+	 * A worker event was refused because its job is already done in the database, although sched still
+	 * held it as active: another process changed it. If that process stopped the job (a v1 stop through
+	 * vcell-rest writes STOPPED and nothing else), the solver is still running and was never told. Do
+	 * what sched's own stop does (SimulationServiceImpl.stopSimulation, SimulationStateMachine.onStopRequest):
+	 * send StopSimulation on the service-control topic and kill the batch job - here only the one task
+	 * that reported, matched exactly, not every job whose name contains the simulation key.
+	 *
+	 * <p>Runs once per such job: the refusal drops sched's cached copy, so later events from the same
+	 * solver read STOPPED and are discarded by the state machine without reaching the database.
+	 * See docs/sched-status-guard-proposal.md, change B1.
+	 */
+	void stopSolverOfJobStoppedElsewhere(WorkerEvent workerEvent) {
+		KeyValue simKey = workerEvent.getVCSimulationDataIdentifier().getSimulationKey();
+		int jobIndex = workerEvent.getJobIndex();
+		int taskID = workerEvent.getTaskID();
+		try {
+			SimulationJobStatus jobStatus = simulationDatabase.getLatestSimulationJobStatus(simKey, jobIndex);
+			if (jobStatus == null || !jobStatus.getSchedulerStatus().isStopped() || jobStatus.getTaskID() != taskID) {
+				return; // completed or failed, or a newer task exists: nothing to stop here
+			}
+			lg.warn("simKey={}, jobIndex={}, taskID={} was stopped outside sched but its solver is still reporting; stopping the solver",
+					simKey, jobIndex, taskID);
+
+			VCMessage msg = clientStatusTopicSession_int.createMessage();
+			msg.setStringProperty(VCMessagingConstants.MESSAGE_TYPE_PROPERTY, MessageConstants.MESSAGE_TYPE_STOPSIMULATION_VALUE);
+			msg.setLongProperty(MessageConstants.SIMKEY_PROPERTY, Long.parseLong(simKey.toString()));
+			msg.setIntProperty(MessageConstants.JOBINDEX_PROPERTY, jobIndex);
+			msg.setIntProperty(MessageConstants.TASKID_PROPERTY, taskID);
+			msg.setStringProperty(VCMessagingConstants.USERNAME_PROPERTY, jobStatus.getVCSimulationIdentifier().getOwner().getName());
+			if (jobStatus.getSimulationExecutionStatus() != null && jobStatus.getSimulationExecutionStatus().getHtcJobID() != null) {
+				msg.setStringProperty(MessageConstants.HTCJOBID_PROPERTY, jobStatus.getSimulationExecutionStatus().getHtcJobID().toDatabase());
+			}
+			clientStatusTopicSession_int.sendTopicMessage(VCellTopic.ServiceControlTopic, msg);
+
+			for (HtcJobInfo htcJobInfo : htcProxy.getRunningJobs().keySet()) {
+				if (!HtcProxy.isMySimulationJob(htcJobInfo)) {
+					continue;
+				}
+				HtcProxy.SimTaskInfo simTaskInfo = HtcProxy.getSimTaskInfoFromSimJobName(htcJobInfo.getJobName());
+				if (simTaskInfo.simId.equals(simKey) && simTaskInfo.jobIndex == jobIndex && simTaskInfo.taskId == taskID) {
+					htcProxy.killJobSafe(htcJobInfo);
+				}
+			}
+		} catch (Exception e) {
+			lg.error("failed to stop the solver of simKey=" + simKey + ", jobIndex=" + jobIndex + ", taskID=" + taskID, e);
+		}
+	}
+
 	/**
 	 * @param vcMessage
 	 * @param session
@@ -799,7 +855,7 @@ public class SimulationDispatcher {
 			
 			WorkerEventMessage workerEventMessage = new WorkerEventMessage(userResolver, vcMessage);
 			WorkerEvent workerEvent = workerEventMessage.getWorkerEvent();
-			simDispatcherEngine.onWorkerEvent(workerEvent, simulationDatabase, clientStatusTopicSession_int);
+			onWorkerEvent(workerEvent);
 
 		} catch (Exception ex) {
 			lg.error(ex.getMessage(), ex);
