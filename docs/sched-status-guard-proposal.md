@@ -1,7 +1,6 @@
 # Proposal: a finished job stays finished (sched job-status cache fix)
 
-**Status: proposal, for Jim's review. Nothing here is built.** It touches sched's job-status writes, so it
-needs agreement before any code (see the review gate in `docs/api-v2-run-control-design.md` §4.3).
+**Status: decided 2026-11-29 — Jim approved A, B1 and C as written.** Each lands as its own PR (§4).
 
 ## 1. The problem, reproduced
 
@@ -135,8 +134,8 @@ This is a one-line change in vcell-rest, not in sched. It changes v1, so it is l
 
 No DDL is needed, so `docs/database-design-patterns.md` gains only a note on the conditional update.
 
-## 5. Decisions needed
+## 5. Decisions (2026-11-29)
 
-1. A as described? Does any flow legitimately rewrite a done job row?
-2. B1, B2, or neither?
-3. C now, or leave vcell-rest's cache until v1 retires?
+1. A: yes.
+2. B1 (not B2).
+3. C: yes, now.
