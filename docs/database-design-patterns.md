@@ -147,6 +147,23 @@ public String getSQLUpdateList(SimulationJobStatus jobStatus, DatabaseSyntax dbS
 }
 ```
 
+### Conditional UPDATE — guarding a state machine's invariant
+
+When rows belong to a state machine and more than one process (or a cache) can hold a stale copy of a
+row's state, put the state machine's rule in the UPDATE's WHERE clause and check the row count, rather
+than trusting the writer's copy. `SimulationJobDbDriver.updateSimulationJobStatus` updates a
+`vc_simulationjob` row only while it is not done:
+
+```sql
+UPDATE vc_simulationjob SET ... WHERE simRef=? AND jobIndex=? AND taskID=?
+   AND schedulerStatus NOT IN (4, 5, 6)   -- COMPLETED, STOPPED, FAILED
+```
+
+The driver returns the row count; `AdminDBTopLevel` turns 0 into `UpdateSynchronizationException`, and
+`SimulationDatabaseDirect` drops its cache entry for that job so the next read sees the database. Plain
+SQL on an integer column, identical on Oracle and PostgreSQL; covered by `SimulationJobDoneIsFinalSqlTest`
+(Oracle_IT, both databases). Background: `docs/sched-status-guard-proposal.md`.
+
 ### SELECT — `getXxx(ResultSet)`
 
 Reads a domain object from a `ResultSet`:

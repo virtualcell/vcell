@@ -965,12 +965,14 @@ public void insertSimulationJobStatus(Connection con, SimulationJobStatusPersist
 
 
 /**
- * This method was created in VisualAge.
- * @param vcimage cbit.image.VCImage
- * @param userid java.lang.String
- * @exception java.rmi.RemoteException The exception description.
+ * Updates one job row, but only while that row is not done (COMPLETED, STOPPED, FAILED): a done job
+ * takes no further transitions, which is the state machine's own rule (isWorkerEventOkay), here enforced
+ * against writers holding a stale copy of the status - sched's job-status cache, or a second process
+ * such as vcell-rest. See docs/sched-status-guard-proposal.md.
+ *
+ * @return the number of rows changed: 1, or 0 when the row is already done (or does not exist)
  */
-public void updateSimulationJobStatus(Connection con, SimulationJobStatusPersistent simulationJobStatus) throws SQLException {
+public int updateSimulationJobStatus(Connection con, SimulationJobStatusPersistent simulationJobStatus) throws SQLException {
 	if (simulationJobStatus == null || con == null){
 		throw new IllegalArgumentException("Improper parameters for updateSimulationJobStatus()");
 	}
@@ -982,10 +984,14 @@ public void updateSimulationJobStatus(Connection con, SimulationJobStatusPersist
 	String sql = "UPDATE " + jobTable.getTableName() +	" SET "  + jobTable.getSQLUpdateList(simulationJobStatus) + 
 			" WHERE " + jobTable.simRef + "=" + simulationJobStatus.getVCSimulationIdentifier().getSimulationKey() +
 			" AND " + jobTable.jobIndex + "=" + simulationJobStatus.getJobIndex() +
-			" AND " + jobTable.taskID + "=" + simulationJobStatus.getTaskID();
+			" AND " + jobTable.taskID + "=" + simulationJobStatus.getTaskID() +
+			" AND " + jobTable.schedulerStatus + " NOT IN (" +
+				SimulationJobStatusPersistent.SchedulerStatus.COMPLETED.getDatabaseNumber() + "," +
+				SimulationJobStatusPersistent.SchedulerStatus.STOPPED.getDatabaseNumber() + "," +
+				SimulationJobStatusPersistent.SchedulerStatus.FAILED.getDatabaseNumber() + ")";
 	if (lg.isTraceEnabled()) {
 		lg.trace(sql);			
 	}
-	executeUpdate(con,sql);
+	return executeUpdate(con,sql);
 }
 }

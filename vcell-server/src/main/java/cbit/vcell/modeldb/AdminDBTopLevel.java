@@ -1146,6 +1146,14 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
         try {
             updateSimulationJobStatus(con, newSimulationJobStatus);
             con.commit();
+        } catch(UpdateSynchronizationException e){
+            // the row is already done; nothing was written. Expected when a writer's copy is stale, not a failure.
+            try {
+                con.rollback();
+            } catch(Throwable rbe){
+                lg.error("exception during rollback", rbe);
+            }
+            throw e;
         } catch(Throwable e){
             lg.error("failure in updateSimulationJobStatus()", e);
             try {
@@ -1170,7 +1178,13 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
      * Creation date: (10/6/2005 3:20:41 PM)
      */
     void updateSimulationJobStatus(Connection con, SimulationJobStatusPersistent newSimulationJobStatus) throws SQLException, UpdateSynchronizationException{
-        jobDB.updateSimulationJobStatus(con, newSimulationJobStatus);
+        int rowsChanged = jobDB.updateSimulationJobStatus(con, newSimulationJobStatus);
+        if (rowsChanged == 0){
+            throw new UpdateSynchronizationException("job status not updated, the job is already done (or missing) in the database: simKey="
+                    + newSimulationJobStatus.getVCSimulationIdentifier().getSimulationKey()
+                    + ", jobIndex=" + newSimulationJobStatus.getJobIndex() + ", taskID=" + newSimulationJobStatus.getTaskID()
+                    + ", attempted status=" + newSimulationJobStatus.getSchedulerStatus().getDescription());
+        }
         VCMongoMessage.sendSimJobStatusUpdate(newSimulationJobStatus);
     }
 
