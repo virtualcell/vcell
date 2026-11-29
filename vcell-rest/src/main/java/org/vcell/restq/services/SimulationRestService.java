@@ -35,7 +35,10 @@ public class SimulationRestService {
 
     public SimulationRestService(AgroalConnectionFactory agroalConnectionFactory) throws DataAccessException, SQLException {
         databaseServerImpl = new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory());
-        simulationDatabaseDirect = new SimulationDatabaseDirect(new AdminDBTopLevel(agroalConnectionFactory), databaseServerImpl, true);
+        // No job-status cache: sched writes job rows behind any cache held here, so a cached copy goes stale
+        // (a restart within 30 minutes was refused as "running already"). Only sched caches; every other
+        // process reads the database. docs/sched-status-guard-proposal.md, change C.
+        simulationDatabaseDirect = new SimulationDatabaseDirect(new AdminDBTopLevel(agroalConnectionFactory), databaseServerImpl, false);
         simulationDispatcherEngine = new SimulationDispatcherEngine();
         bioModelRestService = new BioModelRestService(this, databaseServerImpl);
     }
