@@ -8,8 +8,8 @@ fallback in `LocalUserMetaDbServerMessaging`).
 
 It covers the plan's three §4 groups: **Simulation run control** (RPC S1, S2), **Simulation status and
 jobs** (S3, S4; v0 `/simstatus`, `/simtask`, `/admin/jobs`) and **Events** (v0 `/events`; D-13 is
-decided). §6 lists every decision with a recommended default and, separately, the open questions for the
-lead architect.
+decided). §6 lists every decision with a recommended default, and the two questions the lead architect decided
+(2026-11-28: starts and stops go through a request table read by sched).
 
 Line numbers are from `master` at `8f8a7d1a57`, the pilot branch at `bd72c0f43d` and pyvcell's `main`. Where
 a behaviour was read from code and not run, the text says so.
@@ -182,7 +182,7 @@ admin operations: **Admin**).
 
 | # | Method and path | operationId | Success | Replaces |
 |---|---|---|---|---|
-| 1 | `POST /api/v2/simulations/{simulationId}/runs` | `startSimulationRun` | `201` `SimulationRun`, `Location: …/runs/{runId}` | S1, v1 `startSimulation` |
+| 1 | `POST /api/v2/simulations/{simulationId}/runs` | `startSimulationRun` | `202` `SimulationRunRequest` (start requested), `Location: …/run-requests/{requestId}` | S1, v1 `startSimulation` |
 | 2 | `GET /api/v2/simulations/{simulationId}/runs/{runId}` | `getSimulationRun` | `200` `SimulationRun` | |
 | 3 | `POST /api/v2/simulations/{simulationId}/runs/{runId}/stop` | `stopSimulationRun` | `202` `SimulationRun` (stop requested); `200` if the run had already ended | S2, v1 `stopSimulation` |
 | 4 | `GET /api/v2/simulations/{simulationId}/run-status` | `getSimulationRunStatus` | `200` `SimulationRunStatus` | S3 single, v1 `getSimulationStatus` |
@@ -193,6 +193,7 @@ admin operations: **Admin**).
 | 9 | `GET /api/v2/users/me/events` | `listMyEvents` | `200` `EventPage` | v0 `/events`, v1 `/export/status` |
 | 10 | `GET /api/v2/announcement` | `getAnnouncement` | `200` `Announcement`, `404` if none | the broadcast part of v0 `/events` |
 | 11 | `PUT` / `DELETE /api/v2/admin/announcement` | `replaceAnnouncement`, `deleteAnnouncement` | `200` `Announcement` / `204` | the out-of-repo broadcast sender |
+| 12 | `GET /api/v2/simulations/{simulationId}/run-requests/{requestId}` | `getSimulationRunRequest` | `200` `SimulationRunRequest`: `pending`, `accepted` (with `runId`) or `rejected` (with a problem) | |
 
 Notes:
 
@@ -290,7 +291,7 @@ database, never from the request.
 
 | Endpoint | Anonymous | Unlinked login | Owner | Group member (via a linking document) | Other user, simulation reachable (public) | Other user, not reachable | Admin (not owner) |
 |---|---|---|---|---|---|---|---|
-| 1 start | 401 | 403 `account-not-linked` | **201** | 403 | 403 | 404 | 403 |
+| 1 start, 12 request | 401 | 403 `account-not-linked` | **202 / 200** | 403 | 403 | 404 | 403 |
 | 2 get run | 200 if public | 200 if public | **200** | 200 | 200 | 404 | 200 |
 | 3 stop | 401 | 403 | **202 / 200** | 403 | 403 | 404 | **202 / 200** |
 | 4 run-status | 200 if public | 200 if public | **200** | 200 | 200 | 404 | 200 |
@@ -533,6 +534,9 @@ So:
    over RPC could start a second run or confuse the result. The error is reported. Problems map back to
    the exceptions the desktop already handles (`simulation-running`, `too-many-jobs` →
    `DataAccessException` with the problem's `detail`, as RPC's `RuntimeException` text reaches users today).
+   Start answers `202`: the facade returns a "start requested" `SimulationStatus` to `RunSims` at once (the
+   desktop already shows a waiting state), and the run's real status follows through events; a `rejected`
+   request (#12) is reported like an RPC start failure.
 3. **Status reads may fall back per call** on a transport failure (they are safe and repeatable). `400`
    and `413` are reported, never retried over RPC (the pilot's rule).
 4. **Events.** The session uses v2 events **or** v0 `/events` plus v1 `/export/status`, never both, so
@@ -551,8 +555,8 @@ So:
   v0 as today.
 - An old desktop against a new server keeps using RPC and v0, which keep working (plan §6).
 - The RPC handlers for S1-S4 stay until telemetry by client version shows no calls (D-24, plan Phase 7).
-- The RPC start and stop handlers in sched use the same shared code as v2 (§4.3), so they get the
-  scan-count fix and the event writes too.
+- The RPC start and stop handlers in sched use the same shared code as v2 (§4.3), so they get the event
+  writes too.
 
 ### 4.2 pyvcell
 
@@ -560,7 +564,7 @@ pyvcell is generated from its own trimmed spec (`scripts/openapi.yaml`, generato
 `tools/openapi.yaml`. Changes, in pyvcell's repository:
 
 1. Add the v2 operations it uses (#1, #3, #4, optionally #9) to its spec and regenerate.
-2. `vcml_remote.py` starts with #1 and keeps the returned `runId`, so it waits for **that** run and not
+2. `vcml_remote.py` starts with #1, polls the returned request (#12) until it has a `runId`, and waits for **that** run and not
    for an earlier one. It polls #4 by simulation id alone (no BioModel id), finishes on `completed`,
    `failed`, `stopped` and requires `hasData` for success.
 3. Expose stop (`SimulationJob.stop()`), which pyvcell has never had.
@@ -572,22 +576,31 @@ pyvcell is generated from its own trimmed spec (`scripts/openapi.yaml`, generato
 
 This is what removes the duplicate:
 
-1. **Shared start code in vcell-server** (`SimulationRunControl.startRun(user, simKey)`):
-   - looks up the simulation and its owner in the database;
-   - computes the job count as the scan count of the stored simulation (`SimulationRep.getScanCount()`; `SimulationRep` also carries
-     the `SolverTaskDescription`);
-   - applies the per-scan limit, with admin from the database;
-   - inserts the new task rows and their `simulation-job` events in one transaction.
+**Sched is the only writer of job rows, for starts and stops alike** (decided 2026-11-28, O-1 and O-2).
+vcell-rest never writes `vc_simulationjob`; it records a request, and sched carries it out.
 
-   v2 #1, v1 `startSimulation` and sched's RPC `startSimulation` all call it. Inserting a **new** task row
-   from outside sched is safe for sched's cache, which is keyed by task id (§1.2).
-2. **Stop goes through sched.** An existing task row has a single writer, sched, so its cache stays right
-   (§1.2). v2 #3 and v1 `stopSimulation` record a **stop request**. Sched picks it up in its dispatch pass
-   (at most 5 s) and runs its existing `onStopRequest` plus `killJobs`, exactly as the RPC path does
-   today: `STOPPED` status, service-control message, batch-job kill, event. How the request reaches sched
-   is the one open question of this design (O-1); the default is a small request table that sched reads
-   on each pass.
-3. **Delete** `vcell-rest/.../Simulations/SimulationStateMachine.java`, `SimulationDispatcherEngine.java`
+1. **A run-request table, `vc_simrunrequest`** (Oracle and PostgreSQL DDL per
+   `docs/database-design-patterns.md`): request id (from the key sequence), simulation key, kind
+   (`START` / `STOP`), the requesting user (from the database, never the request), the run id for a stop,
+   state (`PENDING`, `ACCEPTED`, `REJECTED`), the problem slug of a rejection, the run id an accepted start
+   created, and created/processed times. Rows are kept about as long as the event log (§3.4), then cleaned.
+2. **vcell-rest records the request** after authorizing the caller (§2.4). It answers obvious conflicts at
+   once (`409 simulation-running` when a run is active or a start is already pending), and otherwise
+   `202` with the request; the client polls #12 (or reads the `simulation-job` events) for the outcome.
+3. **Sched processes requests in its dispatch pass** (at most 5 s), one at a time, in request-id order:
+   - **start** → the shared start code (`SimulationRunControl.startRun(user, simKey)` in vcell-server): look
+     up the simulation and owner in the database; job count = the stored simulation's scan count
+     (`SimulationRep.getScanCount()`); apply the per-scan limit with admin from the database; insert the task
+     rows and their `simulation-job` events, and mark the request `ACCEPTED` with its run id, in one
+     transaction. A conflict or limit marks it `REJECTED` with the problem slug. Because sched handles
+     requests serially, concurrent starts cannot both create rows.
+   - **stop** → its existing `onStopRequest` plus `killJobs`, exactly as the RPC path does today: `STOPPED`
+     status, service-control message, batch-job kill, event; request `ACCEPTED`. A stop of an ended run is a
+     no-op, `ACCEPTED`.
+   Sched's RPC start and stop keep calling the same code directly (sched already is the writer).
+4. **v1 keeps its synchronous contract** by recording the request and waiting for its outcome (polling the
+   row, up to a bounded time of about 15 s, then `503`). Its responses do not change.
+5. **Delete** `vcell-rest/.../Simulations/SimulationStateMachine.java`, `SimulationDispatcherEngine.java`
    and the v1-only records once v1 delegates (the records stay only as v1's response types). Turn off the
    status cache in vcell-rest's `SimulationDatabaseDirect` (`SimulationRestService.java:38`).
 
@@ -627,8 +640,12 @@ This is what removes the duplicate:
 
 ### 5.3 Run control and state machine
 
-- **Two concurrent `POST …/runs`:** one `201`, one `409`, one set of task rows (PostgreSQL testcontainer,
-  two threads).
+- **Two concurrent `POST …/runs`:** at most one request is accepted by sched and one set of task rows is
+  created; the other gets `409 simulation-running` at request time or ends `rejected` with that problem
+  (PostgreSQL testcontainer, two threads).
+- **Start through sched:** a start request leads, within one dispatch pass, to the task rows, the
+  `simulation-job` events and the request marked `accepted` with its `runId`; a request over the per-scan
+  limit ends `rejected` with `too-many-jobs`.
 - **Stop through sched** (`SimulationDispatcherTest`, mocked HTC proxy and message session): a stop request
   leads to `STOPPED`, a service-control message, `killJobs("_<simKey>_")` and one event, within one
   dispatch pass. A repeated stop is a no-op.
@@ -673,7 +690,7 @@ This is what removes the duplicate:
 | P5-1 | Resource model | a **run** per start (`/simulations/{id}/runs/{runId}`), `runId` = task-id user counter | style §1.1 already names it; the counter exists in every job row, so no table |
 | P5-2 | Where the job count comes from | the server: the scan count of the stored simulation; never the client | one rule for every path; trials are inside a job, not jobs (§1.2) |
 | P5-3 | Stop | named action `POST …/runs/{runId}/stop`, listed in style §1.1 | stopping keeps the run and its partial data; `DELETE` would promise removal; a `PATCH` of a desired state hides that a kill follows |
-| P5-4 | Start/stop responses | start `201` + run; stop `202` + run (`200` if already ended) | start creates the rows synchronously; stop completes in sched's next pass |
+| P5-4 | Start/stop responses | start `202` + `SimulationRunRequest` (poll #12 for the `runId`); stop `202` + run (`200` if already ended) | both are carried out by sched in its next pass (O-1, O-2 decided) |
 | P5-5 | Batch status | document-scoped views (#5/#6) beside the single read (#4) | matches the desktop's only batch use; authorization is one document check (§10.4) instead of one per id |
 | P5-6 | Who may stop | owner and admin; start: owner only | admins already stop runaway jobs (CLI); a start acts as the owner |
 | P5-7 | Status visibility | reachability, anonymous included; host and batch id for owner/admin only | status is metadata of results, which style §10.3 makes reachable |
@@ -694,9 +711,11 @@ This is what removes the duplicate:
 | P5-22 | Desktop fallback | one capability decision per session for all Phase 5 calls; start/stop never fall back per call | a 404 is ambiguous for id paths (§4.1); a repeated start or stop is not harmless |
 | P5-23 | v0 `/events` during transition | sched keeps publishing on JMS; the api pod keeps collecting | released desktops keep working until telemetry retires v0 |
 
-### 6.2 Open questions for the lead architect
+### 6.2 Questions decided by the lead architect
 
-These have no default that the code alone justifies:
+**Decided 2026-11-28: option A for both. Stops and starts go through a request table (`vc_simrunrequest`)
+that sched reads on each dispatch pass; sched is the only writer of job rows (§4.3).** The analysis is kept
+below for the record.
 
 **O-1. How vcell-rest hands a stop to sched.** Sched has to stay the only writer of an existing job row
 (§1.2), so a v2 stop must reach it. The options:
@@ -726,7 +745,7 @@ generated clients.
 | # | PR | Contents | Size |
 |---|---|---|---|
 | 1 | Characterize today | the two §5.2 tests (v1 stop overwritten, `All`-addressed aborts), marked expected-to-fail where they fail | ~300 |
-| 2 | One state machine | `SimulationRunControl` (start: scan count, limit, owner from DB) in vcell-server; the stop channel chosen in O-1 (default: `vc_simrunrequest` + sched pass + Oracle DDL); v1 start/stop delegate; delete vcell-rest's copies; cache off in vcell-rest. §5.2 tests pass | ~700 added, ~800 deleted |
+| 2 | One state machine | `SimulationRunControl` (start: scan count, limit, owner from DB) in vcell-server; `vc_simrunrequest` (start and stop) + sched pass + Oracle DDL, v1 waiting on the request; v1 start/stop delegate; delete vcell-rest's copies; cache off in vcell-rest. §5.2 tests pass | ~700 added, ~800 deleted |
 | 3 | Event log store | `EventLogTable`, DbDriver/TopLevel methods (insert with the status update; poll; cleanup), multi-column index helper, `init.sql` regenerated, Oracle DDL, sched writes `simulation-job` events (with JMS unchanged), cleanup job; §5.4 store tests | ~700 |
 | 4 | DTOs and mappers | `org.vcell.api.dto.simulations`/`events` records, catalogue entries, mappers and round-trip tests; style guide amendments (§1.1 stop action, §9.2 `410`, D-11 rule) | ~700 |
 | 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients | ~1,000 |

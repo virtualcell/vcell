@@ -434,7 +434,7 @@ Run control (#2184), status and jobs, events (D-13), and result delivery for asy
 exports. Could move earlier: start/stop already exist on v1, and pyvcell already depends on them.
 Events must land before the desktop can drop v0 entirely.
 
-Design: [`api-v2-run-control-design.md`](api-v2-run-control-design.md) (proposed 2026-11-28).
+Design: [`api-v2-run-control-design.md`](api-v2-run-control-design.md) (proposed 2026-11-28). _Decided 2026-11-28: starts and stops go through a request table (`vc_simrunrequest`) that sched reads on each dispatch pass; sched is the only writer of job rows; v2 start answers `202` with a request to poll._
 
 ### Phase 6 — Desktop cut-over and release
 
