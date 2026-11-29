@@ -1,6 +1,7 @@
 package cbit.vcell.math;
 
 import cbit.vcell.biomodel.BioModel;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import cbit.vcell.mapping.SimulationContext;
 import cbit.vcell.resource.PropertyLoader;
 import cbit.vcell.xml.XMLSource;
@@ -47,6 +48,7 @@ import static org.junit.jupiter.api.Assertions.fail;
  * over - it cannot see the re-keying, because re-keying is governed by exact equality.
  */
 @Tag("Fast")
+@ResourceLock("vcellGlobalConfig") // sets vcell.installDir, which other Fast tests set and clear
 public class MathDescriptionSaveRoundTripTest {
 
     /**
