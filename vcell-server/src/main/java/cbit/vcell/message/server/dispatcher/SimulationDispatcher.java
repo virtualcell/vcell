@@ -368,6 +368,9 @@ public class SimulationDispatcher {
 								}
 								simDispatcherEngine.onDispatch(sim, jobStatus, simulationDatabase, dispatcherQueueSession_int);
 								bDispatchedAnyJobs = true;
+							} catch (UpdateSynchronizationException e) {
+								// the job was stopped (e.g. through v1) after this pass read it as WAITING; leave it stopped
+								lg.warn("dispatch not applied for simKey="+vcSimID+", jobId="+jobStatus.getJobIndex()+", taskId="+jobStatus.getTaskID()+": "+e.getMessage());
 							} catch (Exception e) {
 								lg.error("failed to dispatch simKey="+vcSimID+", jobId="+jobStatus.getJobIndex()+", taskId="+jobStatus.getTaskID(), e);
 								final String failureMessage = FAILED_LOAD_MESSAGE + e.getMessage();

@@ -150,6 +150,9 @@ public class SimulationDispatcherEngine {
             int jobIndex = workerEvent.getJobIndex();
             SimulationStateMachine simStateMachine = getSimulationStateMachine(simKey, jobIndex);
             simStateMachine.onWorkerEvent(workerEvent, simulationDatabase, session);
+        } catch (UpdateSynchronizationException ex) {
+            // the job is already done in the database (e.g. stopped through v1); the event is dropped
+            lg.warn("worker event not applied: {}", ex.getMessage());
         } catch (Exception ex) {
             lg.error(ex.getMessage(),ex);
         }
@@ -162,6 +165,8 @@ public class SimulationDispatcherEngine {
             int jobIndex = jobStatus.getJobIndex();
             SimulationStateMachine simStateMachine = getSimulationStateMachine(simKey, jobIndex);
             simStateMachine.onSystemAbort(jobStatus, failureMessage, simulationDatabase, session);
+        } catch (UpdateSynchronizationException ex) {
+            lg.warn("system abort not applied: {}", ex.getMessage());
         } catch (Exception ex) {
             lg.error(ex.getMessage(),ex);
         }

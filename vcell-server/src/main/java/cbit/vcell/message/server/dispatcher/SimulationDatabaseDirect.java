@@ -95,6 +95,7 @@ public class SimulationDatabaseDirect implements SimulationDatabase {
 	private interface SimpleJobStatusCache {
 		SimStatusCacheEntry get(SimJobStatusKey simJobStatusKey);
 		void put(SimJobStatusKey simJobStatusKey, SimStatusCacheEntry simStatusCacheEntry);
+		void invalidate(SimJobStatusKey simJobStatusKey);
 	}
 	
 	private static class SimpleJobStatusCache_DONT_CACHE implements SimpleJobStatusCache {
@@ -108,6 +109,10 @@ public class SimulationDatabaseDirect implements SimulationDatabase {
 
 		@Override
 		public void put(SimJobStatusKey simJobStatusKey, SimStatusCacheEntry simStatusCacheEntry) {
+		}
+
+		@Override
+		public void invalidate(SimJobStatusKey simJobStatusKey) {
 		}
 		
 	};
@@ -134,6 +139,11 @@ public class SimulationDatabaseDirect implements SimulationDatabase {
 			if (simStatusCacheEntry.jobStatus.getServerID().equals(VCellServerID.getSystemServerID())){
 				map.put(simJobStatusKey,simStatusCacheEntry);
 			}
+		}
+
+		@Override
+		public void invalidate(SimJobStatusKey simJobStatusKey) {
+			map.invalidate(simJobStatusKey);
 		}
 		
 	};
@@ -216,9 +226,16 @@ public class SimulationDatabaseDirect implements SimulationDatabase {
 	@Override
 	public void updateSimulationJobStatus(SimulationJobStatus newSimulationJobStatus, StateInfo stateInfo) throws DataAccessException, UpdateSynchronizationException, SQLException {
 		SimulationJobStatusPersistent newSimulationJobStatusDb = translateToSimulationJobStatusPersistent(newSimulationJobStatus);
-		adminDbTopLevel.updateSimulationJobStatus(newSimulationJobStatusDb,true);
-
 		SimJobStatusKey key = new SimJobStatusKey(newSimulationJobStatus.getVCSimulationIdentifier().getSimulationKey(), newSimulationJobStatus.getJobIndex(), newSimulationJobStatus.getTaskID());
+		try {
+			adminDbTopLevel.updateSimulationJobStatus(newSimulationJobStatusDb,true);
+		} catch (UpdateSynchronizationException e) {
+			// The database row is already done, written by another process (e.g. a v1 stop from vcell-rest)
+			// or by this one through a different path. Our cached copy is stale: drop it so the next read
+			// goes to the database and the state machine sees the real status.
+			cache.invalidate(key);
+			throw e;
+		}
 		cache.put(key, new SimStatusCacheEntry(newSimulationJobStatus,stateInfo));
 	}
 
