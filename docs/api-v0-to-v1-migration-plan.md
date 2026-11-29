@@ -437,6 +437,8 @@ series and derived data → bulk results. Measure payload size and latency again
 for the desktop's data viewer and the field viewer before switching the desktop. This phase also
 delivers what the hosted field viewer needs (§7).
 
+Design of the first group (dataset metadata, and the D-22 area runtime switch): [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) (proposed 2026-11-28).
+
 ### Phase 4 — Database families
 
 Sharing, curation, simulation document, references, dictionary, (testing framework if kept).
