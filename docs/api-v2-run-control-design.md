@@ -1,0 +1,737 @@
+# API v2 Phase 5: run control, status and jobs, events (design)
+
+Status: **proposed**, 2026-11-28. Nothing here is built. It designs plan Phase 5
+([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5) under the rules of
+[`api-style-guide.md`](api-style-guide.md), and follows the pilot's patterns (`GET`/`PUT
+/api/v2/users/me/preferences`, PR #2275: `org.vcell.restq.v2`, `vcell-api-dto`, `vcell-api-mapping`, the
+fallback in `LocalUserMetaDbServerMessaging`).
+
+It covers the plan's three §4 groups: **Simulation run control** (RPC S1, S2), **Simulation status and
+jobs** (S3, S4; v0 `/simstatus`, `/simtask`, `/admin/jobs`) and **Events** (v0 `/events`; D-13 is
+decided). §6 lists every decision with a recommended default and, separately, the open questions for the
+lead architect.
+
+Line numbers are from `master` at `8f8a7d1a57`, the pilot branch at `bd72c0f43d` and pyvcell's `main`. Where
+a behaviour was read from code and not run, the text says so.
+
+---
+
+## 1. Today's behaviour
+
+### 1.1 Three paths to start, stop and status
+
+| | RPC (desktop) | v0 REST (no in-repo caller) | v1 (pyvcell) |
+|---|---|---|---|
+| **Start** | `RpcSimServerProxy.startSimulation(user, vcSimID, numJobs)` (`vcell-core/.../bootstrap/client/RpcSimServerProxy.java:67-69`) → JMS → sched `SimulationServiceImpl.startSimulation` (`vcell-server/.../dispatcher/SimulationDispatcher.java:138-166`) | `RestDatabaseService.startSimulation` (`vcell-api/.../server/RestDatabaseService.java:196-226`), forwards to the same sched method over RPC | `POST /api/v1/Simulation/{simID}/startSimulation` (`vcell-rest/.../handlers/SimulationResource.java:42-58`) → `SimulationRestService.startSimulation` (`.../services/SimulationRestService.java:93-103`) → **vcell-rest's own copy of the state machine**, in-process |
+| **Stop** | `stopSimulation(user, vcSimID)` (`RpcSimServerProxy.java:81-83`) → sched (`SimulationDispatcher.java:112-136`) | `RestDatabaseService.java:228-257`, forwards to sched over RPC | `POST .../stopSimulation` (`SimulationResource.java:60-75`) → `SimulationRestService.java:105-110` → the copy |
+| **Status** | `getSimulationStatus(user, KeyValue[])` and `(user, KeyValue)` (`RpcSimServerProxy.java:92-105`), **answered inside the api pod** from the database (`vcell-api/.../rpc/RpcRestlet.java:230-235` → `RestDatabaseService.java:124-130`); never reaches sched | `/simstatus` (`RestDatabaseService.java:817-880`) | `GET .../simulationStatus?bioModelID=` (`SimulationResource.java:77-93`) → `SimulationRestService.java:112-120`; needs a BioModel id, ignores `mathModelID` |
+| **Job list** | `getSimpleJobStatus(user, SimpleJobStatusQuerySpec)` (`RpcSimServerProxy.java:113-115`) → sched (`SimulationDispatcher.java:202-218`) | `/simtask` (`RestDatabaseService.java:757-815`), `/admin/jobs` (`vcell-api/.../admin/AdminJobsRestlet.java`) | none |
+
+### 1.2 What each path actually does
+
+**Start.**
+
+- **Scan count.** RPC takes the count from the client; the desktop sends `sim.getJobCount()`
+  (`vcell-client/.../task/RunSims.java:264`), which is `getScanCount() * getNumTrials()`
+  (`vcell-core/.../solver/Simulation.java:560-562`). v0 REST and v1 take it from the database,
+  `SimulationRep.getScanCount()` (`vcell-server/.../modeldb/SimulationRep.java:58-66`), which multiplies the
+  scan sizes of the math overrides and **ignores the number of trials**. So v1 and v0 REST start
+  `scanCount` jobs where the desktop starts `scanCount × numTrials`: for a multi-trial stochastic run they start
+  too few. (Read from code.)
+- **Per-scan limit.** All paths share the check: a non-admin with more jobs than `maxJobsPerScan` gets one
+  `FAILED` job status, not an error (sched `SimulationDispatcherEngine.java:101-110`, copy
+  `vcell-rest/.../Simulations/SimulationDispatcherEngine.java:85-91`). Admin comes from the database's special
+  users (sched `:74-75`, copy `:62-63`).
+- **Already running.** `saveSimulationStartRequest` throws a `RuntimeException` when the latest task of a
+  job is not done (sched `SimulationStateMachine.java:428-433`). Two concurrent starts compute the same new
+  task id, and the database's `sim_job_task_unique UNIQUE(simref,jobindex,taskid)`
+  (`vcell-server/.../messaging/db/SimulationJobTable.java:39-45`) refuses the second insert. Over v1 neither
+  exception is mapped, so a second start is a `500`.
+- **Wake-up.** RPC wakes sched's dispatch thread at once (`SimulationDispatcher.java:150-159`); v1 does not,
+  so a v1 start waits for the next pass, at most 5 s (`:389-393`).
+- **Client messages.** Sched publishes each new job status on the client status topic
+  (`StatusMessage.sendToClient`, `SimulationStateMachine.java:415`); v1 passes a `null` session and publishes
+  nothing (`SimulationRestService.java:98-99`). Later transitions come from sched either way.
+
+**Stop.**
+
+- **RPC** (`SimulationDispatcher.java:112-136`): the state machine writes `STOPPED`, sends a
+  `StopSimulation` message on the service-control topic, which running solvers listen to
+  (`SimulationStateMachine.java:575-584`; consumer `SimulationControllerImpl.java:323`,
+  `JavaSimulationExecutable.java:114-122`), and then **kills the batch jobs** by name
+  (`htcProxy.killJobs("_" + simKey + "_")`, `SimulationDispatcher.java:128-133`).
+- **v1**: writes `STOPPED` to the database only. The service-control message is commented out
+  (copy `SimulationStateMachine.java:535-544`) and nothing is killed.
+- **Does sched kill it later?** Its `ZombieKiller` runs every minute (`SimulationDispatcher.java:421`) and
+  kills a batch job whose database status is done only when no worker event has arrived for
+  `INTERVAL_HTCJOBKILL_DONE_TIMEOUT_MS` = 10 minutes (`:530-547`, `MessageConstants.java:64`). Every worker
+  event resets that clock, even ones it then ignores (`SimulationStateMachine.java:341`), and solvers send
+  progress every 5 s (`MessageConstants.java:67`, `JavaSimulationExecutable.java:267`). So a solver that keeps
+  reporting is not killed. (Read from code.)
+- **Worse: sched can undo a v1 stop.** Sched's `SimulationDatabaseDirect` caches job statuses for 30 minutes
+  after last access (`SimulationDatabaseDirect.java:116-139`). It reads the latest status cache-first
+  (`:153-179`; "assume cache is more recent", `:366`) and refreshes the cache on every update it writes
+  (`:217-224`). After v1 writes `STOPPED`, sched's next progress event for that job still finds `RUNNING`
+  in its cache, accepts the event and writes `RUNNING` back (`SimulationStateMachine.java:350-376`). The
+  update has no check on the previous state (`SimulationJobDbDriver.java:973-990`). **A v1 stop of a
+  reporting job is overwritten within seconds and the job runs to completion.** (Read from code, not
+  reproduced; build step 1 reproduces it first.)
+- vcell-rest builds its own `SimulationDatabaseDirect` with that cache enabled
+  (`SimulationRestService.java:38`). It is the only process besides sched that does; every other caller
+  passes `false`. Its cache goes stale the same way: a v1 start caches the new task as `WAITING`, and a
+  restart of the same simulation on the same pod within 30 minutes may find that stale `WAITING` and refuse
+  with "running already". (Read from code.)
+
+**Return types.**
+
+- RPC start, stop and status return a domain `SimulationStatus` (Java-serialized): the aggregate over a
+  simulation's jobs.
+- v1 start and stop return `ArrayList<StatusMessage>`, one per job; stop adds a `null` entry for a job that
+  is no longer active when its turn comes (copy `SimulationDispatcherEngine.java:115-124`,
+  `SimulationStateMachine.java:557`). `StatusMessage` wraps
+  `SimulationJobStatusRecord`, whose fields are domain types (`VCSimulationIdentifier`, `SimulationMessage`):
+  the v1 schemas `StatusMessage`, `SimulationJobStatusRecord`, `SchedulerStatus`, `DetailedState` in
+  `tools/openapi.yaml`.
+- v1 status returns `SimulationStatusPersistentRecord {status, details, hasData}`
+  (`vcell-rest/.../Simulations/SimulationStatusPersistentRecord.java`), whose enum copies the twelve aggregate
+  values of `SimulationStatus` (`vcell-core/.../server/SimulationStatus.java:26-38`), including the
+  client-only `NOT_SAVED`, `START_REQUESTED`, `STOP_REQUESTED`.
+
+**Aggregation rule** (`SimulationStatus.java:296-344`), which the v2 aggregate must reproduce for the
+equivalence test:
+
+- the status is the highest of the job states in the order WAITING < QUEUED < DISPATCHED < RUNNING <
+  COMPLETED < FAILED < STOPPED;
+- but if any job is still active, it is RUNNING;
+- the details come from the job that set the status.
+
+### 1.3 The duplicate state machine, measured
+
+- `vcell-rest/.../Simulations/` holds copies of sched's `SimulationStateMachine` (623 vs 624 lines) and
+  `SimulationDispatcherEngine` (150 vs 169), made on 2024-06-19 (`d7a0619c70` "Copied Simulation Controll
+  Classes").
+- `diff` reports **365 differing lines** in the state machine. Sched was refactored later (`62f1176fca`,
+  2024-09: the `CurrentState` helper, `isWorkerEventOkay`, `produceStateFromWorkerEvent`); the copy keeps
+  the earlier form.
+- Of sched's last four changes, three were hand-copied into vcell-rest (`dc180febf3`, `44cc2b12c3`,
+  `0ea1c570e2`), and one was not (`25a7d7bf6e`, estimated time).
+- The copy's engine keeps its per-job state machines in a plain `HashMap` inside an `@ApplicationScoped`
+  bean (copy `SimulationDispatcherEngine.java:30`), with no synchronization across requests.
+- Its per-object `synchronized` does nothing across vcell-rest replicas, or between vcell-rest and sched.
+- Only the start and stop transitions of the copy are reachable from v1. Its worker-event, dispatch and
+  abort code is dead.
+
+### 1.4 Who calls what
+
+| Caller | Start / stop | Status | Jobs | Events |
+|---|---|---|---|---|
+| **Desktop** | RPC S1/S2 through `ClientJobManager` (`vcell-apiclient/.../server/ClientJobManager.java:173-210`, which retries once on a transport failure) and `ViewJobsPanel.java:328`; facade `LocalSimulationControllerMessaging` (in **vcell-core**, `.../bootstrap/client/LocalSimulationControllerMessaging.java:46-79`), built in `LocalVCellConnectionMessaging.java:64-70` | RPC S3: batch on model open (`vcell-core/.../clientdb/ClientDocumentManager.java:655-666` BioModel, `:1000-1010` MathModel, `:1679-1712`), single on a cache miss (`:1148-1166`). Afterwards the cache is kept current from events only (`:2646-2648`); there is no periodic status poll | RPC S4 from the "Simulation jobs" dialog (`ViewJobsPanel.java:348-384`; columns `SimulationJobsTableModel.java:41-43`) | v0 `/events` every 3 s (`vcell-apiclient/.../server/AsynchMessageManager.java:62,144`), plus v1 `/export/status` in the same poll (`:148-152`) |
+| **pyvcell** | v1 start only (`pyvcell/vcml/vcml_remote.py:203`), ignores the reply; never stops | v1 status with `bio_model_id` every 5 s, no timeout by default; terminal = `COMPLETED`/`FAILED`/`STOPPED`, `hasData` unused (`vcml_remote.py:29,239-256`; `session.py:59-62`) | none | none (polls v1 `/export/status` for exports, `vcml_remote.py:118-149`) |
+| **webapp-ng** | none (the generated `simulation-resource.service.ts` is unused) | none | none | none |
+| **vcell-admin CLI** | none (its `killjobs` goes through the broker) | none | `/admin/jobs` (`docker/swarm/vcell-admin/vcell_admin/cli.py:189`) | none |
+| **Old AngularJS pages** (`vcell-api/webapp`) | none | `/simstatus` (`sims/sims-controllers.js:13`) | | |
+| **Tests** | `vcell-rest/.../apiclient/SimulationApiTest.java:142-155` (v1 start, status, stop) | | | |
+
+The desktop's status details dialog shows compute host and batch job id for each job
+(`SimulationStatusDetailsTableModel.java:31,149,176-179`).
+
+### 1.5 Events today
+
+**v0 `/events`** (`EventsRestlet.java:37-44`, `RestEventService.java`):
+
+- **Collection.** The api pod subscribes to the client status topic on ActiveMQ Classic
+  (`ClientTopicMessageCollector`) and appends events to a **static, unbounded, in-memory deque**
+  (`RestEventService.java:89-90,103-108`).
+- **Event kinds.** Sim-job status (from sched), export and data-job events (from the data service,
+  `SimDataServer.java:131-146`), and broadcasts. Broadcasts have no sender in the repository: they arrive
+  as ActiveMQ text messages (`ClientTopicMessageCollector.java:140-148`).
+- **Cursor.** Each pod stamps events with **its own wall clock** (`:105`). The client's cursor is the
+  largest timestamp it has seen, kept in a static `AtomicLong` that starts at 0
+  (`RemoteProxyVCellConnectionFactory.java:77,109-121`). Two replicas, a restart or clock skew lose or
+  repeat events.
+- **Filtering.** By user name, or a null user for broadcasts (`RestEventService.java:199-211`). Events
+  that sched addresses to the user `All` (system aborts, `SimulationStateMachine.java:617`) match no one,
+  so **a job failed by sched never reaches the desktop as an event**; only a later status read shows it.
+  (Read from code.)
+- **Broadcasts.** A new broadcast replaces the previous one, and "clear" removes it (`:151-169`). Because
+  the deque keeps it, a client that connects later still sees the current broadcast.
+
+**v1 export events** (`ExportResource.java:76-84`): the export pod alone (`ExportStatusListener.java:22`,
+`@IfBuildProperty vcell.exporter`) collects export events from the AMQP `client-status` address into
+another unbounded in-memory map, stamped with server time (`ExportEventQueue.java:16-24`). The desktop's
+cursor for it is the **client's** clock, in whole seconds (`AsynchMessageManager.java:148-152`).
+
+---
+
+## 2. Proposed v2 resources
+
+All paths are in the **core** area (`/api/v2/...`, plan D-22): status and run control are small
+database-bound requests; results stay in the `data` area. All bodies are `vcell-api-dto` records in a new
+sub-package `org.vcell.api.dto.simulations` (runs, status, jobs) and `org.vcell.api.dto.events`; mappers in
+`org.vcell.api.mapping.simulations` and `...events`. Tag: **Simulations** (events: **Users & accounts**;
+admin operations: **Admin**).
+
+### 2.1 Endpoints
+
+| # | Method and path | operationId | Success | Replaces |
+|---|---|---|---|---|
+| 1 | `POST /api/v2/simulations/{simulationId}/runs` | `startSimulationRun` | `201` `SimulationRun`, `Location: …/runs/{runId}` | S1, v1 `startSimulation` |
+| 2 | `GET /api/v2/simulations/{simulationId}/runs/{runId}` | `getSimulationRun` | `200` `SimulationRun` | |
+| 3 | `POST /api/v2/simulations/{simulationId}/runs/{runId}/stop` | `stopSimulationRun` | `202` `SimulationRun` (stop requested); `200` if the run had already ended | S2, v1 `stopSimulation` |
+| 4 | `GET /api/v2/simulations/{simulationId}/run-status` | `getSimulationRunStatus` | `200` `SimulationRunStatus` | S3 single, v1 `getSimulationStatus` |
+| 5 | `GET /api/v2/biomodels/{bioModelId}/simulation-run-statuses` | `listBioModelSimulationRunStatuses` | `200` `SimulationRunStatuses` | S3 batch (model open) |
+| 6 | `GET /api/v2/mathmodels/{mathModelId}/simulation-run-statuses` | `listMathModelSimulationRunStatuses` | `200` `SimulationRunStatuses` | S3 batch |
+| 7 | `GET /api/v2/users/me/simulation-jobs` | `listMySimulationJobs` | `200` `SimulationJobPage` | S4, v0 `/simtask`, `/simstatus` |
+| 8 | `GET /api/v2/admin/simulation-jobs` | `listSimulationJobs` | `200` `SimulationJobPage` | v0 `/admin/jobs` |
+| 9 | `GET /api/v2/users/me/events` | `listMyEvents` | `200` `EventPage` | v0 `/events`, v1 `/export/status` |
+| 10 | `GET /api/v2/announcement` | `getAnnouncement` | `200` `Announcement`, `404` if none | the broadcast part of v0 `/events` |
+| 11 | `PUT` / `DELETE /api/v2/admin/announcement` | `replaceAnnouncement`, `deleteAnnouncement` | `200` `Announcement` / `204` | the out-of-repo broadcast sender |
+
+Notes:
+
+- **A run** is one start of a simulation: the set of job rows (one per job index) created by one start
+  request. `runId` is the task id's user counter, `taskId >> 4` (`SimulationStatus.java:68-70`: bits 4-31
+  count user submits, bits 0-3 count retries), so it already exists in `vc_simulationjob` and needs no new
+  table. It is unique within its simulation.
+- **#3 is a named action**, and so needs a listing in style §1.1. Reason: stopping keeps the run, its
+  partial results and its history; `DELETE …/runs/{runId}` would promise to remove them. See §6, P5-3.
+- **#5 and #6 are aggregate views** (style §1.3), built for a measured need: the desktop reads the status
+  of every simulation of a document when it opens one (§1.4). Each sits beside #4. Access is decided once,
+  on the document (§2.4).
+- **Run history** (`GET …/runs`) is left out: no client needs it. Add it later, paginated.
+- **No `wait` or long-poll flag** on #4 (style §1.3). pyvcell polls #4 or reads #9.
+
+### 2.2 Records (all names checked against `tools/openapi.yaml`; none is a v1 schema name)
+
+```java
+// org.vcell.api.dto.simulations
+enum JobState { WAITING, QUEUED, DISPATCHED, RUNNING, COMPLETED, STOPPED, FAILED, UNKNOWN }
+        // one job; wire values lowercase; UNKNOWN for tolerance (style §2.2 rule 1), never sent
+enum SimulationState { NEVER_RAN, WAITING, QUEUED, DISPATCHED, RUNNING, COMPLETED, STOPPED, FAILED, UNKNOWN }
+        // aggregate over a run's jobs, by the §1.2 rule; NEVER_RAN when no run exists
+
+record SimulationJob(String simulationId, String runId, int jobIndex, String taskId, JobState state,
+        String message,          // the job's status message (SimulationMessage display text)
+        Double progress,         // 0..1, from the stored progress message; null when not running
+        OffsetDateTime submittedAt, OffsetDateTime startedAt, OffsetDateTime updatedAt, OffsetDateTime endedAt,
+        boolean hasData, String site,
+        String computeHost,      // owner and admin only; null for other readers
+        String batchJobId)       // owner and admin only
+record SimulationRun(String simulationId, String runId, String ownerId, String ownerName,
+        SimulationState state, int jobCount, boolean stopRequested,
+        OffsetDateTime submittedAt, boolean hasData, List<SimulationJob> jobs)
+record SimulationRunStatus(String simulationId, SimulationState state, String detail, boolean hasData,
+        SimulationRun latestRun) // null when NEVER_RAN
+record SimulationRunStatuses(List<SimulationRunStatus> statuses)   // one per simulation the document links
+record SimulationJobSummary(String simulationId, String simulationName, String runId, int jobIndex,
+        String taskId, JobState state, String message, String solver, OffsetDateTime submittedAt,
+        boolean hasData, String site, DocumentLink document,
+        String ownerName)        // admin query only
+record DocumentLink(String bioModelId, String bioModelName, String applicationName,
+        String mathModelId, String mathModelName)  // exactly one of the two kinds is set
+record SimulationJobPage(List<SimulationJobSummary> items, String nextCursor)  // nextCursor null on the last page
+
+// org.vcell.api.dto.events
+sealed interface Event permits SimulationJobEvent, ExportJobEvent, AnnouncementEvent   // discriminator "type"
+record SimulationJobEvent(String type /*"simulation-job"*/, String eventId, OffsetDateTime occurredAt,
+        SimulationJob job)
+record ExportJobEvent(String type /*"export-job"*/, String eventId, OffsetDateTime occurredAt,
+        String exportJobId, String simulationId, ExportJobState state, Double progress, String format,
+        String location)
+record AnnouncementEvent(String type /*"announcement"*/, String eventId, OffsetDateTime occurredAt,
+        String message)          // null message = cleared
+record EventPage(List<Event> items, String nextCursor, boolean hasMore)
+record Announcement(String message, OffsetDateTime updatedAt)
+enum ExportJobState { STARTED, ASSEMBLING, PROGRESS, COMPLETED, FAILED, UNKNOWN }
+```
+
+- **Ids are strings** (style §2.1 rule 2). `runId` and `taskId` are strings too, so the encoding can change
+  later.
+- **`DataJobEvent`** (background time series, D16) is added with the Phase 3 port that makes background
+  time series a job. The `Event` union is open to additions (style §6.1).
+- **The desktop needs `ownerId` and `site`** to rebuild domain `SimulationJobStatus` objects in the mapper
+  (§4.1); public readers see the owner's name anyway, on the model.
+
+### 2.3 Status codes and problem types
+
+New catalogue entries (`org.vcell.api.dto.problem.ProblemType`; additive, style §9.3):
+
+| Slug | Status | When |
+|---|---|---|
+| `simulation-running` | 409 | `POST …/runs` while the latest run has an active job. The `detail` names the run; the client reads #4 |
+| `too-many-jobs` | 409 | the simulation's job count (scans × trials) exceeds the per-scan limit for a non-admin |
+| `cursor-expired` | 410 | `after` is older than the retention window (§3.4). **`410` is not in style §9.2's table yet**; amendment proposed (P5-9) |
+
+Existing types used:
+
+- `validation-failed` 400: malformed `after` or `cursor` (code `invalid-cursor`); bad `state`; `limit`
+  out of range.
+- `not-authenticated` 401.
+- `account-not-linked` 403.
+- `forbidden` 403: can see, may not change.
+- `not-found` 404: no such simulation or run, or not visible.
+- `internal-error` 500.
+
+`503 service-unavailable` is not used until a failure can be told to be transient (the pilot's rule).
+
+### 2.4 Access matrix
+
+Resolution of the caller is `@Authenticated` + `Callers.requireLinkedUser` (style §10.7), except on the
+endpoints that admit anonymous callers, which resolve an optional user. "Reach" is style §10.4: the
+caller can read at least one document version that links the simulation. The owner always comes from the
+database, never from the request.
+
+| Endpoint | Anonymous | Unlinked login | Owner | Group member (via a linking document) | Other user, simulation reachable (public) | Other user, not reachable | Admin (not owner) |
+|---|---|---|---|---|---|---|---|
+| 1 start | 401 | 403 `account-not-linked` | **201** | 403 | 403 | 404 | 403 |
+| 2 get run | 200 if public | 200 if public | **200** | 200 | 200 | 404 | 200 |
+| 3 stop | 401 | 403 | **202 / 200** | 403 | 403 | 404 | **202 / 200** |
+| 4 run-status | 200 if public | 200 if public | **200** | 200 | 200 | 404 | 200 |
+| 5, 6 document view | 200 if the document is public | as anonymous | **200** | 200 | 200 | 404 | 200 |
+| 7 my jobs | 401 | 403 | own jobs only (no user parameter) | — | — | — | own jobs only |
+| 8 admin jobs | 401 | 403 | 403 `forbidden` | 403 | 403 | 403 | **200** |
+| 9 my events | 401 | 403 | own events + announcements | — | — | — | own events only |
+| 10 get announcement | 200 | 200 | 200 | 200 | 200 | 200 | 200 |
+| 11 change announcement | 401 | 403 | 403 | 403 | 403 | 403 | **200 / 204** |
+
+- **Admin is not a run owner.** An admin may stop any run (operations, today done with the broker CLI) but
+  not start one: a start runs as the owner, against their quota and storage. P5-6.
+- **Owner-only fields.** `computeHost` and `batchJobId` are internal host and scheduler details, filled
+  only for the owner and admins; other readers get `null`. The same `SimulationRunStatus` type is used
+  for everyone.
+- **Anonymous reads of status follow results.** Style §10.3 makes results reachable, including for
+  anonymous callers; status is metadata of those results. Anonymous reads get the strictest rate tier
+  (style §8.3).
+- **#5/#6 check the document, not each simulation.** Reading the document version grants reach to every
+  simulation it links, which is exactly the §10.4 rule, in one check.
+- **Admin role.** Until the `SecurityIdentityAugmentor` of style §10.7 exists, admin is checked in
+  `Callers` against the database's `admins` special users, like `DBTopLevel.mayRunTestSuiteOP`
+  (`docs/database-design-patterns.md`, "Administrative operations"), never from a token claim.
+
+### 2.5 Idempotency and retries
+
+- **Start** is not repeatable, but it refuses to run twice. While a run is active, `POST …/runs` answers
+  `409 simulation-running`, and the database's unique constraint closes the race between two starts that
+  arrive together (§1.2). A client retrying after a lost response reads #4: a run submitted after its
+  first attempt is its own. `Idempotency-Key` (style §8.4) is not implemented in Phase 5: it needs a key
+  store, which is better built once for every job resource (D-12). P5-8.
+- **Stop** is repeatable:
+  - stopping an active run records a stop request and answers `202`;
+  - repeating it while the request is pending answers `202` again;
+  - stopping an ended run changes nothing and answers `200` with the run.
+- **Desktop fallback (§4.1):** never retries a start or stop over RPC after an ambiguous failure (timeout,
+  5xx). Only an unambiguous "this server has no v2 run control" switches it to RPC.
+
+### 2.6 Job queries and pagination (D-11)
+
+- **Parameters** for #7 and #8:
+  - `state` (repeated: `waiting`, `queued`, `dispatched`, `running`, `completed`, `stopped`, `failed`;
+    default all);
+  - `submittedFrom`, `submittedTo` (RFC 3339);
+  - `simulationId`; `hasData`;
+  - `limit` (default **100**, max **500**); `cursor`.
+- **Admin only:** `userId`, `site`, `computeHost`, `taskId`.
+- **Order:** newest first by `(submitDate, id)`.
+- **Cursor style: keyset, opaque.** The cursor encodes the last row's `(submitDate, id)`. Rows change
+  state while a user pages but never move in this order, so keyset paging neither skips nor repeats rows,
+  where `startRow` offsets (v0) do. It is the same cursor style as events (§3). The default size covers the
+  desktop dialog's "past day" view in one page.
+- **Proposed general D-11 rule:** collections page with `limit` and an opaque `cursor`, and answer
+  `{items, nextCursor}`.
+
+---
+
+## 3. The event log
+
+D-13 is decided: cursor polling over a persisted log; sequence ids; one envelope with a `type`; about 24 h
+retention; `?after=<cursor>`; SSE later on the same envelope. This section designs it.
+
+**Principle: events are notifications; resources are the truth.**
+
+- A client that misses events (expired cursor, fresh start) re-reads the resources (run status, export
+  jobs) and continues from a new cursor.
+- No consumer needs a replay of history, so a fresh client starts at the head.
+
+### 3.1 Table
+
+A new operational table (`docs/database-design-patterns.md`, "Summary: Creating a New Operational Table"),
+class `cbit.vcell.modeldb.EventLogTable`, registered in `SQLCreateAllTables.getVCellTables()` after
+`UserTable`.
+
+```java
+public final Field ownerRef   = new Field("ownerRef",   SQLDataType.integer,       UserTable.REF_TYPE); // NULL = every user
+public final Field serverID   = new Field("serverID",   SQLDataType.varchar2_20,   "NOT NULL");        // site, as vc_simulationjob
+public final Field eventType  = new Field("eventType",  SQLDataType.varchar2_64,   "NOT NULL");
+public final Field subject    = new Field("subject",    SQLDataType.varchar2_255,  "NOT NULL");        // "simulations/123/jobs/0"
+public final Field payload    = new Field("payload",    SQLDataType.clob_text,     "NOT NULL");        // the event DTO as JSON
+public final Field insertDate = new Field("insertDate", SQLDataType.date,          "NOT NULL");        // database clock
+```
+
+Generated DDL (via `AdminCli db-create-script`; Oracle by hand for production):
+
+```sql
+-- PostgreSQL (init.sql, generated section)
+CREATE TABLE vc_eventlog(id bigint PRIMARY KEY, ownerRef bigint REFERENCES vc_userinfo(id),
+    serverID varchar(20) NOT NULL, eventType varchar(64) NOT NULL, subject varchar(255) NOT NULL,
+    payload text NOT NULL, insertDate timestamp NOT NULL);
+CREATE INDEX eventlog_owner_id ON vc_eventlog(ownerRef, id);
+CREATE INDEX eventlog_insertdate ON vc_eventlog(insertDate);
+
+-- Oracle (production migration)
+CREATE TABLE vc_eventlog(id NUMBER PRIMARY KEY, ownerRef NUMBER REFERENCES vc_userinfo(id),
+    serverID VARCHAR2(20) NOT NULL, eventType VARCHAR2(64) NOT NULL, subject VARCHAR2(255) NOT NULL,
+    payload CLOB NOT NULL, insertDate DATE NOT NULL);
+CREATE INDEX eventlog_owner_id ON vc_eventlog(ownerRef, id);
+CREATE INDEX eventlog_insertdate ON vc_eventlog(insertDate);
+```
+
+- **Ids** come from `newSeq`, like every key (`docs/database-design-patterns.md`, "Key Generation").
+  They grow in order of allocation; gaps are normal (the sequence is shared), and nothing relies on
+  their absence.
+- **Composite index.** `SQLCreateAllTables.createIndex` (`:51-80`) takes one column; it gets a
+  multi-column overload. Oracle indexes rows with a `NULL` `ownerRef` in `(ownerRef, id)` because `id` is
+  never null, so announcements (`ownerRef IS NULL`) are found through the same index.
+- **Payload.** JSON, written with the DTO module's own Jackson mapper. Payloads are below 4,000 bytes in
+  practice, so Oracle keeps them in the row.
+- **`serverID`** keeps sites apart, as the site-scoped JMS topics do today.
+- **No foreign key to `vc_simulation`.** `subject` is text, so deleting a simulation never waits on, or
+  cascades into, the log; a row lives at most a day.
+
+### 3.2 Writers
+
+| Event type | Written by | When | Notes |
+|---|---|---|---|
+| `simulation-job` | **sched**, in `SimulationStateMachine` wherever it calls `StatusMessage.sendToClient` today (start `:415`, worker events `:369-390`, dispatch `:514-536`, stop `:586-588`, system abort `:615-619`) | every state change; progress at most once per **30 s** per job | Written **in the same transaction as the `vc_simulationjob` update** (a new `AdminDBTopLevel` method that does both on one connection): a status change and its event commit together or not at all (transactional outbox). System aborts are addressed to the owner, not `All` (fixes §1.5). The JMS publish continues unchanged for v0 |
+| `simulation-job` (start) | the shared start code (§4.3), in vcell-rest or sched, whichever inserts the new rows | on insert | same transaction as the insert |
+| `export-job` | the **export pod** (`ServerExportEventController`, where it publishes to AMQP `client-status` today, `:67-68,112`) | start, progress (at most every 10 s), completion, failure | The legacy JMS export path in the data service (`SimDataServer.java:143-146`) gets a writer only if the pilot's open question (is `ExportRequestListenerMQ` still used?) says it is |
+| `announcement` | `PUT`/`DELETE /api/v2/admin/announcement` | on change | `ownerRef` NULL. The current text is also kept as a single row in a small `vc_announcement` table, so a client starting later reads it from #10 instead of the 24 h log |
+| `data-job` | the data service, with the Phase 3 port of background time series (D16) | | not in Phase 5 |
+
+- **Progress is coalesced; transitions never are.** Solvers report every 5 s per job (§1.2), and a large
+  parameter scan has hundreds of jobs. The 30 s interval is a starting value to tune on dev against
+  measured rows per minute (§5.4). The latest progress is also in `vc_simulationjob.statusMsg` (stored as
+  `WORKEREVENT_PROGRESS|<value>`, `SimulationMessage.java:197-199,378-380`), which is where #4 reads it.
+- **Ordering per job.** One sched state machine per job (`synchronized`) does the update and the insert
+  in one transaction before releasing its lock. So for one job, id order is transition order.
+
+### 3.3 Reading and the cursor
+
+`GET /api/v2/users/me/events?after=<cursor>&limit=<n>` (limit default 500, max 1000).
+
+**The query** runs two index range scans, combined:
+
+```sql
+SELECT … FROM vc_eventlog
+ WHERE (ownerRef = :caller OR ownerRef IS NULL) AND serverID = :site
+   AND id > :afterId AND insertDate <= :dbNow - :settle
+ ORDER BY id FETCH FIRST :limit + 1 ROWS ONLY
+```
+
+**The cursor is opaque** to clients: base64url of `v1.<lastId>.<issuedAtMillis>`.
+
+- `lastId` is the highest id returned, or the starting id if nothing was returned.
+- `issuedAt` is the database time of the response.
+- Every response returns a fresh `nextCursor`, even when it has no events. So a client that keeps polling
+  never holds an old cursor.
+- **Without `after`:** the response has no events and a cursor at the head (`MAX(id)`, now). That is how a
+  client starts.
+- **`hasMore`** is true when more than `limit` rows matched; the client asks again at once instead of
+  waiting for the next poll.
+
+**The settle window** (default **5 s**) covers late commits. Ids are assigned at insert, but transactions
+commit in their own order. A reader that saw id 101 committed while id 100 was still uncommitted would set
+its cursor past 100 and never see it. Reading only rows older than the window makes that impossible unless
+a transaction stays open longer than the window after its insert. The event insert is the last statement
+before commit, so a transaction is open for milliseconds after it. The cost is that events arrive up to
+5 s late, comparable to the desktop's 3 s poll. Database-specific snapshot tricks (PostgreSQL `xmin`,
+Oracle `ORA_ROWSCN`) were rejected: they differ between the test and production databases.
+
+**Expiry.** A cursor whose `issuedAt` is older than the retention window minus the settle window answers
+`410 cursor-expired`. Its problem carries a head cursor in an extension member `cursor`. The client then:
+
+- re-reads the status of the documents it has open (#5/#6) and its export jobs;
+- continues from that cursor.
+
+Expiry is judged on the cursor's age, not on whether its id is still in the table: ids have gaps, so the
+table cannot tell a deleted row from one that never existed.
+
+**Authorization.** The only filter is the caller's own `ownerRef` (plus announcements) and the serving
+site. There is no parameter that names another user, so there is nothing for object-level authorization to
+check beyond the caller's identity. Events go to the **owner** of the simulation or export only. A reader
+of a public model sees its runs' status through #4-#6, not through events.
+
+### 3.4 Retention and cleanup
+
+- A Quarkus `@Scheduled` job in vcell-rest (core area) runs every 15 minutes, with
+  `concurrentExecution = SKIP`. It deletes `WHERE insertDate < :dbNow - 24 h` in batches of 10,000 rows
+  until none remain.
+- Several replicas running it at once is harmless: the deletes are idempotent.
+- Retention (24 h), settle (5 s), progress interval (30 s) and batch size are runtime settings.
+
+### 3.5 Multiple replicas and restarts
+
+- Every reader replica queries the same table on the database clock. Any replica can serve any cursor,
+  and a restart loses nothing.
+- Writers need no coordination with readers. The plan's D-22 area split (separate core and data
+  deployments) changes nothing here: the data area writes, the core area reads.
+
+### 3.6 How the v0 consumers map onto it
+
+| v0 (`EventWrapper.eventType`) | v2 `type` | Notes |
+|---|---|---|
+| `SimJob` (`SimulationJobStatusEventRepresentation`) | `simulation-job` (`SimulationJobEvent.job` is the same `SimulationJob` record as in #2/#4) | the desktop's mapper rebuilds `SimulationJobStatusEvent` and feeds `ClientDocumentManager.updateServerSimulationStatusFromJobEvent` unchanged. Stale events are already discarded by task id (`SimulationStatus.java:598-606`) |
+| `ExportEvent` (and v1 `/export/status`) | `export-job` | one source instead of two |
+| `DataJob` | `data-job` | Phase 3 |
+| `Broadcast` | `announcement`, plus #10 for the current text | v0's "replace" and "clear" become `PUT` and `DELETE` |
+| `timestamp` cursor | opaque `nextCursor` | no client clock, no per-pod clock |
+
+**v0 `/events` keeps working** for released desktops until telemetry retires it (plan Phases 7-8):
+
+- sched keeps publishing on the JMS topic;
+- the api pod keeps collecting it;
+- the new log is added beside the topic, not in place of it.
+
+### 3.7 Later: SSE
+
+A `text/event-stream` representation of #9 (same envelope; `id:` = cursor, so `Last-Event-ID` resumes),
+fed by polling the same table on the server. It is not part of Phase 5.
+
+---
+
+## 4. Migration
+
+### 4.1 Desktop (D-24)
+
+**A new facade in vcell-apiclient.** `LocalSimulationControllerMessaging` lives in vcell-core, which has no
+REST client. A v2-aware `SimulationController` goes in vcell-apiclient next to `LocalUserMetaDbServerMessaging`,
+built by `LocalVCellConnectionMessaging.getSimulationController()` (`:64-70`) with the `VCellApiClient`. It
+keeps the RPC proxy as fallback (removed in Phase 6). The same mappers (`vcell-api-mapping`) turn DTOs back
+into domain `SimulationStatus` / `SimulationJobStatus` / `SimpleJobStatus`, so callers do not change.
+
+**How the desktop decides v2 or RPC.** The pilot's rule cannot be reused as is.
+
+- The pilot stays on RPC for the session after a `404`, `405` or `501` from the v2 call.
+- On a server that has `/api/v2` but not these routes, an unknown v2 path answers `404 not-found`
+  (`ProblemMapper.forStatus`, pilot `vcell-api-mapping/.../ProblemMapper.java:37-52`). That is the same
+  problem as "no such simulation". For preferences (no id in the path) the two cannot be confused; for run
+  control they can.
+
+So:
+
+1. **Once per session, a capability check** decides v2 or RPC for run control, status, jobs and events
+   together. The check is the D-16 version/capabilities endpoint when it exists. Until then it is a probe
+   of `GET /api/v2/users/me/events` (no `after`): `200` means the server has Phase 5, because Phase 5's
+   endpoints ship in one server release (§7). Any other answer means RPC and v0 `/events` for the session.
+2. **Start and stop never fall back per call.** A timeout or `5xx` may have taken effect, and repeating it
+   over RPC could start a second run or confuse the result. The error is reported. Problems map back to
+   the exceptions the desktop already handles (`simulation-running`, `too-many-jobs` →
+   `DataAccessException` with the problem's `detail`, as RPC's `RuntimeException` text reaches users today).
+3. **Status reads may fall back per call** on a transport failure (they are safe and repeatable). `400`
+   and `413` are reported, never retried over RPC (the pilot's rule).
+4. **Events.** The session uses v2 events **or** v0 `/events` plus v1 `/export/status`, never both, so
+   nothing is delivered twice. On `410 cursor-expired` the desktop clears `ClientDocumentManager`'s status
+   cache (its `clear()`, `:1287-1294`, already empties it), reloads statuses through #5/#6 for open documents,
+   refreshes the export list, and continues from the returned cursor.
+5. **The batch status call moves to the document views.** `ClientDocumentManager` has the BioModel or
+   MathModel in hand at both preload sites (`:655-666`, `:1000-1010`), so it calls #5/#6 instead of passing a
+   key array; the single-key cache miss (`:1148-1166`) calls #4.
+6. **Run ids.** Stop needs a run id. `ClientRequestManager` reads the server status before stopping
+   (`:4570-4579`), and the jobs dialog has each row's task id (`ViewJobsPanel.java:320-328`), so both have it.
+
+**Compatibility with prod.**
+
+- A new desktop against an older server (prod lags master) fails the capability check and uses RPC and
+  v0 as today.
+- An old desktop against a new server keeps using RPC and v0, which keep working (plan §6).
+- The RPC handlers for S1-S4 stay until telemetry by client version shows no calls (D-24, plan Phase 7).
+- The RPC start and stop handlers in sched use the same shared code as v2 (§4.3), so they get the
+  scan-count fix and the event writes too.
+
+### 4.2 pyvcell
+
+pyvcell is generated from its own trimmed spec (`scripts/openapi.yaml`, generator 7.20.0), not from
+`tools/openapi.yaml`. Changes, in pyvcell's repository:
+
+1. Add the v2 operations it uses (#1, #3, #4, optionally #9) to its spec and regenerate.
+2. `vcml_remote.py` starts with #1 and keeps the returned `runId`, so it waits for **that** run and not
+   for an earlier one. It polls #4 by simulation id alone (no BioModel id), finishes on `completed`,
+   `failed`, `stopped` and requires `hasData` for success.
+3. Expose stop (`SimulationJob.stop()`), which pyvcell has never had.
+4. Version fallback, like the desktop's: probe once; against a server without Phase 5, use the v1 calls
+   it uses today. v1 keeps working (frozen, style §6.2), with its start and stop routed through the shared
+   code (§4.3), so even old pyvcell versions get correct stops and job counts.
+
+### 4.3 Server: one state machine
+
+This is what removes the duplicate:
+
+1. **Shared start code in vcell-server** (`SimulationRunControl.startRun(user, simKey)`):
+   - looks up the simulation and its owner in the database;
+   - computes the job count as scans × trials from the stored simulation (`SimulationRep` already carries
+     the `SolverTaskDescription`);
+   - applies the per-scan limit, with admin from the database;
+   - inserts the new task rows and their `simulation-job` events in one transaction.
+
+   v2 #1, v1 `startSimulation` and sched's RPC `startSimulation` all call it. Inserting a **new** task row
+   from outside sched is safe for sched's cache, which is keyed by task id (§1.2).
+2. **Stop goes through sched.** An existing task row has a single writer, sched, so its cache stays right
+   (§1.2). v2 #3 and v1 `stopSimulation` record a **stop request**. Sched picks it up in its dispatch pass
+   (at most 5 s) and runs its existing `onStopRequest` plus `killJobs`, exactly as the RPC path does
+   today: `STOPPED` status, service-control message, batch-job kill, event. How the request reaches sched
+   is the one open question of this design (O-1); the default is a small request table that sched reads
+   on each pass.
+3. **Delete** `vcell-rest/.../Simulations/SimulationStateMachine.java`, `SimulationDispatcherEngine.java`
+   and the v1-only records once v1 delegates (the records stay only as v1's response types). Turn off the
+   status cache in vcell-rest's `SimulationDatabaseDirect` (`SimulationRestService.java:38`).
+
+---
+
+## 5. Test plan (style §3)
+
+### 5.1 Every endpoint (§3.1)
+
+- **Generated-client test** of the normal path for #1-#11.
+- **Access-matrix test** per endpoint, parameterized by the §2.4 table's rows. Fixtures:
+  - an owner's private BioModel;
+  - the same model shared with a group member;
+  - a public version linking a simulation that a later private version also links;
+  - a simulation linked by no document;
+  - users with and without the `admins` special claim, set in the test database (style §10.7);
+  - an unlinked login.
+
+  Each row is checked once against a deliberately broken implementation (the pilot's practice).
+- **Error cases.** Each endpoint's 400 (`invalid-cursor`, bad `state`, `limit` out of range), 404 (unknown
+  simulation, unknown run, unknown document), 409 (`simulation-running`, `too-many-jobs`) and 410
+  (`cursor-expired`). Tests assert the status and the problem type, never the message.
+- **Response validation** against `tools/openapi.yaml` with the RestAssured filter (style §3.1.4).
+- **Mapper round trips**, DB-free in `vcell-api-mapping`:
+  - `SimulationJob` ↔ `SimulationJobStatus`;
+  - `SimulationRunStatus` → `SimulationStatus` → back;
+  - `SimulationJobSummary` ↔ `SimpleJobStatus`;
+  - each `Event` record ↔ its JSON payload, including an unknown `type` arriving at an old client
+    (`UNKNOWN`, ignored).
+
+### 5.2 Behaviour that today's code gets wrong (written first, build step 1)
+
+- **v1 stop is overwritten.** With sched's `SimulationDatabaseDirect` (cache on) and a second instance
+  playing vcell-rest: write `STOPPED` from the second, deliver a progress worker event to the first, and
+  assert the stored status. Expected to fail on master; must pass after §4.3.
+- **Job count includes trials** for a multi-trial stochastic simulation, on every start path.
+- **System aborts reach the owner's events**, not the user `All`.
+
+### 5.3 Run control and state machine
+
+- **Two concurrent `POST …/runs`:** one `201`, one `409`, one set of task rows (PostgreSQL testcontainer,
+  two threads).
+- **Stop through sched** (`SimulationDispatcherTest`, mocked HTC proxy and message session): a stop request
+  leads to `STOPPED`, a service-control message, `killJobs("_<simKey>_")` and one event, within one
+  dispatch pass. A repeated stop is a no-op.
+- **Equivalence with RPC** (style §3.2.6): for a fixture of simulations in every state, including a scan
+  with mixed job states, #4/#5 and RPC `getSimulationStatus` give the same aggregate state, details and
+  `hasData` after mapping.
+
+### 5.4 Event log
+
+- **Late commits.** Two connections: insert id *n* and hold the transaction; insert and commit *n*+1; poll
+  inside the settle window (no rows), commit *n*, poll after the window (both, in order).
+- **Expiry and restart.** A cursor older than the retention answers `410` with a usable head cursor. A
+  cursor survives a vcell-rest restart (a new `@QuarkusTest` instance on the same database).
+- **Isolation.** Alice never receives Bob's events; both receive announcements; another site's rows are
+  invisible.
+- **Cleanup** deletes only rows past retention, in batches.
+- **Oracle.** The DDL and the poll and cleanup queries run against Oracle in the existing `Oracle_IT`
+  group, so `DATE` precision, CLOB payloads and the `NULL`-in-composite-index plan are tested where
+  production runs. `db-compare-schema` passes on dev.
+- **Volume measurement** before the release: on dev, rows per minute of `simulation-job` events under a
+  real parameter scan, at progress intervals of 5 s and 30 s. Recorded in this document; it decides the
+  default.
+
+### 5.5 Downstream
+
+- Java, Python and TypeScript clients regenerated; `mvn compile test-compile -pl vcell-rest -am`; webapp-ng
+  builds.
+- The desktop facade's tests mirror `LocalUserMetaDbServerMessagingPreferencesTest`: v2 path, capability
+  fallback, no per-call fallback for start/stop.
+- pyvcell's `make check` with the regenerated client.
+- An old-client check (plan §8): a released 8.1 desktop against the new server starts, stops and receives
+  v0 events.
+
+---
+
+## 6. Decisions
+
+### 6.1 Recommended defaults
+
+| # | Decision | Default | Why |
+|---|---|---|---|
+| P5-1 | Resource model | a **run** per start (`/simulations/{id}/runs/{runId}`), `runId` = task-id user counter | style §1.1 already names it; the counter exists in every job row, so no table |
+| P5-2 | Where the job count comes from | the server: scans × trials of the stored simulation; never the client | fixes v1's missing trials; one rule for every path |
+| P5-3 | Stop | named action `POST …/runs/{runId}/stop`, listed in style §1.1 | stopping keeps the run and its partial data; `DELETE` would promise removal; a `PATCH` of a desired state hides that a kill follows |
+| P5-4 | Start/stop responses | start `201` + run; stop `202` + run (`200` if already ended) | start creates the rows synchronously; stop completes in sched's next pass |
+| P5-5 | Batch status | document-scoped views (#5/#6) beside the single read (#4) | matches the desktop's only batch use; authorization is one document check (§10.4) instead of one per id |
+| P5-6 | Who may stop | owner and admin; start: owner only | admins already stop runaway jobs (CLI); a start acts as the owner |
+| P5-7 | Status visibility | reachability, anonymous included; host and batch id for owner/admin only | status is metadata of results, which style §10.3 makes reachable |
+| P5-8 | `Idempotency-Key` | deferred to the generic job store (D-12); start is guarded by `409` + unique constraint | the guard already exists; a key store for one endpoint would be rebuilt later |
+| P5-9 | `410 Gone` for an expired cursor | add `410` to style §9.2 and `cursor-expired` to the catalogue | distinct from a malformed cursor (400); tells the client to resynchronize |
+| P5-10 | No-route 404 under `/api/v2` | answer `about:blank` 404 (no catalogue type) for a path no resource matches; keep `not-found` for missing objects | makes "endpoint absent" distinguishable from "object absent" for every future client; until it ships, the desktop uses the capability probe (§4.1) |
+| P5-11 | Job-query pagination (D-11) | keyset, opaque `cursor`, `limit` 100 (max 500), `{items, nextCursor}` | rows change state while paging; offsets skip and repeat; same style as events |
+| P5-12 | Event table and keys | `vc_eventlog`, ids from `newSeq`, DB clock, `serverID` column | follows the database patterns; DB clock removes per-pod clocks |
+| P5-13 | Event write | same transaction as the status change (outbox), in sched and the shared start code | no lost or phantom events, no second broker |
+| P5-14 | Late-commit safety | 5 s settle window on reads | portable across Oracle and PostgreSQL; cost is ≤ 5 s latency |
+| P5-15 | Cursor expiry | judged by the cursor's issue time; `410` with a head cursor | ids have gaps, so the table cannot tell a deleted row from one that never existed |
+| P5-16 | Progress events | at most one per job per 30 s (tuned by measurement); transitions always | solver progress is every 5 s per job; scans have hundreds of jobs |
+| P5-17 | Event audience | owner only, plus announcements; site-scoped | today's behaviour; other readers use status reads |
+| P5-18 | Event scope in Phase 5 | `simulation-job`, `export-job`, `announcement`; `data-job` with Phase 3 | exports already have a v2-shaped producer; background time series becomes a job in Phase 3 |
+| P5-19 | Broadcasts | an `Announcement` singleton (#10/#11) plus an event on change | a client starting after 24 h still sees the current message, as v0 does today |
+| P5-20 | Cleanup | Quarkus `@Scheduled` in vcell-rest, 15 min, batched deletes | idempotent, so multiple replicas need no lock |
+| P5-21 | v1 start/stop | keep the v1 shapes, route both through the shared code (§4.3); delete the copied state machine | v1 is frozen but takes correctness fixes (style §6.2); pyvcell uses v1 start |
+| P5-22 | Desktop fallback | one capability decision per session for all Phase 5 calls; start/stop never fall back per call | a 404 is ambiguous for id paths (§4.1); a repeated start or stop is not harmless |
+| P5-23 | v0 `/events` during transition | sched keeps publishing on JMS; the api pod keeps collecting | released desktops keep working until telemetry retires v0 |
+
+### 6.2 Open questions for the lead architect
+
+These have no default that the code alone justifies:
+
+**O-1. How vcell-rest hands a stop to sched.** Sched has to stay the only writer of an existing job row
+(§1.2), so a v2 stop must reach it. The options:
+
+| Option | For | Against |
+|---|---|---|
+| **A. A stop-request table** (`vc_simrunrequest`), read by sched on each dispatch pass | uses the database both sides already share; transactional; testable on PostgreSQL; no broker work | a second new table; stop takes up to 5 s; polling |
+| **B. A command message to sched over Artemis** | the messaging direction in `docs/MESSAGING.md`; immediate | sched consumes from ActiveMQ Classic today (`SimReqQueue`), so this needs a sched consumer on Artemis first; delivery and failure handling to design |
+| **C. vcell-rest writes `STOPPED` itself; sched stops caching active jobs** | no new channel | gives up the cache sched uses for every 5 s pass over all active jobs, unmeasured; the kill still needs sched; two writers per row stay |
+
+My lean is **A**: it adds no dependency on the Artemis move and matches D-13's database-centred choice.
+But the choice sets the pattern for how vcell-rest drives the backend services (D-22), and it depends on
+the timing of the sched move to Artemis, which only the architect knows.
+
+**O-2. Whether the start path should also go through sched.** §4.3 inserts start rows from vcell-rest
+(safe for sched's cache, and what v1 does today), so a start needs no channel. If O-1 is answered B, it may
+be cleaner to send starts the same way and keep **all** job-row writes in sched. That costs a wait for
+sched in the request, or a `202` instead of `201`. Decide together with O-1.
+
+---
+
+## 7. Build order
+
+Each step is one PR, reviewable alone, in this order. Sizes are rough, hand-written lines excluding
+generated clients.
+
+| # | PR | Contents | Size |
+|---|---|---|---|
+| 1 | Characterize today | the three §5.2 tests (v1 stop overwritten, trials, `All`-addressed aborts), marked expected-to-fail where they fail | ~300 |
+| 2 | One state machine | `SimulationRunControl` (start: scans × trials, limit, owner from DB) in vcell-server; the stop channel chosen in O-1 (default: `vc_simrunrequest` + sched pass + Oracle DDL); v1 start/stop delegate; delete vcell-rest's copies; cache off in vcell-rest. §5.2 tests pass | ~700 added, ~800 deleted |
+| 3 | Event log store | `EventLogTable`, DbDriver/TopLevel methods (insert with the status update; poll; cleanup), multi-column index helper, `init.sql` regenerated, Oracle DDL, sched writes `simulation-job` events (with JMS unchanged), cleanup job; §5.4 store tests | ~700 |
+| 4 | DTOs and mappers | `org.vcell.api.dto.simulations`/`events` records, catalogue entries, mappers and round-trip tests; style guide amendments (§1.1 stop action, §9.2 `410`, D-11 rule) | ~700 |
+| 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients | ~1,000 |
+| 6 | Job queries | #7, #8 with keyset paging and admin check; tests | ~500 |
+| 7 | Events endpoint | #9 (cursor, settle, expiry), export pod writer, announcement #10/#11 and `vc_announcement`; tests | ~800 |
+| 8 | Desktop | v2 `SimulationController` facade in vcell-apiclient, capability check, document-scoped preload, v2 events with v0 fallback, `410` resync; facade tests | ~800 |
+| 9 | vcell-admin CLI | `showjobs` on #8 | ~100 |
+| 10 | pyvcell (its own repo) | spec additions, regeneration, run-id waits, stop, fallback | ~300 |
+
+- **Steps 2 and 3 can ship before any v2 endpoint.** They fix v1 for pyvcell and make sched write the log.
+- **Steps 5-7 must reach a server release together**, because the desktop's capability probe (§4.1) treats
+  the events endpoint as the marker for all of Phase 5.
+- **Step 8 ships to prod only with that server release** (plan §5.1, rule 3).
+- **Retiring v0 `/events` and the S1-S4 handlers** follows plan Phases 7-8, on telemetry.
