@@ -31,13 +31,16 @@ a behaviour was read from code and not run, the text says so.
 
 **Start.**
 
-- **Scan count.** RPC takes the count from the client; the desktop sends `sim.getJobCount()`
-  (`vcell-client/.../task/RunSims.java:264`), which is `getScanCount() * getNumTrials()`
-  (`vcell-core/.../solver/Simulation.java:560-562`). v0 REST and v1 take it from the database,
-  `SimulationRep.getScanCount()` (`vcell-server/.../modeldb/SimulationRep.java:58-66`), which multiplies the
-  scan sizes of the math overrides and **ignores the number of trials**. So v1 and v0 REST start
-  `scanCount` jobs where the desktop starts `scanCount × numTrials`: for a multi-trial stochastic run they start
-  too few. (Read from code.)
+- **Job count = scan count.** A run has one job per parameter-scan point; the job index is part of the
+  dataset identifier. Multi-trial runs are **not** separate jobs: trials run inside the solver (nonspatial
+  stochastic, `StochSimOptions`) or inside the Slurm batch job (SpringSaLaD), and are summarized within the job;
+  they are not individually stored or retrievable through the API. v0 REST and v1 take the count from the
+  database, `SimulationRep.getScanCount()` (`vcell-server/.../modeldb/SimulationRep.java:58-66`). RPC takes it
+  from the client; the desktop sends `sim.getJobCount()` (`vcell-client/.../task/RunSims.java:264`), which is
+  `getScanCount() * getNumTrials()` (`vcell-core/.../solver/Simulation.java:560-562`). That
+  `SolverTaskDescription.numTrials` (added 2025-01, `f02258b7da`) is set only by the VCML/XML readers, never by
+  the UI, so it is 1 in practice and every path starts `scanCount` jobs. v2 uses the scan count and does not
+  expose `SolverTaskDescription.numTrials`.
 - **Per-scan limit.** All paths share the check: a non-admin with more jobs than `maxJobsPerScan` gets one
   `FAILED` job status, not an error (sched `SimulationDispatcherEngine.java:101-110`, copy
   `vcell-rest/.../Simulations/SimulationDispatcherEngine.java:85-91`). Admin comes from the database's special
@@ -259,7 +262,7 @@ New catalogue entries (`org.vcell.api.dto.problem.ProblemType`; additive, style 
 | Slug | Status | When |
 |---|---|---|
 | `simulation-running` | 409 | `POST …/runs` while the latest run has an active job. The `detail` names the run; the client reads #4 |
-| `too-many-jobs` | 409 | the simulation's job count (scans × trials) exceeds the per-scan limit for a non-admin |
+| `too-many-jobs` | 409 | the simulation's job count (its scan count) exceeds the per-scan limit for a non-admin |
 | `cursor-expired` | 410 | `after` is older than the retention window (§3.4). **`410` is not in style §9.2's table yet**; amendment proposed (P5-9) |
 
 Existing types used:
@@ -567,7 +570,7 @@ This is what removes the duplicate:
 
 1. **Shared start code in vcell-server** (`SimulationRunControl.startRun(user, simKey)`):
    - looks up the simulation and its owner in the database;
-   - computes the job count as scans × trials from the stored simulation (`SimulationRep` already carries
+   - computes the job count as the scan count of the stored simulation (`SimulationRep.getScanCount()`; `SimulationRep` also carries
      the `SolverTaskDescription`);
    - applies the per-scan limit, with admin from the database;
    - inserts the new task rows and their `simulation-job` events in one transaction.
@@ -616,7 +619,6 @@ This is what removes the duplicate:
 - **v1 stop is overwritten.** With sched's `SimulationDatabaseDirect` (cache on) and a second instance
   playing vcell-rest: write `STOPPED` from the second, deliver a progress worker event to the first, and
   assert the stored status. Expected to fail on master; must pass after §4.3.
-- **Job count includes trials** for a multi-trial stochastic simulation, on every start path.
 - **System aborts reach the owner's events**, not the user `All`.
 
 ### 5.3 Run control and state machine
@@ -665,7 +667,7 @@ This is what removes the duplicate:
 | # | Decision | Default | Why |
 |---|---|---|---|
 | P5-1 | Resource model | a **run** per start (`/simulations/{id}/runs/{runId}`), `runId` = task-id user counter | style §1.1 already names it; the counter exists in every job row, so no table |
-| P5-2 | Where the job count comes from | the server: scans × trials of the stored simulation; never the client | fixes v1's missing trials; one rule for every path |
+| P5-2 | Where the job count comes from | the server: the scan count of the stored simulation; never the client | one rule for every path; trials are inside a job, not jobs (§1.2) |
 | P5-3 | Stop | named action `POST …/runs/{runId}/stop`, listed in style §1.1 | stopping keeps the run and its partial data; `DELETE` would promise removal; a `PATCH` of a desired state hides that a kill follows |
 | P5-4 | Start/stop responses | start `201` + run; stop `202` + run (`200` if already ended) | start creates the rows synchronously; stop completes in sched's next pass |
 | P5-5 | Batch status | document-scoped views (#5/#6) beside the single read (#4) | matches the desktop's only batch use; authorization is one document check (§10.4) instead of one per id |
@@ -719,8 +721,8 @@ generated clients.
 
 | # | PR | Contents | Size |
 |---|---|---|---|
-| 1 | Characterize today | the three §5.2 tests (v1 stop overwritten, trials, `All`-addressed aborts), marked expected-to-fail where they fail | ~300 |
-| 2 | One state machine | `SimulationRunControl` (start: scans × trials, limit, owner from DB) in vcell-server; the stop channel chosen in O-1 (default: `vc_simrunrequest` + sched pass + Oracle DDL); v1 start/stop delegate; delete vcell-rest's copies; cache off in vcell-rest. §5.2 tests pass | ~700 added, ~800 deleted |
+| 1 | Characterize today | the two §5.2 tests (v1 stop overwritten, `All`-addressed aborts), marked expected-to-fail where they fail | ~300 |
+| 2 | One state machine | `SimulationRunControl` (start: scan count, limit, owner from DB) in vcell-server; the stop channel chosen in O-1 (default: `vc_simrunrequest` + sched pass + Oracle DDL); v1 start/stop delegate; delete vcell-rest's copies; cache off in vcell-rest. §5.2 tests pass | ~700 added, ~800 deleted |
 | 3 | Event log store | `EventLogTable`, DbDriver/TopLevel methods (insert with the status update; poll; cleanup), multi-column index helper, `init.sql` regenerated, Oracle DDL, sched writes `simulation-job` events (with JMS unchanged), cleanup job; §5.4 store tests | ~700 |
 | 4 | DTOs and mappers | `org.vcell.api.dto.simulations`/`events` records, catalogue entries, mappers and round-trip tests; style guide amendments (§1.1 stop action, §9.2 `410`, D-11 rule) | ~700 |
 | 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients | ~1,000 |
