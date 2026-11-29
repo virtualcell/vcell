@@ -4,6 +4,8 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 import cbit.rmi.event.WorkerEvent;
 import cbit.vcell.math.MathException;
 import cbit.vcell.message.VCMessagingException;
+import cbit.vcell.message.VCMessage;
+import cbit.vcell.message.VCMessagingConstants;
 import cbit.vcell.message.VCellTopic;
 import cbit.vcell.message.messages.StatusMessage;
 import cbit.vcell.parser.ExpressionBindingException;
@@ -321,6 +323,30 @@ public class SimulationStateMachineTest {
                 } catch (NoSuchElementException ignored){}
             }
         }
+    }
+
+    /**
+     * Characterization (API v2 run-control design §1.5 / §5.2, build step 1): records what sched does
+     * today, it is not a statement that this is right. A system abort (sched failing a job itself,
+     * e.g. on a dispatch timeout) publishes the FAILED status addressed to the user name "All", while a
+     * worker-driven transition is addressed to the job's owner. The v0 event service delivers an event
+     * only to its addressee or, when it has none, to everyone (RestEventService.query), so an "All"
+     * event reaches no desktop client; see RestEventServiceAddressingTest in vcell-api.
+     */
+    @Test
+    public void systemAbortIsAddressedToAllWhileWorkerEventsAreAddressedToTheOwner() throws Exception {
+        DispatcherTestUtils.insertOrUpdateStatus(simulationDB);
+        stateMachine.onWorkerEvent(createWorkerEvent(WorkerEvent.JOB_PROGRESS, SimulationMessage.workerProgress(0.5)),
+                simulationDB, testMessageSession);
+        VCMessage workerDriven = testMessageSession.getTopicMessage(VCellTopic.ClientStatusTopic);
+        Assertions.assertEquals(simID.getOwner().getName(), workerDriven.getStringProperty(VCMessagingConstants.USERNAME_PROPERTY),
+                "a worker-driven status goes to the owner");
+
+        stateMachine.onSystemAbort(getLatestJobSubmission(), "characterization abort", simulationDB, testMessageSession);
+        VCMessage abort = testMessageSession.getTopicMessage(VCellTopic.ClientStatusTopic);
+        Assertions.assertTrue(((SimulationJobStatus) abort.getObjectContent()).getSchedulerStatus().isFailed());
+        Assertions.assertEquals(VCMessagingConstants.USERNAME_PROPERTY_VALUE_ALL, abort.getStringProperty(VCMessagingConstants.USERNAME_PROPERTY),
+                "today a system abort is addressed to \"All\", not to the owner");
     }
 
     @Test
