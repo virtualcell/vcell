@@ -81,8 +81,9 @@ a behaviour was read from code and not run, the text says so.
   (`:217-224`). After v1 writes `STOPPED`, sched's next progress event for that job still finds `RUNNING`
   in its cache, accepts the event and writes `RUNNING` back (`SimulationStateMachine.java:350-376`). The
   update has no check on the previous state (`SimulationJobDbDriver.java:973-990`). **A v1 stop of a
-  reporting job is overwritten within seconds and the job runs to completion.** (Read from code, not
-  reproduced; build step 1 reproduces it first.)
+  reporting job is overwritten within seconds and the job runs to completion.** (Reproduced 2026-11-29 by
+  `V1StopVersusSchedCacheCharacterizationTest` in vcell-rest: with sched's cache on the job ends `RUNNING`; the
+  control, cache off, ends `STOPPED`.)
 - vcell-rest builds its own `SimulationDatabaseDirect` with that cache enabled
   (`SimulationRestService.java:38`). It is the only process besides sched that does; every other caller
   passes `false`. Its cache goes stale the same way: a v1 start caches the new task as `WAITING`, and a
@@ -159,7 +160,8 @@ The desktop's status details dialog shows compute host and batch job id for each
 - **Filtering.** By user name, or a null user for broadcasts (`RestEventService.java:199-211`). Events
   that sched addresses to the user `All` (system aborts, `SimulationStateMachine.java:617`) match no one,
   so **a job failed by sched never reaches the desktop as an event**; only a later status read shows it.
-  (Read from code.)
+  (Reproduced 2026-11-29: `SimulationStateMachineTest.systemAbortIsAddressedToAllWhileWorkerEventsAreAddressedToTheOwner`
+  and `RestEventServiceAddressingTest`.)
 - **Broadcasts.** A new broadcast replaces the previous one, and "clear" removes it (`:151-169`). Because
   the deque keeps it, a client that connects later still sees the current broadcast.
 
