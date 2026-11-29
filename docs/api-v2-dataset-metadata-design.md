@@ -645,6 +645,8 @@ compared with `info` mapped back by the desktop's mapper:
 
 ### 7.2 Open questions (no defensible default)
 
+_Q-1 decided 2026-11-29 (A); Q-2 still open._
+
 **Q-1. May the path name the simulation that holds the data (DM-3)?** Style §10.4 says access is decided on the
 requested simulation. The desktop does not have it at the facade: every data call carries the authoritative
 (parent) key, built at 53 call sites. If a public model's simulations inherit results from a simulation linked
@@ -656,7 +658,9 @@ a v2 read by the parent's key is refused for every reader but the owner.
 | **A. Accept the parent's key; reach over it and its children** (DM-3) | no desktop change; the same bytes are served as through the child, which the rule already allows | the rule's wording changes; one query covers a parent's children (an indexed `parentSimRef` lookup) |
 | B. Carry the requested key to the facade | the rule stays as written | a field added to `VCSimulationDataIdentifier` (a serialized RPC type) or a new path through 53 call sites |
 
-My lean is **A**. It changes a decided rule, so it is the architect's call.
+**Decided 2026-11-29 (lead architect): A.** A data URL may name the parent simulation that holds the results.
+It is readable when the caller can read a document version that links it **or links any simulation whose
+`parentSimRef` is it** (its children). Style §10.4 is amended to say so.
 
 **Q-2. Where FEniCSx results' metadata lives.** A FEniCSx bundle has its own manifest, read today through D9/D12
 by the field viewer, and what `DataSetControllerImpl` answers for D1/D2 on a bundle is not known (§8 step 1

@@ -824,6 +824,12 @@ document links any more is readable only by its owner and admins.
 - **Access is decided on the requested simulation; the data may come from its parent.** A simulation
   linked from a published model serves its (inherited) results even if the parent is reachable only
   from private versions: that is what users see today.
+- **A data URL may name the parent itself** (decided 2026-11-29). Clients often hold only the key of the
+  simulation that stores the results (the desktop builds it at 53 call sites). A simulation's results are
+  readable when the caller can read a document version that links **it, or any simulation whose
+  `parentSimRef` is it** (its children). This serves exactly the bytes the child path already allows; it
+  grants nothing about the parent beyond its results (its document, settings and changes stay governed
+  by its own links and owner).
 - **Earlier public versions keep their results public.** If v1 of a document is public and v2 private,
   simulations shared by both stay readable through v1, which really is public.
 
