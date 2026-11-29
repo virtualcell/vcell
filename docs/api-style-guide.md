@@ -89,6 +89,10 @@ is computed or the shape of the response.
 - An **aggregate view** (one response combining several resources, such as the desktop's
   `vcInfoContainer`) is allowed only as a named, documented view built for a measured need, and only
   alongside the per-resource endpoints it combines.
+- **A replacing `PUT` takes the same record its `GET` returns**, and answers `200` with what is now
+  stored, so a client can read, edit and write back one type. (Pilot, 2026-11-28.)
+- **A response body is always a JSON object, never a top-level array** (`{"preferences": [...]}`, not
+  `[...]`), so fields can be added later without breaking clients (§6.1).
 
 Why: the legacy RPC interface packs unrelated operations into operation objects
 (`doDataOperation`, `getTimeSeriesValues`, `doTestSuiteOP`). Their responses change shape with the
@@ -166,6 +170,13 @@ schemas by simple class name and two `Status` records in different sub-packages 
 spec. In `vcell-api-mapping`, where a DTO and a domain class share a name, one of them is written
 fully qualified.
 
+**Nor may a DTO's simple name equal a v1 schema name while v1 is in the spec** (`BioModel`,
+`Simulation`, `User`, …; pilot finding, 2026-11-28). v1 and v2 share one generated spec, so SmallRye
+would merge the two schemas under one name, and `tools/openapi-clients.sh` maps every schema whose name
+is a `vcell-api-dto` type onto that record, which would silently replace the v1 model in the generated
+Java client. Until v1 leaves the spec, pick a distinct name (or a role suffix from the table above) and
+check `tools/openapi.yaml` for an existing schema of that name before adding a DTO.
+
 ### 2.2 The Java client uses the shared records (spike, 2026-11-27)
 
 The generated Java client works directly on `vcell-api-dto` records, with no generated Java model and no
@@ -234,6 +245,12 @@ contain NaN and ±Infinity). These rules govern how responses represent it.
 5. **Non-finite values appear in responses only.** Request bodies and parameters carry finite numbers;
    a non-finite number in a request is a `400`. (The generated Python client cannot write them
    correctly; §2.5.)
+6. **An empty string is not a value where it would be stored in Oracle.** Oracle stores `''` as
+   `NULL`, so an empty string written through the API would come back as missing, and on prod but not
+   on the PostgreSQL test database. Request fields stored in a `VARCHAR` column refuse `""`
+   (`400 validation-failed`, code `required`) unless the field is documented as optional, in which case
+   `null` is the only way to send "none". Lengths are checked as stored (after any escaping the
+   database layer applies). (Pilot finding, 2026-11-28.)
 
 ### 2.4 Bulk numeric data is binary (D-6)
 
@@ -318,6 +335,12 @@ drifts from the code (`tools/validate-openapi-spec.sh`). These rules build on th
 5. **A DB-free round-trip test for each mapper** the endpoint uses, in `vcell-api-mapping`
    (§2.1 rule 4). These run in milliseconds without Docker.
 
+For a `/users/me/...` endpoint, which names no object, the access matrix's callers are: anonymous
+(`401 not-authenticated`), a login with no linked VCell account (`403 account-not-linked`), a linked
+user, and an admin (who also acts only on their own data). Each new test is checked once against a
+deliberately broken implementation, so a test that cannot fail is caught (the pilot did this for every
+row).
+
 ### 3.2 Additional for data endpoints
 
 6. **An equivalence test** against the RPC method it replaces: the same dataset read both ways
@@ -335,6 +358,9 @@ drifts from the code (`tools/validate-openapi-spec.sh`). These rules build on th
 - **Tests against a real deployment** (live data shapes that fixtures miss) are gated on an
   environment variable, following `LiveVCInfoContainerRoundTripTest`, and never run by default.
 - Manual harnesses do not live in `src/test` (move or delete `ManualTestExport`).
+- **`@QuarkusTest` runs whatever is in `target/classes`.** After switching branches or changing a
+  dependency module, build with `-am` (or `clean`) before trusting a surprising pass or failure; the
+  pilot lost time to classes left from another branch.
 
 _State on 2026-11-27: 51 of the spec's 60 operations are called through the generated client in
 some test; cross-user and anonymous cases exist in some classes but not as a per-endpoint matrix; no
@@ -420,6 +446,9 @@ The published spec is read by people (Swagger UI) as much as by generators. It m
   first, admin last. Proposed order: *BioModels, MathModels, Geometries, Images, Simulations,
   Simulation data, Exports, Field data, Publications, Optimization, Users & accounts, Admin.*
 - **Exactly one tag per operation.**
+- **A tag name becomes a class name in every generated client** (*Users & accounts* →
+  `UsersAccountsApi` in Java and Python, `UsersAccountsService` in TypeScript). Choose it with that in
+  mind, and treat renaming a tag as a breaking change for clients (§6.1).
 
 ### 5.2 Every operation is self-describing
 
@@ -691,11 +720,24 @@ each cause maps to its own problem type and status.
   titles and statuses; the `Problem` record is the RFC 9457 body).
 - The spec lists the catalogue, and **every operation documents which problem types it can return**.
 - Adding a problem type is an additive change; renaming or removing one is a breaking change (§6.1).
+- The catalogue on 2026-11-28 (`org.vcell.api.dto.problem.ProblemType`): `bad-request` (400),
+  `validation-failed` (400), `not-authenticated` (401), `account-not-linked` (403), `forbidden` (403),
+  `not-found` (404), `request-too-large` (413), `internal-error` (500), `service-unavailable` (503).
+  Clients map a slug they do not know to `unknown` and fall back on the status.
+- **A `4xx` the framework produces with no catalogue type** (`405`, `406`, `415`, …) is answered as
+  problems with `type: "about:blank"` (RFC 9457 §4.2.1) and the standard reason phrase as title, not
+  given catalogue entries.
 
 ### 9.4 Mapping, on both ends (§2.1)
 
 - **Server:** one exception mapper in vcell-rest turns domain exceptions into problem types, through
-  `vcell-api-mapping`. It replaces v1's per-type handlers and catch-all.
+  `vcell-api-mapping`. It replaces v1's per-type handlers and catch-all. While v1 exists, v1's
+  catch-all (`CatchAllExceptionHandler`) hands `/api/v2` requests to the v2 mapping and keeps its own
+  behaviour for v1.
+- **Failures before JAX-RS need a Vert.x handler.** An invalid or expired token is refused by Quarkus's
+  proactive authentication before any resource or JAX-RS mapper runs, with a bare `401`. A Vert.x
+  failure handler on `/api/v2/*` (`AuthenticationFailureProblems`) turns it into a `not-authenticated`
+  problem. Such requests also miss the per-request log line (§7.1); the handler logs them itself.
 - **Desktop:** the same mapping module turns a problem type back into the domain exception the
   desktop already handles (e.g. `name-conflict` → `ServerRejectedSaveException`), so existing desktop
   code keeps working while Java class names leave the wire.
@@ -852,6 +894,13 @@ audit trail).
 
 Tests set roles in the test database (as `TestEndpointUtils` already creates users), not in the
 Keycloak dev-service configuration.
+
+**Until the augmentor of item 2 exists, never use `@RolesAllowed("user")` on `/api/v2`** (pilot
+finding, 2026-11-28). Today's `CustomSecurityIdentityAugmentor` gives the `user` role to every valid
+token, linked to a VCell account or not, so that annotation admits logins with no VCell user. Endpoints
+declare `@Authenticated` and resolve the caller through `Callers.requireLinkedUser`, which looks the user
+up in VCell's database: anonymous → `401 not-authenticated`, a login with no linked account →
+`403 account-not-linked`.
 
 Facts behind the decision (2026-11-27): vcell-ai keeps its own application roles in Supabase, reads no
 VCell roles or role claims, and forwards the user's Auth0 token to VCell's API, which decides object
