@@ -574,6 +574,13 @@ pyvcell is generated from its own trimmed spec (`scripts/openapi.yaml`, generato
 
 ### 4.3 Server: one state machine
 
+> **Review gate (lead architect, 2026-11-28).** Sched's state machine and dispatch logic are sound and
+> must not change without the lead architect agreeing to the specific change first. Everything in this
+> section that touches sched (request processing in the dispatch pass, shared start/stop code, cache
+> changes, state transitions) is a proposal: before building it, bring the concrete change (code, behaviour
+> that changes, behaviour that stays) for review. Findings about sched read from code are hypotheses to
+> confirm, not defects to fix.
+
 This is what removes the duplicate:
 
 **Sched is the only writer of job rows, for starts and stops alike** (decided 2026-11-28, O-1 and O-2).
@@ -740,7 +747,7 @@ sched in the request, or a `202` instead of `201`. Decide together with O-1.
 ## 7. Build order
 
 Each step is one PR, reviewable alone, in this order. Sizes are rough, hand-written lines excluding
-generated clients.
+generated clients. **Steps that touch sched (2, and the sched writer in 3) wait for the §4.3 review gate.**
 
 | # | PR | Contents | Size |
 |---|---|---|---|
