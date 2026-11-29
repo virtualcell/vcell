@@ -1,0 +1,169 @@
+package org.vcell.restq.apiclient;
+
+import cbit.rmi.event.WorkerEvent;
+import cbit.vcell.biomodel.BioModel;
+import cbit.vcell.message.VCMessage;
+import cbit.vcell.message.VCMessageSession;
+import cbit.vcell.message.server.dispatcher.SimulationDatabaseDirect;
+import cbit.vcell.message.server.dispatcher.SimulationStateMachine;
+import cbit.vcell.modeldb.AdminDBTopLevel;
+import cbit.vcell.modeldb.BioModelRep;
+import cbit.vcell.modeldb.DatabaseServerImpl;
+import cbit.vcell.mongodb.VCMongoMessage;
+import cbit.vcell.resource.PropertyLoader;
+import cbit.vcell.server.SimulationJobStatus.SchedulerStatus;
+import cbit.vcell.solver.VCSimulationIdentifier;
+import cbit.vcell.solver.server.SimulationMessage;
+import cbit.vcell.xml.XmlHelper;
+import io.quarkus.test.junit.QuarkusTest;
+import jakarta.inject.Inject;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.vcell.restq.Simulations.StatusMessage;
+import org.vcell.restq.TestEndpointUtils;
+import org.vcell.restq.config.CDIVCellConfigProvider;
+import org.vcell.restq.db.AgroalConnectionFactory;
+import org.vcell.restq.services.BioModelRestService;
+import org.vcell.restq.services.SimulationRestService;
+import org.vcell.util.document.KeyValue;
+import org.vcell.util.document.User;
+
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+
+/**
+ * Characterization (API v2 run-control design §1.3 "Worse: sched can undo a v1 stop", §5.2, build
+ * step 1). Records what happens today when a v1 stop meets sched's job-status cache. It is not a
+ * statement of what should happen, and it changes no production code.
+ *
+ * <p>Two processes share one database: vcell-rest (the real {@link SimulationRestService}, v1 start
+ * and stop) and sched, played here by the real vcell-server {@link SimulationStateMachine} over its
+ * own {@link SimulationDatabaseDirect} with the cache on, exactly as sched builds it. The scenario:
+ * v1 starts the simulation; sched receives a worker progress event (RUNNING, now in sched's cache);
+ * v1 stops it (STOPPED in the database); sched receives the solver's next progress event.
+ *
+ * <p>The control runs the same scenario with sched's cache off, to show that the outcome is caused
+ * by the cache and not by the state machine's rules.
+ */
+@QuarkusTest
+public class V1StopVersusSchedCacheCharacterizationTest {
+
+	@Inject
+	AgroalConnectionFactory agroalConnectionFactory;
+
+	@Inject
+	BioModelRestService bioModelRestService;
+
+	@Inject
+	SimulationRestService simulationRestService;
+
+	private static String previousServerID;
+	private static boolean previousMongoEnabled;
+
+	private final User owner = TestEndpointUtils.administratorUser;
+	private KeyValue simKey;
+
+	@BeforeAll
+	public static void setupConfig() {
+		PropertyLoader.setConfigProvider(new CDIVCellConfigProvider());
+		previousServerID = PropertyLoader.getProperty(PropertyLoader.vcellServerIDProperty, null);
+		PropertyLoader.setProperty(PropertyLoader.vcellServerIDProperty, "TEST2");
+		previousMongoEnabled = VCMongoMessage.enabled;
+		VCMongoMessage.enabled = false;
+	}
+
+	@AfterAll
+	public static void restoreConfig() {
+		if (previousServerID != null) PropertyLoader.setProperty(PropertyLoader.vcellServerIDProperty, previousServerID);
+		VCMongoMessage.enabled = previousMongoEnabled;
+	}
+
+	@BeforeEach
+	public void saveModel() throws Exception {
+		String xml = XmlHelper.bioModelToXML(TestEndpointUtils.getTestBioModel());
+		BioModel saved = bioModelRestService.save(owner, xml, null, null);
+		BioModelRep rep = bioModelRestService.getBioModelRep(saved.getVersion().getVersionKey(), owner);
+		simKey = rep.getSimKeyList()[0];
+	}
+
+	@AfterEach
+	public void cleanup() throws Exception {
+		TestEndpointUtils.removeAllMappings(agroalConnectionFactory);
+		TestEndpointUtils.clearAllBioModelEntries(agroalConnectionFactory);
+	}
+
+	@Test
+	public void withSchedsCache_aV1StopOfAReportingJobIsOverwrittenByTheNextProgressEvent() throws Exception {
+		SchedulerStatus finalStatus = runScenario(true);
+		Assertions.assertEquals(SchedulerStatus.RUNNING, finalStatus,
+				"today: sched's cached RUNNING wins, the v1 stop is overwritten and the job keeps running");
+	}
+
+	@Test
+	public void control_withoutSchedsCache_theV1StopHolds() throws Exception {
+		SchedulerStatus finalStatus = runScenario(false);
+		Assertions.assertEquals(SchedulerStatus.STOPPED, finalStatus,
+				"with no cache sched reads STOPPED, discards the progress event, and the stop holds");
+	}
+
+	private SchedulerStatus runScenario(boolean schedCache) throws Exception {
+		SimulationDatabaseDirect schedDb = new SimulationDatabaseDirect(new AdminDBTopLevel(agroalConnectionFactory),
+				new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory()), schedCache);
+		SimulationDatabaseDirect uncachedReader = new SimulationDatabaseDirect(new AdminDBTopLevel(agroalConnectionFactory),
+				new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory()), false);
+		SimulationStateMachine sched = new SimulationStateMachine(simKey, 0);
+		VCMessageSession session = discardingSession();
+
+		// 1. v1 start (vcell-rest): one job, WAITING
+		ArrayList<StatusMessage> started = simulationRestService.startSimulation(simKey.toString(), owner);
+		Assertions.assertEquals(1, started.size());
+		int taskID = started.get(0).jobStatus().fieldTaskID();
+		Assertions.assertEquals(SchedulerStatus.WAITING, latest(uncachedReader));
+
+		// 2. sched: the solver reports progress -> RUNNING (and, with the cache on, cached as RUNNING)
+		sched.onWorkerEvent(progressEvent(taskID, 0.25), schedDb, session);
+		Assertions.assertEquals(SchedulerStatus.RUNNING, latest(uncachedReader), "precondition: sched wrote RUNNING");
+
+		// 3. v1 stop (vcell-rest): STOPPED in the database
+		simulationRestService.stopSimulation(simKey.toString(), owner);
+		Assertions.assertEquals(SchedulerStatus.STOPPED, latest(uncachedReader), "precondition: v1 wrote STOPPED");
+
+		// 4. sched: the solver, which nobody told to stop, reports progress again
+		sched.onWorkerEvent(progressEvent(taskID, 0.50), schedDb, session);
+		return latest(uncachedReader);
+	}
+
+	private SchedulerStatus latest(SimulationDatabaseDirect reader) throws Exception {
+		return reader.getLatestSimulationJobStatus(simKey, 0).getSchedulerStatus();
+	}
+
+	private WorkerEvent progressEvent(int taskID, double progress) {
+		return new WorkerEvent(WorkerEvent.JOB_PROGRESS, this, new VCSimulationIdentifier(simKey, owner), 0,
+				"characterization-host", taskID, progress, progress, SimulationMessage.workerProgress(progress));
+	}
+
+	/** Sched publishes each status on the client topic; this test has no broker, so the messages go nowhere. */
+	private static VCMessageSession discardingSession() {
+		VCMessage message = (VCMessage) Proxy.newProxyInstance(VCMessage.class.getClassLoader(),
+				new Class<?>[]{VCMessage.class}, (p, m, a) -> defaultFor(m.getReturnType()));
+		return (VCMessageSession) Proxy.newProxyInstance(VCMessageSession.class.getClassLoader(),
+				new Class<?>[]{VCMessageSession.class},
+				(p, m, a) -> VCMessage.class.isAssignableFrom(m.getReturnType()) ? message : defaultFor(m.getReturnType()));
+	}
+
+	private static Object defaultFor(Class<?> type) {
+		if (!type.isPrimitive() || type == void.class) return null;
+		if (type == boolean.class) return false;
+		if (type == char.class) return '\0';
+		if (type == long.class) return 0L;
+		if (type == float.class) return 0f;
+		if (type == double.class) return 0d;
+		if (type == byte.class) return (byte) 0;
+		if (type == short.class) return (short) 0;
+		return 0;
+	}
+}
