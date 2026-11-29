@@ -144,17 +144,25 @@ public class SimulationDispatcherEngine {
     }
 
 
-    public void onWorkerEvent(WorkerEvent workerEvent, SimulationDatabase simulationDatabase, VCMessageSession session) {
+    /**
+     * @return true when the event's status update was refused because the job is already done in the
+     * database although this process still held it as active, i.e. it was finished or stopped by another
+     * process (a v1 stop through vcell-rest). The caller decides what to do about a solver still running.
+     */
+    public boolean onWorkerEvent(WorkerEvent workerEvent, SimulationDatabase simulationDatabase, VCMessageSession session) {
         try {
             KeyValue simKey = workerEvent.getVCSimulationDataIdentifier().getSimulationKey();
             int jobIndex = workerEvent.getJobIndex();
             SimulationStateMachine simStateMachine = getSimulationStateMachine(simKey, jobIndex);
             simStateMachine.onWorkerEvent(workerEvent, simulationDatabase, session);
+            return false;
         } catch (UpdateSynchronizationException ex) {
             // the job is already done in the database (e.g. stopped through v1); the event is dropped
             lg.warn("worker event not applied: {}", ex.getMessage());
+            return true;
         } catch (Exception ex) {
             lg.error(ex.getMessage(),ex);
+            return false;
         }
     }
 
