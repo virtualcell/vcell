@@ -14,6 +14,7 @@ import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.vcell.api.dto.problem.Problem;
 import org.vcell.api.dto.problem.ProblemType;
@@ -50,6 +51,8 @@ public class PreferencesApiTest {
         PropertyLoader.setConfigProvider(new CDIVCellConfigProvider());
     }
 
+    /** Also before: a mapping left by another test class would make mapUser refuse to remap alice. */
+    @BeforeEach
     @AfterEach
     public void cleanup() throws SQLException, DataAccessException {
         TestEndpointUtils.removeAllMappings(agroalConnectionFactory);
