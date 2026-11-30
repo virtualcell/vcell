@@ -495,11 +495,97 @@ public class RunRequestProcessorTest {
 		db.addSimulation(SIM, alice, 1, true);
 		long next = table.start(db, SIM, alice);
 
-		startDispatcherAndAwaitPasses(1);
+		StringWriter log = new StringWriter();
+		try (LogCapture ignored = new LogCapture(log)) {
+			startDispatcherAndAwaitPasses(1);
+			awaitFreshPass();
+			awaitFreshPass();
+		}
 
 		assertEquals(State.PENDING, table.get(failing).state(), "left for the next pass");
 		assertRequest(next, State.ACCEPTED, 0, null);
 		assertEquals(SchedulerStatus.DISPATCHED, db.status(SIM, 0, 0), "the pass went on and dispatched");
+		assertEquals(1, count(log.toString(), "run request " + failing + " (START"),
+				"a request that keeps failing is logged once per hour, not every pass: " + log);
+	}
+
+	// ------------------------------------------------------------------------- partial runs, poison rows (2b review)
+
+	@Test
+	public void aStartWhoseEngineFailsAfterTheFirstJobOfAScanHasItsPartialRunStoppedAndIsRejected() throws Exception {
+		htc.partitionStatistics = new HtcProxy.PartitionStatistics(20, 20, 20);
+		db.addSimulation(SIM, alice, 3, true);
+		db.insertsBeforeFailure = 1; // job 0 is inserted, job 1 fails
+		long id = table.start(db, SIM, alice);
+
+		startDispatcherAndAwaitPasses(1);
+
+		assertRequest(id, State.REJECTED, null, RunRequestProcessor.PROBLEM_INTERNAL_ERROR);
+		assertTrue(table.get(id).detail().contains("1 of 3 jobs"), table.get(id).detail());
+		assertEquals(1, db.rows(SIM).size());
+		assertEquals(SchedulerStatus.STOPPED, db.status(SIM, 0, 0), "the partial run is stopped");
+		assertEquals(List.of("kill _" + SIM + "_"), htc.kills);
+	}
+
+	@Test
+	public void aPartialRunLeftByAnotherProcessIsStoppedOnlyAfterTheGracePeriod() throws Exception {
+		db.addSimulation(SIM, alice, 3, false);
+		long id = table.start(db, SIM, alice); // baseTaskID -1
+		db.addRun(SIM, alice, 0, 1, SchedulerStatus.WAITING, THIS_SITE); // job 0 of 3: another sched is inserting, or crashed
+		AtomicLong now = new AtomicLong(1_000_000L);
+		List<String> stops = new ArrayList<>();
+		RunRequestProcessor processor = new RunRequestProcessor(table, db, new SimulationDispatcherEngine(),
+				new MockVCMessageSession(), (owner, vcSimID) -> stops.add(owner.getName() + " " + vcSimID.getSimulationKey()), now::get);
+
+		processor.processPendingRequests();
+		now.addAndGet(RunRequestProcessor.INCOMPLETE_RUN_GRACE_MS - 1);
+		processor.processPendingRequests();
+		assertEquals(State.PENDING, table.get(id).state(), "the inserting process may still be at work");
+		assertEquals(List.of(), stops);
+
+		now.addAndGet(1);
+		processor.processPendingRequests();
+		assertRequest(id, State.REJECTED, null, RunRequestProcessor.PROBLEM_INTERNAL_ERROR);
+		assertEquals(List.of(alice.getName() + " " + SIM), stops, "stopped as abandoned");
+	}
+
+	@Test
+	public void aStartRecoveredAfterACrashAndCancelledMeanwhileHasItsRunStopped() throws Exception {
+		htc.partitionStatistics = new HtcProxy.PartitionStatistics(20, 20, 20);
+		db.addSimulation(SIM, alice, 1, true);
+		long id = table.start(db, SIM, alice); // baseTaskID -1
+		db.addRun(SIM, alice, 0, 1, SchedulerStatus.WAITING, THIS_SITE); // created before a crash
+		table.beforeComplete = r -> table.decide(r, State.REJECTED, RunRequestProcessor.PROBLEM_CANCELLED);
+
+		startDispatcherAndAwaitPasses(1);
+
+		assertEquals(RunRequestProcessor.PROBLEM_CANCELLED, table.get(id).problem());
+		assertEquals(SchedulerStatus.STOPPED, db.status(SIM, 0, 0), "stopped on the re-decision path too");
+		assertEquals(List.of("kill _" + SIM + "_"), htc.kills);
+	}
+
+	@Test
+	public void requestsThatCanNeverBeCarriedOutAreRejectedInsteadOfStayingPending() throws Exception {
+		db.addSimulation(SIM, alice, 1, true);
+		db.addSimulation(OTHER_SIM, alice, 1, false);
+		db.addRun(SIM, alice, 0, 1, SchedulerStatus.COMPLETED, THIS_SITE);
+		long startWithoutBase = table.add(SIM, THIS_SITE, Kind.START, alice, alice, null, null);
+		long stopWithoutRun = table.add(SIM, THIS_SITE, Kind.STOP, alice, alice, null, null);
+		long stopOfNegativeRun = table.add(SIM, THIS_SITE, Kind.STOP, alice, alice, null, -1);
+		long stopOfNeverRun = table.add(OTHER_SIM, THIS_SITE, Kind.STOP, alice, alice, null, 0);
+		long unknownKind = table.add(SIM, THIS_SITE, Kind.UNKNOWN, alice, alice, null, null);
+		long good = table.stop(SIM, alice, alice, 0);
+
+		startDispatcherAndAwaitPasses(1);
+
+		for (long id : new long[]{startWithoutBase, stopWithoutRun, stopOfNegativeRun, stopOfNeverRun, unknownKind}) {
+			SimRunRequest r = table.get(id);
+			assertEquals(State.REJECTED, r.state(), r.toString());
+			assertEquals(RunRequestProcessor.PROBLEM_INTERNAL_ERROR, r.problem(), r.toString());
+			assertTrue(r.detail() != null && !r.detail().isEmpty(), r.toString());
+		}
+		assertRequest(good, State.ACCEPTED, 0, null);
+		assertEquals(List.of("kill _" + SIM + "_"), htc.kills, "only the valid STOP acted");
 	}
 
 	@Test
@@ -715,6 +801,8 @@ public class RunRequestProcessorTest {
 		/** runs when the engine reads the simulation's info, after the processor's own checks */
 		volatile Consumer<KeyValue> onGetSimulationInfo;
 		volatile boolean simulationInfoFails;
+		/** inserts that succeed before every further insert fails; negative: never fail */
+		volatile int insertsBeforeFailure = -1;
 
 		RunDB(List<String> events) {
 			this.events = events;
@@ -775,6 +863,10 @@ public class RunRequestProcessorTest {
 		@Override
 		public synchronized void insertSimulationJobStatus(SimulationJobStatus status) throws SQLException {
 			KeyValue simKey = status.getVCSimulationIdentifier().getSimulationKey();
+			if (insertsBeforeFailure == 0) {
+				throw new SQLException("connection lost while inserting job " + status.getJobIndex());
+			}
+			insertsBeforeFailure--;
 			if (row(simKey, status.getJobIndex(), status.getTaskID()) != null) {
 				throw new SQLException("unique constraint (sim_job_task_unique) violated");
 			}

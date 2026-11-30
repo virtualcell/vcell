@@ -164,6 +164,55 @@ public class RunRequestProcessorPostgresTest {
 				"sched B decides the same, so its conditional complete reports success");
 	}
 
+	/**
+	 * Two scheds, a two-job scan. Sched B checks job 0 before sched A inserts anything, then sched A carries the request
+	 * out completely, then B reads job 1: it finds A's new run active. B must take that as this request's run (ACCEPTED
+	 * with it), not as a running simulation that blocks the start.
+	 */
+	@Test
+	public void twoSchedsOnAScanTheOneThatSeesTheOthersRunMidCheckAcceptsIt() throws Exception {
+		KeyValue simKey = simulation(1004);
+		SCAN_COUNTS.put(simKey.toString(), 2);
+		AdminDBTopLevel adminDb = new AdminDBTopLevel(conFactory);
+		SimRunRequest request = adminDb.insertSimRunRequest(simKey, VCellServerID.getSystemServerID(), Kind.START, OWNER.getID(), null);
+
+		RecordingStore storeA = new RecordingStore(null);
+		RecordingStore storeB = new RecordingStore(null);
+		RunRequestProcessor schedA = processor(new SchedDB(null, null), storeA);
+		SchedDB dbB = new SchedDB(null, null);
+		List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+		dbB.beforeReadingJob1 = () -> run(schedA, failures);
+		processor(dbB, storeB).processPendingRequests();
+
+		assertEquals(List.of(), failures);
+		assertEquals(2, countJobRows(simKey), "one run of two jobs");
+		assertEquals(List.of("ACCEPTED run 0 problem null -> true"), storeA.completions, "sched A");
+		assertEquals(List.of("ACCEPTED run 0 problem null -> true"), storeB.completions, "sched B");
+	}
+
+	/** A row a newer writer produced (an unknown kind) neither breaks the poll nor stays PENDING. */
+	@Test
+	public void aRowOfAnUnknownKindIsRejectedAndDoesNotBlockTheOthers() throws Exception {
+		KeyValue simKey = simulation(1005);
+		AdminDBTopLevel adminDb = new AdminDBTopLevel(conFactory);
+		update("INSERT INTO vc_simrunrequest (id, simRef, serverID, kind, ownerRef, requesterRef, state, createDate)"
+				+ " VALUES (nextval('newSeq'), " + simKey + ", '" + VCellServerID.getSystemServerID() + "', 'RESTART', "
+				+ OWNER.getID() + ", " + OWNER.getID() + ", 'PENDING', current_timestamp)");
+		SimRunRequest start = adminDb.insertSimRunRequest(simKey, VCellServerID.getSystemServerID(), Kind.START, OWNER.getID(), null);
+
+		processor(new SchedDB(null, null), new RecordingStore(null)).processPendingRequests();
+
+		assertEquals(State.ACCEPTED, adminDb.getSimRunRequest(start.id(), false).state(), "the next request is carried out");
+		try (Connection con = DriverManager.getConnection(postgres.getJdbcUrl(), "vcell", PASSWORD);
+			 Statement stmt = con.createStatement();
+			 ResultSet rs = stmt.executeQuery("SELECT id, state, problem FROM vc_simrunrequest WHERE kind = 'RESTART'")) {
+			assertTrue(rs.next());
+			assertEquals("REJECTED", rs.getString(2));
+			assertEquals(RunRequestProcessor.PROBLEM_INTERNAL_ERROR, rs.getString(3));
+			assertEquals(SimRunRequest.Kind.UNKNOWN, adminDb.getSimRunRequest(new KeyValue(rs.getBigDecimal(1)), false).kind());
+		}
+	}
+
 	@Test
 	public void aStartOfADeletedSimulationIsGoneAndCreatesNothing() throws Exception {
 		KeyValue simKey = simulation(1003);
@@ -229,6 +278,18 @@ public class RunRequestProcessorPostgresTest {
 	private static final class SchedDB extends SimulationDatabaseDirect {
 		private final CyclicBarrier barrier;
 		private final AtomicInteger arrived;
+		/** runs once, just before this sched reads job 1's latest task */
+		volatile Runnable beforeReadingJob1;
+
+		@Override
+		public SimulationJobStatus getLatestSimulationJobStatus(KeyValue simKey, int jobIndex) throws DataAccessException, SQLException {
+			Runnable hook = beforeReadingJob1;
+			if (jobIndex == 1 && hook != null) {
+				beforeReadingJob1 = null;
+				hook.run();
+			}
+			return super.getLatestSimulationJobStatus(simKey, jobIndex);
+		}
 
 		SchedDB(CyclicBarrier barrier, AtomicInteger arrived) throws SQLException {
 			super(new AdminDBTopLevel(conFactory), null, false);
@@ -257,7 +318,13 @@ public class RunRequestProcessorPostgresTest {
 				try (ResultSet rs = ps.executeQuery()) {
 					if (!rs.next()) return null;
 					User owner = new User(rs.getString(2), new KeyValue(rs.getBigDecimal(1)));
-					return new SimulationRep(simKey, BigDecimal.ONE, "sim" + simKey, owner, new KeyValue("3"), null, new MathOverrides.Element[0]);
+					int scanCount = SCAN_COUNTS.getOrDefault(simKey.toString(), 1);
+					return new SimulationRep(simKey, BigDecimal.ONE, "sim" + simKey, owner, new KeyValue("3"), null, new MathOverrides.Element[0]) {
+						@Override
+						public int getScanCount() {
+							return scanCount;
+						}
+					};
 				}
 			}
 		}
@@ -276,6 +343,9 @@ public class RunRequestProcessorPostgresTest {
 			return new SpecialUser(OWNER.getName(), OWNER.getID(), new SpecialUser.SPECIAL_CLAIM[0]);
 		}
 	}
+
+	/** scan count per simulation key (1 if absent) */
+	private static final java.util.Map<String, Integer> SCAN_COUNTS = new java.util.concurrent.ConcurrentHashMap<>();
 
 	private static KeyValue simulation(long id) throws Exception {
 		update("INSERT INTO vc_simulation (id, ownerRef) VALUES (" + id + "," + OWNER.getID() + ")");

@@ -730,8 +730,9 @@ public class SimulationDispatcher {
 	}
 
 	/**
-	 * A dispatcher without a run-request table: its run-request processor never finds a request. For tests of the
-	 * other parts of sched.
+	 * <b>Tests only: run-request processing is OFF.</b> The dispatcher gets a request store that is always empty, so
+	 * start and stop requests in {@code vc_simrunrequest} are never carried out. For tests of the other parts of
+	 * sched; production uses {@link #simulationDispatcherCreator()}, which always passes the real table.
 	 */
 	public static SimulationDispatcher simulationDispatcherCreator(SimulationDatabase simulationDatabase, VCMessagingService messagingServiceInternal,
 																   VCMessagingService messagingServiceSim, HtcProxy htcProxy, boolean startDispatcher){
