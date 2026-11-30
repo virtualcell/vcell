@@ -1,6 +1,6 @@
 # Proposal: sched carries out v2 start and stop requests (API v2 Phase 5, build step 2)
 
-**Status: proposed 2026-11-30, for review.** Nothing here is built. This is the §4.3 review gate of
+**Status: proposed 2026-11-30; Q1, Q2, Q3, Q5 decided the same day, Q4 open.** Nothing here is built. This is the §4.3 review gate of
 [`api-v2-run-control-design.md`](api-v2-run-control-design.md) for build step 2 (§7). Per that gate, the
 proposal states which sched code changes, which behaviour changes, and which stays. §6 lists the questions.
 
@@ -355,19 +355,19 @@ test fails without the `baseTaskID` check.
 
 ## 6. Questions
 
-**Q1. An admin stop runs as the owner (§3.3).** Recommended default: **yes**. vcell-rest checks that the
+**Q1. An admin stop runs as the owner (§3.3).** **Decided 2026-11-30: yes.** Recommended default: **yes**. vcell-rest checks that the
 caller is an admin, the request records the admin as requester, and sched passes the owner to
 `onStopRequest`. The alternative is to give the state machine's stop an admin exception. I'd rather not
 touch it, since admins today stop jobs through the broker CLI and not through the state machine.
 
-**Q2. Processing on the dispatch thread, first in each pass, at most 50 requests per pass (§3.2).**
+**Q2. Processing on the dispatch thread, first in each pass, at most 50 requests per pass (§3.2).** **Decided 2026-11-30: yes.**
 Recommended default: **yes**. The alternative, a separate thread, is a new concurrent user of the engine.
 
 **Q3. (Answered 2026-11-30.)** There is no runtime switch. The table's Oracle DDL is a change to the shared
 prod database: it runs with the lead architect's OK, before the image, because v1 now depends on the
 processor (§3.5).
 
-**Q5. The v1 status shows `START_REQUESTED` / `STOP_REQUESTED` while a request is pending (§3.8).**
+**Q5. The v1 status shows `START_REQUESTED` / `STOP_REQUESTED` while a request is pending (§3.8).** **Decided 2026-11-30: yes.**
 Recommended default: **yes**. Without it, pyvcell can mistake the previous run's `COMPLETED` for the new
 run's.
 
