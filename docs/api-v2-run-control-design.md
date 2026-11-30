@@ -415,13 +415,16 @@ than the list above:
   seconds) a bound with a fraction of a second is rounded inward, which matches comparing exactly. PostgreSQL stores
   sched's submit dates at midnight (#2310), so tests use whole days and rely on the key for order within a day.
 - **Indexes.** None that the Java definitions declare serves this order, so each page costs what the RPC query costs
-  today (a scan and a top-N sort). Proposed indexes, not applied, are in
-  [`database-design-patterns.md`](database-design-patterns.md), "Shared-database DDL log".
+  today (a scan and a top-N sort). Proposed, rehearsed and not applied: `simjob_submit_id` and `sim_ownerref` in
+  [`database-design-patterns.md`](database-design-patterns.md), "Shared-database DDL log"; the document lookup's
+  `bmsim_simref` and `mmsim_simref` come with AccessPolicy (#2315).
+- **Admin check.** `Callers.requireAdmin` reads the `admins` special users itself for now. The single admin check
+  will be `AccessPolicy.isAdmin` (#2315); once it is merged, `Callers` delegates to it.
 - **`runId` is still each job's own run** (`taskId >> 4`, step 4's `SimulationJobSummaryMapper`), not P5-1a's job 0's
   run. The two differ only for a scan whose jobs were left at different run numbers by a partial start. Applying
   P5-1a in a listing means deciding, per job row, which start its task came from (sched's submit-date rule, with its
-  whole-second and DST limits); that belongs with the step 5 run reads, which need the same rule, and changes the
-  shared mapper once for both.
+  whole-second and DST limits). That per-job matching (`RunTasks`) comes with #2316; once it is merged, the job
+  summaries report job 0's run through it.
 - **Null fields.** `SimulationJobSummary` and `DocumentLink` omit null fields (style §2.2 rule 2), because their
   generated schemas are not nullable and the response validator refuses an explicit `null`; `nextCursor` is
   declared nullable and sent as `null`. Step 4's other records will need the same choice when their endpoints are
