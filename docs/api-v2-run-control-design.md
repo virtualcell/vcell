@@ -1,7 +1,8 @@
 # API v2 Phase 5: run control, status and jobs, events (design)
 
 Status: **proposed** 2026-11-28; **in progress** 2026-11-30. Built so far: step 1 (the characterization
-tests, #2281) and the sched job-status fixes A, B1, C ([`sched-status-guard-proposal.md`](sched-status-guard-proposal.md)).
+tests, #2281), the sched job-status fixes A, B1, C ([`sched-status-guard-proposal.md`](sched-status-guard-proposal.md)),
+and step 4 (the records, catalogue entries and mappers; §2.2 "As built in step 4").
 Step 2 is proposed in [`sched-run-request-proposal.md`](sched-run-request-proposal.md) (#2288). It designs plan Phase 5
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5) under the rules of
 [`api-style-guide.md`](api-style-guide.md), and follows the pilot's patterns (`GET`/`PUT
@@ -110,10 +111,16 @@ a behaviour was read from code and not run, the text says so.
 **Aggregation rule** (`SimulationStatus.java:296-344`), which the v2 aggregate must reproduce for the
 equivalence test:
 
-- the status is the highest of the job states in the order WAITING < QUEUED < DISPATCHED < RUNNING <
-  COMPLETED < FAILED < STOPPED;
-- but if any job is still active, it is RUNNING;
-- the details come from the job that set the status.
+- the status is the highest of the job states in the order DISPATCHED < WAITING < QUEUED < RUNNING <
+  COMPLETED < FAILED < STOPPED (the numeric order of `SimulationStatus`'s constants, where DISPATCHED is 3
+  and WAITING 4);
+- but if that highest state is COMPLETED, FAILED or STOPPED while any job is still active, it is RUNNING
+  (an active highest state stays itself: QUEUED and WAITING jobs give QUEUED);
+- the details come from the first job that reached the highest state, also when the status became RUNNING.
+
+(Corrected 2026-11-30 by build step 4. The first version listed WAITING < QUEUED < DISPATCHED and said "if
+any job is still active, it is RUNNING"; the equivalence test over every combination of up to three jobs,
+`SimulationStatusMapperTest`, showed both differ from the code.)
 
 ### 1.3 The duplicate state machine, measured
 
@@ -264,6 +271,34 @@ enum ExportJobState { STARTED, ASSEMBLING, PROGRESS, COMPLETED, FAILED, UNKNOWN 
 - **The desktop needs `ownerId` and `site`** to rebuild domain `SimulationJobStatus` objects in the mapper
   (§4.1); public readers see the owner's name anyway, on the model.
 
+**As built in step 4** (`org.vcell.api.dto.simulations`, `org.vcell.api.dto.events`; mappers in
+`org.vcell.api.mapping.simulations` and `.events`). Changes to the records above, each the smallest that lets
+the desktop's mapper rebuild what it shows today:
+
+- `SimulationJob` gains **`phase`** (the phase a solver names, "meshing", "solving"; null otherwise) and
+  **`estimatedDurationSeconds`** (the Langevin watchdog's estimate, from worker events). The domain message's
+  detailed state is not on the wire; without `phase` the desktop's running-phase display
+  (`SimulationStatus.runningPhaseDisplay`) and without the estimate its ETA column would be lost.
+- `SimulationJob` has no owner. The mapper takes it as a parameter: from `SimulationRun.ownerId`/`ownerName`,
+  or the caller for its own events (events go to the owner only, §3.3).
+- `ExportJobEvent` gains **`dataId`** (the exported dataset's VCell name, `ExportEvent.getDataIdString()`),
+  which the desktop uses to name the downloaded file and in its local export history. Open for step 7: the
+  history also reads `ExportEvent.getHumanReadableData()` (model, application and simulation names, slices),
+  which no record carries.
+- **`SimulationRunRequest`** (#1, #12), not listed above: `requestId`, `simulationId`, `kind` (`start`,
+  `stop`), `state` (`pending`, `accepted`, `rejected`, **`cancelled`**), `runId`, `problem` (for `rejected`),
+  `requestedAt`, `processedAt`. `cancelled` is a start that a stop overtook while it was pending
+  ([`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.8, stored there as `REJECTED cancelled`):
+  it never ran and is not an error, so it is a state with no problem rather than a rejection.
+- **`UnknownEvent`** (client side only, hidden from the spec): what an old client reads for an event `type`
+  it does not know; the mapper returns null for it and the desktop drops it.
+- Enum wire values are lowercase and kebab-case (`never-ran`); every DTO enum has `UNKNOWN` (style §2.2
+  rule 1).
+- `SimulationRunStatus.detail` is informational: the desktop's mapper rebuilds `SimulationStatus` from the
+  jobs, which gives the same details.
+- Not yet carried: the head cursor that `410 cursor-expired` returns as an extension member `cursor` (§3.3)
+  needs a field on `Problem`; it is added with the events endpoint (step 7).
+
 ### 2.3 Status codes and problem types
 
 New catalogue entries (`org.vcell.api.dto.problem.ProblemType`; additive, style §9.3):
@@ -272,7 +307,8 @@ New catalogue entries (`org.vcell.api.dto.problem.ProblemType`; additive, style 
 |---|---|---|
 | `simulation-running` | 409 | `POST …/runs` while the latest run has an active job. The `detail` names the run; the client reads #4 |
 | `too-many-jobs` | 409 | the simulation's job count (its scan count) exceeds the per-scan limit for a non-admin |
-| `cursor-expired` | 410 | `after` is older than the retention window (§3.4). **`410` is not in style §9.2's table yet**; amendment proposed (P5-9) |
+| `cursor-expired` | 410 | `after` is older than the retention window (§3.4). `410` was added to style §9.2's table by step 4 (P5-9) |
+| `wrong-site` | 409 | a stop of a run whose jobs belong to another site ([`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.2); added to the catalogue by step 4 |
 
 Existing types used:
 
