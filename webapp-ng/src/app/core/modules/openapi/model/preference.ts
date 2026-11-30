@@ -16,11 +16,11 @@
  */
 export interface Preference { 
     /**
-     * Preference key, unique within the user\'s preferences. At most 128 characters as stored, where each single quote (\') is stored as 6 characters.
+     * Preference key, unique within the user\'s preferences. At most 128 bytes as stored in UTF-8, where each single quote (\') is stored as 6 characters and a non-ASCII character takes 2 to 4 bytes.
      */
     key: string;
     /**
-     * Preference value. At most 4000 characters as stored, where each single quote (\') is stored as 6 characters.
+     * Preference value. At most 4000 bytes as stored in UTF-8, where each single quote (\') is stored as 6 characters and a non-ASCII character takes 2 to 4 bytes.
      */
     value: string;
 }

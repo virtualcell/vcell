@@ -56,9 +56,10 @@ public final class PreferenceMapper {
 
     /**
      * Every reason the preferences cannot be stored, one entry per offending field; empty when they are
-     * valid. The length rules are the domain's ({@code org.vcell.util.Preference}): lengths are counted
-     * as stored, after a single quote is escaped. Empty strings are refused because Oracle stores them as
-     * NULL in NOT NULL columns.
+     * valid. The length limits are the domain's ({@code org.vcell.util.Preference}), counted in UTF-8
+     * bytes as stored, after a single quote is escaped: Oracle's {@code varchar(n)} holds n bytes unless the
+     * database counts characters, so counting bytes fits either. Empty strings are refused because Oracle
+     * stores them as NULL in NOT NULL columns.
      */
     public static List<FieldError> validate(Preferences dto) {
         List<FieldError> errors = new ArrayList<>();
@@ -86,9 +87,10 @@ public final class PreferenceMapper {
     private static void checkString(List<FieldError> errors, String field, String s, int maxStoredLength) {
         if (s == null || s.isEmpty()) {
             errors.add(new FieldError(field, FieldError.REQUIRED, "A non-empty string is required."));
-        } else if (TokenMangler.getSQLEscapedString(s).length() > maxStoredLength) {
+        } else if (TokenMangler.getSQLEscapedString(s).getBytes(java.nio.charset.StandardCharsets.UTF_8).length > maxStoredLength) {
             errors.add(new FieldError(field, FieldError.TOO_LONG,
-                    "At most " + maxStoredLength + " characters as stored (a single quote is stored as 6)."));
+                    "At most " + maxStoredLength + " bytes as stored in UTF-8 (a single quote is stored as 6; "
+                            + "a non-ASCII character takes 2 to 4)."));
         }
     }
 }

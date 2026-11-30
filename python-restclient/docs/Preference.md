@@ -5,8 +5,8 @@ One preference of the signed-in user: an opaque key and its value. The desktop c
 ## Properties
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**key** | **str** | Preference key, unique within the user&#39;s preferences. At most 128 characters as stored, where each single quote (&#39;) is stored as 6 characters. | 
-**value** | **str** | Preference value. At most 4000 characters as stored, where each single quote (&#39;) is stored as 6 characters. | 
+**key** | **str** | Preference key, unique within the user&#39;s preferences. At most 128 bytes as stored in UTF-8, where each single quote (&#39;) is stored as 6 characters and a non-ASCII character takes 2 to 4 bytes. | 
+**value** | **str** | Preference value. At most 4000 bytes as stored in UTF-8, where each single quote (&#39;) is stored as 6 characters and a non-ASCII character takes 2 to 4 bytes. | 
 
 ## Example
 
