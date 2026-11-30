@@ -2410,14 +2410,14 @@ paths:
         required: true
         schema:
           type: string
-        example: 301234567
+          example: "301234567"
       - name: requestId
         in: path
         description: "The request, from a start's answer."
         required: true
         schema:
           type: string
-        example: 401234567
+          example: "401234567"
       responses:
         "200":
           description: The request.
@@ -2487,7 +2487,7 @@ paths:
         required: true
         schema:
           type: string
-        example: 301234567
+          example: "301234567"
       responses:
         "202":
           description: "The start request, pending."
@@ -2568,14 +2568,14 @@ paths:
         required: true
         schema:
           type: string
-        example: 301234567
+          example: "301234567"
       - name: runId
         in: path
         description: "The run: a SimulationRun's runId, or an accepted start request's."
         required: true
         schema:
           type: string
-        example: 3
+          example: "3"
       responses:
         "200":
           description: The run had already ended; nothing more to stop.

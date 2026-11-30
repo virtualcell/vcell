@@ -12,6 +12,7 @@ import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import org.eclipse.microprofile.openapi.annotations.Operation;
+import org.eclipse.microprofile.openapi.annotations.enums.SchemaType;
 import org.eclipse.microprofile.openapi.annotations.headers.Header;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
@@ -74,10 +75,11 @@ public class SimulationRunsResource {
                     + "non-administrator may run. Do not repeat a start after a lost response: read the simulation's "
                     + "requests and runs instead. Only the simulation's owner may start it; an administrator who is "
                     + "not the owner gets 403 (forbidden), anyone else 404 (not-found)." + WHO)
-    @Parameter(name = "simulationId", description = "The simulation.", example = "301234567")
+    @Parameter(name = "simulationId", description = "The simulation.",
+            schema = @Schema(type = SchemaType.STRING, example = "301234567"))
     @APIResponse(responseCode = "202", description = "The start request, pending.",
             headers = @Header(name = "Location", description = "The request's path, to read it until it is decided.",
-                    schema = @Schema(type = org.eclipse.microprofile.openapi.annotations.enums.SchemaType.STRING)),
+                    schema = @Schema(type = SchemaType.STRING)),
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = SimulationRunRequest.class)))
     @APIResponse(responseCode = "400", description = "Problem validation-failed: the simulation id is not a number (errors[] code invalid-id).",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
@@ -111,8 +113,10 @@ public class SimulationRunsResource {
                     + "clear any stray solver processes of the simulation, even when the run has ended. A run that "
                     + "belongs to another VCell site is refused with 409 wrong-site. The simulation's owner and "
                     + "administrators may stop a run; anyone else gets 404 (not-found)." + WHO)
-    @Parameter(name = "simulationId", description = "The simulation.", example = "301234567")
-    @Parameter(name = "runId", description = "The run: a SimulationRun's runId, or an accepted start request's.", example = "3")
+    @Parameter(name = "simulationId", description = "The simulation.",
+            schema = @Schema(type = SchemaType.STRING, example = "301234567"))
+    @Parameter(name = "runId", description = "The run: a SimulationRun's runId, or an accepted start request's.",
+            schema = @Schema(type = SchemaType.STRING, example = "3"))
     @APIResponse(responseCode = "200", description = "The run had already ended; nothing more to stop.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = SimulationRun.class)))
     @APIResponse(responseCode = "202", description = "The run, with its stop requested.",
@@ -147,8 +151,10 @@ public class SimulationRunsResource {
                     + "or internal-error), or 'cancelled' (a start that a stop overtook while it was pending). "
                     + "Decided requests are kept for about a day. The simulation's owner and administrators may read "
                     + "it; anyone else gets 404 (not-found)." + WHO)
-    @Parameter(name = "simulationId", description = "The simulation.", example = "301234567")
-    @Parameter(name = "requestId", description = "The request, from a start's answer.", example = "401234567")
+    @Parameter(name = "simulationId", description = "The simulation.",
+            schema = @Schema(type = SchemaType.STRING, example = "301234567"))
+    @Parameter(name = "requestId", description = "The request, from a start's answer.",
+            schema = @Schema(type = SchemaType.STRING, example = "401234567"))
     @APIResponse(responseCode = "200", description = "The request.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = SimulationRunRequest.class)))
     @APIResponse(responseCode = "400", description = "Problem validation-failed: an id is not a number (errors[] code invalid-id).",

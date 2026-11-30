@@ -2518,21 +2518,21 @@ paths:
       operationId: getSimulationRunRequest
       parameters:
       - description: The simulation.
-        example: 301234567
         explode: false
         in: path
         name: simulationId
         required: true
         schema:
+          example: "301234567"
           type: string
         style: simple
       - description: "The request, from a start's answer."
-        example: 401234567
         explode: false
         in: path
         name: requestId
         required: true
         schema:
+          example: "401234567"
           type: string
         style: simple
       responses:
@@ -2600,12 +2600,12 @@ paths:
       operationId: startSimulationRun
       parameters:
       - description: The simulation.
-        example: 301234567
         explode: false
         in: path
         name: simulationId
         required: true
         schema:
+          example: "301234567"
           type: string
         style: simple
       responses:
@@ -2685,21 +2685,21 @@ paths:
       operationId: stopSimulationRun
       parameters:
       - description: The simulation.
-        example: 301234567
         explode: false
         in: path
         name: simulationId
         required: true
         schema:
+          example: "301234567"
           type: string
         style: simple
       - description: "The run: a SimulationRun's runId, or an accepted start request's."
-        example: 3
         explode: false
         in: path
         name: runId
         required: true
         schema:
+          example: "3"
           type: string
         style: simple
       responses:
