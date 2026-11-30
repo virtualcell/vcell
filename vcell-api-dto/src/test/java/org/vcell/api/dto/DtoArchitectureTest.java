@@ -112,6 +112,34 @@ public class DtoArchitectureTest {
                 "simple class names must be unique across vcell-api-dto (OpenAPI schema names): " + duplicates);
     }
 
+    /**
+     * §2.2 rule 1: a DTO enum tolerates values it does not know, with an {@code UNKNOWN} constant and a static
+     * {@code @JsonCreator} factory. {@code ProblemType} is the catalogue, not a wire value: clients read a
+     * problem's {@code type} as a string and look it up with {@code fromType}.
+     */
+    @Test
+    public void dtoEnumsTolerateUnknownValues() {
+        classes().that().resideInAPackage(DTO_PACKAGES).and().areEnums()
+                .and().doNotHaveFullyQualifiedName("org.vcell.api.dto.problem.ProblemType")
+                .should(haveUnknownAndAJsonCreator())
+                .check(dtoClasses);
+    }
+
+    private static ArchCondition<JavaClass> haveUnknownAndAJsonCreator() {
+        return new ArchCondition<>("have an UNKNOWN constant and a static @JsonCreator factory") {
+            @Override
+            public void check(JavaClass c, ConditionEvents events) {
+                boolean unknown = c.getEnumConstants().stream().anyMatch(k -> k.name().equals("UNKNOWN"));
+                boolean creator = c.getMethods().stream().anyMatch(m ->
+                        m.getModifiers().contains(com.tngtech.archunit.core.domain.JavaModifier.STATIC)
+                                && m.isAnnotatedWith("com.fasterxml.jackson.annotation.JsonCreator"));
+                boolean ok = unknown && creator;
+                events.add(new SimpleConditionEvent(c, ok, c.getName() + (ok ? " has " : " lacks ")
+                        + "an UNKNOWN constant and a static @JsonCreator factory"));
+            }
+        };
+    }
+
     private static ArchCondition<JavaClass> beRecordEnumOrSealedInterface() {
         return new ArchCondition<>("be a record, an enum or a sealed interface") {
             @Override
