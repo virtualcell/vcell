@@ -207,11 +207,19 @@ review round 3:
   - *The processor's own engine call made the run:* job j belongs to it when the call inserted a task for job j. The
     counting wrapper keeps the inserted rows.
   - *The run was found in the table* (another sched, an RPC start, or this sched before a crash): job j belongs to it
-    when its latest task is on this site and was submitted at or after job 0's new task. The engine inserts job 0
-    first and the other jobs after it, in one loop of one sched, so their submit dates (that sched's clock) are not
-    earlier than job 0's. Every task of an earlier start was submitted before this start began. The comparison holds
-    when the stored dates are cut to seconds (Oracle `DATE`). It goes wrong only if that sched's clock stepped back
-    during the loop, or an earlier start's task of job j was submitted in the same second as this start's job 0.
+    when its latest task is on this site and was submitted in the same second as job 0's new task or later. The
+    engine inserts job 0 first and the other jobs after it, in one loop of one sched, so their submit dates (that
+    sched's clock) are not earlier than job 0's. Every task of an earlier start was submitted before this start
+    began. Both dates are compared in whole seconds: Oracle's `DATE` keeps seconds, while sched's cached statuses
+    keep milliseconds, so a cached job 0 at 12:00:00.900 and a re-read job j at 12:00:00 must compare equal. The rule
+    goes wrong in three cases:
+    - that sched's clock stepped back during the loop;
+    - an earlier start's task of job j was submitted in the same second as this start's job 0;
+    - a DST fall-back: the `DATE` columns hold local wall-clock time, so a partial or very long insert loop during
+      the repeated hour can compare wrongly.
+
+    PostgreSQL stores the submit date at midnight (`TO_DATE`), so the rule is tested by Fast unit tests, not on
+    PostgreSQL.
 
   A partial run is stopped (as for a cancel: `onStopRequest` and the site-filtered `killJobs`) and the request is
   `REJECTED internal-error`, with a detail saying how many jobs were created. If the processor's own engine call made
@@ -220,8 +228,11 @@ review round 3:
   partial by a crash is then treated as abandoned. The next start of the same scan is accepted normally: its jobs get
   new tasks at their own runs.
 - *v1 status after a rejected START* (round 3, vcell-rest). When the newest request of the simulation is a START that
-  sched rejected for any reason but `cancelled`, and no run newer than its `baseTaskID` exists, the v1 status is
-  `FAILED`, with the rejection (`problem` and `detail`) in the details. It is not the previous run's status, which
+  sched rejected for any reason but `cancelled` or `simulation-running`, and no run newer than its `baseTaskID`
+  exists, the v1 status is `FAILED`, with the rejection (`problem` and `detail`) in the details. A
+  `simulation-running` rejection means another run is going. It may have started between v1's check and the request,
+  so the request's base already is that run. The status is then the stored one, that run's, so pyvcell follows it
+  instead of failing. It is not the previous run's status, which
   pyvcell would take as the outcome. A later request or a newer run supersedes it. A simulation that never ran is
   `NEVER_RAN`, not an empty body. This lasts while the rejected row exists (the cleanup deletes decided rows after
   about 24 h).
