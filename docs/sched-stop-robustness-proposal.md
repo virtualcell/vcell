@@ -1,6 +1,8 @@
 # Proposal: stops that hold, solvers that stop, kills that stay on their site (sched)
 
-**Status: proposed 2026-11-30, for review.** Nothing here is built. These are findings of the round-2
+**Status: decided 2026-11-30. The lead architect answered Q1 yes, Q2 yes, Q3 no, Q4 yes (deliberate).** D, E, F
+and G are approved as written (§6). Each lands as its own PR (§5), and each gets a correctness review
+before it merges (plan §5.2). These are findings of the round-2
 independent review (plan §5.2), each confirmed against the code at `4682c6f1b2`. Per the sched review gate
 (run-control design §4.3), this proposal states which code changes, which behaviour changes, and which
 stays. §6 lists the questions.
@@ -223,3 +225,12 @@ site.
 **Q4. The 10-minute grace for `COMPLETED` and `FAILED`.** E keeps it. Is it deliberate, for example to let
 a solver finish writing its results after it reports completion? If so, I'll add a comment in the code
 saying why it is there.
+
+## 7. Decisions (2026-11-30)
+
+1. Q1: **E as the ZombieKiller change.** Not E-event, not E2.
+2. Q2: **yes.** B1 keeps its immediate `StopSimulation` and leaves the kill to the ZombieKiller.
+3. Q3: **no** reason to kill another site's jobs. F filters `killJobs` by site.
+4. Q4: **the 10-minute grace for `COMPLETED` and `FAILED` is deliberate.** E keeps it, and its PR adds a
+   comment in the ZombieKiller saying so. A solver may still be finishing its work after it reports a
+   terminal state.
