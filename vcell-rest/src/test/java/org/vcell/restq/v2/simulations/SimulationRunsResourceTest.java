@@ -54,6 +54,7 @@ import org.vcell.restq.services.BioModelRestService;
 import org.vcell.restq.services.SimulationRestService;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
+import org.vcell.util.document.VCellServerID;
 import org.vcell.util.document.VersionableType;
 
 /**
@@ -182,7 +183,7 @@ public class SimulationRunsResourceTest {
 
     /** A start recorded by the owner (through the shared writer) and accepted by sched: the run is active (waiting). */
     private SimRunRequest startedRun(KeyValue simKey, User owner) throws Exception {
-        SimRunRequest request = simulationRestService.recordStartRequest(simulationRestService.readSimulationRep(simKey), owner, false);
+        SimRunRequest request = simulationRestService.recordStartRequest(simulationRestService.readSimulationRep(simKey), owner, user -> false);
         sched.processRunRequests();
         SimRunRequest accepted = adminDb.getSimRunRequest(request.id(), true);
         assertEquals(SimRunRequest.State.ACCEPTED, accepted.state(), "fixture: sched accepted the start");
@@ -483,6 +484,76 @@ public class SimulationRunsResourceTest {
         assertTrue(adminDb.getPendingSimRunRequestsOfSimulation(simKey, true).isEmpty());
     }
 
+
+    /**
+     * Review of #2316, finding 1: sched accepts a pending start just before the stop tries to cancel it. The cancel
+     * loses, and the start has made a newer run; the stop must stop that run (as v1 does), not record a stop of the
+     * named, ended run, which sched would treat as an older-run no-op while the new run proceeds. Fails if the runs
+     * are read before the cancel.
+     */
+    @Test
+    public void aStartAcceptedJustBeforeTheStopCouldCancelItIsStoppedInstead() throws Exception {
+        KeyValue simKey = save(NAGIOS).getSimKeyList()[0];
+        int named = completedRun(simKey, NAGIOS);
+        String requestId = bob().post(runs(simKey)).then().statusCode(202).extract().path("requestId");
+        RequestSpecification bob = bob();
+        simulationRestService.setRaceHookForTesting(point -> {
+            if (point == SimulationRestService.RacePoint.STOP_BEFORE_CANCEL) {
+                assertEquals(1, sched.processRunRequests(), "sched accepts the start before the cancel");
+            }
+        });
+
+        bob.post(stop(simKey, named)).then().statusCode(200).body("runId", equalTo(Integer.toString(named)));
+        simulationRestService.setRaceHookForTesting(null);
+        SimRunRequest start = adminDb.getSimRunRequest(new KeyValue(requestId), true);
+        assertEquals(SimRunRequest.State.ACCEPTED, start.state(), "the cancel lost");
+        int newer = start.runID();
+        assertTrue(newer > named);
+        List<SimRunRequest> pending = adminDb.getPendingSimRunRequestsOfSimulation(simKey, true);
+        assertEquals(1, pending.size(), pending.toString());
+        assertEquals(SimRunRequest.Kind.STOP, pending.get(0).kind());
+        assertEquals(newer, pending.get(0).runID(), "the stop targets the run the start made");
+
+        sched.processRunRequests();
+        assertEquals(newer, jobZerosRun(simKey));
+        assertEquals(SchedulerStatus.STOPPED, sched.schedDb.getLatestSimulationJobStatus(simKey, 0).getSchedulerStatus());
+    }
+
+    /**
+     * Review of #2316, finding 2: a pending stop recorded for another site (which that site's sched rejects as
+     * wrong-site) must not suppress this site's stop.
+     */
+    @Test
+    public void aPendingStopOfAnotherSiteDoesNotSuppressThisSitesStop() throws Exception {
+        KeyValue simKey = save(NAGIOS).getSimKeyList()[0];
+        int run = startedRun(simKey, NAGIOS).runID();
+        adminDb.insertSimRunRequest(simKey, VCellServerID.getServerID("OTHER"), SimRunRequest.Kind.STOP, NAGIOS.getID(), run);
+
+        bob().post(stop(simKey, run)).then().statusCode(202);
+        List<SimRunRequest> pending = adminDb.getPendingSimRunRequestsOfSimulation(simKey, true);
+        assertEquals(1, pending.stream().filter(r -> r.serverID().equals(VCellServerID.getSystemServerID())).count(), pending.toString());
+        sched.processRunRequests();
+        assertEquals(SchedulerStatus.STOPPED, sched.schedDb.getLatestSimulationJobStatus(simKey, 0).getSchedulerStatus());
+    }
+
+    /**
+     * Review of #2316, finding 3: when the latest run belongs to another site, a stop still cancels this site's
+     * pending start, then answers wrong-site and records no stop.
+     */
+    @Test
+    public void aStopOfAnotherSitesRunStillCancelsAPendingStart() throws Exception {
+        KeyValue simKey = save(NAGIOS).getSimKeyList()[0];
+        int run = completedRun(simKey, NAGIOS);
+        String requestId = bob().post(runs(simKey)).then().statusCode(202).extract().path("requestId");
+        try (Connection con = agroalConnectionFactory.getConnection(new Object())) {
+            con.prepareStatement("UPDATE vc_simulationjob SET serverID = 'OTHER' WHERE simRef = " + simKey).executeUpdate();
+            con.commit();
+        }
+        assertProblem(bob().post(stop(simKey, run)), 409, ProblemType.WRONG_SITE);
+        bob().get(request(simKey, requestId)).then().statusCode(200).body("state", equalTo("cancelled"));
+        assertTrue(adminDb.getPendingSimRunRequestsOfSimulation(simKey, true).isEmpty(), "no stop recorded");
+    }
+
     // ------------------------------------------------------------------ run requests
 
     @Test
@@ -492,6 +563,22 @@ public class SimulationRunsResourceTest {
         String requestId = bob().post(runs(simKey)).then().statusCode(202).extract().path("requestId");
         assertProblem(bob().get(request(otherSim, requestId)), 404, ProblemType.NOT_FOUND);
         assertProblem(bob().get(request(simKey, "999999999")), 404, ProblemType.NOT_FOUND);
+    }
+
+    /**
+     * Review of #2316, finding 6: a stored request of a kind or state this server does not know (a newer writer's)
+     * is answered with 'unknown' values, not a 500 (style §2.2 rule 1).
+     */
+    @Test
+    public void aStoredRequestOfAKindOrStateThisServerDoesNotKnowReadsUnknown() throws Exception {
+        KeyValue simKey = save(NAGIOS).getSimKeyList()[0];
+        String requestId = bob().post(runs(simKey)).then().statusCode(202).extract().path("requestId");
+        try (Connection con = agroalConnectionFactory.getConnection(new Object())) {
+            con.prepareStatement("UPDATE vc_simrunrequest SET kind = 'RESTART', state = 'LATER' WHERE id = " + requestId).executeUpdate();
+            con.commit();
+        }
+        bob().get(request(simKey, requestId)).then().statusCode(200)
+                .body("kind", equalTo("unknown")).body("state", equalTo("unknown")).body("problem", nullValue());
     }
 
     // ------------------------------------------------------------------ validation (§3.1.3): status, type, code

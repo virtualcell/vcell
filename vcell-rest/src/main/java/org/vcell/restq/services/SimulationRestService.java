@@ -56,7 +56,18 @@ public class SimulationRestService {
         /** In the v1 status, after the pending requests are read and before the job rows are read. */
         STATUS_BETWEEN_READS,
         /** In the v1 start, after every check and before the request is inserted. */
-        START_BEFORE_INSERT
+        START_BEFORE_INSERT,
+        /**
+         * In a stop (v1 or v2), before the simulation's pending starts are cancelled: sched may accept one then, so
+         * the cancel loses.
+         */
+        STOP_BEFORE_CANCEL
+    }
+
+    /** Whether a requester is an admin; asked only when the answer matters (a scan over the per-scan limit). */
+    @FunctionalInterface
+    public interface AdminCheck {
+        boolean isAdmin(User user) throws DataAccessException, SQLException;
     }
 
     private volatile java.util.function.Consumer<RacePoint> raceHook = point -> { };
@@ -141,7 +152,7 @@ public class SimulationRestService {
     public ArrayList<StatusMessage> startSimulation(String simId, User vcellUser) throws PermissionException, ObjectNotFoundException, DataAccessException, SQLException, ConflictWebException {
         SimulationRep simRep = getAndCheckSimRep(simId, vcellUser);
         try {
-            recordStartRequest(simRep, vcellUser, isAdmin(vcellUser));
+            recordStartRequest(simRep, vcellUser, this::isAdmin);
         } catch (RunRequestRefusedException e) {
             throw new ConflictWebException(e.problem() + ": " + e.detail());
         }
@@ -154,12 +165,13 @@ public class SimulationRestService {
      * the scan count is above {@code vcell.server.maxJobsPerScan}. The caller has checked that {@code requester} may
      * start the simulation (its owner); the request records the owner from the database.
      *
-     * @param requesterIsAdmin whether the requester is an admin (exempt from the per-scan limit), decided by the caller
+     * @param adminCheck       whether the requester is an admin (exempt from the per-scan limit); asked only when the
+     *                         scan is over the limit, so an ordinary start makes no admin query
      * @return the PENDING request
      * @throws RunRequestRefusedException {@value #PROBLEM_SIMULATION_RUNNING} or {@value #PROBLEM_TOO_MANY_JOBS}
      * @throws ObjectNotFoundException    if the simulation is deleted before the request is recorded
      */
-    public SimRunRequest recordStartRequest(SimulationRep simRep, User requester, boolean requesterIsAdmin) throws RunRequestRefusedException, ObjectNotFoundException, DataAccessException, SQLException {
+    public SimRunRequest recordStartRequest(SimulationRep simRep, User requester, AdminCheck adminCheck) throws RunRequestRefusedException, ObjectNotFoundException, DataAccessException, SQLException {
         KeyValue simKey = simRep.getKey();
 
         for (SimRunRequest pending : adminDBTopLevel.getPendingSimRunRequestsOfSimulation(simKey, true)) {
@@ -173,7 +185,7 @@ public class SimulationRestService {
         }
         int scanCount = simRep.getScanCount();
         int maxJobsPerScan = Integer.parseInt(PropertyLoader.getRequiredProperty(PropertyLoader.maxJobsPerScan));
-        if (scanCount > maxJobsPerScan && !requesterIsAdmin) {
+        if (scanCount > maxJobsPerScan && !adminCheck.isAdmin(requester)) {
             throw new RunRequestRefusedException(PROBLEM_TOO_MANY_JOBS, "simulation " + simKey + " has " + scanCount
                     + " parameter-scan jobs, more than the limit of " + maxJobsPerScan);
         }
@@ -213,6 +225,7 @@ public class SimulationRestService {
      * while sched carries it out").
      */
     public void cancelPendingStarts(KeyValue simKey, User requester) throws DataAccessException, SQLException {
+        raceHook.accept(RacePoint.STOP_BEFORE_CANCEL);
         for (SimRunRequest pending : adminDBTopLevel.getPendingSimRunRequestsOfSimulation(simKey, true)) {
             if (pending.kind() != SimRunRequest.Kind.START) {
                 continue;
@@ -254,6 +267,11 @@ public class SimulationRestService {
     /** The simulation's PENDING requests, on every site, in id order. */
     public List<SimRunRequest> getPendingRunRequests(KeyValue simKey) throws DataAccessException, SQLException {
         return adminDBTopLevel.getPendingSimRunRequestsOfSimulation(simKey, true);
+    }
+
+    /** The simulation's newest request (highest id), of any kind, state and site; null if it has none. */
+    public SimRunRequest getNewestRunRequest(KeyValue simKey) throws DataAccessException, SQLException {
+        return adminDBTopLevel.getNewestSimRunRequestOfSimulation(simKey, true);
     }
 
     /** The request with this id, or null. */

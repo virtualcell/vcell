@@ -74,7 +74,7 @@ public class SimulationRunsService {
         }
         SimRunRequest request;
         try {
-            request = writer.recordStartRequest(simRep, caller, callers.isAdmin(caller));
+            request = writer.recordStartRequest(simRep, caller, callers::isAdmin);
         } catch (RunRequestRefusedException e) {
             throw new ProblemException(problemType(e.problem()), e.detail());
         } catch (ObjectNotFoundException e) {
@@ -86,47 +86,85 @@ public class SimulationRunsService {
     }
 
     /**
-     * #3: stops run {@code runId}. For the simulation's latest run, of this site: cancels a pending start, records a
-     * stop request (unless one of this run is already pending) and answers 202 with the run while it is active, 200
-     * once it has ended. A stop is recorded for an ended latest run too, so sched also clears stray solver processes
-     * of the simulation, as RPC and v1 stops do (proposal §3.2). An older run has ended: nothing is recorded, 200.
+     * #3: stops run {@code runId}.
+     * <ul>
+     *   <li>An older run (not the latest when the stop arrives) has ended: nothing is recorded, 200. A run only ever
+     *       becomes older, so this needs no lock.</li>
+     *   <li>The latest run: first the simulation's pending starts are cancelled, then the runs are read again and the
+     *       stop decided, in v1's order (proposal §3.8). If the run is no longer the latest because sched accepted a
+     *       start request meanwhile (before it could be cancelled), that start's run is stopped instead, as v1 would (its
+     *       stop targets the latest run read after the cancel); the answer is the named run, ended, 200. A newer run
+     *       made without a request (an RPC start) leaves the named run an older one: 200, nothing recorded. Otherwise a stop of the named run is
+     *       recorded, unless one of it is already pending for this site, and the answer is 202 while it is active, 200
+     *       once it has ended. A stop is recorded for an ended latest run too, so sched also clears stray solver
+     *       processes of the simulation, as RPC and v1 stops do (proposal §3.2).</li>
+     *   <li>A run of another site: 409 wrong-site, nothing recorded (but a pending start is still cancelled).</li>
+     * </ul>
      */
     public RestResponse<SimulationRun> stopRun(User caller, String simulationId, String runId) throws DataAccessException, SQLException {
         validate("simulationId", simulationId, SimulationIds.RUN_ID, runId);
         KeyValue simKey = new KeyValue(simulationId);
         int run = Integer.parseInt(runId);
         SimulationRep simRep = requireSimulation(simKey);
-        if (roleOf(caller, simRep.getOwner().getID()) == Role.NONE) {
+        User owner = simRep.getOwner();
+        if (roleOf(caller, owner.getID()) == Role.NONE) {
             throw notFound(simulationId);
         }
-        SimulationJobStatusPersistent[] allTasks = writer.readAllJobTasks(simKey);
-        Integer latestRun = RunTasks.latestRun(allTasks);
-        List<SimulationJobStatusPersistent> members = latestRun == null || run > latestRun ? List.of() : RunTasks.membersOfRun(allTasks, run);
+        // Which run is named: read first only to answer 404 and to tell an older run from the latest.
+        SimulationJobStatusPersistent[] tasks = writer.readAllJobTasks(simKey);
+        Integer latestRun = RunTasks.latestRun(tasks);
+        List<SimulationJobStatusPersistent> members = latestRun == null || run > latestRun ? List.of() : RunTasks.membersOfRun(tasks, run);
         if (members.isEmpty()) {
             throw new ProblemException(ProblemType.NOT_FOUND, "Simulation " + simulationId + " has no run " + runId + ".");
         }
         if (run < latestRun) {
             // an older run has ended; stopping it must not touch the newer one, so nothing is recorded
-            return RestResponse.ResponseBuilder.ok(toDto(members, false)).build();
-        }
-        VCellServerID site = members.get(0).getServerID();
-        if (!VCellServerID.getSystemServerID().equals(site)) {
-            throw new ProblemException(ProblemType.WRONG_SITE, "Run " + runId + " of simulation " + simulationId
-                    + " belongs to VCell site " + site + "; stop it there.");
+            return RestResponse.ResponseBuilder.ok(toDto(members, owner, false)).build();
         }
         try {
+            // v1's order: cancel the pending starts, then read the runs and decide
             writer.cancelPendingStarts(simKey, caller);
+            tasks = writer.readAllJobTasks(simKey);
+            latestRun = RunTasks.latestRun(tasks);
+            members = RunTasks.membersOfRun(tasks, run);
+            int target = run;
+            if (latestRun > run) {
+                // Made by a start request sched accepted before it could be cancelled? No stop is recorded yet, so that
+                // start is the simulation's newest request (the cancel found it no longer pending).
+                int newer = latestRun;
+                SimRunRequest newest = writer.getNewestRunRequest(simKey);
+                boolean madeByAStartThatWasNotCancelled = newest != null && newest.kind() == SimRunRequest.Kind.START
+                        && newest.state() == SimRunRequest.State.ACCEPTED && newest.runID() != null && newest.runID() == newer;
+                if (!madeByAStartThatWasNotCancelled) {
+                    // a run started meanwhile by another path (RPC): the named run is now an older one
+                    return RestResponse.ResponseBuilder.ok(toDto(members, owner, false)).build();
+                }
+                lg.info("stop of run {} of simulation {} by {}: a pending start was accepted before it could be cancelled; "
+                        + "stopping the run it made, {}", run, simKey, caller.getName(), newer);
+                target = newer;
+            }
+            List<SimulationJobStatusPersistent> targetMembers = target == run ? members : RunTasks.membersOfRun(tasks, target);
+            VCellServerID site = targetMembers.get(0).getServerID();
+            if (!VCellServerID.getSystemServerID().equals(site)) {
+                throw new ProblemException(ProblemType.WRONG_SITE, "Run " + target + " of simulation " + simulationId
+                        + " belongs to VCell site " + site + "; stop it there.");
+            }
+            int stopRun = target;
             boolean stopPending = writer.getPendingRunRequests(simKey).stream().anyMatch(r ->
-                    r.kind() == SimRunRequest.Kind.STOP && r.runID() != null && r.runID() == run);
+                    r.kind() == SimRunRequest.Kind.STOP && r.runID() != null && r.runID() == stopRun
+                            && VCellServerID.getSystemServerID().equals(r.serverID()));
             if (!stopPending) {
-                writer.recordStopRequest(simKey, caller, run);
+                writer.recordStopRequest(simKey, caller, stopRun);
             } else {
-                lg.info("stop of run {} of simulation {} by {}: a stop of it is already pending", run, simKey, caller.getName());
+                lg.info("stop of run {} of simulation {} by {}: a stop of it is already pending", stopRun, simKey, caller.getName());
+            }
+            if (target != run) {
+                return RestResponse.ResponseBuilder.ok(toDto(members, owner, false)).build();
             }
         } catch (ObjectNotFoundException e) {
             throw notFound(simulationId);
         }
-        SimulationRun body = toDto(members, true);
+        SimulationRun body = toDto(members, owner, true);
         return RunTasks.ended(members)
                 ? RestResponse.ResponseBuilder.ok(body).build()
                 : RestResponse.ResponseBuilder.accepted(body).build();
@@ -192,8 +230,11 @@ public class SimulationRunsService {
                 r.runID(), r.problem(), r.detail(), r.createDate(), r.processDate(), path);
     }
 
-    /** The run on the wire; compute host and batch job id are filled, as only the owner and admins get here. */
-    private static SimulationRun toDto(List<SimulationJobStatusPersistent> members, boolean stopRequested) {
-        return SimulationStatusMapper.toRunDto(RunTasks.toDomain(members), stopRequested, true);
+    /**
+     * The run on the wire, with the owner read from the database; compute host and batch job id are filled, as only
+     * the owner and admins get here.
+     */
+    private static SimulationRun toDto(List<SimulationJobStatusPersistent> members, User owner, boolean stopRequested) {
+        return SimulationStatusMapper.toRunDto(RunTasks.toDomain(members), owner, stopRequested, true);
     }
 }
