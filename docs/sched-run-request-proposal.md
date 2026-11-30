@@ -2,7 +2,10 @@
 
 **Status: decided and built.** Q1–Q5 are answered (§6). Built and merged: 2a #2298, 2b #2303 (`RunRequestProcessor`;
 see "As built in 2b" in §3.2) and 2c #2302 (see "As built in 2c" in §3.8). The lead architect approved the
-`vc_simrunrequest` DDL, and it was applied on 2026-11-30. On dev from 8.3.6.01. This is the §4.3 review gate of
+`vc_simrunrequest` DDL, and it was applied on 2026-11-30. On dev from 8.3.6.01. The round-3 changes to
+`RunRequestProcessor` in #2309 (per-job completeness of a found run, the 2-minute grace for a found partial run, and
+re-reading the request before the engine call) went in before the lead architect's per-change OK; he confirmed them
+on 2026-11-30 (review round 4). On dev from 8.3.6.02. This is the §4.3 review gate of
 [`api-v2-run-control-design.md`](api-v2-run-control-design.md) for build step 2 (§7). Per that gate, the
 proposal states which sched code changes, which behaviour changes, and which stays. §6 lists the questions.
 
