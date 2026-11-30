@@ -461,6 +461,8 @@ delivers what the hosted field viewer needs (§7).
 Sharing, curation, simulation document, references, dictionary, (testing framework if kept).
 Mostly CRUD/search over `DatabaseServerImpl`, which vcell-rest already embeds.
 
+Design: [`api-v2-database-families-design.md`](api-v2-database-families-design.md) (proposed 2026-11-30).
+
 ### Phase 5 — Dispatch and events
 
 Run control (#2184), status and jobs, events (D-13), and result delivery for async data calls and
