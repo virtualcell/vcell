@@ -1501,22 +1501,28 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
     }
 
     /**
-     * Up to {@code limit} PENDING requests of site {@code serverID}, in id order.
+     * Up to {@code limit} PENDING requests of site {@code serverID}, in id order. This is sched's poll, made every
+     * few seconds, so a failure is logged only at DEBUG and is not retried: the caller logs it (rate-limited) and
+     * polls again on its next pass. A missing table or grant therefore throws once per poll and floods no log.
      */
-    public List<SimRunRequest> getPendingSimRunRequests(VCellServerID serverID, int limit, boolean bEnableRetry) throws SQLException, DataAccessException{
+    public List<SimRunRequest> getPendingSimRunRequests(VCellServerID serverID, int limit) throws SQLException, DataAccessException{
         Object lock = new Object();
         Connection con = conFactory.getConnection(lock);
         try {
             return runRequestDB.getPendingSimRunRequests(con, serverID, limit);
         } catch(Throwable e){
-            lg.error("failure in getPendingSimRunRequests()", e);
-            if(bEnableRetry && isBadConnection(con)){
-                conFactory.failed(con, lock);
-                return getPendingSimRunRequests(serverID, limit, false);
-            } else {
-                handle_DataAccessException_SQLException(e);
-                return null; // never gets here
+            if(lg.isDebugEnabled()){
+                lg.debug("failure in getPendingSimRunRequests()", e);
             }
+            try {
+                con.rollback(); // on PostgreSQL a failed statement aborts the transaction
+            } catch(Throwable rbe){
+                if(lg.isDebugEnabled()){
+                    lg.debug("exception during rollback", rbe);
+                }
+            }
+            handle_DataAccessException_SQLException(e);
+            return null; // never gets here
         } finally {
             conFactory.release(con, lock);
         }
@@ -1546,9 +1552,10 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
 
     /**
      * Records sched's decision with a conditional update on {@code state = 'PENDING'}. Safe to retry: a second
-     * attempt changes nothing.
+     * attempt changes nothing, and it reports true when the first one did write this decision (a lost commit reply).
      *
-     * @return true if the request was PENDING and is now decided; false if it was already decided or is missing
+     * @return true if the request is now decided as requested (by this call, or already by an identical decision);
+     *         false if it is missing or was decided differently (see {@code SimRunRequestDbDriver.completeSimRunRequest})
      */
     public boolean completeSimRunRequest(KeyValue requestKey, SimRunRequest.State state, Integer runID, String problem, String detail,
                                          boolean bEnableRetry) throws SQLException, DataAccessException{
