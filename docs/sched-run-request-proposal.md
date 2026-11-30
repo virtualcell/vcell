@@ -1,8 +1,8 @@
 # Proposal: sched carries out v2 start and stop requests (API v2 Phase 5, build step 2)
 
-**Status: decided 2026-11-30.** Q1–Q5 are answered (§6). Step 2a is built and merged (#2298), and the lead architect
-approved applying its DDL the same day; it was applied on 2026-11-30. Step 2b is built (`RunRequestProcessor`, #2303; see
-"As built in 2b" in §3.2). Step 2c is built (#2302). This is the §4.3 review gate of
+**Status: decided and built.** Q1–Q5 are answered (§6). Built and merged: 2a #2298, 2b #2303 (`RunRequestProcessor`;
+see "As built in 2b" in §3.2) and 2c #2302 (see "As built in 2c" in §3.8). The lead architect approved the
+`vc_simrunrequest` DDL, and it was applied on 2026-11-30. On dev from 8.3.6.01. This is the §4.3 review gate of
 [`api-v2-run-control-design.md`](api-v2-run-control-design.md) for build step 2 (§7). Per that gate, the
 proposal states which sched code changes, which behaviour changes, and which stays. §6 lists the questions.
 
@@ -81,14 +81,14 @@ The class is `cbit.vcell.messaging.db.SimRunRequestTable`, next to `SimulationJo
 | `id` | key (`newSeq`) | request id; processing order |
 | `simRef` | `NOT NULL` → `vc_simulation` `ON DELETE CASCADE` | the simulation |
 | `serverID` | `varchar2(20) NOT NULL` | the site whose sched carries it out, as in `vc_simulationjob` |
-| `kind` | `varchar2(8) NOT NULL` | `START` or `STOP` |
+| `kind` | `varchar2(10) NOT NULL` | `START` or `STOP` |
 | `ownerRef` | `NOT NULL` → `vc_userinfo` `ON DELETE CASCADE` | the simulation's owner, read from the database by the writer |
 | `requesterRef` | `NOT NULL` → `vc_userinfo` `ON DELETE CASCADE` | who asked (the owner, or an admin for a stop) |
 | `baseTaskID` | `integer` | for `START`: job 0's latest task id when the request was recorded, or `-1` if none (§3.4) |
 | `runID` | `integer` | for `STOP`: the run to stop. For an accepted `START`: the run it created |
 | `state` | `varchar2(10) NOT NULL` | `PENDING`, `ACCEPTED` or `REJECTED` |
 | `problem` | `varchar2(64)` | for `REJECTED`: the problem slug (`simulation-running`, `too-many-jobs`, `not-found`) |
-| `detail` | `varchar2(1000)` | human-readable reason, for the problem's `detail` |
+| `detail` | `varchar2(1024)` | human-readable reason, for the problem's `detail` |
 | `createDate` | `date NOT NULL` | database clock |
 | `processDate` | `date` | when sched decided it |
 
@@ -101,7 +101,7 @@ The class is `cbit.vcell.messaging.db.SimRunRequestTable`, next to `SimulationJo
 - **Every foreign key cascades** (`simRef`, `ownerRef`, `requesterRef`): a deleted simulation or user drops its
   requests, so the table never blocks a delete made by prod (§3.5 rule 3). Requests are operational and
   short-lived, so there is no history to keep.
-- **Cleanup:** `ACCEPTED` and `REJECTED` rows older than about 24 h are deleted by a small `@Scheduled`
+- **Cleanup:** `ACCEPTED` and `REJECTED` rows whose `processDate` is older than about 24 h are deleted by a small `@Scheduled`
   job in vcell-rest, in 2c (the v1 writer). **`PENDING` rows are never deleted.** A start waiting for sched
   must survive a long sched outage, or its client would see the previous run's status again (§3.8). Build
   step 3 later folds the cleanup into the event log's (design §3.4).
@@ -151,8 +151,8 @@ The engine's own checks still run and still decide.
    of `S` by name, so either would hit the newer run.
    If `R` is the latest run but **its jobs belong to another site** (their `serverID` is not this
    site's), record `REJECTED wrong-site`. Sched's stop only touches this site's job rows, and a kill must
-   never reach another site's solver (#2290, change F). `wrong-site` is a new problem type (409), added to
-   the catalogue with the step 5 endpoints.
+   never reach another site's solver (#2290, change F). `wrong-site` is a problem type (409), in the catalogue
+   since step 4 (#2299).
 2. Otherwise (`R` is the latest run), do exactly what RPC stop does, **whether or not the database shows
    an active job**: `simDispatcherEngine.onStopRequest(new VCSimulationIdentifier(S, O), O, …)` and then
    `htcProxy.killJobs("_" + S + "_")`.
@@ -309,9 +309,9 @@ STOP needs no such guard: stopping a stopped run is a no-op.
 
 ### 3.5 The shared database is the compatibility boundary
 
-**Dev and prod share one database.** Services in both namespaces connect as `vcell_service` to the same
-`VCELL` schema on the production Oracle. There is no dev schema. So prod never sees dev's APIs, but it reads
-everything dev writes. **The compatibility line is the shared tables, not the API.** Dev's REST surface,
+**Dev, stage and prod share one database.** Services in all three namespaces connect as `vcell_service` to the
+same `VCELL` schema on the production Oracle (vcell-fluxcd `kustomize/config/{dev,stage,prod}/shared.env`).
+There is no dev or stage schema. So prod never sees dev's or stage's APIs, but it reads everything they write. **The compatibility line is the shared tables, not the API.** Dev's REST surface,
 v1 included, may change during the transition. The database follows this rule:
 
 1. **Schema changes to shared tables are additive only.** New tables, or new nullable columns that prod's
@@ -424,6 +424,21 @@ them.
   for a job that never leaves `WAITING`.
 
 This is the trade-off the design rejected on 2026-11-28, made acceptable by keeping it on dev.
+
+**As built in 2c.** What #2302 did beyond the text above:
+
+- *The simulation belongs to the BioModel version (status).* `…/simulationStatus` checks, as input validation,
+  that the simulation is one of the given BioModel version's simulations. A mismatched pair is answered like an
+  unknown simulation, `404`. The lead architect's decision, 2026-11-30.
+- *"A start is pending" and the pending status read requests from every site.* Start step 2's pending check and
+  the `START_REQUESTED`/`STOP_REQUESTED` status read the simulation's `PENDING` rows without a `serverID`
+  filter, so a start pending on another site also answers `409 simulation-running`. Default taken by the
+  author; the lead architect may overturn it.
+- *Stop answers `404` for a missing simulation*, as start does, rather than an empty list. Default taken by
+  the author; the lead architect may overturn it.
+- *vcell-rest defaults `maxJobsPerScan=100`* (`vcell.server.maxJobsPerScan` in `application.properties`),
+  which matches sched on every site. It is to move to vcell-fluxcd `shared.env`, so the two can't drift.
+  Default taken by the author; the lead architect may overturn it.
 
 ## 4. The writer side in step 2
 
