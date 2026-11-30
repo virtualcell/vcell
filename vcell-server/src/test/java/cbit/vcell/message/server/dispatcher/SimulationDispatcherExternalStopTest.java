@@ -32,9 +32,10 @@ import java.util.NoSuchElementException;
 import static cbit.vcell.message.server.dispatcher.DispatcherTestUtils.*;
 
 /**
- * Change B1 of docs/sched-status-guard-proposal.md: when sched's status update for a worker event is
- * refused because another process already stopped the job (a v1 stop), sched stops the solver the way
- * its own stop does - StopSimulation on the service-control topic, and a kill of that one batch job.
+ * Change B1 of docs/sched-status-guard-proposal.md, as changed by E of docs/sched-stop-robustness-proposal.md: when
+ * sched's status update for a worker event is refused because another process already stopped the job (a v1 stop),
+ * sched sends StopSimulation on the service-control topic at once; the ZombieKiller kills the batch job at its next
+ * pass.
  */
 @Tag("Fast")
 @ResourceLock("vcellGlobalConfig")
@@ -109,8 +110,11 @@ public class SimulationDispatcherExternalStopTest {
 			return new HtcJobInfo(htcJobID, HtcProxy.createHtcSimJobName(new SimTaskInfo(simKey, jobIndex, taskID)));
 		}
 
+		int runningJobsCalls;
+
 		@Override
 		public Map<HtcJobInfo, HtcJobStatus> getRunningJobs() {
+			runningJobsCalls++;
 			Map<HtcJobInfo, HtcJobStatus> running = new LinkedHashMap<>();
 			for (HtcJobInfo j : List.of(target, otherTask, otherJobIndex)) running.put(j, null);
 			return running;
@@ -132,7 +136,7 @@ public class SimulationDispatcherExternalStopTest {
 	}
 
 	@Test
-	public void aJobStoppedElsewhereHasItsSolverStoppedAndOnlyItsBatchJobKilled_once() throws Exception {
+	public void aJobStoppedElsewhereGetsStopSimulationAtOnceAndTheZombieKillerKillsItsBatchJob() throws Exception {
 		DispatcherTestUtils.insertOrUpdateStatus(db, SchedulerStatus.RUNNING); // sched wrote RUNNING, and caches it
 		db.writeBehindTheCache(SchedulerStatus.STOPPED);                       // v1 stop
 
@@ -143,12 +147,19 @@ public class SimulationDispatcherExternalStopTest {
 		Assertions.assertEquals(MessageConstants.MESSAGE_TYPE_STOPSIMULATION_VALUE, stop.getStringProperty(VCMessagingConstants.MESSAGE_TYPE_PROPERTY));
 		Assertions.assertEquals(Long.parseLong(simKey.toString()), stop.getLongProperty(MessageConstants.SIMKEY_PROPERTY));
 		Assertions.assertEquals(taskID, stop.getIntProperty(MessageConstants.TASKID_PROPERTY));
-		Assertions.assertEquals(List.of(htc.target), htc.jobsKilledSafely, "exactly the reporting task's batch job");
+		// change E: B1 no longer queries Slurm on the worker-event thread; the ZombieKiller kills the batch job
+		Assertions.assertTrue(htc.jobsKilledSafely.isEmpty(), "B1 itself kills nothing");
+		Assertions.assertEquals(0, htc.runningJobsCalls, "no squeue call on the worker-event thread");
 
 		// the solver may report again before it dies: the cached copy is gone, so nothing more happens
 		dispatcher.onWorkerEvent(progress(0.6));
-		Assertions.assertEquals(1, htc.jobsKilledSafely.size());
 		Assertions.assertThrows(NoSuchElementException.class, this::nextServiceControlMessage);
+
+		// the next ZombieKiller pass kills the reporting task's batch job, although its events keep the clock fresh
+		dispatcher.simMonitor.initialZombieKiller.run();
+		// exactly: the stopped task's solver (change E), and otherJobIndex, which has no row at all (the existing
+		// "no jobStatus" zombie rule); not otherTask, a task the stop didn't cover, which keeps the grace
+		Assertions.assertEquals(java.util.Set.of(htc.target, htc.otherJobIndex), new java.util.HashSet<>(htc.jobsKilledSafely));
 	}
 
 	@Test

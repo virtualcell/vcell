@@ -145,6 +145,47 @@ public class V1StopVersusSchedCacheTest {
 		Assertions.assertEquals(SchedulerStatus.STOPPED, latest(uncachedReader));
 	}
 
+	/**
+	 * Change E of docs/sched-stop-robustness-proposal.md, with sched's real cache: after a dispatch loses the race to
+	 * a v1 stop, the task was sent anyway and its solver keeps reporting. What the ZombieKiller reads, cache-first,
+	 * must be the STOPPED row of that very task, because that is what makes it kill the solver at its next pass (the
+	 * kill decision itself is covered in vcell-server's ZombieKillerStoppedJobTest).
+	 */
+	@Test
+	public void afterTheDispatchRaceSchedsCachedReadShowsTheTaskStoppedWhileItsSolverReports() throws Exception {
+		SimulationDatabaseDirect schedDb = new SimulationDatabaseDirect(new AdminDBTopLevel(agroalConnectionFactory),
+				new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory()), true);
+		SimulationStateMachine sched = new SimulationStateMachine(simKey, 0);
+
+		simulationRestService.startSimulation(simKey.toString(), owner);
+		SimulationJobStatus waiting = schedDb.getLatestSimulationJobStatus(simKey, 0);
+		Simulation simulation = schedDb.getSimulation(owner, simKey);
+		simulationRestService.stopSimulation(simKey.toString(), owner);
+		String prevMin = PropertyLoader.getProperty(PropertyLoader.htcMinMemoryMB, null);
+		String prevMax = PropertyLoader.getProperty(PropertyLoader.htcMaxMemoryMB, null);
+		PropertyLoader.setProperty(PropertyLoader.htcMinMemoryMB, "100");
+		PropertyLoader.setProperty(PropertyLoader.htcMaxMemoryMB, "100000");
+		try {
+			Assertions.assertThrows(UpdateSynchronizationException.class,
+					() -> sched.onDispatch(simulation, waiting, schedDb, discardingSession()));
+		} finally {
+			if (prevMin != null) PropertyLoader.setProperty(PropertyLoader.htcMinMemoryMB, prevMin);
+			if (prevMax != null) PropertyLoader.setProperty(PropertyLoader.htcMaxMemoryMB, prevMax);
+		}
+
+		// the task went out anyway: its solver starts and keeps reporting, and every event is ignored
+		for (double p : new double[]{0.1, 0.2, 0.3}) {
+			sched.onWorkerEvent(progressEvent(waiting.getTaskID(), p), schedDb, discardingSession());
+		}
+
+		SimulationJobStatus zombieKillersView = schedDb.getLatestSimulationJobStatus(simKey, 0);
+		Assertions.assertEquals(SchedulerStatus.STOPPED, zombieKillersView.getSchedulerStatus(),
+				"sched's cache-first read must not show a stale WAITING or RUNNING");
+		Assertions.assertEquals(waiting.getTaskID(), zombieKillersView.getTaskID(), "the same task the solver runs");
+		Assertions.assertNotNull(zombieKillersView.getSimulationExecutionStatus(),
+				"so the ZombieKiller takes the done branch, where change E kills a STOPPED task at once");
+	}
+
 	private SchedulerStatus runScenario(boolean schedCache) throws Exception {
 		SimulationDatabaseDirect schedDb = new SimulationDatabaseDirect(new AdminDBTopLevel(agroalConnectionFactory),
 				new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory()), schedCache);
