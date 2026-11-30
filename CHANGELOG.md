@@ -16,6 +16,12 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 _(Release-manager scratchpad. Populated at release-cut time.)_
 
+### Notes for API consumers
+- New public endpoint `GET /api/v2/capabilities` (`getCapabilities`, tag `Server`): the server's VCell
+  version, the API areas it serves (`core`) and the feature groups it offers (`users.preferences`). Read it
+  once per session to decide whether to use `/api/v2`; both lists only grow, so ignore identifiers you do not
+  know. (#2297)
+
 ## [8.3.5.02] - 2026-11-28
 
 **Highlights.** Usage telemetry for planning the move from the legacy API to REST. The server logs one
