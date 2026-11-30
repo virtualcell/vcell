@@ -1,6 +1,6 @@
 # Proposal: sched carries out v2 start and stop requests (API v2 Phase 5, build step 2)
 
-**Status: proposed 2026-11-30; Q1, Q2, Q3, Q5 decided the same day, Q4 open.** Nothing here is built. This is the §4.3 review gate of
+**Status: proposed 2026-11-30; Q1, Q2, Q3, Q5 decided the same day, Q4 half answered (§6).** Nothing here is built. This is the §4.3 review gate of
 [`api-v2-run-control-design.md`](api-v2-run-control-design.md) for build step 2 (§7). Per that gate, the
 proposal states which sched code changes, which behaviour changes, and which stays. §6 lists the questions.
 
@@ -136,13 +136,29 @@ The engine's own checks still run and still decide.
 
 **STOP** (owner `O`, simulation `S`, run `R`):
 
-1. If `S` has no active job whose task id is in run `R`, record `ACCEPTED` and do nothing. The run has
-   already ended, and the design specifies that a stop of an ended run is a no-op (§2.5).
-2. Otherwise do exactly what RPC stop does: `simDispatcherEngine.onStopRequest(new VCSimulationIdentifier(S, O), O, …)`
-   and then `htcProxy.killJobs("_" + S + "_")`. To keep the two paths from drifting, I would move those two
-   calls out of `SimulationServiceImpl.stopSimulation` into one private method that both call. That is a
-   move, not a change, and RPC behaves as before.
+1. If `R` is **older than `S`'s latest run**, record `ACCEPTED` and do nothing. Stopping it must not touch
+   the newer run. `onStopRequest` stops every active job of `S`, and `killJobs` matches every batch job
+   of `S` by name, so either would hit the newer run.
+2. Otherwise (`R` is the latest run), do exactly what RPC stop does, **whether or not the database shows
+   an active job**: `simDispatcherEngine.onStopRequest(new VCSimulationIdentifier(S, O), O, …)` and then
+   `htcProxy.killJobs("_" + S + "_")`.
+   - RPC stop always calls `killJobs`, even when no job is active (`SimulationDispatcher.java:132`).
+     That also removes stray Slurm processes of `S` left from earlier runs. The lead architect confirmed
+     on 2026-11-30 that miscommunication can leave such processes running, so the request path keeps
+     doing this.
+   - When the run has already ended, `onStopRequest` finds no active job and changes nothing, so the
+     stop is a no-op in the database (design §2.5).
+   - To keep the two paths from drifting, I would move those two calls out of
+     `SimulationServiceImpl.stopSimulation` into one private method that both call. That is a move, not a
+     change, and RPC behaves as before.
 3. Record `ACCEPTED`.
+
+**Old runs' processes.** Only the latest run should be active, but stray Slurm processes from earlier runs
+can still send worker events. Sched already ignores them: `isWorkerEventOkay` drops any event whose task id
+is older than the job's latest task (`SimulationStateMachine.java`, `getTaskID() > workerEventTaskID`).
+B1's external-stop kill isn't triggered either, because the event is dropped before any update is
+attempted. The request path relies on this check and leaves it unchanged. Starts read only the database's
+latest task, never what is running on the cluster.
 
 **Why the dispatch thread and not a new thread:** the dispatch thread already calls the engine and already
 reads the database every 5 s. Starts it accepts are dispatched in the same pass without waiting for a
@@ -327,8 +343,14 @@ session, and the PostgreSQL database), one case each:
   time it ends `REJECTED not-found`;
 - **a crash after the engine but before the update:** reprocessing ends `ACCEPTED` with the same run and
   creates no second run (§3.4);
-- a STOP of an active run sends one `StopSimulation`, calls `killJobs("_<simKey>_")` once, writes
-  `STOPPED`, and ends `ACCEPTED`; a STOP of an ended run ends `ACCEPTED` with no message and no kill;
+- a STOP of the active latest run sends one `StopSimulation`, calls `killJobs("_<simKey>_")` once,
+  writes `STOPPED`, and ends `ACCEPTED`;
+- a STOP of the latest run after it ended sends no message and writes nothing, but still calls
+  `killJobs` once (stray processes), as RPC stop does;
+- a STOP of an older run while a newer run is active leaves the newer run untouched: no message, no
+  kill, no write, `ACCEPTED`;
+- after a request-started run, a worker event carrying an older run's task id (a stray Slurm process)
+  changes nothing. This characterizes `isWorkerEventOkay`, which stays unchanged;
 - a STOP recorded by an admin for another user's run stops it (§3.3);
 - another site's request is left `PENDING`;
 - one failing request does not stop the next one or the pass;
@@ -371,11 +393,13 @@ processor (§3.5).
 Recommended default: **yes**. Without it, pyvcell can mistake the previous run's `COMPLETED` for the new
 run's.
 
-**Q4. Anything sched does that this would get wrong?** In particular:
+**Q4. Anything sched does that this would get wrong?**
 
-- Is it safe to assume that only the latest run of a simulation can have active jobs? Starts are refused
-  while any job of the latest task is active, so I read it as safe.
-- Is there a reason a start should **not** be dispatched in the same pass that accepted it?
+- *Can only the latest run have live processes?* **Answered 2026-11-30: no.** Only the latest run should be
+  active, but miscommunication can leave stray Slurm processes from earlier runs, and the state machine
+  must be robust to their messages. It already is (`isWorkerEventOkay`). The STOP rule (§3.2) now stops
+  by run and always calls `killJobs` for the latest run, as RPC does.
+- *Open:* is there a reason a start should **not** be dispatched in the same pass that accepted it?
 
 ## 7. Size and order
 
