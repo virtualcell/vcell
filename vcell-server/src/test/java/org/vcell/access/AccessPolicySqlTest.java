@@ -18,7 +18,10 @@ import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
 
 import java.sql.Connection;
+import java.math.BigDecimal;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
@@ -43,7 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *           ADMIN 104 ('admins'), LEGACY_ADMIN 105 ('special0', the old admin value), STRAY 106 (in vc_group 1)
  *   group   500 = {MEMBER}; 0 and 1 belong to the void user, as in production
  * </pre>
- * Each document is owned by OWNER; privacy 1 = private, 0 = public, 500 = shared with group 500.
+ * Documents are owned by OWNER unless noted; privacy 1 = private, 0 = public, 500 = shared with group 500.
  *
  * <p>Tagged Oracle_IT (regression group) because it needs the Oracle image, like SimRunRequestSqlTest.
  * Negative controls (each row failing against a deliberately broken policy) are recorded in the PR that added
@@ -82,6 +85,14 @@ public class AccessPolicySqlTest {
 	static final int S_MATH_CHILD = 1015;
 	static final int S_PRIVATE_GROUP_ROW = 1016;// linked by private 2010; STRAY has a vc_group row for group 1
 	static final int S_OTHERS_LINKED = 1017;    // owned by OTHER, linked only by OWNER's private BioModel 2001
+	static final int S_MATH_OTHERS_LINKED = 1018; // owned by OTHER, linked only by OWNER's private MathModel 3003
+	static final int S_PARENT_VIA_SHARED = 1019;  // linked by private 2005 only; its child 1020 by 2002 (group 500)
+	static final int S_CHILD_SHARED = 1020;
+	static final int S_IN_OTHERS_PUBLIC = 1021;   // owned by OWNER, linked only by OTHER's public BioModel 2011
+	static final int S_PARENT_XOWNER = 1022;      // owned by OWNER, linked by private 2005; child 1023 owned by OTHER,
+	static final int S_CHILD_XOWNER = 1023;       //   linked by OTHER's public BioModel 2012 (cross-owner: no reach)
+	static final int S_MATH_PARENT_XOWNER = 1024; // owned by OWNER, linked by private MathModel 3003; child 1025 owned
+	static final int S_MATH_CHILD_XOWNER = 1025;  //   by OTHER, linked by OTHER's public MathModel 3005
 	static final int S_UNKNOWN = 9999;
 
 	private static GenericContainer<?> oracle;
@@ -118,7 +129,53 @@ public class AccessPolicySqlTest {
 
 	@Test
 	public void postgres() throws Exception {
-		checkAll(new TestConnections(postgres.getJdbcUrl(), "vcell", PASSWORD, DatabaseSyntax.POSTGRES));
+		TestConnections db = new TestConnections(postgres.getJdbcUrl(), "vcell", PASSWORD, DatabaseSyntax.POSTGRES);
+		checkAll(db);
+		postgresUsesTheIndexesWithLongBinds(db);
+	}
+
+	/**
+	 * On PostgreSQL the keys are {@code bigint}. Bound with {@code setLong} (as {@link AccessPolicy#bindKeys} does) the
+	 * reach query can use all three indexes; bound as {@code numeric} ({@code setBigDecimal}) the column is cast and the
+	 * link-table index can't be used (the control). Sequential scans are disabled so the plan shows what is possible,
+	 * not what is cheapest on a tiny table.
+	 */
+	private static void postgresUsesTheIndexesWithLongBinds(TestConnections db) throws Exception {
+		long s = S_PARENT;
+		long c = Long.parseLong(MEMBER.getID().toString());
+		long[] binds = {s, c, c, s, c, c, s, c, c, s, c, c};
+		try (Connection con = db.open(); Statement stmt = con.createStatement()) {
+			stmt.execute("SET enable_seqscan = off");
+			String longPlan;
+			try (PreparedStatement ps = con.prepareStatement("EXPLAIN " + AccessPolicy.REACH)) {
+				AccessPolicy.bindKeys(ps, binds);
+				longPlan = plan(ps);
+			}
+			String numericPlan;
+			try (PreparedStatement ps = con.prepareStatement("EXPLAIN " + AccessPolicy.REACH)) {
+				for (int i = 0; i < binds.length; i++) {
+					ps.setBigDecimal(i + 1, BigDecimal.valueOf(binds[i]));
+				}
+				numericPlan = plan(ps);
+			}
+			for (String index : new String[]{"bmsim_simref", "mmsim_simref", "sim_parentsimref"}) {
+				assertTrue(longPlan.contains(index), "long binds use " + index + ":\n" + longPlan);
+			}
+			assertFalse(longPlan.contains("Seq Scan") || longPlan.contains("::numeric"), "long binds: no scan, no cast:\n" + longPlan);
+			// control: numeric binds cast the bigint columns, and the direct link lookups fall back to scans
+			assertTrue(numericPlan.contains("::numeric") && numericPlan.contains("Seq Scan on vc_biomodelsim"),
+					"control: numeric binds:\n" + numericPlan);
+		}
+	}
+
+	private static String plan(PreparedStatement ps) throws SQLException {
+		StringBuilder sb = new StringBuilder();
+		try (ResultSet rs = ps.executeQuery()) {
+			while (rs.next()) {
+				sb.append(rs.getString(1)).append('\n');
+			}
+		}
+		return sb.toString();
 	}
 
 	private static void checkAll(TestConnections db) throws Exception {
@@ -167,6 +224,12 @@ public class AccessPolicySqlTest {
 		results(p, f, "that document's owner, through the document", OWNER, S_OTHERS_LINKED, true);
 		results(p, f, "neither the simulation's owner nor able to read the linking document", MEMBER, S_OTHERS_LINKED, false);
 		results(p, f, "anonymous, simulation linked only by a private document", ANONYMOUS, S_OTHERS_LINKED, false);
+		results(p, f, "simulation's owner, linked only by another user's private MathModel", OTHER, S_MATH_OTHERS_LINKED, true);
+		results(p, f, "that MathModel's owner, through the document", OWNER, S_MATH_OTHERS_LINKED, true);
+		results(p, f, "neither, simulation linked only by another user's private MathModel", MEMBER, S_MATH_OTHERS_LINKED, false);
+		// the document's owner differs from the simulation's owner: reach is judged on the document
+		results(p, f, "anonymous, simulation linked by another user's public BioModel", ANONYMOUS, S_IN_OTHERS_PUBLIC, true);
+		results(p, f, "group member, simulation linked by another user's public BioModel", MEMBER, S_IN_OTHERS_PUBLIC, true);
 		// parent and child (Q-1 answer A, DM-3)
 		results(p, f, "other user, parent reachable through a public child's document", OTHER, S_PARENT, true);
 		results(p, f, "anonymous, parent reachable through a public child's document", ANONYMOUS, S_PARENT, true);
@@ -175,6 +238,18 @@ public class AccessPolicySqlTest {
 		results(p, f, "other user, private child of a public parent (decided on the child)", OTHER, S_CHILD_OF_PUBLIC, false);
 		results(p, f, "anonymous, private child of a public parent (decided on the child)", ANONYMOUS, S_CHILD_OF_PUBLIC, false);
 		results(p, f, "anonymous, the public parent itself", ANONYMOUS, S_PUBLIC_PARENT, true);
+		// parent rule through a group-shared child, a MathModel child, logged-in callers
+		results(p, f, "group member, parent reachable through a child in a BioModel shared with them", MEMBER, S_PARENT_VIA_SHARED, true);
+		results(p, f, "other user, parent whose child is in a BioModel shared with a group they are not in", OTHER, S_PARENT_VIA_SHARED, false);
+		results(p, f, "other user, MathModel parent reachable through a public child's MathModel", OTHER, S_MATH_PARENT, true);
+		// a child counts toward its parent only when both have the same owner
+		results(p, f, "anonymous, parent whose child has another owner (public child document)", ANONYMOUS, S_PARENT_XOWNER, false);
+		results(p, f, "child's owner, parent with another owner, through the child's public document", OTHER, S_PARENT_XOWNER, false);
+		results(p, f, "group member, parent whose child has another owner", MEMBER, S_PARENT_XOWNER, false);
+		results(p, f, "anonymous, the cross-owner child itself (public document)", ANONYMOUS, S_CHILD_XOWNER, true);
+		results(p, f, "anonymous, MathModel parent whose child has another owner", ANONYMOUS, S_MATH_PARENT_XOWNER, false);
+		results(p, f, "child's owner, MathModel parent with another owner", OTHER, S_MATH_PARENT_XOWNER, false);
+		results(p, f, "parent's owner, own parent with a cross-owner child", OWNER, S_PARENT_XOWNER, true);
 		// MathModel links
 		results(p, f, "anonymous, public MathModel", ANONYMOUS, S_MATH_PUBLIC, true);
 		results(p, f, "other user, MathModel shared with a group they are not in", OTHER, S_MATH_SHARED, false);
@@ -316,7 +391,8 @@ public class AccessPolicySqlTest {
 	// ------------------------------------------------------------------------------------------------------
 
 	private static void createTables(Connection con, DatabaseSyntax syntax) throws SQLException {
-		String n = syntax == DatabaseSyntax.ORACLE ? "NUMBER" : "NUMERIC";
+		// as init.sql: bigint keys on PostgreSQL, NUMBER on Oracle
+		String n = syntax == DatabaseSyntax.ORACLE ? "NUMBER" : "BIGINT";
 		String v = syntax == DatabaseSyntax.ORACLE ? "VARCHAR2(255)" : "VARCHAR(255)";
 		try (Statement stmt = con.createStatement()) {
 			stmt.executeUpdate("CREATE TABLE vc_userinfo (id " + n + " PRIMARY KEY)");
@@ -358,6 +434,14 @@ public class AccessPolicySqlTest {
 			s.executeUpdate("INSERT INTO vc_simulation VALUES (1010, 101, 0, 1011)");
 			s.executeUpdate("INSERT INTO vc_simulation VALUES (1015, 101, 0, 1014)");
 			s.executeUpdate("INSERT INTO vc_simulation VALUES (1017, 103, 0, NULL)");
+			s.executeUpdate("INSERT INTO vc_simulation VALUES (1018, 103, 0, NULL)");
+			s.executeUpdate("INSERT INTO vc_simulation VALUES (1019, 101, 0, NULL)");
+			s.executeUpdate("INSERT INTO vc_simulation VALUES (1020, 101, 0, 1019)");
+			s.executeUpdate("INSERT INTO vc_simulation VALUES (1021, 101, 0, NULL)");
+			s.executeUpdate("INSERT INTO vc_simulation VALUES (1022, 101, 0, NULL)");
+			s.executeUpdate("INSERT INTO vc_simulation VALUES (1023, 103, 0, 1022)");
+			s.executeUpdate("INSERT INTO vc_simulation VALUES (1024, 101, 0, NULL)");
+			s.executeUpdate("INSERT INTO vc_simulation VALUES (1025, 103, 0, 1024)");
 
 			// BioModels: (id, owner, privacy)
 			doc(s, "vc_biomodel", 2001, 1);
@@ -370,6 +454,8 @@ public class AccessPolicySqlTest {
 			doc(s, "vc_biomodel", 2008, 1);
 			doc(s, "vc_biomodel", 2009, 0);
 			doc(s, "vc_biomodel", 2010, 1);
+			doc(s, "vc_biomodel", 2011, 103, 0);   // OTHER's public BioModel
+			doc(s, "vc_biomodel", 2012, 103, 0);   // OTHER's public BioModel
 			link(s, "vc_biomodelsim", 4001, 2001, S_PRIVATE);
 			link(s, "vc_biomodelsim", 4002, 2002, S_SHARED);
 			link(s, "vc_biomodelsim", 4003, 2003, S_BOTH_VERSIONS);
@@ -383,21 +469,34 @@ public class AccessPolicySqlTest {
 			link(s, "vc_biomodelsim", 4011, 2009, S_PUBLIC_PARENT);
 			link(s, "vc_biomodelsim", 4012, 2010, S_PRIVATE_GROUP_ROW);
 			link(s, "vc_biomodelsim", 4013, 2001, S_OTHERS_LINKED);
+			link(s, "vc_biomodelsim", 4014, 2005, S_PARENT_VIA_SHARED);
+			link(s, "vc_biomodelsim", 4015, 2002, S_CHILD_SHARED);
+			link(s, "vc_biomodelsim", 4016, 2011, S_IN_OTHERS_PUBLIC);
+			link(s, "vc_biomodelsim", 4017, 2005, S_PARENT_XOWNER);
+			link(s, "vc_biomodelsim", 4018, 2012, S_CHILD_XOWNER);
 
 			// MathModels
 			doc(s, "vc_mathmodel", 3001, 0);
 			doc(s, "vc_mathmodel", 3002, 500);
 			doc(s, "vc_mathmodel", 3003, 1);
 			doc(s, "vc_mathmodel", 3004, 0);
+			doc(s, "vc_mathmodel", 3005, 103, 0);  // OTHER's public MathModel
 			link(s, "vc_mathmodelsim", 5001, 3001, S_MATH_PUBLIC);
 			link(s, "vc_mathmodelsim", 5002, 3002, S_MATH_SHARED);
 			link(s, "vc_mathmodelsim", 5003, 3003, S_MATH_PARENT);
 			link(s, "vc_mathmodelsim", 5004, 3004, S_MATH_CHILD);
+			link(s, "vc_mathmodelsim", 5005, 3003, S_MATH_OTHERS_LINKED);
+			link(s, "vc_mathmodelsim", 5006, 3003, S_MATH_PARENT_XOWNER);
+			link(s, "vc_mathmodelsim", 5007, 3005, S_MATH_CHILD_XOWNER);
 		}
 	}
 
 	private static void doc(Statement s, String table, int id, int privacy) throws SQLException {
-		s.executeUpdate("INSERT INTO " + table + " VALUES (" + id + ", 101, " + privacy + ")");
+		doc(s, table, id, 101, privacy);
+	}
+
+	private static void doc(Statement s, String table, int id, int owner, int privacy) throws SQLException {
+		s.executeUpdate("INSERT INTO " + table + " VALUES (" + id + ", " + owner + ", " + privacy + ")");
 	}
 
 	private static void link(Statement s, String table, int id, int doc, int sim) throws SQLException {

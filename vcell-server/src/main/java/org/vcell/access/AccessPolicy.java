@@ -44,7 +44,8 @@ import java.util.concurrent.TimeUnit;
  *   <li><b>Results of simulation S</b> (style §10.4, with dataset-metadata Q-1 answer A, DM-3): readable when the
  *       caller can read at least one document version, BioModel or MathModel, that links S
  *       ({@code vc_biomodelsim}, {@code vc_mathmodelsim}) or links a simulation whose {@code parentSimRef} is S
- *       (S's children, which reuse S's results). The simulation's own {@code privacy} column is not used: it is
+ *       (S's children, which reuse S's results) and has the same owner as S: results are stored under the owner,
+ *       so a cross-owner parent link has no usable data. The simulation's own {@code privacy} column is not used: it is
  *       not maintained when a document is shared or published.</li>
  *   <li>The <b>simulation's owner</b> ({@code vc_simulation.ownerRef}) can always read its results, whichever
  *       documents link it (decided 2026-11-30). So a simulation that no document links is readable by its owner
@@ -103,6 +104,9 @@ public class AccessPolicy {
 	 */
 	public boolean canReadResults(User caller, KeyValue simulationKey) throws DataAccessException {
 		Objects.requireNonNull(simulationKey, "simulationKey");
+		if (toLong(simulationKey) == null) {
+			return false; // not a key any row can have
+		}
 		if (isAdmin(caller)) {
 			return decide(new Key(Kind.SIMULATION_EXISTS, null, simulationKey));
 		}
@@ -117,6 +121,9 @@ public class AccessPolicy {
 	 */
 	public boolean canReadBioModel(User caller, KeyValue bioModelKey) throws DataAccessException {
 		Objects.requireNonNull(bioModelKey, "bioModelKey");
+		if (toLong(bioModelKey) == null) {
+			return false; // not a key any row can have
+		}
 		if (isAdmin(caller)) {
 			return decide(new Key(Kind.BIOMODEL_EXISTS, null, bioModelKey));
 		}
@@ -126,6 +133,9 @@ public class AccessPolicy {
 	/** As {@link #canReadBioModel}, for a MathModel version. */
 	public boolean canReadMathModel(User caller, KeyValue mathModelKey) throws DataAccessException {
 		Objects.requireNonNull(mathModelKey, "mathModelKey");
+		if (toLong(mathModelKey) == null) {
+			return false; // not a key any row can have
+		}
 		if (isAdmin(caller)) {
 			return decide(new Key(Kind.MATHMODEL_EXISTS, null, mathModelKey));
 		}
@@ -155,7 +165,11 @@ public class AccessPolicy {
 		if (caller == null) {
 			return null;
 		}
-		return Objects.requireNonNull(caller.getID(), "a caller without a key; pass null for an anonymous caller");
+		KeyValue key = Objects.requireNonNull(caller.getID(), "a caller without a key; pass null for an anonymous caller");
+		if (toLong(key) == null) {
+			throw new IllegalArgumentException("not a user key: " + key);
+		}
+		return key;
 	}
 
 	private boolean decide(Key key) throws DataAccessException {
@@ -232,11 +246,17 @@ public class AccessPolicy {
 	/**
 	 * Four branches, each an indexed lookup: BioModel versions linking S, BioModel versions linking a child of S,
 	 * and the same for MathModels. {@code readable} is bound once per branch.
+	 *
+	 * <p>A child counts toward its parent only when both have the same owner: results are stored under the owner, so
+	 * a cross-owner parent link has no usable data. The join to the parent row ({@code p}, by primary key) checks it.
 	 */
 	private static String reachQuery(String bmReadable, String mmReadable) {
 		String bmJoin = " JOIN " + bm.getTableName() + " d ON d." + bm.id.getUnqualifiedColName() + " = l." + bmsim.bioModelRef.getUnqualifiedColName();
 		String mmJoin = " JOIN " + mm.getTableName() + " d ON d." + mm.id.getUnqualifiedColName() + " = l." + mmsim.mathModelRef.getUnqualifiedColName();
-		String children = sim.getTableName() + " c JOIN %s l ON l.%s = c." + sim.id.getUnqualifiedColName();
+		String children = sim.getTableName() + " c JOIN " + sim.getTableName() + " p ON p." + sim.id.getUnqualifiedColName()
+				+ " = c." + sim.versionParentSimRef.getUnqualifiedColName()
+				+ " AND p." + sim.ownerRef.getUnqualifiedColName() + " = c." + sim.ownerRef.getUnqualifiedColName()
+				+ " JOIN %s l ON l.%s = c." + sim.id.getUnqualifiedColName();
 		String childCondition = " WHERE c." + sim.versionParentSimRef.getUnqualifiedColName() + " = ? AND ";
 		return "SELECT 1 FROM " + bmsim.getTableName() + " l" + bmJoin
 				+ " WHERE l." + bmsim.simRef.getUnqualifiedColName() + " = ? AND " + bmReadable
@@ -286,11 +306,11 @@ public class AccessPolicy {
 					+ " WHERE " + special.userRef.getUnqualifiedColName() + " = ?";
 
 	private static boolean queryCanReadResults(Connection con, KeyValue callerKey, KeyValue simKey) throws SQLException {
-		BigDecimal s = toBigDecimal(simKey);
+		long s = toLong(simKey);
 		if (callerKey == null) {
 			return exists(con, REACH_ANONYMOUS, s, s, s, s);
 		}
-		BigDecimal c = toBigDecimal(callerKey);
+		long c = toLong(callerKey);
 		// each branch binds: its simulation key, then the readable clause's owner and group-member keys
 		if (exists(con, REACH, s, c, c, s, c, c, s, c, c, s, c, c)) {
 			return true;
@@ -300,18 +320,18 @@ public class AccessPolicy {
 
 	private static boolean queryCanReadDocument(Connection con, KeyValue callerKey, KeyValue docKey,
 												String anonymousSql, String sql) throws SQLException {
-		BigDecimal d = toBigDecimal(docKey);
+		long d = toLong(docKey);
 		if (callerKey == null) {
 			return exists(con, anonymousSql, d);
 		}
-		BigDecimal c = toBigDecimal(callerKey);
+		long c = toLong(callerKey);
 		return exists(con, sql, d, c, c);
 	}
 
 	/** The admin query; called only for {@link #isAdmin}'s cache entry. */
 	private static boolean queryIsAdmin(Connection con, KeyValue callerKey) throws SQLException {
 		try (PreparedStatement ps = con.prepareStatement(SPECIAL_CLAIMS)) {
-			ps.setBigDecimal(1, toBigDecimal(callerKey));
+			bindKeys(ps, toLong(callerKey));
 			try (ResultSet rs = ps.executeQuery()) {
 				while (rs.next()) {
 					String value = rs.getString(1);
@@ -329,14 +349,12 @@ public class AccessPolicy {
 	}
 
 	private static boolean exists(Connection con, String sql, KeyValue key) throws SQLException {
-		return exists(con, sql, toBigDecimal(key));
+		return exists(con, sql, toLong(key));
 	}
 
-	private static boolean exists(Connection con, String sql, BigDecimal... params) throws SQLException {
+	private static boolean exists(Connection con, String sql, long... keys) throws SQLException {
 		try (PreparedStatement ps = con.prepareStatement(sql)) {
-			for (int i = 0; i < params.length; i++) {
-				ps.setBigDecimal(i + 1, params[i]);
-			}
+			bindKeys(ps, keys);
 			ps.setMaxRows(1);
 			try (ResultSet rs = ps.executeQuery()) {
 				return rs.next();
@@ -344,7 +362,22 @@ public class AccessPolicy {
 		}
 	}
 
-	private static BigDecimal toBigDecimal(KeyValue key) {
-		return new BigDecimal(key.toString());
+	/**
+	 * Keys are bound as {@code long} ({@code setLong}): on PostgreSQL a {@code numeric} bind against a {@code bigint}
+	 * column casts the column and can't use its index; on Oracle both are {@code NUMBER}.
+	 */
+	static void bindKeys(PreparedStatement ps, long... keys) throws SQLException {
+		for (int i = 0; i < keys.length; i++) {
+			ps.setLong(i + 1, keys[i]);
+		}
+	}
+
+	/** The key as a long, or null if it is not a whole number in long range (then no row has it). */
+	private static Long toLong(KeyValue key) {
+		try {
+			return new BigDecimal(key.toString()).longValueExact();
+		} catch (ArithmeticException | NumberFormatException e) {
+			return null;
+		}
 	}
 }
