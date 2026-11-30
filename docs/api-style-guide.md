@@ -548,7 +548,9 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
 - **Every client identifies itself** on each request with two headers: `VCell-Client` (a name such as
   `vcell-desktop`) and `VCell-Client-Version` (its version string). The server logs both with the
   endpoint, as `user_agent.name` and `user_agent.version` (§7.1), and omits them when absent. The
-  desktop has sent them since 8.3.5.02 (#2254). Desktop installers live in the field for years; this is
+  desktop has sent them since 8.3.5.02 (#2254); webapp-ng (`vcell-webapp`, #2274), pyvcell (pyvcell #70)
+  and python-restclient (`python-restclient`, with its package version; the hook is re-applied by
+  `tools/python-fix.sh` after each regeneration) send them too. Desktop installers live in the field for years; this is
   the evidence for removing anything.
 - **A published supported-version policy:** the oldest desktop and pyvcell versions the server
   serves, and a clear error (not a failure deep in a call) for older ones.
@@ -583,7 +585,9 @@ are then one LogQL query.
 **Field names follow Elastic Common Schema (ECS)**, and OpenTelemetry's semantic conventions where ECS
 has none (`http.route`, `rpc.*`). Absent values are omitted, never written as placeholders. Every value
 a caller supplies is made printable and capped in length before it is logged. Implemented in vcell-rest
-(message `http request`) and the legacy RPC endpoint (message `rpc call`); `/api/v2` uses the same.
+(message `http request`), the legacy RPC endpoint (message `rpc call`) and the other legacy `/api/v0` routes
+(message `http request`, with `user.name` and the `user`/`guest` roles as on the RPC line, and no
+`http.request.id`); `/api/v2` uses the same.
 
 | Field | HTTP request | Legacy RPC call |
 |---|---|---|
