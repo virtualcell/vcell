@@ -42,8 +42,12 @@ def identification_headers() -> dict:
 def identify(api_client) -> None:
     """Adds the identification headers to an ApiClient's default headers.
 
-    A caller that wraps this client (pyvcell, say) may set its own values
-    afterwards with ``api_client.set_default_header``.
+    A header the caller already set (``ApiClient(header_name=..., header_value=...)``)
+    is kept; header names are compared without regard to case. A caller that wraps
+    this client (pyvcell, say) may also set its own values afterwards with
+    ``api_client.set_default_header``.
     """
+    present = {name.lower() for name in api_client.default_headers}
     for name, value in identification_headers().items():
-        api_client.set_default_header(name, value)
+        if name.lower() not in present:
+            api_client.set_default_header(name, value)

@@ -52,6 +52,17 @@ class TestClientIdentification(unittest.TestCase):
         self.assertEqual("pyvcell", headers.get("VCell-Client"))
         self.assertEqual("0.1.10", headers.get("VCell-Client-Version"))
 
+    def test_a_header_passed_to_the_constructor_is_kept(self) -> None:
+        configuration = Configuration(host="http://localhost:9000")
+        headers = self._sent_headers(ApiClient(configuration, header_name="VCell-Client", header_value="my-script"))
+        self.assertEqual("my-script", headers.get("VCell-Client"))
+        self.assertEqual(client_version(), headers.get("VCell-Client-Version"))
+
+        headers = self._sent_headers(ApiClient(configuration, header_name="vcell-client-version", header_value="2.0"))
+        self.assertEqual("2.0", headers.get("vcell-client-version"))
+        self.assertNotIn("VCell-Client-Version", headers, "no second, differently-cased copy")
+        self.assertEqual("python-restclient", headers.get("VCell-Client"))
+
 
 if __name__ == "__main__":
     unittest.main()
