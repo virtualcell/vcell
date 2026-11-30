@@ -6,8 +6,10 @@ import cbit.vcell.resource.PropertyLoader;
 import cbit.vcell.server.SimulationJobStatusPersistent;
 import cbit.vcell.server.SimulationStatusPersistent;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.vcell.access.AccessPolicy;
 import org.vcell.restq.Simulations.SimulationStatusPersistentRecord;
 import org.vcell.restq.Simulations.StatusMessage;
 import org.vcell.restq.db.AgroalConnectionFactory;
@@ -16,7 +18,6 @@ import org.vcell.util.DataAccessException;
 import org.vcell.util.ObjectNotFoundException;
 import org.vcell.util.PermissionException;
 import org.vcell.util.document.KeyValue;
-import org.vcell.util.document.SpecialUser;
 import org.vcell.util.document.User;
 import org.vcell.util.document.VCellServerID;
 
@@ -49,6 +50,8 @@ public class SimulationRestService {
 
     private final DatabaseServerImpl databaseServerImpl;
     private final AdminDBTopLevel adminDBTopLevel;
+    /** The single admin check (AccessPolicy.isAdmin), shared with v2. */
+    private final AccessPolicy accessPolicy;
     private final BioModelRestService bioModelRestService;
 
     /** Points where a test can interleave another process's work (see {@link #setRaceHookForTesting}). */
@@ -72,7 +75,9 @@ public class SimulationRestService {
 
     private volatile java.util.function.Consumer<RacePoint> raceHook = point -> { };
 
-    public SimulationRestService(AgroalConnectionFactory agroalConnectionFactory) throws DataAccessException, SQLException {
+    @Inject
+    public SimulationRestService(AgroalConnectionFactory agroalConnectionFactory, AccessPolicy accessPolicy) throws DataAccessException, SQLException {
+        this.accessPolicy = accessPolicy;
         databaseServerImpl = new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory());
         adminDBTopLevel = new AdminDBTopLevel(agroalConnectionFactory);
         bioModelRestService = new BioModelRestService(this, databaseServerImpl);
@@ -152,7 +157,7 @@ public class SimulationRestService {
     public ArrayList<StatusMessage> startSimulation(String simId, User vcellUser) throws PermissionException, ObjectNotFoundException, DataAccessException, SQLException, ConflictWebException {
         SimulationRep simRep = getAndCheckSimRep(simId, vcellUser);
         try {
-            recordStartRequest(simRep, vcellUser, this::isAdmin);
+            recordStartRequest(simRep, vcellUser, accessPolicy::isAdmin);
         } catch (RunRequestRefusedException e) {
             throw new ConflictWebException(e.problem() + ": " + e.detail());
         }
@@ -384,14 +389,5 @@ public class SimulationRestService {
             }
         }
         return latestTaskID == null ? null : latestTaskID >> RUN_SHIFT;
-    }
-
-    /** Admin status from the database's special users, matched by user key (database-design-patterns.md). */
-    private boolean isAdmin(User user) throws DataAccessException, SQLException {
-        SpecialUser specialUser = adminDBTopLevel.getUser(user.getName(), true);
-        return specialUser != null
-                && specialUser.getID().equals(user.getID())
-                && specialUser.getMySpecials() != null
-                && Arrays.asList(specialUser.getMySpecials()).contains(SpecialUser.SPECIAL_CLAIM.admins);
     }
 }
