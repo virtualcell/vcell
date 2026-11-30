@@ -1,6 +1,7 @@
 # Proposal: sched carries out v2 start and stop requests (API v2 Phase 5, build step 2)
 
-**Status: proposed 2026-11-30; Q1, Q2, Q3, Q5 decided the same day, Q4 half answered (§6).** Nothing here is built. This is the §4.3 review gate of
+**Status: decided 2026-11-30.** Q1–Q5 are answered (§6). Step 2a is built and merged (#2298), and the lead architect
+approved applying its DDL the same day. Steps 2b and 2c are not built yet. This is the §4.3 review gate of
 [`api-v2-run-control-design.md`](api-v2-run-control-design.md) for build step 2 (§7). Per that gate, the
 proposal states which sched code changes, which behaviour changes, and which stays. §6 lists the questions.
 
@@ -173,8 +174,10 @@ attempted. The request path relies on this check and leaves it unchanged. Starts
 latest task, never what is running on the cluster.
 
 **Why the dispatch thread and not a new thread:** the dispatch thread already calls the engine and already
-reads the database every 5 s. Starts it accepts are dispatched in the same pass without waiting for a
-wake-up. A separate thread would be a fourth concurrent user of the engine's map (§2).
+reads the database every 5 s. Starts it accepts are
+scheduled in the same pass, without waiting for a wake-up. Their `WAITING` rows go through the same
+`BatchScheduler.schedule` as every other job (slots, quotas, priorities), so they are dispatched in that pass
+only if runnable (Q4, decided). A separate thread would be a fourth concurrent user of the engine's map (§2).
 
 **Relation to #2290** (sched stop robustness, proposed the same day). That proposal's change D makes a
 stop survive a job that finishes during it, E stops any solver that reports for a task the database shows
@@ -386,7 +389,8 @@ The same tests run in the `Oracle_IT` group.
 session, and the PostgreSQL database), one case each:
 
 - a START creates `scanCount` task rows in one pass and ends `ACCEPTED` with the run id, and the same pass
-  dispatches the new jobs;
+  schedules the new jobs: dispatched when the scheduler finds them runnable, left `WAITING` when the user's
+  quota or the slots are full (a test for each case);
 - a START while a run is active ends `REJECTED simulation-running`, with no new rows;
 - a START over the limit ends `REJECTED too-many-jobs` for a non-admin and `ACCEPTED` for an admin owner;
 - a START for a deleted simulation leaves no request (cascade); for a simulation missing at processing
@@ -457,7 +461,11 @@ run's.
   active, but miscommunication can leave stray Slurm processes from earlier runs, and the state machine
   must be robust to their messages. It already is (`isWorkerEventOkay`). The STOP rule (§3.2) now stops
   by run and always calls `killJobs` for the latest run, as RPC does.
-- *Open:* is there a reason a start should **not** be dispatched in the same pass that accepted it?
+- *Should a start be dispatched in the same pass that accepted it?* **Answered 2026-11-30: only if it is runnable**,
+  by the same rules as any other waiting job: job slots, per-user quotas, priorities and the other waiting
+  jobs. The processor runs before the pass reads the active jobs, so an accepted start's `WAITING` rows go
+  through `BatchScheduler.schedule` with everything else. They are dispatched in that pass only if the scheduler
+  picks them. No path skips the scheduler.
 
 ## 7. Size and order
 
