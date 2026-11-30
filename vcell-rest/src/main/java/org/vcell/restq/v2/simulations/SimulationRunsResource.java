@@ -1,0 +1,176 @@
+package org.vcell.restq.v2.simulations;
+
+import java.sql.SQLException;
+
+import io.quarkus.security.Authenticated;
+import io.quarkus.security.identity.SecurityIdentity;
+import jakarta.inject.Inject;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.core.MediaType;
+import org.eclipse.microprofile.openapi.annotations.Operation;
+import org.eclipse.microprofile.openapi.annotations.enums.SchemaType;
+import org.eclipse.microprofile.openapi.annotations.headers.Header;
+import org.eclipse.microprofile.openapi.annotations.media.Content;
+import org.eclipse.microprofile.openapi.annotations.media.Schema;
+import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
+import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
+import org.eclipse.microprofile.openapi.annotations.tags.Tag;
+import org.jboss.resteasy.reactive.NoCache;
+import org.jboss.resteasy.reactive.RestResponse;
+import org.vcell.api.dto.problem.Problem;
+import org.vcell.api.dto.simulations.SimulationRun;
+import org.vcell.api.dto.simulations.SimulationRunRequest;
+import org.vcell.restq.v2.ApiV2;
+import org.vcell.restq.v2.auth.Callers;
+import org.vcell.util.DataAccessException;
+import org.vcell.util.document.User;
+
+/**
+ * Run control: {@code POST /api/v2/simulations/{simulationId}/runs} (start), {@code POST
+ * …/runs/{runId}/stop} (stop, a listed named action, style §1.1) and {@code GET …/run-requests/{requestId}}
+ * (docs/api-v2-run-control-design.md §2.1 #1, #3, #12). They replace RPC S1/S2 and v1 {@code startSimulation} /
+ * {@code stopSimulation}, which stay for older clients. The work is in {@link SimulationRunsService}.
+ *
+ * <p>Access (§2.4; the access-matrix test is {@code SimulationRunsResourceTest}): a signed-in caller with a linked
+ * VCell account (anonymous: 401 {@code not-authenticated}; a login with no linked account: 403
+ * {@code account-not-linked}). Start: the owner only. Stop and reading a request: the owner or an admin. Everyone
+ * else: 404, until the reachability check exists (see {@link SimulationRunsService}).
+ *
+ * <p>Clients decide whether to use these endpoints from {@code GET /api/v2/capabilities}; Phase 5's feature group is
+ * listed there only once its last endpoints (step 7) are built (design §4.1).
+ */
+@Path(ApiV2.PATH + "/simulations/{simulationId}")
+@Tag(name = ApiV2.TAG_SIMULATIONS, description = "Simulations: start and stop runs, follow them, and list their jobs.")
+@Authenticated
+public class SimulationRunsResource {
+
+    private static final String PROBLEM = Problem.MEDIA_TYPE;
+    private static final String WHO = " Requires a signed-in user with a linked VCell account: anonymous callers get 401 "
+            + "(not-authenticated), a login with no linked VCell account 403 (account-not-linked).";
+
+    @Inject
+    SecurityIdentity securityIdentity;
+
+    @Inject
+    Callers callers;
+
+    @Inject
+    SimulationRunsService service;
+
+    @POST
+    @Path("/runs")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(operationId = "startSimulationRun", summary = "Start a run of a simulation",
+            description = "Asks the server to start a new run of the simulation: one job per point of its parameter "
+                    + "scan, counted by the server from the stored simulation. The scheduler carries the request out "
+                    + "within a few seconds; the answer is the pending request, and the Location header names it. "
+                    + "Read it (getSimulationRunRequest) until it is 'accepted' (with the new run's runId), "
+                    + "'rejected' (with a problem saying why) or 'cancelled' (a stop overtook it). Refused at once "
+                    + "with 409 simulation-running while the simulation's latest run is active or a start of it is "
+                    + "already pending, and with 409 too-many-jobs when its scan has more jobs than a "
+                    + "non-administrator may run. Do not repeat a start after a lost response: read the simulation's "
+                    + "requests and runs instead. Only the simulation's owner may start it; an administrator who is "
+                    + "not the owner gets 403 (forbidden), anyone else 404 (not-found)." + WHO)
+    @Parameter(name = "simulationId", description = "The simulation.",
+            schema = @Schema(type = SchemaType.STRING, example = "301234567"))
+    @APIResponse(responseCode = "202", description = "The start request, pending.",
+            headers = @Header(name = "Location", description = "The request's path, to read it until it is decided.",
+                    schema = @Schema(type = SchemaType.STRING)),
+            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = SimulationRunRequest.class)))
+    @APIResponse(responseCode = "400", description = "Problem validation-failed: the simulation id is not a number (errors[] code invalid-id).",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "401", description = "Problem not-authenticated: no valid sign-in.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "403", description = "Problem account-not-linked: the login has no linked VCell account; "
+            + "or forbidden: an administrator who is not the owner.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "404", description = "Problem not-found: no such simulation, or not one the caller may start.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "409", description = "Problem simulation-running (a run is active or a start is pending) "
+            + "or too-many-jobs (the scan is over the per-scan limit).",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    public RestResponse<SimulationRunRequest> startSimulationRun(@PathParam("simulationId") String simulationId)
+            throws DataAccessException, SQLException {
+        User caller = callers.requireLinkedUser(securityIdentity);
+        return service.startRun(caller, simulationId);
+    }
+
+    @POST
+    @Path("/runs/{runId}/stop")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(operationId = "stopSimulationRun", summary = "Stop a run of a simulation",
+            description = "Asks the server to stop the run: its jobs are stopped and their batch jobs killed by the "
+                    + "scheduler within a few seconds. The run, its partial results and its history are kept. Answers "
+                    + "202 with the run while it is still active (stopRequested is true), and 200 with the run if it "
+                    + "had already ended; repeating a stop is harmless. A start of the simulation that is still pending "
+                    + "is cancelled (its request reads 'cancelled'). A stop of the latest run also asks the scheduler to "
+                    + "clear any stray solver processes of the simulation, even when the run has ended. A run that "
+                    + "belongs to another VCell site is refused with 409 wrong-site. The simulation's owner and "
+                    + "administrators may stop a run; anyone else gets 404 (not-found)." + WHO)
+    @Parameter(name = "simulationId", description = "The simulation.",
+            schema = @Schema(type = SchemaType.STRING, example = "301234567"))
+    @Parameter(name = "runId", description = "The run: a SimulationRun's runId, or an accepted start request's.",
+            schema = @Schema(type = SchemaType.STRING, example = "3"))
+    @APIResponse(responseCode = "200", description = "The run had already ended; nothing more to stop.",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = SimulationRun.class)))
+    @APIResponse(responseCode = "202", description = "The run, with its stop requested.",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = SimulationRun.class)))
+    @APIResponse(responseCode = "400", description = "Problem validation-failed: an id is not a number (errors[] code invalid-id).",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "401", description = "Problem not-authenticated: no valid sign-in.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "403", description = "Problem account-not-linked: the login has no linked VCell account.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "404", description = "Problem not-found: no such simulation or run, or not one the caller may stop.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "409", description = "Problem wrong-site: the run belongs to another VCell site.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    public RestResponse<SimulationRun> stopSimulationRun(@PathParam("simulationId") String simulationId,
+                                                         @PathParam("runId") String runId)
+            throws DataAccessException, SQLException {
+        User caller = callers.requireLinkedUser(securityIdentity);
+        return service.stopRun(caller, simulationId, runId);
+    }
+
+    @GET
+    @Path("/run-requests/{requestId}")
+    @Produces(MediaType.APPLICATION_JSON)
+    @NoCache
+    @Operation(operationId = "getSimulationRunRequest", summary = "Get a run request",
+            description = "Returns a start or stop request of the simulation and where it stands: 'pending' until the "
+                    + "scheduler carries it out (within a few seconds), then 'accepted' (a start carries the run it "
+                    + "created), 'rejected' (with a problem: simulation-running, too-many-jobs, wrong-site, not-found "
+                    + "or internal-error), or 'cancelled' (a start that a stop overtook while it was pending). "
+                    + "Decided requests are kept for about a day. The simulation's owner and administrators may read "
+                    + "it; anyone else gets 404 (not-found)." + WHO)
+    @Parameter(name = "simulationId", description = "The simulation.",
+            schema = @Schema(type = SchemaType.STRING, example = "301234567"))
+    @Parameter(name = "requestId", description = "The request, from a start's answer.",
+            schema = @Schema(type = SchemaType.STRING, example = "401234567"))
+    @APIResponse(responseCode = "200", description = "The request.",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = SimulationRunRequest.class)))
+    @APIResponse(responseCode = "400", description = "Problem validation-failed: an id is not a number (errors[] code invalid-id).",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "401", description = "Problem not-authenticated: no valid sign-in.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "403", description = "Problem account-not-linked: the login has no linked VCell account.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "404", description = "Problem not-found: no such request of this simulation, or not one the caller may read.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    public SimulationRunRequest getSimulationRunRequest(@PathParam("simulationId") String simulationId,
+                                                        @PathParam("requestId") String requestId)
+            throws DataAccessException, SQLException {
+        User caller = callers.requireLinkedUser(securityIdentity);
+        return service.getRunRequest(caller, simulationId, requestId);
+    }
+}

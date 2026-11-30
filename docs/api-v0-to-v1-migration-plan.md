@@ -395,10 +395,14 @@ and low-risk first; keep the old server path until telemetry says it is unused.
    v0 route. Add a client-version header to the desktop's v0 and v1 requests (none is sent today) and
    log it. Without this, no switch-off date is defensible. _RPC calls and vcell-rest requests: merged
    on master (#2254, #2255) and `vc8.1-prod` (#2256); live on dev from 8.3.5.02, log lines verified
-   2026-11-28; on prod from R1. Field names follow ECS (style guide §7.1). **Not done:** the non-RPC v0
-   routes (`/events`, `/swversion`, `/biomodel…`, `/publication…`, `/simdata…`, `/health`, `/admin/*`)
-   have no per-route line. The desktop, webapp-ng (#2274) and pyvcell (pyvcell #70) identify
-   themselves; python-restclient and vcell-ai do not yet._
+   2026-11-28; on prod from R1. Field names follow ECS (style guide §7.1). The non-RPC v0 routes
+   (`/events`, `/swversion`, `/biomodel…`, `/publication…`, `/simdata…`, `/health`, `/admin/*` and the
+   rest) log one `http request` line each, with the route template, the same fields as vcell-rest and
+   the v0 user/guest roles (`/events` polls are counted into one line per client version per 5-minute
+   window, style guide §7.1); the RPC route keeps its `rpc call` line only: built in PR #2313, live on dev
+   from the first release after it merges. The desktop, webapp-ng (#2274), pyvcell (pyvcell #70) and
+   python-restclient (PR #2313; `VCell-Client: python-restclient`, version = the package version)
+   identify themselves. **Not done:** vcell-ai (another repository) does not yet._
 2. **Harden v0 while it lives.** _Done in 8.1.9.02 and 8.3.5.01:_ RPC dispatch accepts only the
    methods listed per service queue (`RpcMethodAllowlist`, covering live methods and the
    retired-but-supported ones in inv §3.2). Further hardening follows `SECURITY-FIXES.md`, not this
@@ -448,6 +452,14 @@ A pilot without numeric data (Preferences, say) is fine: the binary wire format 
 choice, made with the first numeric endpoint at the start of Phase 3 if the pilot has none, and it never
 changes solver output formats (a server-side translation layer converts). A data-area pilot also needs
 the area runtime switch (§3.5, D-22).
+
+### AccessPolicy (results reachability), ahead of Phase 3
+
+_Decided 2026-11-30 (lead architect, review round 3):_ `AccessPolicy.canReadResults`, the reachability check of style
+§10.4 including the parent rule of dataset-metadata Q-1 (DM-3), is built as its own step. It doesn't wait on the
+Phase 3 decision sheet. Phase 5's status reads (run-control design #2, #4–#6) and Phase 3's data reads both use it.
+Any indexes it needs on shared tables go through rule 4 of `database-design-patterns.md`: rehearsed, then applied
+with the lead architect's OK.
 
 ### Phase 3 — Simulation data reads
 
@@ -622,7 +634,9 @@ included); rounds run on the triggers below.
   (run-control design §4.3 review gate);
 - any DDL or change of meaning on the shared database (`docs/sched-run-request-proposal.md` §3.5);
 - authorization: `AccessPolicy`, `Callers`, the v0 RPC allowlist. Security findings follow
-  `docs/SECURITY-FIXES.md` and stay out of public text.
+  `docs/SECURITY-FIXES.md` and stay out of public text;
+- in-place edits of saved document rows, which leave the cached VCML stale (`docs/database-design-patterns.md`,
+  "Cached VCML (vc_biomodelxml, vc_mathmodelxml)", decided 2026-11-30).
 
 **When a round runs:**
 

@@ -74,7 +74,7 @@ public class SimulationJobSummaryMapperTest {
         for (SchedulerStatus s : SchedulerStatus.values()) {
             for (cbit.vcell.server.SimulationDocumentLink link : new cbit.vcell.server.SimulationDocumentLink[]{bml, mml, null}) {
                 SimpleJobStatus original = domain(s, s.isDone(), link);
-                SimulationJobSummary dto = SimulationJobSummaryMapper.toDto(original, false);
+                SimulationJobSummary dto = SimulationJobSummaryMapper.toDto(original, original.jobStatus.getTaskID() >> 4, false);
                 assertSameColumns(original, SimulationJobSummaryMapper.toDomain(dto, OWNER));
             }
         }
@@ -86,17 +86,29 @@ public class SimulationJobSummaryMapperTest {
         SimulationJobSummary bio = new SimulationJobSummary("301234567", "Simulation 3", "3", 1, "50", JobState.COMPLETED,
                 "completed", SOLVER.getDisplayLabel(), t, true, "REL",
                 new DocumentLink("201234567", "My model", "Application 1", null, null), null);
-        assertEquals(bio, SimulationJobSummaryMapper.toDto(SimulationJobSummaryMapper.toDomain(bio, OWNER), false));
+        assertEquals(bio, SimulationJobSummaryMapper.toDto(SimulationJobSummaryMapper.toDomain(bio, OWNER), 3, false));
         SimulationJobSummary math = new SimulationJobSummary("301234567", "Simulation 3", "3", 0, "48", JobState.QUEUED,
                 "queued...", null, t, false, "ALPHA", new DocumentLink(null, null, null, "201234568", "My math model"), null);
-        assertEquals(math, SimulationJobSummaryMapper.toDto(SimulationJobSummaryMapper.toDomain(math, OWNER), false));
+        assertEquals(math, SimulationJobSummaryMapper.toDto(SimulationJobSummaryMapper.toDomain(math, OWNER), 3, false));
+    }
+
+    @Test
+    public void theRunIsTheOneGivenNotTheJobsOwnTaskCounter() {
+        // P5-1a: job 1's task 32 (its own counter says run 2) belongs to job 0's run 4 after a partial start
+        SimpleJobStatus job1 = domain(SchedulerStatus.RUNNING, false, null);
+        SimulationJobStatus js = job(1, 32, SchedulerStatus.RUNNING, cbit.vcell.solver.server.SimulationMessage.create(
+                JobFixtures.defaultDetailedState(SchedulerStatus.RUNNING), "running", null), false);
+        SimpleJobStatus status = new SimpleJobStatus(job1.simulationMetadata, null, js, null);
+        SimulationJobSummary dto = SimulationJobSummaryMapper.toDto(status, 4, false);
+        assertEquals("4", dto.runId());
+        assertEquals("32", dto.taskId(), "the job's own task stays visible");
     }
 
     @Test
     public void theOwnerNameIsForTheAdministratorsQueryOnly() {
         SimpleJobStatus s = domain(SchedulerStatus.RUNNING, false, null);
-        assertNull(SimulationJobSummaryMapper.toDto(s, false).ownerName());
-        assertEquals(OWNER.getName(), SimulationJobSummaryMapper.toDto(s, true).ownerName());
+        assertNull(SimulationJobSummaryMapper.toDto(s, 3, false).ownerName());
+        assertEquals(OWNER.getName(), SimulationJobSummaryMapper.toDto(s, 3, true).ownerName());
     }
 
     @Test

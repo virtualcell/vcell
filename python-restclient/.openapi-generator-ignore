@@ -9,3 +9,5 @@ test-requirements.txt
 .gitlab-ci.yml
 .travis.yml
 pyproject.toml
+vcell_client/client_identification.py
+test/test_client_identification.py
