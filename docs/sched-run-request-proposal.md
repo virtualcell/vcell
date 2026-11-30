@@ -181,6 +181,22 @@ stop survive a job that finishes during it, E stops any solver that reports for 
 `STOPPED`, and F limits `killJobs` to this site. The STOP path here calls the same engine method and the same
 `killJobs`, so it gets all three; it doesn't repeat them.
 
+**Constraints found while building 2a (#2298) and step 4 (#2299).** 2b must respect these.
+
+- **"Not decided" after a retried completion.** `completeSimRunRequest` re-reads the row when its conditional
+  update changes nothing, and reports success when the row already holds the requested decision. The processor
+  treats `false` only as "decided differently or missing": log it, and don't act on the request again.
+- **Two scheds on one site during a rolling restart.** The conditional update guarantees one decision per
+  row, not one execution. Two scheds could both run the engine for the same PENDING START before either
+  records it. The engine's own "running already" check and `sim_job_task_unique` refuse the second insert,
+  and §3.4 makes the loser end `ACCEPTED` with the same run, so at most one run is created. A test with two
+  processors on one database covers it.
+- **`cancelled` on the wire.** The table stores a cancelled start as `REJECTED` with problem `cancelled`
+  (§3.8). The step 4 DTO exposes it as its own state, `cancelled`, because nothing went wrong. The step 5
+  mapper translates between the two.
+- **Poll errors.** `getPendingSimRunRequests` logs only at DEBUG and doesn't retry. The processor does the
+  once-per-hour logging (§3.5).
+
 ### 3.3 The owner as the acting user
 
 Sched's state machine refuses a start or stop by anyone but the owner (`:405`, `:549`). The processor always
