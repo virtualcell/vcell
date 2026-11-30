@@ -631,3 +631,46 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON vc_simrunrequest TO vcell_role;
 The indexes are created on an empty table, so they need no `ONLINE`. Verify afterwards, read-only, with a
 non-service account: `db-compare-schema` from a build that has the table, and `ALL_INDEXES` /
 `ALL_IND_COLUMNS` for the four indexes. To undo (before 2b/2c reach a site): `DROP TABLE vc_simrunrequest;`
+
+### Job-query indexes (API v2 Phase 5 step 6): **NOT APPLIED — needs the lead architect's OK and an Oracle rehearsal (rule 4)**
+
+Proposed only. Nothing in the code depends on these indexes: the v2 job queries
+(`GET /api/v2/users/me/simulation-jobs`, `GET /api/v2/admin/simulation-jobs`; `SimulationJobQueryDbDriver`) return the
+same answers with or without them. They would make each page cheap instead of costing a scan.
+
+**What serves the query today.** The Java definitions declare, on `vc_simulationjob`, only the primary key (`id`) and
+the unique constraint `sim_job_task_unique (simRef, jobIndex, taskID)`; on `vc_simulation`, `vc_biomodelsim` and
+`vc_mathmodelsim`, nothing that the query uses. A page is newest first by `(submitDate, id)` after a keyset position,
+so without an index on that order each page reads the matching rows of `vc_simulationjob` (joined to `vc_simulation`
+for the owner) and keeps the top `limit + 1` with a sort (Oracle's `COUNT STOPKEY` over a sorted inline view). That
+is the same work the RPC's `getSimpleJobStatus` does today for the desktop's "Simulation jobs" dialog and for v0's
+`/admin/jobs`, so the v2 endpoints cost no more per page than what they replace. The cost grows with the table, and a
+client paging deep pays it once per page. The document-link lookup (one statement per page, `simRef IN (…)` with at
+most 500 keys) scans `vc_biomodelsim` and `vc_mathmodelsim`, as the RPC query's join does. Prod may have indexes that
+the Java definitions do not declare (`db-compare-schema` does not compare indexes), so check before deciding.
+
+**Check first, read-only, with a non-service account:**
+
+```sql
+SELECT table_name, index_name, column_name, column_position FROM all_ind_columns
+ WHERE table_owner = 'VCELL'
+   AND table_name IN ('VC_SIMULATIONJOB', 'VC_SIMULATION', 'VC_BIOMODELSIM', 'VC_MATHMODELSIM')
+ ORDER BY table_name, index_name, column_position;
+```
+
+**Proposed DDL** (each an existing, shared table, so `ONLINE`; rule 4 applies to every statement):
+
+```sql
+-- the administrators' query and any filter on state, site, host or date: walk the order, stop after limit + 1 rows
+CREATE INDEX simjob_submit_id ON vc_simulationjob(submitDate, id) ONLINE;
+-- the own-jobs query: the caller's simulations, then their jobs through sim_job_task_unique (simRef first)
+CREATE INDEX sim_ownerref ON vc_simulation(ownerRef) ONLINE;
+-- the per-page document lookup; both are also foreign keys to vc_simulation without an index (rule 3)
+CREATE INDEX bmsim_simref ON vc_biomodelsim(simRef) ONLINE;
+CREATE INDEX mmsim_simref ON vc_mathmodelsim(simRef) ONLINE;
+```
+
+The keyset predicate binds dates as `CAST(? AS DATE)` on Oracle, so `simjob_submit_id` is usable without converting
+the column. If applied: declare the indexes in the `Table` classes (as `SimRunRequestTable.getCreateIndexSQL()` does),
+regenerate `init.sql`, and check the plans with `EXPLAIN PLAN` on a copy of prod-sized data. To undo:
+`DROP INDEX simjob_submit_id; DROP INDEX sim_ownerref; DROP INDEX bmsim_simref; DROP INDEX mmsim_simref;`

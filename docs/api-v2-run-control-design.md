@@ -389,6 +389,45 @@ database, never from the request.
 - **Proposed general D-11 rule:** collections page with `limit` and an opaque `cursor`, and answer
   `{items, nextCursor}`.
 
+**As built in step 6** (`MySimulationJobsResource`, `AdminSimulationJobsResource` in vcell-rest; SQL in
+`SimulationJobQueryDbDriver`; parameters, cursor and page mapping in `SimulationJobQueryMapper`). Where it says more
+than the list above:
+
+- **SQL.** A new driver with bound parameters, not an extension of `SimulationJobDbDriver.getSimpleJobStatus`: that
+  one builds its SQL as text, pages by offset and joins the document links into the job query, which returns one row
+  per linking document version, so a job can repeat. The new one reads the page's job rows (one per job, so the order
+  is strict) and then, in a second statement, the documents that link the page's simulations. It reuses
+  `SimulationJobTable`'s row parser. The RPC query and `SimpleJobStatusQuerySpec` are unchanged (the spec is
+  serialized over RPC without a `serialVersionUID`, so a new field would break older clients).
+- **`document`** is the latest document version that links the simulation: the highest BioModel key (with the
+  application whose math the simulation uses), else the highest MathModel key; null when none does.
+- **`userId`** (admin only) is the user's key, like `ownerId` elsewhere. Items carry `ownerName` but no owner key,
+  so an administrator who sees a name finds the key elsewhere; an `ownerName` filter would be an addition.
+- **`state`** values are matched without case: the generated Java client writes an enum query parameter as the
+  constant's name (`RUNNING`). An unknown value, including `unknown`, is `invalid-value`.
+- **Validation codes** (`FieldError.code`, field = the parameter's name): `invalid-value` (a state, a date without an
+  offset, a non-numeric id, `hasData` other than true/false, an empty `site` or `computeHost`), `out-of-range`
+  (`limit` outside 1–500), `invalid-cursor`. The caller is resolved first, so an anonymous request with bad
+  parameters is `401`, and a non-administrator's is `403`.
+- **The cursor** is base64url of a versioned `(submitDate, id)`; the date is the database's local wall-clock time.
+  A cursor is a position, not a permission: it only says where to start, and the owner filter still applies.
+- **Dates.** `submittedFrom`/`submittedTo` are converted to the database's local time. On Oracle (`DATE`, whole
+  seconds) a bound with a fraction of a second is rounded inward, which matches comparing exactly. PostgreSQL stores
+  sched's submit dates at midnight (#2310), so tests use whole days and rely on the key for order within a day.
+- **Indexes.** None that the Java definitions declare serves this order, so each page costs what the RPC query costs
+  today (a scan and a top-N sort). Proposed indexes, not applied, are in
+  [`database-design-patterns.md`](database-design-patterns.md), "Shared-database DDL log".
+- **`runId` is still each job's own run** (`taskId >> 4`, step 4's `SimulationJobSummaryMapper`), not P5-1a's job 0's
+  run. The two differ only for a scan whose jobs were left at different run numbers by a partial start. Applying
+  P5-1a in a listing means deciding, per job row, which start its task came from (sched's submit-date rule, with its
+  whole-second and DST limits); that belongs with the step 5 run reads, which need the same rule, and changes the
+  shared mapper once for both.
+- **Null fields.** `SimulationJobSummary` and `DocumentLink` omit null fields (style §2.2 rule 2), because their
+  generated schemas are not nullable and the response validator refuses an explicit `null`; `nextCursor` is
+  declared nullable and sent as `null`. Step 4's other records will need the same choice when their endpoints are
+  built.
+- **Capabilities.** Not listed in `GET /api/v2/capabilities` yet: Phase 5's feature group is added with step 7 (§7).
+
 ---
 
 ## 3. The event log
