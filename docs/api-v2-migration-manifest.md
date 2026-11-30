@@ -64,6 +64,8 @@ deleted. Reviewers treat these rows as binding.
 
 | Date | Decision | Will be recorded in |
 |---|---|---|
+| 2026-11-30 | `AccessPolicy` (results reachability, style §10.4 plus the Q-1 parent rule) is its own step ahead of Phase 3, not waiting on the decision sheet | this PR (plan §5 "AccessPolicy"; run-control design §7 row 5) |
+| 2026-11-30 | A run's id is job 0's run; its members are the tasks each job got from that start | this PR (run-control design P5-1a) |
 | 2026-11-29 | Dataset-metadata Q-1, answer A: a data URL may name the simulation that holds the results (its `parentSimRef` target); results are readable when the caller can read a document version that links it or any of its children | #2279 (plan D-2, style §10.4, DM-3) |
 | 2026-11-30 | D-16 (in the plan since #2291): #2279's desktop capability check uses `GET /api/v2/capabilities` (#2297) instead of its `VCell-Api-Areas` header | #2279 (DM-12) |
 | 2026-11-30 | v1 status checks that the simulation belongs to the given BioModel version; a mismatched pair is answered like an unknown simulation (404). The lead architect's decision | `sched-run-request-proposal.md` §3.8 "As built in 2c" (this PR) |
