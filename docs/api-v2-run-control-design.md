@@ -4,7 +4,7 @@ Status: **proposed** 2026-11-28; **in progress** 2026-11-30. Built so far: step 
 and D–G (#2283–#2287, #2294–#2296; [`sched-status-guard-proposal.md`](sched-status-guard-proposal.md),
 [`sched-stop-robustness-proposal.md`](sched-stop-robustness-proposal.md)); step 2 (2a #2298, 2b #2303, 2c #2302;
 DDL applied 2026-11-30; [`sched-run-request-proposal.md`](sched-run-request-proposal.md)); step 4 (#2299; §2.2
-"As built in step 4"); step 5a (#2316), run control #1, #3, #12 (§2.7); D-16's capabilities endpoint (#2297). Step 3 is proposed in #2300. It designs plan Phase 5
+"As built in step 4"); step 5a (#2316), run control #1, #3, #12 (§2.7), with §2.4's 403 for callers who can reach the simulation (this PR); D-16's capabilities endpoint (#2297). Step 3 is proposed in #2300. It designs plan Phase 5
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5) under the rules of
 [`api-style-guide.md`](api-style-guide.md), and follows the pilot's patterns (`GET`/`PUT
 /api/v2/users/me/preferences`, PR #2275: `org.vcell.restq.v2`, `vcell-api-dto`, `vcell-api-mapping`, the
@@ -379,10 +379,12 @@ database, never from the request.
 (`SimulationRestService.recordStartRequest`, `cancelPendingStarts`, `recordStopRequest`), so v1 and v2 share one write
 path and its checks. Where it differs from §2.1–§2.5, or settles what they leave open:
 
-- **Callers who may not act get `404`, reachable or not.** §2.4 answers `403` to a group member or to anyone for
-  a public model; telling them from callers who cannot see the simulation needs `AccessPolicy.canReadResults`
-  (style §10.4), built in its own step. Until then they are answered as callers who cannot see it, which reveals
-  nothing; the access-matrix test marks those rows.
+- **Callers who may not act: `403` if they can reach the simulation, else `404`**, as §2.4 says. 5a first answered
+  `404` to both, until `AccessPolicy.canReadResults` (style §10.4, #2315) existed; it now tells them apart. Order on
+  #1, #3 and #12: no such simulation (on #12, no such request of it) → `404`; owner or admin → proceed (an admin's
+  start is still `403`); the caller can read the simulation's results (a group member of a linking document, anyone
+  for a public one) → `403 forbidden`; otherwise `404 not-found`, so a simulation the caller cannot see is not
+  revealed. Reachability is asked only of a caller who may not act. The access-matrix test covers each row.
 - **Admin.** Every admin check goes through `AccessPolicy.isAdmin` (#2315): listed in the database's `admins`
   special users (lead architect, 2026-11-30: no elevation for now). v2 reaches it through `Callers.isAdmin`, and v1's
   per-scan exemption through the same bean, so no other admin query remains. An admin who is not the owner gets `403 forbidden` on a start,
@@ -859,7 +861,7 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
 | 2 | Sched carries out requests | `vc_simrunrequest` (start and stop) + Oracle DDL; a request processor in sched's dispatch pass that calls the existing engine; v1 start/stop moved onto requests and vcell-rest's state-machine copy deleted (revised 2026-11-30). **Behind the §4.3 review gate:** proposal in [`sched-run-request-proposal.md`](sched-run-request-proposal.md) | ~750 added, ~800 deleted, ~800 test, in three PRs | built (2a #2298, 2b #2303, 2c #2302; DDL applied 2026-11-30) |
 | 3 | Event log store | `EventLogTable`, DbDriver/TopLevel methods (insert with the status update; poll; cleanup), multi-column index helper, `init.sql` regenerated, Oracle DDL, sched writes `simulation-job` events (with JMS unchanged), cleanup job; §5.4 store tests | ~700 | proposed (#2300) |
 | 4 | DTOs and mappers | `org.vcell.api.dto.simulations`/`events` records, catalogue entries, mappers and round-trip tests; style guide amendments (§1.1 stop action, §9.2 `410`, D-11 rule) | ~700 | built (#2299) |
-| 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients. **Depends on:** #2 and #4–#6 need the reachability check of style §10.4 (`AccessPolicy.canReadResults`), which is built in its own step ahead of Phase 3 (plan §5, "AccessPolicy"; decided 2026-11-30). #1, #3 and #12 (start, stop, request) need only owner/admin checks and can be built before it | ~1,000 | 5a built (#2316): #1, #3, #12 (§2.7); #2, #4–#6 wait for `AccessPolicy` |
+| 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients. **Depends on:** #2 and #4–#6 need the reachability check of style §10.4 (`AccessPolicy.canReadResults`), which is built in its own step ahead of Phase 3 (plan §5, "AccessPolicy"; decided 2026-11-30). #1, #3 and #12 (start, stop, request) need only owner/admin checks and can be built before it | ~1,000 | 5a built (#2316): #1, #3, #12 (§2.7), their `403` for reachable callers added once `AccessPolicy` existed; #2, #4–#6 to build on `AccessPolicy` |
 | 6 | Job queries | #7, #8 with keyset paging and admin check; tests | ~500 | not started |
 | 7 | Events endpoint | #9 (cursor, settle, expiry), export pod writer, announcement #10/#11 and `vc_announcement`; tests | ~800 | not started |
 | 8 | Desktop | v2 `SimulationController` facade in vcell-apiclient, capability check, document-scoped preload, v2 events with v0 fallback, `410` resync; facade tests | ~800 | not started |
