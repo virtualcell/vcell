@@ -398,9 +398,9 @@ and low-risk first; keep the old server path until telemetry says it is unused.
    2026-11-28; on prod from R1. Field names follow ECS (style guide §7.1). The non-RPC v0 routes
    (`/events`, `/swversion`, `/biomodel…`, `/publication…`, `/simdata…`, `/health`, `/admin/*` and the
    rest) log one `http request` line each, with the route template, the same fields as vcell-rest and
-   the v0 user/guest roles; the RPC route keeps its `rpc call` line only: built in PR #NNNN, live on dev
+   the v0 user/guest roles; the RPC route keeps its `rpc call` line only: built in PR #2313, live on dev
    from the first release after it merges. The desktop, webapp-ng (#2274), pyvcell (pyvcell #70) and
-   python-restclient (PR #NNNN; `VCell-Client: python-restclient`, version = the package version)
+   python-restclient (PR #2313; `VCell-Client: python-restclient`, version = the package version)
    identify themselves. **Not done:** vcell-ai (another repository) does not yet._
 2. **Harden v0 while it lives.** _Done in 8.1.9.02 and 8.3.5.01:_ RPC dispatch accepts only the
    methods listed per service queue (`RpcMethodAllowlist`, covering live methods and the
