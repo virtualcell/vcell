@@ -25,14 +25,14 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * Passes every call to the real {@link SimulationDatabase} and counts the job rows inserted through it. The run-request
+ * Passes every call to the real {@link SimulationDatabase} and keeps the job rows inserted through it. The run-request
  * processor hands one to the engine's {@code onStartRequest} for a single start, so that when the engine throws it
  * knows whether this start created rows (a run of its own, possibly partial) or none (the run in the table is another
  * process's). The engine is not changed: it sees an ordinary {@link SimulationDatabase}.
  */
 class InsertCountingSimulationDatabase implements SimulationDatabase {
 	private final SimulationDatabase delegate;
-	private int inserted = 0;
+	private final java.util.List<SimulationJobStatus> insertedRows = new java.util.ArrayList<>();
 
 	InsertCountingSimulationDatabase(SimulationDatabase delegate) {
 		this.delegate = delegate;
@@ -40,13 +40,21 @@ class InsertCountingSimulationDatabase implements SimulationDatabase {
 
 	/** job rows inserted through this object (successfully) */
 	int getInserted() {
-		return inserted;
+		return insertedRows.size();
+	}
+
+	/** The row inserted for job {@code jobIndex}, or null if none was. */
+	SimulationJobStatus getInserted(int jobIndex) {
+		for (SimulationJobStatus row : insertedRows) {
+			if (row.getJobIndex() == jobIndex) return row;
+		}
+		return null;
 	}
 
 	@Override
 	public void insertSimulationJobStatus(SimulationJobStatus simulationJobStatus) throws DataAccessException, SQLException {
 		delegate.insertSimulationJobStatus(simulationJobStatus);
-		inserted++;
+		insertedRows.add(simulationJobStatus);
 	}
 
 	@Override

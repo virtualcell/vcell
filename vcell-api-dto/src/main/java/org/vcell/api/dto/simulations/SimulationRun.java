@@ -3,12 +3,14 @@ package org.vcell.api.dto.simulations;
 import java.time.OffsetDateTime;
 import java.util.List;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 /**
  * One start of a simulation: the jobs one start request created, one per scan point
  * (docs/api-v2-run-control-design.md §2.1, "A run").
  */
+@JsonInclude(JsonInclude.Include.NON_NULL)   // absent means null (style §2.2 rule 2)
 @Schema(description = "One run of a simulation: the jobs one start created, one per point of its parameter "
         + "scan.")
 public record SimulationRun(

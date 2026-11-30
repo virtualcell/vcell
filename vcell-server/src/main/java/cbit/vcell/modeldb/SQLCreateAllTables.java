@@ -206,6 +206,10 @@ private static void destroyAndRecreateTables(ConnectionFactory conFactory, KeyFa
 					createIndex(con,"geom_imageref",cbit.vcell.modeldb.GeometryTable.table,cbit.vcell.modeldb.GeometryTable.table.imageRef, dbSyntax);
 					createIndex(con,"mathdesc_geomref",cbit.vcell.modeldb.MathDescTable.table,cbit.vcell.modeldb.MathDescTable.table.geometryRef, dbSyntax);
 					createIndex(con,"simcstat_simcref",cbit.vcell.modeldb.SimContextStatTable.table,cbit.vcell.modeldb.SimContextStatTable.table.simContextRef, dbSyntax);
+					// results reachability (org.vcell.access.AccessPolicy): link rows by simulation, children by parent
+					createIndex(con,"bmsim_simref",BioModelSimulationLinkTable.table,BioModelSimulationLinkTable.table.simRef, dbSyntax);
+					createIndex(con,"mmsim_simref",MathModelSimulationLinkTable.table,MathModelSimulationLinkTable.table.simRef, dbSyntax);
+					createIndex(con,"sim_parentsimref",SimulationTable.table,SimulationTable.table.versionParentSimRef, dbSyntax);
 					for (String indexSql : SimRunRequestTable.table.getCreateIndexSQL()){
 						try (Statement indexStmt = con.createStatement()){
 							indexStmt.executeUpdate(indexSql);
@@ -410,6 +414,9 @@ public static void writeScript(DatabaseSyntax dbSyntax, boolean bootstrapData, W
 	scriptWriter.write(getCreateIndexSQL("geom_imageref", GeometryTable.table, GeometryTable.table.imageRef) + ";\n");
 	scriptWriter.write(getCreateIndexSQL("mathdesc_geomref", MathDescTable.table, MathDescTable.table.geometryRef) + ";\n");
 	scriptWriter.write(getCreateIndexSQL("simcstat_simcref", SimContextStatTable.table, SimContextStatTable.table.simContextRef) + ";\n");
+	scriptWriter.write(getCreateIndexSQL("bmsim_simref", BioModelSimulationLinkTable.table, BioModelSimulationLinkTable.table.simRef) + ";\n");
+	scriptWriter.write(getCreateIndexSQL("mmsim_simref", MathModelSimulationLinkTable.table, MathModelSimulationLinkTable.table.simRef) + ";\n");
+	scriptWriter.write(getCreateIndexSQL("sim_parentsimref", SimulationTable.table, SimulationTable.table.versionParentSimRef) + ";\n");
 	for (String indexSql : SimRunRequestTable.table.getCreateIndexSQL()) {
 		scriptWriter.write(indexSql + ";\n");
 	}

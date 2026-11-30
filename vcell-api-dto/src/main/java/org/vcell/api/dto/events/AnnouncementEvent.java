@@ -2,9 +2,11 @@ package org.vcell.api.dto.events;
 
 import java.time.OffsetDateTime;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 /** The announcement to all users changed, or was cleared. Sent to every user. */
+@JsonInclude(JsonInclude.Include.NON_NULL)   // absent means null (style §2.2 rule 2)
 @Schema(description = "The announcement to all users changed, or was cleared (message null). Sent to every "
         + "user.")
 public record AnnouncementEvent(

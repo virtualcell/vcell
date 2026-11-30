@@ -758,6 +758,22 @@ public List<SimulationJobStatusPersistent> getSimulationJobStatus(SimpleJobStatu
 }
 
 
+/**
+ * One page of simulation jobs, newest first (the v2 job queries). The caller decides who may see which jobs: for the
+ * own-jobs query, the query's owner filter is the caller.
+ */
+public SimulationJobQuery.Page querySimulationJobs(SimulationJobQuery query) throws DataAccessException {
+	try {
+		return adminDbTop.querySimulationJobs(query, true);
+	} catch (DataAccessException e) {
+		throw e;
+	} catch (Throwable e) {
+		lg.error(e.getMessage(),e);
+		throw new DataAccessException(e.getMessage(), e);
+	}
+}
+
+
 public List<SimpleJobStatusPersistent> getSimpleJobStatus(SimpleJobStatusQuerySpec simStatusQuerySpec) throws DataAccessException {
 	try {
 		if (lg.isTraceEnabled()) lg.trace("DatabaseServerImpl.getSimulationStatus(simStatusQuerySpec="+simStatusQuerySpec+")");

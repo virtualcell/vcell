@@ -75,20 +75,31 @@ Please follow the [installation](#installation) instruction and execute the foll
 
 import org.vcell.restclient.*;
 import org.vcell.restclient.model.*;
-import org.vcell.restclient.api.AdminResourceApi;
+import org.vcell.restclient.api.AdminApi;
 
-public class AdminResourceApiExample {
+public class AdminApiExample {
 
     public static void main(String[] args) {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         // Configure clients using the `defaultClient` object, such as
         // overriding the host and port, timeout, etc.
-        AdminResourceApi apiInstance = new AdminResourceApi(defaultClient);
+        AdminApi apiInstance = new AdminApi(defaultClient);
+        String computeHost = "computeHost_example"; // String | Only jobs that ran on this compute host, ignoring case.
+        String cursor = "cursor_example"; // String | Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.
+        Boolean hasData = true; // Boolean | Only jobs that have (true) or have not (false) written results that can be read.
+        Integer limit = 100; // Integer | The most jobs on one page, from 1 to 500.
+        String simulationId = "simulationId_example"; // String | Only jobs of this simulation.
+        String site = "REL"; // String | Only jobs of this VCell site, ignoring case.
+        List<org.vcell.api.dto.simulations.JobState> state = Arrays.asList(); // List<org.vcell.api.dto.simulations.JobState> | Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.
+        OffsetDateTime submittedFrom = OffsetDateTime.now(); // OffsetDateTime | Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds.
+        OffsetDateTime submittedTo = OffsetDateTime.now(); // OffsetDateTime | Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).
+        String taskId = "taskId_example"; // String | Only jobs with this task id.
+        String userId = "userId_example"; // String | Only jobs of simulations this user owns: the user's VCell id (key).
         try {
-            File result = apiInstance.getUsage();
+            org.vcell.api.dto.simulations.SimulationJobPage result = apiInstance.listSimulationJobs(computeHost, cursor, hasData, limit, simulationId, site, state, submittedFrom, submittedTo, taskId, userId);
             System.out.println(result);
         } catch (ApiException e) {
-            System.err.println("Exception when calling AdminResourceApi#getUsage");
+            System.err.println("Exception when calling AdminApi#listSimulationJobs");
             System.err.println("Status code: " + e.getCode());
             System.err.println("Reason: " + e.getResponseBody());
             System.err.println("Response headers: " + e.getResponseHeaders());
@@ -105,6 +116,8 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 
 Class | Method | HTTP request | Description
 ------------ | ------------- | ------------- | -------------
+*AdminApi* | [**listSimulationJobs**](docs/AdminApi.md#listSimulationJobs) | **GET** /api/v2/admin/simulation-jobs | List all users&#39; simulation jobs
+*AdminApi* | [**listSimulationJobsWithHttpInfo**](docs/AdminApi.md#listSimulationJobsWithHttpInfo) | **GET** /api/v2/admin/simulation-jobs | List all users&#39; simulation jobs
 *AdminResourceApi* | [**getUsage**](docs/AdminResourceApi.md#getUsage) | **GET** /api/v1/admin/usage | Get usage summary
 *AdminResourceApi* | [**getUsageWithHttpInfo**](docs/AdminResourceApi.md#getUsageWithHttpInfo) | **GET** /api/v1/admin/usage | Get usage summary
 *BioModelResourceApi* | [**deleteBioModel**](docs/BioModelResourceApi.md#deleteBioModel) | **DELETE** /api/v1/bioModel/{bioModelID} | Delete the BioModel from VCell&#39;s database.
@@ -191,6 +204,14 @@ Class | Method | HTTP request | Description
 *SimulationResourceApi* | [**startSimulationWithHttpInfo**](docs/SimulationResourceApi.md#startSimulationWithHttpInfo) | **POST** /api/v1/Simulation/{simID}/startSimulation | Start a simulation.
 *SimulationResourceApi* | [**stopSimulation**](docs/SimulationResourceApi.md#stopSimulation) | **POST** /api/v1/Simulation/{simID}/stopSimulation | Stop a simulation.
 *SimulationResourceApi* | [**stopSimulationWithHttpInfo**](docs/SimulationResourceApi.md#stopSimulationWithHttpInfo) | **POST** /api/v1/Simulation/{simID}/stopSimulation | Stop a simulation.
+*SimulationsApi* | [**getSimulationRunRequest**](docs/SimulationsApi.md#getSimulationRunRequest) | **GET** /api/v2/simulations/{simulationId}/run-requests/{requestId} | Get a run request
+*SimulationsApi* | [**getSimulationRunRequestWithHttpInfo**](docs/SimulationsApi.md#getSimulationRunRequestWithHttpInfo) | **GET** /api/v2/simulations/{simulationId}/run-requests/{requestId} | Get a run request
+*SimulationsApi* | [**listMySimulationJobs**](docs/SimulationsApi.md#listMySimulationJobs) | **GET** /api/v2/users/me/simulation-jobs | List your simulation jobs
+*SimulationsApi* | [**listMySimulationJobsWithHttpInfo**](docs/SimulationsApi.md#listMySimulationJobsWithHttpInfo) | **GET** /api/v2/users/me/simulation-jobs | List your simulation jobs
+*SimulationsApi* | [**startSimulationRun**](docs/SimulationsApi.md#startSimulationRun) | **POST** /api/v2/simulations/{simulationId}/runs | Start a run of a simulation
+*SimulationsApi* | [**startSimulationRunWithHttpInfo**](docs/SimulationsApi.md#startSimulationRunWithHttpInfo) | **POST** /api/v2/simulations/{simulationId}/runs | Start a run of a simulation
+*SimulationsApi* | [**stopSimulationRun**](docs/SimulationsApi.md#stopSimulationRun) | **POST** /api/v2/simulations/{simulationId}/runs/{runId}/stop | Stop a run of a simulation
+*SimulationsApi* | [**stopSimulationRunWithHttpInfo**](docs/SimulationsApi.md#stopSimulationRunWithHttpInfo) | **POST** /api/v2/simulations/{simulationId}/runs/{runId}/stop | Stop a run of a simulation
 *SolverResourceApi* | [**getFVSolverInputFromSBML**](docs/SolverResourceApi.md#getFVSolverInputFromSBML) | **POST** /api/v1/solver/getFVSolverInput | Retrieve finite volume input from SBML spatial model.
 *SolverResourceApi* | [**getFVSolverInputFromSBMLWithHttpInfo**](docs/SolverResourceApi.md#getFVSolverInputFromSBMLWithHttpInfo) | **POST** /api/v1/solver/getFVSolverInput | Retrieve finite volume input from SBML spatial model.
 *SolverResourceApi* | [**getFVSolverInputFromVCML**](docs/SolverResourceApi.md#getFVSolverInputFromVCML) | **POST** /api/v1/solver/getFVSolverInputFromVCML | Retrieve finite volume input from SBML spatial model.

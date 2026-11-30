@@ -213,6 +213,41 @@ public class RunRequestProcessorPostgresTest {
 		}
 	}
 
+	/**
+	 * Round 3, on the real tables: a partial start of a three-job scan (job 0 inserted, job 1 fails) is stopped and
+	 * REJECTED. Job 0 is then one run ahead of jobs 1 and 2, so the next start creates job 0 at run 1 and the others at
+	 * run 0. That start must be ACCEPTED with all three jobs active.
+	 */
+	@Test
+	public void aStartAfterAPartialStartOfAScanIsAcceptedWithAllJobs() throws Exception {
+		KeyValue simKey = simulation(1006);
+		SCAN_COUNTS.put(simKey.toString(), 3);
+		AdminDBTopLevel adminDb = new AdminDBTopLevel(conFactory);
+		SimRunRequest partial = adminDb.insertSimRunRequest(simKey, VCellServerID.getSystemServerID(), Kind.START, OWNER.getID(), null);
+		SchedDB failing = new SchedDB(null, null);
+		failing.insertsBeforeFailure = 1;
+		processor(failing, new RecordingStore(null)).processPendingRequests();
+
+		SimRunRequest rejected = adminDb.getSimRunRequest(partial.id(), false);
+		assertEquals(State.REJECTED, rejected.state(), rejected.toString());
+		assertEquals(RunRequestProcessor.PROBLEM_INTERNAL_ERROR, rejected.problem());
+		SchedDB db = new SchedDB(null, null);
+		assertEquals(cbit.vcell.server.SimulationJobStatus.SchedulerStatus.STOPPED, db.getLatestSimulationJobStatus(simKey, 0).getSchedulerStatus());
+		assertEquals(null, db.getLatestSimulationJobStatus(simKey, 1));
+
+		SimRunRequest next = adminDb.insertSimRunRequest(simKey, VCellServerID.getSystemServerID(), Kind.START, OWNER.getID(), null);
+		RecordingStore store = new RecordingStore(null);
+		processor(db, store).processPendingRequests();
+
+		assertEquals(List.of("ACCEPTED run 1 problem null -> true"), store.completions);
+		assertEquals(16, db.getLatestSimulationJobStatus(simKey, 0).getTaskID(), "job 0 at run 1");
+		for (int job = 0; job < 3; job++) {
+			assertTrue(db.getLatestSimulationJobStatus(simKey, job).getSchedulerStatus().isActive(), "job " + job + " active");
+		}
+		assertEquals(0, db.getLatestSimulationJobStatus(simKey, 1).getTaskID(), "job 1 at run 0: its first task");
+		assertEquals(State.ACCEPTED, adminDb.getSimRunRequest(next.id(), false).state());
+	}
+
 	@Test
 	public void aStartOfADeletedSimulationIsGoneAndCreatesNothing() throws Exception {
 		KeyValue simKey = simulation(1003);
@@ -226,9 +261,10 @@ public class RunRequestProcessorPostgresTest {
 		assertEquals(0, countJobRows(simKey));
 	}
 
+	/** The processor as sched builds it ({@link RunRequestProcessor#create}), with a Slurm stand-in that kills nothing. */
 	private static RunRequestProcessor processor(SchedDB db, RecordingStore store) {
-		return new RunRequestProcessor(store, db, new SimulationDispatcherEngine(), new MockVCMessageSession(),
-				(owner, vcSimID) -> { throw new AssertionError("no stop"); }, System::currentTimeMillis);
+		return RunRequestProcessor.create(store, db, new SimulationDispatcherEngine(), new MockVCMessageSession(),
+				new MockHtcProxy(null, "htcUser", null));
 	}
 
 	/** The real request table (its own AdminDBTopLevel, as one sched has), recording each decision and its result. */
@@ -297,8 +333,17 @@ public class RunRequestProcessorPostgresTest {
 			this.arrived = arrived;
 		}
 
+		/** inserts that succeed before every further insert fails; negative: never fail */
+		volatile int insertsBeforeFailure = -1;
+
 		@Override
 		public void insertSimulationJobStatus(SimulationJobStatus status) throws DataAccessException, SQLException {
+			if (insertsBeforeFailure == 0) {
+				throw new SQLException("connection lost while inserting job " + status.getJobIndex());
+			}
+			if (insertsBeforeFailure > 0) {
+				insertsBeforeFailure--;
+			}
 			if (barrier != null) {
 				arrived.incrementAndGet();
 				try {

@@ -16,6 +16,41 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 _(Release-manager scratchpad. Populated at release-cut time.)_
 
+## [8.3.6.02] - 2026-11-30
+
+**Highlights.** Fixes to the v1 start/stop path introduced in 8.3.6.01. A parameter scan whose jobs had drifted
+apart could no longer be started through v1; it now starts normally. When the scheduler rejects a start, v1
+`simulationStatus` now reports `FAILED` with the reason instead of showing the previous run's status, so a
+client polling for completion no longer takes an old `COMPLETED` as its own result. A simulation that has never
+run now reports `NEVER_RAN` instead of an empty body. Desktop users should see no change.
+
+### Fixed
+- Sched: a v1 start of a parameter scan is accepted when every job of the scan got a new task, judged job by
+  job. The scheduler numbers each job's tasks separately, so after one partial start the jobs of a scan could
+  sit at different run numbers, and every later v1 start of that scan was rejected. (#2309)
+- Sched: a start request cancelled by a v1 stop after the scheduler read it no longer creates a run: the request
+  is read again just before the start is carried out. (#2309)
+- Sched: a run found in the database is matched to its start by submit time compared in whole seconds, so a
+  complete run is not mistaken for a partial one. (#2309)
+- vcell-rest: v1 `simulationStatus` no longer shows the previous run's status after the scheduler rejects a
+  start; it reports `FAILED` with the reason. A start that lost a race to another start shows that running
+  run's status. (#2309)
+
+### Changed
+- vcell-rest: v1 `simulationStatus` for a simulation that has never run answers `NEVER_RAN` instead of an empty
+  body. (#2309)
+
+### Changed (build and CI)
+- vcell-rest's v1 tests now drive the scheduler's real request processor. (#2309)
+- Docs: review round 3 corrections across the API v2 migration plan, design, proposals, style guide (`Server`
+  tag), database rules (dev, stage and prod share one database) and `RELEASING.md`. (#2308)
+
+### Notes for API consumers
+- v1 `GET /api/v1/Simulation/{simID}/simulationStatus`:
+  - answers `FAILED`, with the scheduler's reason in `details`, when the newest start of the simulation was
+    rejected and no newer run exists;
+  - answers `NEVER_RAN` for a simulation that has never run, where it used to return an empty body.
+
 ## [8.3.6.01] - 2026-11-30
 
 **Highlights.** v1 simulation start and stop are now asynchronous. `startSimulation` and `stopSimulation`

@@ -1,8 +1,8 @@
 # Proposal: stops that hold, solvers that stop, kills that stay on their site (sched)
 
-**Status: decided 2026-11-30. The lead architect answered Q1 yes, Q2 yes, Q3 no, Q4 yes (deliberate).** D, E, F
-and G are approved as written (§6). Each lands as its own PR (§5), and each gets a correctness review
-before it merges (plan §5.2). These are findings of the round-2
+**Status: built and merged 2026-11-30: D+G #2294, F #2295, E #2296; on dev from 8.3.6.01.** Decided
+2026-11-30: the lead architect answered Q1 yes, Q2 yes, Q3 no, Q4 yes (deliberate), and D, E, F and G were
+approved as written (§7). Each landed as its own PR (§5) after a correctness review (plan §5.2). These are findings of the round-2
 independent review (plan §5.2), each confirmed against the code at `4682c6f1b2`. Per the sched review gate
 (run-control design §4.3), this proposal states which code changes, which behaviour changes, and which
 stays. §6 lists the questions.
@@ -200,11 +200,12 @@ cases stay unchanged and must pass.
 
 | PR | Contents | Size |
 |---|---|---|
-| D + G | engine skip-and-continue (both copies), `killJobs` in `finally`, driver log flag, tests | ~40 lines plus ~200 test |
-| F | site filter in `killJobs`, test | ~3 lines plus ~60 test |
+| D + G (#2294) | engine skip-and-continue (both copies), `killJobs` in `finally`, driver log flag, tests | ~40 lines plus ~200 test |
+| E (#2296) | ZombieKiller kills a `STOPPED` job's solver at its next pass; B1 leaves the kill to it; grace comment, tests | +198 −18 lines including tests |
+| F (#2295) | site filter in `killJobs`, test | ~3 lines plus ~60 test |
 
-The three PRs are independent. Each is a risky-area PR, so each gets a correctness review before it
-merges (plan §5.2).
+The three PRs were independent. Each is a risky-area PR, so each got a correctness review before it
+merged (plan §5.2).
 
 **#2288 interaction:** #2288's STOP path calls `killJobs`, so it gets F for free. Its §3.2 relies on D
 and E instead of repeating them.
