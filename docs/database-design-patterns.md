@@ -420,6 +420,11 @@ Tables are ordered by dependency (referenced tables before referencing tables) s
 
 **When adding a new table**, insert it at the appropriate position in the array, after any tables it references via foreign keys.
 
+**Indexes.** `Table.getCreateSQL()` emits no indexes, and Oracle and PostgreSQL don't index a foreign key by
+themselves. A table that needs indexes (every new table with a foreign key does, see "Shared database" rule 3)
+declares them as `CREATE INDEX` statements, as `SimRunRequestTable.getCreateIndexSQL()` does, and
+`SQLCreateAllTables` writes them into the creation script and runs them in `destroyAndRecreateTables`.
+
 ## Database Utilities (AdminCli)
 
 The `vcell-admin` module provides CLI commands (PicoCLI) for database management. These are in `org.vcell.admin.cli.db`.
@@ -491,7 +496,8 @@ When modifying the database schema (adding tables, columns, or indexes):
    database. It reports tables missing from the database, but **not extra tables, and not indexes**.
    Check an index directly (`ALL_INDEXES` on Oracle), read-only, with a non-service account.
 5. **Create the Oracle DDL** (`CREATE TABLE`, `ALTER TABLE`, `CREATE INDEX`) for the shared database, and
-   follow "Shared database" below before running it.
+   follow "Shared database" below before running it. Record it in the "Shared-database DDL log" at the end of
+   this document, marked not applied until it has been.
 
 ## Shared database
 
@@ -517,3 +523,48 @@ tables, simulations and models included, are shared outright.
 5. **Inserts that reference shared rows can lose a race with prod's cleanup.** Prod's sweep may delete a
    simulation between a lookup and an insert that references it, the ORA-02291 pattern. Map that
    foreign-key failure to "not found", never to an internal error.
+
+## Shared-database DDL log
+
+Every DDL statement for the shared Oracle database, in the order it is to be applied (rule 4 above). Each entry
+says whether it has been applied. The statements run as the `VCELL` schema owner; the grant gives the service
+accounts (through `vcell_role`) the same access they have to every other table.
+
+### `vc_simrunrequest` (API v2 Phase 5 step 2a): **NOT APPLIED. To be applied with the lead architect's OK**
+
+Start and stop requests that vcell-rest records and sched carries out
+(`docs/sched-run-request-proposal.md` §3.1, §3.4, §3.5). Java definition: `cbit.vcell.messaging.db.SimRunRequestTable`;
+SQL: `SimRunRequestDbDriver`; tests: `SimRunRequestSqlTest` (Oracle_IT, Oracle and PostgreSQL).
+
+A new table, so additive (rule 1). Prod's release never reads or writes it, and `db-compare-schema` on prod's
+release does not report extra tables. All three foreign keys cascade and are indexed (rule 3): prod deleting a
+simulation or a user removes its requests and is never refused or blocked by them. It must be applied before any
+image that reads or writes the table reaches a site (steps 2b and 2c).
+
+```sql
+-- as the VCELL schema owner, on the shared database
+CREATE TABLE vc_simrunrequest(
+    id           integer       PRIMARY KEY,
+    simRef       integer       NOT NULL REFERENCES vc_simulation(id) ON DELETE CASCADE,
+    serverID     varchar2(20)  NOT NULL,
+    kind         varchar2(10)  NOT NULL,
+    ownerRef     integer       NOT NULL REFERENCES vc_userinfo(id) ON DELETE CASCADE,
+    requesterRef integer       NOT NULL REFERENCES vc_userinfo(id) ON DELETE CASCADE,
+    baseTaskID   integer,
+    runID        integer,
+    state        varchar2(10)  NOT NULL,
+    problem      varchar2(64),
+    detail       varchar2(1024),
+    createDate   date          NOT NULL,
+    processDate  date
+);
+CREATE INDEX simrunreq_poll         ON vc_simrunrequest(serverID, state, id);
+CREATE INDEX simrunreq_simref       ON vc_simrunrequest(simRef);
+CREATE INDEX simrunreq_ownerref     ON vc_simrunrequest(ownerRef);
+CREATE INDEX simrunreq_requesterref ON vc_simrunrequest(requesterRef);
+GRANT SELECT, INSERT, UPDATE, DELETE ON vc_simrunrequest TO vcell_role;
+```
+
+The indexes are created on an empty table, so they need no `ONLINE`. Verify afterwards, read-only, with a
+non-service account: `db-compare-schema` from a build that has the table, and `ALL_INDEXES` /
+`ALL_IND_COLUMNS` for the four indexes. To undo (before 2b/2c reach a site): `DROP TABLE vc_simrunrequest;`
