@@ -3,14 +3,22 @@ package org.vcell.sbml;
 import cbit.util.xml.XmlUtil;
 import cbit.vcell.biomodel.BioModel;
 import cbit.vcell.biomodel.ModelUnitConverter;
+import cbit.vcell.mapping.MathSymbolMapping;
 import cbit.vcell.mapping.SimulationContext;
 import cbit.vcell.math.MathCompareResults;
+import cbit.vcell.math.Constant;
 import cbit.vcell.math.MathDescription;
+import cbit.vcell.math.Variable;
+import cbit.vcell.model.Model;
+import cbit.vcell.parser.Expression;
+import cbit.vcell.parser.ExpressionException;
+import cbit.vcell.parser.SymbolTableEntry;
 import cbit.vcell.resource.PropertyLoader;
 import cbit.vcell.solver.MathOverrides;
 import cbit.vcell.solver.Simulation;
 import cbit.vcell.solver.SimulationSymbolTable;
 import cbit.vcell.solver.SolverDescription;
+import cbit.vcell.units.VCUnitDefinition;
 import cbit.vcell.xml.XMLSource;
 import cbit.vcell.xml.XmlHelper;
 import com.google.common.io.Files;
@@ -78,6 +86,83 @@ public abstract class SEDMLExporterCommon {
 		UNSUPPORTED_NONSPATIAL_STOCH_HISTOGRAM,
 		SEDML_UNSUPPORTED_ENTITY
 	};
+
+	/**
+	 * Whether two simulations override the same constants with the same values: each value is evaluated in its own
+	 * simulation (KMOLE and the other constants it uses substituted), and the original's is converted to the unit of
+	 * the round-tripped constant's model entity.
+	 */
+	static boolean overridesEqualInValue(Simulation original, Simulation roundTripped) throws ExpressionException {
+		MathOverrides want = original.getMathOverrides();
+		MathOverrides got = roundTripped.getMathOverrides();
+		Set<String> names = new TreeSet<>(Arrays.asList(want.getOverridenConstantNames()));
+		if (!names.equals(new TreeSet<>(Arrays.asList(got.getOverridenConstantNames())))) return false;
+		Model roundTrippedModel = ((SimulationContext) roundTripped.getSimulationOwner()).getModel();
+		for (String name : names) {
+			if (want.isScan(name) != got.isScan(name)) return false;
+			double factor = SEDMLExporterCommon.conversionFactor(SEDMLExporterCommon.unitOf(original, name),
+					SEDMLExporterCommon.unitOf(roundTripped, name), roundTrippedModel);
+			List<Double> wantValues = SEDMLExporterCommon.overrideValues(want, name);
+			List<Double> gotValues = SEDMLExporterCommon.overrideValues(got, name);
+			if (wantValues.size() != gotValues.size()) return false;
+			for (int valueIndex = 0; valueIndex < wantValues.size(); valueIndex++) {
+				double expected = wantValues.get(valueIndex) * factor;
+				double tolerance = 1e-9 * Math.max(Math.abs(expected), Double.MIN_NORMAL);
+				if (Math.abs(expected - gotValues.get(valueIndex)) > tolerance) return false;
+			}
+		}
+		return true;
+	}
+
+	/** new value = old value * factor, from {@code oldUnit} to {@code newUnit}; 1 when either is unknown or TBD. */
+	private static double conversionFactor(VCUnitDefinition oldUnit, VCUnitDefinition newUnit, Model model) throws ExpressionException {
+		if (null == oldUnit || null == newUnit || oldUnit.isTBD() || newUnit.isTBD() || oldUnit.isEquivalent(newUnit)) return 1.0;
+		Expression factor = new Expression(ModelUnitConverter.getDimensionlessScaleFactor(newUnit.divideBy(oldUnit),
+				model.getUnitSystem().getInstance_DIMENSIONLESS(), model.getKMOLE()));
+		factor.substituteInPlace(new Expression("KMOLE"), new Expression(1.0 / 602.214179));
+		return factor.evaluateConstant();
+	}
+
+	/** The unit of the model entity a math constant stands for, or null when unknown. */
+	private static VCUnitDefinition unitOf(Simulation simulation, String constantName) {
+		MathDescription math = ((SimulationContext) simulation.getSimulationOwner()).getMathDescription();
+		Variable variable = math.getVariable(constantName);
+		if (!(math.getSourceSymbolMapping() instanceof MathSymbolMapping mapping) || null == variable) return null;
+		SymbolTableEntry[] entries = mapping.getBiologicalSymbol(variable);
+		if (null == entries || 0 == entries.length) return null;
+		return entries[0].getUnitDefinition();
+	}
+
+	/** A scan's values, or an override's single value, evaluated in its simulation. */
+	private static List<Double> overrideValues(MathOverrides overrides, String name) throws ExpressionException {
+		if (!overrides.isScan(name)) {
+			return List.of(SEDMLExporterCommon.evaluate(overrides.getActualExpression(name, MathOverrides.ScanIndex.ZERO), overrides));
+		}
+		List<Double> values = new ArrayList<>();
+		for (Constant constant : overrides.getConstantArraySpec(name).getConstants()) {
+			values.add(SEDMLExporterCommon.evaluate(constant.getExpression(), overrides));
+		}
+		return values;
+	}
+
+	/** The value of an expression in a simulation: KMOLE and the constants it uses replaced by their values. */
+	private static double evaluate(Expression expression, MathOverrides overrides) throws ExpressionException {
+		Expression numeric = new Expression(expression);
+		for (int depth = 0; depth < 10; depth++) {
+			numeric.substituteInPlace(new Expression("KMOLE"), new Expression(1.0 / 602.214179));
+			String[] symbols = numeric.getSymbols();
+			if (null == symbols || 0 == symbols.length) break;
+			SEDMLExporterCommon.substituteConstants(numeric, symbols, overrides);
+		}
+		return numeric.evaluateConstant();
+	}
+
+	private static void substituteConstants(Expression expression, String[] symbols, MathOverrides overrides) throws ExpressionException {
+		for (String symbol : symbols) {
+			if ("KMOLE".equals(symbol)) continue;
+			expression.substituteInPlace(new Expression(symbol), new Expression(overrides.getActualExpression(symbol, MathOverrides.ScanIndex.ZERO)));
+		}
+	}
 
 	public enum SEDML_FAULT {
 		DIFF_NUMBER_OF_BIOMODELS,
@@ -256,6 +341,11 @@ public abstract class SEDMLExporterCommon {
 				Simulation simRoundTripped = simContextRoundTripped.getSimulation(simName);
 				assertNotNull(simRoundTripped, "roundtripped simulation not found with name '" + simName + "'");
 				boolean mathOverrideEquiv = simToExport.getMathOverrides().compareEquivalent(simRoundTripped.getMathOverrides());
+				if (!mathOverrideEquiv){
+					// overrides can differ in form but not in value: unit conversion may leave KMOLE in a value, and a
+					// parameter may come back from SBML declared in other units (e.g. a kinetic constant in dm2/umol)
+					mathOverrideEquiv = SEDMLExporterCommon.overridesEqualInValue(simToExport, simRoundTripped);
+				}
 				if (simToExport.getNumTrials()>1){
 					throw new SEDMLExporter.SEDMLExportException("trials not suppported for SEDML export");
 				}

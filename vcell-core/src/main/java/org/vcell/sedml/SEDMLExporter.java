@@ -824,6 +824,7 @@ public class SEDMLExporter {
             for (String unscannedParamName : unscannedParamHash.values()) {
                 SymbolTableEntry ste = getSymbolTableEntryForModelEntity(mathSymbolMapping, unscannedParamName);
                 Expression unscannedParamExpr = mathOverrides.getActualExpression(unscannedParamName, MathOverrides.ScanIndex.ZERO);
+                unscannedParamExpr = SEDMLExporter.withNumericKMOLE(unscannedParamExpr, simContext);
                 unscannedParamExpr = this.adjustIfRateParam(vcSimulation, ste, unscannedParamExpr);
                 if (unscannedParamExpr.isNumeric()) {
                     // if expression is numeric, add ChangeAttribute to model created above
@@ -923,6 +924,7 @@ public class SEDMLExporter {
             for (String unscannedParamName : unscannedParamHash.values()) {
                 SymbolTableEntry ste = getSymbolTableEntryForModelEntity(mathSymbolMapping, unscannedParamName);
                 Expression unscannedParamExpr = mathOverrides.getActualExpression(unscannedParamName, MathOverrides.ScanIndex.ZERO);
+                unscannedParamExpr = SEDMLExporter.withNumericKMOLE(unscannedParamExpr, simContext);
                 unscannedParamExpr = this.adjustIfRateParam(vcSimulation, ste, unscannedParamExpr);
                 if (unscannedParamExpr.isNumeric()) {
                     // if expression is numeric, add ChangeAttribute to model created above
@@ -997,6 +999,38 @@ public class SEDMLExporter {
         }
     }
 
+    /**
+     * Converting a model to SBML units leaves KMOLE in override values (a membrane density override becomes e.g.
+     * {@code 2.7 * KMOLE}). KMOLE is a fixed number, so evaluate it: the value stays a number (a changeAttribute
+     * or numeric range), not a computeChange over a KMOLE variable that importers cannot resolve.
+     */
+    static Expression withNumericKMOLE(Expression expression, SimulationContext simContext) throws ExpressionException {
+        ReservedSymbol kmole = simContext.getModel().getKMOLE();
+        if (null == expression || null == kmole || !expression.hasSymbol(kmole.getName())) return expression;
+        Expression numeric = new Expression(expression);
+        numeric.substituteInPlace(new Expression(kmole.getName()), new Expression(kmole.getExpression().evaluateConstant()));
+        numeric = numeric.flattenSafe();
+        return numeric.isNumeric() ? new Expression(numeric.evaluateConstant()) : numeric;
+    }
+
+    private static ConstantArraySpec withNumericKMOLE(ConstantArraySpec spec, SimulationContext simContext) throws ExpressionException {
+        if (spec.getType() == ConstantArraySpec.TYPE_INTERVAL) {
+            Expression min = SEDMLExporter.withNumericKMOLE(spec.getMinValue(), simContext);
+            Expression max = SEDMLExporter.withNumericKMOLE(spec.getMaxValue(), simContext);
+            if (min == spec.getMinValue() && max == spec.getMaxValue()) return spec;
+            return ConstantArraySpec.createIntervalSpec(spec.getName(), min.infix(), max.infix(), spec.getNumValues(), spec.isLogInterval());
+        }
+        Constant[] constants = spec.getConstants();
+        String[] values = new String[constants.length];
+        boolean changed = false;
+        for (int constantIndex = 0; constantIndex < constants.length; constantIndex++) {
+            Expression value = SEDMLExporter.withNumericKMOLE(constants[constantIndex].getExpression(), simContext);
+            changed |= value != constants[constantIndex].getExpression();
+            values[constantIndex] = value.infix();
+        }
+        return changed ? ConstantArraySpec.createListSpec(spec.getName(), values) : spec;
+    }
+
     private Expression adjustIfRateParam(Simulation vcSimulation, SymbolTableEntry ste, Expression unscannedParamExpr)
             throws ExpressionException {
         if (ste instanceof KineticsParameter kp) {
@@ -1046,6 +1080,7 @@ public class SEDMLExporter {
         String cName = sr != null ? sr.newName : scannedConstantName;
         MathSymbolMapping msm = (MathSymbolMapping) simContext.getMathDescription().getSourceSymbolMapping();
         SymbolTableEntry ste = msm.getBiologicalSymbol(vcSim.getMathOverrides().getConstant(cName))[0];
+        constantArraySpec = SEDMLExporter.withNumericKMOLE(constantArraySpec, simContext);
         if (constantArraySpec.getType() == ConstantArraySpec.TYPE_INTERVAL) {
             // ------ Uniform Range
             UniformType type = constantArraySpec.isLogInterval() ? UniformType.LOG : UniformType.LINEAR;
