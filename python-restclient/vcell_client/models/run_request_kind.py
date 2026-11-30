@@ -29,7 +29,7 @@ except ImportError:
 
 class RunRequestKind(str, Enum):
     """
-    What a run request asks for: start a new run, or stop a run. A client must accept values it does not know.
+    What a run request asks for: start a new run, or stop a run; 'unknown' for a request of a kind this server version does not know. A client must accept values it does not know.
     """
 
     """
@@ -37,6 +37,7 @@ class RunRequestKind(str, Enum):
     """
     START = 'start'
     STOP = 'stop'
+    UNKNOWN = 'unknown'
 
     @classmethod
     def from_json(cls, json_str: str) -> Self:

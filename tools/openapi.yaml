@@ -3977,22 +3977,26 @@ components:
       - independent
       type: string
     RunRequestKind:
-      description: "What a run request asks for: start a new run, or stop a run. A\
-        \ client must accept values it does not know."
+      description: "What a run request asks for: start a new run, or stop a run; 'unknown'\
+        \ for a request of a kind this server version does not know. A client must\
+        \ accept values it does not know."
       enum:
       - start
       - stop
+      - unknown
       type: string
     RunRequestState:
       description: "Where a run request stands: 'pending' until the server carries\
         \ it out (within a few seconds); then 'accepted', 'rejected' (with a problem\
-        \ saying why) or, for a start that a stop overtook while it was pending, 'cancelled'.\
-        \ A client must accept values it does not know."
+        \ saying why) or, for a start that a stop overtook while it was pending, 'cancelled';\
+        \ 'unknown' for a stored state this server version does not know. A client\
+        \ must accept values it does not know."
       enum:
       - pending
       - accepted
       - rejected
       - cancelled
+      - unknown
       type: string
     SPECIAL_CLAIM:
       enum:

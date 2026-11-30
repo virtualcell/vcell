@@ -12,14 +12,15 @@
 
 
 /**
- * Where a run request stands: \'pending\' until the server carries it out (within a few seconds); then \'accepted\', \'rejected\' (with a problem saying why) or, for a start that a stop overtook while it was pending, \'cancelled\'. A client must accept values it does not know.
+ * Where a run request stands: \'pending\' until the server carries it out (within a few seconds); then \'accepted\', \'rejected\' (with a problem saying why) or, for a start that a stop overtook while it was pending, \'cancelled\'; \'unknown\' for a stored state this server version does not know. A client must accept values it does not know.
  */
-export type RunRequestState = 'pending' | 'accepted' | 'rejected' | 'cancelled';
+export type RunRequestState = 'pending' | 'accepted' | 'rejected' | 'cancelled' | 'unknown';
 
 export const RunRequestState = {
     Pending: 'pending' as RunRequestState,
     Accepted: 'accepted' as RunRequestState,
     Rejected: 'rejected' as RunRequestState,
-    Cancelled: 'cancelled' as RunRequestState
+    Cancelled: 'cancelled' as RunRequestState,
+    Unknown: 'unknown' as RunRequestState
 };
 

@@ -12,12 +12,13 @@
 
 
 /**
- * What a run request asks for: start a new run, or stop a run. A client must accept values it does not know.
+ * What a run request asks for: start a new run, or stop a run; \'unknown\' for a request of a kind this server version does not know. A client must accept values it does not know.
  */
-export type RunRequestKind = 'start' | 'stop';
+export type RunRequestKind = 'start' | 'stop' | 'unknown';
 
 export const RunRequestKind = {
     Start: 'start' as RunRequestKind,
-    Stop: 'stop' as RunRequestKind
+    Stop: 'stop' as RunRequestKind,
+    Unknown: 'unknown' as RunRequestKind
 };
 
