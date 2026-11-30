@@ -139,15 +139,10 @@ data service's cache settings, and serialized the replies the way RPC does
 - **vcell-rest has no health checks**: no `quarkus-smallrye-health` dependency (`vcell-rest/pom.xml`), and no
   probes on the rest or export deployments (`rest.yaml`, `export.yaml`). It has no fault-tolerance library
   either.
-- **No `AccessPolicy` exists yet** (style §10.2). The v2 pilot has `Callers.requireLinkedUser` only
-  (`vcell-rest/.../v2/auth/Callers.java`).
-- **The simulation link tables have no index on `simRef`.** `SQLCreateAllTables` creates six indexes, none on
-  `vc_biomodelsim.simRef` or `vc_mathmodelsim.simRef` (`vcell-server/.../modeldb/SQLCreateAllTables.java:202-207`;
-  `vcell-rest/src/main/resources/scripts/init.sql:42,44,85-90`). The reachability query of style §10.4 starts
-  from `simRef`. Whether the Oracle schema has such an index is not known from the repository. Dev and prod
-  share **one** schema (`database-design-patterns.md`, "Shared database"), so there is one answer.
-  `db-compare-schema` can't give it, because it compares tables and columns, not indexes. §8 step 3 queries
-  `ALL_INDEXES` directly, read-only, with a non-service account.
+- **`AccessPolicy` exists** (style §10.2; #2315, `vcell-server/src/main/java/org/vcell/access/AccessPolicy.java`).
+  This design uses `AccessPolicy.canReadResults` (§2.8). Its indexes on `vc_biomodelsim(simRef)`,
+  `vc_mathmodelsim(simRef)` and `vc_simulation(parentSimRef)` are in `database-design-patterns.md`'s shared-database
+  DDL log ("AccessPolicy indexes"), **not applied yet**: they need the lead architect's OK.
 - **Ingress** routes `/api/v1/export` → `export`, `/api/v1/` → `rest`, `/api/v0/` → `api`
   (`kustomize/overlays/{dev,stage,prod}/vcell-ingress.yaml`), and `/api/v2/` → `rest` on dev and stage
   (vcell-fluxcd #71).
@@ -337,8 +332,9 @@ crawlers asked v0 `/simdata` for in 30 days, 904 had no data, `RestDatabaseServi
 
 ### 2.8 `AccessPolicy.canReadResults`
 
-The first piece of style §10.2's shared policy, in a library both areas use (D-22 condition 2: the data area
-never calls core to decide access). One query, for BioModels and MathModels:
+Style §10.2's shared policy, merged in #2315 (`vcell-server/src/main/java/org/vcell/access/AccessPolicy.java`); this
+design uses `canReadResults` as merged. vcell-server is a library both areas use (D-22 condition 2: the data area
+never calls core to decide access). In outline, one query for BioModels and MathModels:
 
 ```sql
 SELECT 1 FROM vc_biomodelsim l JOIN vc_biomodel d ON d.id = l.biomodelRef
@@ -353,11 +349,12 @@ FETCH FIRST 1 ROWS ONLY
 - `privacy = 0` is `GroupAccess.GROUPACCESS_ALL`; other values name a group (`docs/database-design-patterns.md`,
   "Privacy (GroupAccess)"). Anonymous callers match only `privacy = 0`.
 - `<children>` is DM-3: the simulations whose `parentSimRef` is `:simKey`. Without DM-3, `l.simRef = :simKey`.
+  _Pending the lead architect's ruling (review round 4): `AccessPolicy` counts a child toward its parent only when
+  both have the same owner; this section will be aligned with that ruling._
 - **A simulation linked by no document**: owner and admins only (style §10.4).
-- **Indexes.** `vc_biomodelsim(simRef)`, `vc_mathmodelsim(simRef)` and `vc_simulation(parentSimRef)` are added
-  (DDL per `docs/database-design-patterns.md`, updated in the same change) unless the shared schema already
-  has them (§1.5). They are indexes on existing, shared tables, so they are built `ONLINE`, and only with
-  the lead architect's OK ("Shared database", rule 4).
+- **Indexes.** `vc_biomodelsim(simRef)`, `vc_mathmodelsim(simRef)` and `vc_simulation(parentSimRef)`, per
+  `docs/database-design-patterns.md`'s shared-database DDL log ("AccessPolicy indexes"): plain `CREATE INDEX`
+  (prod is Oracle 19c SE2, rule 4), **not applied yet**, applied only with the lead architect's OK.
 - Decisions are cached per (caller, simulation) for 60 s (§4.1), so revoking a share takes effect within a
   minute.
 
@@ -650,6 +647,9 @@ compared with `info` mapped back by the desktop's mapper:
 | DM-22 | Anonymous reads on prod | `vcell.api.data.anonymous=false` on prod until D-20 limits exist | plan §9: D-20 before any public data endpoint ships |
 | DM-23 | Health | readiness: database (all), primary storage (data, bounded); liveness: process only | a restart does not fix NFS; core must not go unready with storage |
 
+DM-3: _Pending the lead architect's ruling (review round 4): `AccessPolicy` counts a child toward its parent only when
+both have the same owner; this section will be aligned with that ruling._
+
 ### 7.2 Open questions (no defensible default)
 
 _Q-1 decided 2026-11-29 (A); Q-2 still open._
@@ -684,18 +684,17 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
 |---|---|---|---|
 | 1 | Characterize today | an equivalence harness recording `DataServerImpl` answers for the fixtures (§6.2), new fixtures (NFSim `.species`, a scan with `.log`s, a FEniCSx bundle's D1/D2 answer); the two dev-database counts of §6.4 as a gated test | ~300 |
 | 2 | Area switch | `vcell.api.areas`, the gate and `VCell-Api-Areas` header (operations only); `CapabilitiesService` reports the areas from `vcell.api.areas` (replacing its fixed `servedAreas()`); `quarkus-smallrye-health` with the database check, startup tests per configuration, the `enabled` setting for the AMQP consumer verified; no endpoint | ~400 |
-| 3 | Access policy (results) | `AccessPolicy.canReadResults` in a shared library, its cache; link and `parentSimRef` indexes: first check `ALL_INDEXES` (read-only, non-service account); then regenerate PostgreSQL `init.sql`, and write the Oracle DDL (`ONLINE`, run with the lead architect's OK on the shared schema) and its `docs/database-design-patterns.md` entry; rehearse the DDL on the Oracle test container and apply it via the SYSDBA route (`database-design-patterns.md` rule 4); access tests on the query alone | ~500 |
-| 4 | DTOs and mappers | `org.vcell.api.dto.data`, `no-results` in the catalogue, `org.vcell.api.mapping.data` with round trips; style guide amendments (§10.3 field data; §10.4 if Q-1 is A) | ~500 |
+| 3 | Access policy (results) | **Done in #2315**: this design uses `AccessPolicy.canReadResults` as merged. Its indexes are per `docs/database-design-patterns.md`'s shared-database DDL log ("AccessPolicy indexes": plain `CREATE INDEX`, prod is 19c SE2), **not applied yet**; applied with the lead architect's OK before step 6's endpoint reaches a site | — |
+| 4 | DTOs and mappers | `org.vcell.api.dto.data`, `no-results` in the catalogue, `org.vcell.api.mapping.data` with round trips; style guide amendments (§10.3 field data; §10.4 if Q-1 is A, stating the same-owner condition of §2.8 only once the lead architect's ruling is in) | ~500 |
 | 5 | Data store | the data-area bean (`DataSetControllerImpl` + `Cachetable`), worker pool, timeout → 503, storage readiness, resolution (§2.7 steps 2-5), the `DatasetInfo` cache | ~600 |
 | 6 | Dataset info endpoint | #1 with access-matrix, error, 304 and equivalence tests; regenerated spec and clients; add the feature group `data.dataset-info` (area `data`) to `/api/v2/capabilities` | ~700 |
 | 7 | Desktop | facade switch for D1, D2, D3, D14, D24; capability via D-16's `GET /api/v2/capabilities` (#2297: the `data` area and `data.dataset-info`); 404 final; ETag revalidation; facade tests | ~500 |
 | 8 | Field-data info | #2 and its tests; `FieldDataWindowManager` through the facade; add the feature group `data.field-data-info` (area `data`) to `/api/v2/capabilities` | ~300 |
 | 9 | pyvcell (its repository) | spec, `get_dataset_info`, `export_n5` with real times, variables and job index | ~200 |
 
-- **Steps 2 and 3 can ship before any data endpoint**; step 3 is the access policy Phase 5's status reads also
-  need: Phase 5 step 5's endpoints #2 and #4–#6 check reachability with `AccessPolicy.canReadResults`
-  ([`api-v2-run-control-design.md`](api-v2-run-control-design.md) §7 row 5), so step 3 lands before Phase 5
-  step 5.
+- **Step 2 can ship before any data endpoint; step 3 is done** (#2315). Phase 5 step 5's endpoints #2 and #4–#6
+  use the same `AccessPolicy.canReadResults` ([`api-v2-run-control-design.md`](api-v2-run-control-design.md)
+  §7 row 5).
 - **Steps 5-7 reach a server release together**, and step 7 ships to prod only with that server release (plan
   §5.1, rule 3), with `vcell.api.data.anonymous=false` there until D-20.
 - **vcell-fluxcd** changes nothing for stage A on dev and stage (§3.5); prod's `/api/v2/` route and the stage B
