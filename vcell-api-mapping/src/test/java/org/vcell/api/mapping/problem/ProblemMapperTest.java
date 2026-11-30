@@ -73,6 +73,27 @@ public class ProblemMapperTest {
     }
 
     @Test
+    public void runControlAndCursorProblemsAreDataAccessExceptionsCarryingTheDetail() {
+        // design §4.1: the desktop reports a refused start or stop as RPC's exception text reached users
+        for (ProblemType type : new ProblemType[]{ProblemType.SIMULATION_RUNNING, ProblemType.TOO_MANY_JOBS,
+                ProblemType.WRONG_SITE, ProblemType.CURSOR_EXPIRED}) {
+            Exception e = back(type);
+            assertEquals(DataAccessException.class, e.getClass(), type.slug());
+            assertTrue(e.getMessage().contains(": d"), e.getMessage());
+        }
+        assertEquals(409, ProblemType.SIMULATION_RUNNING.status());
+        assertEquals(409, ProblemType.TOO_MANY_JOBS.status());
+        assertEquals(409, ProblemType.WRONG_SITE.status());
+        assertEquals(410, ProblemType.CURSOR_EXPIRED.status());
+    }
+
+    @Test
+    public void conflictAndGoneHaveNoSingleFrameworkType() {
+        assertEquals(ProblemType.ABOUT_BLANK, ProblemMapper.forStatus(409, "Conflict", null, null).type());
+        assertEquals(ProblemType.ABOUT_BLANK, ProblemMapper.forStatus(410, "Gone", null, null).type());
+    }
+
+    @Test
     public void anUnknownProblemTypeIsADataAccessException() {
         Problem future = new Problem("/api/problems/added-later", "Something new", 409, null, null, null, null);
         assertEquals(DataAccessException.class, ProblemMapper.toDomainException(future).getClass());
