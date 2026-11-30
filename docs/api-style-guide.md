@@ -6,8 +6,8 @@ design question at a time; the questions and their options are in
 below names the question it settles. Questions not listed here are still open.
 
 Implemented so far: client identification (§6.3) and the request log line (§7.1), from 8.3.5.02. The
-first `/api/v2` endpoints are the Phase 2 pilot, `GET`/`PUT /api/v2/users/me/preferences` (branch
-`api-v2/pilot-preferences`), with RFC 9457 problems (§9) and the vcell-rest ArchUnit rules (§4.1).
+first `/api/v2` endpoints are the Phase 2 pilot, `GET`/`PUT /api/v2/users/me/preferences` (merged in #2275),
+with RFC 9457 problems (§9) and the vcell-rest ArchUnit rules (§4.1).
 
 Every `/api/v2` endpoint is reviewed against this guide (§6).
 
@@ -15,7 +15,8 @@ Every `/api/v2` endpoint is reviewed against this guide (§6).
 
 **The guide defines `/api/v2`** (§6). Endpoints are designed to it from the start; existing
 `/api/v1` endpoints that are inconsistent with it (D-1) are not restyled in place but get guide-conformant
-`/api/v2` equivalents, and `/api/v1` is frozen and retired (§6.2). The `/api/v0` RPC functionality moves
+`/api/v2` equivalents, and `/api/v1` is retired by telemetry (§6.2). During the dev-only transition, v1
+may change where that makes the move simpler (§6.2). The `/api/v0` RPC functionality moves
 straight to `/api/v2`, so nothing is ported twice.
 
 ## 1. Resources and URLs
@@ -364,7 +365,8 @@ row).
 
 _State on 2026-11-27: 51 of the spec's 60 operations are called through the generated client in
 some test; cross-user and anonymous cases exist in some classes but not as a per-endpoint matrix; no
-response validation against the spec yet._
+response validation against the spec yet. Since the pilot (#2275), `/api/v2` tests have a per-endpoint access
+matrix and validate responses against the spec._
 
 ## 4. Tooling: rules as code
 
@@ -373,6 +375,11 @@ reviewer (human or AI) remembering it. Tools are established, widely used projec
 pinned.
 
 ### 4.1 Which tool enforces which rule
+
+_Running as of 2026-11-30:_ Spectral, oasdiff, ArchUnit, the Maven Enforcer rule on `vcell-api-dto`, and
+swagger-request-validator in the v2 HTTP tests, all in the Fast lane's `api-contract` job or the module
+tests. **Every other tool in this table is planned, not running.** japicmp on `vcell-api-dto` comes next,
+because the desktop now compiles against those records.
 
 | Rule | Tool | Where it runs |
 |---|---|---|
@@ -397,7 +404,7 @@ pinned.
   on new ones, so new code meets the rules immediately and the backlog shrinks over time without
   blocking work.
 - **New code has no baseline.** `vcell-api-dto`, `vcell-api-mapping` and every `/api/v2` endpoint
-  must pass every check from its first commit. The frozen `/api/v1` keeps a baseline.
+  must pass every check from its first commit. `/api/v1` keeps a baseline.
 - **Fast checks run in the Fast lane** (seconds each: Spectral, oasdiff, ArchUnit, Semgrep,
   actionlint, ShellCheck); slower ones (SpotBugs, Schemathesis, Trivy) run in CI-full or nightly.
 - **The same checks run locally**: a pre-commit configuration for the fast ones, and Claude Code
@@ -507,8 +514,12 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
 
 - A major version is a new path prefix. It is rare and deliberate; after `/api/v2` the expectation is
   additive evolution (§6.1), not `/api/v3`.
-- **`/api/v2` is the API this guide defines.** `/api/v1` is frozen: security and correctness fixes
-  only, no new endpoints. Each v1 endpoint gets a v2 equivalent when its area is worked on; v1 is
+- **`/api/v2` is the API this guide defines.** `/api/v1` gets no new endpoints. _Revised 2026-11-30
+  (lead architect):_ v1 may change during the transition where that makes the move simpler. The
+  transition is fast and dev-only, so compatibility matters less. A breaking v1 change still goes through
+  oasdiff with the `api-breaking-change` label, and must keep v1's real callers (pyvcell) working, or be
+  paired with their change. The compatibility line that cannot move is the shared database
+  ([`database-design-patterns.md`](database-design-patterns.md), "Shared database"). Each v1 endpoint gets a v2 equivalent when its area is worked on; v1 is
   retired by telemetry (§6.3), as v0 is. v1 and v2 run side by side in vcell-rest during the
   transition.
 - The `/api/v0` RPC functionality (the migration plan) is built directly in `/api/v2`.
