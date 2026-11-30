@@ -520,6 +520,48 @@ tables, simulations and models included, are shared outright.
    before it runs. That includes `CREATE INDEX` on an existing table, which is built `ONLINE`. It runs as
    the `vcell` schema owner, because the service accounts have no `ALTER`. It is recorded in this document,
    and applied before any image that depends on it.
+
+   **Before asking for the OK, rehearse the exact script on the Oracle test container.** The `Oracle_IT`
+   tests create tables from the Java `Table` definitions, not from the hand-written statements that will run
+   on prod, so those statements are otherwise never executed until the real run. Rehearse on the same image
+   the tests use (`gvenzl/oracle-free:23-slim-faststart`):
+
+   1. Start a throwaway container, for example
+      `docker run -d --name ddl-rehearsal -e ORACLE_PASSWORD=x -e APP_USER=vcell -e APP_USER_PASSWORD=x gvenzl/oracle-free:23-slim-faststart`.
+      Wait for `DATABASE IS READY TO USE` in `docker logs`.
+   2. As `system`, create `vcell_role`. As `vcell`, create minimal stand-ins for every parent table the
+      script references, with just their primary keys (for example `CREATE TABLE vc_simulation(id integer PRIMARY KEY)`).
+   3. Run the **exact** apply script as `vcell` in `sqlplus` inside the container, with
+      `WHENEVER SQLERROR EXIT FAILURE`. Its pre-checks and read-only post-checks must show the expected
+      results.
+   4. Create a `vcell_service` stand-in that has only `vcell_role`. As that user, insert rows, then delete their
+      parent rows. This proves the role grants work and that cascades never block a delete prod makes
+      (rule 3).
+   5. Run the undo statement and check the object is gone. Then remove the container.
+
+   Report the rehearsal's output with the request for the OK. The container runs Oracle 23 Free. If a script
+   uses anything newer than long-standing syntax, check it against prod's Oracle version too.
+   First done for `vc_simrunrequest` (2026-11-30).
+
+   **How to run it on the shared database: as SYSDBA, with OS authentication, inside the container.** The
+   database runs in the `oracle-database` container on the host `vcell-oracle` (`docker/README_Oracle.md`).
+   `sqlplus / as sysdba` inside that container needs no password, so there is no risk of locking out the
+   `vcell` owner with a mistyped one.
+   - Write the script for that route:
+     - take the PDB as an argument (`ALTER SESSION SET CONTAINER = &1;`, run with `ORCLPDB1`), so the
+       rehearsal can pass `FREEPDB1` and run identical text;
+     - qualify every name with `VCELL.` (objects created that way are owned by `VCELL`, in its tablespace);
+     - check with `DBA_*` views filtered on `owner = 'VCELL'`;
+     - stop at the first error (`WHENEVER SQLERROR EXIT FAILURE ROLLBACK`).
+   - Rehearse it as `sysdba` on the test container (steps 1–5 above). Include the service-account check with
+     the README's logon trigger, because the services use unqualified names.
+   - Run it:
+     - copy the script to the host;
+     - `sudo docker cp <script> oracle-database:/tmp/`;
+     - `sudo docker exec -it oracle-database sqlplus / as sysdba @/tmp/<script> ORCLPDB1`.
+   - Clean up with `sudo docker exec -u root oracle-database rm /tmp/<script>`. `docker cp` leaves the
+     file owned by root, and `/tmp` is sticky.
+   - Mark the entry below as applied, with the date.
 5. **Inserts that reference shared rows can lose a race with prod's cleanup.** Prod's sweep may delete a
    simulation between a lookup and an insert that references it, the ORA-02291 pattern. Map that
    foreign-key failure to "not found", never to an internal error.
@@ -527,14 +569,26 @@ tables, simulations and models included, are shared outright.
 ## Shared-database DDL log
 
 Every DDL statement for the shared Oracle database, in the order it is to be applied (rule 4 above). Each entry
-says whether it has been applied. The statements run as the `VCELL` schema owner; the grant gives the service
-accounts (through `vcell_role`) the same access they have to every other table.
+says whether it has been applied. The statements create objects owned by the `VCELL` schema, either run as `VCELL` or
+as SYSDBA with `VCELL.`-qualified names (rule 4). The grant gives the service accounts (through `vcell_role`) the same
+access they have to every other table.
 
-### `vc_simrunrequest` (API v2 Phase 5 step 2a): **NOT APPLIED. To be applied with the lead architect's OK**
+### `vc_simrunrequest` (API v2 Phase 5 step 2a): **APPLIED 2026-11-30**
+
+Applied by the lead architect on 2026-11-30, as SYSDBA via OS authentication inside the `oracle-database`
+container, with the `VCELL.`-qualified variant of the statements below (rule 4). It was rehearsed beforehand on
+`gvenzl/oracle-free`: objects owned by `VCELL`, grants to `vcell_role`, service-account access through the logon
+trigger, cascades on prod-style deletes, a second run refused (ORA-00955), and the undo.
 
 Start and stop requests that vcell-rest records and sched carries out
 (`docs/sched-run-request-proposal.md` §3.1, §3.4, §3.5). Java definition: `cbit.vcell.messaging.db.SimRunRequestTable`;
 SQL: `SimRunRequestDbDriver`; tests: `SimRunRequestSqlTest` (Oracle_IT, Oracle and PostgreSQL).
+Reader (step 2b): sched's `cbit.vcell.message.server.dispatcher.RunRequestProcessor`, at the start of every dispatch
+pass: one poll on `simrunreq_poll` for this site's `PENDING` rows (at most 50, in id order), then one conditional
+update per decided row. Its tests: `RunRequestProcessorTest` (Fast) and `RunRequestProcessorPostgresTest` (Oracle_IT
+group, PostgreSQL only: two scheds deciding one request against the real table and `vc_simulationjob`).
+`SimRunRequestTable` reads a `kind` or `state` value this software does not know as `UNKNOWN` instead of failing, so
+a row written by a newer writer cannot stop a site's poll; sched rejects such a PENDING row as `internal-error`.
 
 Who uses it: vcell-rest's v1 start and stop (step 2c) insert requests, read one simulation's PENDING requests
 (`getPendingSimRunRequestsOfSimulation`, on the `simrunreq_simref` index) to refuse a second start, to cancel a

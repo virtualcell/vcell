@@ -1,7 +1,8 @@
 # Proposal: sched carries out v2 start and stop requests (API v2 Phase 5, build step 2)
 
 **Status: decided 2026-11-30.** Q1–Q5 are answered (§6). Step 2a is built and merged (#2298), and the lead architect
-approved applying its DDL the same day. Step 2c is built in #2302; step 2b is not built yet. This is the §4.3 review gate of
+approved applying its DDL the same day; it was applied on 2026-11-30. Step 2b is built (`RunRequestProcessor`, #2303; see
+"As built in 2b" in §3.2). Step 2c is built (#2302). This is the §4.3 review gate of
 [`api-v2-run-control-design.md`](api-v2-run-control-design.md) for build step 2 (§7). Per that gate, the
 proposal states which sched code changes, which behaviour changes, and which stays. §6 lists the questions.
 
@@ -179,6 +180,65 @@ scheduled in the same pass, without waiting for a wake-up. Their `WAITING` rows 
 `BatchScheduler.schedule` as every other job (slots, quotas, priorities), so they are dispatched in that pass
 only if runnable (Q4, decided). A separate thread would be a fourth concurrent user of the engine's map (§2).
 
+**As built in 2b.** Points the steps above leave open, decided while building or in the reviews of 2b and 2c:
+
+- *A run newer than the request, on any job (steps 2 and 3).* The processor checks every job of the scan, not
+  only job 0. A job whose run is newer than the `baseTaskID` run means a run was started since the request: on this
+  site the request is carried out with that run (`ACCEPTED`), on another site it is `REJECTED simulation-running`.
+  This covers a second sched that checked job 0 before the first sched inserted anything and reads job 1 after
+  (review of 2b); before, it rejected the very run being created for the request.
+- *START step 6.* When the engine throws ("running already", or its insert hits `sim_job_task_unique`) before
+  inserting anything, the processor decides the request again with steps 2 and 3 from what is stored now. A newer
+  run of this site, made by an RPC start or by a second sched (the rolling-restart case below), makes it
+  `ACCEPTED` with that run, as §3.4 says for a run made "in between". Otherwise the error is logged and the row stays
+  `PENDING`. The processor counts its own inserts by handing the engine a counting wrapper of the same
+  `SimulationDatabase` (the engine is unchanged), so it knows whether a run in the table is its own.
+- *Only a complete run is accepted* (review of 2b). Before recording `ACCEPTED` with run R, every job of the scan
+  must have a task of run R on this site. A partial run is stopped (as for a cancel: `onStopRequest` and the
+  site-filtered `killJobs`) and the request is `REJECTED internal-error`, with a detail saying how many jobs were
+  created. If the processor's own engine call made the partial run (it failed midway), that happens at once. If
+  another process made it, it may still be inserting it (a second sched), so the request stays `PENDING` until the
+  run has been seen partial for two minutes; a run left partial by a crash is then treated as abandoned.
+- *The engine refuses without throwing.* `onStartRequest` returns an unstored `FAILED` status and inserts nothing
+  when the simulation can't be read or the scan is over the limit. Job 0's latest run is then the previous one. So
+  before recording `ACCEPTED`, the processor checks that this start inserted rows and that job 0's latest run is
+  newer than the `baseTaskID` run and belongs to this site. If not, it logs the refusal and records `REJECTED`:
+  `not-found` if the simulation is gone, `simulation-running` if a run appeared meanwhile, `too-many-jobs` if the
+  scan is over the limit, otherwise `internal-error` with the engine's status in `detail` (review of 2c).
+- *Requests that can never be carried out* (review of 2b) are `REJECTED internal-error` with a detail, instead of
+  staying `PENDING`, failing every pass and holding one of the 50 places: a START without `baseTaskID`, a STOP
+  with a null or negative `runID`, a STOP of a simulation that never ran, and a request of a kind this sched does not
+  know. `SimRunRequestTable` maps an unknown stored kind or state to `UNKNOWN` instead of failing, so one row from a
+  newer writer cannot stop a site's poll. A request that fails for a transient reason stays `PENDING`; its failure
+  is logged with a stack trace at most once per hour per request.
+- *STOP of a run newer than the latest* (no such run, a writer error) is `REJECTED not-found`, with no message and
+  no kill.
+- *A start cancelled while sched carries it out* (found by the 2c builder). A v1 stop can mark the PENDING start
+  `REJECTED cancelled` after the engine inserted the new run and before sched records `ACCEPTED`. The STOP that
+  vcell-rest records then targets the run that was latest before, or doesn't exist (a simulation that never ran),
+  so nothing would stop the new run. When recording an accepted start returns `false`, the processor re-reads the
+  request. If it is `REJECTED cancelled`, the processor stops the run because the request was cancelled, exactly as a
+  STOP of the latest run does (engine `onStopRequest` and the site-filtered `killJobs`), and logs it. This applies
+  on every path that accepts a run, including the re-decision paths. Any other `false` is logged and not acted on.
+
+The shared stop method (`SimulationDispatcher.stopSimulationAndKillJobs`) takes a flag: RPC stop still reads and
+returns the status between the engine's stop and the kill, exactly as before; a STOP request skips that read.
+
+**Known costs and limits of 2b** (review of 2b):
+
+- *A STOP runs `killJobs` on the dispatch thread*: `squeue` and `scancel` over ssh, as RPC stop does on its RPC
+  thread. This is the cost Q2 accepted by putting the processor on the dispatch thread. It is bounded by the 50
+  requests per pass; a slow slurmctld (ssh timeout 120 s) delays that pass's dispatching.
+- *A STOP of an ended latest run R can race an RPC start.* If an RPC start creates run R+1 between the processor's
+  read of the latest run and its `onStopRequest`, the stop reaches R+1's `WAITING` rows, because `onStopRequest`
+  stops every active job of the simulation. RPC stop and RPC start have the same race today; the request path adds
+  no new kind of it.
+- *If stopping a cancelled start fails,* nothing retries it: the request is already decided. The failure is logged
+  at `ERROR`, and the run may still be dispatched.
+- *A transient read error swallowed by the engine becomes a permanent rejection.* When the engine's
+  `getSimulationInfo` fails, it returns a `FAILED` status instead of throwing, so the processor cannot tell a
+  transient error from a permanent one and records `REJECTED internal-error`. The client may start again.
+
 **Relation to #2290** (sched stop robustness, proposed the same day). That proposal's change D makes a
 stop survive a job that finishes during it, E stops any solver that reports for a task the database shows
 `STOPPED`, and F limits `killJobs` to this site. The STOP path here calls the same engine method and the same
@@ -188,7 +248,11 @@ stop survive a job that finishes during it, E stops any solver that reports for 
 
 - **"Not decided" after a retried completion.** `completeSimRunRequest` re-reads the row when its conditional
   update changes nothing, and reports success when the row already holds the requested decision. The processor
-  treats `false` only as "decided differently or missing": log it, and don't act on the request again.
+  treats `false` as "decided differently or missing": log it, and don't act on the request again. **One
+  exception:** when recording an accepted START returns `false` and the request now reads `REJECTED cancelled`
+  (a v1 stop cancelled it while sched carried it out), sched stops the run it just created, because the request
+  was cancelled. It doesn't rely on a STOP row: vcell-rest's STOP targets the run that was latest before, and when
+  the simulation never ran it records no STOP at all (found in the 2c review).
 - **Two scheds on one site during a rolling restart.** The conditional update guarantees one decision per
   row, not one execution. Two scheds could both run the engine for the same PENDING START before either
   records it. The engine's own "running already" check and `sim_job_task_unique` refuse the second insert,
