@@ -39,9 +39,13 @@ public final class SimulationJobSummaryMapper {
     /**
      * Domain to wire.
      *
+     * @param run              the run the job belongs to: job 0's run (design P5-1a), which the caller decides from job
+     *                         0's tasks ({@code RunTasks.runOfTask} in vcell-rest). Not the job's own {@code taskID >> 4}:
+     *                         each job numbers its tasks from its own history, so after a partial start a scan's jobs
+     *                         can sit at different run numbers.
      * @param includeOwnerName true for the administrators' query only (design §2.2)
      */
-    public static SimulationJobSummary toDto(SimpleJobStatus status, boolean includeOwnerName) {
+    public static SimulationJobSummary toDto(SimpleJobStatus status, int run, boolean includeOwnerName) {
         SimulationJobStatus js = status.jobStatus;
         SimulationMetadata md = status.simulationMetadata;
         String solver = null;
@@ -52,7 +56,7 @@ public final class SimulationJobSummaryMapper {
         return new SimulationJobSummary(
                 js.getVCSimulationIdentifier().getSimulationKey().toString(),
                 md == null ? null : md.simname,
-                SimulationJobMapper.runId(js.getTaskID()),
+                Integer.toString(run),
                 js.getJobIndex(),
                 Integer.toString(js.getTaskID()),
                 SimulationJobMapper.toDto(js.getSchedulerStatus()),

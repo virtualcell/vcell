@@ -152,7 +152,10 @@ public final class SimulationJobQueryMapper {
     public static SimulationJobPage toDto(SimulationJobQuery.Page page, boolean includeOwnerName) {
         List<SimulationJobSummary> items = new ArrayList<>(page.rows().size());
         for (SimulationJobQuery.Row row : page.rows()) {
-            items.add(SimulationJobSummaryMapper.toDto(row.status(), includeOwnerName));
+            if (row.run() == null) {
+                throw new IllegalArgumentException("a row without its run (set it from Page.job0Tasks, design P5-1a)");
+            }
+            items.add(SimulationJobSummaryMapper.toDto(row.status(), row.run(), includeOwnerName));
         }
         SimulationJobQuery.Position next = page.next();
         return new SimulationJobPage(items, next == null ? null : encodeCursor(next));

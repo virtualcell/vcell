@@ -1,7 +1,9 @@
 package cbit.vcell.server;
 
 import java.time.LocalDateTime;
+import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -64,25 +66,53 @@ public record SimulationJobQuery(
         }
     }
 
-    /** One job row: where it is in the order, and the job with its simulation and document. */
-    public record Row(Position position, SimpleJobStatus status) {
+    /**
+     * One job row: where it is in the order, the job with its simulation and document, and the run it belongs to.
+     *
+     * @param run the run (P5-1a: job 0's run, design §6.1), set by the caller from {@link Page#job0Tasks}; null until
+     *            then
+     */
+    public record Row(Position position, SimpleJobStatus status, Integer run) {
+        public Row(Position position, SimpleJobStatus status) {
+            this(position, status, null);
+        }
+
+        public Row withRun(int run) {
+            return new Row(position, status, run);
+        }
+    }
+
+    /** A stored task of job 0: what decides which run another job's task belongs to. */
+    public record Job0Task(int taskID, Date submitDate) {
     }
 
     /**
      * One page: at most {@code limit} rows, newest first.
      *
-     * @param next the position the next page starts after: the last row <b>read</b> for this page, which may be a row
-     *             left out because it could not be read, so paging always moves past it; null on the last page. A page
-     *             can therefore hold fewer than {@code limit} rows, or none, and still have a next page.
+     * @param next      the position the next page starts after: the last row <b>read</b> for this page, which may be a
+     *                  row left out because it could not be read, so paging always moves past it; null on the last
+     *                  page. A page can therefore hold fewer than {@code limit} rows, or none, and still have a next
+     *                  page.
+     * @param job0Tasks for each simulation on the page, every stored task of its job 0 (any site)
      */
-    public record Page(List<Row> rows, Position next) {
+    public record Page(List<Row> rows, Position next, Map<KeyValue, List<Job0Task>> job0Tasks) {
         public Page {
             rows = List.copyOf(rows);
+            job0Tasks = job0Tasks == null ? Map.of() : Map.copyOf(job0Tasks);
+        }
+
+        public Page(List<Row> rows, Position next) {
+            this(rows, next, Map.of());
         }
 
         /** True when rows follow this page. */
         public boolean hasMore() {
             return next != null;
+        }
+
+        /** The same page with these rows (the caller's rows with their runs set). */
+        public Page withRows(List<Row> newRows) {
+            return new Page(newRows, next, job0Tasks);
         }
     }
 }

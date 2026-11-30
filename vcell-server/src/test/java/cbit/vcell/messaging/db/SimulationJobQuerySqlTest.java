@@ -168,11 +168,25 @@ public class SimulationJobQuerySqlTest {
 		return keys;
 	}
 
+	private static Set<Integer> job0TaskIds(SimulationJobQuery.Page page, String simKey) {
+		Set<Integer> ids = new java.util.HashSet<>();
+		for (SimulationJobQuery.Job0Task t : page.job0Tasks().getOrDefault(new KeyValue(simKey), List.of())) {
+			ids.add(t.taskID());
+		}
+		return ids;
+	}
+
 	private static void newestFirstWithTiesBrokenByKey(Connection con, SimulationJobQueryDbDriver driver) throws Exception {
 		SimulationJobQuery.Page all = driver.query(con, query(null, null, null, 500));
 		assertEquals(List.of(2001L, 1005L, 1004L, 1003L, 1002L, 1001L), keys(all));
 		assertFalse(all.hasMore());
 		assertNull(all.next());
+		// job 0's tasks of each simulation on the page, which decide each job's run (P5-1a)
+		assertEquals(Set.of(16, 32, 48), job0TaskIds(all, "10"));
+		assertEquals(Set.of(16), job0TaskIds(all, "11"));
+		assertEquals(Set.of(16), job0TaskIds(all, "20"));
+		assertEquals(DAY3, all.job0Tasks().get(new KeyValue("10")).stream().filter(t -> t.taskID() == 48).findFirst().orElseThrow()
+				.submitDate().toInstant().atZone(java.time.ZoneId.systemDefault()).toLocalDateTime());
 		SimulationJobQuery.Row first = all.rows().get(0);
 		assertEquals(DAY3, first.position().submitDate());
 		assertEquals("bob", first.status().simulationMetadata.owner.getName());

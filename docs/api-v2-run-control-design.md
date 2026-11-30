@@ -474,13 +474,14 @@ than the list above:
   today (a scan and a top-N sort). Proposed, rehearsed and not applied: `simjob_submit_id` and `sim_ownerref` in
   [`database-design-patterns.md`](database-design-patterns.md), "Shared-database DDL log"; the document lookup's
   `bmsim_simref` and `mmsim_simref` come with AccessPolicy (#2315).
-- **Admin check.** `Callers.requireAdmin` reads the `admins` special users itself for now. The single admin check
-  will be `AccessPolicy.isAdmin` (#2315); once it is merged, `Callers` delegates to it.
-- **`runId` is still each job's own run** (`taskId >> 4`, step 4's `SimulationJobSummaryMapper`), not P5-1a's job 0's
-  run. The two differ only for a scan whose jobs were left at different run numbers by a partial start. Applying
-  P5-1a in a listing means deciding, per job row, which start its task came from (sched's submit-date rule, with its
-  whole-second and DST limits). That per-job matching (`RunTasks`) comes with #2316; once it is merged, the job
-  summaries report job 0's run through it.
+- **Admin check.** `Callers.requireAdmin` resolves the linked user and asks `Callers.isAdmin`, which delegates to
+  `AccessPolicy.isAdmin` (#2315), the single admin check: the database's `admins`, never a token claim, cached per
+  user for 60 s. Granting or revoking admin therefore takes effect within a minute, not on the next request.
+- **`runId` is job 0's run** (P5-1a). Each page also reads every stored task of job 0 of the page's simulations
+  (`Page.job0Tasks`, one statement on `sim_job_task_unique`), and `RunTasks.runOfTask` (#2316) gives each listed task
+  the run of the job-0 start submitted at or before it, in whole seconds (the rule of `membersOfRun`, highest run on a
+  tie; the job's own run if no job-0 task precedes it). `SimulationJobSummaryMapper.toDto` takes the run as an
+  argument instead of deriving it from the job's own task id. `taskId` still shows the job's own task.
 - **Null fields.** `SimulationJobSummary` and `DocumentLink` omit null fields (style §2.2 rule 2), because their
   generated schemas are not nullable and the response validator refuses an explicit `null`; `nextCursor` is
   declared nullable and sent as `null`. Step 4's other records will need the same choice when their endpoints are

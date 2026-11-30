@@ -194,6 +194,26 @@ public class MySimulationJobsResourceTest {
                 java.time.OffsetDateTime.parse(response.jsonPath().getString("items[0].submittedAt")).toInstant());
     }
 
+    @Test
+    public void aJobsRunIsJob0sRunEvenWhenItsOwnTaskCounterLags() throws Exception {
+        // P5-1a: a start on DAY4 gave job 0 task 64 (run 4) but job 1 task 32 (its own counter, which says run 2)
+        rows.insert(TestEndpointUtils.vcellNagiosUser, rows.nagiosSim, 0, 64, SimulationJobRows.DAY4, SchedulerStatus.RUNNING,
+                SimulationJobRows.SITE, "nodeA", false);
+        rows.insert(TestEndpointUtils.vcellNagiosUser, rows.nagiosSim, 1, 32, SimulationJobRows.DAY4, SchedulerStatus.RUNNING,
+                SimulationJobRows.SITE, "nodeA", false);
+        Response response = as(Caller.LINKED_USER).get(PATH);
+        response.then().statusCode(200);
+        List<Map<String, Object>> items = response.jsonPath().getList("items");
+        Map<String, String> runByJob = new java.util.LinkedHashMap<>();
+        for (Map<String, Object> item : items) {
+            runByJob.put(item.get("taskId") + "/" + item.get("jobIndex"), (String) item.get("runId"));
+        }
+        assertEquals("4", runByJob.get("32/1"), "job 1's task 32 belongs to job 0's run 4");
+        assertEquals("4", runByJob.get("64/0"));
+        assertEquals("3", runByJob.get("48/1"), "the earlier scan's job 1 stays in run 3");
+        assertEquals("2", runByJob.get("32/0"), "job 0's task 32 is run 2");
+    }
+
     // ------------------------------------------------------------------ keyset paging (design §2.6)
 
     @Test

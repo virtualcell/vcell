@@ -128,7 +128,36 @@ public class SimulationJobQueryDbDriver {
 			withLinks.add(new SimulationJobQuery.Row(r.position(),
 					new SimpleJobStatus(s.simulationMetadata, link, s.jobStatus, null)));
 		}
-		return new SimulationJobQuery.Page(withLinks, next);
+		return new SimulationJobQuery.Page(withLinks, next, job0Tasks(con, rows));
+	}
+
+	/**
+	 * Every stored task of job 0 of each of the page's simulations, on any site: what decides the run of another job's
+	 * task (design P5-1a; {@code RunTasks} in vcell-rest). Served by {@code sim_job_task_unique (simRef, jobIndex, …)}.
+	 */
+	private Map<KeyValue, List<SimulationJobQuery.Job0Task>> job0Tasks(Connection con, List<SimulationJobQuery.Row> rows) throws SQLException {
+		Set<Long> simKeys = new LinkedHashSet<>();
+		for (SimulationJobQuery.Row r : rows) {
+			simKeys.add(key(r.status().jobStatus.getVCSimulationIdentifier().getSimulationKey()));
+		}
+		String sql = "SELECT " + jobTable.simRef.getQualifiedColName() + " AS simref"
+				+ ", " + jobTable.taskID.getQualifiedColName() + " AS taskid"
+				+ ", " + jobTable.submitDate.getQualifiedColName() + " AS submitdate"
+				+ " FROM " + jobTable.getTableName()
+				+ " WHERE " + jobTable.jobIndex.getQualifiedColName() + " = 0"
+				+ " AND " + jobTable.simRef.getQualifiedColName() + " IN (" + placeholders(simKeys.size()) + ")";
+		Map<KeyValue, List<SimulationJobQuery.Job0Task>> tasks = new HashMap<>();
+		try (PreparedStatement ps = con.prepareStatement(sql)) {
+			bind(ps, new ArrayList<>(simKeys));
+			try (ResultSet rset = ps.executeQuery()) {
+				while (rset.next()) {
+					KeyValue simKey = new KeyValue(rset.getBigDecimal("simref"));
+					tasks.computeIfAbsent(simKey, k -> new ArrayList<>()).add(new SimulationJobQuery.Job0Task(
+							rset.getInt("taskid"), new java.util.Date(rset.getTimestamp("submitdate").getTime())));
+				}
+			}
+		}
+		return tasks;
 	}
 
 	// ------------------------------------------------------------------ the page of job rows

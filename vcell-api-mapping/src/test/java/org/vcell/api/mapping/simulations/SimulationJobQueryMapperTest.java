@@ -237,7 +237,21 @@ public class SimulationJobQueryMapperTest {
         SimulationMetadata md = new SimulationMetadata(js.getVCSimulationIdentifier(), "Simulation 3", OWNER, null, null, null, null, null);
         BioModelLink link = new BioModelLink("201234567", "201000000", "My model", "211234567", "211000000", "Application 1");
         return new SimulationJobQuery.Row(new SimulationJobQuery.Position(LocalDateTime.of(2026, 11, 30, 0, 0), new KeyValue(Long.toString(jobKey))),
-                new SimpleJobStatus(md, link, js, null));
+                new SimpleJobStatus(md, link, js, null), 3);
+    }
+
+    @Test
+    public void aPageItemCarriesTheRowsRunNotTheTasksOwn() {
+        SimulationJobQuery.Row r = row(1, 12).withRun(7);   // the task is 48 (run 3); job 0's run is 7
+        assertEquals("7", SimulationJobQueryMapper.toDto(new SimulationJobQuery.Page(List.of(r), null), false).items().get(0).runId());
+    }
+
+    @Test
+    public void aRowWithoutItsRunIsRefused() {
+        SimulationJobQuery.Row r = row(1, 12);
+        SimulationJobQuery.Row noRun = new SimulationJobQuery.Row(r.position(), r.status());
+        assertThrows(IllegalArgumentException.class,
+                () -> SimulationJobQueryMapper.toDto(new SimulationJobQuery.Page(List.of(noRun), null), false));
     }
 
     @Test
