@@ -193,6 +193,12 @@ coalescing map (§3.5). The state machine then sends its JMS message exactly as 
 - **Starts** (RPC, and 2b's request processor, which calls the same engine) insert one row per job index, each
   in its own transaction, so each job's `waiting` event commits with that job's row. A run's jobs appear as
   separate events, just as its rows are separate inserts today.
+- **The request processor's wrapper changes nothing here.** In `RunRequestProcessor` (`:281` on current master) the
+  engine sees `InsertCountingSimulationDatabase`, the wrapper of §2.1, which #2309 extended to keep the rows it
+  inserted, not just count them. Its write methods still only delegate to `SimulationDatabaseDirect`'s
+  (`InsertCountingSimulationDatabase.java:55-58`, `:81-88` on current master), so the event is written there, once,
+  in the row's transaction, and the wrapper needs no change. A wrapper that wrote job rows itself instead of
+  delegating would bypass the event; a test of 3b runs a start through the processor and counts its events.
 - **Every writer is covered**, whichever path called the state machine: RPC, the request processor (which
   carries out v1 starts and stops since 2c, and v2's once step 5 exists), the dispatch pass, worker events and
   system aborts.
@@ -234,6 +240,17 @@ SELECT <newSeq next value>, s.ownerRef, ?, 'simulation-job', ?, ?, current_times
 
 - The `SimulationJob` record built by step 4's
   `SimulationJobMapper.toDto(jobStatus, progress, null, true)`: the same record as `GET …/runs/{runId}`.
+- **`runId` is job 0's run (P5-1a, decided 2026-11-30), not the job's own counter.** The scheduler numbers each
+  job's tasks separately, so after a partial start a scan's jobs can sit at different runs; the event's `runId`
+  must be the run of job 0's start, as in every other v2 response, while `taskId` stays the job's own task.
+  `SimulationJobMapper.toDto` still derives `runId` from the job's own task id on current master
+  (`SimulationJobMapper.java:105`); a separate fix PR makes it take the run as a parameter, as step 6's
+  `SimulationJobSummaryMapper.toDto` already does (#2317). **The event writer must pass job 0's run**: for a start,
+  the run of job 0's task from the same start; otherwise the run of the job-0 start submitted at or before the
+  job's task (the rule of `RunTasks.runOfTask`, #2316). That rule is package-private in vcell-rest today, so sched
+  needs it in a module both use (with Q7's `vcell-api-mapping` dependency, the natural place), and finding job 0's
+  tasks costs sched one indexed read (`sim_job_task_unique`) per event unless it is cached per simulation and run;
+  §6's figures do not include that read yet.
   `includeInternalDetails` is true because events go only to the owner (P5-17). Progress comes from the
   `RunningStateInfo` when the state machine passed one, else from the stored progress message (the mapper
   already does this).
