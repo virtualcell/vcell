@@ -58,6 +58,8 @@ public class RunRequestProcessor {
 	public static final String PROBLEM_SIMULATION_RUNNING = "simulation-running";
 	public static final String PROBLEM_TOO_MANY_JOBS = "too-many-jobs";
 	public static final String PROBLEM_WRONG_SITE = "wrong-site";
+	/** the engine refused a start for a reason the other slugs do not name (its FAILED status is in the detail) */
+	public static final String PROBLEM_INTERNAL_ERROR = "internal-error";
 	/** written by vcell-rest, not by sched: a v1 stop cancelled a PENDING start (proposal §3.8) */
 	public static final String PROBLEM_CANCELLED = "cancelled";
 
@@ -214,14 +216,40 @@ public class RunRequestProcessor {
 			throw e;
 		}
 		SimulationJobStatus job0 = simulationDatabase.getLatestSimulationJobStatus(simKey, 0);
-		if (job0 == null || runOf(job0.getTaskID()) <= baseRun) {
-			// the engine returned a FAILED status (e.g. the simulation vanished) without creating a run
-			throw new IllegalStateException("the engine created no run: " + describe(statusMessages));
+		if (job0 == null || runOf(job0.getTaskID()) <= baseRun || !job0.getServerID().equals(VCellServerID.getSystemServerID())) {
+			// The engine created no run of this site. It refuses some starts without throwing: it sends an unstored
+			// FAILED status and inserts nothing (simulation unreadable, per-scan limit). Job 0's latest run is then the
+			// previous one, which must not be recorded as this start's run.
+			rejectStartTheEngineRefused(request, simKey, baseRun, describe(statusMessages));
+			return;
 		}
 		int run = runOf(job0.getTaskID());
 		if (!complete(request, SimRunRequest.State.ACCEPTED, run, null, "started")) {
 			stopRunIfCancelled(request, vcSimID, owner, run);
 		}
+	}
+
+	/**
+	 * The engine returned without creating a run of this site. A run that appeared meanwhile decides the request as in
+	 * steps 2 and 3; otherwise the engine's reason is recovered by repeating its checks: a simulation that is gone is
+	 * {@code not-found}, a scan over the limit is {@code too-many-jobs}, anything else is {@code internal-error}.
+	 */
+	private void rejectStartTheEngineRefused(SimRunRequest request, KeyValue simKey, int baseRun, String engineStatus) throws Exception {
+		lg.warn("start request {} of simulation {}: the engine created no run ({})", request.id(), simKey, engineStatus);
+		SimulationRep simRep = simulationDatabase.getSimulationRep(simKey);
+		if (simRep == null) {
+			complete(request, SimRunRequest.State.REJECTED, null, PROBLEM_NOT_FOUND, "simulation " + simKey + " not found: " + engineStatus);
+			return;
+		}
+		if (decideFromExistingRuns(request, simRep, baseRun)) {
+			return;
+		}
+		int maxJobsPerScan = Integer.parseInt(PropertyLoader.getRequiredProperty(PropertyLoader.maxJobsPerScan));
+		if (simRep.getScanCount() > maxJobsPerScan && !isAdmin(simRep.getOwner())) {
+			complete(request, SimRunRequest.State.REJECTED, null, PROBLEM_TOO_MANY_JOBS, engineStatus);
+			return;
+		}
+		complete(request, SimRunRequest.State.REJECTED, null, PROBLEM_INTERNAL_ERROR, "the start was refused: " + engineStatus);
 	}
 
 	/**
@@ -336,6 +364,6 @@ public class RunRequestProcessor {
 		}
 		StatusMessage first = statusMessages.get(0);
 		SimulationJobStatus status = first.getJobStatus();
-		return status == null ? "no status" : status.getSchedulerStatus().getDescription() + " " + status.getSimulationMessage();
+		return status == null ? "no status" : status.getSchedulerStatus().getDescription() + ": " + status.getSimulationMessage().getDisplayMessage();
 	}
 }

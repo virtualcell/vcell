@@ -107,6 +107,7 @@ public class RunRequestProcessorTest {
 	@AfterEach
 	public void restoreQuota() {
 		PropertyLoader.setProperty(PropertyLoader.maxPdeJobsPerUser, "100");
+		PropertyLoader.setProperty(PropertyLoader.maxJobsPerScan, "100");
 	}
 
 	// ------------------------------------------------------------------------------------------------ START
@@ -247,6 +248,68 @@ public class RunRequestProcessorTest {
 		assertEquals(1, db.rows(SIM).size());
 		assertRequest(beforeOtherSite, State.REJECTED, null, RunRequestProcessor.PROBLEM_SIMULATION_RUNNING);
 		assertEquals(2, db.rows(OTHER_SIM).size());
+	}
+
+	// The engine refuses some starts without throwing: an unstored FAILED status and no rows. Job 0's latest run is then
+	// the previous one and must not be recorded as this start's run (2c review).
+
+	@Test
+	public void aStartTheEngineRefusesBecauseTheSimulationVanishedIsRejectedNotFound() throws Exception {
+		db.addSimulation(SIM, alice, 1, true);
+		db.addRun(SIM, alice, 0, 1, SchedulerStatus.COMPLETED, THIS_SITE);
+		long id = table.start(db, SIM, alice);
+		db.onGetSimulationInfo = key -> db.deleteSimulationRep(key); // deleted after the processor's checks
+
+		startDispatcherAndAwaitPasses(1);
+
+		assertRequest(id, State.REJECTED, null, RunRequestProcessor.PROBLEM_NOT_FOUND);
+		assertEquals(1, db.rows(SIM).size(), "no new run");
+	}
+
+	@Test
+	public void aStartTheEngineRefusesOverThePerScanLimitIsRejectedTooManyJobs() throws Exception {
+		db.addSimulation(SIM, alice, 2, true);
+		db.addRun(SIM, alice, 0, 2, SchedulerStatus.COMPLETED, THIS_SITE);
+		long id = table.start(db, SIM, alice);
+		// the limit drops between the processor's check and the engine's
+		db.onGetSimulationInfo = key -> PropertyLoader.setProperty(PropertyLoader.maxJobsPerScan, "1");
+
+		startDispatcherAndAwaitPasses(1);
+
+		assertRequest(id, State.REJECTED, null, RunRequestProcessor.PROBLEM_TOO_MANY_JOBS);
+		assertEquals(2, db.rows(SIM).size(), "no new run");
+	}
+
+	@Test
+	public void aStartTheEngineRefusesForAnotherReasonIsRejectedInternalError() throws Exception {
+		db.addSimulation(SIM, alice, 1, true);
+		db.addRun(SIM, alice, 0, 1, SchedulerStatus.COMPLETED, THIS_SITE);
+		long id = table.start(db, SIM, alice);
+		db.simulationInfoFails = true;
+
+		startDispatcherAndAwaitPasses(1);
+
+		assertRequest(id, State.REJECTED, null, RunRequestProcessor.PROBLEM_INTERNAL_ERROR);
+		assertTrue(table.get(id).detail().contains("cannot be read"), table.get(id).detail());
+		assertEquals(1, db.rows(SIM).size(), "no new run");
+	}
+
+	@Test
+	public void aStartCancelledWhileSchedCarriesItOutHasItsNewRunStoppedAlsoWhenTheSimulationNeverRan() throws Exception {
+		htc.partitionStatistics = new HtcProxy.PartitionStatistics(20, 20, 20);
+		db.addSimulation(SIM, alice, 1, true); // never ran: vcell-rest records no STOP at all
+		long id = table.start(db, SIM, alice);
+		table.beforeComplete = r -> table.decide(r, State.REJECTED, RunRequestProcessor.PROBLEM_CANCELLED);
+
+		startDispatcherAndAwaitPasses(1);
+		table.beforeComplete = null;
+		awaitFreshPass();
+
+		assertEquals(RunRequestProcessor.PROBLEM_CANCELLED, table.get(id).problem());
+		assertEquals(SchedulerStatus.STOPPED, db.status(SIM, 0, 0), "the run the cancelled start created is stopped");
+		assertEquals(1, messaging.stopSimulationMessages().size());
+		assertEquals(List.of("kill _" + SIM + "_"), htc.kills);
+		assertEquals(1, db.rows(SIM).size());
 	}
 
 	// ------------------------------------------------------------------------------------------------ STOP
@@ -649,6 +712,9 @@ public class RunRequestProcessorTest {
 		private final List<SimulationJobStatus> rows = new ArrayList<>();
 		private final Map<String, SpecialUser> users = new TreeMap<>();
 		final List<KeyValue> failingRepLookups = Collections.synchronizedList(new ArrayList<>());
+		/** runs when the engine reads the simulation's info, after the processor's own checks */
+		volatile Consumer<KeyValue> onGetSimulationInfo;
+		volatile boolean simulationInfoFails;
 
 		RunDB(List<String> events) {
 			this.events = events;
@@ -752,6 +818,13 @@ public class RunRequestProcessorTest {
 
 		@Override
 		public SimulationInfo getSimulationInfo(User user, KeyValue simKey) throws DataAccessException {
+			Consumer<KeyValue> hook = onGetSimulationInfo;
+			if (hook != null) {
+				hook.accept(simKey);
+			}
+			if (simulationInfoFails) {
+				throw new DataAccessException("simulation " + simKey + " cannot be read");
+			}
 			try {
 				return getSimulationRep(simKey) == null ? null : super.getSimulationInfo(user, simKey);
 			} catch (SQLException e) {
