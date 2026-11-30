@@ -167,6 +167,8 @@ ApiResponse<[**SimulationStatusPersistentRecord**](SimulationStatusPersistentRec
 
 Start a simulation.
 
+Records a start request and returns an empty list; the scheduler starts the jobs within seconds. Until it does, the simulation status is START_REQUESTED. 409 when a run is active or a start is already pending (simulation-running), or when the parameter scan has more jobs than allowed (too-many-jobs).
+
 ### Example
 
 ```java
@@ -227,6 +229,8 @@ public class Example {
 | **200** | OK |  -  |
 | **401** | Not Authenticated |  -  |
 | **403** | Not Allowed |  -  |
+| **404** | Not found |  -  |
+| **409** | Conflict with server state. |  -  |
 | **500** | Data Access Exception |  -  |
 
 ## startSimulationWithHttpInfo
@@ -234,6 +238,8 @@ public class Example {
 > ApiResponse<List<StatusMessage>> startSimulation startSimulationWithHttpInfo(simID)
 
 Start a simulation.
+
+Records a start request and returns an empty list; the scheduler starts the jobs within seconds. Until it does, the simulation status is START_REQUESTED. 409 when a run is active or a start is already pending (simulation-running), or when the parameter scan has more jobs than allowed (too-many-jobs).
 
 ### Example
 
@@ -298,6 +304,8 @@ ApiResponse<[**List&lt;StatusMessage&gt;**](StatusMessage.md)>
 | **200** | OK |  -  |
 | **401** | Not Authenticated |  -  |
 | **403** | Not Allowed |  -  |
+| **404** | Not found |  -  |
+| **409** | Conflict with server state. |  -  |
 | **500** | Data Access Exception |  -  |
 
 
@@ -306,6 +314,8 @@ ApiResponse<[**List&lt;StatusMessage&gt;**](StatusMessage.md)>
 > List<StatusMessage> stopSimulation(simID)
 
 Stop a simulation.
+
+Cancels a pending start and records a stop request for the latest run; returns an empty list. The scheduler stops the jobs within seconds. Until it does, the simulation status is STOP_REQUESTED.
 
 ### Example
 
@@ -367,6 +377,7 @@ public class Example {
 | **200** | OK |  -  |
 | **401** | Not Authenticated |  -  |
 | **403** | Not Allowed |  -  |
+| **404** | Not found |  -  |
 | **500** | Data Access Exception |  -  |
 
 ## stopSimulationWithHttpInfo
@@ -374,6 +385,8 @@ public class Example {
 > ApiResponse<List<StatusMessage>> stopSimulation stopSimulationWithHttpInfo(simID)
 
 Stop a simulation.
+
+Cancels a pending start and records a stop request for the latest run; returns an empty list. The scheduler stops the jobs within seconds. Until it does, the simulation status is STOP_REQUESTED.
 
 ### Example
 
@@ -438,5 +451,6 @@ ApiResponse<[**List&lt;StatusMessage&gt;**](StatusMessage.md)>
 | **200** | OK |  -  |
 | **401** | Not Authenticated |  -  |
 | **403** | Not Allowed |  -  |
+| **404** | Not found |  -  |
 | **500** | Data Access Exception |  -  |
 

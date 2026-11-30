@@ -78,6 +78,11 @@ paths:
       x-accepts: application/json
   /api/v1/Simulation/{simID}/startSimulation:
     post:
+      description: "Records a start request and returns an empty list; the scheduler\
+        \ starts the jobs within seconds. Until it does, the simulation status is\
+        \ START_REQUESTED. 409 when a run is active or a start is already pending\
+        \ (simulation-running), or when the parameter scan has more jobs than allowed\
+        \ (too-many-jobs)."
       operationId: startSimulation
       parameters:
       - explode: false
@@ -108,6 +113,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Not Allowed
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VCellHTTPError'
+          description: Not found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VCellHTTPError'
+          description: Conflict with server state.
         "500":
           content:
             application/json:
@@ -123,6 +140,9 @@ paths:
       x-accepts: application/json
   /api/v1/Simulation/{simID}/stopSimulation:
     post:
+      description: "Cancels a pending start and records a stop request for the latest\
+        \ run; returns an empty list. The scheduler stops the jobs within seconds.\
+        \ Until it does, the simulation status is STOP_REQUESTED."
       operationId: stopSimulation
       parameters:
       - explode: false
@@ -153,6 +173,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Not Allowed
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VCellHTTPError'
+          description: Not found
         "500":
           content:
             application/json:

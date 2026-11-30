@@ -370,6 +370,7 @@ class SimulationResourceApi:
     ) -> List[StatusMessage]:
         """Start a simulation.
 
+        Records a start request and returns an empty list; the scheduler starts the jobs within seconds. Until it does, the simulation status is START_REQUESTED. 409 when a run is active or a start is already pending (simulation-running), or when the parameter scan has more jobs than allowed (too-many-jobs).
 
         :param sim_id: (required)
         :type sim_id: str
@@ -407,6 +408,8 @@ class SimulationResourceApi:
             '200': "List[StatusMessage]",
             '401': "VCellHTTPError",
             '403': "VCellHTTPError",
+            '404': "VCellHTTPError",
+            '409': "VCellHTTPError",
             '500': "VCellHTTPError"
             
         }
@@ -440,6 +443,7 @@ class SimulationResourceApi:
     ) -> ApiResponse[List[StatusMessage]]:
         """Start a simulation.
 
+        Records a start request and returns an empty list; the scheduler starts the jobs within seconds. Until it does, the simulation status is START_REQUESTED. 409 when a run is active or a start is already pending (simulation-running), or when the parameter scan has more jobs than allowed (too-many-jobs).
 
         :param sim_id: (required)
         :type sim_id: str
@@ -477,6 +481,8 @@ class SimulationResourceApi:
             '200': "List[StatusMessage]",
             '401': "VCellHTTPError",
             '403': "VCellHTTPError",
+            '404': "VCellHTTPError",
+            '409': "VCellHTTPError",
             '500': "VCellHTTPError"
             
         }
@@ -510,6 +516,7 @@ class SimulationResourceApi:
     ) -> RESTResponseType:
         """Start a simulation.
 
+        Records a start request and returns an empty list; the scheduler starts the jobs within seconds. Until it does, the simulation status is START_REQUESTED. 409 when a run is active or a start is already pending (simulation-running), or when the parameter scan has more jobs than allowed (too-many-jobs).
 
         :param sim_id: (required)
         :type sim_id: str
@@ -547,6 +554,8 @@ class SimulationResourceApi:
             '200': "List[StatusMessage]",
             '401': "VCellHTTPError",
             '403': "VCellHTTPError",
+            '404': "VCellHTTPError",
+            '409': "VCellHTTPError",
             '500': "VCellHTTPError"
             
         }
@@ -638,6 +647,7 @@ class SimulationResourceApi:
     ) -> List[StatusMessage]:
         """Stop a simulation.
 
+        Cancels a pending start and records a stop request for the latest run; returns an empty list. The scheduler stops the jobs within seconds. Until it does, the simulation status is STOP_REQUESTED.
 
         :param sim_id: (required)
         :type sim_id: str
@@ -675,6 +685,7 @@ class SimulationResourceApi:
             '200': "List[StatusMessage]",
             '401': "VCellHTTPError",
             '403': "VCellHTTPError",
+            '404': "VCellHTTPError",
             '500': "VCellHTTPError"
             
         }
@@ -708,6 +719,7 @@ class SimulationResourceApi:
     ) -> ApiResponse[List[StatusMessage]]:
         """Stop a simulation.
 
+        Cancels a pending start and records a stop request for the latest run; returns an empty list. The scheduler stops the jobs within seconds. Until it does, the simulation status is STOP_REQUESTED.
 
         :param sim_id: (required)
         :type sim_id: str
@@ -745,6 +757,7 @@ class SimulationResourceApi:
             '200': "List[StatusMessage]",
             '401': "VCellHTTPError",
             '403': "VCellHTTPError",
+            '404': "VCellHTTPError",
             '500': "VCellHTTPError"
             
         }
@@ -778,6 +791,7 @@ class SimulationResourceApi:
     ) -> RESTResponseType:
         """Stop a simulation.
 
+        Cancels a pending start and records a stop request for the latest run; returns an empty list. The scheduler stops the jobs within seconds. Until it does, the simulation status is STOP_REQUESTED.
 
         :param sim_id: (required)
         :type sim_id: str
@@ -815,6 +829,7 @@ class SimulationResourceApi:
             '200': "List[StatusMessage]",
             '401': "VCellHTTPError",
             '403': "VCellHTTPError",
+            '404': "VCellHTTPError",
             '500': "VCellHTTPError"
             
         }
