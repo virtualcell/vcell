@@ -10,6 +10,7 @@ import cbit.vcell.mongodb.VCMongoMessage;
 import cbit.vcell.resource.PropertyLoader;
 import cbit.vcell.server.SimulationJobStatus;
 import cbit.vcell.server.SimulationJobStatus.SchedulerStatus;
+import cbit.vcell.solver.VCSimulationIdentifier;
 import cbit.vcell.solver.server.SimulationMessage;
 import cbit.vcell.xml.XmlHelper;
 import io.quarkus.test.junit.QuarkusTest;
@@ -374,8 +375,46 @@ public class V1RunRequestTest {
 	}
 
 	@Test
-	public void aStartRejectedAsSimulationRunningAfterACompletedRunIsFailedNotCompleted() throws Exception {
-		assertRejectedStartIsFailed(SimulationRestService.PROBLEM_SIMULATION_RUNNING, "run 1 was started on site OTHER");
+	public void aStartRejectedAsSimulationRunningShowsTheStoredStatusNotFailed() throws Exception {
+		runToCompletion();
+		start();
+		SimRunRequest pendingStart = onlyPending();
+		Assertions.assertTrue(adminDb.completeSimRunRequest(pendingStart.id(), SimRunRequest.State.REJECTED, null,
+				SimulationRestService.PROBLEM_SIMULATION_RUNNING, "run 1 was started on site OTHER", true));
+
+		Assertions.assertEquals(Status.COMPLETED, status().status(),
+				"simulation-running means another run is going: the stored status, never FAILED");
+	}
+
+	/**
+	 * The real race: a competing run (here an RPC start through sched's engine) is created after v1's active check and
+	 * before the request is inserted, so the request's baseTaskID already is that run. Sched rejects the start as
+	 * simulation-running; the v1 status must follow the running run, not report FAILED while it runs to completion.
+	 */
+	@Test
+	public void aStartThatLosesARaceToAnotherRunShowsThatRunsStatusNotFailed() throws Exception {
+		simulationRestService.setRaceHookForTesting(point -> {
+			if (point == SimulationRestService.RacePoint.START_BEFORE_INSERT) {
+				try {
+					sched.engine.onStartRequest(new VCSimulationIdentifier(simKey, owner), owner, 1, sched.schedDb,
+							SchedStandIn.discardingSession(), SchedStandIn.discardingSession());
+				} catch (Exception e) {
+					throw new RuntimeException(e);
+				}
+			}
+		});
+		start();
+		simulationRestService.setRaceHookForTesting(null);
+		SimRunRequest request = onlyPending();
+		int competingTask = sched.schedDb.getLatestSimulationJobStatus(simKey, 0).getTaskID();
+		Assertions.assertEquals(competingTask, request.baseTaskID(), "precondition: the request was recorded against the competing run");
+
+		sched.processRunRequests();
+		SimRunRequest decided = adminDb.getSimRunRequest(request.id(), true);
+		Assertions.assertEquals(SimRunRequest.State.REJECTED, decided.state());
+		Assertions.assertEquals(SimulationRestService.PROBLEM_SIMULATION_RUNNING, decided.problem());
+
+		Assertions.assertEquals(Status.WAITING, status().status(), "the running run's status, not FAILED");
 	}
 
 	/** A rejected start is superseded by a later start that sched accepts. */
