@@ -108,6 +108,46 @@ public class SimulationDispatcher {
 	public static Logger lg = LogManager.getLogger(SimulationDispatcher.class);
 	public final SimulationService simServiceImpl;
 
+	/**
+	 * What a stop does, for RPC stop and for a STOP request (docs/sched-run-request-proposal.md §3.2): the engine's
+	 * stop of this site's active jobs of the simulation, then the batch-job kill, which runs even if the first part
+	 * fails (docs/sched-stop-robustness-proposal.md, change D). Moved unchanged out of
+	 * {@link SimulationServiceImpl#stopSimulation}, so the two paths cannot drift.
+	 *
+	 * @param bReadStatus RPC stop reads and returns the simulation's status (before the kill, as it always has);
+	 *                    a STOP request does not need it
+	 * @return the simulation's status, or null if {@code bReadStatus} is false
+	 */
+	private SimulationStatus stopSimulationAndKillJobs(User user, VCSimulationIdentifier vcSimulationIdentifier, boolean bReadStatus) throws DataAccessException {
+		try {
+			try {
+				simDispatcherEngine.onStopRequest(vcSimulationIdentifier, user, simulationDatabase, dispatcherQueueSession_int);
+			} catch (VCMessagingException | SQLException e) {
+				lg.error("failed to stop simulation "+vcSimulationIdentifier, e);
+				throw new DataAccessException(e.getMessage(),e);
+			}
+			if (!bReadStatus) {
+				return null;
+			}
+			SimulationStatus simulationStatus = simulationDatabase.getSimulationStatus(vcSimulationIdentifier.getSimulationKey());
+			if (lg.isDebugEnabled()) {
+				lg.debug("stopped simulation processed for "+vcSimulationIdentifier+", status="+simulationStatus);
+			}
+			return simulationStatus;
+		} finally {
+			// kill the batch jobs even if recording the stop failed: a stop must not leave solvers running
+			// (docs/sched-stop-robustness-proposal.md, change D)
+			try {
+				String htcJobNameSubstring = "_"+vcSimulationIdentifier.getSimulationKey()+"_";
+				if (lg.isTraceEnabled()) lg.trace("killing batch jobs with jobName substring of "+htcJobNameSubstring);
+				htcProxy.killJobs(htcJobNameSubstring);
+				if (lg.isTraceEnabled()) lg.trace("killed batch jobs with jobName substring of "+htcJobNameSubstring);
+			}catch (Exception e) {
+				lg.error("failed to kill one or more simulation jobs for Simid "+vcSimulationIdentifier.getSimulationKey(), e);
+			}
+		}
+	}
+
 	public class SimulationServiceImpl implements SimulationService {
 
 		@Override
@@ -115,30 +155,7 @@ public class SimulationDispatcher {
 			if (lg.isDebugEnabled()) {
 				lg.debug("stop simulation requested for "+vcSimulationIdentifier);
 			}
-			try {
-				try {
-					simDispatcherEngine.onStopRequest(vcSimulationIdentifier, user, simulationDatabase, dispatcherQueueSession_int);
-				} catch (VCMessagingException | SQLException e) {
-					lg.error("failed to stop simulation "+vcSimulationIdentifier, e);
-					throw new DataAccessException(e.getMessage(),e);
-				}
-				SimulationStatus simulationStatus = simulationDatabase.getSimulationStatus(vcSimulationIdentifier.getSimulationKey());
-				if (lg.isDebugEnabled()) {
-					lg.debug("stopped simulation processed for "+vcSimulationIdentifier+", status="+simulationStatus);
-				}
-				return simulationStatus;
-			} finally {
-				// kill the batch jobs even if recording the stop failed: a stop must not leave solvers running
-				// (docs/sched-stop-robustness-proposal.md, change D)
-				try {
-					String htcJobNameSubstring = "_"+vcSimulationIdentifier.getSimulationKey()+"_";
-					if (lg.isTraceEnabled()) lg.trace("killing batch jobs with jobName substring of "+htcJobNameSubstring);
-					htcProxy.killJobs(htcJobNameSubstring);
-					if (lg.isTraceEnabled()) lg.trace("killed batch jobs with jobName substring of "+htcJobNameSubstring);
-				}catch (Exception e) {
-					lg.error("failed to kill one or more simulation jobs for Simid "+vcSimulationIdentifier.getSimulationKey(), e);
-				}
-			}
+			return stopSimulationAndKillJobs(user, vcSimulationIdentifier, true);
 		}
 
 		@Override
