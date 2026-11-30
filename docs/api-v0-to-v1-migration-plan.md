@@ -545,48 +545,52 @@ _Agreed with the lead architect, 2026-11-30: a formal part of the plan for the r
 
 Most of this migration is built by an agent working with a lot of autonomy (decided 2026-11-28). Tests and
 CI check what the author thought to check. So at fixed points, two fresh reviewers read the work again
-without the author's reasoning.
+without the author's reasoning:
 
-**The two reviewers.**
+- a **correctness reviewer**, looking for real bugs;
+- a **plan-conformance reviewer**, comparing the work and the documents against this plan, the style
+  guide, the designs and the recorded decisions, and reporting drift.
 
-| Reviewer | Reads | Answers |
-|---|---|---|
-| **Correctness** | the code merged since the previous round, and any PR named by a trigger below | real bugs: races, refused or lost updates, authorization gaps, error mapping, SQL that differs between Oracle and PostgreSQL, tests that would pass with the fix reverted |
-| **Plan conformance** | the same code, plus the plan, the style guide, the designs, the proposals and the recorded decisions | does what was built match the plan and the style guide; do the documents agree with each other and with the decisions; is the work in phase order; what is drifting or obsolete |
+The procedure is the lead architect's Claude Code skill `refactor-review` (`~/.claude/skills/`), with the
+agents `correctness-reviewer` and `plan-conformance-reviewer` (`~/.claude/agents/`). The parts that hold
+for anyone reviewing this migration, agent or human:
 
-**Rules for a round.**
+1. **Independent and read-only.** Reviewers read a clean checkout. They get the code, the documents and
+   the decisions, but not the author's conclusions. They report only to the author.
+2. **Every finding is verified against the code before anything changes.** A finding is recorded as
+   confirmed, refuted (with the reason), or needing the lead architect.
+3. **Fixes and corrections are PRs; drift is a question.**
+   - A confirmed bug gets a fix PR with a negative-control test.
+   - Stale documents get a docs PR.
+   - A deviation from the plan, drift, or an obsolete plan item goes to the lead architect. It never
+     becomes a silent edit.
+   - Deferred items go into one tracking issue per round.
+4. **Reviews come on top of the lead architect's gates, never instead of them.** Those gates stay: prod
+   releases (§5.1 rule 1), DDL on the shared database, and any change to sched.
 
-1. **Independent.** Each reviewer is a fresh agent. It gets the code, the documents and the decisions, but
-   not the author's conclusions or a list of suspected problems. An author's hypothesis handed to a
-   reviewer tends to come back confirmed.
-2. **Read-only.** Reviewers read a clean checkout of the commit under review. They don't edit, push, or
-   connect to any database, cluster or site.
-3. **Confidential where needed.** Reviewers report only to the author. Security findings stay out of
-   public PRs, issues and documents, and follow `docs/SECURITY-FIXES.md`.
-4. **Findings are triaged, not just filed.** Each finding is confirmed or refuted against the code before
-   anything is changed. A confirmed bug gets a fix PR. A document problem gets a docs PR. Anything deferred
-   goes into one tracking issue per round. A finding about sched's state machine or dispatch logic is a
-   hypothesis for the lead architect, never a direct fix (§4.3 review gate of the run-control design).
-5. **Recorded.** Each round adds a row to the log below.
-6. **Not a substitute for the lead architect.** Reviews come on top of the architect's gates, which stay:
-   prod releases (§5.1 rule 1), DDL on the shared database, and any change to sched.
+**Risky areas for this migration.** A PR touching any of these gets a correctness review before it
+merges:
 
-**When a round runs.**
+- sched's state machine, dispatch pass and job-row writes (`vcell-server/.../server/dispatcher/`,
+  `SimulationJobDbDriver`). Findings here go to the lead architect as hypotheses, never as direct fixes
+  (run-control design §4.3 review gate);
+- any DDL or change of meaning on the shared database (`docs/sched-run-request-proposal.md` §3.5);
+- authorization: `AccessPolicy`, `Callers`, the v0 RPC allowlist. Security findings follow
+  `docs/SECURITY-FIXES.md` and stay out of public text.
 
-- **At every phase gate:** before a phase is declared done and before the next phase's build starts.
-- **Before merging a PR that changes sched or the shared database** (state machine, dispatch, job-row
-  writes, or any DDL). The correctness reviewer reads that PR before it merges, in addition to the
-  architect's approval of its proposal.
-- **Before any release that takes migration work to prod** (R1, R2, …), covering everything the release
-  adds.
-- **As a catch-up** when about ten migration PRs have merged since the last round.
+**When a round runs:**
+
+- at every phase gate (§5);
+- before a risky-area PR merges;
+- before any release that takes migration work to prod (R1, R2, …);
+- after about ten migration PRs since the last round.
 
 **Log.**
 
-| Round | Date | Scope (merged since) | Outcome |
-|---|---|---|---|
-| 1 | 2026-11-28 | the work up to the plan review | plan corrections #2265; follow-ups issue #2266; security findings handled privately |
-| 2 | 2026-11-30 | since 2026-11-28 15:16Z (#2263–#2287; pyvcell #70, #72; vcell-fluxcd #71), plus proposals #2279 and #2288 | in progress |
+| Round | Date | Trigger | Scope (merged since / PRs) | Outcome |
+|---|---|---|---|---|
+| 1 | 2026-11-28 | request (plan review) | the work up to the plan review | plan corrections #2265; follow-ups issue #2266; security findings handled privately |
+| 2 | 2026-11-30 | request; catch-up (18 PRs incl. sched fixes) | since 2026-11-28 15:16Z (#2263–#2287; pyvcell #70, #72; vcell-fluxcd #71), plus proposals #2279 and #2288 | in progress |
 
 ---
 
