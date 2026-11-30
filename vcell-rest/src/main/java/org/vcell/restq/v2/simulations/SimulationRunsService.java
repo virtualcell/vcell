@@ -115,7 +115,7 @@ public class SimulationRunsService {
         Integer latestRun = RunTasks.latestRun(tasks);
         List<SimulationJobStatusPersistent> members = latestRun == null || run > latestRun ? List.of() : RunTasks.membersOfRun(tasks, run);
         if (members.isEmpty()) {
-            throw new ProblemException(ProblemType.NOT_FOUND, "Simulation " + simulationId + " has no run " + runId + ".");
+            throw noSuchRun(simulationId, runId);
         }
         if (run < latestRun) {
             // an older run has ended; stopping it must not touch the newer one, so nothing is recorded
@@ -127,6 +127,11 @@ public class SimulationRunsService {
             tasks = writer.readAllJobTasks(simKey);
             latestRun = RunTasks.latestRun(tasks);
             members = RunTasks.membersOfRun(tasks, run);
+            if (latestRun == null || members.isEmpty()) {
+                // the simulation was deleted meanwhile (its job rows cascade with it), or the run's rows were removed:
+                // the run is gone, as for a run that never existed (review round 4, finding 2)
+                throw noSuchRun(simulationId, runId);
+            }
             int target = run;
             if (latestRun > run) {
                 // Made by a start request sched accepted before it could be cancelled? No stop is recorded yet, so that
@@ -144,6 +149,10 @@ public class SimulationRunsService {
                 target = newer;
             }
             List<SimulationJobStatusPersistent> targetMembers = target == run ? members : RunTasks.membersOfRun(tasks, target);
+            if (targetMembers.isEmpty()) {
+                // cannot happen while target is the latest run of the same read, but a 500 is the wrong answer if it does
+                throw noSuchRun(simulationId, runId);
+            }
             VCellServerID site = targetMembers.get(0).getServerID();
             if (!VCellServerID.getSystemServerID().equals(site)) {
                 throw new ProblemException(ProblemType.WRONG_SITE, "Run " + target + " of simulation " + simulationId
@@ -210,6 +219,10 @@ public class SimulationRunsService {
 
     private static ProblemException notFound(String simulationId) {
         return new ProblemException(ProblemType.NOT_FOUND, "No simulation " + simulationId + " that you can run or stop.");
+    }
+
+    private static ProblemException noSuchRun(String simulationId, String runId) {
+        return new ProblemException(ProblemType.NOT_FOUND, "Simulation " + simulationId + " has no run " + runId + ".");
     }
 
     /** The catalogued type of a writer's refusal; the writer refuses only with these two. */
