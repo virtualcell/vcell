@@ -1,0 +1,281 @@
+# Proposal: sched carries out v2 start and stop requests (API v2 Phase 5, build step 2)
+
+**Status: proposed 2026-11-30, for review.** Nothing here is built. This is the §4.3 review gate of
+[`api-v2-run-control-design.md`](api-v2-run-control-design.md) for build step 2 (§7). Per that gate, the
+proposal states which sched code changes, which behaviour changes, and which stays. §6 lists the questions.
+
+Line numbers are from `master` at `4682c6f1b2`, after A, B1 and C of
+[`sched-status-guard-proposal.md`](sched-status-guard-proposal.md) were merged.
+
+## 1. What step 2 has to do, and what it no longer has to do
+
+Decided 2026-11-28 (design §6.2, O-1 and O-2): for **v2**, vcell-rest never writes `vc_simulationjob`.
+It records a start or stop request in a table, and sched carries the request out. v1 stays as it is (P5-21).
+
+Step 2 delivers the table and the sched side. No endpoint writes requests until build step 5, so after
+step 2 the request path is complete but not used. Tests write the rows directly.
+
+Since the design was written, two things in its §7 row 2 have changed. This proposal corrects them in the
+design document:
+
+- **"~800 deleted" no longer applies.** vcell-rest's copy of the state machine stays until v1 retires,
+  because v1 is unchanged (decided 2026-11-28, design §4.3 item 4). Step 2 deletes nothing.
+- **"§5.2 tests pass" is already true.** A (#2283) and C (#2287) fixed the v1-stop overwrite.
+  `V1StopVersusSchedCacheCharacterizationTest` is now a regression test. Step 2 does not depend on it.
+
+The design also named a new shared class, `SimulationRunControl.startRun`, holding the start rules. I
+propose **not** writing a second implementation of those rules. The request processor in §3 calls sched's
+existing engine methods. "One state machine" then means sched's own.
+
+## 2. What sched does today
+
+**Start, RPC** (`SimulationDispatcher.SimulationServiceImpl.startSimulation`, `:141`):
+
+1. `SimulationDispatcherEngine.onStartRequest(vcSimID, user, numJobs, …)` (`:71`) runs these checks:
+   - looks up the simulation with `getSimulationInfo(user, simKey)` (`:81`);
+   - applies the per-scan limit to non-admins (`:101`);
+   - for each job index, calls `SimulationStateMachine.onStartRequest` (`:401`), which refuses a
+     non-owner (`:405`) and inserts a new task row via `saveSimulationStartRequest`. That throws
+     `RuntimeException` "running already" when the job's latest task is not done (`:431`).
+2. It wakes the dispatch thread.
+3. It returns the aggregate `SimulationStatus`.
+
+A missing simulation, the per-scan limit and a wrong user are **not** exceptions. Each produces a `FAILED`
+status message with job index `-1`, sent to the client topic and returned, but never stored.
+
+**Stop, RPC** (`SimulationServiceImpl.stopSimulation`, `:114`):
+
+1. `onStopRequest` (`:124`) stops each **active** job of the simulation on this site. The state machine
+   refuses a non-owner (`:549`), sends `StopSimulation` on the service-control topic, writes `STOPPED`, and
+   sends a client message.
+2. `htcProxy.killJobs("_" + simKey + "_")` (`:132`).
+
+**The dispatch pass** (`DispatchThread`, `:286`): read all active jobs (`:306`), schedule, and dispatch the
+runnable ones. Then wait up to 5 s on `dispatcherNotifyObject` (`:395`), or sleep 1 s if anything was
+dispatched.
+
+**Threads that already use the engine:** RPC handler threads (start, stop), the dispatch thread (dispatch,
+system abort) and the worker-event consumer. The engine keeps its per-job state machines in a plain
+`HashMap` (`SimulationDispatcherEngine.java:31`). Per-job transitions are `synchronized`, but the map is
+not. I have not tried to show a failure from this and am not proposing to change it. I mention it only
+because §3.2 puts the new work on a thread that already uses the engine, so it adds no new kind of access.
+
+## 3. Proposed change
+
+### 3.1 The table `vc_simrunrequest`
+
+This is an operational table, built by following
+[`database-design-patterns.md`](database-design-patterns.md) "Summary: Creating a New Operational Table".
+The class is `cbit.vcell.messaging.db.SimRunRequestTable`, next to `SimulationJobTable`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | key (`newSeq`) | request id; processing order |
+| `simRef` | `NOT NULL` → `vc_simulation` `ON DELETE CASCADE` | the simulation |
+| `serverID` | `varchar2(20) NOT NULL` | the site whose sched carries it out, as in `vc_simulationjob` |
+| `kind` | `varchar2(8) NOT NULL` | `START` or `STOP` |
+| `ownerRef` | `NOT NULL` → `vc_userinfo` | the simulation's owner, read from the database by the writer |
+| `requesterRef` | `NOT NULL` → `vc_userinfo` | who asked (the owner, or an admin for a stop) |
+| `baseTaskID` | `integer` | for `START`: job 0's latest task id when the request was recorded, or `-1` if none (§3.4) |
+| `runID` | `integer` | for `STOP`: the run to stop. For an accepted `START`: the run it created |
+| `state` | `varchar2(10) NOT NULL` | `PENDING`, `ACCEPTED` or `REJECTED` |
+| `problem` | `varchar2(64)` | for `REJECTED`: the problem slug (`simulation-running`, `too-many-jobs`, `not-found`) |
+| `detail` | `varchar2(1000)` | human-readable reason, for the problem's `detail` |
+| `createDate` | `date NOT NULL` | database clock |
+| `processDate` | `date` | when sched decided it |
+
+- **Indexes:** `(serverID, state, id)` for sched's poll, and `simRef`.
+- **DDL:** generated PostgreSQL in `init.sql` (`AdminCli db-create-script`). Oracle DDL by hand in the
+  PR description and the database document, applied to dev before the code reaches dev.
+- **`ON DELETE CASCADE` on `simRef`:** a deleted simulation drops its requests. Requests are operational and
+  short-lived, so there is no history to keep.
+- **Cleanup** (rows older than about 24 h) arrives with the writer in step 5, in the vcell-rest scheduled job
+  the design already plans for the event log (§3.4). Before step 5, nothing writes rows.
+
+### 3.2 Sched processes requests at the start of each dispatch pass
+
+There is one new class, `cbit.vcell.message.server.dispatcher.RunRequestProcessor`. The dispatch thread
+calls it as the **first** step of each pass, before it reads the active jobs, so a start that it accepts is
+dispatched in the same pass. It works like this:
+
+1. It reads up to 50 `PENDING` rows for this site (`VCellServerID.getSystemServerID()`), in id order.
+2. It handles them one at a time. An exception in one request is logged and leaves that row `PENDING` for
+   the next pass, as a dispatch failure does today. It never ends the pass.
+3. It records each outcome with a conditional update, `… WHERE id = ? AND state = 'PENDING'`.
+
+The dispatch pass itself (scheduling, dispatch, waiting) does not change. The wait stays 5 s, so a
+request waits at most about 5 s. vcell-rest cannot wake sched's thread, and I am not proposing a channel for
+that (it was option B of O-1).
+
+**START** (owner `O`, simulation `S`):
+
+1. Look up `S`'s `SimulationRep`. If it is missing, record `REJECTED not-found`. This needs one new read
+   method on `SimulationDatabase`, `getSimulationRep(KeyValue)`, which delegates to
+   `DatabaseServerImpl.getSimulationRep` as vcell-rest does.
+2. Check whether the request was already carried out (§3.4). If it was, record `ACCEPTED` with that run.
+3. If any job of `S`'s latest run is active, record `REJECTED simulation-running`.
+4. If `O` is not an admin and `S`'s scan count is above `maxJobsPerScan`, record `REJECTED too-many-jobs`.
+   Admin comes from the database's special users, as in the engine.
+5. Otherwise call the **existing**
+   `simDispatcherEngine.onStartRequest(new VCSimulationIdentifier(S, O), O, scanCount, …)`, unchanged and
+   with the same sessions the RPC path uses. Then record `ACCEPTED` with `runID = newTaskID >> 4`, read
+   back from job 0.
+6. If the engine still refuses (an RPC start of the same simulation won a race, so it throws "running
+   already"), record `REJECTED simulation-running`.
+
+Steps 1, 3 and 4 repeat checks the engine also makes. They are here so the processor can give a reason the
+API can map (a problem slug), where the engine would only produce an unstored `FAILED` status message.
+The engine's own checks still run and still decide.
+
+**STOP** (owner `O`, simulation `S`, run `R`):
+
+1. If `S` has no active job whose task id is in run `R`, record `ACCEPTED` and do nothing. The run has
+   already ended, and the design specifies that a stop of an ended run is a no-op (§2.5).
+2. Otherwise do exactly what RPC stop does: `simDispatcherEngine.onStopRequest(new VCSimulationIdentifier(S, O), O, …)`
+   and then `htcProxy.killJobs("_" + S + "_")`. To keep the two paths from drifting, I would move those two
+   calls out of `SimulationServiceImpl.stopSimulation` into one private method that both call. That is a
+   move, not a change, and RPC behaves as before.
+3. Record `ACCEPTED`.
+
+**Why the dispatch thread and not a new thread:** the dispatch thread already calls the engine and already
+reads the database every 5 s. Starts it accepts are dispatched in the same pass without waiting for a
+wake-up. A separate thread would be a fourth concurrent user of the engine's map (§2).
+
+### 3.3 The owner as the acting user
+
+Sched's state machine refuses a start or stop by anyone but the owner (`:405`, `:549`). The processor always
+passes the **owner** as the acting user, and records who actually asked in `requesterRef`.
+
+- For starts the two are always the same: the design allows only the owner to start (P5-6).
+- For stops, the design lets an admin stop any run (P5-6). vcell-rest authorizes that (design §2.4) and
+  records the admin as requester. Sched then runs the stop as the owner.
+
+The state machine's owner check stays as it is and still guards the RPC path. **This is question Q1.**
+
+### 3.4 A request is carried out at most once
+
+The request row and the new task rows are written in separate transactions. The rows are written by the
+engine, which I am not changing. So sched could stop between inserting the task rows and marking the
+request `ACCEPTED`. If it then reprocessed the request after a restart, the run would most likely still be
+active and the request would be wrongly `REJECTED simulation-running`. If the run had already ended, a second
+run would start.
+
+`baseTaskID` prevents both outcomes. The writer stores job 0's latest task id when it records the request.
+In START step 2, the processor compares the **run** of job 0's latest task now (`taskID >> 4`) with the run of
+`baseTaskID`. It compares runs, not raw task ids, because a retry raises the low four bits of the task id
+within the same run (`SimulationStatus` task-id layout):
+
+- if the run is higher, a run has started since the request. That run is either the one this request made before
+  a crash, or one that an RPC start from the same owner made in between. Either way the owner asked for a
+  run and has one, so the request is `ACCEPTED` with that run's id.
+- if it is the same, nothing has started yet, and the request is processed.
+
+This needs no clock comparison (sched's `submitDate` is the JVM clock, `createDate` the database's) and no
+change to `vc_simulationjob`.
+
+STOP needs no such guard: stopping a stopped run is a no-op.
+
+### 3.5 Behind a runtime switch until the Oracle DDL is applied
+
+If sched polled a table that does not exist, every pass would log an error. So the processor runs only when
+`vcell.sched.runRequests.enabled=true`, with a default of **false**. Each site turns it on after its DDL is
+applied. If the table cannot be read, the processor logs once per hour and the pass continues. Dispatch
+never depends on the request table. **This is question Q3.**
+
+### 3.6 What does not change
+
+- `SimulationStateMachine`: no line changes.
+- `SimulationDispatcherEngine`: no line changes.
+- The dispatch pass's scheduling, dispatch, wait and sleep; the `ZombieKiller`; the
+  `TerminalStateReporter`; the queue flusher; worker-event handling, including B1.
+- RPC start and stop. The stop body moves into a shared private method, with no change in behaviour.
+- v0 REST start and stop, which forward to sched over RPC.
+- v1 start and stop in vcell-rest, including its copy of the state machine.
+- The client-topic messages. A start or stop through a request sends the same `StatusMessage`s as one
+  through RPC, so desktops listening on v0 `/events` see v2-started runs.
+
+### 3.7 What changes in behaviour
+
+- When the switch is on, sched reads `vc_simrunrequest` once per pass. That is one indexed query every
+  5 s or less per site, and it returns nothing until step 5.
+- A request recorded by any process for this site is carried out within about 5 s. That is the new path
+  O-1/O-2 decided on.
+- Nothing else. No existing caller writes requests.
+
+## 4. The writer side in step 2
+
+To make the table testable without an endpoint, step 2 adds:
+
+- `AdminDBTopLevel.insertSimRunRequest(...)` (reads `baseTaskID` in the same transaction);
+- `getPendingSimRunRequests(serverID, limit)`;
+- `completeSimRunRequest(id, state, runID, problem, detail)` (the conditional update);
+- `getSimRunRequest(id)`;
+- the `SimRunRequestDbDriver` methods behind them.
+
+vcell-rest calls the insert and the get in step 5. Sched calls the other two.
+
+## 5. Tests
+
+**`SimRunRequestTable` and the driver, on PostgreSQL:**
+
+- insert, then read pending rows by site and order;
+- the conditional update changes one row once and zero rows the second time;
+- `ON DELETE CASCADE` from `vc_simulation`.
+
+The same tests run in the `Oracle_IT` group.
+
+**`RunRequestProcessorTest`** (sched's test setup: `SimulationDispatcherTest`'s mocked HTC proxy and message
+session, and the PostgreSQL database), one case each:
+
+- a START creates `scanCount` task rows in one pass and ends `ACCEPTED` with the run id, and the same pass
+  dispatches the new jobs;
+- a START while a run is active ends `REJECTED simulation-running`, with no new rows;
+- a START over the limit ends `REJECTED too-many-jobs` for a non-admin and `ACCEPTED` for an admin owner;
+- a START for a deleted simulation leaves no request (cascade); for a simulation missing at processing
+  time it ends `REJECTED not-found`;
+- **a crash after the engine but before the update:** reprocessing ends `ACCEPTED` with the same run and
+  creates no second run (§3.4);
+- a STOP of an active run sends one `StopSimulation`, calls `killJobs("_<simKey>_")` once, writes
+  `STOPPED`, and ends `ACCEPTED`; a STOP of an ended run ends `ACCEPTED` with no message and no kill;
+- a STOP recorded by an admin for another user's run stops it (§3.3);
+- another site's request is left `PENDING`;
+- one failing request does not stop the next one or the pass;
+- with the switch off, the table is never read.
+
+**Unchanged:** all existing `SimulationStateMachineTest`, `SimulationDispatcherTest` and the vcell-rest v1
+tests, unmodified.
+
+**RPC stop after the refactor:** the existing stop test, plus one asserting the same calls in the same order
+as before.
+
+**Negative control:** each processor test fails with the processor call removed from the pass, and the §3.4
+test fails without the `baseTaskID` check.
+
+## 6. Questions
+
+**Q1. An admin stop runs as the owner (§3.3).** Recommended default: **yes**. vcell-rest checks that the
+caller is an admin, the request records the admin as requester, and sched passes the owner to
+`onStopRequest`. The alternative is to give the state machine's stop an admin exception. I'd rather not
+touch it, since admins today stop jobs through the broker CLI and not through the state machine.
+
+**Q2. Processing on the dispatch thread, first in each pass, at most 50 requests per pass (§3.2).**
+Recommended default: **yes**. The alternative, a separate thread, is a new concurrent user of the engine.
+
+**Q3. A runtime switch, default off, turned on per site after its DDL (§3.5).** Recommended default:
+**yes**. The alternative is to require the DDL before any site gets the new image. That ties a sched
+release to a manual Oracle step.
+
+**Q4. Anything sched does that this would get wrong?** In particular:
+
+- Is it safe to assume that only the latest run of a simulation can have active jobs? Starts are refused
+  while any job of the latest task is active, so I read it as safe.
+- Is there a reason a start should **not** be dispatched in the same pass that accepted it?
+
+## 7. Size and order
+
+| PR | Contents | Size |
+|---|---|---|
+| 2a | `SimRunRequestTable`, driver, `AdminDBTopLevel` methods, `init.sql`, Oracle DDL, `database-design-patterns.md` entry, store tests | ~350 lines plus ~200 test |
+| 2b | `RunRequestProcessor`, the one-line call in the pass, the switch, `SimulationDatabase.getSimulationRep`, the stop refactor, processor tests | ~250 lines plus ~400 test |
+
+2b is stacked on 2a. Both can reach dev before any v2 endpoint exists, with the switch on after dev's DDL.
