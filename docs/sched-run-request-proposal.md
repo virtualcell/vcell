@@ -1,7 +1,8 @@
 # Proposal: sched carries out v2 start and stop requests (API v2 Phase 5, build step 2)
 
 **Status: decided 2026-11-30.** Q1–Q5 are answered (§6). Step 2a is built and merged (#2298), and the lead architect
-approved applying its DDL the same day. Steps 2b and 2c are not built yet. This is the §4.3 review gate of
+approved applying its DDL the same day. Step 2b is built (`RunRequestProcessor`, branch
+`api-v2/p5-step2b-run-request-processor`; see "As built in 2b" in §3.2). Step 2c is not built yet. This is the §4.3 review gate of
 [`api-v2-run-control-design.md`](api-v2-run-control-design.md) for build step 2 (§7). Per that gate, the
 proposal states which sched code changes, which behaviour changes, and which stays. §6 lists the questions.
 
@@ -178,6 +179,27 @@ reads the database every 5 s. Starts it accepts are
 scheduled in the same pass, without waiting for a wake-up. Their `WAITING` rows go through the same
 `BatchScheduler.schedule` as every other job (slots, quotas, priorities), so they are dispatched in that pass
 only if runnable (Q4, decided). A separate thread would be a fourth concurrent user of the engine's map (§2).
+
+**As built in 2b.** Two points the steps above leave open, decided while building:
+
+- *START step 6.* When the engine refuses (it throws "running already", or its insert hits
+  `sim_job_task_unique`), the processor decides the request again with steps 2 and 3 from what is stored now. A
+  newer run of this site, made by an RPC start or by a second sched (the rolling-restart case below), makes it
+  `ACCEPTED` with that run, as §3.4 says for a run made "in between"; a newer run of another site, or an active
+  run that is not newer, makes it `REJECTED simulation-running`. Otherwise the error is logged and the row stays
+  `PENDING`. If the engine returns without creating a run (its unstored `FAILED` cases), the row stays `PENDING`
+  and the next pass decides it (normally `not-found` at step 1).
+- *STOP of a run newer than the latest* (no such run, a writer error) is `REJECTED not-found`, with no message and
+  no kill.
+- *A start cancelled while sched carries it out* (found by the 2c builder). A v1 stop can mark the PENDING start
+  `REJECTED cancelled` after the engine inserted the new run and before sched records `ACCEPTED`. The STOP that
+  vcell-rest records then targets the run that was latest before, so nothing would stop the new one. When recording
+  an accepted start returns `false`, the processor re-reads the request; if it is `REJECTED cancelled`, it stops
+  the run it just created exactly as a STOP of the latest run does (engine `onStopRequest` and the site-filtered
+  `killJobs`) and logs it. Any other `false` is logged and not acted on.
+
+The shared stop method (`SimulationDispatcher.stopSimulationAndKillJobs`) takes a flag: RPC stop still reads and
+returns the status between the engine's stop and the kill, exactly as before; a STOP request skips that read.
 
 **Relation to #2290** (sched stop robustness, proposed the same day). That proposal's change D makes a
 stop survive a job that finishes during it, E stops any solver that reports for a task the database shows

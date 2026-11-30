@@ -535,6 +535,10 @@ accounts (through `vcell_role`) the same access they have to every other table.
 Start and stop requests that vcell-rest records and sched carries out
 (`docs/sched-run-request-proposal.md` §3.1, §3.4, §3.5). Java definition: `cbit.vcell.messaging.db.SimRunRequestTable`;
 SQL: `SimRunRequestDbDriver`; tests: `SimRunRequestSqlTest` (Oracle_IT, Oracle and PostgreSQL).
+Reader (step 2b): sched's `cbit.vcell.message.server.dispatcher.RunRequestProcessor`, at the start of every dispatch
+pass: one poll on `simrunreq_poll` for this site's `PENDING` rows (at most 50, in id order), then one conditional
+update per decided row. Its tests: `RunRequestProcessorTest` (Fast) and `RunRequestProcessorPostgresTest` (Oracle_IT
+group, PostgreSQL only: two scheds deciding one request against the real table and `vc_simulationjob`).
 
 A new table, so additive (rule 1). Prod's release never reads or writes it, and `db-compare-schema` on prod's
 release does not report extra tables. All three foreign keys cascade and are indexed (rule 3): prod deleting a
