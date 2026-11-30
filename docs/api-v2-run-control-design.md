@@ -4,7 +4,7 @@ Status: **proposed** 2026-11-28; **in progress** 2026-11-30. Built so far: step 
 and D–G (#2283–#2287, #2294–#2296; [`sched-status-guard-proposal.md`](sched-status-guard-proposal.md),
 [`sched-stop-robustness-proposal.md`](sched-stop-robustness-proposal.md)); step 2 (2a #2298, 2b #2303, 2c #2302;
 DDL applied 2026-11-30; [`sched-run-request-proposal.md`](sched-run-request-proposal.md)); step 4 (#2299; §2.2
-"As built in step 4"); D-16's capabilities endpoint (#2297). Step 3 is proposed in #2300. It designs plan Phase 5
+"As built in step 4"); step 6 (#2317; §2.6 "As built in step 6"); D-16's capabilities endpoint (#2297). Step 3 is proposed in #2300. It designs plan Phase 5
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5) under the rules of
 [`api-style-guide.md`](api-style-guide.md), and follows the pilot's patterns (`GET`/`PUT
 /api/v2/users/me/preferences`, PR #2275: `org.vcell.restq.v2`, `vcell-api-dto`, `vcell-api-mapping`, the
@@ -850,7 +850,7 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
 | 3 | Event log store | `EventLogTable`, DbDriver/TopLevel methods (insert with the status update; poll; cleanup), multi-column index helper, `init.sql` regenerated, Oracle DDL, sched writes `simulation-job` events (with JMS unchanged), cleanup job; §5.4 store tests | ~700 | proposed (#2300) |
 | 4 | DTOs and mappers | `org.vcell.api.dto.simulations`/`events` records, catalogue entries, mappers and round-trip tests; style guide amendments (§1.1 stop action, §9.2 `410`, D-11 rule) | ~700 | built (#2299) |
 | 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients. **Depends on:** #2 and #4–#6 need the reachability check of style §10.4 (`AccessPolicy.canReadResults`), which is built in its own step ahead of Phase 3 (plan §5, "AccessPolicy"; decided 2026-11-30). #1, #3 and #12 (start, stop, request) need only owner/admin checks and can be built before it | ~1,000 | not started |
-| 6 | Job queries | #7, #8 with keyset paging and admin check; tests | ~500 | not started |
+| 6 | Job queries | #7, #8 with keyset paging and admin check; tests | ~500 | built (#2317); proposed indexes not applied (database-design-patterns.md DDL log) |
 | 7 | Events endpoint | #9 (cursor, settle, expiry), export pod writer, announcement #10/#11 and `vc_announcement`; tests | ~800 | not started |
 | 8 | Desktop | v2 `SimulationController` facade in vcell-apiclient, capability check, document-scoped preload, v2 events with v0 fallback, `410` resync; facade tests | ~800 | not started |
 | 9 | vcell-admin CLI | `showjobs` on #8 | ~100 | not started |
