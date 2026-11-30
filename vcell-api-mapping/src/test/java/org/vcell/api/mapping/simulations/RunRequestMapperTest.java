@@ -2,7 +2,6 @@ package org.vcell.api.mapping.simulations;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -96,10 +95,13 @@ public class RunRequestMapperTest {
         }
     }
 
+    /** A row a newer writer recorded must stay readable (style §2.2 rule 1): its kind or state is 'unknown'. */
     @Test
-    public void aKindOrStateThisServerDoesNotKnowIsRefused() {
-        assertThrows(IllegalArgumentException.class, () -> map("UNKNOWN", "PENDING", null, null, null, null));
-        assertThrows(IllegalArgumentException.class, () -> map("START", "UNKNOWN", null, null, null, null));
+    public void aKindOrStateThisServerDoesNotKnowIsUnknown() {
+        assertEquals(RunRequestKind.UNKNOWN, map("UNKNOWN", "PENDING", null, null, null, null).kind());
+        SimulationRunRequest unknownState = map("START", "UNKNOWN", null, "something", "detail", PROCESSED);
+        assertEquals(RunRequestState.UNKNOWN, unknownState.state());
+        assertNull(unknownState.problem());
     }
 
     @Test

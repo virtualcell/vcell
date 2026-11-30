@@ -46,7 +46,8 @@ public final class RunRequestMapper {
      * @param requestedAt  when the request was recorded
      * @param processedAt  when it was decided; null while pending
      * @param instance     the request's own path, the {@code instance} of a rejection's problem
-     * @throws IllegalArgumentException for a kind or state this server does not know (a row from a newer writer)
+     * A kind or state this server does not know (a row from a newer writer, read as {@code UNKNOWN}) is answered as
+     * {@code unknown}, not refused (style §2.2 rule 1): one such row must not make the request unreadable.
      */
     public static SimulationRunRequest toDto(String requestId, String simulationId, String storedKind,
                                              String storedState, Integer runId, String problemSlug, String detail,
@@ -54,7 +55,7 @@ public final class RunRequestMapper {
         RunRequestKind kind = switch (String.valueOf(storedKind)) {
             case "START" -> RunRequestKind.START;
             case "STOP" -> RunRequestKind.STOP;
-            default -> throw new IllegalArgumentException("unknown stored run request kind " + storedKind);
+            default -> RunRequestKind.UNKNOWN;
         };
         RunRequestState state;
         Problem problem = null;
@@ -69,7 +70,7 @@ public final class RunRequestMapper {
                     problem = rejection(problemSlug, detail, instance);
                 }
             }
-            default -> throw new IllegalArgumentException("unknown stored run request state " + storedState);
+            default -> state = RunRequestState.UNKNOWN;
         }
         return new SimulationRunRequest(requestId, simulationId, kind, state,
                 runId == null ? null : Integer.toString(runId), problem, toDto(requestedAt), toDto(processedAt));

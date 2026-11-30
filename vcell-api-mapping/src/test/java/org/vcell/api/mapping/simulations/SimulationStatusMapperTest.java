@@ -201,6 +201,16 @@ public class SimulationStatusMapperTest {
         assertEquals("3", run.jobs().get(1).runId(), "each job keeps its own task's run");
     }
 
+    /** ownerId and ownerName are required on the wire: a run is never mapped without them. */
+    @Test
+    public void aRunIsNeverMappedWithoutItsOwnersIdAndName() {
+        SimulationStatus status = new SimulationStatus(new SimulationJobStatus[]{job(0, SchedulerStatus.RUNNING, "r", false)});
+        assertThrows(IllegalArgumentException.class, () -> SimulationStatusMapper.toRunDto(status, null, false, true));
+        assertThrows(IllegalArgumentException.class, () -> SimulationStatusMapper.toRunDto(status,
+                new org.vcell.util.document.User(null, OWNER.getID()), false, true));
+        assertEquals(OWNER.getName(), SimulationStatusMapper.toRunDto(status, OWNER, false, true).ownerName());
+    }
+
     @Test
     public void aJobInAStateThisClientDoesNotKnowCannotBeAggregated() {
         SimulationJob future = new SimulationJob("1", "0", 0, "0", JobState.UNKNOWN, null, null, null, null, null,
