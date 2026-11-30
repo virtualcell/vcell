@@ -18,6 +18,7 @@
 __version__ = "1.0.0"
 
 # import apis into sdk package
+from vcell_client.api.admin_api import AdminApi
 from vcell_client.api.admin_resource_api import AdminResourceApi
 from vcell_client.api.bio_model_resource_api import BioModelResourceApi
 from vcell_client.api.export_resource_api import ExportResourceApi
@@ -29,6 +30,7 @@ from vcell_client.api.optimization_resource_api import OptimizationResourceApi
 from vcell_client.api.publication_resource_api import PublicationResourceApi
 from vcell_client.api.server_api import ServerApi
 from vcell_client.api.simulation_resource_api import SimulationResourceApi
+from vcell_client.api.simulations_api import SimulationsApi
 from vcell_client.api.solver_resource_api import SolverResourceApi
 from vcell_client.api.users_resource_api import UsersResourceApi
 from vcell_client.api.users_accounts_api import UsersAccountsApi
@@ -69,6 +71,7 @@ from vcell_client.models.curve import Curve
 from vcell_client.models.curve_selection_info import CurveSelectionInfo
 from vcell_client.models.data_identifier import DataIdentifier
 from vcell_client.models.detailed_state import DetailedState
+from vcell_client.models.document_link import DocumentLink
 from vcell_client.models.domain import Domain
 from vcell_client.models.export_event import ExportEvent
 from vcell_client.models.export_progress_type import ExportProgressType
@@ -91,6 +94,7 @@ from vcell_client.models.htc_job_id import HtcJobID
 from vcell_client.models.human_readable_export_data import HumanReadableExportData
 from vcell_client.models.i_size import ISize
 from vcell_client.models.identity import Identity
+from vcell_client.models.job_state import JobState
 from vcell_client.models.math_model_child_summary import MathModelChildSummary
 from vcell_client.models.math_model_summary import MathModelSummary
 from vcell_client.models.math_type import MathType
@@ -118,7 +122,9 @@ from vcell_client.models.specialclaim import SPECIALCLAIM
 from vcell_client.models.sampled_curve import SampledCurve
 from vcell_client.models.scheduler_status import SchedulerStatus
 from vcell_client.models.simulation_execution_status_record import SimulationExecutionStatusRecord
+from vcell_client.models.simulation_job_page import SimulationJobPage
 from vcell_client.models.simulation_job_status_record import SimulationJobStatusRecord
+from vcell_client.models.simulation_job_summary import SimulationJobSummary
 from vcell_client.models.simulation_message import SimulationMessage
 from vcell_client.models.simulation_queue_entry_status_record import SimulationQueueEntryStatusRecord
 from vcell_client.models.simulation_queue_id import SimulationQueueID
