@@ -2,6 +2,7 @@ package cbit.vcell.message.server.dispatcher;
 
 import cbit.vcell.message.VCMessageSession;
 import cbit.vcell.message.messages.StatusMessage;
+import cbit.vcell.message.server.htc.HtcProxy;
 import cbit.vcell.messaging.db.SimRunRequest;
 import cbit.vcell.modeldb.AdminDBTopLevel;
 import cbit.vcell.modeldb.SimulationRep;
@@ -46,8 +47,10 @@ import java.util.function.LongSupplier;
  *   <li>An exception in one request leaves that row PENDING for the next pass and never ends the pass. It is logged
  *       with a stack trace at most once per hour per request. A request that can never be carried out (malformed,
  *       or of a kind this sched does not know) is REJECTED internal-error instead of staying PENDING.</li>
- *   <li>A START is ACCEPTED only with a complete run of this site (every job of the scan); a partial run is stopped and
- *       the request REJECTED internal-error.</li>
+ *   <li>A START is ACCEPTED only with a complete run of this site (every job of the scan has a task of this start;
+ *       see {@link #acceptOwnRun} and {@link #acceptFoundRun} for how a job is matched to a start); a partial run is
+ *       stopped and the request REJECTED internal-error.</li>
+ *   <li>The row is read again right before the engine is called, so a start cancelled after the poll creates no run.</li>
  *   <li>A request is carried out at most once: a START compares job 0's latest run with the run of the
  *       {@code baseTaskID} recorded with the request (§3.4).</li>
  *   <li>If the table cannot be read, the failure is logged at most once per hour and the pass goes on (§3.5).</li>
@@ -135,6 +138,20 @@ public class RunRequestProcessor {
 	private final Map<KeyValue, Long> lastRequestFailureLog = new HashMap<>();
 	/** per PENDING request: when this sched first saw its run incomplete while another process may still be creating it */
 	private final Map<KeyValue, Long> incompleteRunFirstSeen = new HashMap<>();
+
+	/**
+	 * The processor as sched builds it (SimulationDispatcher): its STOP does exactly what RPC stop does, through
+	 * {@code SimulationDispatcher.stopSimulationAndKillJobs} (the engine's onStopRequest, then the site-filtered
+	 * {@code htcProxy.killJobs}). Public so that tests elsewhere (vcell-rest) drive the real processor.
+	 */
+	public static RunRequestProcessor create(RunRequestStore store, SimulationDatabase simulationDatabase,
+											 SimulationDispatcherEngine simDispatcherEngine, VCMessageSession dispatcherQueueSession,
+											 HtcProxy htcProxy) {
+		return new RunRequestProcessor(store, simulationDatabase, simDispatcherEngine, dispatcherQueueSession,
+				(owner, vcSimID) -> SimulationDispatcher.stopSimulationAndKillJobs(simDispatcherEngine, simulationDatabase,
+						dispatcherQueueSession, htcProxy, owner, vcSimID, false),
+				System::currentTimeMillis);
+	}
 
 	RunRequestProcessor(RunRequestStore store, SimulationDatabase simulationDatabase, SimulationDispatcherEngine simDispatcherEngine,
 						VCMessageSession dispatcherQueueSession, StopAction stopAction, LongSupplier clock) {
@@ -247,21 +264,31 @@ public class RunRequestProcessor {
 			return;
 		}
 
+		// The poll may be seconds old: a v1 stop may have cancelled the start since, or another sched decided it.
+		// Read the row again right before creating a run, so a cancelled start creates none.
+		SimRunRequest current = store.getSimRunRequest(request.id());
+		if (current == null || current.state() != SimRunRequest.State.PENDING) {
+			lg.info("start request {} of simulation {} is no longer PENDING ({}); not started", request.id(), simKey,
+					current == null ? "deleted" : current.state() + " " + current.problem());
+			return;
+		}
+
 		// 5. the engine's existing start, exactly as RPC start calls it, with the owner as the acting user (§3.3). The
-		// database is wrapped only to count the rows this start inserts.
+		// database is wrapped only to keep the rows this start inserts: one new task per job, each numbered from that
+		// job's own latest task (SimulationStateMachine.saveSimulationStartRequest), so the jobs of a scan can be at
+		// different runs.
 		VCSimulationIdentifier vcSimID = new VCSimulationIdentifier(simKey, owner);
-		InsertCountingSimulationDatabase counting = new InsertCountingSimulationDatabase(simulationDatabase);
+		InsertCountingSimulationDatabase inserts = new InsertCountingSimulationDatabase(simulationDatabase);
 		List<StatusMessage> statusMessages;
 		try {
-			statusMessages = simDispatcherEngine.onStartRequest(vcSimID, owner, scanCount, counting,
+			statusMessages = simDispatcherEngine.onStartRequest(vcSimID, owner, scanCount, inserts,
 					dispatcherQueueSession, dispatcherQueueSession);
 		} catch (Exception e) {
-			if (counting.getInserted() > 0) {
+			if (inserts.getInserted() > 0) {
 				// the engine failed after inserting rows: the run in the table is this start's own, possibly partial
 				lg.warn("start request {} of simulation {}: the engine failed after inserting {} of {} jobs: {}",
-						request.id(), simKey, counting.getInserted(), scanCount, e.getMessage());
-				SimulationJobStatus job0 = simulationDatabase.getLatestSimulationJobStatus(simKey, 0);
-				acceptRun(request, simRep, runOf(job0.getTaskID()), true);
+						request.id(), simKey, inserts.getInserted(), scanCount, e.getMessage());
+				acceptOwnRun(request, simRep, inserts);
 				return;
 			}
 			// 6. the engine refused before inserting anything: another start (RPC, or a second sched during a rolling
@@ -272,55 +299,88 @@ public class RunRequestProcessor {
 			}
 			throw e;
 		}
-		SimulationJobStatus job0 = simulationDatabase.getLatestSimulationJobStatus(simKey, 0);
-		if (counting.getInserted() == 0 || job0 == null || runOf(job0.getTaskID()) <= baseRun || !isThisSite(job0)) {
-			// The engine created no run of this site. It refuses some starts without throwing: it sends an unstored
-			// FAILED status and inserts nothing (simulation unreadable, per-scan limit). Job 0's latest run is then the
-			// previous one, which must not be recorded as this start's run.
+		if (inserts.getInserted() == 0) {
+			// The engine created no run. It refuses some starts without throwing: it sends an unstored FAILED status
+			// and inserts nothing (simulation unreadable, per-scan limit). Job 0's latest run is then the previous
+			// one, which must not be recorded as this start's run.
 			rejectStartTheEngineRefused(request, simKey, baseRun, describe(statusMessages));
 			return;
 		}
-		acceptRun(request, simRep, runOf(job0.getTaskID()), true);
+		acceptOwnRun(request, simRep, inserts);
 	}
 
 	/**
-	 * Records an accepted START with run {@code run} of this site, after checking that the run is complete: every job
-	 * of the scan has a task of that run on this site. A partial run (the engine failed midway, or a sched crashed while
-	 * inserting) is stopped and the request is REJECTED internal-error.
-	 *
-	 * @param createdHere true if this processor's own engine call inserted the run's rows. A partial run created by
-	 *                    another process may still be being inserted (a second sched in a rolling restart), so it is
-	 *                    only stopped after it has stayed partial for {@link #incompleteRunGraceMs}; until then the
-	 *                    request stays PENDING.
+	 * Completeness of a run this start's own engine call created, judged per job: every job of the scan must have
+	 * received a new task from this call. (Each job's task is numbered from that job's own latest task, so the jobs
+	 * need not share a run number; the run recorded is job 0's.) A partial run is stopped at once.
 	 */
-	private void acceptRun(SimRunRequest request, SimulationRep simRep, int run, boolean createdHere) throws Exception {
+	private void acceptOwnRun(SimRunRequest request, SimulationRep simRep, InsertCountingSimulationDatabase inserts) throws Exception {
+		int scanCount = simRep.getScanCount();
+		int created = 0;
+		for (int jobIndex = 0; jobIndex < scanCount; jobIndex++) {
+			if (inserts.getInserted(jobIndex) != null) {
+				created++;
+			}
+		}
+		SimulationJobStatus job0 = inserts.getInserted(0);
+		int run = job0 == null ? -1 : runOf(job0.getTaskID());
+		decideRun(request, simRep, run, created);
+	}
+
+	/**
+	 * Completeness of a run found in the table (made by another process: a second sched, an RPC start, or this sched
+	 * before a crash), judged per job. {@code job0} is job 0's latest task, of this site, newer than the request.
+	 *
+	 * <p>Job j belongs to the same start when its latest task is on this site and was submitted at or after job 0's new
+	 * task. The engine inserts job 0 first and the other jobs after it, in one loop of one sched, so their submit dates
+	 * (that sched's clock) are not earlier than job 0's; every task of an earlier start was submitted before this start
+	 * began. The comparison holds when the stored dates are truncated to seconds (Oracle DATE). It is wrong only if
+	 * that sched's clock stepped back during the loop, or an earlier start's task of job j was submitted in the same
+	 * second as this start's job 0.
+	 *
+	 * <p>A run that is partial may still be being inserted by another process, so it is stopped only after it has
+	 * stayed partial for {@link #incompleteRunGraceMs}; until then the request stays PENDING.
+	 */
+	private void acceptFoundRun(SimRunRequest request, SimulationRep simRep, SimulationJobStatus job0) throws Exception {
+		KeyValue simKey = request.simKey();
+		int scanCount = simRep.getScanCount();
+		int created = 1; // job 0
+		for (int jobIndex = 1; jobIndex < scanCount; jobIndex++) {
+			SimulationJobStatus job = simulationDatabase.getLatestSimulationJobStatus(simKey, jobIndex);
+			if (job != null && isThisSite(job) && job.getSubmitDate() != null && job0.getSubmitDate() != null
+					&& !job.getSubmitDate().before(job0.getSubmitDate())) {
+				created++;
+			}
+		}
+		if (created < scanCount) {
+			long now = clock.getAsLong();
+			Long firstSeen = incompleteRunFirstSeen.putIfAbsent(request.id(), now);
+			if (firstSeen == null) {
+				firstSeen = now;
+			}
+			if (now - firstSeen < incompleteRunGraceMs) {
+				throw new IllegalStateException("the run started at task " + job0.getTaskID() + " has " + created + " of " + scanCount
+						+ " jobs; waiting for the process that creates it");
+			}
+		}
+		decideRun(request, simRep, runOf(job0.getTaskID()), created);
+	}
+
+	/**
+	 * Records the START: ACCEPTED with {@code run} if all {@code scanCount} jobs were created, otherwise the partial run
+	 * is stopped (as for a cancel: onStopRequest and the site-filtered kill) and the request REJECTED internal-error.
+	 * If the ACCEPTED cannot be recorded because the start was cancelled meanwhile, the run is stopped.
+	 */
+	private void decideRun(SimRunRequest request, SimulationRep simRep, int run, int created) throws Exception {
 		KeyValue simKey = request.simKey();
 		User owner = simRep.getOwner();
 		VCSimulationIdentifier vcSimID = new VCSimulationIdentifier(simKey, owner);
 		int scanCount = simRep.getScanCount();
-		int jobsOfRun = 0;
-		for (int jobIndex = 0; jobIndex < scanCount; jobIndex++) {
-			SimulationJobStatus job = simulationDatabase.getLatestSimulationJobStatus(simKey, jobIndex);
-			if (job != null && runOf(job.getTaskID()) == run && isThisSite(job)) {
-				jobsOfRun++;
-			}
-		}
-		if (jobsOfRun < scanCount) {
-			if (!createdHere) {
-				long now = clock.getAsLong();
-				Long firstSeen = incompleteRunFirstSeen.putIfAbsent(request.id(), now);
-				if (firstSeen == null) {
-					firstSeen = now;
-				}
-				if (now - firstSeen < incompleteRunGraceMs) {
-					throw new IllegalStateException("run " + run + " has " + jobsOfRun + " of " + scanCount
-							+ " jobs; waiting for the process that creates it");
-				}
-			}
-			lg.warn("start request {} of simulation {}: run {} has only {} of {} jobs; stopping it", request.id(), simKey, run, jobsOfRun, scanCount);
+		if (created < scanCount) {
+			lg.warn("start request {} of simulation {}: run {} has only {} of {} jobs; stopping it", request.id(), simKey, run, created, scanCount);
 			stopAction.stop(owner, vcSimID); // if this fails the request stays PENDING and the next pass tries again
 			complete(request, SimRunRequest.State.REJECTED, null, PROBLEM_INTERNAL_ERROR,
-					"run " + run + " was created with " + jobsOfRun + " of " + scanCount + " jobs and was stopped");
+					"run " + run + " was created with " + created + " of " + scanCount + " jobs and was stopped");
 			return;
 		}
 		if (!complete(request, SimRunRequest.State.ACCEPTED, run, null, "run " + run)) {
@@ -373,39 +433,51 @@ public class RunRequestProcessor {
 	}
 
 	/**
-	 * START steps 2 and 3, over every job of the scan. A job with a run newer than the request's base run means a run
-	 * was started since the request was recorded: by this site, the request is carried out with that run (§3.4, also
-	 * when another sched is still inserting it); by another site, it is REJECTED simulation-running. Otherwise, an
-	 * active job of the latest run, on any site, rejects the start.
+	 * START steps 2 and 3. Every start inserts job 0's task first, so a start made since the request shows as job 0's
+	 * latest run being newer than the request's base run (the run of job 0's task when the request was recorded): by
+	 * this site, the request is carried out with that run (§3.4, also when another sched is still inserting it); by
+	 * another site, it is REJECTED simulation-running. Otherwise an active job, on any site, rejects the start; job 0 is
+	 * read again first, because a start may have begun after the first read (job 0 then has the newer run).
+	 *
+	 * <p>Only job 0 is compared with the base run: each job's tasks are numbered from that job's own history, so another
+	 * job's run number says nothing about the request.
 	 *
 	 * @return true if the request was decided
 	 */
 	private boolean decideFromExistingRuns(SimRunRequest request, SimulationRep simRep, int baseRun) throws Exception {
 		KeyValue simKey = request.simKey();
+		SimulationJobStatus job0 = simulationDatabase.getLatestSimulationJobStatus(simKey, 0);
+		if (decideFromNewerRun(request, simRep, job0, baseRun)) {
+			return true;
+		}
 		int scanCount = simRep.getScanCount();
 		for (int jobIndex = 0; jobIndex < scanCount; jobIndex++) {
-			SimulationJobStatus job = simulationDatabase.getLatestSimulationJobStatus(simKey, jobIndex);
-			if (job == null) {
-				continue;
-			}
-			int run = runOf(job.getTaskID());
-			if (run > baseRun) {
-				if (isThisSite(job)) {
-					acceptRun(request, simRep, run, false);
-				} else {
-					complete(request, SimRunRequest.State.REJECTED, null, PROBLEM_SIMULATION_RUNNING,
-							"run " + run + " was started on site " + job.getServerID());
+			SimulationJobStatus job = (jobIndex == 0) ? job0 : simulationDatabase.getLatestSimulationJobStatus(simKey, jobIndex);
+			if (job != null && !job.getSchedulerStatus().isDone()) {
+				if (jobIndex > 0 && decideFromNewerRun(request, simRep, simulationDatabase.getLatestSimulationJobStatus(simKey, 0), baseRun)) {
+					return true;
 				}
-				return true;
-			}
-			if (!job.getSchedulerStatus().isDone()) {
 				complete(request, SimRunRequest.State.REJECTED, null, PROBLEM_SIMULATION_RUNNING,
-						"job " + jobIndex + " of run " + run + " is " + job.getSchedulerStatus().getDescription()
+						"job " + jobIndex + " (task " + job.getTaskID() + ") is " + job.getSchedulerStatus().getDescription()
 								+ " on site " + job.getServerID());
 				return true;
 			}
 		}
 		return false;
+	}
+
+	/** Step 2 for job 0's latest task: decides the request if it belongs to a start made since the request. */
+	private boolean decideFromNewerRun(SimRunRequest request, SimulationRep simRep, SimulationJobStatus job0, int baseRun) throws Exception {
+		if (job0 == null || runOf(job0.getTaskID()) <= baseRun) {
+			return false;
+		}
+		if (isThisSite(job0)) {
+			acceptFoundRun(request, simRep, job0);
+		} else {
+			complete(request, SimRunRequest.State.REJECTED, null, PROBLEM_SIMULATION_RUNNING,
+					"run " + runOf(job0.getTaskID()) + " was started on site " + job0.getServerID());
+		}
+		return true;
 	}
 
 	private void processStop(SimRunRequest request) throws Exception {

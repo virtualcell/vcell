@@ -312,6 +312,119 @@ public class RunRequestProcessorTest {
 		assertEquals(1, db.rows(SIM).size());
 	}
 
+	// ------------------------------------------------------------------------- per-job task numbering (round 3)
+
+	/**
+	 * The engine numbers each job's new task from that job's own latest task. After a partial start (job 0 inserted,
+	 * the rest failed, the run stopped) job 0 is one run ahead of the other jobs, and every later start creates job 0 at
+	 * R+2 and the others at R+1. A start must still be accepted: completeness is judged per job, not by run number.
+	 */
+	@Test
+	public void aStartAfterAPartialStartOfTheSameScanIsAcceptedWithAllJobs() throws Exception {
+		htc.partitionStatistics = new HtcProxy.PartitionStatistics(20, 20, 20);
+		db.addSimulation(SIM, alice, 3, true);
+		db.insertsBeforeFailure = 1; // job 0 is inserted, job 1 fails
+		long partial = table.start(db, SIM, alice);
+		startDispatcherAndAwaitPasses(1);
+		assertRequest(partial, State.REJECTED, null, RunRequestProcessor.PROBLEM_INTERNAL_ERROR);
+		assertEquals(SchedulerStatus.STOPPED, db.status(SIM, 0, 0));
+
+		db.insertsBeforeFailure = -1;
+		long next = table.start(db, SIM, alice); // baseTaskID 0 (job 0's stopped task)
+		awaitFreshPass();
+
+		assertRequest(next, State.ACCEPTED, 1, null);
+		assertEquals(SchedulerStatus.WAITING, db.status(SIM, 0, 16), "job 0 at run 1");
+		assertEquals(SchedulerStatus.WAITING, db.status(SIM, 1, 0), "job 1 at run 0: its first task");
+		assertEquals(SchedulerStatus.WAITING, db.status(SIM, 2, 0), "job 2 at run 0: its first task");
+		assertEquals(List.of("kill _" + SIM + "_"), htc.kills, "only the partial run was stopped");
+	}
+
+	@Test
+	public void aStartOfAScanWhoseJobsAreAlreadyAtDifferentRunsIsAccepted() throws Exception {
+		htc.partitionStatistics = new HtcProxy.PartitionStatistics(20, 20, 20);
+		db.addSimulation(SIM, alice, 3, true);
+		Date earlier = new Date(System.currentTimeMillis() - 60_000);
+		db.addTask(SIM, alice, 0, 32, SchedulerStatus.COMPLETED, THIS_SITE, earlier); // run 2
+		db.addTask(SIM, alice, 1, 0, SchedulerStatus.COMPLETED, THIS_SITE, earlier);  // run 0
+		db.addTask(SIM, alice, 2, 16, SchedulerStatus.COMPLETED, THIS_SITE, earlier); // run 1
+		long id = table.start(db, SIM, alice);
+
+		startDispatcherAndAwaitPasses(1);
+
+		assertRequest(id, State.ACCEPTED, 3, null);
+		assertEquals(SchedulerStatus.WAITING, db.status(SIM, 0, 48));
+		assertEquals(SchedulerStatus.WAITING, db.status(SIM, 1, 16));
+		assertEquals(SchedulerStatus.WAITING, db.status(SIM, 2, 32));
+		assertEquals(List.of(), htc.kills);
+	}
+
+	/**
+	 * A run found in the table (created before a crash), with diverged numbering: job j belongs to the start when its
+	 * latest task is on this site and was submitted at or after job 0's new task.
+	 */
+	@Test
+	public void aFoundRunWithDivergedNumberingIsMatchedPerJobBySubmitDate() throws Exception {
+		db.addSimulation(SIM, alice, 3, false);
+		Date before = new Date(System.currentTimeMillis() - 60_000);
+		db.addTask(SIM, alice, 0, 16, SchedulerStatus.STOPPED, THIS_SITE, before);
+		db.addTask(SIM, alice, 1, 0, SchedulerStatus.COMPLETED, THIS_SITE, before);
+		db.addTask(SIM, alice, 2, 0, SchedulerStatus.COMPLETED, THIS_SITE, before);
+		long id = table.start(db, SIM, alice); // baseTaskID 16
+		Date started = new Date();
+		db.addTask(SIM, alice, 0, 32, SchedulerStatus.WAITING, THIS_SITE, started); // the crashed start: job 0 at run 2,
+		db.addTask(SIM, alice, 1, 16, SchedulerStatus.WAITING, THIS_SITE, started); // the others at run 1
+		db.addTask(SIM, alice, 2, 16, SchedulerStatus.WAITING, THIS_SITE, new Date(started.getTime() + 5));
+		List<String> stops = new ArrayList<>();
+		RunRequestProcessor processor = new RunRequestProcessor(table, db, new SimulationDispatcherEngine(),
+				new MockVCMessageSession(), (owner, vcSimID) -> stops.add("stop"), System::currentTimeMillis);
+
+		processor.processPendingRequests();
+
+		assertRequest(id, State.ACCEPTED, 2, null);
+		assertEquals(List.of(), stops);
+		assertEquals(6, db.rows(SIM).size(), "no new task");
+	}
+
+	@Test
+	public void aFoundRunMissingAJobIsPartialAndStoppedAfterTheGracePeriod() throws Exception {
+		db.addSimulation(SIM, alice, 3, false);
+		Date before = new Date(System.currentTimeMillis() - 60_000);
+		db.addTask(SIM, alice, 0, 16, SchedulerStatus.STOPPED, THIS_SITE, before);
+		db.addTask(SIM, alice, 1, 0, SchedulerStatus.COMPLETED, THIS_SITE, before);
+		db.addTask(SIM, alice, 2, 0, SchedulerStatus.COMPLETED, THIS_SITE, before);
+		long id = table.start(db, SIM, alice);
+		Date started = new Date();
+		db.addTask(SIM, alice, 0, 32, SchedulerStatus.WAITING, THIS_SITE, started);
+		db.addTask(SIM, alice, 1, 16, SchedulerStatus.WAITING, THIS_SITE, started);
+		// job 2's latest task is still the old one, submitted before job 0's new task: the crash came before it
+		List<String> stops = new ArrayList<>();
+		RunRequestProcessor processor = new RunRequestProcessor(table, db, new SimulationDispatcherEngine(),
+				new MockVCMessageSession(), (owner, vcSimID) -> stops.add("stop"), System::currentTimeMillis);
+		processor.incompleteRunGraceMs = 0;
+
+		processor.processPendingRequests();
+
+		assertRequest(id, State.REJECTED, null, RunRequestProcessor.PROBLEM_INTERNAL_ERROR);
+		assertTrue(table.get(id).detail().contains("2 of 3 jobs"), table.get(id).detail());
+		assertEquals(List.of("stop"), stops);
+	}
+
+	/** Round 3: a START cancelled after sched's poll and before the engine call creates no run. */
+	@Test
+	public void aStartCancelledAfterThePollCreatesNoRun() throws Exception {
+		db.addSimulation(SIM, alice, 1, true);
+		long id = table.start(db, SIM, alice);
+		table.afterPoll = () -> table.decide(new KeyValue(Long.toString(id)), State.REJECTED, RunRequestProcessor.PROBLEM_CANCELLED);
+
+		startDispatcherAndAwaitPasses(1);
+		awaitFreshPass();
+
+		assertEquals(RunRequestProcessor.PROBLEM_CANCELLED, table.get(id).problem());
+		assertEquals(0, db.rows(SIM).size(), "no run was created");
+		assertEquals(List.of(), htc.kills, "and none had to be stopped");
+	}
+
 	// ------------------------------------------------------------------------------------------------ STOP
 
 	@Test
@@ -834,6 +947,13 @@ public class RunRequestProcessorTest {
 			}
 		}
 
+		/** One task row with an explicit task id and submit date (the jobs of a scan can be at different runs). */
+		synchronized void addTask(KeyValue simKey, User owner, int job, int taskID, SchedulerStatus status, VCellServerID site, Date submitted) {
+			rows.add(new SimulationJobStatus(site, new VCSimulationIdentifier(simKey, owner), job, submitted, status, taskID,
+					SimulationMessage.workerAccepted("test"), null,
+					new SimulationExecutionStatus(submitted, "host", submitted, status.isDone() ? submitted : null, false, htcJobID)));
+		}
+
 		synchronized List<SimulationJobStatus> rows(KeyValue simKey) {
 			return rows.stream().filter(r -> r.getVCSimulationIdentifier().getSimulationKey().equals(simKey)).toList();
 		}
@@ -950,6 +1070,8 @@ public class RunRequestProcessorTest {
 		volatile int polls;
 		/** runs before each complete, as another process deciding the row concurrently would */
 		volatile Consumer<KeyValue> beforeComplete;
+		/** runs once after a poll returned its rows (another process acting between sched's poll and its work) */
+		volatile Runnable afterPoll;
 
 		RequestTable(List<String> events) {
 			this.events = events;
@@ -1002,10 +1124,16 @@ public class RunRequestProcessorTest {
 			if (pollFailure != null) {
 				throw pollFailure;
 			}
-			return rows.values().stream()
+			List<SimRunRequest> pending = rows.values().stream()
 					.filter(r -> r.serverID().equals(serverID) && r.state() == State.PENDING)
 					.limit(limit)
 					.toList();
+			Runnable hook = afterPoll;
+			if (hook != null) {
+				afterPoll = null;
+				hook.run();
+			}
+			return pending;
 		}
 
 		@Override
