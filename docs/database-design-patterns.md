@@ -536,6 +536,12 @@ Start and stop requests that vcell-rest records and sched carries out
 (`docs/sched-run-request-proposal.md` §3.1, §3.4, §3.5). Java definition: `cbit.vcell.messaging.db.SimRunRequestTable`;
 SQL: `SimRunRequestDbDriver`; tests: `SimRunRequestSqlTest` (Oracle_IT, Oracle and PostgreSQL).
 
+Who uses it: vcell-rest's v1 start and stop (step 2c) insert requests, read one simulation's PENDING requests
+(`getPendingSimRunRequestsOfSimulation`, on the `simrunreq_simref` index) to refuse a second start, to cancel a
+pending start (the conditional complete, as `REJECTED cancelled`) and to report a pending request as the v1 status,
+and delete decided rows older than 24 h (`SimRunRequestCleanup`, `@Scheduled`, `vcell.simrunrequest.cleanup.*`;
+never a PENDING row). Sched (step 2b) polls by site and records its decisions.
+
 A new table, so additive (rule 1). Prod's release never reads or writes it, and `db-compare-schema` on prod's
 release does not report extra tables. All three foreign keys cascade and are indexed (rule 3): prod deleting a
 simulation or a user removes its requests and is never refused or blocked by them. It must be applied before any

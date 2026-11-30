@@ -48,6 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <ul>
  *   <li>insert, then read PENDING rows by site, in id order, with the limit; another site's rows are not returned;</li>
+ *   <li>read one simulation's PENDING rows, on any site, in id order (vcell-rest's v1 start, stop and status);</li>
  *   <li>the owner and {@code baseTaskID} are read from the database at insert;</li>
  *   <li>the conditional complete changes one row once and zero rows the second time;</li>
  *   <li>{@code ON DELETE CASCADE} from {@code vc_simulation} and from {@code vc_userinfo} (owner and requester);</li>
@@ -171,6 +172,10 @@ public class SimRunRequestSqlTest {
 		assertEquals(List.of(key(103)), ids(driver.getPendingSimRunRequests(con, SITE_B, 50)), syntax + ": site B only");
 		assertEquals(List.of(), ids(driver.getPendingSimRunRequests(con, VCellServerID.getServerID("SITEC"), 50)), syntax + ": no rows");
 
+		assertEquals(List.of(key(101), key(104)), ids(driver.getPendingSimRunRequestsOfSimulation(con, key(10))), syntax + ": one simulation's, in id order");
+		assertEquals(List.of(key(102), key(103)), ids(driver.getPendingSimRunRequestsOfSimulation(con, key(11))), syntax + ": on any site");
+		assertEquals(List.of(), ids(driver.getPendingSimRunRequestsOfSimulation(con, key(12))), syntax + ": none");
+
 		assertThrows(IllegalArgumentException.class,
 				() -> driver.insertSimRunRequest(con, key(105), key(10), SITE_A, Kind.STOP, key(1), null), "STOP needs a run");
 		assertThrows(IllegalArgumentException.class,
@@ -180,6 +185,7 @@ public class SimRunRequestSqlTest {
 		for (int id : new int[]{101, 102, 103, 104}) {
 			assertTrue(driver.completeSimRunRequest(con, key(id), State.REJECTED, null, "test", null), syntax.toString());
 		}
+		assertEquals(List.of(), ids(driver.getPendingSimRunRequestsOfSimulation(con, key(10))), syntax + ": decided rows are not pending");
 	}
 
 	private static void baseTaskIdIsJobZerosLatestTaskOnAnySite(Connection con, SimRunRequestDbDriver driver, DatabaseSyntax syntax) throws Exception {

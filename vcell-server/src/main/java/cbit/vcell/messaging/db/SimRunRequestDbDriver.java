@@ -108,6 +108,28 @@ public class SimRunRequestDbDriver {
 		return requests;
 	}
 
+	/**
+	 * The PENDING requests of simulation {@code simKey} on any site, in id order (oldest first). vcell-rest reads these
+	 * to refuse a second start, to cancel a pending start, and to report a pending request as the v1 status
+	 * (proposal §3.8). Uses the {@code simRef} index.
+	 */
+	public List<SimRunRequest> getPendingSimRunRequestsOfSimulation(Connection con, KeyValue simKey) throws SQLException {
+		String sql = "SELECT * FROM " + reqTable.getTableName()
+				+ " WHERE " + reqTable.simRef + " = ? AND " + reqTable.state + " = ?"
+				+ " ORDER BY " + reqTable.id;
+		List<SimRunRequest> requests = new ArrayList<>();
+		try (PreparedStatement ps = con.prepareStatement(sql)) {
+			ps.setBigDecimal(1, toBigDecimal(simKey));
+			ps.setString(2, SimRunRequest.State.PENDING.name());
+			try (ResultSet rset = ps.executeQuery()) {
+				while (rset.next()) {
+					requests.add(reqTable.getSimRunRequest(rset));
+				}
+			}
+		}
+		return requests;
+	}
+
 	/** The request with id {@code key}, or null if there is none. */
 	public SimRunRequest getSimRunRequest(Connection con, KeyValue key) throws SQLException {
 		String sql = "SELECT * FROM " + reqTable.getTableName() + " WHERE " + reqTable.id + " = ?";
