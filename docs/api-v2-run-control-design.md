@@ -383,8 +383,9 @@ path and its checks. Where it differs from §2.1–§2.5, or settles what they l
   a public model; telling them from callers who cannot see the simulation needs `AccessPolicy.canReadResults`
   (style §10.4), built in its own step. Until then they are answered as callers who cannot see it, which reveals
   nothing; the access-matrix test marks those rows.
-- **Admin.** Every admin check goes through `Callers.isAdmin`: listed in the database's `admins` special users
-  (lead architect, 2026-11-30: no elevation for now). An admin who is not the owner gets `403 forbidden` on a start,
+- **Admin.** Every admin check goes through `AccessPolicy.isAdmin` (#2315): listed in the database's `admins`
+  special users (lead architect, 2026-11-30: no elevation for now). v2 reaches it through `Callers.isAdmin`, and v1's
+  per-scan exemption through the same bean, so no other admin query remains. An admin who is not the owner gets `403 forbidden` on a start,
   may stop any run, and **may read any run request** (row 12 of §2.4 said `403`; the lead architect's instruction
   for 5a allows it).
 - **Stop of the latest run**, in v1's order: first the simulation's pending starts are cancelled (a cancelled start
