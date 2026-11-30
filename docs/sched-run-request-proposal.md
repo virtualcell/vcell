@@ -1,8 +1,8 @@
 # Proposal: sched carries out v2 start and stop requests (API v2 Phase 5, build step 2)
 
 **Status: decided 2026-11-30.** Q1–Q5 are answered (§6). Step 2a is built and merged (#2298), and the lead architect
-approved applying its DDL the same day. Step 2b is built (`RunRequestProcessor`, branch
-`api-v2/p5-step2b-run-request-processor`; see "As built in 2b" in §3.2). Step 2c is not built yet. This is the §4.3 review gate of
+approved applying its DDL the same day; it was applied on 2026-11-30. Step 2b is built (`RunRequestProcessor`, #2303; see
+"As built in 2b" in §3.2). Step 2c is built (#2302). This is the §4.3 review gate of
 [`api-v2-run-control-design.md`](api-v2-run-control-design.md) for build step 2 (§7). Per that gate, the
 proposal states which sched code changes, which behaviour changes, and which stays. §6 lists the questions.
 

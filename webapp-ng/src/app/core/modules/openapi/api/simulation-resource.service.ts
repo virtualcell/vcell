@@ -177,6 +177,7 @@ export class SimulationResourceService implements SimulationResourceServiceInter
 
     /**
      * Start a simulation.
+     * Records a start request and returns an empty list; the scheduler starts the jobs within seconds. Until it does, the simulation status is START_REQUESTED. 409 when a run is active or a start is already pending (simulation-running), or when the parameter scan has more jobs than allowed (too-many-jobs).
      * @param simID 
      * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
      * @param reportProgress flag to report request and response progress.
@@ -241,6 +242,7 @@ export class SimulationResourceService implements SimulationResourceServiceInter
 
     /**
      * Stop a simulation.
+     * Cancels a pending start and records a stop request for the latest run; returns an empty list. The scheduler stops the jobs within seconds. Until it does, the simulation status is STOP_REQUESTED.
      * @param simID 
      * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
      * @param reportProgress flag to report request and response progress.

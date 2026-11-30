@@ -1,45 +1,69 @@
 package org.vcell.restq.services;
 
-import cbit.vcell.message.VCMessagingException;
-import cbit.vcell.message.server.dispatcher.SimulationDatabaseDirect;
+import cbit.vcell.messaging.db.SimRunRequest;
 import cbit.vcell.modeldb.*;
-import org.vcell.restq.Simulations.SimulationDispatcherEngine;
-import cbit.vcell.solver.VCSimulationIdentifier;
+import cbit.vcell.resource.PropertyLoader;
+import cbit.vcell.server.SimulationJobStatusPersistent;
+import cbit.vcell.server.SimulationStatusPersistent;
 import jakarta.enterprise.context.ApplicationScoped;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.vcell.restq.Simulations.SimulationStatusPersistentRecord;
 import org.vcell.restq.Simulations.StatusMessage;
 import org.vcell.restq.db.AgroalConnectionFactory;
+import org.vcell.restq.errors.exceptions.ConflictWebException;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.ObjectNotFoundException;
 import org.vcell.util.PermissionException;
 import org.vcell.util.document.KeyValue;
+import org.vcell.util.document.SpecialUser;
 import org.vcell.util.document.User;
+import org.vcell.util.document.VCellServerID;
 
 import java.sql.SQLException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
-// Make into seperate class in DB module
+/**
+ * v1 simulation start, stop and status.
+ *
+ * <p>vcell-rest never writes job rows ({@code vc_simulationjob}). A v1 start or stop records a request in
+ * {@code vc_simrunrequest}, and this site's sched carries it out on its next dispatch pass, with its own state
+ * machine. While a request is pending, the v1 status reports it (docs/sched-run-request-proposal.md §3.8).
+ */
 @ApplicationScoped
 public class SimulationRestService {
     private final static Logger lg = LogManager.getLogger(SimulationRestService.class);
 
+    /** The problem slugs of docs/sched-run-request-proposal.md §3.1, also used in v1's 409 messages. */
+    public static final String PROBLEM_SIMULATION_RUNNING = "simulation-running";
+    public static final String PROBLEM_TOO_MANY_JOBS = "too-many-jobs";
+    public static final String PROBLEM_CANCELLED = "cancelled";
+
+    /** The task id's low bits are a retry counter; a run is {@code taskID >> 4} (SimulationStatus task-id layout). */
+    private static final int RUN_SHIFT = 4;
 
     private final DatabaseServerImpl databaseServerImpl;
-    private final SimulationDatabaseDirect simulationDatabaseDirect;
-    private final SimulationDispatcherEngine simulationDispatcherEngine;
+    private final AdminDBTopLevel adminDBTopLevel;
     private final BioModelRestService bioModelRestService;
+
+    /** Points where a test can interleave another process's work (see {@link #setRaceHookForTesting}). */
+    public enum RacePoint {
+        /** In the v1 status, after the pending requests are read and before the job rows are read. */
+        STATUS_BETWEEN_READS,
+        /** In the v1 start, after every check and before the request is inserted. */
+        START_BEFORE_INSERT
+    }
+
+    private volatile java.util.function.Consumer<RacePoint> raceHook = point -> { };
 
     public SimulationRestService(AgroalConnectionFactory agroalConnectionFactory) throws DataAccessException, SQLException {
         databaseServerImpl = new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory());
-        // No job-status cache: sched writes job rows behind any cache held here, so a cached copy goes stale
-        // (a restart within 30 minutes was refused as "running already"). Only sched caches; every other
-        // process reads the database. docs/sched-status-guard-proposal.md, change C.
-        simulationDatabaseDirect = new SimulationDatabaseDirect(new AdminDBTopLevel(agroalConnectionFactory), databaseServerImpl, false);
-        simulationDispatcherEngine = new SimulationDispatcherEngine();
+        adminDBTopLevel = new AdminDBTopLevel(agroalConnectionFactory);
         bioModelRestService = new BioModelRestService(this, databaseServerImpl);
     }
 
@@ -80,9 +104,21 @@ public class SimulationRestService {
         }
     }
 
+    /**
+     * Runs {@code hook} at each {@link RacePoint}, so a test can put another process's work (sched's pass, a
+     * delete) exactly between two reads. Null restores the no-op. Tests only.
+     */
+    public void setRaceHookForTesting(java.util.function.Consumer<RacePoint> hook) {
+        this.raceHook = hook != null ? hook : point -> { };
+    }
+
+    /**
+     * The simulation read from the database, not from {@link #simMap}: that cache never evicts, so a deleted
+     * simulation would still be found and a start or stop of it would not be 404.
+     */
     private SimulationRep getAndCheckSimRep(String simId, User vcellUser) throws DataAccessException, SQLException {
         KeyValue simKey = new KeyValue(simId);
-        SimulationRep simRep = getSimulationRep(simKey);
+        SimulationRep simRep = databaseServerImpl.getSimulationRep(simKey);
         if (simRep == null){
             throw new ObjectNotFoundException("Simulation with key "+simKey+" not found");
         }
@@ -93,25 +129,82 @@ public class SimulationRestService {
         return simRep;
     }
 
-    public ArrayList<StatusMessage> startSimulation(String simId, User vcellUser) throws PermissionException, ObjectNotFoundException, DataAccessException, SQLException{
-        KeyValue simKey = new KeyValue(simId);
-        VCSimulationIdentifier vcSimulationIdentifier = new VCSimulationIdentifier(simKey, vcellUser);
+    /**
+     * Records a START request for this site's sched and returns an empty list; the job rows appear when sched
+     * accepts the request (proposal §3.8).
+     *
+     * @throws ObjectNotFoundException if the simulation does not exist, or is deleted before the request is recorded
+     * @throws ConflictWebException    {@value #PROBLEM_SIMULATION_RUNNING} when a run is active (on any site) or a
+     *                                 start is already pending; {@value #PROBLEM_TOO_MANY_JOBS} when a non-admin's
+     *                                 scan count is above {@code vcell.server.maxJobsPerScan}
+     */
+    public ArrayList<StatusMessage> startSimulation(String simId, User vcellUser) throws PermissionException, ObjectNotFoundException, DataAccessException, SQLException, ConflictWebException {
         SimulationRep simRep = getAndCheckSimRep(simId, vcellUser);
-        try {
-            return simulationDispatcherEngine.onStartRequest(vcSimulationIdentifier, vcellUser, simRep.getScanCount(),
-                    simulationDatabaseDirect, null, null);
-        } catch (VCMessagingException e) {
-            throw new RuntimeException(e);
+        KeyValue simKey = simRep.getKey();
+
+        for (SimRunRequest pending : adminDBTopLevel.getPendingSimRunRequestsOfSimulation(simKey, true)) {
+            if (pending.kind() == SimRunRequest.Kind.START) {
+                throw new ConflictWebException(PROBLEM_SIMULATION_RUNNING + ": a start of simulation " + simKey + " is already pending");
+            }
         }
+        SimulationStatusPersistent status = databaseServerImpl.getSimulationStatus(simKey);
+        if (isActive(status)) {
+            throw new ConflictWebException(PROBLEM_SIMULATION_RUNNING + ": simulation " + simKey + " is running (" + status.getStatusString() + ")");
+        }
+        int scanCount = simRep.getScanCount();
+        int maxJobsPerScan = Integer.parseInt(PropertyLoader.getRequiredProperty(PropertyLoader.maxJobsPerScan));
+        if (scanCount > maxJobsPerScan && !isAdmin(vcellUser)) {
+            throw new ConflictWebException(PROBLEM_TOO_MANY_JOBS + ": simulation " + simKey + " has " + scanCount
+                    + " parameter-scan jobs, more than the limit of " + maxJobsPerScan);
+        }
+        // Two concurrent starts can both pass the checks above. Sched then gives both requests the one run it
+        // creates (proposal §3.4), so at most one run starts.
+        raceHook.accept(RacePoint.START_BEFORE_INSERT);
+        SimRunRequest request = adminDBTopLevel.insertSimRunRequest(simKey, VCellServerID.getSystemServerID(),
+                SimRunRequest.Kind.START, vcellUser.getID(), null);
+        lg.info("recorded start request {} for simulation {} by {}", request.id(), simKey, vcellUser.getName());
+        return new ArrayList<>();
     }
 
-    public ArrayList<StatusMessage> stopSimulation(String simId, User vcellUser) throws PermissionException, DataAccessException, SQLException, VCMessagingException {
-        KeyValue simKey = new KeyValue(simId);
-        getAndCheckSimRep(simId, vcellUser);
-        VCSimulationIdentifier vcSimulationIdentifier = new VCSimulationIdentifier(simKey, vcellUser);
-        return simulationDispatcherEngine.onStopRequest(vcSimulationIdentifier, vcellUser, simulationDatabaseDirect, null);
+    /**
+     * Cancels a pending start and records a STOP request for the simulation's latest run, whether or not it is
+     * active, so that sched also clears stray solver processes (proposal §3.8). Returns an empty list.
+     *
+     * @throws ObjectNotFoundException if the simulation does not exist, or is deleted before the request is recorded
+     */
+    public ArrayList<StatusMessage> stopSimulation(String simId, User vcellUser) throws PermissionException, ObjectNotFoundException, DataAccessException, SQLException {
+        SimulationRep simRep = getAndCheckSimRep(simId, vcellUser);
+        KeyValue simKey = simRep.getKey();
+
+        for (SimRunRequest pending : adminDBTopLevel.getPendingSimRunRequestsOfSimulation(simKey, true)) {
+            if (pending.kind() != SimRunRequest.Kind.START) {
+                continue;
+            }
+            // Conditional on PENDING: if sched decided the start first, this changes nothing, and the STOP
+            // below (recorded after this read) stops the run it created.
+            boolean cancelled = adminDBTopLevel.completeSimRunRequest(pending.id(), SimRunRequest.State.REJECTED, null,
+                    PROBLEM_CANCELLED, "cancelled by a stop request from " + vcellUser.getName(), true);
+            lg.info("start request {} of simulation {}: {}", pending.id(), simKey,
+                    cancelled ? "cancelled by a stop" : "already decided by sched, not cancelled");
+        }
+        Integer latestRun = getLatestRun(databaseServerImpl.getSimulationStatus(simKey));
+        if (latestRun == null) {
+            lg.info("stop of simulation {}: it has never run, nothing to stop", simKey);
+            return new ArrayList<>();
+        }
+        SimRunRequest request = adminDBTopLevel.insertSimRunRequest(simKey, VCellServerID.getSystemServerID(),
+                SimRunRequest.Kind.STOP, vcellUser.getID(), latestRun);
+        lg.info("recorded stop request {} for run {} of simulation {} by {}", request.id(), latestRun, simKey, vcellUser.getName());
+        return new ArrayList<>();
     }
 
+    /**
+     * The simulation's stored status, or {@code START_REQUESTED} / {@code STOP_REQUESTED} while a request is pending
+     * (proposal §3.8). The pending state keeps a client from taking the previous run's {@code COMPLETED} as the
+     * outcome of a start sched has not accepted yet.
+     *
+     * @throws ObjectNotFoundException if the simulation is not one of the BioModel version's simulations
+     */
     public SimulationStatusPersistentRecord getBioModelSimulationStatus(String simID, String bioModelID, User vcellUser) throws DataAccessException, SQLException {
         BioModelRep bioModelRep = bioModelRestService.getBioModelRep(new KeyValue(bioModelID), vcellUser);
         User[] users = bioModelRep.getGroupUsers();
@@ -119,7 +212,71 @@ public class SimulationRestService {
         if (!Arrays.stream(users).toList().contains(vcellUser) && !owner.compareEqual(vcellUser)){
             throw new PermissionException("Not authorized to access BioModel");
         }
-        return SimulationStatusPersistentRecord.fromSimulationStatusPersistent(databaseServerImpl.getSimulationStatus(new KeyValue(simID)));
+        KeyValue simKey = new KeyValue(simID);
+        // Input validation: the simulation must belong to the given BioModel version. A mismatched pair is
+        // answered like an unknown simulation.
+        KeyValue[] bioModelSims = bioModelRep.getSimKeyList();
+        if (bioModelSims == null || Arrays.stream(bioModelSims).noneMatch(simKey::equals)) {
+            throw new ObjectNotFoundException("Simulation with key " + simKey + " not found");
+        }
+        // Pending requests first, job rows second. Sched commits a new run's rows before it marks the START
+        // ACCEPTED, so when no START is pending here, any run accepted since is visible to the read below. In
+        // the other order a poll could read the previous run's COMPLETED, then miss a START accepted in between,
+        // and return that COMPLETED as the outcome of the new start.
+        List<SimRunRequest> pending = adminDBTopLevel.getPendingSimRunRequestsOfSimulation(simKey, true);
+        raceHook.accept(RacePoint.STATUS_BETWEEN_READS);
+        SimulationStatusPersistent stored = databaseServerImpl.getSimulationStatus(simKey);
+        if (!pending.isEmpty()) {
+            // the newest pending request is what the caller asked for last
+            SimRunRequest newest = pending.get(pending.size() - 1);
+            boolean hasData = stored != null && stored.getHasData();
+            return newest.kind() == SimRunRequest.Kind.START
+                    ? new SimulationStatusPersistentRecord(SimulationStatusPersistentRecord.Status.START_REQUESTED,
+                            "start requested, waiting for the scheduler", hasData)
+                    : new SimulationStatusPersistentRecord(SimulationStatusPersistentRecord.Status.STOP_REQUESTED,
+                            "stop requested, waiting for the scheduler", hasData);
+        }
+        return SimulationStatusPersistentRecord.fromSimulationStatusPersistent(stored);
     }
 
+    /**
+     * Deletes ACCEPTED and REJECTED requests decided more than {@code retention} ago; never a PENDING one.
+     *
+     * @return the number of requests deleted
+     */
+    public int deleteFinishedRunRequests(Duration retention) throws DataAccessException, SQLException {
+        return adminDBTopLevel.deleteFinishedSimRunRequests(Instant.now().minus(retention), true);
+    }
+
+    /** Whether any job's latest task is not done, on any site. */
+    private static boolean isActive(SimulationStatusPersistent status) {
+        if (status == null) return false;
+        for (SimulationJobStatusPersistent jobStatus : status.getJobStatuses()) {
+            if (jobStatus != null && !jobStatus.getSchedulerStatus().isDone()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The run of job 0's latest task (the run a START records as {@code baseTaskID}), or null if it never ran. */
+    private static Integer getLatestRun(SimulationStatusPersistent status) {
+        if (status == null) return null;
+        Integer latestTaskID = null;
+        for (SimulationJobStatusPersistent jobStatus : status.getJobStatuses()) {
+            if (jobStatus != null && jobStatus.getJobIndex() == 0) {
+                latestTaskID = jobStatus.getTaskID();
+            }
+        }
+        return latestTaskID == null ? null : latestTaskID >> RUN_SHIFT;
+    }
+
+    /** Admin status from the database's special users, matched by user key (database-design-patterns.md). */
+    private boolean isAdmin(User user) throws DataAccessException, SQLException {
+        SpecialUser specialUser = adminDBTopLevel.getUser(user.getName(), true);
+        return specialUser != null
+                && specialUser.getID().equals(user.getID())
+                && specialUser.getMySpecials() != null
+                && Arrays.asList(specialUser.getMySpecials()).contains(SpecialUser.SPECIAL_CLAIM.admins);
+    }
 }
