@@ -468,7 +468,9 @@ The published spec is read by people (Swagger UI) as much as by generators. It m
   description. Never the default derived from the Java class name ("Bio Model Resource").
 - **Tags are declared once at the top level of the spec, in a deliberate order:** core documents
   first, admin last. Proposed order: *BioModels, MathModels, Geometries, Images, Simulations,
-  Simulation data, Exports, Field data, Publications, Optimization, Users & accounts, Admin.*
+  Simulation data, Exports, Field data, Publications, Optimization, Users & accounts, Server, Admin.*
+  *Server* (added by #2297) holds server-wide information that belongs to no resource family, such as
+  `GET /api/v2/capabilities` (D-16).
 - **Exactly one tag per operation.**
 - **A tag name becomes a class name in every generated client** (*Users & accounts* →
   `UsersAccountsApi` in Java and Python, `UsersAccountsService` in TypeScript). Choose it with that in
