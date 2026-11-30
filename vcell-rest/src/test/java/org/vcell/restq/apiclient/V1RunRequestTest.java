@@ -263,14 +263,39 @@ public class V1RunRequestTest {
 	 */
 	@Test
 	public void aStartWhoseSimulationIsDeletedAfterTheLookupIs404() throws Exception {
-		// the lookup: vcell-rest has read (and cached) the simulation ...
-		Assertions.assertNotNull(simulationRestService.getSimulationRep(simKey));
-		// ... then it is deleted ...
-		TestEndpointUtils.clearAllBioModelEntries(agroalConnectionFactory);
-		// ... and the insert finds no simulation
+		ApiClient client = adminApiClient();
+		// the lookup and the checks pass; then the simulation is deleted; then the insert finds none
+		simulationRestService.setRaceHookForTesting(point -> {
+			if (point == SimulationRestService.RacePoint.START_BEFORE_INSERT) {
+				try {
+					TestEndpointUtils.clearAllBioModelEntries(agroalConnectionFactory);
+				} catch (Exception e) {
+					throw new RuntimeException(e);
+				}
+			}
+		});
 		ApiException e = Assertions.assertThrows(ApiException.class,
-				() -> new SimulationResourceApi(adminApiClient()).startSimulation(simKey.toString()));
+				() -> new SimulationResourceApi(client).startSimulation(simKey.toString()));
 		Assertions.assertEquals(404, e.getCode(), e.getResponseBody());
+	}
+
+	/**
+	 * vcell-rest caches simulation lookups and never evicts them. A start or stop of a simulation that was deleted
+	 * after it was cached must still be 404, so the write paths read the simulation from the database.
+	 */
+	@Test
+	public void aStartOrStopOfADeletedSimulationIs404EvenWhenItsLookupIsCached() throws Exception {
+		runToCompletion(); // a run exists, so a stop would otherwise record a STOP
+		ApiClient client = adminApiClient();
+		Assertions.assertNotNull(simulationRestService.getSimulationRep(simKey), "cached");
+		TestEndpointUtils.clearAllBioModelEntries(agroalConnectionFactory);
+
+		ApiException stop = Assertions.assertThrows(ApiException.class,
+				() -> new SimulationResourceApi(client).stopSimulation(simKey.toString()));
+		Assertions.assertEquals(404, stop.getCode(), stop.getResponseBody());
+		ApiException start = Assertions.assertThrows(ApiException.class,
+				() -> new SimulationResourceApi(client).startSimulation(simKey.toString()));
+		Assertions.assertEquals(404, start.getCode(), start.getResponseBody());
 	}
 
 	@Test

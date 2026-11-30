@@ -54,7 +54,9 @@ public class SimulationRestService {
     /** Points where a test can interleave another process's work (see {@link #setRaceHookForTesting}). */
     public enum RacePoint {
         /** In the v1 status, after the pending requests are read and before the job rows are read. */
-        STATUS_BETWEEN_READS
+        STATUS_BETWEEN_READS,
+        /** In the v1 start, after every check and before the request is inserted. */
+        START_BEFORE_INSERT
     }
 
     private volatile java.util.function.Consumer<RacePoint> raceHook = point -> { };
@@ -110,9 +112,13 @@ public class SimulationRestService {
         this.raceHook = hook != null ? hook : point -> { };
     }
 
+    /**
+     * The simulation read from the database, not from {@link #simMap}: that cache never evicts, so a deleted
+     * simulation would still be found and a start or stop of it would not be 404.
+     */
     private SimulationRep getAndCheckSimRep(String simId, User vcellUser) throws DataAccessException, SQLException {
         KeyValue simKey = new KeyValue(simId);
-        SimulationRep simRep = getSimulationRep(simKey);
+        SimulationRep simRep = databaseServerImpl.getSimulationRep(simKey);
         if (simRep == null){
             throw new ObjectNotFoundException("Simulation with key "+simKey+" not found");
         }
@@ -153,6 +159,7 @@ public class SimulationRestService {
         }
         // Two concurrent starts can both pass the checks above. Sched then gives both requests the one run it
         // creates (proposal §3.4), so at most one run starts.
+        raceHook.accept(RacePoint.START_BEFORE_INSERT);
         SimRunRequest request = adminDBTopLevel.insertSimRunRequest(simKey, VCellServerID.getSystemServerID(),
                 SimRunRequest.Kind.START, vcellUser.getID(), null);
         lg.info("recorded start request {} for simulation {} by {}", request.id(), simKey, vcellUser.getName());
