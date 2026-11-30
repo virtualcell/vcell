@@ -7,6 +7,7 @@ export * from './bio-model';
 export * from './bio-model-child-summary';
 export * from './bio-model-summary';
 export * from './biomodel-ref';
+export * from './capabilities';
 export * from './composite-curve';
 export * from './control-point-curve';
 export * from './coordinate';

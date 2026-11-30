@@ -14,6 +14,8 @@ info:
 servers:
 - url: https://vcell.cam.uchc.edu
 tags:
+- description: What this server is and what it serves.
+  name: Server
 - description: The signed-in user's account and own settings.
   name: Users & accounts
 paths:
@@ -2433,6 +2435,41 @@ paths:
       tags:
       - VC Info Container Resource
       x-accepts: application/json
+  /api/v2/capabilities:
+    get:
+      description: "Returns this server's VCell version, the API areas it serves (core\
+        \ today) and the feature groups it offers, each a set of /api/v2 endpoints\
+        \ a client switches to together (users.preferences today). Read it once per\
+        \ session: use /api/v2 for a feature group only if it is listed, and the older\
+        \ path otherwise, or when this endpoint answers 404 (an older server). Both\
+        \ lists only grow; ignore identifiers you do not know. Public: no sign-in\
+        \ is needed and the answer is the same for every caller. A token that is sent\
+        \ but invalid or expired gets 401 (not-authenticated)."
+      operationId: getCapabilities
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Capabilities'
+          description: What this server serves.
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+      summary: Get the server's capabilities
+      tags:
+      - Server
+      x-accepts: application/json
   /api/v2/users/me/preferences:
     get:
       description: "Returns all preferences stored for the signed-in user, sorted\
@@ -2963,6 +3000,48 @@ components:
         privacy:
           format: int32
           type: integer
+      type: object
+    Capabilities:
+      description: "What this server serves: its VCell version, the API areas it serves,\
+        \ and the feature groups it offers. Clients read it once per session to decide\
+        \ whether to use /api/v2 or an older path. Both lists only grow; ignore identifiers\
+        \ you do not know."
+      example:
+        serverVersion: Rel_Version_8.3.5_build_02
+        featureGroups:
+        - users.preferences
+        areas:
+        - core
+      properties:
+        serverVersion:
+          description: "VCell software version of this server, as configured on it\
+            \ (the string /api/v0/swversion returns). Null if the server has no version\
+            \ configured."
+          example: Rel_Version_8.3.5_build_02
+          nullable: true
+          type: string
+        areas:
+          description: "API areas this server serves (migration plan D-22), sorted:\
+            \ core (/api/v2/...) and, later, data (/api/v2/data/...). Paths of an\
+            \ area not listed are not served here."
+          example:
+          - core
+          items:
+            type: string
+          type: array
+        featureGroups:
+          description: "Feature groups this server offers, sorted. Each names a set\
+            \ of /api/v2 endpoints that a client switches to together, such as users.preferences\
+            \ (GET and PUT /api/v2/users/me/preferences)."
+          example:
+          - users.preferences
+          items:
+            type: string
+          type: array
+      required:
+      - areas
+      - featureGroups
+      - serverVersion
       type: object
     CompositeCurve:
       allOf:

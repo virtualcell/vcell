@@ -91,7 +91,7 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-13 | decided 2026-11-28: cursor polling over a persisted event log | §3.3 below |
 | D-14 | decided (RFC 9457) | style §9 |
 | D-15 | decided (additive within a version; `/api/v2` is the break) | style §6 |
-| D-16 | decided 2026-11-30 (default taken in review round 2, overturnable): one `GET /api/v2/capabilities` endpoint, built before the first desktop step that needs it | D-16 below |
+| D-16 | decided 2026-11-30 (default taken in review round 2, overturnable): one `GET /api/v2/capabilities` endpoint, built before the first desktop step that needs it. **Built** 2026-11-30 (#2297); no desktop uses it yet | D-16 below |
 | D-17 | decided | style §1.4, §5 |
 | D-18 | partly: anonymous access for public data, `vcellguest` retired in v2; the legacy token is open | style §10.3 |
 | D-19 | decided; roles come from VCell's database | style §10 |
@@ -210,6 +210,15 @@ it):_ **(b)**, `GET /api/v2/capabilities`, public, answering the server version 
 feature groups it serves. The desktop calls it once per session. It is built before the first desktop step
 that needs it (run-control step 8, dataset-metadata step 7), so both use one mechanism. The run-control
 design's interim events probe and #2279's `VCell-Api-Areas` header are replaced by it.
+
+_Built 2026-11-30 (#2297):_ `GET /api/v2/capabilities` (`operationId` `getCapabilities`, tag `Server`) answers
+the `Capabilities` record (`vcell-api-dto`, `org.vcell.api.dto.meta`):
+`{"serverVersion": "Rel_Version_8.3.5_build_02", "areas": ["core"], "featureGroups": ["users.preferences"]}`.
+`serverVersion` is `vcell.softwareVersion`, the string `/api/v0/swversion` returns (`null` if not configured).
+`areas` is `core` only until the D-22 area switch exists (#2279 step 2, `vcell.api.areas`); it then replaces
+`CapabilitiesService.servedAreas()`. `featureGroups` names sets of v2 endpoints a client switches to together;
+each later group (Phase 5 run control, dataset metadata) adds its identifier in the PR that completes it. Both
+lists only grow, and clients ignore identifiers they do not know. Public (`@PermitAll`), `Cache-Control: no-cache`.
 
 **D-17. Generated-client ergonomics.** operationIds become method names in three generated clients and
 pyvcell's. Agree naming (verb + noun, unique, stable), tags (one per resource), and whether

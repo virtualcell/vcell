@@ -23,6 +23,7 @@ from vcell_client.models.bio_model import BioModel
 from vcell_client.models.bio_model_child_summary import BioModelChildSummary
 from vcell_client.models.bio_model_summary import BioModelSummary
 from vcell_client.models.biomodel_ref import BiomodelRef
+from vcell_client.models.capabilities import Capabilities
 from vcell_client.models.coordinate import Coordinate
 from vcell_client.models.copasi_optimization_method import CopasiOptimizationMethod
 from vcell_client.models.copasi_optimization_method_optimization_method_type import CopasiOptimizationMethodOptimizationMethodType

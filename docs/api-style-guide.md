@@ -535,7 +535,9 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
   serves, and a clear error (not a failure deep in a call) for older ones.
 - **Capability discovery** (D-16): a version endpoint (replacing `/api/v0/swversion`) reports the
   API versions and optional capabilities the server offers, so a new client can fall back against an
-  older server (prod lags master).
+  older server (prod lags master). _Built:_ `GET /api/v2/capabilities` (plan D-16) answers the server
+  version, the API areas served and the feature groups offered; a group of v2 endpoints adds its identifier
+  there when it is complete.
 
 ## 7. Observability
 
