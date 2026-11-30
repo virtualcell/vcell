@@ -80,8 +80,8 @@ The class is `cbit.vcell.messaging.db.SimRunRequestTable`, next to `SimulationJo
 | `simRef` | `NOT NULL` → `vc_simulation` `ON DELETE CASCADE` | the simulation |
 | `serverID` | `varchar2(20) NOT NULL` | the site whose sched carries it out, as in `vc_simulationjob` |
 | `kind` | `varchar2(8) NOT NULL` | `START` or `STOP` |
-| `ownerRef` | `NOT NULL` → `vc_userinfo` | the simulation's owner, read from the database by the writer |
-| `requesterRef` | `NOT NULL` → `vc_userinfo` | who asked (the owner, or an admin for a stop) |
+| `ownerRef` | `NOT NULL` → `vc_userinfo` `ON DELETE CASCADE` | the simulation's owner, read from the database by the writer |
+| `requesterRef` | `NOT NULL` → `vc_userinfo` `ON DELETE CASCADE` | who asked (the owner, or an admin for a stop) |
 | `baseTaskID` | `integer` | for `START`: job 0's latest task id when the request was recorded, or `-1` if none (§3.4) |
 | `runID` | `integer` | for `STOP`: the run to stop. For an accepted `START`: the run it created |
 | `state` | `varchar2(10) NOT NULL` | `PENDING`, `ACCEPTED` or `REJECTED` |
@@ -93,7 +93,8 @@ The class is `cbit.vcell.messaging.db.SimRunRequestTable`, next to `SimulationJo
 - **Indexes:** `(serverID, state, id)` for sched's poll, and `simRef`.
 - **DDL:** generated PostgreSQL in `init.sql` (`AdminCli db-create-script`). Oracle DDL by hand in the
   PR description and the database document, applied to dev before the code reaches dev.
-- **`ON DELETE CASCADE` on `simRef`:** a deleted simulation drops its requests. Requests are operational and
+- **Every foreign key cascades** (`simRef`, `ownerRef`, `requesterRef`): a deleted simulation or user drops its
+  requests, so the table never blocks a delete made by prod (§3.5 rule 3). Requests are operational and
   short-lived, so there is no history to keep.
 - **Cleanup:** rows older than about 24 h are deleted by a small `@Scheduled` job in vcell-rest, in 2c
   (the v1 writer). Build step 3 later folds it into the event log's cleanup (design §3.4).
@@ -182,19 +183,45 @@ change to `vc_simulationjob`.
 
 STOP needs no such guard: stopping a stopped run is a no-op.
 
-### 3.5 The Oracle DDL comes first; no switch
+### 3.5 The shared database is the compatibility boundary
 
-With v1 on the request path, the processor has to run wherever this vcell-rest runs, so a switch that is off
-by default would only break v1 starts. The work stays on dev (§3.8). So the order is:
+**Dev and prod share one database.** Services in both namespaces connect as `vcell_service` to the same
+`VCELL` schema on the production Oracle. There is no dev schema. So prod never sees dev's APIs, but it reads
+everything dev writes. **The compatibility line is the shared tables, not the API.** Dev's REST surface,
+v1 included, may change during the transition. The database follows this rule:
 
-1. Apply the Oracle DDL to dev's schema.
-2. Deploy the image.
+1. **Schema changes to shared tables are additive only.** New tables, or new nullable columns that prod's
+   release ignores. No renames, no dropped or retyped columns, no new `NOT NULL` or `CHECK` constraints on
+   existing tables.
+2. **Dev writes only values prod's release can read.** No new `schedulerStatus` codes, no new `statusMsg`
+   formats, no new meanings for existing columns. Rows dev writes into shared tables are written by the
+   same code paths prod runs. (§3.8 helps here: it moves dev's v1 job-row writes from vcell-rest's 2024
+   copy of the state machine, which has drifted from sched's code, onto sched's own code.)
+3. **New tables must not obstruct prod's writes.** Their foreign keys into existing tables either cascade
+   or don't exist, so a delete prod makes is never refused because of a dev row.
+4. **Every DDL statement is a change to prod's database.** It needs the lead architect's explicit OK
+   before it runs. It runs as the `vcell` schema owner (the service accounts have no `ALTER`), it is
+   recorded in `docs/database-design-patterns.md`, and it is applied before any image that depends on it.
 
-Prod is on the 8.1 line, which does not have this code. Stage gets the DDL before it next takes a master
-image.
+**How step 2 meets the rule:**
 
-As a guard against a missing table, the processor logs at most once per hour if the table cannot be read, and
-the pass continues. Dispatch never depends on the request table.
+- `vc_simrunrequest` is a new table (rule 1). Prod's 8.1 code never reads or writes it.
+- Its foreign keys all cascade (rule 3, §3.1). Prod's cleanup sweep deleting a simulation, or an admin
+  deleting a user, removes that simulation's or user's requests and is never blocked by them.
+- The job rows that requests produce are written by sched's engine, the same code that writes them today
+  (rule 2). `serverID` keeps dev's rows and prod's apart, as it does now.
+- **A dev insert can lose a race with prod's cleanup sweep**, the same pattern as the ORA-02291 save
+  incident. The simulation is deleted between vcell-rest's lookup and the insert, so the insert fails on
+  the foreign key. vcell-rest maps that failure to `404 not-found`, not to a `500`.
+- **Prod's schema check is unaffected.** `CompareDatabaseSchema` walks the software's own table list
+  (`SQLCreateAllTables.getVCellTables()`) and reports tables missing from the database, not extra ones.
+  So prod's `db-compare-schema` will not flag `vc_simrunrequest`.
+- **The DDL (rule 4)** is in the 2a PR description, written for Oracle. It runs once, with your OK, before
+  dev gets 2b and 2c. There is no runtime switch: v1 depends on the processor (§3.8), so a switch that is
+  off by default would only break v1 starts.
+
+As a guard, if the table cannot be read, the processor logs at most once per hour and the pass continues.
+Dispatch never depends on the request table.
 
 ### 3.6 What does not change
 
@@ -284,7 +311,8 @@ calls the other two.
 
 - insert, then read pending rows by site and order;
 - the conditional update changes one row once and zero rows the second time;
-- `ON DELETE CASCADE` from `vc_simulation`.
+- `ON DELETE CASCADE` from `vc_simulation` and from `vc_userinfo`: deleting a simulation or a user that has
+  requests succeeds and removes them (§3.5 rule 3).
 
 The same tests run in the `Oracle_IT` group.
 
@@ -311,6 +339,8 @@ session, and the PostgreSQL database), one case each:
 - start → `START_REQUESTED` until sched's pass, then the run's own status; a rerun of a `COMPLETED`
   simulation never shows the old `COMPLETED` in between;
 - a second start while running → `409`;
+- a start whose simulation is deleted between the lookup and the insert (the foreign-key race in §3.5)
+  → `404`, not `500`;
 - stop → `STOP_REQUESTED`, then `STOPPED`, with one `killJobs` call;
 - `V1StopVersusSchedCacheCharacterizationTest` and `SimulationApiTest` adapted to the asynchronous start
   and stop (they poll for the outcome).
@@ -333,8 +363,9 @@ touch it, since admins today stop jobs through the broker CLI and not through th
 **Q2. Processing on the dispatch thread, first in each pass, at most 50 requests per pass (§3.2).**
 Recommended default: **yes**. The alternative, a separate thread, is a new concurrent user of the engine.
 
-**Q3. (Answered by the 2026-11-30 revision.)** There is no runtime switch: dev's Oracle DDL is applied
-before the image, because v1 now depends on the processor (§3.5).
+**Q3. (Answered 2026-11-30.)** There is no runtime switch. The table's Oracle DDL is a change to the shared
+prod database: it runs with the lead architect's OK, before the image, because v1 now depends on the
+processor (§3.5).
 
 **Q5. The v1 status shows `START_REQUESTED` / `STOP_REQUESTED` while a request is pending (§3.8).**
 Recommended default: **yes**. Without it, pyvcell can mistake the previous run's `COMPLETED` for the new
@@ -354,5 +385,5 @@ run's.
 | 2b | `RunRequestProcessor`, the one-line call in the pass, `SimulationDatabase.getSimulationRep`, the stop refactor, processor tests | ~250 lines plus ~400 test |
 | 2c | v1 start/stop record requests, v1 status shows pending requests, vcell-rest's state-machine copy deleted, v1 tests adapted (§3.8) | ~150 added, ~800 deleted, ~200 test |
 
-The PRs are stacked in this order. All three reach dev together after dev's Oracle DDL, before any v2
-endpoint exists.
+The PRs are stacked in this order. All three reach dev together, after the table's DDL has been applied
+to the shared database with the lead architect's OK (§3.5 rule 4), and before any v2 endpoint exists.
