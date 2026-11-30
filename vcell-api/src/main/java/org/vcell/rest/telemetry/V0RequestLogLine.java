@@ -1,5 +1,6 @@
 package org.vcell.rest.telemetry;
 
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -42,6 +43,9 @@ public final class V0RequestLogLine {
 	private long bytes = -1;
 	private String errorType;
 	private long durationNanos = -1;
+	private int count = -1;
+	private long windowStartMillis = -1;
+	private long windowEndMillis = -1;
 
 	public V0RequestLogLine(long startNanos) { this.startNanos = startNanos; }
 
@@ -65,6 +69,33 @@ public final class V0RequestLogLine {
 		return this;
 	}
 
+	/**
+	 * Makes this line stand for {@code count} requests in a window ({@link PollLogAggregator}): it gets
+	 * {@code event.count}, {@code event.start} and {@code event.end}; its {@code event.duration} is the
+	 * longest single request and {@code http.response.body.bytes} the total.
+	 */
+	V0RequestLogLine aggregate(int count, long windowStartMillis, long windowEndMillis, long maxDurationNanos, long totalBytes) {
+		this.count = count;
+		this.windowStartMillis = windowStartMillis;
+		this.windowEndMillis = windowEndMillis;
+		this.durationNanos = maxDurationNanos;
+		this.bytes = totalBytes;
+		return this;
+	}
+
+	// read back by PollLogAggregator, which keys and sums the lines it stands for
+	String method() { return method; }
+	String route() { return route; }
+	String userName() { return userName; }
+	boolean guest() { return guest; }
+	String clientName() { return clientName; }
+	String clientVersion() { return clientVersion; }
+	String userAgent() { return userAgent; }
+	int status() { return status; }
+	long bytes() { return bytes; }
+	long durationNanos() { return durationNanos; }
+	String errorType() { return errorType; }
+
 	/** {@code success} below 400, {@code failure} from 400 on or after an exception, {@code unknown} without a status. */
 	String outcome() {
 		if (errorType != null) {
@@ -82,6 +113,11 @@ public final class V0RequestLogLine {
 		f.put("event.action", "http-request");
 		f.put("event.outcome", outcome());
 		if (durationNanos >= 0) f.put("event.duration", Long.toString(durationNanos));
+		if (count >= 0) {
+			f.put("event.count", Integer.toString(count));
+			f.put("event.start", Instant.ofEpochMilli(windowStartMillis).toString());
+			f.put("event.end", Instant.ofEpochMilli(windowEndMillis).toString());
+		}
 		put(f, "error.type", errorType);
 		put(f, "http.request.method", ClientIdentification.clean(method, MAX_METHOD_LENGTH));
 		put(f, "http.route", ClientIdentification.clean(route, MAX_ROUTE_LENGTH));

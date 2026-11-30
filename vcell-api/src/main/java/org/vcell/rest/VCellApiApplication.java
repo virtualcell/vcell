@@ -32,6 +32,7 @@ import org.vcell.rest.health.HealthService;
 import org.vcell.rest.rpc.RpcRestlet;
 import org.vcell.rest.rpc.RpcService;
 import org.vcell.rest.server.*;
+import org.vcell.rest.telemetry.PollLogAggregator;
 import org.vcell.rest.telemetry.RouteRecordingRouter;
 import org.vcell.rest.telemetry.V0RequestLogFilter;
 import org.vcell.rest.users.*;
@@ -375,8 +376,10 @@ public class VCellApiApplication extends WadlApplication {
 
 		bearerTokenAuthenticator.setNext(rootRouter);
 		cookieAuthenticator.setNext(bearerTokenAuthenticator);
-		// One request log line per non-RPC v0 request (the RPC endpoint logs its own "rpc call" line)
-		return new V0RequestLogFilter(getContext(), cookieAuthenticator, Set.of(PATH_PREFIX+"/"+RPC));
+		// One request log line per non-RPC v0 request (the RPC endpoint logs its own "rpc call" line);
+		// the desktop polls /events every 3 s, so those lines are aggregated per client version and window
+		return new V0RequestLogFilter(getContext(), cookieAuthenticator, Set.of(PATH_PREFIX+"/"+RPC),
+				Set.of(PATH_PREFIX+"/"+EVENTS), PollLogAggregator.fromProperties().start());
     }  
 	
    public RestDatabaseService getRestDatabaseService() {

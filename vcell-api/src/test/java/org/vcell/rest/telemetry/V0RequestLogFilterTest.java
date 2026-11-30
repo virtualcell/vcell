@@ -35,6 +35,7 @@ import org.restlet.data.ChallengeScheme;
 import org.restlet.data.MediaType;
 import org.restlet.data.Method;
 import org.restlet.data.Status;
+import org.restlet.resource.ResourceException;
 import org.restlet.routing.Router;
 import org.vcell.rest.VCellApiApplication;
 import org.vcell.util.document.KeyValue;
@@ -75,6 +76,12 @@ public class V0RequestLogFilterTest {
 			@Override
 			public void handle(Request request, Response response) {
 				response.setStatus(Status.SUCCESS_OK);
+			}
+		});
+		router.attach("/api/v0/simdata/{simdataid}", new Restlet(context) {
+			@Override
+			public void handle(Request request, Response response) {
+				throw new ResourceException(Status.CLIENT_ERROR_NOT_FOUND, "no such simulation");
 			}
 		});
 		router.attach("/api/v0/health", new Restlet(context) {
@@ -209,7 +216,39 @@ public class V0RequestLogFilterTest {
 		assertEquals("IllegalStateException", f.get("error.type"));
 	}
 
-	/** The real v0 application is wired: a non-RPC route logs a line, the RPC route does not. */
+	@Test
+	public void aResourceExceptionIsLoggedWithItsOwnStatus() {
+		Request request = request(Method.GET, "/api/v0/simdata/42");
+		assertThrows(ResourceException.class, () -> service(new Context()).handle(request, new Response(request)));
+		Map<String, String> f = onlyLine();
+		assertEquals("/api/v0/simdata/{simdataid}", f.get("http.route"));
+		assertEquals("404", f.get("http.response.status_code"), "the status Restlet answers, not 500");
+		assertEquals("failure", f.get("event.outcome"));
+		assertEquals("ResourceException", f.get("error.type"));
+	}
+
+	/** Inside an application the status service maps the exception, as Restlet's own status filter does. */
+	@Test
+	public void theApplicationStatusServiceMapsTheException() {
+		org.restlet.Application app = new org.restlet.Application(new Context());
+		app.setStatusService(new org.restlet.service.StatusService() {
+			@Override
+			public Status toStatus(Throwable throwable, Request request, Response response) {
+				return Status.SERVER_ERROR_SERVICE_UNAVAILABLE;
+			}
+		});
+		org.restlet.Application previous = org.restlet.Application.getCurrent();
+		org.restlet.Application.setCurrent(app);
+		try {
+			Request request = request(Method.GET, "/api/v0/health");
+			assertThrows(IllegalStateException.class, () -> service(app.getContext()).handle(request, new Response(request)));
+		} finally {
+			org.restlet.Application.setCurrent(previous);
+		}
+		assertEquals("503", onlyLine().get("http.response.status_code"));
+	}
+
+	/** The real v0 application is wired: a non-RPC route logs a line, the RPC route does not, /events is aggregated. */
 	@Test
 	public void theV0ApplicationLogsNonRpcRoutes() throws Exception {
 		String previous = System.getProperty(PropertyLoader.vcellServerPrefixV0);
@@ -233,7 +272,12 @@ public class V0RequestLogFilterTest {
 				// no RPC service in this test
 			}
 
-			assertEquals("/api/v0/health", onlyLine().get("http.route"));
+			for (int i = 0; i < 2; i++) {
+				Request events = request(Method.GET, "/api/v0/events?beginTimestamp=0");
+				root.handle(events, new Response(events)); // answers 500 here (no event service), without throwing
+			}
+
+			assertEquals("/api/v0/health", onlyLine().get("http.route"), "/events polls wait for their window");
 		} finally {
 			if (previous == null) {
 				System.clearProperty(PropertyLoader.vcellServerPrefixV0);
