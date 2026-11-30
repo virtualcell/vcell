@@ -1,0 +1,309 @@
+package org.vcell.restq.apiclient;
+
+import cbit.vcell.biomodel.BioModel;
+import cbit.vcell.message.server.dispatcher.SimulationDatabaseDirect;
+import cbit.vcell.messaging.db.SimRunRequest;
+import cbit.vcell.modeldb.AdminDBTopLevel;
+import cbit.vcell.modeldb.BioModelRep;
+import cbit.vcell.mongodb.VCMongoMessage;
+import cbit.vcell.resource.PropertyLoader;
+import cbit.vcell.server.SimulationJobStatus;
+import cbit.vcell.server.SimulationJobStatus.SchedulerStatus;
+import cbit.vcell.solver.server.SimulationMessage;
+import cbit.vcell.xml.XmlHelper;
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.keycloak.client.KeycloakTestClient;
+import jakarta.inject.Inject;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.api.SimulationResourceApi;
+import org.vcell.restq.Simulations.SimulationStatusPersistentRecord;
+import org.vcell.restq.Simulations.SimulationStatusPersistentRecord.Status;
+import org.vcell.restq.TestEndpointUtils;
+import org.vcell.restq.config.CDIVCellConfigProvider;
+import org.vcell.restq.db.AgroalConnectionFactory;
+import org.vcell.restq.errors.exceptions.ConflictWebException;
+import org.vcell.restq.services.BioModelRestService;
+import org.vcell.restq.services.SimulationRestService;
+import org.vcell.util.document.KeyValue;
+import org.vcell.util.document.User;
+
+import java.time.Duration;
+import java.util.List;
+
+/**
+ * v1 start, stop and status through the request table (docs/sched-run-request-proposal.md §3.8, the "v1 (2c)"
+ * tests of §5). vcell-rest records requests and writes no job row; sched is played by {@link SchedStandIn}, which
+ * carries requests out with sched's real engine.
+ */
+@QuarkusTest
+public class V1RunRequestTest {
+
+	@ConfigProperty(name = "quarkus.http.test-port")
+	Integer testPort;
+
+	@Inject
+	AgroalConnectionFactory agroalConnectionFactory;
+
+	@Inject
+	BioModelRestService bioModelRestService;
+
+	@Inject
+	SimulationRestService simulationRestService;
+
+	private static String previousServerID;
+	private static boolean previousMongoEnabled;
+
+	private final KeycloakTestClient keycloakClient = new KeycloakTestClient();
+	private final User owner = TestEndpointUtils.administratorUser;
+	private KeyValue simKey;
+	private String bmKey;
+	private AdminDBTopLevel adminDb;
+	private SchedStandIn sched;
+
+	@BeforeAll
+	public static void setupConfig() {
+		PropertyLoader.setConfigProvider(new CDIVCellConfigProvider());
+		previousServerID = PropertyLoader.getProperty(PropertyLoader.vcellServerIDProperty, null);
+		PropertyLoader.setProperty(PropertyLoader.vcellServerIDProperty, "TEST2");
+		previousMongoEnabled = VCMongoMessage.enabled;
+		VCMongoMessage.enabled = false;
+	}
+
+	@AfterAll
+	public static void restoreConfig() {
+		if (previousServerID != null) PropertyLoader.setProperty(PropertyLoader.vcellServerIDProperty, previousServerID);
+		VCMongoMessage.enabled = previousMongoEnabled;
+	}
+
+	@BeforeEach
+	public void saveModel() throws Exception {
+		BioModelRep rep = save(owner);
+		simKey = rep.getSimKeyList()[0];
+		bmKey = rep.getBmKey().toString();
+		adminDb = new AdminDBTopLevel(agroalConnectionFactory);
+		sched = new SchedStandIn(agroalConnectionFactory);
+	}
+
+	@AfterEach
+	public void cleanup() throws Exception {
+		TestEndpointUtils.removeAllMappings(agroalConnectionFactory);
+		TestEndpointUtils.clearAllBioModelEntries(agroalConnectionFactory);
+	}
+
+	@Test
+	public void aStartIsStartRequestedUntilSchedsPassThenTheRunsOwnStatus() throws Exception {
+		Assertions.assertTrue(start().isEmpty(), "the response is an empty list");
+		Assertions.assertNull(sched.schedDb.getLatestSimulationJobStatus(simKey, 0), "vcell-rest writes no job row");
+		SimRunRequest request = onlyPending();
+		Assertions.assertEquals(SimRunRequest.Kind.START, request.kind());
+		Assertions.assertEquals(owner.getID(), request.requesterKey(), "the caller is the requester");
+		Assertions.assertEquals("TEST2", request.serverID().toString(), "this vcell-rest's site");
+		Assertions.assertEquals(Status.START_REQUESTED, status().status());
+
+		sched.processRunRequests();
+		Assertions.assertEquals(SimRunRequest.State.ACCEPTED, adminDb.getSimRunRequest(request.id(), true).state());
+		Assertions.assertEquals(Status.WAITING, status().status(), "the run's own status");
+	}
+
+	/**
+	 * Simulations keep their key across saved versions, so a rerun starts from the previous run's COMPLETED. While
+	 * the start is pending, the status must not be that COMPLETED, or pyvcell would take it as the new run's.
+	 */
+	@Test
+	public void aRerunOfACompletedSimulationNeverShowsTheOldCompletedWhileTheStartIsPending() throws Exception {
+		runToCompletion();
+		Assertions.assertEquals(Status.COMPLETED, status().status(), "precondition");
+
+		start();
+		Assertions.assertEquals(Status.START_REQUESTED, status().status(), "not the previous run's COMPLETED");
+		Assertions.assertEquals(Status.START_REQUESTED, status().status(), "still pending: sched has not run");
+
+		sched.processRunRequests();
+		Assertions.assertEquals(Status.WAITING, status().status(), "the new run");
+	}
+
+	@Test
+	public void aSecondStartWhilePendingOrRunningIsAConflict() throws Exception {
+		start();
+		ConflictWebException pending = Assertions.assertThrows(ConflictWebException.class, this::start, "a start is pending");
+		Assertions.assertTrue(pending.getMessage().startsWith(SimulationRestService.PROBLEM_SIMULATION_RUNNING), pending.getMessage());
+		Assertions.assertEquals(1, adminDb.getPendingSimRunRequestsOfSimulation(simKey, true).size(), "no second request");
+
+		sched.processRunRequests();
+		ConflictWebException running = Assertions.assertThrows(ConflictWebException.class, this::start, "a run is active");
+		Assertions.assertTrue(running.getMessage().startsWith(SimulationRestService.PROBLEM_SIMULATION_RUNNING), running.getMessage());
+		Assertions.assertTrue(adminDb.getPendingSimRunRequestsOfSimulation(simKey, true).isEmpty(), "no request recorded");
+	}
+
+	@Test
+	public void aSecondStartWhileRunningIs409OverHttp() throws Exception {
+		start();
+		sched.processRunRequests();
+		ApiException e = Assertions.assertThrows(ApiException.class,
+				() -> new SimulationResourceApi(adminApiClient()).startSimulation(simKey.toString()));
+		Assertions.assertEquals(409, e.getCode(), "not 500 as before step 2c");
+	}
+
+	@Test
+	public void aStartOverThePerScanLimitIsAConflictForANonAdminAndRecordsNothing() throws Exception {
+		User nonAdmin = TestEndpointUtils.vcellNagiosUser;
+		KeyValue nonAdminSim = save(nonAdmin).getSimKeyList()[0];
+		String previous = PropertyLoader.getProperty(PropertyLoader.maxJobsPerScan, null);
+		PropertyLoader.setProperty(PropertyLoader.maxJobsPerScan, "0"); // the test model has one job
+		try {
+			ConflictWebException e = Assertions.assertThrows(ConflictWebException.class,
+					() -> simulationRestService.startSimulation(nonAdminSim.toString(), nonAdmin));
+			Assertions.assertTrue(e.getMessage().startsWith(SimulationRestService.PROBLEM_TOO_MANY_JOBS), e.getMessage());
+			Assertions.assertTrue(adminDb.getPendingSimRunRequestsOfSimulation(nonAdminSim, true).isEmpty(), "no request row");
+
+			// an admin owner is not limited
+			Assertions.assertTrue(start().isEmpty());
+			Assertions.assertEquals(1, adminDb.getPendingSimRunRequestsOfSimulation(simKey, true).size());
+		} finally {
+			PropertyLoader.setProperty(PropertyLoader.maxJobsPerScan, previous != null ? previous : "100");
+		}
+	}
+
+	@Test
+	public void aStopWhileAStartIsPendingCancelsItAndItNeverRuns() throws Exception {
+		runToCompletion();
+		start();
+		SimRunRequest pendingStart = onlyPending();
+
+		Assertions.assertTrue(stop().isEmpty());
+		SimRunRequest cancelled = adminDb.getSimRunRequest(pendingStart.id(), true);
+		Assertions.assertEquals(SimRunRequest.State.REJECTED, cancelled.state());
+		Assertions.assertEquals(SimulationRestService.PROBLEM_CANCELLED, cancelled.problem());
+
+		int completedTask = sched.schedDb.getLatestSimulationJobStatus(simKey, 0).getTaskID();
+		sched.processRunRequests(); // the STOP of the completed run: a no-op in the database
+		Assertions.assertEquals(completedTask, sched.schedDb.getLatestSimulationJobStatus(simKey, 0).getTaskID(), "the start never ran");
+		Assertions.assertEquals(Status.COMPLETED, status().status(), "back to the previous run's status");
+	}
+
+	@Test
+	public void aStopOfASimulationThatNeverRanCancelsThePendingStartAndRecordsNoStop() throws Exception {
+		start();
+		stop();
+		Assertions.assertTrue(adminDb.getPendingSimRunRequestsOfSimulation(simKey, true).isEmpty(), "no STOP: there is no run");
+		Assertions.assertEquals(0, sched.processRunRequests());
+		Assertions.assertNull(sched.schedDb.getLatestSimulationJobStatus(simKey, 0), "never ran");
+		Assertions.assertNull(status(), "status as before the start");
+	}
+
+	@Test
+	public void aStopWithNoActiveRunStillRecordsAStopOfTheLatestRunAndLeadsToOneKill() throws Exception {
+		runToCompletion();
+		int run = sched.schedDb.getLatestSimulationJobStatus(simKey, 0).getTaskID() >> 4;
+
+		stop();
+		SimRunRequest stopRequest = onlyPending();
+		Assertions.assertEquals(SimRunRequest.Kind.STOP, stopRequest.kind());
+		Assertions.assertEquals(run, stopRequest.runID(), "the latest run, although it ended");
+		Assertions.assertEquals(Status.STOP_REQUESTED, status().status());
+
+		sched.processRunRequests();
+		Assertions.assertEquals(List.of("_" + simKey + "_"), sched.killJobsCalls, "one site-filtered kill (stray processes)");
+		Assertions.assertEquals(Status.COMPLETED, status().status(), "the ended run is untouched");
+	}
+
+	@Test
+	public void aStopIsStopRequestedThenStoppedWithOneKill() throws Exception {
+		start();
+		sched.processRunRequests();
+
+		stop();
+		Assertions.assertEquals(Status.STOP_REQUESTED, status().status());
+		Assertions.assertEquals(SchedulerStatus.WAITING, sched.schedDb.getLatestSimulationJobStatus(simKey, 0).getSchedulerStatus(),
+				"vcell-rest writes no job row");
+
+		sched.processRunRequests();
+		Assertions.assertEquals(Status.STOPPED, status().status());
+		Assertions.assertEquals(List.of("_" + simKey + "_"), sched.killJobsCalls);
+	}
+
+	/**
+	 * The simulation is deleted between vcell-rest's lookup and the insert (prod's cleanup sweep, docs proposal
+	 * §3.5): the start is 404, not 500.
+	 */
+	@Test
+	public void aStartWhoseSimulationIsDeletedAfterTheLookupIs404() throws Exception {
+		// the lookup: vcell-rest has read (and cached) the simulation ...
+		Assertions.assertNotNull(simulationRestService.getSimulationRep(simKey));
+		// ... then it is deleted ...
+		TestEndpointUtils.clearAllBioModelEntries(agroalConnectionFactory);
+		// ... and the insert finds no simulation
+		ApiException e = Assertions.assertThrows(ApiException.class,
+				() -> new SimulationResourceApi(adminApiClient()).startSimulation(simKey.toString()));
+		Assertions.assertEquals(404, e.getCode(), e.getResponseBody());
+	}
+
+	@Test
+	public void cleanupDeletesDecidedRequestsAndNeverAPendingOne() throws Exception {
+		start();
+		SimRunRequest accepted = onlyPending();
+		sched.processRunRequests();
+		stop();
+		SimRunRequest pendingStop = onlyPending();
+
+		// a negative retention makes every decided row "old"
+		Assertions.assertTrue(simulationRestService.deleteFinishedRunRequests(Duration.ofHours(-1)) >= 1);
+		Assertions.assertNull(adminDb.getSimRunRequest(accepted.id(), true), "the ACCEPTED start is deleted");
+		Assertions.assertNotNull(adminDb.getSimRunRequest(pendingStop.id(), true), "a PENDING request is never deleted");
+
+		Assertions.assertEquals(0, simulationRestService.deleteFinishedRunRequests(Duration.ofHours(24)),
+				"nothing decided more than 24 h ago");
+	}
+
+	private List<?> start() throws Exception {
+		return simulationRestService.startSimulation(simKey.toString(), owner);
+	}
+
+	private List<?> stop() throws Exception {
+		return simulationRestService.stopSimulation(simKey.toString(), owner);
+	}
+
+	private SimulationStatusPersistentRecord status() throws Exception {
+		return simulationRestService.getBioModelSimulationStatus(simKey.toString(), bmKey, owner);
+	}
+
+	private SimRunRequest onlyPending() throws Exception {
+		List<SimRunRequest> pending = adminDb.getPendingSimRunRequestsOfSimulation(simKey, true);
+		Assertions.assertEquals(1, pending.size(), pending.toString());
+		return pending.get(0);
+	}
+
+	/** Start through v1 and let sched start and complete the run. */
+	private void runToCompletion() throws Exception {
+		start();
+		sched.processRunRequests();
+		writeStatus(sched.schedDb, SchedulerStatus.RUNNING);
+		writeStatus(sched.schedDb, SchedulerStatus.COMPLETED);
+	}
+
+	private void writeStatus(SimulationDatabaseDirect db, SchedulerStatus status) throws Exception {
+		SimulationJobStatus old = db.getLatestSimulationJobStatus(simKey, 0);
+		db.updateSimulationJobStatus(new SimulationJobStatus(old.getServerID(), old.getVCSimulationIdentifier(), 0, old.getSubmitDate(),
+				status, old.getTaskID(), SimulationMessage.workerProgress(1.0), old.getSimulationQueueEntryStatus(), old.getSimulationExecutionStatus()));
+	}
+
+	private BioModelRep save(User user) throws Exception {
+		String xml = XmlHelper.bioModelToXML(TestEndpointUtils.getTestBioModel());
+		BioModel saved = bioModelRestService.save(user, xml, null, null);
+		return bioModelRestService.getBioModelRep(saved.getVersion().getVersionKey(), user);
+	}
+
+	private ApiClient adminApiClient() throws Exception {
+		ApiClient client = TestEndpointUtils.createAuthenticatedAPIClient(keycloakClient, testPort, TestEndpointUtils.TestOIDCUsers.alice);
+		TestEndpointUtils.mapApiClientToAdmin(client);
+		return client;
+	}
+}
