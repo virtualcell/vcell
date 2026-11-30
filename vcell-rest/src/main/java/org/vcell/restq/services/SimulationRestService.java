@@ -203,6 +203,11 @@ public class SimulationRestService {
      * (proposal §3.8). The pending state keeps a client from taking the previous run's {@code COMPLETED} as the
      * outcome of a start sched has not accepted yet.
      *
+     * <p>For the same reason, when the newest request is a START that sched rejected (for any reason but
+     * {@code cancelled}) and no run newer than the one it was recorded against exists, the status is {@code FAILED}
+     * with the rejection in the details, not the previous run's status. A later request or a newer run supersedes it.
+     * A simulation that never ran is {@code NEVER_RAN}, not an empty body.
+     *
      * @throws ObjectNotFoundException if the simulation is not one of the BioModel version's simulations
      */
     public SimulationStatusPersistentRecord getBioModelSimulationStatus(String simID, String bioModelID, User vcellUser) throws DataAccessException, SQLException {
@@ -224,6 +229,7 @@ public class SimulationRestService {
         // the other order a poll could read the previous run's COMPLETED, then miss a START accepted in between,
         // and return that COMPLETED as the outcome of the new start.
         List<SimRunRequest> pending = adminDBTopLevel.getPendingSimRunRequestsOfSimulation(simKey, true);
+        SimRunRequest newestRequest = pending.isEmpty() ? adminDBTopLevel.getNewestSimRunRequestOfSimulation(simKey, true) : null;
         raceHook.accept(RacePoint.STATUS_BETWEEN_READS);
         SimulationStatusPersistent stored = databaseServerImpl.getSimulationStatus(simKey);
         if (!pending.isEmpty()) {
@@ -236,7 +242,32 @@ public class SimulationRestService {
                     : new SimulationStatusPersistentRecord(SimulationStatusPersistentRecord.Status.STOP_REQUESTED,
                             "stop requested, waiting for the scheduler", hasData);
         }
+        if (isRejectedStartNotSuperseded(newestRequest, stored)) {
+            return new SimulationStatusPersistentRecord(SimulationStatusPersistentRecord.Status.FAILED,
+                    "start rejected by the scheduler (" + newestRequest.problem() + ")"
+                            + (newestRequest.detail() != null ? ": " + newestRequest.detail() : ""),
+                    stored != null && stored.getHasData());
+        }
+        if (stored == null) {
+            return new SimulationStatusPersistentRecord(SimulationStatusPersistentRecord.Status.NEVER_RAN,
+                    SimulationStatusPersistentRecord.Status.NEVER_RAN.statusDescription, false);
+        }
         return SimulationStatusPersistentRecord.fromSimulationStatusPersistent(stored);
+    }
+
+    /**
+     * Whether {@code newest} is a START that sched rejected (not cancelled by a stop) and no run newer than the one it
+     * was recorded against exists: the stored status is then the previous run's, which must not be reported as the
+     * outcome of this start.
+     */
+    private static boolean isRejectedStartNotSuperseded(SimRunRequest newest, SimulationStatusPersistent stored) {
+        if (newest == null || newest.kind() != SimRunRequest.Kind.START || newest.state() != SimRunRequest.State.REJECTED
+                || PROBLEM_CANCELLED.equals(newest.problem())) {
+            return false;
+        }
+        int baseRun = newest.baseTaskID() == null ? -1 : newest.baseTaskID() >> RUN_SHIFT;
+        Integer latestRun = getLatestRun(stored);
+        return latestRun == null || latestRun <= baseRun;
     }
 
     /**

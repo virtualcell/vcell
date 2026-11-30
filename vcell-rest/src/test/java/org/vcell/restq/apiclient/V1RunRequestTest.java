@@ -1,6 +1,7 @@
 package org.vcell.restq.apiclient;
 
 import cbit.vcell.biomodel.BioModel;
+import cbit.vcell.message.server.dispatcher.RunRequestProcessor;
 import cbit.vcell.message.server.dispatcher.SimulationDatabaseDirect;
 import cbit.vcell.messaging.db.SimRunRequest;
 import cbit.vcell.modeldb.AdminDBTopLevel;
@@ -41,8 +42,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * v1 start, stop and status through the request table (docs/sched-run-request-proposal.md §3.8, the "v1 (2c)"
- * tests of §5). vcell-rest records requests and writes no job row; sched is played by {@link SchedStandIn}, which
- * carries requests out with sched's real engine.
+ * tests of §5). vcell-rest records requests and writes no job row; sched is {@link SchedStandIn}: the real
+ * {@code RunRequestProcessor} of vcell-server over sched's real engine, so writer and processor are tested together.
  */
 @QuarkusTest
 public class V1RunRequestTest {
@@ -223,7 +224,7 @@ public class V1RunRequestTest {
 		Assertions.assertTrue(adminDb.getPendingSimRunRequestsOfSimulation(simKey, true).isEmpty(), "no STOP: there is no run");
 		Assertions.assertEquals(0, sched.processRunRequests());
 		Assertions.assertNull(sched.schedDb.getLatestSimulationJobStatus(simKey, 0), "never ran");
-		Assertions.assertNull(status(), "status as before the start");
+		Assertions.assertEquals(Status.NEVER_RAN, status().status(), "status as before the start (never an empty body)");
 	}
 
 	@Test
@@ -344,6 +345,103 @@ public class V1RunRequestTest {
 		Assertions.assertEquals(org.vcell.restclient.model.Status.START_REQUESTED,
 				api.getSimulationStatus(addedSim.toString(), secondRep.getBmKey().toString(), null).getStatus(),
 				"with the version that links it, the status is answered");
+	}
+
+	// ---- round 3: a START that sched rejects must not show the previous run's status; cancel mid-start ----
+
+	@Test
+	public void aStartSchedRejectsAsTooManyJobsIsFailedNotThePreviousRunsCompleted() throws Exception {
+		User nonAdmin = TestEndpointUtils.vcellNagiosUser;
+		BioModelRep rep = save(nonAdmin);
+		KeyValue sim = rep.getSimKeyList()[0];
+		String bm = rep.getBmKey().toString();
+		simulationRestService.startSimulation(sim.toString(), nonAdmin);
+		String previous = PropertyLoader.getProperty(PropertyLoader.maxJobsPerScan, null);
+		PropertyLoader.setProperty(PropertyLoader.maxJobsPerScan, "0"); // lowered after the request was recorded
+		try {
+			sched.processRunRequests(); // the real processor rejects it
+		} finally {
+			PropertyLoader.setProperty(PropertyLoader.maxJobsPerScan, previous != null ? previous : "100");
+		}
+		SimulationStatusPersistentRecord status = simulationRestService.getBioModelSimulationStatus(sim.toString(), bm, nonAdmin);
+		Assertions.assertEquals(Status.FAILED, status.status(), "never ran, and the start was rejected: not an empty body");
+		Assertions.assertTrue(status.details().contains("too-many-jobs"), status.details());
+	}
+
+	@Test
+	public void aStartRejectedAsInternalErrorAfterACompletedRunIsFailedNotCompleted() throws Exception {
+		assertRejectedStartIsFailed(RunRequestProcessor.PROBLEM_INTERNAL_ERROR, "run 1 was created with 1 of 3 jobs and was stopped");
+	}
+
+	@Test
+	public void aStartRejectedAsSimulationRunningAfterACompletedRunIsFailedNotCompleted() throws Exception {
+		assertRejectedStartIsFailed(SimulationRestService.PROBLEM_SIMULATION_RUNNING, "run 1 was started on site OTHER");
+	}
+
+	/** A rejected start is superseded by a later start that sched accepts. */
+	@Test
+	public void aLaterAcceptedStartSupersedesARejectedOne() throws Exception {
+		assertRejectedStartIsFailed(RunRequestProcessor.PROBLEM_INTERNAL_ERROR, "test");
+		start();
+		Assertions.assertEquals(Status.START_REQUESTED, status().status());
+		sched.processRunRequests();
+		Assertions.assertEquals(Status.WAITING, status().status(), "the new run");
+	}
+
+	/** A start that sched rejects (decided as sched does) after a completed run; the status must not be that COMPLETED. */
+	private void assertRejectedStartIsFailed(String problem, String detail) throws Exception {
+		runToCompletion();
+		start();
+		SimRunRequest pendingStart = onlyPending();
+		Assertions.assertTrue(adminDb.completeSimRunRequest(pendingStart.id(), SimRunRequest.State.REJECTED, null, problem, detail, true));
+
+		SimulationStatusPersistentRecord status = status();
+		Assertions.assertEquals(Status.FAILED, status.status(), "not the previous run's COMPLETED");
+		Assertions.assertTrue(status.details().contains(problem) && status.details().contains(detail), status.details());
+	}
+
+	/**
+	 * The real processor and the real writer: a v1 stop cancels the START after sched's poll read it and before sched
+	 * starts it. No run is created; the stop of the completed run is a no-op; the status returns to the previous run's.
+	 */
+	@Test
+	public void aStopThatCancelsAStartBetweenSchedsPollAndItsStartCreatesNoRun() throws Exception {
+		runToCompletion();
+		int completedTask = sched.schedDb.getLatestSimulationJobStatus(simKey, 0).getTaskID();
+		start();
+		SimRunRequest pendingStart = onlyPending();
+		sched.afterPoll = () -> {
+			try {
+				stop();
+			} catch (Exception e) {
+				throw new RuntimeException(e);
+			}
+		};
+
+		Assertions.assertEquals(1, sched.processRunRequests(), "the poll read the start");
+		SimRunRequest cancelled = adminDb.getSimRunRequest(pendingStart.id(), true);
+		Assertions.assertEquals(SimulationRestService.PROBLEM_CANCELLED, cancelled.problem());
+		Assertions.assertEquals(completedTask, sched.schedDb.getLatestSimulationJobStatus(simKey, 0).getTaskID(), "no run was created");
+
+		sched.processRunRequests(); // the STOP of the completed run
+		Assertions.assertEquals(Status.COMPLETED, status().status(), "back to the previous run's status");
+	}
+
+	@Test
+	public void aStopThatCancelsTheFirstStartBetweenSchedsPollAndItsStartLeavesItNeverRan() throws Exception {
+		start();
+		sched.afterPoll = () -> {
+			try {
+				stop();
+			} catch (Exception e) {
+				throw new RuntimeException(e);
+			}
+		};
+		sched.processRunRequests();
+
+		Assertions.assertNull(sched.schedDb.getLatestSimulationJobStatus(simKey, 0), "no run was created");
+		Assertions.assertEquals(Status.NEVER_RAN, status().status());
+		Assertions.assertEquals(List.of(), sched.killJobsCalls);
 	}
 
 	@Test

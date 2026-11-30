@@ -40,8 +40,8 @@ import java.util.List;
  *
  * <p>Since step 2c (docs/sched-run-request-proposal.md §3.8) a v1 start or stop only records a request, and
  * sched writes every job row. Two processes share one database: vcell-rest (the real
- * {@link SimulationRestService}) and sched, played by {@link SchedStandIn}: the real vcell-server engine over
- * its own {@link SimulationDatabaseDirect} with the cache on, as sched builds it. The scenario: v1 starts the
+ * {@link SimulationRestService}) and sched ({@link SchedStandIn}: the real RunRequestProcessor and engine over
+ * its own {@link SimulationDatabaseDirect} with the cache on, as sched builds it). The scenario: v1 starts the
  * simulation and sched carries the start out; sched receives a worker progress event (RUNNING, now in sched's
  * cache); v1 stops it and sched carries the stop out (STOPPED, written through sched's cache); sched receives
  * the solver's next progress event. Because sched itself writes STOPPED, its cache can no longer hold a stale
