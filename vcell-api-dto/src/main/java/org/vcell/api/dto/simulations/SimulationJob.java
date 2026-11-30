@@ -2,12 +2,14 @@ package org.vcell.api.dto.simulations;
 
 import java.time.OffsetDateTime;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 /**
  * One job of a simulation run: one point of the parameter scan (docs/api-v2-run-control-design.md §1.2). A
  * run has one job per scan point; trials of a stochastic solver run inside a job and are never jobs.
  */
+@JsonInclude(JsonInclude.Include.NON_NULL)   // absent means null (style §2.2 rule 2)
 @Schema(description = "One job of a simulation run: one point of its parameter scan. A run has one job per "
         + "scan point; the trials of a stochastic solver run inside a job and are not listed.")
 public record SimulationJob(

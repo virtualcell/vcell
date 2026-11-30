@@ -143,9 +143,11 @@ public final class SimulationStatusMapper {
     }
 
     /**
-     * Domain to wire: the latest run in a domain aggregate, its jobs by job index; null when it has no jobs.
-     * Progress and estimated durations are those the aggregate holds (from worker events), and otherwise read
-     * from stored progress messages.
+     * Domain to wire: the run in a domain aggregate, its jobs by job index; null when it has no jobs. The run id is
+     * job 0's run (design P5-1a): the scheduler numbers each job's tasks separately, so after a partial start a
+     * scan's jobs can sit at different run numbers, and job 0 is always inserted first. Progress and estimated
+     * durations are those the aggregate holds (from worker events), and otherwise read from stored progress
+     * messages.
      */
     public static SimulationRun toRunDto(SimulationStatus status, boolean stopRequested, boolean includeInternalDetails) {
         List<SimulationJobStatus> jobStatuses = jobStatuses(status);
@@ -154,7 +156,8 @@ public final class SimulationStatusMapper {
         }
         List<SimulationJob> jobs = new ArrayList<>();
         OffsetDateTime submittedAt = null;
-        int latestTaskId = Integer.MIN_VALUE;
+        // jobStatuses is sorted by job index: the first is job 0 (or, if job 0 is missing, the lowest index)
+        int runTaskId = jobStatuses.get(0).getTaskID();
         for (SimulationJobStatus js : jobStatuses) {
             SimulationJob job = SimulationJobMapper.toDto(js, status.getProgressAt(js.getJobIndex()),
                     status.getEstimatedTimeAt(js.getJobIndex()), includeInternalDetails);
@@ -162,12 +165,11 @@ public final class SimulationStatusMapper {
             if (job.submittedAt() != null && (submittedAt == null || job.submittedAt().isBefore(submittedAt))) {
                 submittedAt = job.submittedAt();
             }
-            latestTaskId = Math.max(latestTaskId, js.getTaskID());
         }
         User owner = jobStatuses.get(0).getVCSimulationIdentifier().getOwner();
         return new SimulationRun(
                 jobStatuses.get(0).getVCSimulationIdentifier().getSimulationKey().toString(),
-                SimulationJobMapper.runId(latestTaskId),
+                SimulationJobMapper.runId(runTaskId),
                 owner == null || owner.getID() == null ? null : owner.getID().toString(),
                 owner == null ? null : owner.getName(),
                 stateOf(status),

@@ -28,6 +28,7 @@ import cbit.vcell.server.SimulationJobStatus;
 import cbit.vcell.server.SimulationJobStatus.SchedulerStatus;
 import cbit.vcell.server.SimulationStatus;
 import cbit.vcell.solver.Simulation;
+import cbit.vcell.solver.server.SimulationMessage;
 
 /**
  * DB-free tests of {@link SimulationStatusMapper}: {@code SimulationRunStatus} → {@code SimulationStatus} → back
@@ -184,6 +185,20 @@ public class SimulationStatusMapperTest {
         assertTrue(forOthers.latestRun().stopRequested());
         assertNull(forOthers.latestRun().jobs().get(0).computeHost());
         assertNull(forOthers.latestRun().jobs().get(0).batchJobId());
+    }
+
+    /**
+     * P5-1a: a run is job 0's run. The scheduler numbers each job's tasks separately, so a scan's jobs can sit at
+     * different run numbers; the run id must not be taken from another job (here job 1, one run ahead).
+     */
+    @Test
+    public void theRunIdIsJobZerosRunEvenWhenAnotherJobIsAtAHigherRun() {
+        SimulationStatus status = new SimulationStatus(new SimulationJobStatus[]{
+                job(0, 32, SchedulerStatus.COMPLETED, SimulationMessage.create(SimulationMessage.DetailedState.WORKEREVENT_COMPLETED, "completed", null), true),
+                job(1, 48, SchedulerStatus.COMPLETED, SimulationMessage.create(SimulationMessage.DetailedState.WORKEREVENT_COMPLETED, "completed", null), true)});
+        SimulationRun run = SimulationStatusMapper.toRunDto(status, false, true);
+        assertEquals("2", run.runId(), "job 0's task 32 is run 2");
+        assertEquals("3", run.jobs().get(1).runId(), "each job keeps its own task's run");
     }
 
     @Test
