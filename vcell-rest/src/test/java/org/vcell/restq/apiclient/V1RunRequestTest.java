@@ -298,6 +298,54 @@ public class V1RunRequestTest {
 		Assertions.assertEquals(404, start.getCode(), start.getResponseBody());
 	}
 
+	/** The normal pairing (as pyvcell sends it): the saved BioModel's key with that version's simulation key. */
+	@Test
+	public void theStatusOfASimulationOfTheGivenBioModelIsAnswered() throws Exception {
+		SimulationResourceApi api = new SimulationResourceApi(adminApiClient());
+		start();
+		Assertions.assertEquals(org.vcell.restclient.model.Status.START_REQUESTED,
+				api.getSimulationStatus(simKey.toString(), bmKey, null).getStatus());
+	}
+
+	/** Input validation: the simulation must belong to the given BioModel; a mismatched pair is answered like an unknown simulation. */
+	@Test
+	public void theStatusOfASimulationOfAnotherUsersBioModelIs404() throws Exception {
+		KeyValue otherUsersSim = save(TestEndpointUtils.vcellNagiosUser).getSimKeyList()[0];
+		// the other simulation has a status to answer (a pending start), so only the validation makes this 404
+		simulationRestService.startSimulation(otherUsersSim.toString(), TestEndpointUtils.vcellNagiosUser);
+		SimulationResourceApi api = new SimulationResourceApi(adminApiClient());
+
+		ApiException mismatched = Assertions.assertThrows(ApiException.class,
+				() -> api.getSimulationStatus(otherUsersSim.toString(), bmKey, null));
+		Assertions.assertEquals(404, mismatched.getCode(), mismatched.getResponseBody());
+		ApiException unknown = Assertions.assertThrows(ApiException.class,
+				() -> api.getSimulationStatus("999999999", bmKey, null));
+		Assertions.assertEquals(404, unknown.getCode(), "an unknown simulation is answered the same way");
+	}
+
+	/** A simulation added in a later version of the same model is not one of this version's simulations. */
+	@Test
+	public void theStatusOfASimulationThisVersionDoesNotLinkIs404() throws Exception {
+		BioModel firstVersion = bioModelRestService.save(owner, XmlHelper.bioModelToXML(TestEndpointUtils.getTestBioModel()), "VersionedTestBioModel", null);
+		BioModelRep firstRep = bioModelRestService.getBioModelRep(firstVersion.getVersion().getVersionKey(), owner);
+		firstVersion.getSimulationContext(0).copySimulation(firstVersion.getSimulation(0));
+		BioModel secondVersion = bioModelRestService.save(owner, XmlHelper.bioModelToXML(firstVersion), null, null);
+		BioModelRep secondRep = bioModelRestService.getBioModelRep(secondVersion.getVersion().getVersionKey(), owner);
+		KeyValue addedSim = java.util.Arrays.stream(secondRep.getSimKeyList())
+				.filter(k -> !java.util.Arrays.asList(firstRep.getSimKeyList()).contains(k))
+				.findFirst().orElseThrow(() -> new AssertionError("the second version has a new simulation"));
+		SimulationResourceApi api = new SimulationResourceApi(adminApiClient());
+		// the added simulation has a status to answer (a pending start), so only the validation makes this 404
+		simulationRestService.startSimulation(addedSim.toString(), owner);
+
+		ApiException e = Assertions.assertThrows(ApiException.class,
+				() -> api.getSimulationStatus(addedSim.toString(), firstRep.getBmKey().toString(), null));
+		Assertions.assertEquals(404, e.getCode(), e.getResponseBody());
+		Assertions.assertEquals(org.vcell.restclient.model.Status.START_REQUESTED,
+				api.getSimulationStatus(addedSim.toString(), secondRep.getBmKey().toString(), null).getStatus(),
+				"with the version that links it, the status is answered");
+	}
+
 	@Test
 	public void cleanupDeletesDecidedRequestsAndNeverAPendingOne() throws Exception {
 		start();

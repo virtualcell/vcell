@@ -202,6 +202,8 @@ public class SimulationRestService {
      * The simulation's stored status, or {@code START_REQUESTED} / {@code STOP_REQUESTED} while a request is pending
      * (proposal §3.8). The pending state keeps a client from taking the previous run's {@code COMPLETED} as the
      * outcome of a start sched has not accepted yet.
+     *
+     * @throws ObjectNotFoundException if the simulation is not one of the BioModel version's simulations
      */
     public SimulationStatusPersistentRecord getBioModelSimulationStatus(String simID, String bioModelID, User vcellUser) throws DataAccessException, SQLException {
         BioModelRep bioModelRep = bioModelRestService.getBioModelRep(new KeyValue(bioModelID), vcellUser);
@@ -211,6 +213,12 @@ public class SimulationRestService {
             throw new PermissionException("Not authorized to access BioModel");
         }
         KeyValue simKey = new KeyValue(simID);
+        // Input validation: the simulation must belong to the given BioModel version. A mismatched pair is
+        // answered like an unknown simulation.
+        KeyValue[] bioModelSims = bioModelRep.getSimKeyList();
+        if (bioModelSims == null || Arrays.stream(bioModelSims).noneMatch(simKey::equals)) {
+            throw new ObjectNotFoundException("Simulation with key " + simKey + " not found");
+        }
         // Pending requests first, job rows second. Sched commits a new run's rows before it marks the START
         // ACCEPTED, so when no START is pending here, any run accepted since is visible to the read below. In
         // the other order a poll could read the previous run's COMPLETED, then miss a START accepted in between,

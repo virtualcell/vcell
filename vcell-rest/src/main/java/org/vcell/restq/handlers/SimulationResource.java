@@ -91,12 +91,14 @@ public class SimulationResource {
     @RolesAllowed("user")
     @Operation(operationId = "getSimulationStatus", summary = "Get the status of simulation running")
     public SimulationStatusPersistentRecord getSimulationStatus(@PathParam("simID") String simID,
-                                    @QueryParam("bioModelID") String bioModelID, @QueryParam("mathModelID") String mathModelID) throws PermissionWebException, NotAuthenticatedWebException, DataAccessWebException {
+                                    @QueryParam("bioModelID") String bioModelID, @QueryParam("mathModelID") String mathModelID) throws PermissionWebException, NotAuthenticatedWebException, DataAccessWebException, NotFoundWebException {
         try {
             User user = userRestService.getUserFromIdentity(securityIdentity);
             return simulationRestService.getBioModelSimulationStatus(simID, bioModelID, user);
         } catch (PermissionException e) {
             throw new PermissionWebException(e.getMessage(), e);
+        } catch (ObjectNotFoundException e){
+            throw new NotFoundWebException(e.getMessage(), e);
         } catch (DataAccessException e){
             throw new DataAccessWebException(e.getMessage(), e);
         } catch (SQLException e) {
