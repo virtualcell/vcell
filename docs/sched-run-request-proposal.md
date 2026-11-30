@@ -180,29 +180,55 @@ scheduled in the same pass, without waiting for a wake-up. Their `WAITING` rows 
 `BatchScheduler.schedule` as every other job (slots, quotas, priorities), so they are dispatched in that pass
 only if runnable (Q4, decided). A separate thread would be a fourth concurrent user of the engine's map (§2).
 
-**As built in 2b.** Points the steps above leave open, decided while building or in the reviews of 2b and 2c:
+**As built in 2b.** Points the steps above leave open, decided while building or in the reviews of 2b and 2c and
+review round 3:
 
-- *A run newer than the request, on any job (steps 2 and 3).* The processor checks every job of the scan, not
-  only job 0. A job whose run is newer than the `baseTaskID` run means a run was started since the request: on this
-  site the request is carried out with that run (`ACCEPTED`), on another site it is `REJECTED simulation-running`.
-  This covers a second sched that checked job 0 before the first sched inserted anything and reads job 1 after
-  (review of 2b); before, it rejected the very run being created for the request.
+- *Each job's tasks are numbered from that job's own history* (round 3). The engine gives each job of a start the
+  task `(its own latest task & mask) + 16` (`SimulationStateMachine.saveSimulationStartRequest`), so the jobs of a
+  scan need not share a run number. After a partial start (job 0 inserted, the rest failed and stopped), job 0 is
+  one run ahead of the others, and every later start makes job 0 R+2 and the others R+1. The same holds for any scan
+  already out of step in the shared database. So "run" here always means job 0's run: `baseTaskID` is job 0's task,
+  the run recorded with an accepted START is job 0's, and only job 0 is compared with `baseTaskID`.
+- *A run newer than the request (steps 2 and 3).* Every start inserts job 0's task first. So a start made since the
+  request shows as job 0's latest run being newer than the `baseTaskID` run: on this site the request is carried out
+  with that run (`ACCEPTED`), on another site it is `REJECTED simulation-running`. When step 3 finds an active job,
+  the processor reads job 0 again before rejecting: a second sched that checked job 0 before the first sched inserted
+  anything, and reads job 1 after, then finds the new run on job 0 and accepts it (review of 2b, reworked in round 3).
+- *The row is read again right before the engine is called* (round 3). The poll may be seconds old. If the request is
+  no longer `PENDING` (a v1 stop cancelled it, or another sched decided it), it is skipped and no run is created.
 - *START step 6.* When the engine throws ("running already", or its insert hits `sim_job_task_unique`) before
   inserting anything, the processor decides the request again with steps 2 and 3 from what is stored now. A newer
   run of this site, made by an RPC start or by a second sched (the rolling-restart case below), makes it
   `ACCEPTED` with that run, as §3.4 says for a run made "in between". Otherwise the error is logged and the row stays
   `PENDING`. The processor counts its own inserts by handing the engine a counting wrapper of the same
   `SimulationDatabase` (the engine is unchanged), so it knows whether a run in the table is its own.
-- *Only a complete run is accepted* (review of 2b). Before recording `ACCEPTED` with run R, every job of the scan
-  must have a task of run R on this site. A partial run is stopped (as for a cancel: `onStopRequest` and the
-  site-filtered `killJobs`) and the request is `REJECTED internal-error`, with a detail saying how many jobs were
-  created. If the processor's own engine call made the partial run (it failed midway), that happens at once. If
-  another process made it, it may still be inserting it (a second sched), so the request stays `PENDING` until the
-  run has been seen partial for two minutes; a run left partial by a crash is then treated as abandoned.
+- *Only a complete run is accepted* (review of 2b; per job since round 3). Every job of the scan must have a task of
+  this start. How a job is matched to the start:
+  - *The processor's own engine call made the run:* job j belongs to it when the call inserted a task for job j. The
+    counting wrapper keeps the inserted rows.
+  - *The run was found in the table* (another sched, an RPC start, or this sched before a crash): job j belongs to it
+    when its latest task is on this site and was submitted at or after job 0's new task. The engine inserts job 0
+    first and the other jobs after it, in one loop of one sched, so their submit dates (that sched's clock) are not
+    earlier than job 0's. Every task of an earlier start was submitted before this start began. The comparison holds
+    when the stored dates are cut to seconds (Oracle `DATE`). It goes wrong only if that sched's clock stepped back
+    during the loop, or an earlier start's task of job j was submitted in the same second as this start's job 0.
+
+  A partial run is stopped (as for a cancel: `onStopRequest` and the site-filtered `killJobs`) and the request is
+  `REJECTED internal-error`, with a detail saying how many jobs were created. If the processor's own engine call made
+  the partial run (it failed midway), that happens at once. If another process made it, it may still be inserting it
+  (a second sched), so the request stays `PENDING` until the run has been seen partial for two minutes. A run left
+  partial by a crash is then treated as abandoned. The next start of the same scan is accepted normally: its jobs get
+  new tasks at their own runs.
+- *v1 status after a rejected START* (round 3, vcell-rest). When the newest request of the simulation is a START that
+  sched rejected for any reason but `cancelled`, and no run newer than its `baseTaskID` exists, the v1 status is
+  `FAILED`, with the rejection (`problem` and `detail`) in the details. It is not the previous run's status, which
+  pyvcell would take as the outcome. A later request or a newer run supersedes it. A simulation that never ran is
+  `NEVER_RAN`, not an empty body. This lasts while the rejected row exists (the cleanup deletes decided rows after
+  about 24 h).
 - *The engine refuses without throwing.* `onStartRequest` returns an unstored `FAILED` status and inserts nothing
   when the simulation can't be read or the scan is over the limit. Job 0's latest run is then the previous one. So
-  before recording `ACCEPTED`, the processor checks that this start inserted rows and that job 0's latest run is
-  newer than the `baseTaskID` run and belongs to this site. If not, it logs the refusal and records `REJECTED`:
+  before recording `ACCEPTED`, the processor checks that this start inserted rows. If it didn't, it logs the refusal
+  and records `REJECTED`:
   `not-found` if the simulation is gone, `simulation-running` if a run appeared meanwhile, `too-many-jobs` if the
   scan is over the limit, otherwise `internal-error` with the engine's status in `detail` (review of 2c).
 - *Requests that can never be carried out* (review of 2b) are `REJECTED internal-error` with a detail, instead of
