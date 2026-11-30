@@ -563,13 +563,23 @@ for anyone reviewing this migration, agent or human:
    - A decision not yet in a merged document is listed there until it is.
 2. **Every finding is verified against the code before anything changes.** A finding is recorded as
    confirmed, refuted (with the reason), or needing the lead architect.
-3. **Fixes and corrections are PRs; drift is a question.**
-   - A confirmed bug gets a fix PR with a negative-control test.
-   - Stale documents get a docs PR.
-   - A deviation from the plan, drift, or an obsolete plan item goes to the lead architect. It never
-     becomes a silent edit.
-   - Deferred items go into one tracking issue per round.
-4. **Reviews come on top of the lead architect's gates, never instead of them.** Those gates stay: prod
+3. **Reviewers report; the author reacts, in batches.** Reviewers never open PRs or issues. The author
+   collects their findings, verifies them, and acts on them:
+   - fixes belonging to an open PR go into that PR;
+   - stale documents go into one "round N corrections" docs PR;
+   - code findings in a risky area go into one proposal for that area, for the lead architect;
+   - other confirmed bugs go into one fix PR per area, each with a negative-control test;
+   - deviations, drift and obsolete plan items go to the lead architect as questions, never as silent
+     edits;
+   - deferred items go into one tracking issue.
+
+   The aim is at most three new PRs per round.
+4. **The author must not explain findings away.** A refuted finding needs evidence (a code path or a test),
+   and every refutation is reported to the lead architect. A disputed finding goes back to its reviewer;
+   if the dispute stands, it becomes a decision for the lead architect. The next round's conformance
+   reviewer re-checks the previous round's refutations. A regression in the author's own recent work is
+   never deferred without the lead architect seeing it.
+5. **Reviews come on top of the lead architect's gates, never instead of them.** Those gates stay: prod
    releases (§5.1 rule 1), DDL on the shared database, and any change to sched.
 
 **Risky areas for this migration.** A PR touching any of these gets a correctness review before it
