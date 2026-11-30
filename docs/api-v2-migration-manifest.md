@@ -38,7 +38,7 @@ Status:
 | `docs/SECURITY-FIXES.md` | rules | open PR #2239 | how a security fix lands without disclosing it; cited by the plan and inventory |
 | `docs/RELEASING.md` | rules | authoritative | release mechanics behind plan §5.1 |
 | `docs/api-v2-dataset-metadata-design.md` | proposal | open PR #2279 | Phase 3 dataset metadata design; waits on the decision sheet |
-| `docs/sched-run-request-proposal.md` | proposal | open PR #2288 | Phase 5 step 2: request table, sched processor, v1 cut-over, shared-database rule §3.5 |
+| `docs/sched-run-request-proposal.md` | decisions | authoritative | Phase 5 step 2: request table, sched processor, v1 cut-over, shared-database rule §3.5 |
 | `docs/sched-stop-robustness-proposal.md` | proposal | open PR #2290 | round-2 sched findings: stop regression from A, dispatch race, B1 limits, cross-site kill; D/E/F/G |
 | `docs/api-v2-migration-manifest.md` | plan | authoritative | this file (added by #2289) |
 | `tools/openapi.yaml` | contract | authoritative | the generated OpenAPI spec; its diff is reviewed as the contract |
