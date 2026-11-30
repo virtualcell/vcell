@@ -1,0 +1,31 @@
+package org.vcell.restq.v2.simulations;
+
+/**
+ * The OpenAPI text shared by the two job queries, {@code GET /api/v2/users/me/simulation-jobs} and
+ * {@code GET /api/v2/admin/simulation-jobs}, so their common parameters are documented identically.
+ */
+public final class SimulationJobQueryDocs {
+
+    public static final String PAGING = " Newest first, by submit date and then by job; a page holds at most 'limit' "
+            + "jobs (default 100, at most 500). To read the next page, pass the response's nextCursor as 'cursor' with "
+            + "the same filters; nextCursor is null on the last page. Paging is by position, not by offset, so jobs that "
+            + "change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that "
+            + "matches nothing gives an empty page, not an error.";
+
+    public static final String STATE = "Only jobs in one of these states; repeat the parameter for several "
+            + "(state=running&state=queued). Default: all states.";
+    public static final String SUBMITTED_FROM = "Only jobs submitted at or after this time (RFC 3339, with an offset). "
+            + "Submit times are kept in whole seconds.";
+    public static final String SUBMITTED_TO = "Only jobs submitted at or before this time (RFC 3339, with an offset).";
+    public static final String SIMULATION_ID = "Only jobs of this simulation.";
+    public static final String HAS_DATA = "Only jobs that have (true) or have not (false) written results that can be read.";
+    public static final String LIMIT = "The most jobs on one page, from 1 to 500.";
+    public static final String CURSOR = "Where the page starts: the nextCursor of the previous page, exactly as "
+            + "received. Omit for the first page.";
+
+    public static final String VALIDATION = "Problem validation-failed, with errors[] naming each invalid parameter: "
+            + "invalid-value (state, a date, an id, hasData), out-of-range (limit) or invalid-cursor (cursor).";
+
+    private SimulationJobQueryDocs() {
+    }
+}
