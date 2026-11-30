@@ -520,6 +520,28 @@ tables, simulations and models included, are shared outright.
    before it runs. That includes `CREATE INDEX` on an existing table, which is built `ONLINE`. It runs as
    the `vcell` schema owner, because the service accounts have no `ALTER`. It is recorded in this document,
    and applied before any image that depends on it.
+
+   **Before asking for the OK, rehearse the exact script on the Oracle test container.** The `Oracle_IT`
+   tests create tables from the Java `Table` definitions, not from the hand-written statements that will run
+   on prod, so those statements are otherwise never executed until the real run. Rehearse on the same image
+   the tests use (`gvenzl/oracle-free:23-slim-faststart`):
+
+   1. Start a throwaway container, for example
+      `docker run -d --name ddl-rehearsal -e ORACLE_PASSWORD=x -e APP_USER=vcell -e APP_USER_PASSWORD=x gvenzl/oracle-free:23-slim-faststart`.
+      Wait for `DATABASE IS READY TO USE` in `docker logs`.
+   2. As `system`, create `vcell_role`. As `vcell`, create minimal stand-ins for every parent table the
+      script references, with just their primary keys (for example `CREATE TABLE vc_simulation(id integer PRIMARY KEY)`).
+   3. Run the **exact** apply script as `vcell` in `sqlplus` inside the container, with
+      `WHENEVER SQLERROR EXIT FAILURE`. Its pre-checks and read-only post-checks must show the expected
+      results.
+   4. Create a `vcell_service` stand-in that has only `vcell_role`. As that user, insert rows, then delete their
+      parent rows. This proves the role grants work and that cascades never block a delete prod makes
+      (rule 3).
+   5. Run the undo statement and check the object is gone. Then remove the container.
+
+   Report the rehearsal's output with the request for the OK. The container runs Oracle 23 Free. If a script
+   uses anything newer than long-standing syntax, check it against prod's Oracle version too.
+   First done for `vc_simrunrequest` (2026-11-30).
 5. **Inserts that reference shared rows can lose a race with prod's cleanup.** Prod's sweep may delete a
    simulation between a lookup and an insert that references it, the ORA-02291 pattern. Map that
    foreign-key failure to "not found", never to an internal error.
