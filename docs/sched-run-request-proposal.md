@@ -9,19 +9,25 @@ Line numbers are from `master` at `4682c6f1b2`, after A, B1 and C of
 
 ## 1. What step 2 has to do, and what it no longer has to do
 
-Decided 2026-11-28 (design §6.2, O-1 and O-2): for **v2**, vcell-rest never writes `vc_simulationjob`.
-It records a start or stop request in a table, and sched carries the request out. v1 stays as it is (P5-21).
+Decided 2026-11-28 (design §6.2, O-1 and O-2): vcell-rest never writes `vc_simulationjob`. It records a
+start or stop request in a table, and sched carries the request out.
 
-Step 2 delivers the table and the sched side. No endpoint writes requests until build step 5, so after
-step 2 the request path is complete but not used. Tests write the rows directly.
+**Revised 2026-11-30 (lead architect): v1 may change as the migration goes.** The transition is meant to be
+fast and stays on the dev site, so compatibility matters less. This replaces P5-21 ("v1 unchanged"). v1
+start and stop therefore go through the same request table (§3.8), and vcell-rest's copy of sched's state
+machine is deleted. After step 2, **sched is the only writer of job rows on every path**.
+
+Step 2 delivers the table, the sched side and the v1 cut-over. v1 is the request path's first user, and v2
+endpoints join it in build step 5.
 
 Since the design was written, two things in its §7 row 2 have changed. This proposal corrects them in the
 design document:
 
-- **"~800 deleted" no longer applies.** vcell-rest's copy of the state machine stays until v1 retires,
-  because v1 is unchanged (decided 2026-11-28, design §4.3 item 4). Step 2 deletes nothing.
+- **The deletion is back.** With v1 on the request path, vcell-rest's `SimulationStateMachine` and
+  `SimulationDispatcherEngine` copies (773 lines) go.
 - **"§5.2 tests pass" is already true.** A (#2283) and C (#2287) fixed the v1-stop overwrite.
-  `V1StopVersusSchedCacheCharacterizationTest` is now a regression test. Step 2 does not depend on it.
+  `V1StopVersusSchedCacheCharacterizationTest` is now a regression test. Step 2 changes what it exercises
+  (§5).
 
 The design also named a new shared class, `SimulationRunControl.startRun`, holding the start rules. I
 propose **not** writing a second implementation of those rules. The request processor in §3 calls sched's
@@ -89,8 +95,8 @@ The class is `cbit.vcell.messaging.db.SimRunRequestTable`, next to `SimulationJo
   PR description and the database document, applied to dev before the code reaches dev.
 - **`ON DELETE CASCADE` on `simRef`:** a deleted simulation drops its requests. Requests are operational and
   short-lived, so there is no history to keep.
-- **Cleanup** (rows older than about 24 h) arrives with the writer in step 5, in the vcell-rest scheduled job
-  the design already plans for the event log (§3.4). Before step 5, nothing writes rows.
+- **Cleanup:** rows older than about 24 h are deleted by a small `@Scheduled` job in vcell-rest, in 2c
+  (the v1 writer). Build step 3 later folds it into the event log's cleanup (design §3.4).
 
 ### 3.2 Sched processes requests at the start of each dispatch pass
 
@@ -162,8 +168,9 @@ run would start.
 
 `baseTaskID` prevents both outcomes. The writer stores job 0's latest task id when it records the request.
 In START step 2, the processor compares the **run** of job 0's latest task now (`taskID >> 4`) with the run of
-`baseTaskID`. It compares runs, not raw task ids, because a retry raises the low four bits of the task id
-within the same run (`SimulationStatus` task-id layout):
+`baseTaskID`. It compares runs, not raw task ids. Retries were turned off more than ten years ago, but the
+task id's low four bits are still reserved for a retry counter (`SimulationStatus` task-id layout), so
+comparing runs stays correct if retries return:
 
 - if the run is higher, a run has started since the request. That run is either the one this request made before
   a crash, or one that an RPC start from the same owner made in between. Either way the owner asked for a
@@ -175,12 +182,19 @@ change to `vc_simulationjob`.
 
 STOP needs no such guard: stopping a stopped run is a no-op.
 
-### 3.5 Behind a runtime switch until the Oracle DDL is applied
+### 3.5 The Oracle DDL comes first; no switch
 
-If sched polled a table that does not exist, every pass would log an error. So the processor runs only when
-`vcell.sched.runRequests.enabled=true`, with a default of **false**. Each site turns it on after its DDL is
-applied. If the table cannot be read, the processor logs once per hour and the pass continues. Dispatch
-never depends on the request table. **This is question Q3.**
+With v1 on the request path, the processor has to run wherever this vcell-rest runs, so a switch that is off
+by default would only break v1 starts. The work stays on dev (§3.8). So the order is:
+
+1. Apply the Oracle DDL to dev's schema.
+2. Deploy the image.
+
+Prod is on the 8.1 line, which does not have this code. Stage gets the DDL before it next takes a master
+image.
+
+As a guard against a missing table, the processor logs at most once per hour if the table cannot be read, and
+the pass continues. Dispatch never depends on the request table.
 
 ### 3.6 What does not change
 
@@ -190,17 +204,66 @@ never depends on the request table. **This is question Q3.**
   `TerminalStateReporter`; the queue flusher; worker-event handling, including B1.
 - RPC start and stop. The stop body moves into a shared private method, with no change in behaviour.
 - v0 REST start and stop, which forward to sched over RPC.
-- v1 start and stop in vcell-rest, including its copy of the state machine.
 - The client-topic messages. A start or stop through a request sends the same `StatusMessage`s as one
   through RPC, so desktops listening on v0 `/events` see v2-started runs.
 
 ### 3.7 What changes in behaviour
 
-- When the switch is on, sched reads `vc_simrunrequest` once per pass. That is one indexed query every
-  5 s or less per site, and it returns nothing until step 5.
+- Sched reads `vc_simrunrequest` once per pass. That is one indexed query every 5 s or less per site.
 - A request recorded by any process for this site is carried out within about 5 s. That is the new path
   O-1/O-2 decided on.
-- Nothing else. No existing caller writes requests.
+- v1 start and stop become asynchronous (§3.8).
+
+### 3.8 v1 start and stop through the request table
+
+**`POST /api/v1/Simulation/{simID}/startSimulation`:**
+
+1. Check the owner, as today (`SimulationRestService.getAndCheckSimRep`).
+2. Answer at once with `409` when a run is active or a start is already pending. Today this is a `500`.
+3. Otherwise record a `START` request and return.
+
+The response keeps its schema, `StatusMessage[]`, but is an **empty list**. pyvcell, the only caller,
+ignores it.
+
+**`…/stopSimulation`:**
+
+1. Check the owner.
+2. Record a `STOP` request for the active run, or do nothing if no run is active.
+3. Return an empty list.
+
+**`…/simulationStatus`:** while the simulation has a `PENDING` request, it answers `START_REQUESTED` or
+`STOP_REQUESTED` instead of the stored aggregate. Both values already exist in the v1 enum
+(`SimulationStatusPersistentRecord`) and in pyvcell's generated `Status`, and neither is in pyvcell's
+terminal set.
+
+This matters. Simulations keep their key across saved versions, so when pyvcell saves an unchanged
+simulation and starts it again, the stored status is the **previous** run's `COMPLETED`. pyvcell polls
+immediately after the start (`vcml_remote.wait_for_simulation`). Without the pending state, it could take
+the old `COMPLETED` as its own and return before sched has even accepted the request. A `REJECTED` request
+is no longer pending, so the status falls back to the stored aggregate. That is the running run for
+`simulation-running`. `too-many-jobs` is caught at request time.
+
+**Deleted:**
+
+- vcell-rest's `Simulations/SimulationStateMachine.java` (623 lines) and `SimulationDispatcherEngine.java`
+  (150);
+- their wiring in `SimulationRestService`;
+- vcell-rest's `SimulationDatabaseDirect`, if nothing else uses it.
+
+The v1 DTO records (`StatusMessage`, `SimulationJobStatusRecord`, …) stay, because the v1 schema still names
+them.
+
+**What v1 callers see:**
+
+- start returns before the jobs exist, and the jobs appear within about 5 s;
+- stop returns before the solver is stopped. Unlike today, it now also kills the batch job, as RPC stop
+  does;
+- a second start while running is `409`, not `500`;
+- **if sched is down, a v1 start waits in the table** and runs when sched returns. pyvcell sees
+  `START_REQUESTED` until then. With no timeout set, that is an indefinite wait, which is what it does today
+  for a job that never leaves `WAITING`.
+
+This is the trade-off the design rejected on 2026-11-28, made acceptable by keeping it on dev.
 
 ## 4. The writer side in step 2
 
@@ -212,7 +275,8 @@ To make the table testable without an endpoint, step 2 adds:
 - `getSimRunRequest(id)`;
 - the `SimRunRequestDbDriver` methods behind them.
 
-vcell-rest calls the insert and the get in step 5. Sched calls the other two.
+vcell-rest's v1 start and stop call the insert in 2c, and v2 calls the insert and the get in step 5. Sched
+calls the other two.
 
 ## 5. Tests
 
@@ -240,10 +304,18 @@ session, and the PostgreSQL database), one case each:
 - a STOP recorded by an admin for another user's run stops it (§3.3);
 - another site's request is left `PENDING`;
 - one failing request does not stop the next one or the pass;
-- with the switch off, the table is never read.
+- with the table missing, the pass still dispatches and the error is logged once.
 
-**Unchanged:** all existing `SimulationStateMachineTest`, `SimulationDispatcherTest` and the vcell-rest v1
-tests, unmodified.
+**v1 (2c), in vcell-rest against PostgreSQL with a sched dispatcher in the test:**
+
+- start → `START_REQUESTED` until sched's pass, then the run's own status; a rerun of a `COMPLETED`
+  simulation never shows the old `COMPLETED` in between;
+- a second start while running → `409`;
+- stop → `STOP_REQUESTED`, then `STOPPED`, with one `killJobs` call;
+- `V1StopVersusSchedCacheCharacterizationTest` and `SimulationApiTest` adapted to the asynchronous start
+  and stop (they poll for the outcome).
+
+**Unchanged:** all existing `SimulationStateMachineTest` and `SimulationDispatcherTest` cases, unmodified.
 
 **RPC stop after the refactor:** the existing stop test, plus one asserting the same calls in the same order
 as before.
@@ -261,9 +333,12 @@ touch it, since admins today stop jobs through the broker CLI and not through th
 **Q2. Processing on the dispatch thread, first in each pass, at most 50 requests per pass (§3.2).**
 Recommended default: **yes**. The alternative, a separate thread, is a new concurrent user of the engine.
 
-**Q3. A runtime switch, default off, turned on per site after its DDL (§3.5).** Recommended default:
-**yes**. The alternative is to require the DDL before any site gets the new image. That ties a sched
-release to a manual Oracle step.
+**Q3. (Answered by the 2026-11-30 revision.)** There is no runtime switch: dev's Oracle DDL is applied
+before the image, because v1 now depends on the processor (§3.5).
+
+**Q5. The v1 status shows `START_REQUESTED` / `STOP_REQUESTED` while a request is pending (§3.8).**
+Recommended default: **yes**. Without it, pyvcell can mistake the previous run's `COMPLETED` for the new
+run's.
 
 **Q4. Anything sched does that this would get wrong?** In particular:
 
@@ -276,6 +351,8 @@ release to a manual Oracle step.
 | PR | Contents | Size |
 |---|---|---|
 | 2a | `SimRunRequestTable`, driver, `AdminDBTopLevel` methods, `init.sql`, Oracle DDL, `database-design-patterns.md` entry, store tests | ~350 lines plus ~200 test |
-| 2b | `RunRequestProcessor`, the one-line call in the pass, the switch, `SimulationDatabase.getSimulationRep`, the stop refactor, processor tests | ~250 lines plus ~400 test |
+| 2b | `RunRequestProcessor`, the one-line call in the pass, `SimulationDatabase.getSimulationRep`, the stop refactor, processor tests | ~250 lines plus ~400 test |
+| 2c | v1 start/stop record requests, v1 status shows pending requests, vcell-rest's state-machine copy deleted, v1 tests adapted (§3.8) | ~150 added, ~800 deleted, ~200 test |
 
-2b is stacked on 2a. Both can reach dev before any v2 endpoint exists, with the switch on after dev's DDL.
+The PRs are stacked in this order. All three reach dev together after dev's Oracle DDL, before any v2
+endpoint exists.

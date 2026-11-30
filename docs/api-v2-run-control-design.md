@@ -607,7 +607,7 @@ is unchanged and keeps its own path until it retires (item 4).
      status, service-control message, batch-job kill, event; request `ACCEPTED`. A stop of an ended run is a
      no-op, `ACCEPTED`.
    Sched's RPC start and stop keep calling the same code directly (sched already is the writer).
-4. **v1 start and stop stay exactly as they are** (decided 2026-11-28). v1 keeps writing job rows through
+4. **Revised 2026-11-30:** v1 start and stop also go through the request table, and vcell-rest's copy of the state machine is deleted ([`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.8). The original decision, kept for the record: **v1 start and stop stay exactly as they are** (decided 2026-11-28). v1 keeps writing job rows through
    vcell-rest's copy of the state machine, as today, so a v1 start never depends on sched being up and never
    waits for its pass. An earlier draft routed v1 through the request table with a ~15 s wait and `503`; that
    was rejected because it made v1 starts fail whenever sched is slow or down, and could report failure for
@@ -718,7 +718,7 @@ is unchanged and keeps its own path until it retires (item 4).
 | P5-18 | Event scope in Phase 5 | `simulation-job`, `export-job`, `announcement`; `data-job` with Phase 3 | exports already have a v2-shaped producer; background time series becomes a job in Phase 3 |
 | P5-19 | Broadcasts | an `Announcement` singleton (#10/#11) plus an event on change | a client starting after 24 h still sees the current message, as v0 does today |
 | P5-20 | Cleanup | Quarkus `@Scheduled` in vcell-rest, 15 min, batched deletes | idempotent, so multiple replicas need no lock |
-| P5-21 | v1 start/stop | **decided 2026-11-28: unchanged**; v1 keeps its own path and the copied state machine until v1 retires | a v1 start must not depend on sched being up; pyvcell uses v1 start |
+| P5-21 | v1 start/stop | ~~decided 2026-11-28: unchanged~~ **revised 2026-11-30: v1 may change; v1 start/stop go through the request table and the copied state machine is deleted** ([`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.8) | the transition is fast and dev-only, so compatibility matters less; pyvcell needs no change because v1 status shows `START_REQUESTED` while a request is pending |
 | P5-22 | Desktop fallback | one capability decision per session for all Phase 5 calls; start/stop never fall back per call | a 404 is ambiguous for id paths (§4.1); a repeated start or stop is not harmless |
 | P5-23 | v0 `/events` during transition | sched keeps publishing on JMS; the api pod keeps collecting | released desktops keep working until telemetry retires v0 |
 
@@ -756,7 +756,7 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
 | # | PR | Contents | Size |
 |---|---|---|---|
 | 1 | Characterize today | the two §5.2 tests (v1 stop overwritten, `All`-addressed aborts), marked expected-to-fail where they fail | ~300 |
-| 2 | Sched carries out requests | `vc_simrunrequest` (start and stop, v2 only) + Oracle DDL; a request processor in sched's dispatch pass that calls the existing engine; v1 unchanged, nothing deleted. **Behind the §4.3 review gate:** proposal in [`sched-run-request-proposal.md`](sched-run-request-proposal.md) | ~600 plus ~600 test, in two PRs |
+| 2 | Sched carries out requests | `vc_simrunrequest` (start and stop) + Oracle DDL; a request processor in sched's dispatch pass that calls the existing engine; v1 start/stop moved onto requests and vcell-rest's state-machine copy deleted (revised 2026-11-30). **Behind the §4.3 review gate:** proposal in [`sched-run-request-proposal.md`](sched-run-request-proposal.md) | ~750 added, ~800 deleted, ~800 test, in three PRs |
 | 3 | Event log store | `EventLogTable`, DbDriver/TopLevel methods (insert with the status update; poll; cleanup), multi-column index helper, `init.sql` regenerated, Oracle DDL, sched writes `simulation-job` events (with JMS unchanged), cleanup job; §5.4 store tests | ~700 |
 | 4 | DTOs and mappers | `org.vcell.api.dto.simulations`/`events` records, catalogue entries, mappers and round-trip tests; style guide amendments (§1.1 stop action, §9.2 `410`, D-11 rule) | ~700 |
 | 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients | ~1,000 |
