@@ -51,6 +51,14 @@ public class SimulationRestService {
     private final AdminDBTopLevel adminDBTopLevel;
     private final BioModelRestService bioModelRestService;
 
+    /** Points where a test can interleave another process's work (see {@link #setRaceHookForTesting}). */
+    public enum RacePoint {
+        /** In the v1 status, after the pending requests are read and before the job rows are read. */
+        STATUS_BETWEEN_READS
+    }
+
+    private volatile java.util.function.Consumer<RacePoint> raceHook = point -> { };
+
     public SimulationRestService(AgroalConnectionFactory agroalConnectionFactory) throws DataAccessException, SQLException {
         databaseServerImpl = new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory());
         adminDBTopLevel = new AdminDBTopLevel(agroalConnectionFactory);
@@ -92,6 +100,14 @@ public class SimulationRestService {
             }
             return simContextRep;
         }
+    }
+
+    /**
+     * Runs {@code hook} at each {@link RacePoint}, so a test can put another process's work (sched's pass, a
+     * delete) exactly between two reads. Null restores the no-op. Tests only.
+     */
+    public void setRaceHookForTesting(java.util.function.Consumer<RacePoint> hook) {
+        this.raceHook = hook != null ? hook : point -> { };
     }
 
     private SimulationRep getAndCheckSimRep(String simId, User vcellUser) throws DataAccessException, SQLException {
@@ -188,8 +204,13 @@ public class SimulationRestService {
             throw new PermissionException("Not authorized to access BioModel");
         }
         KeyValue simKey = new KeyValue(simID);
-        SimulationStatusPersistent stored = databaseServerImpl.getSimulationStatus(simKey);
+        // Pending requests first, job rows second. Sched commits a new run's rows before it marks the START
+        // ACCEPTED, so when no START is pending here, any run accepted since is visible to the read below. In
+        // the other order a poll could read the previous run's COMPLETED, then miss a START accepted in between,
+        // and return that COMPLETED as the outcome of the new start.
         List<SimRunRequest> pending = adminDBTopLevel.getPendingSimRunRequestsOfSimulation(simKey, true);
+        raceHook.accept(RacePoint.STATUS_BETWEEN_READS);
+        SimulationStatusPersistent stored = databaseServerImpl.getSimulationStatus(simKey);
         if (!pending.isEmpty()) {
             // the newest pending request is what the caller asked for last
             SimRunRequest newest = pending.get(pending.size() - 1);

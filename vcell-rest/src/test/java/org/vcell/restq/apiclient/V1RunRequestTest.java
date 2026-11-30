@@ -37,6 +37,7 @@ import org.vcell.util.document.User;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * v1 start, stop and status through the request table (docs/sched-run-request-proposal.md §3.8, the "v1 (2c)"
@@ -94,6 +95,7 @@ public class V1RunRequestTest {
 
 	@AfterEach
 	public void cleanup() throws Exception {
+		simulationRestService.setRaceHookForTesting(null);
 		TestEndpointUtils.removeAllMappings(agroalConnectionFactory);
 		TestEndpointUtils.clearAllBioModelEntries(agroalConnectionFactory);
 	}
@@ -128,6 +130,31 @@ public class V1RunRequestTest {
 
 		sched.processRunRequests();
 		Assertions.assertEquals(Status.WAITING, status().status(), "the new run");
+	}
+
+	/**
+	 * A poll that overlaps sched's pass: sched commits the new run's rows and marks the START ACCEPTED between the
+	 * status's two reads. The poll must not return the previous run's COMPLETED (pyvcell treats it as terminal and
+	 * would return the old results). Reading the pending requests before the job rows guarantees it.
+	 */
+	@Test
+	public void aPollOverlappingSchedsAcceptanceNeverReturnsThePreviousRunsCompleted() throws Exception {
+		runToCompletion();
+		start();
+		AtomicBoolean schedRan = new AtomicBoolean();
+		simulationRestService.setRaceHookForTesting(point -> {
+			if (point == SimulationRestService.RacePoint.STATUS_BETWEEN_READS && schedRan.compareAndSet(false, true)) {
+				try {
+					Assertions.assertEquals(1, sched.processRunRequests(), "sched accepts the start between the reads");
+				} catch (Exception e) {
+					throw new RuntimeException(e);
+				}
+			}
+		});
+		Status overlapping = status().status();
+		Assertions.assertTrue(schedRan.get(), "precondition: the pass ran between the two reads");
+		Assertions.assertNotEquals(Status.COMPLETED, overlapping, "the previous run's COMPLETED, returned for the new start");
+		Assertions.assertEquals(Status.WAITING, status().status(), "the next poll sees the new run");
 	}
 
 	@Test
