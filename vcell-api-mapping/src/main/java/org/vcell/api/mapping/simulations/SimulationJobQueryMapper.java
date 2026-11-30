@@ -5,6 +5,8 @@ import java.time.DateTimeException;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.EnumSet;
@@ -49,8 +51,19 @@ public final class SimulationJobQueryMapper {
     private SimulationJobQueryMapper() {
     }
 
-    /** One entry per invalid parameter; empty when the request is valid. */
+    /** The longest {@code site} or {@code computeHost} accepted (stored values are at most 20 and 255 characters). */
+    public static final int MAX_TEXT_FILTER = 100;
+    /** Dates outside these years are refused: the databases' date types and the cursor stay in a sane range. */
+    static final int MIN_YEAR = 1970;
+    static final int MAX_YEAR = 9999;
+
+    /** One entry per invalid parameter; empty when the request is valid. Dates are checked in this JVM's zone too. */
     public static List<FieldError> validate(Parameters p) {
+        return validate(p, ZoneId.systemDefault());
+    }
+
+    /** One entry per invalid parameter, with dates also checked as local times in {@code databaseZone}. */
+    public static List<FieldError> validate(Parameters p, ZoneId databaseZone) {
         List<FieldError> errors = new ArrayList<>();
         if (p.state() != null) {
             for (String s : p.state()) {
@@ -61,8 +74,8 @@ public final class SimulationJobQueryMapper {
                 }
             }
         }
-        checkTime(errors, "submittedFrom", p.submittedFrom());
-        checkTime(errors, "submittedTo", p.submittedTo());
+        checkTime(errors, "submittedFrom", p.submittedFrom(), databaseZone);
+        checkTime(errors, "submittedTo", p.submittedTo(), databaseZone);
         checkKey(errors, "simulationId", p.simulationId());
         checkKey(errors, "userId", p.userId());
         if (p.hasData() != null && !p.hasData().equalsIgnoreCase("true") && !p.hasData().equalsIgnoreCase("false")) {
@@ -102,7 +115,7 @@ public final class SimulationJobQueryMapper {
      * @throws IllegalArgumentException if the parameters are not valid (call {@link #validate} first)
      */
     public static SimulationJobQuery toDomain(Parameters p, KeyValue owner, ZoneId databaseZone) {
-        if (!validate(p).isEmpty()) {
+        if (!validate(p, databaseZone).isEmpty()) {
             throw new IllegalArgumentException("invalid job query parameters");
         }
         Set<SchedulerStatus> states = EnumSet.noneOf(SchedulerStatus.class);
@@ -167,11 +180,16 @@ public final class SimulationJobQueryMapper {
         if (parts.length != 3 || !parts[0].equals(CURSOR_VERSION) || !KEY.matcher(parts[2]).matches()) {
             throw new IllegalArgumentException("not a job cursor");
         }
+        LocalDateTime submitDate;
         try {
-            return new SimulationJobQuery.Position(LocalDateTime.parse(parts[1]), new KeyValue(parts[2]));
+            submitDate = LocalDateTime.parse(parts[1]);
         } catch (DateTimeException e) {
             throw new IllegalArgumentException("bad cursor date", e);
         }
+        if (!inRange(submitDate)) {
+            throw new IllegalArgumentException("cursor date out of range");
+        }
+        return new SimulationJobQuery.Position(submitDate, new KeyValue(parts[2]));
     }
 
     // ------------------------------------------------------------------ helpers
@@ -190,16 +208,40 @@ public final class SimulationJobQueryMapper {
         return LocalDateTime.ofInstant(OffsetDateTime.parse(rfc3339).toInstant(), zone);
     }
 
-    private static void checkTime(List<FieldError> errors, String field, String value) {
+    /**
+     * A date must parse, and both its UTC time and its local time in {@code zone}, rounded up to a whole second (the
+     * databases keep whole seconds), must fall in years {@value #MIN_YEAR}–{@value #MAX_YEAR}.
+     */
+    private static void checkTime(List<FieldError> errors, String field, String value, ZoneId zone) {
         if (value == null) {
             return;
         }
+        OffsetDateTime parsed;
         try {
-            OffsetDateTime.parse(value);
+            parsed = OffsetDateTime.parse(value);
         } catch (DateTimeException e) {
             errors.add(new FieldError(field, FieldError.INVALID_VALUE,
                     "Use an RFC 3339 date and time with an offset, for example 2026-11-30T14:05:00Z."));
+            return;
         }
+        boolean inRange;
+        try {
+            inRange = inRange(LocalDateTime.ofInstant(parsed.toInstant(), ZoneOffset.UTC))
+                    && inRange(LocalDateTime.ofInstant(parsed.toInstant(), zone));
+        } catch (DateTimeException | ArithmeticException e) {
+            inRange = false;   // beyond what LocalDateTime can hold
+        }
+        if (!inRange) {
+            errors.add(new FieldError(field, FieldError.OUT_OF_RANGE,
+                    "Use a date in the years " + MIN_YEAR + " to " + MAX_YEAR + "."));
+        }
+    }
+
+    /** True when {@code t}, rounded up to a whole second, is in years {@value #MIN_YEAR}–{@value #MAX_YEAR}. */
+    private static boolean inRange(LocalDateTime t) {
+        LocalDateTime floor = t.truncatedTo(ChronoUnit.SECONDS);
+        LocalDateTime up = floor.equals(t) ? t : floor.plusSeconds(1);
+        return floor.getYear() >= MIN_YEAR && up.getYear() <= MAX_YEAR;
     }
 
     private static void checkKey(List<FieldError> errors, String field, String value) {
@@ -211,6 +253,8 @@ public final class SimulationJobQueryMapper {
     private static void checkText(List<FieldError> errors, String field, String value) {
         if (value != null && value.isBlank()) {
             errors.add(new FieldError(field, FieldError.INVALID_VALUE, "Omit the parameter instead of sending it empty."));
+        } else if (value != null && value.length() > MAX_TEXT_FILTER) {
+            errors.add(new FieldError(field, FieldError.TOO_LONG, "At most " + MAX_TEXT_FILTER + " characters."));
         }
     }
 

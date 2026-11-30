@@ -143,6 +143,50 @@ public class SimulationJobQueryMapperTest {
         assertTrue(errors.stream().allMatch(e -> e.code().equals(FieldError.INVALID_VALUE)));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"+999999999-12-31T23:59:59-18:00", "-999999999-01-01T00:00:00+18:00", "9999-12-31T23:59:59.5Z",
+            "+10000-01-01T00:00:00Z", "1969-12-31T23:59:59Z"})
+    public void aDateOutsideTheSaneRangeIsOutOfRange(String date) {
+        for (String field : List.of("submittedFrom", "submittedTo")) {
+            SimulationJobQueryMapper.Parameters p = field.equals("submittedFrom")
+                    ? params(null, date, null, null, null, null, null)
+                    : params(null, null, date, null, null, null, null);
+            FieldError e = onlyError(p);
+            assertEquals(field, e.field());
+            assertEquals(FieldError.OUT_OF_RANGE, e.code());
+        }
+    }
+
+    @Test
+    public void theRangeIsCheckedInTheDatabasesZoneToo() {
+        // in UTC this is the last second of 9999; in Tokyo (UTC+9) it is already the year 10000
+        SimulationJobQueryMapper.Parameters p = params(null, "9999-12-31T23:59:59Z", null, null, null, null, null);
+        assertTrue(SimulationJobQueryMapper.validate(p, ZoneId.of("UTC")).isEmpty());
+        assertEquals(FieldError.OUT_OF_RANGE, SimulationJobQueryMapper.validate(p, ZoneId.of("Asia/Tokyo")).get(0).code());
+        assertTrue(SimulationJobQueryMapper.validate(params(null, "1970-01-01T00:00:00Z", null, null, null, null, null),
+                ZoneId.of("UTC")).isEmpty());
+    }
+
+    @Test
+    public void aCursorWithADateOutsideTheRangeIsInvalid() {
+        for (String text : List.of("j1|+12000-01-01T00:00|123", "j1|1969-12-31T23:59:59|123")) {
+            String cursor = Base64.getUrlEncoder().withoutPadding().encodeToString(text.getBytes(StandardCharsets.UTF_8));
+            assertEquals(FieldError.INVALID_CURSOR, onlyError(params(null, null, null, null, null, null, cursor)).code(), text);
+        }
+    }
+
+    @Test
+    public void aTextFilterLongerThanTheLimitIsTooLong() {
+        String tooLong = "x".repeat(SimulationJobQueryMapper.MAX_TEXT_FILTER + 1);
+        String atLimit = "x".repeat(SimulationJobQueryMapper.MAX_TEXT_FILTER);
+        List<FieldError> errors = SimulationJobQueryMapper.validate(new SimulationJobQueryMapper.Parameters(null, null, null, null,
+                null, null, tooLong, tooLong, null, null, null));
+        assertEquals(List.of("site", "computeHost"), errors.stream().map(FieldError::field).toList());
+        assertTrue(errors.stream().allMatch(e -> e.code().equals(FieldError.TOO_LONG)));
+        assertTrue(SimulationJobQueryMapper.validate(new SimulationJobQueryMapper.Parameters(null, null, null, null,
+                null, null, atLimit, atLimit, null, null, null)).isEmpty());
+    }
+
     @Test
     public void toDomainRefusesInvalidParameters() {
         assertThrows(IllegalArgumentException.class,
@@ -198,7 +242,7 @@ public class SimulationJobQueryMapperTest {
 
     @Test
     public void aFullPageCarriesTheCursorOfItsLastRow() {
-        SimulationJobQuery.Page page = new SimulationJobQuery.Page(List.of(row(0, 12), row(1, 11)), true);
+        SimulationJobQuery.Page page = new SimulationJobQuery.Page(List.of(row(0, 12), row(1, 11)), row(1, 11).position());
         SimulationJobPage dto = SimulationJobQueryMapper.toDto(page, false);
         assertEquals(2, dto.items().size());
         assertNotNull(dto.nextCursor());
@@ -206,9 +250,18 @@ public class SimulationJobQueryMapperTest {
     }
 
     @Test
+    public void aPageWhoseRowsWereAllUnreadableStillCarriesTheCursor() {
+        // the driver leaves out rows it cannot read but still moves past them
+        SimulationJobQuery.Position skipped = new SimulationJobQuery.Position(LocalDateTime.of(2026, 11, 30, 0, 0), new KeyValue("12"));
+        SimulationJobPage dto = SimulationJobQueryMapper.toDto(new SimulationJobQuery.Page(List.of(), skipped), false);
+        assertEquals(List.of(), dto.items());
+        assertEquals(skipped, SimulationJobQueryMapper.decodeCursor(dto.nextCursor()));
+    }
+
+    @Test
     public void theLastPageHasNoCursor() {
-        assertNull(SimulationJobQueryMapper.toDto(new SimulationJobQuery.Page(List.of(row(0, 12)), false), false).nextCursor());
-        SimulationJobPage empty = SimulationJobQueryMapper.toDto(new SimulationJobQuery.Page(List.of(), false), false);
+        assertNull(SimulationJobQueryMapper.toDto(new SimulationJobQuery.Page(List.of(row(0, 12)), null), false).nextCursor());
+        SimulationJobPage empty = SimulationJobQueryMapper.toDto(new SimulationJobQuery.Page(List.of(), null), false);
         assertEquals(List.of(), empty.items());
         assertNull(empty.nextCursor());
     }
@@ -216,9 +269,9 @@ public class SimulationJobQueryMapperTest {
     @Test
     public void pageItemsRoundTripThroughTheSummaryMapper() {
         SimulationJobQuery.Row r = row(1, 12);
-        SimulationJobPage dto = SimulationJobQueryMapper.toDto(new SimulationJobQuery.Page(List.of(r), false), true);
+        SimulationJobPage dto = SimulationJobQueryMapper.toDto(new SimulationJobQuery.Page(List.of(r), null), true);
         assertEquals(OWNER.getName(), dto.items().get(0).ownerName(), "the administrators' page names the owner");
-        assertNull(SimulationJobQueryMapper.toDto(new SimulationJobQuery.Page(List.of(r), false), false).items().get(0).ownerName());
+        assertNull(SimulationJobQueryMapper.toDto(new SimulationJobQuery.Page(List.of(r), null), false).items().get(0).ownerName());
         SimpleJobStatus back = SimulationJobSummaryMapper.toDomain(dto.items().get(0), OWNER);
         assertEquals(r.status().jobStatus.getVCSimulationIdentifier(), back.jobStatus.getVCSimulationIdentifier());
         assertEquals(r.status().jobStatus.getJobIndex(), back.jobStatus.getJobIndex());
