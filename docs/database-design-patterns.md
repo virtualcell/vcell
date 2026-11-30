@@ -710,6 +710,91 @@ Run as SYSDBA inside the `oracle-database` container (rule 4):
 -- (rehearsal: FREEPDB1). docs/database-design-patterns.md, "Shared database", rule 4.
 -- Each index is created only if VCELL has no index with its name and none leading with its column, so a run that
 -- stopped part-way can be run again: it skips what exists and creates the rest. Plain builds (prod is 19c SE2).
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+SET LINESIZE 200
+ALTER SESSION SET CONTAINER = &1;
+SET SERVEROUTPUT ON
+-- Edition and version (prod: 19c Standard Edition 2, so no ONLINE builds; read-only)
+COLUMN banner FORMAT A80
+SELECT banner FROM v$version;
+
+COLUMN index_name FORMAT A18
+COLUMN table_name FORMAT A16
+COLUMN column_name FORMAT A13
+COLUMN owner FORMAT A6
+COLUMN tablespace_name FORMAT A16
+-- Before: any VCELL index with one of the three names or leading with one of the three columns (read-only)
+SELECT c.index_name, c.table_name, c.column_name
+  FROM dba_ind_columns c
+ WHERE c.index_owner = 'VCELL' AND c.table_owner = 'VCELL'
+   AND ((c.column_position = 1
+         AND ((c.table_name = 'VC_BIOMODELSIM'  AND c.column_name = 'SIMREF')
+           OR (c.table_name = 'VC_MATHMODELSIM' AND c.column_name = 'SIMREF')
+           OR (c.table_name = 'VC_SIMULATION'   AND c.column_name = 'PARENTSIMREF')))
+     OR c.index_name IN ('BMSIM_SIMREF', 'MMSIM_SIMREF', 'SIM_PARENTSIMREF'));
+
+DECLARE
+  PROCEDURE ensure_index(p_name VARCHAR2, p_table VARCHAR2, p_column VARCHAR2) IS
+    n INTEGER;
+  BEGIN
+    SELECT COUNT(*) INTO n
+      FROM dba_ind_columns c
+     WHERE c.index_owner = 'VCELL' AND c.table_owner = 'VCELL'
+       AND (c.index_name = p_name
+            OR (c.table_name = p_table AND c.column_name = p_column AND c.column_position = 1));
+    IF n > 0 THEN
+      DBMS_OUTPUT.PUT_LINE('skipped ' || p_name || ': VCELL already has that index or one leading with '
+                           || p_table || '.' || p_column);
+    ELSE
+      EXECUTE IMMEDIATE 'CREATE INDEX VCELL.' || p_name || ' ON VCELL.' || p_table || '(' || p_column || ')';
+      DBMS_OUTPUT.PUT_LINE('created ' || p_name);
+    END IF;
+  END;
+BEGIN
+  ensure_index('BMSIM_SIMREF',     'VC_BIOMODELSIM',  'SIMREF');
+  ensure_index('MMSIM_SIMREF',     'VC_MATHMODELSIM', 'SIMREF');
+  ensure_index('SIM_PARENTSIMREF', 'VC_SIMULATION',   'PARENTSIMREF');
+END;
+/
+
+-- After (read-only).
+SELECT i.owner, i.index_name, i.table_name, c.column_name, i.status, i.tablespace_name
+  FROM dba_indexes i JOIN dba_ind_columns c ON c.index_owner = i.owner AND c.index_name = i.index_name
+ WHERE i.owner = 'VCELL' AND i.index_name IN ('BMSIM_SIMREF', 'MMSIM_SIMREF', 'SIM_PARENTSIMREF')
+ ORDER BY i.index_name;
+EXIT
+```
+
+Undo (`access_policy_indexes_undo.sql`, same route):
+
+```sql
+-- undo, as SYSDBA:  sqlplus / as sysdba @/tmp/access_policy_indexes_undo.sql ORCLPDB1
+-- Drops only these three names, and only those that exist (a partial apply can be undone).
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+ALTER SESSION SET CONTAINER = &1;
+SET SERVEROUTPUT ON
+DECLARE
+  PROCEDURE drop_if_present(p_name VARCHAR2) IS
+    n INTEGER;
+  BEGIN
+    SELECT COUNT(*) INTO n FROM dba_indexes WHERE owner = 'VCELL' AND index_name = p_name;
+    IF n > 0 THEN
+      EXECUTE IMMEDIATE 'DROP INDEX VCELL.' || p_name;
+      DBMS_OUTPUT.PUT_LINE('dropped ' || p_name);
+    ELSE
+      DBMS_OUTPUT.PUT_LINE('not present ' || p_name);
+    END IF;
+  END;
+BEGIN
+  drop_if_present('BMSIM_SIMREF');
+  drop_if_present('MMSIM_SIMREF');
+  drop_if_present('SIM_PARENTSIMREF');
+END;
+/
+SELECT COUNT(*) AS remaining FROM dba_indexes
+ WHERE owner = 'VCELL' AND index_name IN ('BMSIM_SIMREF', 'MMSIM_SIMREF', 'SIM_PARENTSIMREF');
+EXIT
+```
 
 ### Job-query indexes (`simjob_submit_id`, `sim_ownerref`; API v2 Phase 5 step 6): **NOT APPLIED — needs the lead architect's OK**
 
@@ -764,40 +849,6 @@ WHENEVER SQLERROR EXIT FAILURE ROLLBACK
 SET LINESIZE 200
 ALTER SESSION SET CONTAINER = &1;
 SET SERVEROUTPUT ON
--- Edition and version (prod: 19c Standard Edition 2, so no ONLINE builds; read-only)
-COLUMN banner FORMAT A80
-SELECT banner FROM v$version;
-
-COLUMN index_name FORMAT A18
-COLUMN table_name FORMAT A16
-COLUMN column_name FORMAT A13
-COLUMN owner FORMAT A6
-COLUMN tablespace_name FORMAT A16
--- Before: any VCELL index with one of the three names or leading with one of the three columns (read-only)
-SELECT c.index_name, c.table_name, c.column_name
-  FROM dba_ind_columns c
- WHERE c.index_owner = 'VCELL' AND c.table_owner = 'VCELL'
-   AND ((c.column_position = 1
-         AND ((c.table_name = 'VC_BIOMODELSIM'  AND c.column_name = 'SIMREF')
-           OR (c.table_name = 'VC_MATHMODELSIM' AND c.column_name = 'SIMREF')
-           OR (c.table_name = 'VC_SIMULATION'   AND c.column_name = 'PARENTSIMREF')))
-     OR c.index_name IN ('BMSIM_SIMREF', 'MMSIM_SIMREF', 'SIM_PARENTSIMREF'));
-
-DECLARE
-  PROCEDURE ensure_index(p_name VARCHAR2, p_table VARCHAR2, p_column VARCHAR2) IS
-    n INTEGER;
-  BEGIN
-    SELECT COUNT(*) INTO n
-      FROM dba_ind_columns c
-     WHERE c.index_owner = 'VCELL' AND c.table_owner = 'VCELL'
-       AND (c.index_name = p_name
-            OR (c.table_name = p_table AND c.column_name = p_column AND c.column_position = 1));
-    IF n > 0 THEN
-      DBMS_OUTPUT.PUT_LINE('skipped ' || p_name || ': VCELL already has that index or one leading with '
-                           || p_table || '.' || p_column);
-    ELSE
-      EXECUTE IMMEDIATE 'CREATE INDEX VCELL.' || p_name || ' ON VCELL.' || p_table || '(' || p_column || ')';
-
 COLUMN banner FORMAT A80
 SELECT banner FROM v$version;
 
@@ -836,26 +887,6 @@ DECLARE
     END IF;
   END;
 BEGIN
-  ensure_index('BMSIM_SIMREF',     'VC_BIOMODELSIM',  'SIMREF');
-  ensure_index('MMSIM_SIMREF',     'VC_MATHMODELSIM', 'SIMREF');
-  ensure_index('SIM_PARENTSIMREF', 'VC_SIMULATION',   'PARENTSIMREF');
-END;
-/
-
--- After (read-only).
-SELECT i.owner, i.index_name, i.table_name, c.column_name, i.status, i.tablespace_name
-  FROM dba_indexes i JOIN dba_ind_columns c ON c.index_owner = i.owner AND c.index_name = i.index_name
- WHERE i.owner = 'VCELL' AND i.index_name IN ('BMSIM_SIMREF', 'MMSIM_SIMREF', 'SIM_PARENTSIMREF')
- ORDER BY i.index_name;
-EXIT
-```
-
-Undo (`access_policy_indexes_undo.sql`, same route):
-
-```sql
--- undo, as SYSDBA:  sqlplus / as sysdba @/tmp/access_policy_indexes_undo.sql ORCLPDB1
--- Drops only these three names, and only those that exist (a partial apply can be undone).
-
   create_if_absent('SIMJOB_SUBMIT_ID', 'VC_SIMULATIONJOB', 'SUBMITDATE', 'ID',
                    'CREATE INDEX VCELL.simjob_submit_id ON VCELL.vc_simulationjob(submitDate, id)');
   create_if_absent('SIM_OWNERREF', 'VC_SIMULATION', 'OWNERREF', NULL,
@@ -891,20 +922,6 @@ DECLARE
       EXECUTE IMMEDIATE 'DROP INDEX VCELL.' || p_name;
       DBMS_OUTPUT.PUT_LINE('dropped ' || p_name);
     ELSE
-      DBMS_OUTPUT.PUT_LINE('not present ' || p_name);
-    END IF;
-  END;
-BEGIN
-  drop_if_present('BMSIM_SIMREF');
-  drop_if_present('MMSIM_SIMREF');
-  drop_if_present('SIM_PARENTSIMREF');
-END;
-/
-SELECT COUNT(*) AS remaining FROM dba_indexes
- WHERE owner = 'VCELL' AND index_name IN ('BMSIM_SIMREF', 'MMSIM_SIMREF', 'SIM_PARENTSIMREF');
-EXIT
-```
-
       DBMS_OUTPUT.PUT_LINE('absent ' || p_name);
     END IF;
   END;
