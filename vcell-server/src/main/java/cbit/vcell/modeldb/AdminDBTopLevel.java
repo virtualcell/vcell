@@ -10,6 +10,8 @@
 
 package cbit.vcell.modeldb;
 
+import cbit.vcell.messaging.db.SimRunRequest;
+import cbit.vcell.messaging.db.SimRunRequestDbDriver;
 import cbit.vcell.messaging.db.SimulationJobDbDriver;
 import cbit.vcell.messaging.db.SimulationJobTable;
 import cbit.vcell.messaging.db.SimulationRequirements;
@@ -39,6 +41,7 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
 
     private UserDbDriver userDB = null;
     private SimulationJobDbDriver jobDB = null;
+    private final SimRunRequestDbDriver runRequestDB = new SimRunRequestDbDriver();
     private static final int SQL_ERROR_CODE_BADCONNECTION = 1010; //??????????????????????????????????????
 
     /**
@@ -1457,6 +1460,152 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
                 + " and " + BioModelTable.table.id.getQualifiedColName() + " = " + BioModelSimulationLinkTable.table.bioModelRef.getQualifiedColName()
                 + " and " + BioModelTable.table.privacy.getQualifiedColName() + " = 0)"
                 + " and " + SimulationTable.table.versionDate.getQualifiedColName() + " <= ?";
+    }
+
+    // ---- vc_simrunrequest: start and stop requests carried out by sched (docs/sched-run-request-proposal.md §4) ----
+
+    /**
+     * Records a PENDING start or stop request for site {@code serverID}. In one transaction it reads the
+     * simulation's owner and, for a START, job 0's latest task id ({@code baseTaskID}, proposal §3.4), then inserts.
+     * Not retried on a bad connection: an insert whose commit failed may still have been written.
+     *
+     * @param runID for STOP, the run to stop; for START, null
+     * @throws ObjectNotFoundException if the simulation does not exist or is deleted during the insert
+     */
+    public SimRunRequest insertSimRunRequest(KeyValue simKey, VCellServerID serverID, SimRunRequest.Kind kind,
+                                             KeyValue requesterKey, Integer runID) throws SQLException, DataAccessException{
+        Object lock = new Object();
+        Connection con = conFactory.getConnection(lock);
+        try {
+            KeyValue key = conFactory.getKeyFactory().getNewKey(con);
+            SimRunRequest request = runRequestDB.insertSimRunRequest(con, key, simKey, serverID, kind, requesterKey, runID);
+            con.commit();
+            return request;
+        } catch(Throwable e){
+            if(!(e instanceof ObjectNotFoundException)){
+                lg.error("failure in insertSimRunRequest()", e);
+            }
+            try {
+                con.rollback();
+            } catch(Throwable rbe){
+                lg.error("exception during rollback", rbe);
+            }
+            if(isBadConnection(con)){
+                conFactory.failed(con, lock);
+            }
+            handle_DataAccessException_SQLException(e);
+            return null; // never gets here
+        } finally {
+            conFactory.release(con, lock);
+        }
+    }
+
+    /**
+     * Up to {@code limit} PENDING requests of site {@code serverID}, in id order.
+     */
+    public List<SimRunRequest> getPendingSimRunRequests(VCellServerID serverID, int limit, boolean bEnableRetry) throws SQLException, DataAccessException{
+        Object lock = new Object();
+        Connection con = conFactory.getConnection(lock);
+        try {
+            return runRequestDB.getPendingSimRunRequests(con, serverID, limit);
+        } catch(Throwable e){
+            lg.error("failure in getPendingSimRunRequests()", e);
+            if(bEnableRetry && isBadConnection(con)){
+                conFactory.failed(con, lock);
+                return getPendingSimRunRequests(serverID, limit, false);
+            } else {
+                handle_DataAccessException_SQLException(e);
+                return null; // never gets here
+            }
+        } finally {
+            conFactory.release(con, lock);
+        }
+    }
+
+    /**
+     * The request with id {@code requestKey}, or null if there is none.
+     */
+    public SimRunRequest getSimRunRequest(KeyValue requestKey, boolean bEnableRetry) throws SQLException, DataAccessException{
+        Object lock = new Object();
+        Connection con = conFactory.getConnection(lock);
+        try {
+            return runRequestDB.getSimRunRequest(con, requestKey);
+        } catch(Throwable e){
+            lg.error("failure in getSimRunRequest()", e);
+            if(bEnableRetry && isBadConnection(con)){
+                conFactory.failed(con, lock);
+                return getSimRunRequest(requestKey, false);
+            } else {
+                handle_DataAccessException_SQLException(e);
+                return null; // never gets here
+            }
+        } finally {
+            conFactory.release(con, lock);
+        }
+    }
+
+    /**
+     * Records sched's decision with a conditional update on {@code state = 'PENDING'}. Safe to retry: a second
+     * attempt changes nothing.
+     *
+     * @return true if the request was PENDING and is now decided; false if it was already decided or is missing
+     */
+    public boolean completeSimRunRequest(KeyValue requestKey, SimRunRequest.State state, Integer runID, String problem, String detail,
+                                         boolean bEnableRetry) throws SQLException, DataAccessException{
+        Object lock = new Object();
+        Connection con = conFactory.getConnection(lock);
+        try {
+            boolean changed = runRequestDB.completeSimRunRequest(con, requestKey, state, runID, problem, detail);
+            con.commit();
+            return changed;
+        } catch(Throwable e){
+            lg.error("failure in completeSimRunRequest()", e);
+            try {
+                con.rollback();
+            } catch(Throwable rbe){
+                lg.error("exception during rollback, bEnableRetry = " + bEnableRetry, rbe);
+            }
+            if(bEnableRetry && isBadConnection(con)){
+                conFactory.failed(con, lock);
+                return completeSimRunRequest(requestKey, state, runID, problem, detail, false);
+            } else {
+                handle_DataAccessException_SQLException(e);
+                return false; // never gets here
+            }
+        } finally {
+            conFactory.release(con, lock);
+        }
+    }
+
+    /**
+     * Deletes ACCEPTED and REJECTED requests decided before {@code processedBefore}; never a PENDING one.
+     *
+     * @return the number of rows deleted
+     */
+    public int deleteFinishedSimRunRequests(java.time.Instant processedBefore, boolean bEnableRetry) throws SQLException, DataAccessException{
+        Object lock = new Object();
+        Connection con = conFactory.getConnection(lock);
+        try {
+            int deleted = runRequestDB.deleteFinishedSimRunRequests(con, processedBefore);
+            con.commit();
+            return deleted;
+        } catch(Throwable e){
+            lg.error("failure in deleteFinishedSimRunRequests()", e);
+            try {
+                con.rollback();
+            } catch(Throwable rbe){
+                lg.error("exception during rollback, bEnableRetry = " + bEnableRetry, rbe);
+            }
+            if(bEnableRetry && isBadConnection(con)){
+                conFactory.failed(con, lock);
+                return deleteFinishedSimRunRequests(processedBefore, false);
+            } else {
+                handle_DataAccessException_SQLException(e);
+                return 0; // never gets here
+            }
+        } finally {
+            conFactory.release(con, lock);
+        }
     }
 
     private static String publicMmSimsSql() {
