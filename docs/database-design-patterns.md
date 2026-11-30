@@ -539,6 +539,8 @@ Reader (step 2b): sched's `cbit.vcell.message.server.dispatcher.RunRequestProces
 pass: one poll on `simrunreq_poll` for this site's `PENDING` rows (at most 50, in id order), then one conditional
 update per decided row. Its tests: `RunRequestProcessorTest` (Fast) and `RunRequestProcessorPostgresTest` (Oracle_IT
 group, PostgreSQL only: two scheds deciding one request against the real table and `vc_simulationjob`).
+`SimRunRequestTable` reads a `kind` or `state` value this software does not know as `UNKNOWN` instead of failing, so
+a row written by a newer writer cannot stop a site's poll; sched rejects such a PENDING row as `internal-error`.
 
 A new table, so additive (rule 1). Prod's release never reads or writes it, and `db-compare-schema` on prod's
 release does not report extra tables. All three foreign keys cascade and are indexed (rule 3): prod deleting a
