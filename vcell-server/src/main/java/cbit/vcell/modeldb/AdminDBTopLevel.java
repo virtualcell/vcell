@@ -1574,6 +1574,29 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
     }
 
     /**
+     * The newest request of simulation {@code simKey} (any site, any state), or null. vcell-rest's v1 status reads it
+     * to report a START that sched rejected (docs/sched-run-request-proposal.md, "As built in 2b").
+     */
+    public SimRunRequest getNewestSimRunRequestOfSimulation(KeyValue simKey, boolean bEnableRetry) throws SQLException, DataAccessException{
+        Object lock = new Object();
+        Connection con = conFactory.getConnection(lock);
+        try {
+            return runRequestDB.getNewestSimRunRequestOfSimulation(con, simKey);
+        } catch(Throwable e){
+            lg.error("failure in getNewestSimRunRequestOfSimulation()", e);
+            if(bEnableRetry && isBadConnection(con)){
+                conFactory.failed(con, lock);
+                return getNewestSimRunRequestOfSimulation(simKey, false);
+            } else {
+                handle_DataAccessException_SQLException(e);
+                return null; // never gets here
+            }
+        } finally {
+            conFactory.release(con, lock);
+        }
+    }
+
+    /**
      * Records sched's decision with a conditional update on {@code state = 'PENDING'}. Safe to retry: a second
      * attempt changes nothing, and it reports true when the first one did write this decision (a lost commit reply).
      *
