@@ -450,6 +450,13 @@ CREATE INDEX eventlog_insertdate ON vc_eventlog(insertDate);
 - **No foreign key to `vc_simulation`.** `subject` is text, so deleting a simulation never waits on, or
   cascades into, the log; a row lives at most a day.
 
+> **Amendment proposed in #2300** ([`sched-event-log-proposal.md`](sched-event-log-proposal.md) §9; applies if Q1/Q2/Q5 are approved):
+> the second index is `(serverID, insertDate)`, not `(insertDate)`, because the cleanup deletes only its own
+> site's rows (§3.4); the payload is the event body (for `simulation-job`, the `SimulationJob` record), and the
+> envelope is built from the row; `EventLogTable` declares its indexes in `getCreateIndexSQL()` as
+> `SimRunRequestTable` does, so `createIndex` gets no multi-column overload; the Oracle DDL runs through the
+> SYSDBA route after a rehearsal on the Oracle test container (`database-design-patterns.md`, rule 4).
+
 ### 3.2 Writers
 
 | Event type | Written by | When | Notes |
@@ -466,6 +473,12 @@ CREATE INDEX eventlog_insertdate ON vc_eventlog(insertDate);
   `WORKEREVENT_PROGRESS|<value>`, `SimulationMessage.java:197-199,378-380`), which is where #4 reads it.
 - **Ordering per job.** One sched state machine per job (`synchronized`) does the update and the insert
   in one transaction before releasing its lock. So for one job, id order is transition order.
+
+> **Amendment proposed in #2300** ([`sched-event-log-proposal.md`](sched-event-log-proposal.md) §9; applies if Q1/Q2/Q5 are approved):
+> `simulation-job` events are written inside `SimulationDatabaseDirect`'s two write methods (Q1), not at the
+> state machine's `sendToClient` call sites, so `SimulationStateMachine` does not change; each job's `waiting`
+> event commits with that job's row insert, which settles the start row above. The outbox is relaxed (Q2): an
+> event-insert failure is rolled back to a savepoint and logged, and the status update still commits.
 
 ### 3.3 Reading and the cursor
 
@@ -519,6 +532,10 @@ of a public model sees its runs' status through #4-#6, not through events.
   `concurrentExecution = SKIP`. It deletes `WHERE insertDate < :dbNow - 24 h` in batches of 10,000 rows
   until none remain.
 - Several replicas running it at once is harmless: the deletes are idempotent.
+
+> **Amendment proposed in #2300** ([`sched-event-log-proposal.md`](sched-event-log-proposal.md) §9; applies if Q1/Q2/Q5 are approved):
+> the job deletes only its own site's rows, `WHERE serverID = :site AND insertDate < :dbNow - 24 h`, so one
+> site's settings never delete another site's events on the shared database.
 - Retention (24 h), settle (5 s), progress interval (30 s) and batch size are runtime settings.
 
 ### 3.5 Multiple replicas and restarts
@@ -757,7 +774,7 @@ is unchanged and keeps its own path until it retires (item 4).
 | P5-10 | No-route 404 under `/api/v2` | answer `about:blank` 404 (no catalogue type) for a path no resource matches; keep `not-found` for missing objects | makes "endpoint absent" distinguishable from "object absent" for every future client; until it ships, the desktop uses the capability probe (§4.1) |
 | P5-11 | Job-query pagination (D-11) | keyset, opaque `cursor`, `limit` 100 (max 500), `{items, nextCursor}` | rows change state while paging; offsets skip and repeat; same style as events |
 | P5-12 | Event table and keys | `vc_eventlog`, ids from `newSeq`, DB clock, `serverID` column | follows the database patterns; DB clock removes per-pod clocks |
-| P5-13 | Event write | same transaction as the status change (outbox), in sched; for starts, see the §3.2 table | no lost or phantom events, no second broker |
+| P5-13 | Event write | same transaction as the status change (outbox), in sched; for starts, see the §3.2 table. *Amendment proposed in #2300 (applies if Q1/Q2 are approved): written inside `SimulationDatabaseDirect`; an event-insert failure loses the event, never the status* | no lost or phantom events, no second broker |
 | P5-14 | Late-commit safety | 5 s settle window on reads | portable across Oracle and PostgreSQL; cost is ≤ 5 s latency |
 | P5-15 | Cursor expiry | judged by the cursor's issue time; `410` with a head cursor | ids have gaps, so the table cannot tell a deleted row from one that never existed |
 | P5-16 | Progress events | at most one per job per 30 s (tuned by measurement); transitions always | solver progress is every 5 s per job; scans have hundreds of jobs |
