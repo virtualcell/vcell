@@ -2,6 +2,15 @@
 
 **Status: decided 2026-11-29 — Jim approved A, B1 and C as written.** Each lands as its own PR (§4).
 
+**As built (recorded 2026-11-30, review round 2).** A, B1 and C merged as #2283, #2285 and #2287. B1 differs
+from the text below in one way, and is safer for it. It kills **only the batch job of the task that
+reported**: same site, simulation key, job index and task id (`stopSolverOfJobStoppedElsewhere`, about 50
+lines). It doesn't kill every job whose name contains the simulation key. The round-2 review found a
+regression in A and limits of B1, and both are taken up in
+[`sched-stop-robustness-proposal.md`](sched-stop-robustness-proposal.md) (#2290). The "v1 unchanged" reasoning
+below was superseded on 2026-11-30: v1 may change during the transition, and v1 stop moves onto the request
+table ([`sched-run-request-proposal.md`](sched-run-request-proposal.md)).
+
 ## 1. The problem, reproduced
 
 `V1StopVersusSchedCacheCharacterizationTest` (vcell-rest, PR #2281) runs the real v1 start and stop and the

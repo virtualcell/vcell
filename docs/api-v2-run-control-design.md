@@ -1,6 +1,8 @@
 # API v2 Phase 5: run control, status and jobs, events (design)
 
-Status: **proposed**, 2026-11-28. Nothing here is built. It designs plan Phase 5
+Status: **proposed** 2026-11-28; **in progress** 2026-11-30. Built so far: step 1 (the characterization
+tests, #2281) and the sched job-status fixes A, B1, C ([`sched-status-guard-proposal.md`](sched-status-guard-proposal.md)).
+Step 2 is proposed in [`sched-run-request-proposal.md`](sched-run-request-proposal.md) (#2288). It designs plan Phase 5
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5) under the rules of
 [`api-style-guide.md`](api-style-guide.md), and follows the pilot's patterns (`GET`/`PUT
 /api/v2/users/me/preferences`, PR #2275: `org.vcell.restq.v2`, `vcell-api-dto`, `vcell-api-mapping`, the
@@ -381,20 +383,24 @@ Generated DDL (via `AdminCli db-create-script`; Oracle by hand for production):
 
 ```sql
 -- PostgreSQL (init.sql, generated section)
-CREATE TABLE vc_eventlog(id bigint PRIMARY KEY, ownerRef bigint REFERENCES vc_userinfo(id),
+CREATE TABLE vc_eventlog(id bigint PRIMARY KEY, ownerRef bigint REFERENCES vc_userinfo(id) ON DELETE CASCADE,
     serverID varchar(20) NOT NULL, eventType varchar(64) NOT NULL, subject varchar(255) NOT NULL,
     payload text NOT NULL, insertDate timestamp NOT NULL);
 CREATE INDEX eventlog_owner_id ON vc_eventlog(ownerRef, id);
 CREATE INDEX eventlog_insertdate ON vc_eventlog(insertDate);
 
 -- Oracle (production migration)
-CREATE TABLE vc_eventlog(id NUMBER PRIMARY KEY, ownerRef NUMBER REFERENCES vc_userinfo(id),
+CREATE TABLE vc_eventlog(id NUMBER PRIMARY KEY, ownerRef NUMBER REFERENCES vc_userinfo(id) ON DELETE CASCADE,
     serverID VARCHAR2(20) NOT NULL, eventType VARCHAR2(64) NOT NULL, subject VARCHAR2(255) NOT NULL,
     payload CLOB NOT NULL, insertDate DATE NOT NULL);
 CREATE INDEX eventlog_owner_id ON vc_eventlog(ownerRef, id);
 CREATE INDEX eventlog_insertdate ON vc_eventlog(insertDate);
 ```
 
+- **Shared database.** Dev and prod share this table's database, so it follows
+  `docs/database-design-patterns.md`, "Shared database". `ownerRef` cascades, so deleting a user is never
+  blocked by their events. The `(ownerRef, id)` index also covers the foreign key. The DDL runs with the
+  lead architect's OK.
 - **Ids** come from `newSeq`, like every key (`docs/database-design-patterns.md`, "Key Generation").
   They grow in order of allocation; gaps are normal (the sequence is shared), and nothing relies on
   their absence.

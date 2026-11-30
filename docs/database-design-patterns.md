@@ -487,5 +487,33 @@ When modifying the database schema (adding tables, columns, or indexes):
    AdminCli db-create-script --database-type=postgres --bootstrap-data=false \
      --create-script=vcell-rest/src/main/resources/scripts/init.sql
    ```
-4. **Verify** with `db-compare-schema` against a dev database if available
-5. **Create production migration DDL** (Oracle `ALTER TABLE` / `CREATE TABLE` statements) for deployed databases
+4. **Verify** with `db-compare-schema`. It compares the software's tables and columns with the live
+   database. It reports tables missing from the database, but **not extra tables, and not indexes**.
+   Check an index directly (`ALL_INDEXES` on Oracle), read-only, with a non-service account.
+5. **Create the Oracle DDL** (`CREATE TABLE`, `ALTER TABLE`, `CREATE INDEX`) for the shared database, and
+   follow "Shared database" below before running it.
+
+## Shared database
+
+_Rule agreed with the lead architect, 2026-11-30._
+
+**Dev and prod use one database.** Services in both namespaces connect to the same `VCELL` schema on the
+production Oracle; there is no separate dev schema. So prod never sees dev's APIs, but it reads everything
+dev writes. Sites keep their rows apart by `serverID` where a table has one (`vc_simulationjob`); most
+tables, simulations and models included, are shared outright.
+
+1. **Schema changes to existing tables are additive only.** New tables, or new nullable columns that prod's
+   release ignores. No renames, no dropped or retyped columns, no new `NOT NULL` or `CHECK` constraints on
+   existing tables.
+2. **Write only values prod's release can read.** No new `schedulerStatus` codes, no new `statusMsg`
+   formats, no new meanings for existing columns.
+3. **New tables never block prod's writes.** Their foreign keys into existing tables either cascade or
+   don't exist, and every foreign key is indexed, because Oracle locks the child table on a parent delete
+   when the key isn't indexed.
+4. **Every DDL statement is a change to prod's database.** It needs the lead architect's explicit OK
+   before it runs. That includes `CREATE INDEX` on an existing table, which is built `ONLINE`. It runs as
+   the `vcell` schema owner, because the service accounts have no `ALTER`. It is recorded in this document,
+   and applied before any image that depends on it.
+5. **Inserts that reference shared rows can lose a race with prod's cleanup.** Prod's sweep may delete a
+   simulation between a lookup and an insert that references it, the ORA-02291 pattern. Map that
+   foreign-key failure to "not found", never to an internal error.
