@@ -2,10 +2,8 @@ package org.vcell.restq.apiclient;
 
 import cbit.rmi.event.WorkerEvent;
 import cbit.vcell.biomodel.BioModel;
-import cbit.vcell.message.VCMessage;
 import cbit.vcell.message.VCMessageSession;
 import cbit.vcell.message.server.dispatcher.SimulationDatabaseDirect;
-import cbit.vcell.message.server.dispatcher.SimulationStateMachine;
 import cbit.vcell.modeldb.AdminDBTopLevel;
 import cbit.vcell.modeldb.BioModelRep;
 import cbit.vcell.modeldb.DatabaseServerImpl;
@@ -13,7 +11,6 @@ import cbit.vcell.mongodb.VCMongoMessage;
 import cbit.vcell.resource.PropertyLoader;
 import cbit.vcell.server.SimulationJobStatus;
 import cbit.vcell.server.SimulationJobStatus.SchedulerStatus;
-import cbit.vcell.server.UpdateSynchronizationException;
 import cbit.vcell.solver.Simulation;
 import cbit.vcell.solver.VCSimulationIdentifier;
 import cbit.vcell.solver.server.SimulationMessage;
@@ -26,7 +23,6 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.vcell.restq.Simulations.StatusMessage;
 import org.vcell.restq.TestEndpointUtils;
 import org.vcell.restq.config.CDIVCellConfigProvider;
 import org.vcell.restq.db.AgroalConnectionFactory;
@@ -35,23 +31,25 @@ import org.vcell.restq.services.SimulationRestService;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
 
-import java.lang.reflect.Proxy;
-import java.util.ArrayList;
+import java.util.List;
 
 /**
  * A v1 stop holds against sched's job-status cache (docs/sched-status-guard-proposal.md, change A).
  * Before that change this was a characterization test (#2281) and the cache-on case ended RUNNING:
  * sched's cached RUNNING overwrote the v1 STOPPED.
  *
- * <p>Two processes share one database: vcell-rest (the real {@link SimulationRestService}, v1 start
- * and stop) and sched, played here by the real vcell-server {@link SimulationStateMachine} over its
- * own {@link SimulationDatabaseDirect} with the cache on, exactly as sched builds it. The scenario:
- * v1 starts the simulation; sched receives a worker progress event (RUNNING, now in sched's cache);
- * v1 stops it (STOPPED in the database); sched receives the solver's next progress event.
+ * <p>Since step 2c (docs/sched-run-request-proposal.md §3.8) a v1 start or stop only records a request, and
+ * sched writes every job row. Two processes share one database: vcell-rest (the real
+ * {@link SimulationRestService}) and sched, played by {@link SchedStandIn}: the real vcell-server engine over
+ * its own {@link SimulationDatabaseDirect} with the cache on, as sched builds it. The scenario: v1 starts the
+ * simulation and sched carries the start out; sched receives a worker progress event (RUNNING, now in sched's
+ * cache); v1 stops it and sched carries the stop out (STOPPED, written through sched's cache); sched receives
+ * the solver's next progress event. Because sched itself writes STOPPED, its cache can no longer hold a stale
+ * RUNNING, so the event is discarded without the refused write the cache-on case used to need.
  *
- * <p>The same scenario with sched's cache off must end the same way. A third case covers the race
- * that exists even without the cache: sched's dispatch pass reads a WAITING job, v1 stops it, then
- * sched writes DISPATCHED.
+ * <p>The same scenario with sched's cache off must end the same way. Two more cases cover the dispatch race:
+ * sched's dispatch pass reads a WAITING job, a v1 stop is recorded, sched dispatches. The dispatch now succeeds
+ * (nothing was written under it), and sched's next pass stops the dispatched job and kills its batch job.
  */
 @QuarkusTest
 public class V1StopVersusSchedCacheTest {
@@ -104,7 +102,7 @@ public class V1StopVersusSchedCacheTest {
 	public void withSchedsCache_aV1StopHoldsAgainstTheNextProgressEvent() throws Exception {
 		SchedulerStatus finalStatus = runScenario(true);
 		Assertions.assertEquals(SchedulerStatus.STOPPED, finalStatus,
-				"sched's cached RUNNING must not overwrite the v1 STOPPED");
+				"sched's cached RUNNING must not overwrite the v1 stop");
 	}
 
 	@Test
@@ -115,70 +113,52 @@ public class V1StopVersusSchedCacheTest {
 	}
 
 	@Test
-	public void aDispatchThatLosesTheRaceToAV1StopLeavesTheJobStopped() throws Exception {
-		SimulationDatabaseDirect schedDb = new SimulationDatabaseDirect(new AdminDBTopLevel(agroalConnectionFactory),
-				new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory()), true);
-		SimulationDatabaseDirect uncachedReader = new SimulationDatabaseDirect(new AdminDBTopLevel(agroalConnectionFactory),
-				new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory()), false);
-		SimulationStateMachine sched = new SimulationStateMachine(simKey, 0);
+	public void aV1StopRecordedDuringADispatchStopsTheDispatchedJob() throws Exception {
+		SchedStandIn sched = new SchedStandIn(agroalConnectionFactory);
+		SimulationDatabaseDirect uncachedReader = uncachedReader();
 
 		simulationRestService.startSimulation(simKey.toString(), owner);
+		Assertions.assertEquals(1, sched.processRunRequests(), "sched carries out the start");
 		// sched's dispatch pass reads the job as WAITING ...
-		SimulationJobStatus waiting = schedDb.getLatestSimulationJobStatus(simKey, 0);
+		SimulationJobStatus waiting = sched.schedDb.getLatestSimulationJobStatus(simKey, 0);
 		Assertions.assertEquals(SchedulerStatus.WAITING, waiting.getSchedulerStatus());
-		Simulation simulation = schedDb.getSimulation(owner, simKey);
-		// ... v1 stops it ...
+		Simulation simulation = sched.schedDb.getSimulation(owner, simKey);
+		// ... v1 records a stop, which writes no job row ...
 		simulationRestService.stopSimulation(simKey.toString(), owner);
-		// ... and sched dispatches from what it read
-		String prevMin = PropertyLoader.getProperty(PropertyLoader.htcMinMemoryMB, null);
-		String prevMax = PropertyLoader.getProperty(PropertyLoader.htcMaxMemoryMB, null);
-		PropertyLoader.setProperty(PropertyLoader.htcMinMemoryMB, "100");
-		PropertyLoader.setProperty(PropertyLoader.htcMaxMemoryMB, "100000");
-		try {
-			Assertions.assertThrows(UpdateSynchronizationException.class,
-					() -> sched.onDispatch(simulation, waiting, schedDb, discardingSession()),
-					"the DISPATCHED write must be refused");
-		} finally {
-			if (prevMin != null) PropertyLoader.setProperty(PropertyLoader.htcMinMemoryMB, prevMin);
-			if (prevMax != null) PropertyLoader.setProperty(PropertyLoader.htcMaxMemoryMB, prevMax);
-		}
+		Assertions.assertEquals(SchedulerStatus.WAITING, latest(uncachedReader), "v1 wrote no job row");
+		// ... so sched's dispatch from what it read succeeds ...
+		dispatch(sched, simulation, waiting);
+		Assertions.assertEquals(SchedulerStatus.DISPATCHED, latest(uncachedReader));
+		// ... and its next pass stops the dispatched job and kills its batch job
+		Assertions.assertEquals(1, sched.processRunRequests(), "sched carries out the stop");
 		Assertions.assertEquals(SchedulerStatus.STOPPED, latest(uncachedReader));
+		Assertions.assertEquals(List.of("_" + simKey + "_"), sched.killJobsCalls);
 	}
 
 	/**
-	 * Change E of docs/sched-stop-robustness-proposal.md, with sched's real cache: after a dispatch loses the race to
-	 * a v1 stop, the task was sent anyway and its solver keeps reporting. What the ZombieKiller reads, cache-first,
-	 * must be the STOPPED row of that very task, because that is what makes it kill the solver at its next pass (the
-	 * kill decision itself is covered in vcell-server's ZombieKillerStoppedJobTest).
+	 * Change E of docs/sched-stop-robustness-proposal.md, with sched's real cache: after a v1 stop recorded during a
+	 * dispatch, the task went out and its solver keeps reporting until the kill lands. What the ZombieKiller reads,
+	 * cache-first, must be the STOPPED row of that very task, because that is what makes it kill the solver at its
+	 * next pass (the kill decision itself is covered in vcell-server's ZombieKillerStoppedJobTest).
 	 */
 	@Test
 	public void afterTheDispatchRaceSchedsCachedReadShowsTheTaskStoppedWhileItsSolverReports() throws Exception {
-		SimulationDatabaseDirect schedDb = new SimulationDatabaseDirect(new AdminDBTopLevel(agroalConnectionFactory),
-				new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory()), true);
-		SimulationStateMachine sched = new SimulationStateMachine(simKey, 0);
+		SchedStandIn sched = new SchedStandIn(agroalConnectionFactory);
 
 		simulationRestService.startSimulation(simKey.toString(), owner);
-		SimulationJobStatus waiting = schedDb.getLatestSimulationJobStatus(simKey, 0);
-		Simulation simulation = schedDb.getSimulation(owner, simKey);
+		sched.processRunRequests();
+		SimulationJobStatus waiting = sched.schedDb.getLatestSimulationJobStatus(simKey, 0);
+		Simulation simulation = sched.schedDb.getSimulation(owner, simKey);
 		simulationRestService.stopSimulation(simKey.toString(), owner);
-		String prevMin = PropertyLoader.getProperty(PropertyLoader.htcMinMemoryMB, null);
-		String prevMax = PropertyLoader.getProperty(PropertyLoader.htcMaxMemoryMB, null);
-		PropertyLoader.setProperty(PropertyLoader.htcMinMemoryMB, "100");
-		PropertyLoader.setProperty(PropertyLoader.htcMaxMemoryMB, "100000");
-		try {
-			Assertions.assertThrows(UpdateSynchronizationException.class,
-					() -> sched.onDispatch(simulation, waiting, schedDb, discardingSession()));
-		} finally {
-			if (prevMin != null) PropertyLoader.setProperty(PropertyLoader.htcMinMemoryMB, prevMin);
-			if (prevMax != null) PropertyLoader.setProperty(PropertyLoader.htcMaxMemoryMB, prevMax);
-		}
+		dispatch(sched, simulation, waiting);
+		sched.processRunRequests();
 
-		// the task went out anyway: its solver starts and keeps reporting, and every event is ignored
+		// the task went out: its solver starts and keeps reporting, and every event is ignored
 		for (double p : new double[]{0.1, 0.2, 0.3}) {
-			sched.onWorkerEvent(progressEvent(waiting.getTaskID(), p), schedDb, discardingSession());
+			sched.engine.onWorkerEvent(progressEvent(waiting.getTaskID(), p), sched.schedDb, SchedStandIn.discardingSession());
 		}
 
-		SimulationJobStatus zombieKillersView = schedDb.getLatestSimulationJobStatus(simKey, 0);
+		SimulationJobStatus zombieKillersView = sched.schedDb.getLatestSimulationJobStatus(simKey, 0);
 		Assertions.assertEquals(SchedulerStatus.STOPPED, zombieKillersView.getSchedulerStatus(),
 				"sched's cache-first read must not show a stale WAITING or RUNNING");
 		Assertions.assertEquals(waiting.getTaskID(), zombieKillersView.getTaskID(), "the same task the solver runs");
@@ -187,39 +167,53 @@ public class V1StopVersusSchedCacheTest {
 	}
 
 	private SchedulerStatus runScenario(boolean schedCache) throws Exception {
-		SimulationDatabaseDirect schedDb = new SimulationDatabaseDirect(new AdminDBTopLevel(agroalConnectionFactory),
-				new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory()), schedCache);
-		SimulationDatabaseDirect uncachedReader = new SimulationDatabaseDirect(new AdminDBTopLevel(agroalConnectionFactory),
-				new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory()), false);
-		SimulationStateMachine sched = new SimulationStateMachine(simKey, 0);
-		VCMessageSession session = discardingSession();
+		// sched's request processing goes through sched's own cached database; with schedCache off, the worker
+		// events go through an uncached one
+		SchedStandIn sched = new SchedStandIn(agroalConnectionFactory);
+		SimulationDatabaseDirect eventDb = schedCache ? sched.schedDb : uncachedReader();
+		SimulationDatabaseDirect uncachedReader = uncachedReader();
+		VCMessageSession session = SchedStandIn.discardingSession();
 
-		// 1. v1 start (vcell-rest): one job, WAITING
-		ArrayList<StatusMessage> started = simulationRestService.startSimulation(simKey.toString(), owner);
-		Assertions.assertEquals(1, started.size());
-		int taskID = started.get(0).jobStatus().fieldTaskID();
+		// 1. v1 start (vcell-rest) records a request; sched carries it out: one job, WAITING
+		Assertions.assertTrue(simulationRestService.startSimulation(simKey.toString(), owner).isEmpty());
+		Assertions.assertNull(uncachedReader.getLatestSimulationJobStatus(simKey, 0), "v1 writes no job row");
+		Assertions.assertEquals(1, sched.processRunRequests());
+		int taskID = uncachedReader.getLatestSimulationJobStatus(simKey, 0).getTaskID();
 		Assertions.assertEquals(SchedulerStatus.WAITING, latest(uncachedReader));
 
 		// 2. sched: the solver reports progress -> RUNNING (and, with the cache on, cached as RUNNING)
-		sched.onWorkerEvent(progressEvent(taskID, 0.25), schedDb, session);
+		sched.engine.onWorkerEvent(progressEvent(taskID, 0.25), eventDb, session);
 		Assertions.assertEquals(SchedulerStatus.RUNNING, latest(uncachedReader), "precondition: sched wrote RUNNING");
 
-		// 3. v1 stop (vcell-rest): STOPPED in the database
-		simulationRestService.stopSimulation(simKey.toString(), owner);
-		Assertions.assertEquals(SchedulerStatus.STOPPED, latest(uncachedReader), "precondition: v1 wrote STOPPED");
+		// 3. v1 stop (vcell-rest) records a request; sched carries it out: STOPPED, and the batch job is killed
+		Assertions.assertTrue(simulationRestService.stopSimulation(simKey.toString(), owner).isEmpty());
+		Assertions.assertEquals(SchedulerStatus.RUNNING, latest(uncachedReader), "v1 writes no job row");
+		Assertions.assertEquals(1, sched.processRunRequests());
+		Assertions.assertEquals(SchedulerStatus.STOPPED, latest(uncachedReader), "precondition: sched wrote STOPPED");
+		Assertions.assertEquals(List.of("_" + simKey + "_"), sched.killJobsCalls);
 
-		// 4. sched: the solver, which nobody told to stop, reports progress again. With the cache on, sched
-		// still holds RUNNING, so it tries to write; the database refuses (the row is done) and sched drops
-		// its stale entry. With the cache off, sched reads STOPPED and discards the event as before.
-		if (schedCache) {
-			Assertions.assertThrows(UpdateSynchronizationException.class,
-					() -> sched.onWorkerEvent(progressEvent(taskID, 0.50), schedDb, session));
-			// the stale entry is gone: the next event reads STOPPED and is discarded without a write
-			sched.onWorkerEvent(progressEvent(taskID, 0.75), schedDb, session);
-		} else {
-			sched.onWorkerEvent(progressEvent(taskID, 0.50), schedDb, session);
-		}
+		// 4. sched: the solver reports progress again before the kill lands. Sched wrote STOPPED itself, so with
+		// or without the cache it reads STOPPED and discards the event without a write.
+		sched.engine.onWorkerEvent(progressEvent(taskID, 0.50), eventDb, session);
 		return latest(uncachedReader);
+	}
+
+	private SimulationDatabaseDirect uncachedReader() throws Exception {
+		return new SimulationDatabaseDirect(new AdminDBTopLevel(agroalConnectionFactory),
+				new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory()), false);
+	}
+
+	private static void dispatch(SchedStandIn sched, Simulation simulation, SimulationJobStatus waiting) throws Exception {
+		String prevMin = PropertyLoader.getProperty(PropertyLoader.htcMinMemoryMB, null);
+		String prevMax = PropertyLoader.getProperty(PropertyLoader.htcMaxMemoryMB, null);
+		PropertyLoader.setProperty(PropertyLoader.htcMinMemoryMB, "100");
+		PropertyLoader.setProperty(PropertyLoader.htcMaxMemoryMB, "100000");
+		try {
+			sched.engine.onDispatch(simulation, waiting, sched.schedDb, SchedStandIn.discardingSession());
+		} finally {
+			if (prevMin != null) PropertyLoader.setProperty(PropertyLoader.htcMinMemoryMB, prevMin);
+			if (prevMax != null) PropertyLoader.setProperty(PropertyLoader.htcMaxMemoryMB, prevMax);
+		}
 	}
 
 	private SchedulerStatus latest(SimulationDatabaseDirect reader) throws Exception {
@@ -229,26 +223,5 @@ public class V1StopVersusSchedCacheTest {
 	private WorkerEvent progressEvent(int taskID, double progress) {
 		return new WorkerEvent(WorkerEvent.JOB_PROGRESS, this, new VCSimulationIdentifier(simKey, owner), 0,
 				"characterization-host", taskID, progress, progress, SimulationMessage.workerProgress(progress));
-	}
-
-	/** Sched publishes each status on the client topic; this test has no broker, so the messages go nowhere. */
-	private static VCMessageSession discardingSession() {
-		VCMessage message = (VCMessage) Proxy.newProxyInstance(VCMessage.class.getClassLoader(),
-				new Class<?>[]{VCMessage.class}, (p, m, a) -> defaultFor(m.getReturnType()));
-		return (VCMessageSession) Proxy.newProxyInstance(VCMessageSession.class.getClassLoader(),
-				new Class<?>[]{VCMessageSession.class},
-				(p, m, a) -> VCMessage.class.isAssignableFrom(m.getReturnType()) ? message : defaultFor(m.getReturnType()));
-	}
-
-	private static Object defaultFor(Class<?> type) {
-		if (!type.isPrimitive() || type == void.class) return null;
-		if (type == boolean.class) return false;
-		if (type == char.class) return '\0';
-		if (type == long.class) return 0L;
-		if (type == float.class) return 0f;
-		if (type == double.class) return 0d;
-		if (type == byte.class) return (byte) 0;
-		if (type == short.class) return (short) 0;
-		return 0;
 	}
 }

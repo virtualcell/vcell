@@ -2,9 +2,7 @@ package org.vcell.restq.apiclient;
 
 import cbit.vcell.biomodel.BioModel;
 import cbit.vcell.message.server.dispatcher.SimulationDatabaseDirect;
-import cbit.vcell.modeldb.AdminDBTopLevel;
 import cbit.vcell.modeldb.BioModelRep;
-import cbit.vcell.modeldb.DatabaseServerImpl;
 import cbit.vcell.mongodb.VCMongoMessage;
 import cbit.vcell.resource.PropertyLoader;
 import cbit.vcell.server.SimulationJobStatus;
@@ -19,7 +17,6 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.vcell.restq.Simulations.StatusMessage;
 import org.vcell.restq.TestEndpointUtils;
 import org.vcell.restq.config.CDIVCellConfigProvider;
 import org.vcell.restq.db.AgroalConnectionFactory;
@@ -28,10 +25,9 @@ import org.vcell.restq.services.SimulationRestService;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
 
-import java.util.ArrayList;
-
 /**
- * A v1 restart after the job finished is accepted (docs/sched-status-guard-proposal.md, change C).
+ * A v1 restart after the job finished is accepted (docs/sched-status-guard-proposal.md, change C). Since step 2c
+ * (docs/sched-run-request-proposal.md §3.8) the start is recorded as a request and sched writes the job rows.
  *
  * <p>vcell-rest used to read job statuses through its own cache. A v1 start cached the new task as
  * WAITING; sched then ran and completed the job, writing to the database behind that cache; a second v1
@@ -87,19 +83,21 @@ public class V1RestartAfterCompletionTest {
 
 	@Test
 	public void aV1RestartAfterSchedCompletedTheJobIsAccepted() throws Exception {
-		ArrayList<StatusMessage> first = simulationRestService.startSimulation(simKey.toString(), owner);
-		int firstTask = first.get(0).jobStatus().fieldTaskID();
+		// since step 2c a v1 start records a request and sched (played by SchedStandIn) writes the job rows
+		SchedStandIn sched = new SchedStandIn(agroalConnectionFactory);
+		Assertions.assertTrue(simulationRestService.startSimulation(simKey.toString(), owner).isEmpty());
+		sched.processRunRequests();
+		int firstTask = sched.schedDb.getLatestSimulationJobStatus(simKey, 0).getTaskID();
 
 		// sched runs and completes the job, writing to the database (not through vcell-rest)
-		SimulationDatabaseDirect sched = new SimulationDatabaseDirect(new AdminDBTopLevel(agroalConnectionFactory),
-				new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory()), false);
-		writeStatus(sched, SchedulerStatus.RUNNING);
-		writeStatus(sched, SchedulerStatus.COMPLETED);
+		writeStatus(sched.schedDb, SchedulerStatus.RUNNING);
+		writeStatus(sched.schedDb, SchedulerStatus.COMPLETED);
 
-		ArrayList<StatusMessage> second = simulationRestService.startSimulation(simKey.toString(), owner);
-		Assertions.assertEquals(1, second.size());
-		Assertions.assertEquals(SchedulerStatus.WAITING, second.get(0).jobStatus().fieldSchedulerStatus());
-		Assertions.assertTrue(second.get(0).jobStatus().fieldTaskID() > firstTask, "a new task");
+		Assertions.assertTrue(simulationRestService.startSimulation(simKey.toString(), owner).isEmpty(), "not refused");
+		sched.processRunRequests();
+		SimulationJobStatus second = sched.schedDb.getLatestSimulationJobStatus(simKey, 0);
+		Assertions.assertEquals(SchedulerStatus.WAITING, second.getSchedulerStatus());
+		Assertions.assertTrue(second.getTaskID() > firstTask, "a new task");
 	}
 
 	private void writeStatus(SimulationDatabaseDirect db, SchedulerStatus status) throws Exception {
