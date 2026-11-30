@@ -387,23 +387,34 @@ path and its checks. Where it differs from §2.1–§2.5, or settles what they l
   (lead architect, 2026-11-30: no elevation for now). An admin who is not the owner gets `403 forbidden` on a start,
   may stop any run, and **may read any run request** (row 12 of §2.4 said `403`; the lead architect's instruction
   for 5a allows it).
-- **Stop of the latest run** cancels the simulation's pending starts (a cancelled start reads `cancelled` on #12)
-  and records a stop, unless a stop of that run is already pending. It records one **even when the run has
-  ended**, so sched clears stray solver processes as RPC and v1 stops do
-  ([`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.2); the answer is then `200`, with
-  `stopRequested` true while that stop is pending.
+- **Stop of the latest run**, in v1's order: first the simulation's pending starts are cancelled (a cancelled start
+  reads `cancelled` on #12), **then** the runs are read and the stop decided. If sched accepted a pending start
+  before it could be cancelled, that start made a newer run, and **that run is stopped**, as a v1 stop would (it
+  targets the latest run read after the cancel); the answer is the named run, ended, `200`. A newer run made with no
+  request (an RPC start) leaves the named run an older one. Otherwise a stop of the named run is recorded, unless one
+  of it is already pending **for this site**. A stop is recorded **even when the run has ended**, so sched clears
+  stray solver processes as RPC and v1 stops do ([`sched-run-request-proposal.md`](sched-run-request-proposal.md)
+  §3.2); the answer is then `200`, with `stopRequested` true while that stop is pending. (Order and site filter: review
+  of #2316, findings 1 and 2.)
 - **Stop of an older run** answers `200` with that run and records nothing. Its members are found by P5-1a's rule:
   job 0's task of the run, and for each other job its latest task submitted in the same second as job 0's or later
   and before job 0's next start (`RunTasks`; the processor's rule, with its limits). PostgreSQL drops the time of
   day from these dates (#2310), so the rule is tested by the Fast `RunTasksTest`.
-- **Another site's latest run** is `409 wrong-site` at request time, whether or not it has ended, and nothing is
-  recorded.
+- **Another site's latest run** is `409 wrong-site` at request time, whether or not it has ended, and no stop is
+  recorded; the simulation's pending starts are still cancelled first (review of #2316, finding 3).
 - **A never-ran simulation's pending start cannot be cancelled through v2**: there is no run id to name. v1 stop
   still cancels it.
 - **Malformed ids** (`simulationId`, `requestId` not a key; `runId` not a non-negative `int`) are
   `400 validation-failed` with `errors[]` code `invalid-id` (new `FieldError` code).
-- `SimulationRunRequest`, `SimulationRun` and `SimulationJob` omit null members (`@JsonInclude(NON_NULL)`, as
-  `Problem`): absent means null (style §2.2 rule 2).
+- Every record of `org.vcell.api.dto.simulations` and `org.vcell.api.dto.events` omits null members
+  (`@JsonInclude(NON_NULL)`, as `Problem`): absent means null (style §2.2 rule 2). Not `UnknownEvent`, which is
+  client side only and never serialized. `SimulationRun.ownerId` and `ownerName` stay required: the server fills them
+  from the database's owner, and the mapper refuses a run without them.
+- **A stored request of a kind or state this server does not know** (a newer writer's row) reads `unknown` on #12
+  instead of failing (style §2.2 rule 1). `unknown` is therefore listed in the `RunRequestKind` and
+  `RunRequestState` schemas: the server sends it, unlike the other enums' client-only `UNKNOWN`.
+- **The per-scan admin exemption is asked only for a scan over the limit** (`SimulationRestService.AdminCheck`), as
+  before the shared writer, so an ordinary start makes no admin query.
 - `SimulationStatusMapper.toRunDto` takes the run id from job 0 (P5-1a), not from the highest task.
 - `Location` on #1 is a path (`/api/v2/simulations/{id}/run-requests/{requestId}`).
 - Phase 5's feature group is **not** in `GET /api/v2/capabilities`: it is added by the PR that completes step 7
