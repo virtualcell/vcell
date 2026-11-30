@@ -1,9 +1,10 @@
 # API v2 Phase 5: run control, status and jobs, events (design)
 
-Status: **proposed** 2026-11-28; **in progress** 2026-11-30. Built so far: step 1 (the characterization
-tests, #2281), the sched job-status fixes A, B1, C ([`sched-status-guard-proposal.md`](sched-status-guard-proposal.md)),
-and step 4 (the records, catalogue entries and mappers; §2.2 "As built in step 4").
-Step 2 is proposed in [`sched-run-request-proposal.md`](sched-run-request-proposal.md) (#2288). It designs plan Phase 5
+Status: **proposed** 2026-11-28; **in progress** 2026-11-30. Built so far: step 1 (#2281); sched fixes A, B1, C
+and D–G (#2283–#2287, #2294–#2296; [`sched-status-guard-proposal.md`](sched-status-guard-proposal.md),
+[`sched-stop-robustness-proposal.md`](sched-stop-robustness-proposal.md)); step 2 (2a #2298, 2b #2303, 2c #2302;
+DDL applied 2026-11-30; [`sched-run-request-proposal.md`](sched-run-request-proposal.md)); step 4 (#2299; §2.2
+"As built in step 4"); D-16's capabilities endpoint (#2297). Step 3 is proposed in #2300. It designs plan Phase 5
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5) under the rules of
 [`api-style-guide.md`](api-style-guide.md), and follows the pilot's patterns (`GET`/`PUT
 /api/v2/users/me/preferences`, PR #2275: `org.vcell.restq.v2`, `vcell-api-dto`, `vcell-api-mapping`, the
@@ -572,9 +573,10 @@ into domain `SimulationStatus` / `SimulationJobStatus` / `SimpleJobStatus`, so c
 So:
 
 1. **Once per session, a capability check** decides v2 or RPC for run control, status, jobs and events
-   together. The check is the D-16 version/capabilities endpoint when it exists. Until then it is a probe
-   of `GET /api/v2/users/me/events` (no `after`): `200` means the server has Phase 5, because Phase 5's
-   endpoints ship in one server release (§7). Any other answer means RPC and v0 `/events` for the session.
+   together. The desktop reads `GET /api/v2/capabilities` (D-16, #2297). Phase 5 adds its feature group
+   there in the PR that completes step 7, because Phase 5's endpoints ship in one server release (§7). A
+   server that lacks the endpoint, or lists it without Phase 5's group, means RPC and v0 `/events` for the
+   session.
 2. **Start and stop never fall back per call.** A timeout or `5xx` may have taken effect, and repeating it
    over RPC could start a second run or confuse the result. The error is reported. Problems map back to
    the exceptions the desktop already handles (`simulation-running`, `too-many-jobs` →
@@ -605,7 +607,7 @@ So:
 
 ### 4.2 pyvcell
 
-**Release cadence (lead architect, 2026-11-30):** pyvcell changes land on pyvcell's `main` as each vcell step needs them, but pyvcell releases do not track the intermediate steps of the refactor. Those steps stay on dev (the database they share with prod follows the rule in [`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.5), and released pyvcell talks to prod, so pyvcell is released once the migration settles, not per step.
+**Release cadence (lead architect, 2026-11-30):** pyvcell changes land on pyvcell's `main` as each vcell step needs them, but pyvcell releases do not track the intermediate steps of the refactor. Those steps stay on dev (the database they share with prod follows the rule in [`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.5), and released pyvcell talks to prod, so pyvcell is released once the migration settles, not per step. Until that release, pyvcell's `main` defaults to the dev site.
 
 pyvcell is generated from its own trimmed spec (`scripts/openapi.yaml`, generator 7.20.0), not from
 `tools/openapi.yaml`. Changes, in pyvcell's repository:
@@ -615,7 +617,7 @@ pyvcell is generated from its own trimmed spec (`scripts/openapi.yaml`, generato
    for an earlier one. It polls #4 by simulation id alone (no BioModel id), finishes on `completed`,
    `failed`, `stopped` and requires `hasData` for success.
 3. Expose stop (`SimulationJob.stop()`), which pyvcell has never had.
-4. Version fallback, like the desktop's: probe once; against a server without Phase 5, use the v1 calls
+4. Version fallback, like the desktop's: read `GET /api/v2/capabilities` once (D-16); against a server without Phase 5, use the v1 calls
    it uses today. ~~v1 keeps working unchanged (frozen, style §6.2; decided 2026-11-28).~~ Revised 2026-11-30:
    v1 may change during the dev-only transition (P5-21); v1 start and stop move onto the request table
    ([`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.8).
@@ -632,8 +634,8 @@ pyvcell is generated from its own trimmed spec (`scripts/openapi.yaml`, generato
 This is what removes the duplicate:
 
 **Sched is the only writer of job rows, for starts and stops alike** (decided 2026-11-28, O-1 and O-2).
-For **v2**, vcell-rest never writes `vc_simulationjob`; it records a request, and sched carries it out. v1
-is unchanged and keeps its own path until it retires (item 4).
+For v2 and v1 alike (item 4, revised 2026-11-30), vcell-rest never writes `vc_simulationjob`; it records a
+request, and sched carries it out. Built in step 2 (2c #2302 moved v1 and deleted vcell-rest's copy).
 
 1. **A run-request table, `vc_simrunrequest`** (Oracle and PostgreSQL DDL per
    `docs/database-design-patterns.md`): request id (from the key sequence), simulation key, kind
@@ -731,8 +733,9 @@ is unchanged and keeps its own path until it retires (item 4).
 
 - Java, Python and TypeScript clients regenerated; `mvn compile test-compile -pl vcell-rest -am`; webapp-ng
   builds.
-- The desktop facade's tests mirror `LocalUserMetaDbServerMessagingPreferencesTest`: v2 path, capability
-  fallback, no per-call fallback for start/stop.
+- The desktop facade's tests mirror `LocalUserMetaDbServerMessagingPreferencesTest`: v2 path, fallback when
+  `GET /api/v2/capabilities` is missing or lacks Phase 5's feature group (D-16), no per-call fallback for
+  start/stop.
 - pyvcell's `make check` with the regenerated client.
 - An old-client check (plan §8): a released 8.1 desktop against the new server starts, stops and receives
   v0 events.
@@ -754,7 +757,7 @@ is unchanged and keeps its own path until it retires (item 4).
 | P5-7 | Status visibility | reachability, anonymous included; host and batch id for owner/admin only | status is metadata of results, which style §10.3 makes reachable |
 | P5-8 | `Idempotency-Key` | deferred to the generic job store (D-12); start is guarded by `409` + unique constraint | the guard already exists; a key store for one endpoint would be rebuilt later |
 | P5-9 | `410 Gone` for an expired cursor | add `410` to style §9.2 and `cursor-expired` to the catalogue | distinct from a malformed cursor (400); tells the client to resynchronize |
-| P5-10 | No-route 404 under `/api/v2` | answer `about:blank` 404 (no catalogue type) for a path no resource matches; keep `not-found` for missing objects | makes "endpoint absent" distinguishable from "object absent" for every future client; until it ships, the desktop uses the capability probe (§4.1) |
+| P5-10 | No-route 404 under `/api/v2` | answer `about:blank` 404 (no catalogue type) for a path no resource matches; keep `not-found` for missing objects | makes "endpoint absent" distinguishable from "object absent" for every future client; the desktop's capability check does not depend on it: it reads `GET /api/v2/capabilities` (D-16, #2297; §4.1) |
 | P5-11 | Job-query pagination (D-11) | keyset, opaque `cursor`, `limit` 100 (max 500), `{items, nextCursor}` | rows change state while paging; offsets skip and repeat; same style as events |
 | P5-12 | Event table and keys | `vc_eventlog`, ids from `newSeq`, DB clock, `serverID` column | follows the database patterns; DB clock removes per-pod clocks |
 | P5-13 | Event write | same transaction as the status change (outbox), in sched; for starts, see the §3.2 table | no lost or phantom events, no second broker |
@@ -800,21 +803,21 @@ sched in the request, or a `202` instead of `201`. Decide together with O-1.
 Each step is one PR, reviewable alone, in this order. Sizes are rough, hand-written lines excluding
 generated clients. **Steps that touch sched (2, and the sched writer in 3) wait for the §4.3 review gate.**
 
-| # | PR | Contents | Size |
-|---|---|---|---|
-| 1 | Characterize today | the two §5.2 tests (v1 stop overwritten, `All`-addressed aborts), marked expected-to-fail where they fail | ~300 |
-| 2 | Sched carries out requests | `vc_simrunrequest` (start and stop) + Oracle DDL; a request processor in sched's dispatch pass that calls the existing engine; v1 start/stop moved onto requests and vcell-rest's state-machine copy deleted (revised 2026-11-30). **Behind the §4.3 review gate:** proposal in [`sched-run-request-proposal.md`](sched-run-request-proposal.md) | ~750 added, ~800 deleted, ~800 test, in three PRs |
-| 3 | Event log store | `EventLogTable`, DbDriver/TopLevel methods (insert with the status update; poll; cleanup), multi-column index helper, `init.sql` regenerated, Oracle DDL, sched writes `simulation-job` events (with JMS unchanged), cleanup job; §5.4 store tests | ~700 |
-| 4 | DTOs and mappers | `org.vcell.api.dto.simulations`/`events` records, catalogue entries, mappers and round-trip tests; style guide amendments (§1.1 stop action, §9.2 `410`, D-11 rule) | ~700 |
-| 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients | ~1,000 |
-| 6 | Job queries | #7, #8 with keyset paging and admin check; tests | ~500 |
-| 7 | Events endpoint | #9 (cursor, settle, expiry), export pod writer, announcement #10/#11 and `vc_announcement`; tests | ~800 |
-| 8 | Desktop | v2 `SimulationController` facade in vcell-apiclient, capability check, document-scoped preload, v2 events with v0 fallback, `410` resync; facade tests | ~800 |
-| 9 | vcell-admin CLI | `showjobs` on #8 | ~100 |
-| 10 | pyvcell (its own repo) | spec additions, regeneration, run-id waits, stop, fallback | ~300 |
+| # | PR | Contents | Size | Status |
+|---|---|---|---|---|
+| 1 | Characterize today | the two §5.2 tests (v1 stop overwritten, `All`-addressed aborts), marked expected-to-fail where they fail | ~300 | built (#2281) |
+| 2 | Sched carries out requests | `vc_simrunrequest` (start and stop) + Oracle DDL; a request processor in sched's dispatch pass that calls the existing engine; v1 start/stop moved onto requests and vcell-rest's state-machine copy deleted (revised 2026-11-30). **Behind the §4.3 review gate:** proposal in [`sched-run-request-proposal.md`](sched-run-request-proposal.md) | ~750 added, ~800 deleted, ~800 test, in three PRs | built (2a #2298, 2b #2303, 2c #2302; DDL applied 2026-11-30) |
+| 3 | Event log store | `EventLogTable`, DbDriver/TopLevel methods (insert with the status update; poll; cleanup), multi-column index helper, `init.sql` regenerated, Oracle DDL, sched writes `simulation-job` events (with JMS unchanged), cleanup job; §5.4 store tests | ~700 | proposed (#2300) |
+| 4 | DTOs and mappers | `org.vcell.api.dto.simulations`/`events` records, catalogue entries, mappers and round-trip tests; style guide amendments (§1.1 stop action, §9.2 `410`, D-11 rule) | ~700 | built (#2299) |
+| 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients. **Depends on:** #2 and #4–#6 need the reachability check of style §10.4 (`AccessPolicy.canReadResults`), which #2279's step 3 builds | ~1,000 | not started; **open:** see plan, decision pending |
+| 6 | Job queries | #7, #8 with keyset paging and admin check; tests | ~500 | not started |
+| 7 | Events endpoint | #9 (cursor, settle, expiry), export pod writer, announcement #10/#11 and `vc_announcement`; tests | ~800 | not started |
+| 8 | Desktop | v2 `SimulationController` facade in vcell-apiclient, capability check, document-scoped preload, v2 events with v0 fallback, `410` resync; facade tests | ~800 | not started |
+| 9 | vcell-admin CLI | `showjobs` on #8 | ~100 | not started |
+| 10 | pyvcell (its own repo) | spec additions, regeneration, run-id waits, stop, fallback | ~300 | not started |
 
 - **Steps 2 and 3 can ship before any v2 endpoint.** They fix v1 for pyvcell and make sched write the log.
-- **Steps 5-7 must reach a server release together**, because the desktop's capability probe (§4.1) treats
-  the events endpoint as the marker for all of Phase 5.
+- **Steps 5–7 reach a server release together, and step 7 adds Phase 5's feature group to
+  `/api/v2/capabilities`.**
 - **Step 8 ships to prod only with that server release** (plan §5.1, rule 3).
 - **Retiring v0 `/events` and the S1-S4 handlers** follows plan Phases 7-8, on telemetry.
