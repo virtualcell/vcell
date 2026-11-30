@@ -110,6 +110,7 @@ public class SimulationJobQuerySqlTest {
 		hostileFilterValuesAreValues(con, driver);
 		submitTimeBoundsWithFractions(con, driver);
 		latestDocumentPerSimulation(con, driver);
+		unreadableRowsAreLeftOutAndPagedPast(con, driver);
 	}
 
 	private static void createTables(Connection con, DatabaseSyntax syntax) throws Exception {
@@ -287,6 +288,41 @@ public class SimulationJobQuerySqlTest {
 				default -> assertNull(s.simulationDocumentLink, "no document links sim " + sim);
 			}
 		}
+	}
+
+	/**
+	 * Rows the parser cannot read (a scheduler status this software does not know; a NULL queueID, as on old data) are
+	 * left out, never fail the page, and never stop paging: the cursor moves past them, so a page can be empty and still
+	 * have a next page.
+	 */
+	private static void unreadableRowsAreLeftOutAndPagedPast(Connection con, SimulationJobQueryDbDriver driver) throws Exception {
+		job(con, 1007, 10, 1, 32, DAY2, SchedulerStatus.COMPLETED, "REL", "nodeA", true);
+		job(con, 1008, 11, 1, 8, DAY1, SchedulerStatus.COMPLETED, "REL", "nodeA", true);
+		update(con, "UPDATE vc_simulationjob SET schedulerStatus = 99 WHERE id = 1007");
+		update(con, "UPDATE vc_simulationjob SET queueID = NULL WHERE id = 1008");
+		KeyValue alice = new KeyValue("1");
+		List<Long> good = List.of(1005L, 1004L, 1003L, 1002L, 1001L);
+
+		assertEquals(good, keys(driver.query(con, query(alice, null, null, 100))), "one page");
+		for (int limit : new int[]{1, 2, 3}) {
+			List<Long> seen = new ArrayList<>();
+			int pages = 0;
+			boolean sawAnEmptyPageWithMore = false;
+			SimulationJobQuery.Position after = null;
+			do {
+				SimulationJobQuery.Page page = driver.query(con, query(alice, null, after, limit));
+				seen.addAll(keys(page));
+				sawAnEmptyPageWithMore |= page.rows().isEmpty() && page.hasMore();
+				after = page.next();
+				assertTrue(++pages <= 7, "paging terminates");
+			} while (after != null);
+			assertEquals(good, seen, "limit " + limit);
+			if (limit == 1) {
+				assertEquals(7, pages, "a page for each of the 7 rows read, two of them empty");
+				assertTrue(sawAnEmptyPageWithMore);
+			}
+		}
+		update(con, "DELETE FROM vc_simulationjob WHERE id IN (1007, 1008)");
 	}
 
 	private static void job(Connection con, long id, long simKey, int jobIndex, int taskID, LocalDateTime submitted,

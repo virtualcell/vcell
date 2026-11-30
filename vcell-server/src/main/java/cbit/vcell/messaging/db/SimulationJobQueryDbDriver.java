@@ -44,6 +44,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * SQL for {@link SimulationJobQuery}: one page of simulation job rows, newest first by {@code (submitDate, id)},
@@ -94,20 +95,30 @@ public class SimulationJobQueryDbDriver {
 		}
 		List<SimulationJobQuery.Row> rows = new ArrayList<>();
 		boolean hasMore = false;
+		int read = 0;
+		SimulationJobQuery.Position last = null;
 		try (PreparedStatement ps = con.prepareStatement(sql)) {
 			bind(ps, params);
 			try (ResultSet rset = ps.executeQuery()) {
 				while (rset.next()) {
-					if (rows.size() == query.limit()) {
+					if (read == query.limit()) {
 						hasMore = true;
 						break;
 					}
-					rows.add(row(rset));
+					read++;
+					// the position comes from two NOT NULL columns, so it is readable even when the rest of the row is not
+					last = position(rset);
+					try {
+						rows.add(row(rset, last));
+					} catch (RuntimeException e) {
+						skipUnreadable(last, e);
+					}
 				}
 			}
 		}
+		SimulationJobQuery.Position next = hasMore ? last : null;
 		if (rows.isEmpty()) {
-			return new SimulationJobQuery.Page(rows, false);
+			return new SimulationJobQuery.Page(rows, next);
 		}
 		Map<KeyValue, SimulationDocumentLink> links = latestDocumentLinks(con, rows);
 		List<SimulationJobQuery.Row> withLinks = new ArrayList<>(rows.size());
@@ -117,7 +128,7 @@ public class SimulationJobQueryDbDriver {
 			withLinks.add(new SimulationJobQuery.Row(r.position(),
 					new SimpleJobStatus(s.simulationMetadata, link, s.jobStatus, null)));
 		}
-		return new SimulationJobQuery.Page(withLinks, hasMore);
+		return new SimulationJobQuery.Page(withLinks, next);
 	}
 
 	// ------------------------------------------------------------------ the page of job rows
@@ -192,15 +203,47 @@ public class SimulationJobQueryDbDriver {
 		};
 	}
 
-	private SimulationJobQuery.Row row(ResultSet rset) throws SQLException {
-		SimulationJobStatusPersistent persistent = jobTable.getSimulationJobStatus(rset);
+	private static SimulationJobQuery.Position position(ResultSet rset) throws SQLException {
 		KeyValue jobKey = new KeyValue(rset.getBigDecimal(jobTable.id.getUnqualifiedColName()));
 		LocalDateTime submitted = rset.getTimestamp(jobTable.submitDate.getUnqualifiedColName()).toLocalDateTime();
+		return new SimulationJobQuery.Position(submitted, jobKey);
+	}
+
+	/**
+	 * One row, parsed as every job read parses it.
+	 *
+	 * @throws RuntimeException for a row this software cannot read (an unknown {@code schedulerStatus}, a missing
+	 *                          {@code queueID} or {@code serverID}, …); the caller skips it
+	 */
+	private SimulationJobQuery.Row row(ResultSet rset, SimulationJobQuery.Position position) throws SQLException {
+		SimulationJobStatusPersistent persistent = jobTable.getSimulationJobStatus(rset);
 		SimulationJobStatus jobStatus = toTransient(persistent);
 		SimulationMetadata metadata = new SimulationMetadata(jobStatus.getVCSimulationIdentifier(), rset.getString(SIM_NAME),
 				jobStatus.getVCSimulationIdentifier().getOwner(), solverTaskDescription(rset), null, null, null, null);
-		return new SimulationJobQuery.Row(new SimulationJobQuery.Position(submitted, jobKey),
-				new SimpleJobStatus(metadata, null, jobStatus, null));
+		return new SimulationJobQuery.Row(position, new SimpleJobStatus(metadata, null, jobStatus, null));
+	}
+
+	private static final long WARN_INTERVAL_MS = 60_000;
+	private static final AtomicLong lastWarnMs = new AtomicLong(Long.MIN_VALUE / 2);
+	private static final AtomicLong skippedSinceWarn = new AtomicLong();
+
+	/**
+	 * Leaves out a row this software cannot read, so that one bad row (old data, or a value written by a newer
+	 * release) never fails the listing or stops paging: the page's cursor still moves past it. The response could not
+	 * carry it faithfully anyway (the server never sends {@code JobState.UNKNOWN}). Logged at WARN at most once a
+	 * minute, with how many rows were skipped since the last warning.
+	 */
+	private static void skipUnreadable(SimulationJobQuery.Position position, RuntimeException e) {
+		long skipped = skippedSinceWarn.incrementAndGet();
+		long now = System.currentTimeMillis();
+		long previous = lastWarnMs.get();
+		if (now - previous >= WARN_INTERVAL_MS && lastWarnMs.compareAndSet(previous, now)) {
+			skippedSinceWarn.set(0);
+			lg.warn("job query skipped " + skipped + " unreadable vc_simulationjob row(s) since the last warning; latest id="
+					+ position.jobKey() + ": " + e);
+		} else if (lg.isDebugEnabled()) {
+			lg.debug("job query skipped unreadable vc_simulationjob row id=" + position.jobKey(), e);
+		}
 	}
 
 	/** The stored solver settings; null when absent or unreadable (a listing never fails on one bad row). */

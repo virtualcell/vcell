@@ -69,17 +69,20 @@ public record SimulationJobQuery(
     }
 
     /**
-     * One page: at most {@code limit} rows, newest first. {@code hasMore} is true when rows follow the last one; the
-     * next page is read with that row's position as {@code after}.
+     * One page: at most {@code limit} rows, newest first.
+     *
+     * @param next the position the next page starts after: the last row <b>read</b> for this page, which may be a row
+     *             left out because it could not be read, so paging always moves past it; null on the last page. A page
+     *             can therefore hold fewer than {@code limit} rows, or none, and still have a next page.
      */
-    public record Page(List<Row> rows, boolean hasMore) {
+    public record Page(List<Row> rows, Position next) {
         public Page {
             rows = List.copyOf(rows);
         }
 
-        /** The position the next page starts after; null when this is the last page. */
-        public Position next() {
-            return hasMore && !rows.isEmpty() ? rows.get(rows.size() - 1).position() : null;
+        /** True when rows follow this page. */
+        public boolean hasMore() {
+            return next != null;
         }
     }
 }
