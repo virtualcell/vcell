@@ -860,7 +860,10 @@ VCell's storage makes "the simulation's owner and sharing" the wrong question:
 **Rule.** A simulation's results are readable by a caller **if the caller can read at least one
 document version (BioModel or MathModel) that links that simulation**, judged by that document's owner,
 `GroupAccess` or public status. The simulation's own `privacy` column is not used. A simulation that no
-document links any more is readable only by its owner and admins.
+document links any more is readable only by its owner and admins. The simulation's owner can always read its
+results (decided 2026-11-30), whichever documents link it. v2 has no support-staff read path (the legacy
+`vcellSupport` access to documents shared with the VCellSupport account is not carried over; decided
+2026-11-30).
 
 - **Implementation:** one indexed query in the `AccessPolicy` (a link row joined to a document version
   the caller can read, for BioModels and MathModels), cached briefly per caller and simulation.
@@ -928,6 +931,11 @@ it does not carry VCell roles.
 5. **Optional later:** if an application genuinely needs VCell roles inside its tokens (for example,
    one that cannot call VCell), an Auth0 Action may copy them from VCell at login. VCell's database
    stays the source; the copy is only as fresh as the token.
+
+**Admin = the caller's VCell user is in the database's `admins` special users.** No separate elevation
+for now (decided 2026-11-30); administrators use a separate login identity for admin work. All admin
+checks go through `AccessPolicy.isAdmin` (`org.vcell.access.AccessPolicy`, vcell-server), so an elevation
+requirement can be added in one place later.
 
 **No superuser role.** Auth0's `owner` role was apparently meant as a superuser above admin; a single
 all-powerful role is avoided. Roles stay narrow (least privilege), and an operation that needs more
