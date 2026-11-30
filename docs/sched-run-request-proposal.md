@@ -26,7 +26,7 @@ design document:
 - **The deletion is back.** With v1 on the request path, vcell-rest's `SimulationStateMachine` and
   `SimulationDispatcherEngine` copies (773 lines) go.
 - **"§5.2 tests pass" is already true.** A (#2283) and C (#2287) fixed the v1-stop overwrite.
-  `V1StopVersusSchedCacheCharacterizationTest` is now a regression test. Step 2 changes what it exercises
+  `V1StopVersusSchedCacheTest` (renamed by #2283) is now a regression test. Step 2 changes what it exercises
   (§5).
 
 The design also named a new shared class, `SimulationRunControl.startRun`, holding the start rules. I
@@ -90,14 +90,19 @@ The class is `cbit.vcell.messaging.db.SimRunRequestTable`, next to `SimulationJo
 | `createDate` | `date NOT NULL` | database clock |
 | `processDate` | `date` | when sched decided it |
 
-- **Indexes:** `(serverID, state, id)` for sched's poll, and `simRef`.
-- **DDL:** generated PostgreSQL in `init.sql` (`AdminCli db-create-script`). Oracle DDL by hand in the
-  PR description and the database document, applied to dev before the code reaches dev.
+- **Indexes:** `(serverID, state, id)` for sched's poll, plus `simRef`, `ownerRef` and `requesterRef`.
+  Every foreign key is indexed, so a cascading delete in a parent table never scans or locks this table
+  (Oracle locks the child table for an unindexed foreign key).
+- **DDL:** generated PostgreSQL in `init.sql` (`AdminCli db-create-script`). Oracle DDL is written by hand
+  in the PR description and the database document. It is applied to the **shared** database, with the lead
+  architect's OK, before the code reaches dev (§3.5 rule 4).
 - **Every foreign key cascades** (`simRef`, `ownerRef`, `requesterRef`): a deleted simulation or user drops its
   requests, so the table never blocks a delete made by prod (§3.5 rule 3). Requests are operational and
   short-lived, so there is no history to keep.
-- **Cleanup:** rows older than about 24 h are deleted by a small `@Scheduled` job in vcell-rest, in 2c
-  (the v1 writer). Build step 3 later folds it into the event log's cleanup (design §3.4).
+- **Cleanup:** `ACCEPTED` and `REJECTED` rows older than about 24 h are deleted by a small `@Scheduled`
+  job in vcell-rest, in 2c (the v1 writer). **`PENDING` rows are never deleted.** A start waiting for sched
+  must survive a long sched outage, or its client would see the previous run's status again (§3.8). Build
+  step 3 later folds the cleanup into the event log's (design §3.4).
 
 ### 3.2 Sched processes requests at the start of each dispatch pass
 
@@ -120,7 +125,10 @@ that (it was option B of O-1).
    method on `SimulationDatabase`, `getSimulationRep(KeyValue)`, which delegates to
    `DatabaseServerImpl.getSimulationRep` as vcell-rest does.
 2. Check whether the request was already carried out (§3.4). If it was, record `ACCEPTED` with that run.
-3. If any job of `S`'s latest run is active, record `REJECTED simulation-running`.
+3. If any job of `S`'s latest run is active, **on any site**, record `REJECTED simulation-running`. A
+   simulation's task ids are shared across sites (the simulation table is shared), and the engine's own
+   "running already" check reads the latest task without regard to site. So a run active on prod also
+   blocks a start on dev, as it does today.
 4. If `O` is not an admin and `S`'s scan count is above `maxJobsPerScan`, record `REJECTED too-many-jobs`.
    Admin comes from the database's special users, as in the engine.
 5. Otherwise call the **existing**
@@ -139,6 +147,10 @@ The engine's own checks still run and still decide.
 1. If `R` is **older than `S`'s latest run**, record `ACCEPTED` and do nothing. Stopping it must not touch
    the newer run. `onStopRequest` stops every active job of `S`, and `killJobs` matches every batch job
    of `S` by name, so either would hit the newer run.
+   If `R` is the latest run but **its jobs belong to another site** (their `serverID` is not this
+   site's), record `REJECTED wrong-site`. Sched's stop only touches this site's job rows, and a kill must
+   never reach another site's solver (#2290, change F). `wrong-site` is a new problem type (409), added to
+   the catalogue with the step 5 endpoints.
 2. Otherwise (`R` is the latest run), do exactly what RPC stop does, **whether or not the database shows
    an active job**: `simDispatcherEngine.onStopRequest(new VCSimulationIdentifier(S, O), O, …)` and then
    `htcProxy.killJobs("_" + S + "_")`.
@@ -163,6 +175,11 @@ latest task, never what is running on the cluster.
 **Why the dispatch thread and not a new thread:** the dispatch thread already calls the engine and already
 reads the database every 5 s. Starts it accepts are dispatched in the same pass without waiting for a
 wake-up. A separate thread would be a fourth concurrent user of the engine's map (§2).
+
+**Relation to #2290** (sched stop robustness, proposed the same day). That proposal's change D makes a
+stop survive a job that finishes during it, E stops any solver that reports for a task the database shows
+`STOPPED`, and F limits `killJobs` to this site. The STOP path here calls the same engine method and the same
+`killJobs`, so it gets all three; it doesn't repeat them.
 
 ### 3.3 The owner as the acting user
 
@@ -193,6 +210,14 @@ comparing runs stays correct if retries return:
   a crash, or one that an RPC start from the same owner made in between. Either way the owner asked for a
   run and has one, so the request is `ACCEPTED` with that run's id.
 - if it is the same, nothing has started yet, and the request is processed.
+- if the newer run's jobs are on **another site**, the request is `REJECTED simulation-running`, not
+  accepted: that run is not one this site's sched made or controls.
+
+**Two requests for the same start.** If two `START` requests for `S` are both `PENDING` (the writer's
+"a start is already pending" check raced), the first creates the run. The second then finds a newer run
+from this site, and ends `ACCEPTED` with **the same run**. That is deliberate. Both clients asked for a
+start, and both get the one run, so at most one run is created. The design's §2.5 and §5.3 say the same
+(updated with this proposal).
 
 This needs no clock comparison (sched's `submitDate` is the JVM clock, `createDate` the database's) and no
 change to `vc_simulationjob`.
@@ -262,8 +287,11 @@ Dispatch never depends on the request table.
 **`POST /api/v1/Simulation/{simID}/startSimulation`:**
 
 1. Check the owner, as today (`SimulationRestService.getAndCheckSimRep`).
-2. Answer at once with `409` when a run is active or a start is already pending. Today this is a `500`.
-3. Otherwise record a `START` request and return.
+2. Answer at once with `409 simulation-running` when a run is active or a start is already pending.
+   Today this is a `500`.
+3. Answer at once with `409 too-many-jobs` when the owner is not an admin and the simulation's scan
+   count is above `maxJobsPerScan`. Today v1 returns `200` with a `FAILED` status message.
+4. Otherwise record a `START` request and return.
 
 The response keeps its schema, `StatusMessage[]`, but is an **empty list**. pyvcell, the only caller,
 ignores it.
@@ -271,8 +299,13 @@ ignores it.
 **`…/stopSimulation`:**
 
 1. Check the owner.
-2. Record a `STOP` request for the active run, or do nothing if no run is active.
-3. Return an empty list.
+2. If a `START` request is still `PENDING`, cancel it: mark it `REJECTED cancelled`, with a conditional
+   update on `state = 'PENDING'`. If sched picked it up first, the update changes nothing, and step 3
+   stops the run it created.
+3. Record a `STOP` request for the simulation's latest run, **whether or not it is active**. Sched then
+   does what RPC stop does (§3.2), including the site-filtered kill that clears stray processes. If the
+   simulation has never run, do nothing.
+4. Return an empty list.
 
 **`…/simulationStatus`:** while the simulation has a `PENDING` request, it answers `START_REQUESTED` or
 `STOP_REQUESTED` instead of the stored aggregate. Both values already exist in the v1 enum
@@ -284,7 +317,8 @@ simulation and starts it again, the stored status is the **previous** run's `COM
 immediately after the start (`vcml_remote.wait_for_simulation`). Without the pending state, it could take
 the old `COMPLETED` as its own and return before sched has even accepted the request. A `REJECTED` request
 is no longer pending, so the status falls back to the stored aggregate. That is the running run for
-`simulation-running`. `too-many-jobs` is caught at request time.
+`simulation-running`, and the previous run's status for `cancelled`. `too-many-jobs` never gets that far:
+it is answered at request time (step 3).
 
 **Deleted:**
 
@@ -353,6 +387,10 @@ session, and the PostgreSQL database), one case each:
   changes nothing. This characterizes `isWorkerEventOkay`, which stays unchanged;
 - a STOP recorded by an admin for another user's run stops it (§3.3);
 - another site's request is left `PENDING`;
+- a STOP of a latest run whose jobs are on another site ends `REJECTED wrong-site`, with no message and
+  no kill; a START while another site's run is active ends `REJECTED simulation-running`;
+- two `PENDING` STARTs for one simulation create one run, and both end `ACCEPTED` with it;
+- cleanup deletes old `ACCEPTED` and `REJECTED` rows and never a `PENDING` one;
 - one failing request does not stop the next one or the pass;
 - with the table missing, the pass still dispatches and the error is logged once.
 
@@ -361,10 +399,14 @@ session, and the PostgreSQL database), one case each:
 - start → `START_REQUESTED` until sched's pass, then the run's own status; a rerun of a `COMPLETED`
   simulation never shows the old `COMPLETED` in between;
 - a second start while running → `409`;
+- a start over the per-scan limit → `409 too-many-jobs`, and no request row;
+- a stop while a start is pending → the start ends `REJECTED cancelled` and never runs; the status
+  returns to the previous run's;
+- a stop with no active run still leads to one site-filtered `killJobs` call;
 - a start whose simulation is deleted between the lookup and the insert (the foreign-key race in §3.5)
   → `404`, not `500`;
 - stop → `STOP_REQUESTED`, then `STOPPED`, with one `killJobs` call;
-- `V1StopVersusSchedCacheCharacterizationTest` and `SimulationApiTest` adapted to the asynchronous start
+- `V1StopVersusSchedCacheTest` and `SimulationApiTest` adapted to the asynchronous start
   and stop (they poll for the outcome).
 
 **Unchanged:** all existing `SimulationStateMachineTest` and `SimulationDispatcherTest` cases, unmodified.

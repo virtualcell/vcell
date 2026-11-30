@@ -320,9 +320,10 @@ database, never from the request.
 
 ### 2.5 Idempotency and retries
 
-- **Start** is not repeatable, but it refuses to run twice. While a run is active, `POST …/runs` answers
-  `409 simulation-running`, and the database's unique constraint closes the race between two starts that
-  arrive together (§1.2). A client retrying after a lost response reads #4: a run submitted after its
+- **Start** creates at most one run. While a run is active or a start is pending, `POST …/runs` answers
+  `409 simulation-running`. If two starts are both recorded before either is processed, sched makes one
+  run and both requests end `accepted` with it
+  ([`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.4). A client retrying after a lost response reads #4: a run submitted after its
   first attempt is its own. `Idempotency-Key` (style §8.4) is not implemented in Phase 5: it needs a key
   store, which is better built once for every job resource (D-12). P5-8.
 - **Stop** is repeatable:
@@ -412,7 +413,7 @@ CREATE INDEX eventlog_insertdate ON vc_eventlog(insertDate);
 | Event type | Written by | When | Notes |
 |---|---|---|---|
 | `simulation-job` | **sched**, in `SimulationStateMachine` wherever it calls `StatusMessage.sendToClient` today (start `:415`, worker events `:369-390`, dispatch `:514-536`, stop `:586-588`, system abort `:615-619`) | every state change; progress at most once per **30 s** per job | Written **in the same transaction as the `vc_simulationjob` update** (a new `AdminDBTopLevel` method that does both on one connection): a status change and its event commit together or not at all (transactional outbox). System aborts are addressed to the owner, not `All` (fixes §1.5). The JMS publish continues unchanged for v0 |
-| `simulation-job` (start) | the shared start code (§4.3), in vcell-rest or sched, whichever inserts the new rows | on insert | same transaction as the insert |
+| `simulation-job` (start) | sched's request processor (§4.3), when the engine inserts the new rows | on insert | the engine inserts rows in its own transactions, unchanged; how the start event commits together with them is decided in build step 3's proposal |
 | `export-job` | the **export pod** (`ServerExportEventController`, where it publishes to AMQP `client-status` today, `:67-68,112`) | start, progress (at most every 10 s), completion, failure | The legacy JMS export path in the data service (`SimDataServer.java:143-146`) gets a writer only if the pilot's open question (is `ExportRequestListenerMQ` still used?) says it is |
 | `announcement` | `PUT`/`DELETE /api/v2/admin/announcement` | on change | `ownerRef` NULL. The current text is also kept as a single row in a small `vc_announcement` table, so a client starting later reads it from #10 instead of the 24 h log |
 | `data-job` | the data service, with the Phase 3 port of background time series (D16) | | not in Phase 5 |
@@ -573,7 +574,9 @@ pyvcell is generated from its own trimmed spec (`scripts/openapi.yaml`, generato
    `failed`, `stopped` and requires `hasData` for success.
 3. Expose stop (`SimulationJob.stop()`), which pyvcell has never had.
 4. Version fallback, like the desktop's: probe once; against a server without Phase 5, use the v1 calls
-   it uses today. v1 keeps working unchanged (frozen, style §6.2; decided 2026-11-28).
+   it uses today. ~~v1 keeps working unchanged (frozen, style §6.2; decided 2026-11-28).~~ Revised 2026-11-30:
+   v1 may change during the dev-only transition (P5-21); v1 start and stop move onto the request table
+   ([`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.8).
 
 ### 4.3 Server: one state machine
 
@@ -599,12 +602,12 @@ is unchanged and keeps its own path until it retires (item 4).
    once (`409 simulation-running` when a run is active or a start is already pending), and otherwise
    `202` with the request; the client polls #12 (or reads the `simulation-job` events) for the outcome.
 3. **Sched processes requests in its dispatch pass** (at most 5 s), one at a time, in request-id order:
-   - **start** → the shared start code (`SimulationRunControl.startRun(user, simKey)` in vcell-server): look
-     up the simulation and owner in the database; job count = the stored simulation's scan count
-     (`SimulationRep.getScanCount()`); apply the per-scan limit with admin from the database; insert the task
-     rows and their `simulation-job` events, and mark the request `ACCEPTED` with its run id, in one
-     transaction. A conflict or limit marks it `REJECTED` with the problem slug. Because sched handles
-     requests serially, concurrent starts cannot both create rows.
+   - **start** → a request processor in sched that checks the request and then calls the **existing**
+     `SimulationDispatcherEngine.onStartRequest`, unchanged. No second implementation of the start rules
+     (`SimulationRunControl` was dropped). Job count is the stored simulation's scan count; the per-scan
+     limit uses admin from the database; a conflict or the limit marks the request `REJECTED` with the
+     problem slug; otherwise it is `ACCEPTED` with its run id. Details, including a start that is carried
+     out at most once across a sched restart: [`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.2–§3.4.
    - **stop** → its existing `onStopRequest` plus `killJobs`, exactly as the RPC path does today: `STOPPED`
      status, service-control message, batch-job kill, event; request `ACCEPTED`. A stop of an ended run is a
      no-op, `ACCEPTED`.
@@ -653,8 +656,8 @@ is unchanged and keeps its own path until it retires (item 4).
 
 ### 5.3 Run control and state machine
 
-- **Two concurrent `POST …/runs`:** at most one request is accepted by sched and one set of task rows is
-  created; the other gets `409 simulation-running` at request time or ends `rejected` with that problem
+- **Two concurrent `POST …/runs`:** one set of task rows is created. The other request gets `409
+  simulation-running` at request time, or, if both were recorded, ends `accepted` with the same run
   (PostgreSQL testcontainer, two threads).
 - **Start through sched:** a start request leads, within one dispatch pass, to the task rows, the
   `simulation-job` events and the request marked `accepted` with its `runId`; a request over the per-scan
@@ -712,7 +715,7 @@ is unchanged and keeps its own path until it retires (item 4).
 | P5-10 | No-route 404 under `/api/v2` | answer `about:blank` 404 (no catalogue type) for a path no resource matches; keep `not-found` for missing objects | makes "endpoint absent" distinguishable from "object absent" for every future client; until it ships, the desktop uses the capability probe (§4.1) |
 | P5-11 | Job-query pagination (D-11) | keyset, opaque `cursor`, `limit` 100 (max 500), `{items, nextCursor}` | rows change state while paging; offsets skip and repeat; same style as events |
 | P5-12 | Event table and keys | `vc_eventlog`, ids from `newSeq`, DB clock, `serverID` column | follows the database patterns; DB clock removes per-pod clocks |
-| P5-13 | Event write | same transaction as the status change (outbox), in sched and the shared start code | no lost or phantom events, no second broker |
+| P5-13 | Event write | same transaction as the status change (outbox), in sched; for starts, see the §3.2 table | no lost or phantom events, no second broker |
 | P5-14 | Late-commit safety | 5 s settle window on reads | portable across Oracle and PostgreSQL; cost is ≤ 5 s latency |
 | P5-15 | Cursor expiry | judged by the cursor's issue time; `410` with a head cursor | ids have gaps, so the table cannot tell a deleted row from one that never existed |
 | P5-16 | Progress events | at most one per job per 30 s (tuned by measurement); transitions always | solver progress is every 5 s per job; scans have hundreds of jobs |
