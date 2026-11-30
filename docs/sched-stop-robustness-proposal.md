@@ -5,8 +5,9 @@ independent review (plan §5.2), each confirmed against the code at `4682c6f1b2`
 (run-control design §4.3), this proposal states which code changes, which behaviour changes, and which
 stays. §6 lists the questions.
 
-**`SimulationStateMachine` does not change in the recommended options (D, E, F, G).** Option E2, the
-alternative to E, would change it, and is shown only for comparison.
+**`SimulationStateMachine` does not change in the recommended options (D, E, F, G).** Option E2, an
+alternative to E, would change it, and is shown only for comparison. E was reworked on 2026-11-30 after the
+lead architect pointed out that the ZombieKiller already kills rogue jobs.
 
 ## 1. The findings, confirmed
 
@@ -101,39 +102,56 @@ killed even if the status part fails.
 *What changes:* a stop that races a finishing job stops every other job, and the call succeeds. *What
 stays:* the state machine's `onStopRequest`, the messages, and the order of work.
 
-### E. Stop any solver that reports for a task the database shows STOPPED (dispatcher; recommended)
+### E. The ZombieKiller kills a STOPPED job's solver at its next pass (recommended)
 
-This generalizes B1. After **every** worker event, the dispatcher checks the database's latest status for
-that job. It acts only when the status is `STOPPED` and the task id **equals** the event's task id:
+The ZombieKiller (`SimulationDispatcher.java:515-560`) already does the right thing for a stopped job's
+solver, except for one condition. It runs every minute, on its own scheduled thread, and only kills this
+site's jobs (`isMySimulationJob`). For a running Slurm job whose latest database row is done, it kills when:
 
-1. send `StopSimulation` for that exact task;
-2. kill the matching batch job, with B1's exact matcher: this site, this simKey, this job index, this task.
+- the row has no execution status, or
+- the job's state machine hasn't seen activity for 10 minutes (`INTERVAL_HTCJOBKILL_DONE_TIMEOUT_MS`).
 
-- **Rate-limited:** at most once per task per 60 s. While the solver keeps reporting, the kill is retried
-  every minute, which fixes 1.3's single attempt. A solver that stops reporting causes no more work.
-- **Off the event thread:** the kill runs on a single-thread executor. A slow `squeue` no longer stalls
-  worker events (1.3).
-- **Older runs:** an event whose task is older than the latest one is not matched. Stray processes from
-  older runs are left to the ZombieKiller's existing "newer task found" rule, as today.
-- **Finished jobs:** a `COMPLETED` or `FAILED` job whose solver still reports is left alone, as B1 does.
+A new `WAITING` row always has an execution status (`saveSimulationStartRequest`, `:448-456`), so a
+stopped job always takes the second branch. `onWorkerEvent` updates that activity time before it decides to
+ignore an event (`:341`), and solvers report every 5 s, so the second branch never fires while the solver
+runs.
 
-This covers 1.2, the dispatch race, because the submit service sends an "accepted" event with the Slurm id
-right after `sbatch` (`HtcSimulationWorker.java:252`). It covers 1.3. It also covers any stop whose own
-kill failed.
+**Change:** in the "done" branch, a **`STOPPED`** row kills at once, without the 10-minute grace. `COMPLETED`
+and `FAILED` rows keep the grace, exactly as now. About three lines; the ZombieKiller's other rules don't
+change.
 
-B1's call on refusal becomes one case of E, so `stopSolverOfJobStoppedElsewhere` gets the rate limit and
-the executor.
+**B1 hands its kill to the ZombieKiller.** `stopSolverOfJobStoppedElsewhere` keeps sending `StopSimulation`
+at once, which needs no Slurm call. It drops its own `getRunningJobs()` and kill loop, because the
+ZombieKiller now kills that job within a minute. That removes the ssh call from the worker-event thread.
 
-*Cost:* one status read per worker event. Sched reads the cache first (`SimulationDatabaseDirect`), and the
-event has just been processed, so this is normally a cache hit. *What stays:* the state machine,
-`isWorkerEventOkay`, the ZombieKiller and its clock.
+What this covers:
+- **1.2, the dispatch race:** the job is `STOPPED` and its solver runs, so it is killed at the next pass,
+  at most about a minute after it appears in `squeue`.
+- **1.3:** the ZombieKiller retries every minute for as long as the job runs, and no Slurm call runs on the
+  event thread.
+- **Any stop whose own kill failed** (D's `finally` makes that rarer).
+- **Stray processes from older runs:** already killed by the "newer task found" rule, unchanged.
 
-#### E2 (for comparison, not recommended now): write DISPATCHED before sending the task
+*What changes:* a solver of a `STOPPED` job is killed at the next ZombieKiller pass instead of never, or
+only after it falls silent. *What stays:* the state machine, `isWorkerEventOkay`, the grace for `COMPLETED`
+and `FAILED`, and the ZombieKiller's schedule and other rules.
+
+Of the alternatives below, E-event acts sooner (seconds, not up to a minute) but adds a per-event check, a
+rate limit and an executor. E2 closes the race at its source but changes the state machine. Neither is
+needed if E holds.
+
+#### E-event (not recommended now): stop a reporting solver of a STOPPED task from the event path
+
+After every worker event, check the database's latest status. When it is `STOPPED` with the event's task id,
+send `StopSimulation` and kill that exact batch job, rate-limited to once per task per 60 s, on a
+single-thread executor. This is my first version of E, before the lead architect pointed at the ZombieKiller.
+
+#### E2 (not recommended now): write DISPATCHED before sending the task
 
 E2 swaps the two lines in `SimulationStateMachine.onDispatch`, so a refused write means no task is sent.
 That closes 1.2 at its source. But it changes the state machine, and it adds a new failure: the write
 succeeds and the send fails, leaving a job `DISPATCHED` with no task. Today the opposite failure is
-handled. E covers 1.2 without either change.
+handled.
 
 ### F. `killJobs` kills only this site's jobs (recommended)
 
@@ -154,8 +172,9 @@ The engine's `WARN` stays the one line per refusal.
 
 - `SimulationStateMachine`: no line changes (unless E2 is chosen).
 - `isWorkerEventOkay`, and its handling of older tasks' events.
-- The dispatch pass, the ZombieKiller (including its clock, see Q4), the TerminalStateReporter and the
-  queue flusher.
+- The dispatch pass, the TerminalStateReporter and the queue flusher.
+- The ZombieKiller, apart from E's one condition: its schedule, its other rules, its site filter, and the
+  grace for `COMPLETED` and `FAILED`.
 - RPC start, and v1 start.
 
 ## 4. Tests
@@ -166,9 +185,9 @@ reverting the change makes it fail again (negative control).
 | Change | Test | Where |
 |---|---|---|
 | D | a 3-job scan, with job 1 set to `COMPLETED` after the stop reads the active jobs: jobs 0 and 2 end `STOPPED`, job 1 stays `COMPLETED`, exactly one `StopSimulation` per stopped job, `killJobs` called once, no exception | `SimulationDispatcherTest` (sched); `V1StopVersusSchedCacheTest` (v1, real database) |
-| E | the dispatch race: the pass reads `WAITING`, a stop writes `STOPPED`, then `onDispatch`; an "accepted" event for that task leads to one kill request, a second event within 60 s to none, one after 60 s to another | `V1StopVersusSchedCacheTest`, with the real `SimulationDatabaseDirect` and its cache, not a mock. This also answers the round-2 finding that the B1 test uses a mock |
-| E | a slow `getRunningJobs` (mocked, 5 s) doesn't delay the next worker event | `SimulationDispatcherTest` |
-| E | an event from an older task, and an event for a `COMPLETED` job, lead to no kill | `SimulationDispatcherTest` |
+| E | the dispatch race: the pass reads `WAITING`, a stop writes `STOPPED`, then `onDispatch`. With that task's job in the mocked `squeue` and worker events still arriving every few seconds, the next ZombieKiller pass kills it | `V1StopVersusSchedCacheTest`, with the real `SimulationDatabaseDirect` and its cache, not a mock. This also answers the round-2 finding that the B1 test uses a mock |
+| E | a `COMPLETED` job whose solver keeps reporting is **not** killed before the 10-minute grace (unchanged); a `STOPPED` one is killed at the next pass | `SimulationDispatcherTest` (ZombieKiller run directly; `INITIAL_ZOMBIE_DELAY` set) |
+| E | B1 on a refused event sends `StopSimulation` and makes no `getRunningJobs` call | `SimulationDispatcherExternalStopTest` |
 | F | `killJobs("_123_")` with running jobs `V_REL_123_0_0` and `V_ALPHA_123_0_0`, run as site `ALPHA`: only the `ALPHA` job is killed | a `SlurmProxy` unit test with a mocked command service |
 | G | a refused guarded update logs no `ERROR` | `SimulationJobDoneIsFinalSqlTest` (log capture) |
 
@@ -180,27 +199,27 @@ cases stay unchanged and must pass.
 | PR | Contents | Size |
 |---|---|---|
 | D + G | engine skip-and-continue (both copies), `killJobs` in `finally`, driver log flag, tests | ~40 lines plus ~200 test |
-| E | per-event check, rate limit, executor, B1 folded in, tests on the real database | ~80 lines plus ~250 test |
 | F | site filter in `killJobs`, test | ~3 lines plus ~60 test |
 
 The three PRs are independent. Each is a risky-area PR, so each gets a correctness review before it
 merges (plan §5.2).
 
-**#2288 interaction:** #2288's STOP path calls `killJobs`, so it gets F for free. Its §3.2 will rely on D
+**#2288 interaction:** #2288's STOP path calls `killJobs`, so it gets F for free. Its §3.2 relies on D
 and E instead of repeating them.
 
 ## 6. Questions
 
-**Q1. E (stop a reporting solver of a STOPPED task, outside the state machine) rather than E2 (reorder
-dispatch inside it)?** Recommended: **E**. It needs no state-machine change, and it also fixes B1's single
-attempt and the event-thread stall.
+**Q1. E as the ZombieKiller change (a `STOPPED` job's solver is killed at the next pass, without the
+10-minute grace), rather than E-event or E2?** Recommended: **yes**. It is the smallest change: about three
+lines in a task that already runs every minute, on its own thread, for this site only. The cost is that a
+solver of a stopped job runs up to about a minute longer than with E-event.
 
-**Q2. E's rate limit of one attempt per task per 60 s, on a single-thread executor?** Recommended:
-**yes**.
+**Q2. B1 keeps its immediate `StopSimulation` but leaves the kill to the ZombieKiller?** Recommended:
+**yes**. That removes the ssh call from the worker-event thread.
 
-**Q3. F: is there any reason a stop should kill another site's jobs?** Recommended: **no**, filter by site.
+**Q3. F: is there any reason a stop should kill another site's jobs?** Recommended: **no**, filter by
+site.
 
-**Q4. The ZombieKiller's clock.** `onWorkerEvent` resets it before deciding to ignore an event, so a done
-job whose solver keeps reporting is never "silent for 10 minutes". Is that a deliberate grace period?
-Nothing here changes it, because E makes the question less urgent. The answer would go into the code as a
-comment.
+**Q4. The 10-minute grace for `COMPLETED` and `FAILED`.** E keeps it. Is it deliberate, for example to let
+a solver finish writing its results after it reports completion? If so, I'll add a comment in the code
+saying why it is there.
