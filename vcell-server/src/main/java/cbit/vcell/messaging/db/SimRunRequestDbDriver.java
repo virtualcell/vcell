@@ -48,6 +48,9 @@ public class SimRunRequestDbDriver {
 	public SimRunRequest insertSimRunRequest(Connection con, KeyValue key, KeyValue simKey, VCellServerID serverID,
 											 SimRunRequest.Kind kind, KeyValue requesterKey, Integer runID)
 			throws SQLException, ObjectNotFoundException {
+		if (kind == null || kind == SimRunRequest.Kind.UNKNOWN) {
+			throw new IllegalArgumentException("a request is a START or a STOP, not " + kind);
+		}
 		if (kind == SimRunRequest.Kind.STOP && runID == null) {
 			throw new IllegalArgumentException("a STOP request needs the run to stop");
 		}
@@ -108,6 +111,28 @@ public class SimRunRequestDbDriver {
 		return requests;
 	}
 
+	/**
+	 * The PENDING requests of simulation {@code simKey} on any site, in id order (oldest first). vcell-rest reads these
+	 * to refuse a second start, to cancel a pending start, and to report a pending request as the v1 status
+	 * (proposal §3.8). Uses the {@code simRef} index.
+	 */
+	public List<SimRunRequest> getPendingSimRunRequestsOfSimulation(Connection con, KeyValue simKey) throws SQLException {
+		String sql = "SELECT * FROM " + reqTable.getTableName()
+				+ " WHERE " + reqTable.simRef + " = ? AND " + reqTable.state + " = ?"
+				+ " ORDER BY " + reqTable.id;
+		List<SimRunRequest> requests = new ArrayList<>();
+		try (PreparedStatement ps = con.prepareStatement(sql)) {
+			ps.setBigDecimal(1, toBigDecimal(simKey));
+			ps.setString(2, SimRunRequest.State.PENDING.name());
+			try (ResultSet rset = ps.executeQuery()) {
+				while (rset.next()) {
+					requests.add(reqTable.getSimRunRequest(rset));
+				}
+			}
+		}
+		return requests;
+	}
+
 	/** The request with id {@code key}, or null if there is none. */
 	public SimRunRequest getSimRunRequest(Connection con, KeyValue key) throws SQLException {
 		String sql = "SELECT * FROM " + reqTable.getTableName() + " WHERE " + reqTable.id + " = ?";
@@ -137,7 +162,7 @@ public class SimRunRequestDbDriver {
 	 */
 	public boolean completeSimRunRequest(Connection con, KeyValue key, SimRunRequest.State state, Integer runID,
 										 String problem, String detail) throws SQLException {
-		if (state == null || state == SimRunRequest.State.PENDING) {
+		if (state == null || state == SimRunRequest.State.PENDING || state == SimRunRequest.State.UNKNOWN) {
 			throw new IllegalArgumentException("a request is completed as ACCEPTED or REJECTED, not " + state);
 		}
 		if (problem != null && problem.getBytes(StandardCharsets.UTF_8).length > SimRunRequestTable.PROBLEM_MAX_BYTES) {

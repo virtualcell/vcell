@@ -59,6 +59,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VCellHTTPError'
         "500":
           description: Data Access Exception
           content:
@@ -73,6 +79,11 @@ paths:
       tags:
       - Simulation Resource
       summary: Start a simulation.
+      description: "Records a start request and returns an empty list; the scheduler\
+        \ starts the jobs within seconds. Until it does, the simulation status is\
+        \ START_REQUESTED. 409 when a run is active or a start is already pending\
+        \ (simulation-running), or when the parameter scan has more jobs than allowed\
+        \ (too-many-jobs)."
       operationId: startSimulation
       parameters:
       - name: simID
@@ -101,6 +112,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VCellHTTPError'
+        "409":
+          description: Conflict with server state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VCellHTTPError'
         "500":
           description: Data Access Exception
           content:
@@ -115,6 +138,9 @@ paths:
       tags:
       - Simulation Resource
       summary: Stop a simulation.
+      description: "Cancels a pending start and records a stop request for the latest\
+        \ run; returns an empty list. The scheduler stops the jobs within seconds.\
+        \ Until it does, the simulation status is STOP_REQUESTED."
       operationId: stopSimulation
       parameters:
       - name: simID
@@ -139,6 +165,12 @@ paths:
                 $ref: '#/components/schemas/VCellHTTPError'
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VCellHTTPError'
+        "404":
+          description: Not found
           content:
             application/json:
               schema:
