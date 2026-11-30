@@ -407,8 +407,15 @@ than the list above:
   constant's name (`RUNNING`). An unknown value, including `unknown`, is `invalid-value`.
 - **Validation codes** (`FieldError.code`, field = the parameter's name): `invalid-value` (a state, a date without an
   offset, a non-numeric id, `hasData` other than true/false, an empty `site` or `computeHost`), `out-of-range`
-  (`limit` outside 1–500), `invalid-cursor`. The caller is resolved first, so an anonymous request with bad
-  parameters is `401`, and a non-administrator's is `403`.
+  (`limit` outside 1–500; a date whose UTC or database-local time, rounded up to a whole second, falls outside the
+  years 1970–9999), `too-long` (`site` or `computeHost` over 100 characters), `invalid-cursor` (including a cursor
+  whose date is outside that range). The caller is resolved first, so an anonymous request with bad parameters is
+  `401`, and a non-administrator's is `403`.
+- **Unreadable rows.** A job row the shared row parser cannot read (an unknown `schedulerStatus`, a NULL `queueID`
+  or `serverID` on old data) is left out of the page, logged at WARN at most once a minute, and paged past: the
+  cursor is the last row *read*, not the last row returned. A page can therefore hold fewer than `limit` items, or
+  none, with a non-null `nextCursor`; clients page until `nextCursor` is null. (A row can't be sent as `unknown`: the
+  server never sends `UNKNOWN`.)
 - **The cursor** is base64url of a versioned `(submitDate, id)`; the date is the database's local wall-clock time.
   A cursor is a position, not a permission: it only says where to start, and the owner filter still applies.
 - **Dates.** `submittedFrom`/`submittedTo` are converted to the database's local time. On Oracle (`DATE`, whole
