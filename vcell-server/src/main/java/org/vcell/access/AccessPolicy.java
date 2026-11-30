@@ -46,7 +46,11 @@ import java.util.concurrent.TimeUnit;
  *       ({@code vc_biomodelsim}, {@code vc_mathmodelsim}) or links a simulation whose {@code parentSimRef} is S
  *       (S's children, which reuse S's results). The simulation's own {@code privacy} column is not used: it is
  *       not maintained when a document is shared or published.</li>
- *   <li>A simulation that <b>no document links</b> (S itself has no link row): readable by its owner only.</li>
+ *   <li>The <b>simulation's owner</b> ({@code vc_simulation.ownerRef}) can always read its results, whichever
+ *       documents link it (decided 2026-11-30). So a simulation that no document links is readable by its owner
+ *       (and admins) only.</li>
+ *   <li>No support-staff read path: the legacy {@code vcellSupport} access to documents shared with the VCellSupport
+ *       account is not carried over (decided 2026-11-30).</li>
  *   <li><b>Admins</b> read every existing document and simulation. Admin comes from the database's special users
  *       (the {@code admins} claim in {@code vc_specialusers}), never from a claim on the {@link User} object or in a
  *       token (style §10.7; docs/database-design-patterns.md, "Administrative operations").</li>
@@ -252,12 +256,10 @@ public class AccessPolicy {
 			reachQuery(readableByAnonymous(bm.privacy.getUnqualifiedColName()),
 					readableByAnonymous(mm.privacy.getUnqualifiedColName()));
 
-	/** S exists, is owned by the caller, and no document version links S itself. */
-	static final String OWNER_OF_UNLINKED =
+	/** S exists and is owned by the caller, whichever documents link it (decided 2026-11-30). */
+	static final String OWNER_OF_SIMULATION =
 			"SELECT 1 FROM " + sim.getTableName() + " s WHERE s." + sim.id.getUnqualifiedColName() + " = ?"
-					+ " AND s." + sim.ownerRef.getUnqualifiedColName() + " = ?"
-					+ " AND NOT EXISTS (SELECT 1 FROM " + bmsim.getTableName() + " l WHERE l." + bmsim.simRef.getUnqualifiedColName() + " = s." + sim.id.getUnqualifiedColName() + ")"
-					+ " AND NOT EXISTS (SELECT 1 FROM " + mmsim.getTableName() + " l WHERE l." + mmsim.simRef.getUnqualifiedColName() + " = s." + sim.id.getUnqualifiedColName() + ")";
+					+ " AND s." + sim.ownerRef.getUnqualifiedColName() + " = ?";
 
 	private static final String BIOMODEL_READABLE =
 			"SELECT 1 FROM " + bm.getTableName() + " d WHERE d." + bm.id.getUnqualifiedColName() + " = ? AND "
@@ -293,7 +295,7 @@ public class AccessPolicy {
 		if (exists(con, REACH, s, c, c, s, c, c, s, c, c, s, c, c)) {
 			return true;
 		}
-		return exists(con, OWNER_OF_UNLINKED, s, c);
+		return exists(con, OWNER_OF_SIMULATION, s, c);
 	}
 
 	private static boolean queryCanReadDocument(Connection con, KeyValue callerKey, KeyValue docKey,

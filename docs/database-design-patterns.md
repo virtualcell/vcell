@@ -369,7 +369,7 @@ Enforced in SELECT queries via `DatabasePolicySQL.enforceOwnershipSelect()`.
 `/api/v2` decides reads with `org.vcell.access.AccessPolicy` (vcell-server; style guide §10.2-§10.4, §10.7)
 instead: the same owner / public / group-member rule on BioModel and MathModel versions, written as bind-parameter
 SQL; a simulation's results are readable through any readable document version that links it or one of its
-children (`parentSimRef`), never through `vc_simulation.privacy`, which is not maintained; admin is the `admins`
+children (`parentSimRef`), or by the simulation's owner, never through `vc_simulation.privacy`, which is not maintained; admin is the `admins`
 claim in `vc_specialusers` (`AccessPolicy.isAdmin`, the single admin check). A `vc_group` row for group 1
 (private) grants nothing there. Decisions are cached per (caller, object) for 60 s. Its queries use the
 `bmsim_simref`, `mmsim_simref` and `sim_parentsimref` indexes (DDL log below). Tests: `AccessPolicySqlTest`

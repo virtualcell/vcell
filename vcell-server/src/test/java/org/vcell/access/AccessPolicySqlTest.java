@@ -162,7 +162,11 @@ public class AccessPolicySqlTest {
 		results(p, f, "anonymous, simulation linked by no document", ANONYMOUS, S_UNLINKED, false);
 		results(p, f, "group member, simulation linked by no document", MEMBER, S_UNLINKED, false);
 		results(p, f, "admin, simulation linked by no document", ADMIN, S_UNLINKED, true);
-		results(p, f, "simulation's owner, linked only by a document they cannot read (owner rule is for unlinked only)", OTHER, S_OTHERS_LINKED, false);
+		// the simulation's owner always reads its results (decided 2026-11-30), not anyone else through that rule
+		results(p, f, "simulation's owner, linked only by another user's private document", OTHER, S_OTHERS_LINKED, true);
+		results(p, f, "that document's owner, through the document", OWNER, S_OTHERS_LINKED, true);
+		results(p, f, "neither the simulation's owner nor able to read the linking document", MEMBER, S_OTHERS_LINKED, false);
+		results(p, f, "anonymous, simulation linked only by a private document", ANONYMOUS, S_OTHERS_LINKED, false);
 		// parent and child (Q-1 answer A, DM-3)
 		results(p, f, "other user, parent reachable through a public child's document", OTHER, S_PARENT, true);
 		results(p, f, "anonymous, parent reachable through a public child's document", ANONYMOUS, S_PARENT, true);

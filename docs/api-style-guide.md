@@ -853,7 +853,10 @@ VCell's storage makes "the simulation's owner and sharing" the wrong question:
 **Rule.** A simulation's results are readable by a caller **if the caller can read at least one
 document version (BioModel or MathModel) that links that simulation**, judged by that document's owner,
 `GroupAccess` or public status. The simulation's own `privacy` column is not used. A simulation that no
-document links any more is readable only by its owner and admins.
+document links any more is readable only by its owner and admins. The simulation's owner can always read its
+results (decided 2026-11-30), whichever documents link it. v2 has no support-staff read path (the legacy
+`vcellSupport` access to documents shared with the VCellSupport account is not carried over; decided
+2026-11-30).
 
 - **Implementation:** one indexed query in the `AccessPolicy` (a link row joined to a document version
   the caller can read, for BioModels and MathModels), cached briefly per caller and simulation.
