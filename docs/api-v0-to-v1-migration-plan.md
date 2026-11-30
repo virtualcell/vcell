@@ -398,7 +398,8 @@ and low-risk first; keep the old server path until telemetry says it is unused.
    2026-11-28; on prod from R1. Field names follow ECS (style guide §7.1). The non-RPC v0 routes
    (`/events`, `/swversion`, `/biomodel…`, `/publication…`, `/simdata…`, `/health`, `/admin/*` and the
    rest) log one `http request` line each, with the route template, the same fields as vcell-rest and
-   the v0 user/guest roles; the RPC route keeps its `rpc call` line only: built in PR #2313, live on dev
+   the v0 user/guest roles (`/events` polls are counted into one line per client version per 5-minute
+   window, style guide §7.1); the RPC route keeps its `rpc call` line only: built in PR #2313, live on dev
    from the first release after it merges. The desktop, webapp-ng (#2274), pyvcell (pyvcell #70) and
    python-restclient (PR #2313; `VCell-Client: python-restclient`, version = the package version)
    identify themselves. **Not done:** vcell-ai (another repository) does not yet._

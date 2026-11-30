@@ -587,7 +587,10 @@ has none (`http.route`, `rpc.*`). Absent values are omitted, never written as pl
 a caller supplies is made printable and capped in length before it is logged. Implemented in vcell-rest
 (message `http request`), the legacy RPC endpoint (message `rpc call`) and the other legacy `/api/v0` routes
 (message `http request`, with `user.name` and the `user`/`guest` roles as on the RPC line, and no
-`http.request.id`); `/api/v2` uses the same.
+`http.request.id`); `/api/v2` uses the same. The desktop polls `/api/v0/events` every 3 s, so that route
+writes at most one line per (user, client name, client version, status) per window, with `event.count`
+(the polls it stands for), `event.start` and `event.end`, the longest poll as `event.duration` and the
+total bytes; the window is `vcell.api.v0.events.logWindowSeconds` (default 300, 0 turns it off).
 
 | Field | HTTP request | Legacy RPC call |
 |---|---|---|
