@@ -104,6 +104,18 @@ public class ZombieKillerStoppedJobTest {
 	}
 
 	@Test
+	public void aCompletedJobsSolverIsKilledOnceTheGraceHasPassed() throws Exception {
+		// positive control: the grace is a delay, not an exemption; without this a removed grace branch would go unnoticed
+		storedRow(SchedulerStatus.COMPLETED);
+		dispatcher.simDispatcherEngine.getSimulationStateMachine(simKey, jobIndex)
+				.setSolverProcessTimestamp(System.currentTimeMillis() - 11 * 60 * 1000L);
+
+		dispatcher.simMonitor.initialZombieKiller.run();
+
+		Assertions.assertEquals(List.of(htc.solver), htc.jobsKilledSafely);
+	}
+
+	@Test
 	public void aFailedJobsSolverKeepsTheGrace() throws Exception {
 		storedRow(SchedulerStatus.FAILED);
 		solverReports();

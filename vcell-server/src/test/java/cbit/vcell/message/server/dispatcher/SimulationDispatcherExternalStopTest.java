@@ -32,9 +32,10 @@ import java.util.NoSuchElementException;
 import static cbit.vcell.message.server.dispatcher.DispatcherTestUtils.*;
 
 /**
- * Change B1 of docs/sched-status-guard-proposal.md: when sched's status update for a worker event is
- * refused because another process already stopped the job (a v1 stop), sched stops the solver the way
- * its own stop does - StopSimulation on the service-control topic, and a kill of that one batch job.
+ * Change B1 of docs/sched-status-guard-proposal.md, as changed by E of docs/sched-stop-robustness-proposal.md: when
+ * sched's status update for a worker event is refused because another process already stopped the job (a v1 stop),
+ * sched sends StopSimulation on the service-control topic at once; the ZombieKiller kills the batch job at its next
+ * pass.
  */
 @Tag("Fast")
 @ResourceLock("vcellGlobalConfig")
@@ -135,7 +136,7 @@ public class SimulationDispatcherExternalStopTest {
 	}
 
 	@Test
-	public void aJobStoppedElsewhereHasItsSolverStoppedAndOnlyItsBatchJobKilled_once() throws Exception {
+	public void aJobStoppedElsewhereGetsStopSimulationAtOnceAndTheZombieKillerKillsItsBatchJob() throws Exception {
 		DispatcherTestUtils.insertOrUpdateStatus(db, SchedulerStatus.RUNNING); // sched wrote RUNNING, and caches it
 		db.writeBehindTheCache(SchedulerStatus.STOPPED);                       // v1 stop
 
@@ -156,8 +157,9 @@ public class SimulationDispatcherExternalStopTest {
 
 		// the next ZombieKiller pass kills the reporting task's batch job, although its events keep the clock fresh
 		dispatcher.simMonitor.initialZombieKiller.run();
-		Assertions.assertTrue(htc.jobsKilledSafely.contains(htc.target), "the stopped task's solver is killed");
-		Assertions.assertFalse(htc.jobsKilledSafely.contains(htc.otherTask), "a task the stop didn't cover keeps the grace");
+		// exactly: the stopped task's solver (change E), and otherJobIndex, which has no row at all (the existing
+		// "no jobStatus" zombie rule); not otherTask, a task the stop didn't cover, which keeps the grace
+		Assertions.assertEquals(java.util.Set.of(htc.target, htc.otherJobIndex), new java.util.HashSet<>(htc.jobsKilledSafely));
 	}
 
 	@Test
