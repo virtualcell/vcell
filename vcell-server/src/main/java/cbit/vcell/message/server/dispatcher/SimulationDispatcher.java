@@ -27,6 +27,7 @@ import cbit.vcell.message.server.htc.HtcProxy;
 import cbit.vcell.message.server.htc.HtcProxy.HtcJobInfo;
 import cbit.vcell.message.server.htc.HtcProxy.PartitionStatistics;
 import cbit.vcell.message.server.htc.slurm.SlurmProxy;
+import cbit.vcell.messaging.db.SimRunRequest;
 import cbit.vcell.messaging.db.SimulationRequirements;
 import cbit.vcell.modeldb.AdminDBTopLevel;
 import cbit.vcell.modeldb.DatabaseServerImpl;
@@ -97,6 +98,8 @@ public class SimulationDispatcher {
 	private final VCRpcMessageHandler rpcMessageHandler_int;
 
 	protected final SimulationDispatcherEngine simDispatcherEngine = new SimulationDispatcherEngine();
+
+	protected final RunRequestProcessor runRequestProcessor;
 
 	protected final DispatchThread dispatchThread;
 	protected final SimulationMonitor simMonitor;
@@ -324,6 +327,10 @@ public class SimulationDispatcher {
 				boolean bDispatchedAnyJobs = false;
 
 				try {
+					// start and stop requests recorded by other processes (vc_simrunrequest), first, so that a start
+					// accepted here is scheduled in this pass like any other waiting job (docs/sched-run-request-proposal.md §3.2)
+					runRequestProcessor.processPendingRequests();
+
 					final SimulationJobStatus[] allActiveJobsAllSites = simulationDatabase.getActiveJobs(null);
 					Set<KeyValue> simKeys = new LinkedHashSet<KeyValue>(); //Linked hash set maintains insertion order
 					for (SimulationJobStatus simJobStatus : allActiveJobsAllSites){
@@ -722,9 +729,35 @@ public class SimulationDispatcher {
 		}
 	}
 
+	/**
+	 * A dispatcher without a run-request table: its run-request processor never finds a request. For tests of the
+	 * other parts of sched.
+	 */
 	public static SimulationDispatcher simulationDispatcherCreator(SimulationDatabase simulationDatabase, VCMessagingService messagingServiceInternal,
 																   VCMessagingService messagingServiceSim, HtcProxy htcProxy, boolean startDispatcher){
-		return new SimulationDispatcher(simulationDatabase, messagingServiceInternal, messagingServiceSim, htcProxy, startDispatcher);
+		RunRequestProcessor.RunRequestStore noRequests = new RunRequestProcessor.RunRequestStore() {
+			@Override
+			public List<SimRunRequest> getPendingSimRunRequests(VCellServerID serverID, int limit) {
+				return List.of();
+			}
+
+			@Override
+			public boolean completeSimRunRequest(KeyValue requestKey, SimRunRequest.State state, Integer runID, String problem, String detail) {
+				throw new IllegalStateException("there are no run requests");
+			}
+
+			@Override
+			public SimRunRequest getSimRunRequest(KeyValue requestKey) {
+				return null;
+			}
+		};
+		return simulationDispatcherCreator(simulationDatabase, messagingServiceInternal, messagingServiceSim, htcProxy, noRequests, startDispatcher);
+	}
+
+	public static SimulationDispatcher simulationDispatcherCreator(SimulationDatabase simulationDatabase, VCMessagingService messagingServiceInternal,
+																   VCMessagingService messagingServiceSim, HtcProxy htcProxy,
+																   RunRequestProcessor.RunRequestStore runRequestStore, boolean startDispatcher){
+		return new SimulationDispatcher(simulationDatabase, messagingServiceInternal, messagingServiceSim, htcProxy, runRequestStore, startDispatcher);
 	}
 
 	public static SimulationDispatcher simulationDispatcherCreator() throws SQLException, DataAccessException {
@@ -745,11 +778,13 @@ public class SimulationDispatcher {
 		vcMessagingServiceSim.setConfiguration(new ServerMessagingDelegate(), jmshost_sim, jmsport_sim);
 
 		return SimulationDispatcher.simulationDispatcherCreator(simulationDatabase,
-				vcMessagingServiceInternal, vcMessagingServiceSim, SlurmProxy.createRemoteProxy(), true);
+				vcMessagingServiceInternal, vcMessagingServiceSim, SlurmProxy.createRemoteProxy(),
+				RunRequestProcessor.RunRequestStore.of(adminDbTopLevel), true);
 	}
 
 	private SimulationDispatcher(SimulationDatabase simulationDatabase, VCMessagingService messagingServiceInternal,
-								 VCMessagingService messagingServiceSim, HtcProxy htcProxy, boolean startDispatcher){
+								 VCMessagingService messagingServiceSim, HtcProxy htcProxy,
+								 RunRequestProcessor.RunRequestStore runRequestStore, boolean startDispatcher){
 		this.simulationDatabase = simulationDatabase;
 		this.vcMessagingService_int = messagingServiceInternal;
 		this.vcMessagingService_sim = messagingServiceSim;
@@ -782,6 +817,9 @@ public class SimulationDispatcher {
 
 		this.simMonitorThreadSession_sim = this.vcMessagingService_sim.createProducerSession();
 		this.htcProxy = htcProxy;
+		this.runRequestProcessor = new RunRequestProcessor(runRequestStore, simulationDatabase, simDispatcherEngine,
+				dispatcherQueueSession_int, (owner, vcSimID) -> stopSimulationAndKillJobs(owner, vcSimID, false),
+				System::currentTimeMillis);
 
 		// Wait until all resources are created to start separate threads
 
