@@ -2,114 +2,111 @@ package org.vcell.restq.apiclient;
 
 import cbit.vcell.message.VCMessage;
 import cbit.vcell.message.VCMessageSession;
+import cbit.vcell.message.server.dispatcher.RunRequestProcessor;
 import cbit.vcell.message.server.dispatcher.SimulationDatabaseDirect;
 import cbit.vcell.message.server.dispatcher.SimulationDispatcherEngine;
+import cbit.vcell.message.server.htc.HtcJobStatus;
+import cbit.vcell.message.server.htc.HtcProxy;
 import cbit.vcell.messaging.db.SimRunRequest;
+import cbit.vcell.messaging.server.SimulationTask;
 import cbit.vcell.modeldb.AdminDBTopLevel;
 import cbit.vcell.modeldb.DatabaseServerImpl;
-import cbit.vcell.modeldb.SimulationRep;
-import cbit.vcell.server.SimulationJobStatus;
-import cbit.vcell.solver.VCSimulationIdentifier;
+import cbit.vcell.server.HtcJobID;
+import cbit.vcell.simdata.PortableCommand;
+import cbit.vcell.solvers.ExecutableCommand;
 import org.vcell.restq.db.AgroalConnectionFactory;
+import org.vcell.util.DataAccessException;
 import org.vcell.util.document.KeyValue;
-import org.vcell.util.document.User;
 import org.vcell.util.document.VCellServerID;
 
+import java.io.File;
 import java.lang.reflect.Proxy;
+import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
- * Plays sched in vcell-rest's tests: sched's real engine ({@link SimulationDispatcherEngine} of vcell-server) over
- * its own {@link SimulationDatabaseDirect} with the job-status cache on, as sched builds it, sharing the test's
- * database with vcell-rest.
+ * Sched in vcell-rest's tests: the real {@link RunRequestProcessor} of vcell-server, built with
+ * {@link RunRequestProcessor#create} as sched builds it, over sched's real engine and its own
+ * {@link SimulationDatabaseDirect} with the job-status cache on, sharing the test's database with vcell-rest. So the
+ * real writer (vcell-rest) and the real processor are tested together.
  *
- * <p>{@link #processRunRequests()} carries out this site's PENDING run requests the way
- * docs/sched-run-request-proposal.md §3.2 says sched's request processor (build step 2b, not on master yet) does:
- * START (not-found, the §3.4 "already carried out" check, simulation-running, then the engine's
- * {@code onStartRequest}) and STOP (an older run is a no-op; otherwise the engine's {@code onStopRequest} and one
- * {@code killJobs("_<simKey>_")}, recorded in {@link #killJobsCalls}). It leaves out what single-site tests can't
- * reach (wrong-site, the per-scan limit, which vcell-rest refuses up front and the engine checks again). It is a
- * test double, not the processor: once 2b lands, these tests can drive the real one instead.
+ * <p>Only Slurm and the broker are stand-ins: {@code killJobs} calls are recorded in {@link #killJobsCalls}, and the
+ * status messages sched publishes go nowhere ({@link #discardingSession()}).
  */
 final class SchedStandIn {
 
-	private static final int RUN_SHIFT = 4;
-
 	final SimulationDispatcherEngine engine = new SimulationDispatcherEngine();
 	final SimulationDatabaseDirect schedDb;
-	private final AdminDBTopLevel adminDb;
-	private final DatabaseServerImpl databaseServer;
 	/** The job-name substrings sched's {@code htcProxy.killJobs} was called with, in order. */
-	final List<String> killJobsCalls = new ArrayList<>();
+	final List<String> killJobsCalls = Collections.synchronizedList(new ArrayList<>());
+	/** Runs once, between the processor's poll and its work on the rows it read (another process acting then). */
+	volatile Runnable afterPoll;
+
+	private final RunRequestProcessor processor;
+	private int lastPollSize;
 
 	SchedStandIn(AgroalConnectionFactory connectionFactory) throws Exception {
-		adminDb = new AdminDBTopLevel(connectionFactory);
-		databaseServer = new DatabaseServerImpl(connectionFactory, connectionFactory.getKeyFactory());
+		AdminDBTopLevel adminDb = new AdminDBTopLevel(connectionFactory);
+		DatabaseServerImpl databaseServer = new DatabaseServerImpl(connectionFactory, connectionFactory.getKeyFactory());
 		schedDb = new SimulationDatabaseDirect(adminDb, databaseServer, true);
-	}
-
-	/** One pass of the processor: decides this site's PENDING requests in id order. Returns how many it read. */
-	int processRunRequests() throws Exception {
-		List<SimRunRequest> requests = adminDb.getPendingSimRunRequests(VCellServerID.getSystemServerID(), 50);
-		for (SimRunRequest request : requests) {
-			if (request.kind() == SimRunRequest.Kind.START) {
-				start(request);
-			} else {
-				stop(request);
+		RunRequestProcessor.RunRequestStore table = RunRequestProcessor.RunRequestStore.of(adminDb);
+		RunRequestProcessor.RunRequestStore observed = new RunRequestProcessor.RunRequestStore() {
+			@Override
+			public List<SimRunRequest> getPendingSimRunRequests(VCellServerID serverID, int limit) throws SQLException, DataAccessException {
+				List<SimRunRequest> pending = table.getPendingSimRunRequests(serverID, limit);
+				lastPollSize = pending.size();
+				Runnable hook = afterPoll;
+				if (hook != null) {
+					afterPoll = null;
+					hook.run();
+				}
+				return pending;
 			}
-		}
-		return requests.size();
-	}
 
-	private void start(SimRunRequest request) throws Exception {
-		KeyValue simKey = request.simKey();
-		SimulationRep rep = databaseServer.getSimulationRep(simKey);
-		if (rep == null) {
-			complete(request, SimRunRequest.State.REJECTED, null, "not-found");
-			return;
-		}
-		User owner = rep.getOwner();
-		SimulationJobStatus job0 = schedDb.getLatestSimulationJobStatus(simKey, 0);
-		int baseRun = request.baseTaskID() < 0 ? -1 : request.baseTaskID() >> RUN_SHIFT;
-		if (job0 != null && (job0.getTaskID() >> RUN_SHIFT) > baseRun) {
-			complete(request, SimRunRequest.State.ACCEPTED, job0.getTaskID() >> RUN_SHIFT, null);
-			return;
-		}
-		for (int jobIndex = 0; jobIndex < rep.getScanCount(); jobIndex++) {
-			SimulationJobStatus latest = schedDb.getLatestSimulationJobStatus(simKey, jobIndex);
-			if (latest != null && !latest.getSchedulerStatus().isDone()) {
-				complete(request, SimRunRequest.State.REJECTED, null, "simulation-running");
-				return;
+			@Override
+			public boolean completeSimRunRequest(KeyValue requestKey, SimRunRequest.State state, Integer runID, String problem, String detail)
+					throws SQLException, DataAccessException {
+				return table.completeSimRunRequest(requestKey, state, runID, problem, detail);
 			}
-		}
-		try {
-			engine.onStartRequest(new VCSimulationIdentifier(simKey, owner), owner, rep.getScanCount(), schedDb,
-					discardingSession(), discardingSession());
-		} catch (RuntimeException runningAlready) {
-			complete(request, SimRunRequest.State.REJECTED, null, "simulation-running");
-			return;
-		}
-		complete(request, SimRunRequest.State.ACCEPTED, schedDb.getLatestSimulationJobStatus(simKey, 0).getTaskID() >> RUN_SHIFT, null);
+
+			@Override
+			public SimRunRequest getSimRunRequest(KeyValue requestKey) throws SQLException, DataAccessException {
+				return table.getSimRunRequest(requestKey);
+			}
+		};
+		processor = RunRequestProcessor.create(observed, schedDb, engine, discardingSession(), new RecordingHtcProxy());
 	}
 
-	private void stop(SimRunRequest request) throws Exception {
-		KeyValue simKey = request.simKey();
-		SimulationJobStatus job0 = schedDb.getLatestSimulationJobStatus(simKey, 0);
-		if (job0 != null && request.runID() < (job0.getTaskID() >> RUN_SHIFT)) {
-			complete(request, SimRunRequest.State.ACCEPTED, null, null); // an older run: leave the newer one alone
-			return;
-		}
-		User owner = databaseServer.getSimulationRep(simKey).getOwner();
-		engine.onStopRequest(new VCSimulationIdentifier(simKey, owner), owner, schedDb, discardingSession());
-		killJobsCalls.add("_" + simKey + "_");
-		complete(request, SimRunRequest.State.ACCEPTED, null, null);
+	/** One pass of the real processor over this site's PENDING requests. Returns how many its poll read. */
+	int processRunRequests() {
+		lastPollSize = 0;
+		processor.processPendingRequests();
+		return lastPollSize;
 	}
 
-	private void complete(SimRunRequest request, SimRunRequest.State state, Integer runID, String problem) throws Exception {
-		if (!adminDb.completeSimRunRequest(request.id(), state, runID, problem, null, true)) {
-			throw new IllegalStateException("request " + request.id() + " was decided by someone else");
+	/** Slurm: records killJobs; nothing else is used by the request path. */
+	private final class RecordingHtcProxy extends HtcProxy {
+		RecordingHtcProxy() {
+			super(null, "htcUser");
 		}
+
+		@Override public void killJobs(String htcJobSubstring) { killJobsCalls.add(htcJobSubstring); }
+		@Override public void killJobSafe(HtcJobInfo htcJobInfo) { throw new UnsupportedOperationException(); }
+		@Override public void killJobUnsafe(HtcJobID htcJobId) { throw new UnsupportedOperationException(); }
+		@Override public Map<HtcJobInfo, HtcJobStatus> getJobStatus(List<HtcJobInfo> requestedHtcJobInfos) { return Map.of(); }
+		@Override public HtcJobID submitJob(String jobName, File subFileInternal, File subFileExternal, ExecutableCommand.Container commandSet,
+											int ncpus, double memSize, Collection<PortableCommand> postProcessingCommands, SimulationTask simTask,
+											File primaryUserDirExternal) { throw new UnsupportedOperationException(); }
+		@Override public HtcJobID submitOptimizationJob(String jobName, File subFileInternal, File subFileExternal, File optProblemInputFile,
+														File optProblemOutputFile, File optReportFile) { throw new UnsupportedOperationException(); }
+		@Override public HtcProxy cloneThreadsafe() { return this; }
+		@Override public Map<HtcJobInfo, HtcJobStatus> getRunningJobs() { return Map.of(); }
+		@Override public PartitionStatistics getPartitionStatistics() { return new PartitionStatistics(0, 100, 0); }
+		@Override public String getSubmissionFileExtension() { return ""; }
 	}
 
 	/** Sched publishes each status on the client topic; the tests have no broker, so the messages go nowhere. */

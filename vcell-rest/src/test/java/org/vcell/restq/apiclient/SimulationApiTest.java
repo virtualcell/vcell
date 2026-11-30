@@ -114,7 +114,7 @@ public class SimulationApiTest {
         SchedStandIn sched = new SchedStandIn(agroalConnectionFactory);
 
         SimulationStatusPersistentRecord statusPersistent = simulationRestService.getBioModelSimulationStatus(simKey.toString(), bmKey, TestEndpointUtils.administratorUser);
-        Assertions.assertNull(statusPersistent);
+        Assertions.assertEquals(SimulationStatusPersistentRecord.Status.NEVER_RAN, statusPersistent.status(), "never ran: not an empty body");
 
         // v1 start records a request (docs/sched-run-request-proposal.md §3.8); sched starts the job
         ArrayList<StatusMessage> statusMessages = simulationRestService.startSimulation(simKey.toString(), TestEndpointUtils.administratorUser);
@@ -136,7 +136,7 @@ public class SimulationApiTest {
 
     /**
      * Start and stop through the generated client. Since step 2c both return an empty list, and the status shows
-     * the pending request until sched (played by {@link SchedStandIn}) carries it out.
+     * the pending request until sched (the real processor, via {@link SchedStandIn}) carries it out.
      */
     @Test
     public void testStartAndStop() throws Exception {

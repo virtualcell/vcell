@@ -115,13 +115,16 @@ public class SimulationDispatcher {
 	 * What a stop does, for RPC stop and for a STOP request (docs/sched-run-request-proposal.md §3.2): the engine's
 	 * stop of this site's active jobs of the simulation, then the batch-job kill, which runs even if the first part
 	 * fails (docs/sched-stop-robustness-proposal.md, change D). Moved unchanged out of
-	 * {@link SimulationServiceImpl#stopSimulation}, so the two paths cannot drift.
+	 * {@link SimulationServiceImpl#stopSimulation}, so the two paths cannot drift. Static, so that
+	 * {@link RunRequestProcessor#create} builds the processor's stop from this same code wherever it runs.
 	 *
 	 * @param bReadStatus RPC stop reads and returns the simulation's status (before the kill, as it always has);
 	 *                    a STOP request does not need it
 	 * @return the simulation's status, or null if {@code bReadStatus} is false
 	 */
-	private SimulationStatus stopSimulationAndKillJobs(User user, VCSimulationIdentifier vcSimulationIdentifier, boolean bReadStatus) throws DataAccessException {
+	static SimulationStatus stopSimulationAndKillJobs(SimulationDispatcherEngine simDispatcherEngine, SimulationDatabase simulationDatabase,
+			VCMessageSession dispatcherQueueSession_int, HtcProxy htcProxy,
+			User user, VCSimulationIdentifier vcSimulationIdentifier, boolean bReadStatus) throws DataAccessException {
 		try {
 			try {
 				simDispatcherEngine.onStopRequest(vcSimulationIdentifier, user, simulationDatabase, dispatcherQueueSession_int);
@@ -158,7 +161,8 @@ public class SimulationDispatcher {
 			if (lg.isDebugEnabled()) {
 				lg.debug("stop simulation requested for "+vcSimulationIdentifier);
 			}
-			return stopSimulationAndKillJobs(user, vcSimulationIdentifier, true);
+			return stopSimulationAndKillJobs(simDispatcherEngine, simulationDatabase, dispatcherQueueSession_int, htcProxy,
+					user, vcSimulationIdentifier, true);
 		}
 
 		@Override
@@ -818,9 +822,8 @@ public class SimulationDispatcher {
 
 		this.simMonitorThreadSession_sim = this.vcMessagingService_sim.createProducerSession();
 		this.htcProxy = htcProxy;
-		this.runRequestProcessor = new RunRequestProcessor(runRequestStore, simulationDatabase, simDispatcherEngine,
-				dispatcherQueueSession_int, (owner, vcSimID) -> stopSimulationAndKillJobs(owner, vcSimID, false),
-				System::currentTimeMillis);
+		this.runRequestProcessor = RunRequestProcessor.create(runRequestStore, simulationDatabase, simDispatcherEngine,
+				dispatcherQueueSession_int, htcProxy);
 
 		// Wait until all resources are created to start separate threads
 

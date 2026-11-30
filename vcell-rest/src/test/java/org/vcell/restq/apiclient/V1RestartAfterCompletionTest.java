@@ -83,7 +83,7 @@ public class V1RestartAfterCompletionTest {
 
 	@Test
 	public void aV1RestartAfterSchedCompletedTheJobIsAccepted() throws Exception {
-		// since step 2c a v1 start records a request and sched (played by SchedStandIn) writes the job rows
+		// since step 2c a v1 start records a request and sched (the real RunRequestProcessor, via SchedStandIn) writes the job rows
 		SchedStandIn sched = new SchedStandIn(agroalConnectionFactory);
 		Assertions.assertTrue(simulationRestService.startSimulation(simKey.toString(), owner).isEmpty());
 		sched.processRunRequests();

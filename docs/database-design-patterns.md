@@ -594,6 +594,8 @@ a row written by a newer writer cannot stop a site's poll; sched rejects such a 
 Who uses it: vcell-rest's v1 start and stop (step 2c) insert requests, read one simulation's PENDING requests
 (`getPendingSimRunRequestsOfSimulation`, on the `simrunreq_simref` index) to refuse a second start, to cancel a
 pending start (the conditional complete, as `REJECTED cancelled`) and to report a pending request as the v1 status,
+read the newest request of a simulation in any state (`getNewestSimRunRequestOfSimulation`, on the same index) so
+the v1 status reports a START that sched rejected instead of the previous run's status,
 and delete decided rows older than 24 h (`SimRunRequestCleanup`, `@Scheduled`, `vcell.simrunrequest.cleanup.*`;
 never a PENDING row). Sched (step 2b) polls by site and records its decisions.
 

@@ -133,6 +133,23 @@ public class SimRunRequestDbDriver {
 		return requests;
 	}
 
+	/**
+	 * The newest request of simulation {@code simKey} (highest id), on any site and in any state, or null if there is
+	 * none. vcell-rest's v1 status reads it to report a START that sched rejected. Uses the {@code simRef} index.
+	 */
+	public SimRunRequest getNewestSimRunRequestOfSimulation(Connection con, KeyValue simKey) throws SQLException {
+		String sql = "SELECT * FROM " + reqTable.getTableName()
+				+ " WHERE " + reqTable.simRef + " = ?"
+				+ " ORDER BY " + reqTable.id + " DESC";
+		try (PreparedStatement ps = con.prepareStatement(sql)) {
+			ps.setMaxRows(1);
+			ps.setBigDecimal(1, toBigDecimal(simKey));
+			try (ResultSet rset = ps.executeQuery()) {
+				return rset.next() ? reqTable.getSimRunRequest(rset) : null;
+			}
+		}
+	}
+
 	/** The request with id {@code key}, or null if there is none. */
 	public SimRunRequest getSimRunRequest(Connection con, KeyValue key) throws SQLException {
 		String sql = "SELECT * FROM " + reqTable.getTableName() + " WHERE " + reqTable.id + " = ?";
