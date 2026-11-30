@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.TreeMap;
 
 import cbit.vcell.server.SimulationExecutionStatus;
+import cbit.vcell.server.SimulationJobQuery;
 import cbit.vcell.server.SimulationJobStatus;
 import cbit.vcell.server.SimulationJobStatusPersistent;
 import cbit.vcell.server.SimulationQueueEntryStatus;
@@ -88,6 +89,36 @@ final class RunTasks {
             }
         }
         return new ArrayList<>(members.values());
+    }
+
+    /**
+     * The run a stored task belongs to, for listings of single tasks (the job queries): for job 0, its own run; for
+     * any other job, the run of job 0's start that precedes it, by the same whole-second rule as
+     * {@link #membersOfRun}: the job-0 task submitted latest at or before this task (in the same second or earlier),
+     * the highest run on a tie. Falls back to the task's own run when no job-0 task precedes it (job 0's rows were
+     * removed), so a listing never fails.
+     */
+    static int runOfTask(int jobIndex, int taskID, java.util.Date submitDate, List<SimulationJobQuery.Job0Task> job0Tasks) {
+        if (jobIndex == 0 || job0Tasks == null || submitDate == null) {
+            return runOf(taskID);
+        }
+        long submitted = Math.floorDiv(submitDate.getTime(), 1000L);
+        SimulationJobQuery.Job0Task start = null;
+        for (SimulationJobQuery.Job0Task t : job0Tasks) {
+            long s = Math.floorDiv(t.submitDate().getTime(), 1000L);
+            if (s > submitted) {
+                continue;
+            }
+            if (start == null) {
+                start = t;
+                continue;
+            }
+            long best = Math.floorDiv(start.submitDate().getTime(), 1000L);
+            if (s > best || (s == best && t.taskID() > start.taskID())) {
+                start = t;
+            }
+        }
+        return start == null ? runOf(taskID) : runOf(start.taskID());
     }
 
     /** True when every member has ended (completed, stopped or failed). */

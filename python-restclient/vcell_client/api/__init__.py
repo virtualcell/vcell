@@ -1,6 +1,7 @@
 # flake8: noqa
 
 # import apis into api package
+from vcell_client.api.admin_api import AdminApi
 from vcell_client.api.admin_resource_api import AdminResourceApi
 from vcell_client.api.bio_model_resource_api import BioModelResourceApi
 from vcell_client.api.export_resource_api import ExportResourceApi

@@ -71,15 +71,26 @@ configuration = vcell_client.Configuration(
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
     # Create an instance of the API class
-    api_instance = vcell_client.AdminResourceApi(api_client)
+    api_instance = vcell_client.AdminApi(api_client)
+    compute_host = 'compute_host_example' # str | Only jobs that ran on this compute host, ignoring case. (optional)
+    cursor = 'cursor_example' # str | Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page. (optional)
+    has_data = True # bool | Only jobs that have (true) or have not (false) written results that can be read. (optional)
+    limit = 100 # int | The most jobs on one page, from 1 to 500. (optional) (default to 100)
+    simulation_id = 'simulation_id_example' # str | Only jobs of this simulation. (optional)
+    site = 'REL' # str | Only jobs of this VCell site, ignoring case. (optional)
+    state = [vcell_client.JobState()] # List[JobState] | Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states. (optional)
+    submitted_from = '2013-10-20T19:20:30+01:00' # datetime | Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds. (optional)
+    submitted_to = '2013-10-20T19:20:30+01:00' # datetime | Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999). (optional)
+    task_id = 'task_id_example' # str | Only jobs with this task id. (optional)
+    user_id = 'user_id_example' # str | Only jobs of simulations this user owns: the user's VCell id (key). (optional)
 
     try:
-        # Get usage summary
-        api_response = api_instance.get_usage()
-        print("The response of AdminResourceApi->get_usage:\n")
+        # List all users' simulation jobs
+        api_response = api_instance.list_simulation_jobs(compute_host=compute_host, cursor=cursor, has_data=has_data, limit=limit, simulation_id=simulation_id, site=site, state=state, submitted_from=submitted_from, submitted_to=submitted_to, task_id=task_id, user_id=user_id)
+        print("The response of AdminApi->list_simulation_jobs:\n")
         pprint(api_response)
     except ApiException as e:
-        print("Exception when calling AdminResourceApi->get_usage: %s\n" % e)
+        print("Exception when calling AdminApi->list_simulation_jobs: %s\n" % e)
 
 ```
 
@@ -89,6 +100,7 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 
 Class | Method | HTTP request | Description
 ------------ | ------------- | ------------- | -------------
+*AdminApi* | [**list_simulation_jobs**](docs/AdminApi.md#list_simulation_jobs) | **GET** /api/v2/admin/simulation-jobs | List all users&#39; simulation jobs
 *AdminResourceApi* | [**get_usage**](docs/AdminResourceApi.md#get_usage) | **GET** /api/v1/admin/usage | Get usage summary
 *BioModelResourceApi* | [**delete_bio_model**](docs/BioModelResourceApi.md#delete_bio_model) | **DELETE** /api/v1/bioModel/{bioModelID} | Delete the BioModel from VCell&#39;s database.
 *BioModelResourceApi* | [**get_bio_model**](docs/BioModelResourceApi.md#get_bio_model) | **GET** /api/v1/bioModel/{bioModelID} | Get BioModel.
@@ -133,6 +145,7 @@ Class | Method | HTTP request | Description
 *SimulationResourceApi* | [**start_simulation**](docs/SimulationResourceApi.md#start_simulation) | **POST** /api/v1/Simulation/{simID}/startSimulation | Start a simulation.
 *SimulationResourceApi* | [**stop_simulation**](docs/SimulationResourceApi.md#stop_simulation) | **POST** /api/v1/Simulation/{simID}/stopSimulation | Stop a simulation.
 *SimulationsApi* | [**get_simulation_run_request**](docs/SimulationsApi.md#get_simulation_run_request) | **GET** /api/v2/simulations/{simulationId}/run-requests/{requestId} | Get a run request
+*SimulationsApi* | [**list_my_simulation_jobs**](docs/SimulationsApi.md#list_my_simulation_jobs) | **GET** /api/v2/users/me/simulation-jobs | List your simulation jobs
 *SimulationsApi* | [**start_simulation_run**](docs/SimulationsApi.md#start_simulation_run) | **POST** /api/v2/simulations/{simulationId}/runs | Start a run of a simulation
 *SimulationsApi* | [**stop_simulation_run**](docs/SimulationsApi.md#stop_simulation_run) | **POST** /api/v2/simulations/{simulationId}/runs/{runId}/stop | Stop a run of a simulation
 *SolverResourceApi* | [**get_fv_solver_input_from_sbml**](docs/SolverResourceApi.md#get_fv_solver_input_from_sbml) | **POST** /api/v1/solver/getFVSolverInput | Retrieve finite volume input from SBML spatial model.
@@ -181,6 +194,7 @@ Class | Method | HTTP request | Description
  - [CurveSelectionInfo](docs/CurveSelectionInfo.md)
  - [DataIdentifier](docs/DataIdentifier.md)
  - [DetailedState](docs/DetailedState.md)
+ - [DocumentLink](docs/DocumentLink.md)
  - [Domain](docs/Domain.md)
  - [ExportEvent](docs/ExportEvent.md)
  - [ExportProgressType](docs/ExportProgressType.md)
@@ -234,7 +248,9 @@ Class | Method | HTTP request | Description
  - [SchedulerStatus](docs/SchedulerStatus.md)
  - [SimulationExecutionStatusRecord](docs/SimulationExecutionStatusRecord.md)
  - [SimulationJob](docs/SimulationJob.md)
+ - [SimulationJobPage](docs/SimulationJobPage.md)
  - [SimulationJobStatusRecord](docs/SimulationJobStatusRecord.md)
+ - [SimulationJobSummary](docs/SimulationJobSummary.md)
  - [SimulationMessage](docs/SimulationMessage.md)
  - [SimulationQueueEntryStatusRecord](docs/SimulationQueueEntryStatusRecord.md)
  - [SimulationQueueID](docs/SimulationQueueID.md)

@@ -710,6 +710,56 @@ Run as SYSDBA inside the `oracle-database` container (rule 4):
 -- (rehearsal: FREEPDB1). docs/database-design-patterns.md, "Shared database", rule 4.
 -- Each index is created only if VCELL has no index with its name and none leading with its column, so a run that
 -- stopped part-way can be run again: it skips what exists and creates the rest. Plain builds (prod is 19c SE2).
+
+### Job-query indexes (`simjob_submit_id`, `sim_ownerref`; API v2 Phase 5 step 6): **NOT APPLIED — needs the lead architect's OK**
+
+Two indexes on existing shared tables for the v2 job queries (`GET /api/v2/users/me/simulation-jobs`,
+`GET /api/v2/admin/simulation-jobs`; `SimulationJobQueryDbDriver`). Nothing depends on them: the endpoints return the
+same answers without them, and each page then costs what the RPC's `getSimpleJobStatus` costs today for the desktop's
+"Simulation jobs" dialog and v0's `/admin/jobs` (a scan of `vc_simulationjob` and a top-N sort). The per-page document
+lookup uses `bmsim_simref` and `mmsim_simref`, which the AccessPolicy entry (#2315) proposes; they are not repeated here.
+
+- `simjob_submit_id (submitDate, id)`: the administrators' query, and any filter on state, site, host or date, walks
+  the newest-first order and stops after `limit + 1` rows. The keyset predicate binds dates as `CAST(? AS DATE)`, so
+  the column is not converted.
+- `sim_ownerref (ownerRef)`: the own-jobs query reads the caller's simulations, then their jobs through the existing
+  `sim_job_task_unique (simRef, jobIndex, taskID)`, and sorts only that user's jobs. It also indexes
+  `vc_simulation`'s foreign key to `vc_userinfo` (rule 3).
+
+Neither column is indexed in the Java definitions; the shared schema may have an equivalent index that they don't
+declare (`db-compare-schema` does not compare indexes). So the script checks each index separately: it creates an
+index only if neither that name nor a `VCELL` index on the same table with the same leading column(s) exists, and says
+which it skipped. A run that stopped part-way can be run again. Additive (rule 1); prod's release ignores them.
+
+**Plain builds, not `ONLINE`** (prod is Oracle 19c SE2; rule 4). Each `CREATE INDEX` blocks inserts, updates and
+deletes on its table until it finishes; reads continue. `vc_simulationjob` is written by sched on every status change,
+so while `simjob_submit_id` builds, job-status updates on every site wait. Check the sizes first (read-only:
+`SELECT table_name, num_rows, last_analyzed FROM dba_tables WHERE owner = 'VCELL' AND table_name IN
+('VC_SIMULATIONJOB', 'VC_SIMULATION')`) and pick a quiet time.
+
+Rehearsed 2026-11-30 on `gvenzl/oracle-free:23-slim-faststart`, as SYSDBA with `FREEPDB1`: stand-in tables owned by
+`VCELL` (5,000 users, 200,000 simulations, 1,000,000 jobs, statistics gathered), `vcell_role`, and a `vcell_service`
+with only that role and the README's logon trigger. Free 23 has Enterprise features, so it cannot show an SE2-only
+failure; the script uses only plain `CREATE INDEX` / `DROP INDEX` and PL/SQL valid on 19c.
+- Before: as `vcell_service`, the administrators' page was full scans and hash joins under `SORT ORDER BY STOPKEY`;
+  the own-jobs page full-scanned `vc_simulation`, then used `sim_job_task_unique`, then sorted.
+- Run 1 created both (`VALID`, owned by `VCELL`). As `vcell_service`, the administrators' keyset page became
+  `INDEX FULL SCAN DESCENDING` on `SIMJOB_SUBMIT_ID` under `COUNT STOPKEY`, with no sort; the own-jobs page,
+  `INDEX RANGE SCAN` on `SIM_OWNERREF` then `SIM_JOB_TASK_UNIQUE`. A prod-style delete of a simulation cascaded to
+  its jobs.
+- Run 2 skipped both, exit 0. With only `simjob_submit_id` present (a part-way run), the script skipped it and created
+  `sim_ownerref`. With an equivalent index under another name on `vc_simulation(ownerRef)`, it skipped `sim_ownerref`.
+- The undo dropped what existed and left the equivalent index alone; run again, it reported both absent, exit 0.
+
+Run as SYSDBA inside the `oracle-database` container (rule 4):
+`sudo docker exec -it oracle-database sqlplus / as sysdba @/tmp/job_query_indexes.sql ORCLPDB1`
+
+```sql
+-- Job-query indexes (API v2 Phase 5 step 6) on the shared VCELL schema.
+-- Run as SYSDBA inside the oracle-database container:  sqlplus / as sysdba @/tmp/job_query_indexes.sql ORCLPDB1
+-- (rehearsal: FREEPDB1). docs/database-design-patterns.md, "Shared database", rule 4.
+-- Each index is created only if neither it nor an equivalent VCELL index (same table, same leading columns) exists,
+-- so a partial apply can be run again. Plain builds (prod is 19c SE2: no ONLINE).
 WHENEVER SQLERROR EXIT FAILURE ROLLBACK
 SET LINESIZE 200
 ALTER SESSION SET CONTAINER = &1;
@@ -747,6 +797,41 @@ DECLARE
                            || p_table || '.' || p_column);
     ELSE
       EXECUTE IMMEDIATE 'CREATE INDEX VCELL.' || p_name || ' ON VCELL.' || p_table || '(' || p_column || ')';
+
+COLUMN banner FORMAT A80
+SELECT banner FROM v$version;
+
+-- Pre-check (read-only): existing VCELL indexes leading with the columns, or with the names.
+COLUMN index_name FORMAT A20
+COLUMN table_name FORMAT A18
+COLUMN column_name FORMAT A12
+SELECT c.index_name, c.table_name, c.column_name, c.column_position
+  FROM dba_ind_columns c
+ WHERE c.index_owner = 'VCELL' AND c.table_owner = 'VCELL'
+   AND ((c.table_name = 'VC_SIMULATIONJOB' AND c.column_position = 1 AND c.column_name = 'SUBMITDATE')
+     OR (c.table_name = 'VC_SIMULATION'    AND c.column_position = 1 AND c.column_name = 'OWNERREF')
+     OR c.index_name IN ('SIMJOB_SUBMIT_ID', 'SIM_OWNERREF'))
+ ORDER BY c.index_name, c.column_position;
+
+DECLARE
+  PROCEDURE create_if_absent(p_name VARCHAR2, p_table VARCHAR2, p_col1 VARCHAR2, p_col2 VARCHAR2, p_ddl VARCHAR2) IS
+    n INTEGER;
+  BEGIN
+    -- the same name, or an index on the same table whose leading column(s) are p_col1[, p_col2]
+    SELECT COUNT(*) INTO n
+      FROM dba_indexes i
+     WHERE i.owner = 'VCELL' AND i.table_owner = 'VCELL'
+       AND (i.index_name = p_name
+         OR (i.table_name = p_table
+             AND EXISTS (SELECT 1 FROM dba_ind_columns c1 WHERE c1.index_owner = i.owner AND c1.index_name = i.index_name
+                            AND c1.column_position = 1 AND c1.column_name = p_col1)
+             AND (p_col2 IS NULL
+               OR EXISTS (SELECT 1 FROM dba_ind_columns c2 WHERE c2.index_owner = i.owner AND c2.index_name = i.index_name
+                            AND c2.column_position = 2 AND c2.column_name = p_col2))));
+    IF n > 0 THEN
+      DBMS_OUTPUT.PUT_LINE('skipped ' || p_name || ': it or an equivalent index already exists');
+    ELSE
+      EXECUTE IMMEDIATE p_ddl;
       DBMS_OUTPUT.PUT_LINE('created ' || p_name);
     END IF;
   END;
@@ -770,6 +855,30 @@ Undo (`access_policy_indexes_undo.sql`, same route):
 ```sql
 -- undo, as SYSDBA:  sqlplus / as sysdba @/tmp/access_policy_indexes_undo.sql ORCLPDB1
 -- Drops only these three names, and only those that exist (a partial apply can be undone).
+
+  create_if_absent('SIMJOB_SUBMIT_ID', 'VC_SIMULATIONJOB', 'SUBMITDATE', 'ID',
+                   'CREATE INDEX VCELL.simjob_submit_id ON VCELL.vc_simulationjob(submitDate, id)');
+  create_if_absent('SIM_OWNERREF', 'VC_SIMULATION', 'OWNERREF', NULL,
+                   'CREATE INDEX VCELL.sim_ownerref ON VCELL.vc_simulation(ownerRef)');
+END;
+/
+
+-- Post-check (read-only).
+COLUMN owner FORMAT A6
+COLUMN status FORMAT A8
+COLUMN tablespace_name FORMAT A16
+SELECT i.owner, i.index_name, i.table_name, c.column_name, c.column_position, i.status, i.tablespace_name
+  FROM dba_indexes i JOIN dba_ind_columns c ON c.index_owner = i.owner AND c.index_name = i.index_name
+ WHERE i.owner = 'VCELL' AND i.index_name IN ('SIMJOB_SUBMIT_ID', 'SIM_OWNERREF')
+ ORDER BY i.index_name, c.column_position;
+EXIT
+```
+
+Undo (`job_query_indexes_undo.sql`, same route):
+
+```sql
+-- undo, as SYSDBA:  sqlplus / as sysdba @/tmp/job_query_indexes_undo.sql ORCLPDB1
+-- Drops only the indexes this change created (by name) that exist; never an equivalent index found by the apply.
 WHENEVER SQLERROR EXIT FAILURE ROLLBACK
 ALTER SESSION SET CONTAINER = &1;
 SET SERVEROUTPUT ON
@@ -795,3 +904,18 @@ SELECT COUNT(*) AS remaining FROM dba_indexes
  WHERE owner = 'VCELL' AND index_name IN ('BMSIM_SIMREF', 'MMSIM_SIMREF', 'SIM_PARENTSIMREF');
 EXIT
 ```
+
+      DBMS_OUTPUT.PUT_LINE('absent ' || p_name);
+    END IF;
+  END;
+BEGIN
+  drop_if_present('SIMJOB_SUBMIT_ID');
+  drop_if_present('SIM_OWNERREF');
+END;
+/
+SELECT COUNT(*) AS remaining FROM dba_indexes
+ WHERE owner = 'VCELL' AND index_name IN ('SIMJOB_SUBMIT_ID', 'SIM_OWNERREF');
+EXIT
+```
+
+If applied: declare the indexes in the Java definitions (as #2315 does in `SQLCreateAllTables`) and regenerate `init.sql`.

@@ -13,6 +13,8 @@ package cbit.vcell.modeldb;
 import cbit.vcell.messaging.db.SimRunRequest;
 import cbit.vcell.messaging.db.SimRunRequestDbDriver;
 import cbit.vcell.messaging.db.SimulationJobDbDriver;
+import cbit.vcell.messaging.db.SimulationJobQueryDbDriver;
+import cbit.vcell.server.SimulationJobQuery;
 import cbit.vcell.messaging.db.SimulationJobTable;
 import cbit.vcell.messaging.db.SimulationRequirements;
 import cbit.vcell.modeldb.ApiAccessToken.AccessTokenStatus;
@@ -41,6 +43,7 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
 
     private UserDbDriver userDB = null;
     private SimulationJobDbDriver jobDB = null;
+    private SimulationJobQueryDbDriver jobQueryDB = null;
     private final SimRunRequestDbDriver runRequestDB = new SimRunRequestDbDriver();
     private static final int SQL_ERROR_CODE_BADCONNECTION = 1010; //??????????????????????????????????????
 
@@ -51,6 +54,7 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
         super(aConFactory);
         userDB = new UserDbDriver();
         jobDB = new SimulationJobDbDriver(aConFactory.getDatabaseSyntax());
+        jobQueryDB = new SimulationJobQueryDbDriver(aConFactory.getDatabaseSyntax());
     }
 
 
@@ -592,6 +596,30 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
             if(bEnableRetry && isBadConnection(con)){
                 conFactory.failed(con, lock);
                 return getSimulationJobStatus(simStatusQuerySpec, false);
+            } else {
+                handle_DataAccessException_SQLException(e);
+                return null; // never gets here;
+            }
+        } finally {
+            conFactory.release(con, lock);
+        }
+    }
+
+
+    /**
+     * One page of simulation jobs, newest first, after the query's position (keyset paging; the v2 job queries,
+     * docs/api-v2-run-control-design.md §2.6). Read-only.
+     */
+    public SimulationJobQuery.Page querySimulationJobs(SimulationJobQuery query, boolean bEnableRetry) throws SQLException, DataAccessException{
+        Object lock = new Object();
+        Connection con = conFactory.getConnection(lock);
+        try {
+            return jobQueryDB.query(con, query);
+        } catch(Throwable e){
+            lg.error("failure in querySimulationJobs()", e);
+            if(bEnableRetry && isBadConnection(con)){
+                conFactory.failed(con, lock);
+                return querySimulationJobs(query, false);
             } else {
                 handle_DataAccessException_SQLException(e);
                 return null; // never gets here;

@@ -4,7 +4,7 @@ Status: **proposed** 2026-11-28; **in progress** 2026-11-30. Built so far: step 
 and D–G (#2283–#2287, #2294–#2296; [`sched-status-guard-proposal.md`](sched-status-guard-proposal.md),
 [`sched-stop-robustness-proposal.md`](sched-stop-robustness-proposal.md)); step 2 (2a #2298, 2b #2303, 2c #2302;
 DDL applied 2026-11-30; [`sched-run-request-proposal.md`](sched-run-request-proposal.md)); step 4 (#2299; §2.2
-"As built in step 4"); step 5a (#2316), run control #1, #3, #12 (§2.7); D-16's capabilities endpoint (#2297). Step 3 is proposed in #2300. It designs plan Phase 5
+"As built in step 4"); step 5a (#2316), run control #1, #3, #12 (§2.7); step 6 (#2317; §2.6 "As built in step 6"); D-16's capabilities endpoint (#2297). Step 3 is proposed in #2300. It designs plan Phase 5
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5) under the rules of
 [`api-style-guide.md`](api-style-guide.md), and follows the pilot's patterns (`GET`/`PUT
 /api/v2/users/me/preferences`, PR #2275: `org.vcell.restq.v2`, `vcell-api-dto`, `vcell-api-mapping`, the
@@ -438,6 +438,56 @@ path and its checks. Where it differs from §2.1–§2.5, or settles what they l
 - **Proposed general D-11 rule:** collections page with `limit` and an opaque `cursor`, and answer
   `{items, nextCursor}`.
 
+**As built in step 6** (`MySimulationJobsResource`, `AdminSimulationJobsResource` in vcell-rest; SQL in
+`SimulationJobQueryDbDriver`; parameters, cursor and page mapping in `SimulationJobQueryMapper`). Where it says more
+than the list above:
+
+- **SQL.** A new driver with bound parameters, not an extension of `SimulationJobDbDriver.getSimpleJobStatus`: that
+  one builds its SQL as text, pages by offset and joins the document links into the job query, which returns one row
+  per linking document version, so a job can repeat. The new one reads the page's job rows (one per job, so the order
+  is strict) and then, in a second statement, the documents that link the page's simulations. It reuses
+  `SimulationJobTable`'s row parser. The RPC query and `SimpleJobStatusQuerySpec` are unchanged (the spec is
+  serialized over RPC without a `serialVersionUID`, so a new field would break older clients).
+- **`document`** is the latest document version that links the simulation: the highest BioModel key (with the
+  application whose math the simulation uses), else the highest MathModel key; null when none does.
+- **`userId`** (admin only) is the user's key, like `ownerId` elsewhere. Items carry `ownerName` but no owner key,
+  so an administrator who sees a name finds the key elsewhere; an `ownerName` filter would be an addition.
+- **`state`** values are matched without case: the generated Java client writes an enum query parameter as the
+  constant's name (`RUNNING`). An unknown value, including `unknown`, is `invalid-value`.
+- **Validation codes** (`FieldError.code`, field = the parameter's name): `invalid-value` (a state, a date without an
+  offset, a non-numeric id, `hasData` other than true/false, an empty `site` or `computeHost`), `out-of-range`
+  (`limit` outside 1–500; a date whose UTC or database-local time, rounded up to a whole second, falls outside the
+  years 1970–9999), `too-long` (`site` or `computeHost` over 100 characters), `invalid-cursor` (including a cursor
+  whose date is outside that range). The caller is resolved first, so an anonymous request with bad parameters is
+  `401`, and a non-administrator's is `403`.
+- **Unreadable rows.** A job row the shared row parser cannot read (an unknown `schedulerStatus`, a NULL `queueID`
+  or `serverID` on old data) is left out of the page, logged at WARN at most once a minute, and paged past: the
+  cursor is the last row *read*, not the last row returned. A page can therefore hold fewer than `limit` items, or
+  none, with a non-null `nextCursor`; clients page until `nextCursor` is null. (A row can't be sent as `unknown`: the
+  server never sends `UNKNOWN`.)
+- **The cursor** is base64url of a versioned `(submitDate, id)`; the date is the database's local wall-clock time.
+  A cursor is a position, not a permission: it only says where to start, and the owner filter still applies.
+- **Dates.** `submittedFrom`/`submittedTo` are converted to the database's local time. On Oracle (`DATE`, whole
+  seconds) a bound with a fraction of a second is rounded inward, which matches comparing exactly. PostgreSQL stores
+  sched's submit dates at midnight (#2310), so tests use whole days and rely on the key for order within a day.
+- **Indexes.** None that the Java definitions declare serves this order, so each page costs what the RPC query costs
+  today (a scan and a top-N sort). Proposed, rehearsed and not applied: `simjob_submit_id` and `sim_ownerref` in
+  [`database-design-patterns.md`](database-design-patterns.md), "Shared-database DDL log"; the document lookup's
+  `bmsim_simref` and `mmsim_simref` come with AccessPolicy (#2315).
+- **Admin check.** `Callers.requireAdmin` resolves the linked user and asks `Callers.isAdmin`, which delegates to
+  `AccessPolicy.isAdmin` (#2315), the single admin check: the database's `admins`, never a token claim, cached per
+  user for 60 s. Granting or revoking admin therefore takes effect within a minute, not on the next request.
+- **`runId` is job 0's run** (P5-1a). Each page also reads every stored task of job 0 of the page's simulations
+  (`Page.job0Tasks`, one statement on `sim_job_task_unique`), and `RunTasks.runOfTask` (#2316) gives each listed task
+  the run of the job-0 start submitted at or before it, in whole seconds (the rule of `membersOfRun`, highest run on a
+  tie; the job's own run if no job-0 task precedes it). `SimulationJobSummaryMapper.toDto` takes the run as an
+  argument instead of deriving it from the job's own task id. `taskId` still shows the job's own task.
+- **Null fields.** `SimulationJobSummary` and `DocumentLink` omit null fields (style §2.2 rule 2), because their
+  generated schemas are not nullable and the response validator refuses an explicit `null`; `nextCursor` is
+  declared nullable and sent as `null`. Step 4's other records will need the same choice when their endpoints are
+  built.
+- **Capabilities.** Not listed in `GET /api/v2/capabilities` yet: Phase 5's feature group is added with step 7 (§7).
+
 ---
 
 ## 3. The event log
@@ -860,7 +910,7 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
 | 3 | Event log store | `EventLogTable`, DbDriver/TopLevel methods (insert with the status update; poll; cleanup), multi-column index helper, `init.sql` regenerated, Oracle DDL, sched writes `simulation-job` events (with JMS unchanged), cleanup job; §5.4 store tests | ~700 | proposed (#2300) |
 | 4 | DTOs and mappers | `org.vcell.api.dto.simulations`/`events` records, catalogue entries, mappers and round-trip tests; style guide amendments (§1.1 stop action, §9.2 `410`, D-11 rule) | ~700 | built (#2299) |
 | 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients. **Depends on:** #2 and #4–#6 need the reachability check of style §10.4 (`AccessPolicy.canReadResults`), which is built in its own step ahead of Phase 3 (plan §5, "AccessPolicy"; decided 2026-11-30). #1, #3 and #12 (start, stop, request) need only owner/admin checks and can be built before it | ~1,000 | 5a built (#2316): #1, #3, #12 (§2.7); #2, #4–#6 wait for `AccessPolicy` |
-| 6 | Job queries | #7, #8 with keyset paging and admin check; tests | ~500 | not started |
+| 6 | Job queries | #7, #8 with keyset paging and admin check; tests | ~500 | built (#2317); proposed indexes not applied (database-design-patterns.md DDL log) |
 | 7 | Events endpoint | #9 (cursor, settle, expiry), export pod writer, announcement #10/#11 and `vc_announcement`; tests | ~800 | not started |
 | 8 | Desktop | v2 `SimulationController` facade in vcell-apiclient, capability check, document-scoped preload, v2 events with v0 fallback, `410` resync; facade tests | ~800 | not started |
 | 9 | vcell-admin CLI | `showjobs` on #8 | ~100 | not started |

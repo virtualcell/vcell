@@ -59,4 +59,25 @@ public class Callers {
     public boolean isAdmin(User user) throws DataAccessException {
         return accessPolicy.isAdmin(user);
     }
+
+    /**
+     * The VCell user linked to the signed-in caller, who must be a VCell administrator ({@link #isAdmin}: listed in the
+     * database's {@code admins}; a role or claim in the token is never consulted).
+     *
+     * @throws ProblemException as {@link #requireLinkedUser}; {@code forbidden} (403) for a user who is not an
+     *                          administrator; {@code internal-error} if the check cannot be read
+     */
+    public User requireAdmin(SecurityIdentity identity) {
+        User user = requireLinkedUser(identity);
+        boolean admin;
+        try {
+            admin = isAdmin(user);
+        } catch (DataAccessException e) {
+            throw new ProblemException(ProblemType.INTERNAL_ERROR, null, null, e);
+        }
+        if (!admin) {
+            throw new ProblemException(ProblemType.FORBIDDEN, "Only VCell administrators may use this endpoint.");
+        }
+        return user;
+    }
 }

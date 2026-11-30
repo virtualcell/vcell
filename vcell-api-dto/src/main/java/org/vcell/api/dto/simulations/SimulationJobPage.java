@@ -15,6 +15,6 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 public record SimulationJobPage(
         @Schema(required = true, description = "The jobs on this page; an empty list when none match.")
         List<SimulationJobSummary> items,
-        @Schema(description = "Opaque cursor of the next page; null on the last page.")
+        @Schema(nullable = true, description = "Opaque cursor of the next page; null on the last page.")
         String nextCursor) {
 }

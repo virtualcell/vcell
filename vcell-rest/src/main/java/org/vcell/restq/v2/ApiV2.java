@@ -19,6 +19,9 @@ public final class ApiV2 {
     /** Swagger tag of what the server itself is and serves (its capabilities, D-16). */
     public static final String TAG_SERVER = "Server";
 
+    /** Swagger tag of operations for VCell administrators only (style guide §5.1 and §5.4: "Admin", last). */
+    public static final String TAG_ADMIN = "Admin";
+
     private ApiV2() {
     }
 

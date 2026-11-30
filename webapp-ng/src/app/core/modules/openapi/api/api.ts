@@ -1,3 +1,6 @@
+export * from './admin.service';
+import { AdminService } from './admin.service';
+export * from './admin.serviceInterface';
 export * from './admin-resource.service';
 import { AdminResourceService } from './admin-resource.service';
 export * from './admin-resource.serviceInterface';
@@ -49,4 +52,4 @@ export * from './vc-image-resource.serviceInterface';
 export * from './vc-info-container-resource.service';
 import { VCInfoContainerResourceService } from './vc-info-container-resource.service';
 export * from './vc-info-container-resource.serviceInterface';
-export const APIS = [AdminResourceService, BioModelResourceService, ExportResourceService, FieldDataResourceService, GeometryResourceService, HelloWorldService, MathModelResourceService, OptimizationResourceService, PublicationResourceService, ServerService, SimulationResourceService, SimulationsService, SolverResourceService, UsersAccountsService, UsersResourceService, VCImageResourceService, VCInfoContainerResourceService];
+export const APIS = [AdminService, AdminResourceService, BioModelResourceService, ExportResourceService, FieldDataResourceService, GeometryResourceService, HelloWorldService, MathModelResourceService, OptimizationResourceService, PublicationResourceService, ServerService, SimulationResourceService, SimulationsService, SolverResourceService, UsersAccountsService, UsersResourceService, VCImageResourceService, VCInfoContainerResourceService];

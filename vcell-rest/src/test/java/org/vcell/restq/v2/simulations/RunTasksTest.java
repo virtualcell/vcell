@@ -93,6 +93,34 @@ public class RunTasksTest {
         assertEquals(1, RunTasks.latestRun(all));
     }
 
+    private static cbit.vcell.server.SimulationJobQuery.Job0Task start(int taskId, long submittedMillis) {
+        return new cbit.vcell.server.SimulationJobQuery.Job0Task(taskId, new Date(T + submittedMillis));
+    }
+
+    @Test
+    public void aListedTaskBelongsToTheRunOfTheJob0StartBeforeIt() {
+        // job 0 ran as run 0 (task 0), run 1 (task 16, a partial start: job 1 got no task) and run 2 (task 32);
+        // job 1's tasks are numbered from its own history, so its task of run 2 is 16 (its own counter says run 1)
+        List<cbit.vcell.server.SimulationJobQuery.Job0Task> job0 = List.of(start(0, 0), start(16, 60_000), start(32, 120_000));
+        assertEquals(2, RunTasks.runOfTask(1, 16, new Date(T + 120_400), job0), "job 1's task of run 2");
+        assertEquals(0, RunTasks.runOfTask(1, 0, new Date(T + 100), job0), "job 1's task of run 0");
+        assertEquals(2, RunTasks.runOfTask(1, 16, new Date(T + 120_000), job0), "same second as job 0: that run");
+        assertEquals(1, RunTasks.runOfTask(0, 16, new Date(T + 60_000), job0), "job 0: its own run");
+    }
+
+    @Test
+    public void aTieInTheSameSecondGoesToTheHigherRun() {
+        List<cbit.vcell.server.SimulationJobQuery.Job0Task> job0 = List.of(start(16, 0), start(32, 300));
+        assertEquals(2, RunTasks.runOfTask(1, 16, new Date(T + 500), job0));
+    }
+
+    @Test
+    public void withoutAPrecedingJob0TaskATaskKeepsItsOwnRun() {
+        assertEquals(3, RunTasks.runOfTask(1, 48, new Date(T), List.of(start(64, 60_000))), "job 0's start is later");
+        assertEquals(3, RunTasks.runOfTask(1, 48, new Date(T), List.of()), "no job 0 rows");
+        assertEquals(3, RunTasks.runOfTask(1, 48, new Date(T), null));
+    }
+
     @Test
     public void aStoredTaskBecomesTheSameDomainJob() {
         SimulationJobStatusPersistent stored = task(3, 48, 0, SchedulerStatus.COMPLETED);
