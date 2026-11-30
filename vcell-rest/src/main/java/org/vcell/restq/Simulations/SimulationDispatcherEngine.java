@@ -118,7 +118,21 @@ public class SimulationDispatcherEngine {
             try {
                 stoppedSimulations.add(simStateMachine.onStopRequest(user, simJobStatus, simulationDatabase, session));
             }catch (UpdateSynchronizationException e){
-                stoppedSimulations.add(simStateMachine.onStopRequest(user, simJobStatus, simulationDatabase, session));
+                // The STOPPED write was refused: the stored row changed since getActiveJobs read it. Retrying with
+                // that stale status would be refused again, and the exception would skip the remaining jobs.
+                // Re-read the job: if it finished (or a newer task replaced it) there is nothing to stop.
+                SimulationJobStatus fresh = simulationDatabase.getLatestSimulationJobStatus(simKey, simJobStatus.getJobIndex());
+                if (fresh == null || !fresh.getSchedulerStatus().isActive() || fresh.getTaskID() != simJobStatus.getTaskID()) {
+                    lg.warn("stop of simKey={}, jobIndex={}, taskID={} skipped: the job is no longer active ({})", simKey,
+                            simJobStatus.getJobIndex(), simJobStatus.getTaskID(), fresh == null ? "no row" : fresh.getSchedulerStatus());
+                    continue;
+                }
+                try {
+                    stoppedSimulations.add(simStateMachine.onStopRequest(user, fresh, simulationDatabase, session));
+                } catch (UpdateSynchronizationException e2) {
+                    lg.warn("stop of simKey={}, jobIndex={}, taskID={} not applied: {}", simKey,
+                            simJobStatus.getJobIndex(), simJobStatus.getTaskID(), e2.getMessage());
+                }
             }
         }
         return stoppedSimulations;

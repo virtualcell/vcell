@@ -79,13 +79,26 @@ public SimulationJobDbDriver(DatabaseSyntax dbSyntax) {
  * @param sql java.lang.String
  */
 private int executeUpdate(Connection con, String sql) throws SQLException {
+	return executeUpdate(con, sql, false);
+}
+
+/**
+ * @param zeroRowsExpected true for the guarded job-status update, where 0 rows means the job is already done in
+ * the database and the caller handles it (docs/sched-stop-robustness-proposal.md, change G); it is then logged at
+ * DEBUG, not as an error with a stack trace. Any other count but 1 is still an error.
+ */
+int executeUpdate(Connection con, String sql, boolean zeroRowsExpected) throws SQLException {
 	Statement s = con.createStatement();
 	try {
         if (lg.isDebugEnabled()) {
             lg.debug("executeUpdate() SQL: '" + sql + "'", new DbDriver.StackTraceGenerationException());
         }
         int numRecordsChanged = s.executeUpdate(sql); // jcs: added logging
-        if (numRecordsChanged != 1) {
+        if (numRecordsChanged == 0 && zeroRowsExpected) {
+            if (lg.isDebugEnabled()) {
+                lg.debug("0 records changed (refused by the done-is-final guard): " + sql);
+            }
+        } else if (numRecordsChanged != 1) {
             lg.error(numRecordsChanged + " records changed: " + sql, new DbDriver.StackTraceGenerationException());
         }
         return numRecordsChanged;
@@ -992,6 +1005,6 @@ public int updateSimulationJobStatus(Connection con, SimulationJobStatusPersiste
 	if (lg.isTraceEnabled()) {
 		lg.trace(sql);			
 	}
-	return executeUpdate(con,sql);
+	return executeUpdate(con,sql,true);
 }
 }

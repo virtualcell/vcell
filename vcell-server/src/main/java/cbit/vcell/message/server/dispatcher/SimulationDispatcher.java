@@ -116,25 +116,29 @@ public class SimulationDispatcher {
 				lg.debug("stop simulation requested for "+vcSimulationIdentifier);
 			}
 			try {
-				simDispatcherEngine.onStopRequest(vcSimulationIdentifier, user, simulationDatabase, dispatcherQueueSession_int);
-			} catch (VCMessagingException | SQLException e) {
-				lg.error("failed to stop simulation "+vcSimulationIdentifier, e);
-				throw new DataAccessException(e.getMessage(),e);
+				try {
+					simDispatcherEngine.onStopRequest(vcSimulationIdentifier, user, simulationDatabase, dispatcherQueueSession_int);
+				} catch (VCMessagingException | SQLException e) {
+					lg.error("failed to stop simulation "+vcSimulationIdentifier, e);
+					throw new DataAccessException(e.getMessage(),e);
+				}
+				SimulationStatus simulationStatus = simulationDatabase.getSimulationStatus(vcSimulationIdentifier.getSimulationKey());
+				if (lg.isDebugEnabled()) {
+					lg.debug("stopped simulation processed for "+vcSimulationIdentifier+", status="+simulationStatus);
+				}
+				return simulationStatus;
+			} finally {
+				// kill the batch jobs even if recording the stop failed: a stop must not leave solvers running
+				// (docs/sched-stop-robustness-proposal.md, change D)
+				try {
+					String htcJobNameSubstring = "_"+vcSimulationIdentifier.getSimulationKey()+"_";
+					if (lg.isTraceEnabled()) lg.trace("killing batch jobs with jobName substring of "+htcJobNameSubstring);
+					htcProxy.killJobs(htcJobNameSubstring);
+					if (lg.isTraceEnabled()) lg.trace("killed batch jobs with jobName substring of "+htcJobNameSubstring);
+				}catch (Exception e) {
+					lg.error("failed to kill one or more simulation jobs for Simid "+vcSimulationIdentifier.getSimulationKey(), e);
+				}
 			}
-			SimulationStatus simulationStatus = simulationDatabase.getSimulationStatus(vcSimulationIdentifier.getSimulationKey());
-			if (lg.isDebugEnabled()) {
-				lg.debug("stopped simulation processed for "+vcSimulationIdentifier+", status="+simulationStatus);
-			}
-			
-			try {
-				String htcJobNameSubstring = "_"+vcSimulationIdentifier.getSimulationKey()+"_";
-				if (lg.isTraceEnabled()) lg.trace("killing batch jobs with jobName substring of "+htcJobNameSubstring);
-				htcProxy.killJobs(htcJobNameSubstring);
-				if (lg.isTraceEnabled()) lg.trace("killed batch jobs with jobName substring of "+htcJobNameSubstring);
-			}catch (Exception e) {
-				lg.error("failed to kill one or more simulation jobs for Simid "+vcSimulationIdentifier.getSimulationKey(), e);
-			}
-			return simulationStatus;
 		}
 
 		@Override
