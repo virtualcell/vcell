@@ -2,6 +2,11 @@ package cbit.vcell.messaging.db;
 
 import cbit.vcell.messaging.db.SimRunRequest.Kind;
 import cbit.vcell.messaging.db.SimRunRequest.State;
+import cbit.vcell.modeldb.AbstractDBTopLevel;
+import cbit.vcell.modeldb.AdminDBTopLevel;
+import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.appender.WriterAppender;
+import org.apache.logging.log4j.core.layout.PatternLayout;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
@@ -11,14 +16,18 @@ import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
+import org.vcell.db.ConnectionFactory;
 import org.vcell.db.DatabaseSyntax;
+import org.vcell.db.KeyFactory;
 import org.vcell.util.ObjectNotFoundException;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.VCellServerID;
 
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
@@ -85,10 +94,11 @@ public class SimRunRequestSqlTest {
 
 	@Test
 	public void oracle() throws Exception {
-		try (Connection con = DriverManager.getConnection(
-				"jdbc:oracle:thin:@//" + oracle.getHost() + ":" + oracle.getMappedPort(1521) + "/FREEPDB1", "system", PASSWORD)) {
+		String url = "jdbc:oracle:thin:@//" + oracle.getHost() + ":" + oracle.getMappedPort(1521) + "/FREEPDB1";
+		try (Connection con = DriverManager.getConnection(url, "system", PASSWORD)) {
 			checkAll(con, DatabaseSyntax.ORACLE);
 		}
+		pollFailureIsQuietAndNotRetried(url, "system", DatabaseSyntax.ORACLE);
 	}
 
 	@Test
@@ -96,6 +106,7 @@ public class SimRunRequestSqlTest {
 		try (Connection con = DriverManager.getConnection(postgres.getJdbcUrl(), "vcell", PASSWORD)) {
 			checkAll(con, DatabaseSyntax.POSTGRES);
 		}
+		pollFailureIsQuietAndNotRetried(postgres.getJdbcUrl(), "vcell", DatabaseSyntax.POSTGRES);
 	}
 
 	private static void checkAll(Connection con, DatabaseSyntax syntax) throws Exception {
@@ -191,7 +202,13 @@ public class SimRunRequestSqlTest {
 		driver.insertSimRunRequest(con, key(302), key(31), SITE_A, Kind.STOP, key(30), 7);
 
 		assertTrue(driver.completeSimRunRequest(con, key(301), State.ACCEPTED, 2, null, "started"), syntax + ": first decision");
-		assertFalse(driver.completeSimRunRequest(con, key(301), State.REJECTED, 9, "simulation-running", "late"), syntax + ": second decision");
+		assertFalse(driver.completeSimRunRequest(con, key(301), State.REJECTED, 9, "simulation-running", "late"), syntax + ": a different second decision");
+		assertFalse(driver.completeSimRunRequest(con, key(301), State.ACCEPTED, 3, null, "started"), syntax + ": same state, different run");
+		assertFalse(driver.completeSimRunRequest(con, key(301), State.ACCEPTED, 2, "simulation-running", "started"), syntax + ": same state, different problem");
+		// the same decision again (a retry after a lost commit reply) reports success; the detail is not compared
+		assertTrue(driver.completeSimRunRequest(con, key(301), State.ACCEPTED, 2, null, "started"), syntax + ": identical repeat");
+		assertTrue(driver.completeSimRunRequest(con, key(301), State.ACCEPTED, 2, null, "other detail"), syntax + ": repeat, other detail");
+		assertTrue(driver.completeSimRunRequest(con, key(301), State.ACCEPTED, null, null, null), syntax + ": repeat, run unchanged");
 		SimRunRequest accepted = driver.getSimRunRequest(con, key(301));
 		assertEquals(State.ACCEPTED, accepted.state(), syntax + ": the first decision stands");
 		assertEquals(2, accepted.runID(), syntax.toString());
@@ -211,6 +228,9 @@ public class SimRunRequestSqlTest {
 		assertFalse(driver.completeSimRunRequest(con, key(399), State.ACCEPTED, 1, null, null), syntax + ": missing row");
 		assertThrows(IllegalArgumentException.class,
 				() -> driver.completeSimRunRequest(con, key(301), State.PENDING, null, null, null), "PENDING is not a decision");
+		String problem33Chars66Bytes = "é".repeat(33);
+		assertThrows(IllegalArgumentException.class,
+				() -> driver.completeSimRunRequest(con, key(301), State.REJECTED, null, problem33Chars66Bytes, null), "problem over 64 bytes");
 		assertEquals(List.of(), ids(driver.getPendingSimRunRequests(con, SITE_A, 50)), syntax + ": decided rows are not pending");
 	}
 
@@ -277,6 +297,79 @@ public class SimRunRequestSqlTest {
 				() -> driver.insertSimRunRequest(con, key(702), key(71), SITE_A, Kind.START, key(79), null), syntax + ": no such requester (foreign key)");
 		assertNull(driver.getSimRunRequest(con, key(701)), syntax.toString());
 		assertNull(driver.getSimRunRequest(con, key(702)), syntax.toString());
+
+		// another integrity error (a duplicate key) is not "not found": it propagates as an SQLException
+		driver.insertSimRunRequest(con, key(703), key(71), SITE_A, Kind.START, key(70), null);
+		SQLException duplicate = assertThrows(SQLException.class,
+				() -> driver.insertSimRunRequest(con, key(703), key(71), SITE_A, Kind.START, key(70), null), syntax + ": duplicate key");
+		assertFalse(SimRunRequestDbDriver.isForeignKeyViolation(duplicate), syntax + ": " + duplicate.getSQLState() + "/" + duplicate.getErrorCode());
+		// a NOT NULL violation (as a stray writer would cause) is not a foreign-key violation either
+		SQLException notNull = assertThrows(SQLException.class,
+				() -> update(con, "INSERT INTO vc_simrunrequest (id, simRef, serverID, kind, ownerRef, requesterRef, state, createDate)"
+						+ " VALUES (704, 71, 'SITEA', NULL, 70, 70, 'PENDING', current_timestamp)"), syntax + ": NOT NULL");
+		assertFalse(SimRunRequestDbDriver.isForeignKeyViolation(notNull), syntax + ": " + notNull.getSQLState() + "/" + notNull.getErrorCode());
+		driver.completeSimRunRequest(con, key(703), State.REJECTED, null, "test", null);
+	}
+
+	/**
+	 * sched's poll through AdminDBTopLevel, with the table gone (missing DDL or grant): it throws once, logs no ERROR
+	 * and does not retry. Runs last: it drops the table.
+	 */
+	private static void pollFailureIsQuietAndNotRetried(String url, String dbUser, DatabaseSyntax syntax) throws Exception {
+		try (Connection con = DriverManager.getConnection(url, dbUser, PASSWORD); Statement stmt = con.createStatement()) {
+			stmt.executeUpdate("DROP TABLE vc_simrunrequest");
+		}
+		CountingConnectionFactory conFactory = new CountingConnectionFactory(url, dbUser, syntax);
+		AdminDBTopLevel adminDbTopLevel = new AdminDBTopLevel(conFactory);
+
+		StringWriter logOutput = new StringWriter();
+		WriterAppender appender = WriterAppender.newBuilder().setTarget(logOutput).setName("SimRunRequestSqlTest-" + syntax)
+				.setLayout(PatternLayout.newBuilder().withPattern("%level %logger %msg%n").build()).build();
+		appender.start();
+		LoggerContext context = LoggerContext.getContext(false);
+		org.apache.logging.log4j.core.Logger adminLogger = (org.apache.logging.log4j.core.Logger) AbstractDBTopLevel.lg;
+		org.apache.logging.log4j.core.Logger driverLogger = context.getLogger(SimRunRequestDbDriver.class.getName());
+		context.getConfiguration().addLoggerAppender(adminLogger, appender);
+		context.getConfiguration().addLoggerAppender(driverLogger, appender);
+		context.updateLoggers();
+		try {
+			assertThrows(SQLException.class, () -> adminDbTopLevel.getPendingSimRunRequests(SITE_A, 50), syntax + ": poll of a missing table");
+		} finally {
+			context.getConfiguration().getLoggerConfig(adminLogger.getName()).removeAppender(appender.getName());
+			context.getConfiguration().getLoggerConfig(driverLogger.getName()).removeAppender(appender.getName());
+			context.updateLoggers();
+			appender.stop();
+		}
+		assertEquals(1, conFactory.connections, syntax + ": one connection, no retry");
+		assertEquals(0, conFactory.failures, syntax + ": the connection is not reported bad");
+		assertFalse(logOutput.toString().contains("ERROR"), syntax + ": no ERROR logged:\n" + logOutput);
+	}
+
+	/** One fresh JDBC connection per call, counted. */
+	private static final class CountingConnectionFactory implements ConnectionFactory {
+		private final String url;
+		private final String dbUser;
+		private final DatabaseSyntax syntax;
+		int connections = 0;
+		int failures = 0;
+
+		CountingConnectionFactory(String url, String dbUser, DatabaseSyntax syntax) {
+			this.url = url;
+			this.dbUser = dbUser;
+			this.syntax = syntax;
+		}
+
+		@Override public Connection getConnection(Object lock) throws SQLException {
+			connections++;
+			Connection con = DriverManager.getConnection(url, dbUser, PASSWORD);
+			con.setAutoCommit(false);
+			return con;
+		}
+		@Override public void failed(Connection con, Object lock) throws SQLException { failures++; release(con, lock); }
+		@Override public void release(Connection con, Object lock) throws SQLException { if (!con.isClosed()) con.close(); }
+		@Override public void close() { }
+		@Override public KeyFactory getKeyFactory() { throw new UnsupportedOperationException("not needed by the poll"); }
+		@Override public DatabaseSyntax getDatabaseSyntax() { return syntax; }
 	}
 
 	private static KeyValue key(long id) {
