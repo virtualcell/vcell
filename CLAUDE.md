@@ -6,7 +6,7 @@ Computational cell biology simulation platform (since 1997). Java monorepo with 
 **License:** MIT
 **Main branch:** `master`
 
-**Active refactor:** the `/api/v0` → `/api/v2` REST migration, [docs/api-v0-to-v1-migration-plan.md](docs/api-v0-to-v1-migration-plan.md). Review rounds follow the `refactor-review` skill (plan §5.2).
+**Active refactor:** the `/api/v0` → `/api/v2` REST migration, [docs/api-v0-to-v1-migration-plan.md](docs/api-v0-to-v1-migration-plan.md). Its documents are listed in [docs/api-v2-migration-manifest.md](docs/api-v2-migration-manifest.md). Review rounds follow the `refactor-review` skill (plan §5.2).
 
 ## Build & Test
 

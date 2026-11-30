@@ -555,8 +555,12 @@ The procedure is the lead architect's Claude Code skill `refactor-review` (`~/.c
 agents `correctness-reviewer` and `plan-conformance-reviewer` (`~/.claude/agents/`). The parts that hold
 for anyone reviewing this migration, agent or human:
 
-1. **Independent and read-only.** Reviewers read a clean checkout. They get the code, the documents and
-   the decisions, but not the author's conclusions. They report only to the author.
+1. **Independent and read-only.** Reviewers read a clean checkout. They get the code, the decisions, and
+   the documents listed in the manifest [`api-v2-migration-manifest.md`](api-v2-migration-manifest.md),
+   but not the author's conclusions. They report only to the author.
+   - The manifest is the one list of documents that matter for this initiative. A PR that adds a
+     governing document adds it there.
+   - A decision not yet in a merged document is listed there until it is.
 2. **Every finding is verified against the code before anything changes.** A finding is recorded as
    confirmed, refuted (with the reason), or needing the lead architect.
 3. **Fixes and corrections are PRs; drift is a question.**
