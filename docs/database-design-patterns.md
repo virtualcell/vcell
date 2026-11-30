@@ -392,6 +392,12 @@ arrived with a request are the caller's own statement and are never trusted for 
 the pattern: test-suite operations (other than the geometry lookup any user may run) are allowed for the VCell test
 account, which the desktop's testing framework uses, and for listed administrators.
 
+For `/api/v2`, the check is `AccessPolicy.isAdmin` (`org.vcell.access.AccessPolicy`, vcell-server): all `/api/v2` admin
+checks go through it. Admin status is cached for 60 s, so granting or revoking admin takes effect within a minute
+(accepted by the lead architect 2026-11-30). Sched's per-scan exemption (`RunRequestProcessor.isAdmin`) and v1's usage
+summary (`AdminRestService`) keep their own checks until changed under the sched review gate or retired with v1
+(style guide §10.7).
+
 ## Summary: Creating a New Operational Table
 
 To add a new table following VCell conventions (e.g., `vc_optjob`):
