@@ -562,6 +562,8 @@ So:
 
 ### 4.2 pyvcell
 
+**Release cadence (lead architect, 2026-11-30):** pyvcell changes land on pyvcell's `main` as each vcell step needs them, but pyvcell releases do not track the intermediate steps of the refactor. Those steps stay on dev (the database they share with prod follows the rule in [`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.5), and released pyvcell talks to prod, so pyvcell is released once the migration settles, not per step.
+
 pyvcell is generated from its own trimmed spec (`scripts/openapi.yaml`, generator 7.20.0), not from
 `tools/openapi.yaml`. Changes, in pyvcell's repository:
 
