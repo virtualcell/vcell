@@ -604,7 +604,7 @@ merges:
 | Round | Date | Trigger | Scope (merged since / PRs) | Outcome |
 |---|---|---|---|---|
 | 1 | 2026-11-28 | request (plan review) | the work up to the plan review | plan corrections #2265; follow-ups issue #2266; security findings handled privately |
-| 2 | 2026-11-30 | request; catch-up (18 PRs incl. sched fixes) | since 2026-11-28 15:16Z (#2263–#2287; pyvcell #70, #72; vcell-fluxcd #71), plus proposals #2279 and #2288 | in progress |
+| 2 | 2026-11-30 | request; catch-up (18 PRs incl. sched fixes) | since 2026-11-28 15:16Z (#2263–#2287; pyvcell #70, #72; vcell-fluxcd #71), plus proposals #2279 and #2288 | 5 correctness findings confirmed (2 bugs in sched: a stop regression from A, a dispatch race), 1 possible (preference byte length), 1 harmless; 13 conformance findings confirmed. Sched proposal #2290; docs corrections #2291; fixes folded into #2279 and #2288; this manifest. 0 refuted. Not covered: pyvcell #72 and vcell-fluxcd #71 by the correctness reviewer (its `gh` was blocked) |
 
 ---
 
