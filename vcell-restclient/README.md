@@ -191,6 +191,12 @@ Class | Method | HTTP request | Description
 *SimulationResourceApi* | [**startSimulationWithHttpInfo**](docs/SimulationResourceApi.md#startSimulationWithHttpInfo) | **POST** /api/v1/Simulation/{simID}/startSimulation | Start a simulation.
 *SimulationResourceApi* | [**stopSimulation**](docs/SimulationResourceApi.md#stopSimulation) | **POST** /api/v1/Simulation/{simID}/stopSimulation | Stop a simulation.
 *SimulationResourceApi* | [**stopSimulationWithHttpInfo**](docs/SimulationResourceApi.md#stopSimulationWithHttpInfo) | **POST** /api/v1/Simulation/{simID}/stopSimulation | Stop a simulation.
+*SimulationsApi* | [**getSimulationRunRequest**](docs/SimulationsApi.md#getSimulationRunRequest) | **GET** /api/v2/simulations/{simulationId}/run-requests/{requestId} | Get a run request
+*SimulationsApi* | [**getSimulationRunRequestWithHttpInfo**](docs/SimulationsApi.md#getSimulationRunRequestWithHttpInfo) | **GET** /api/v2/simulations/{simulationId}/run-requests/{requestId} | Get a run request
+*SimulationsApi* | [**startSimulationRun**](docs/SimulationsApi.md#startSimulationRun) | **POST** /api/v2/simulations/{simulationId}/runs | Start a run of a simulation
+*SimulationsApi* | [**startSimulationRunWithHttpInfo**](docs/SimulationsApi.md#startSimulationRunWithHttpInfo) | **POST** /api/v2/simulations/{simulationId}/runs | Start a run of a simulation
+*SimulationsApi* | [**stopSimulationRun**](docs/SimulationsApi.md#stopSimulationRun) | **POST** /api/v2/simulations/{simulationId}/runs/{runId}/stop | Stop a run of a simulation
+*SimulationsApi* | [**stopSimulationRunWithHttpInfo**](docs/SimulationsApi.md#stopSimulationRunWithHttpInfo) | **POST** /api/v2/simulations/{simulationId}/runs/{runId}/stop | Stop a run of a simulation
 *SolverResourceApi* | [**getFVSolverInputFromSBML**](docs/SolverResourceApi.md#getFVSolverInputFromSBML) | **POST** /api/v1/solver/getFVSolverInput | Retrieve finite volume input from SBML spatial model.
 *SolverResourceApi* | [**getFVSolverInputFromSBMLWithHttpInfo**](docs/SolverResourceApi.md#getFVSolverInputFromSBMLWithHttpInfo) | **POST** /api/v1/solver/getFVSolverInput | Retrieve finite volume input from SBML spatial model.
 *SolverResourceApi* | [**getFVSolverInputFromVCML**](docs/SolverResourceApi.md#getFVSolverInputFromVCML) | **POST** /api/v1/solver/getFVSolverInputFromVCML | Retrieve finite volume input from SBML spatial model.

@@ -16,11 +16,11 @@
  */
 export interface FieldError { 
     /**
-     * Path of the field in the request body, for example \'preferences[2].value\'.
+     * Path of the field in the request body, for example \'preferences[2].value\', or the name of a path parameter, for example \'simulationId\'.
      */
     field: string;
     /**
-     * Stable machine-readable reason: \'required\', \'too-long\' or \'duplicate\'. Clients branch on this, not on the message.
+     * Stable machine-readable reason: \'required\', \'too-long\', \'duplicate\' or \'invalid-id\' (a path id not of the id\'s form). Clients branch on this, not on the message; more codes may be added.
      */
     code: string;
     /**

@@ -83,6 +83,7 @@ docs/SimulationQueueEntryStatusRecord.md
 docs/SimulationQueueID.md
 docs/SimulationResourceApi.md
 docs/SimulationStatusPersistentRecord.md
+docs/SimulationsApi.md
 docs/SolverResourceApi.md
 docs/SourceModel.md
 docs/SpatialSelection.md
@@ -136,6 +137,7 @@ src/main/java/org/vcell/restclient/api/OptimizationResourceApi.java
 src/main/java/org/vcell/restclient/api/PublicationResourceApi.java
 src/main/java/org/vcell/restclient/api/ServerApi.java
 src/main/java/org/vcell/restclient/api/SimulationResourceApi.java
+src/main/java/org/vcell/restclient/api/SimulationsApi.java
 src/main/java/org/vcell/restclient/api/SolverResourceApi.java
 src/main/java/org/vcell/restclient/api/UsersAccountsApi.java
 src/main/java/org/vcell/restclient/api/UsersResourceApi.java
@@ -241,4 +243,5 @@ src/main/java/org/vcell/restclient/model/Vcellopt.java
 src/main/java/org/vcell/restclient/model/VcelloptStatus.java
 src/main/java/org/vcell/restclient/model/VersionRep.java
 src/test/java/org/vcell/restclient/api/ServerApiTest.java
+src/test/java/org/vcell/restclient/api/SimulationsApiTest.java
 src/test/java/org/vcell/restclient/api/UsersAccountsApiTest.java
