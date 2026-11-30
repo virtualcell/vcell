@@ -56,15 +56,15 @@ class AdminApi:
     @validate_call
     def list_simulation_jobs(
         self,
-        compute_host: Annotated[Optional[StrictStr], Field(description="Only jobs that ran on this compute host, ignoring case.")] = None,
+        compute_host: Annotated[Optional[Annotated[str, Field(strict=True, max_length=100)]], Field(description="Only jobs that ran on this compute host, ignoring case.")] = None,
         cursor: Annotated[Optional[StrictStr], Field(description="Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.")] = None,
         has_data: Annotated[Optional[StrictBool], Field(description="Only jobs that have (true) or have not (false) written results that can be read.")] = None,
         limit: Annotated[Optional[Annotated[int, Field(le=500, strict=True, ge=1)]], Field(description="The most jobs on one page, from 1 to 500.")] = None,
         simulation_id: Annotated[Optional[StrictStr], Field(description="Only jobs of this simulation.")] = None,
-        site: Annotated[Optional[StrictStr], Field(description="Only jobs of this VCell site, ignoring case.")] = None,
+        site: Annotated[Optional[Annotated[str, Field(strict=True, max_length=100)]], Field(description="Only jobs of this VCell site, ignoring case.")] = None,
         state: Annotated[Optional[List[JobState]], Field(description="Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.")] = None,
-        submitted_from: Annotated[Optional[datetime], Field(description="Only jobs submitted at or after this time (RFC 3339, with an offset). Submit times are kept in whole seconds.")] = None,
-        submitted_to: Annotated[Optional[datetime], Field(description="Only jobs submitted at or before this time (RFC 3339, with an offset).")] = None,
+        submitted_from: Annotated[Optional[datetime], Field(description="Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds.")] = None,
+        submitted_to: Annotated[Optional[datetime], Field(description="Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).")] = None,
         task_id: Annotated[Optional[StrictStr], Field(description="Only jobs with this task id.")] = None,
         user_id: Annotated[Optional[StrictStr], Field(description="Only jobs of simulations this user owns: the user's VCell id (key).")] = None,
         _request_timeout: Union[
@@ -82,7 +82,7 @@ class AdminApi:
     ) -> SimulationJobPage:
         """List all users' simulation jobs
 
-        Returns the simulation jobs of every user, for administrators: one item per job, with its simulation, the latest document that links it and the owner's user name. Newest first, by submit date and then by job; a page holds at most 'limit' jobs (default 100, at most 500). To read the next page, pass the response's nextCursor as 'cursor' with the same filters; nextCursor is null on the last page. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Administrators may also filter by owner (userId), site, compute host and task id. Requires a VCell administrator, as recorded in VCell's database (not a role in the token). Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked); any other user gets 403 (forbidden).
+        Returns the simulation jobs of every user, for administrators: one item per job, with its simulation, the latest document that links it and the owner's user name. Newest first, by submit date and then by job; a page holds at most 'limit' jobs (default 100, at most 500). To read the next page, pass the response's nextCursor as 'cursor' with the same filters; nextCursor is null on the last page. A page can hold fewer jobs than 'limit', even none, while nextCursor is not null (a stored job this server cannot read is left out), so page until nextCursor is null. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Administrators may also filter by owner (userId), site, compute host and task id. Requires a VCell administrator, as recorded in VCell's database (not a role in the token). Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked); any other user gets 403 (forbidden).
 
         :param compute_host: Only jobs that ran on this compute host, ignoring case.
         :type compute_host: str
@@ -98,9 +98,9 @@ class AdminApi:
         :type site: str
         :param state: Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.
         :type state: List[JobState]
-        :param submitted_from: Only jobs submitted at or after this time (RFC 3339, with an offset). Submit times are kept in whole seconds.
+        :param submitted_from: Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds.
         :type submitted_from: datetime
-        :param submitted_to: Only jobs submitted at or before this time (RFC 3339, with an offset).
+        :param submitted_to: Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).
         :type submitted_to: datetime
         :param task_id: Only jobs with this task id.
         :type task_id: str
@@ -168,15 +168,15 @@ class AdminApi:
     @validate_call
     def list_simulation_jobs_with_http_info(
         self,
-        compute_host: Annotated[Optional[StrictStr], Field(description="Only jobs that ran on this compute host, ignoring case.")] = None,
+        compute_host: Annotated[Optional[Annotated[str, Field(strict=True, max_length=100)]], Field(description="Only jobs that ran on this compute host, ignoring case.")] = None,
         cursor: Annotated[Optional[StrictStr], Field(description="Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.")] = None,
         has_data: Annotated[Optional[StrictBool], Field(description="Only jobs that have (true) or have not (false) written results that can be read.")] = None,
         limit: Annotated[Optional[Annotated[int, Field(le=500, strict=True, ge=1)]], Field(description="The most jobs on one page, from 1 to 500.")] = None,
         simulation_id: Annotated[Optional[StrictStr], Field(description="Only jobs of this simulation.")] = None,
-        site: Annotated[Optional[StrictStr], Field(description="Only jobs of this VCell site, ignoring case.")] = None,
+        site: Annotated[Optional[Annotated[str, Field(strict=True, max_length=100)]], Field(description="Only jobs of this VCell site, ignoring case.")] = None,
         state: Annotated[Optional[List[JobState]], Field(description="Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.")] = None,
-        submitted_from: Annotated[Optional[datetime], Field(description="Only jobs submitted at or after this time (RFC 3339, with an offset). Submit times are kept in whole seconds.")] = None,
-        submitted_to: Annotated[Optional[datetime], Field(description="Only jobs submitted at or before this time (RFC 3339, with an offset).")] = None,
+        submitted_from: Annotated[Optional[datetime], Field(description="Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds.")] = None,
+        submitted_to: Annotated[Optional[datetime], Field(description="Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).")] = None,
         task_id: Annotated[Optional[StrictStr], Field(description="Only jobs with this task id.")] = None,
         user_id: Annotated[Optional[StrictStr], Field(description="Only jobs of simulations this user owns: the user's VCell id (key).")] = None,
         _request_timeout: Union[
@@ -194,7 +194,7 @@ class AdminApi:
     ) -> ApiResponse[SimulationJobPage]:
         """List all users' simulation jobs
 
-        Returns the simulation jobs of every user, for administrators: one item per job, with its simulation, the latest document that links it and the owner's user name. Newest first, by submit date and then by job; a page holds at most 'limit' jobs (default 100, at most 500). To read the next page, pass the response's nextCursor as 'cursor' with the same filters; nextCursor is null on the last page. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Administrators may also filter by owner (userId), site, compute host and task id. Requires a VCell administrator, as recorded in VCell's database (not a role in the token). Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked); any other user gets 403 (forbidden).
+        Returns the simulation jobs of every user, for administrators: one item per job, with its simulation, the latest document that links it and the owner's user name. Newest first, by submit date and then by job; a page holds at most 'limit' jobs (default 100, at most 500). To read the next page, pass the response's nextCursor as 'cursor' with the same filters; nextCursor is null on the last page. A page can hold fewer jobs than 'limit', even none, while nextCursor is not null (a stored job this server cannot read is left out), so page until nextCursor is null. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Administrators may also filter by owner (userId), site, compute host and task id. Requires a VCell administrator, as recorded in VCell's database (not a role in the token). Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked); any other user gets 403 (forbidden).
 
         :param compute_host: Only jobs that ran on this compute host, ignoring case.
         :type compute_host: str
@@ -210,9 +210,9 @@ class AdminApi:
         :type site: str
         :param state: Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.
         :type state: List[JobState]
-        :param submitted_from: Only jobs submitted at or after this time (RFC 3339, with an offset). Submit times are kept in whole seconds.
+        :param submitted_from: Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds.
         :type submitted_from: datetime
-        :param submitted_to: Only jobs submitted at or before this time (RFC 3339, with an offset).
+        :param submitted_to: Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).
         :type submitted_to: datetime
         :param task_id: Only jobs with this task id.
         :type task_id: str
@@ -280,15 +280,15 @@ class AdminApi:
     @validate_call
     def list_simulation_jobs_without_preload_content(
         self,
-        compute_host: Annotated[Optional[StrictStr], Field(description="Only jobs that ran on this compute host, ignoring case.")] = None,
+        compute_host: Annotated[Optional[Annotated[str, Field(strict=True, max_length=100)]], Field(description="Only jobs that ran on this compute host, ignoring case.")] = None,
         cursor: Annotated[Optional[StrictStr], Field(description="Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.")] = None,
         has_data: Annotated[Optional[StrictBool], Field(description="Only jobs that have (true) or have not (false) written results that can be read.")] = None,
         limit: Annotated[Optional[Annotated[int, Field(le=500, strict=True, ge=1)]], Field(description="The most jobs on one page, from 1 to 500.")] = None,
         simulation_id: Annotated[Optional[StrictStr], Field(description="Only jobs of this simulation.")] = None,
-        site: Annotated[Optional[StrictStr], Field(description="Only jobs of this VCell site, ignoring case.")] = None,
+        site: Annotated[Optional[Annotated[str, Field(strict=True, max_length=100)]], Field(description="Only jobs of this VCell site, ignoring case.")] = None,
         state: Annotated[Optional[List[JobState]], Field(description="Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.")] = None,
-        submitted_from: Annotated[Optional[datetime], Field(description="Only jobs submitted at or after this time (RFC 3339, with an offset). Submit times are kept in whole seconds.")] = None,
-        submitted_to: Annotated[Optional[datetime], Field(description="Only jobs submitted at or before this time (RFC 3339, with an offset).")] = None,
+        submitted_from: Annotated[Optional[datetime], Field(description="Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds.")] = None,
+        submitted_to: Annotated[Optional[datetime], Field(description="Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).")] = None,
         task_id: Annotated[Optional[StrictStr], Field(description="Only jobs with this task id.")] = None,
         user_id: Annotated[Optional[StrictStr], Field(description="Only jobs of simulations this user owns: the user's VCell id (key).")] = None,
         _request_timeout: Union[
@@ -306,7 +306,7 @@ class AdminApi:
     ) -> RESTResponseType:
         """List all users' simulation jobs
 
-        Returns the simulation jobs of every user, for administrators: one item per job, with its simulation, the latest document that links it and the owner's user name. Newest first, by submit date and then by job; a page holds at most 'limit' jobs (default 100, at most 500). To read the next page, pass the response's nextCursor as 'cursor' with the same filters; nextCursor is null on the last page. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Administrators may also filter by owner (userId), site, compute host and task id. Requires a VCell administrator, as recorded in VCell's database (not a role in the token). Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked); any other user gets 403 (forbidden).
+        Returns the simulation jobs of every user, for administrators: one item per job, with its simulation, the latest document that links it and the owner's user name. Newest first, by submit date and then by job; a page holds at most 'limit' jobs (default 100, at most 500). To read the next page, pass the response's nextCursor as 'cursor' with the same filters; nextCursor is null on the last page. A page can hold fewer jobs than 'limit', even none, while nextCursor is not null (a stored job this server cannot read is left out), so page until nextCursor is null. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Administrators may also filter by owner (userId), site, compute host and task id. Requires a VCell administrator, as recorded in VCell's database (not a role in the token). Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked); any other user gets 403 (forbidden).
 
         :param compute_host: Only jobs that ran on this compute host, ignoring case.
         :type compute_host: str
@@ -322,9 +322,9 @@ class AdminApi:
         :type site: str
         :param state: Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.
         :type state: List[JobState]
-        :param submitted_from: Only jobs submitted at or after this time (RFC 3339, with an offset). Submit times are kept in whole seconds.
+        :param submitted_from: Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds.
         :type submitted_from: datetime
-        :param submitted_to: Only jobs submitted at or before this time (RFC 3339, with an offset).
+        :param submitted_to: Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).
         :type submitted_to: datetime
         :param task_id: Only jobs with this task id.
         :type task_id: str

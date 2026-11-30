@@ -83,7 +83,7 @@ public class AdminApi {
 
   /**
    * List all users&#39; simulation jobs
-   * Returns the simulation jobs of every user, for administrators: one item per job, with its simulation, the latest document that links it and the owner&#39;s user name. Newest first, by submit date and then by job; a page holds at most &#39;limit&#39; jobs (default 100, at most 500). To read the next page, pass the response&#39;s nextCursor as &#39;cursor&#39; with the same filters; nextCursor is null on the last page. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Administrators may also filter by owner (userId), site, compute host and task id. Requires a VCell administrator, as recorded in VCell&#39;s database (not a role in the token). Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked); any other user gets 403 (forbidden).
+   * Returns the simulation jobs of every user, for administrators: one item per job, with its simulation, the latest document that links it and the owner&#39;s user name. Newest first, by submit date and then by job; a page holds at most &#39;limit&#39; jobs (default 100, at most 500). To read the next page, pass the response&#39;s nextCursor as &#39;cursor&#39; with the same filters; nextCursor is null on the last page. A page can hold fewer jobs than &#39;limit&#39;, even none, while nextCursor is not null (a stored job this server cannot read is left out), so page until nextCursor is null. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Administrators may also filter by owner (userId), site, compute host and task id. Requires a VCell administrator, as recorded in VCell&#39;s database (not a role in the token). Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked); any other user gets 403 (forbidden).
    * @param computeHost Only jobs that ran on this compute host, ignoring case. (optional)
    * @param cursor Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page. (optional)
    * @param hasData Only jobs that have (true) or have not (false) written results that can be read. (optional)
@@ -91,8 +91,8 @@ public class AdminApi {
    * @param simulationId Only jobs of this simulation. (optional)
    * @param site Only jobs of this VCell site, ignoring case. (optional)
    * @param state Only jobs in one of these states; repeat the parameter for several (state&#x3D;running&amp;state&#x3D;queued). Default: all states. (optional
-   * @param submittedFrom Only jobs submitted at or after this time (RFC 3339, with an offset). Submit times are kept in whole seconds. (optional)
-   * @param submittedTo Only jobs submitted at or before this time (RFC 3339, with an offset). (optional)
+   * @param submittedFrom Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds. (optional)
+   * @param submittedTo Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999). (optional)
    * @param taskId Only jobs with this task id. (optional)
    * @param userId Only jobs of simulations this user owns: the user&#39;s VCell id (key). (optional)
    * @return org.vcell.api.dto.simulations.SimulationJobPage
@@ -105,7 +105,7 @@ public class AdminApi {
 
   /**
    * List all users&#39; simulation jobs
-   * Returns the simulation jobs of every user, for administrators: one item per job, with its simulation, the latest document that links it and the owner&#39;s user name. Newest first, by submit date and then by job; a page holds at most &#39;limit&#39; jobs (default 100, at most 500). To read the next page, pass the response&#39;s nextCursor as &#39;cursor&#39; with the same filters; nextCursor is null on the last page. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Administrators may also filter by owner (userId), site, compute host and task id. Requires a VCell administrator, as recorded in VCell&#39;s database (not a role in the token). Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked); any other user gets 403 (forbidden).
+   * Returns the simulation jobs of every user, for administrators: one item per job, with its simulation, the latest document that links it and the owner&#39;s user name. Newest first, by submit date and then by job; a page holds at most &#39;limit&#39; jobs (default 100, at most 500). To read the next page, pass the response&#39;s nextCursor as &#39;cursor&#39; with the same filters; nextCursor is null on the last page. A page can hold fewer jobs than &#39;limit&#39;, even none, while nextCursor is not null (a stored job this server cannot read is left out), so page until nextCursor is null. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Administrators may also filter by owner (userId), site, compute host and task id. Requires a VCell administrator, as recorded in VCell&#39;s database (not a role in the token). Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked); any other user gets 403 (forbidden).
    * @param computeHost Only jobs that ran on this compute host, ignoring case. (optional)
    * @param cursor Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page. (optional)
    * @param hasData Only jobs that have (true) or have not (false) written results that can be read. (optional)
@@ -113,8 +113,8 @@ public class AdminApi {
    * @param simulationId Only jobs of this simulation. (optional)
    * @param site Only jobs of this VCell site, ignoring case. (optional)
    * @param state Only jobs in one of these states; repeat the parameter for several (state&#x3D;running&amp;state&#x3D;queued). Default: all states. (optional
-   * @param submittedFrom Only jobs submitted at or after this time (RFC 3339, with an offset). Submit times are kept in whole seconds. (optional)
-   * @param submittedTo Only jobs submitted at or before this time (RFC 3339, with an offset). (optional)
+   * @param submittedFrom Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds. (optional)
+   * @param submittedTo Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999). (optional)
    * @param taskId Only jobs with this task id. (optional)
    * @param userId Only jobs of simulations this user owns: the user&#39;s VCell id (key). (optional)
    * @return ApiResponse&lt;org.vcell.api.dto.simulations.SimulationJobPage&gt;

@@ -2366,20 +2366,23 @@ paths:
         \ and the owner's user name. Newest first, by submit date and then by job;\
         \ a page holds at most 'limit' jobs (default 100, at most 500). To read the\
         \ next page, pass the response's nextCursor as 'cursor' with the same filters;\
-        \ nextCursor is null on the last page. Paging is by position, not by offset,\
-        \ so jobs that change state while you page are neither skipped nor repeated.\
-        \ Filters are combined with AND; a filter that matches nothing gives an empty\
-        \ page, not an error. Administrators may also filter by owner (userId), site,\
-        \ compute host and task id. Requires a VCell administrator, as recorded in\
-        \ VCell's database (not a role in the token). Anonymous callers get 401 (not-authenticated);\
-        \ a login with no linked VCell account gets 403 (account-not-linked); any\
-        \ other user gets 403 (forbidden)."
+        \ nextCursor is null on the last page. A page can hold fewer jobs than 'limit',\
+        \ even none, while nextCursor is not null (a stored job this server cannot\
+        \ read is left out), so page until nextCursor is null. Paging is by position,\
+        \ not by offset, so jobs that change state while you page are neither skipped\
+        \ nor repeated. Filters are combined with AND; a filter that matches nothing\
+        \ gives an empty page, not an error. Administrators may also filter by owner\
+        \ (userId), site, compute host and task id. Requires a VCell administrator,\
+        \ as recorded in VCell's database (not a role in the token). Anonymous callers\
+        \ get 401 (not-authenticated); a login with no linked VCell account gets 403\
+        \ (account-not-linked); any other user gets 403 (forbidden)."
       operationId: listSimulationJobs
       parameters:
       - name: computeHost
         in: query
         description: "Only jobs that ran on this compute host, ignoring case."
         schema:
+          maxLength: 100
           type: string
       - name: cursor
         in: query
@@ -2411,6 +2414,7 @@ paths:
         in: query
         description: "Only jobs of this VCell site, ignoring case."
         schema:
+          maxLength: 100
           type: string
         example: REL
       - name: state
@@ -2426,14 +2430,14 @@ paths:
       - name: submittedFrom
         in: query
         description: "Only jobs submitted at or after this time (RFC 3339, with an\
-          \ offset). Submit times are kept in whole seconds."
+          \ offset, in the years 1970 to 9999). Submit times are kept in whole seconds."
         schema:
           format: date-time
           type: string
       - name: submittedTo
         in: query
         description: "Only jobs submitted at or before this time (RFC 3339, with an\
-          \ offset)."
+          \ offset, in the years 1970 to 9999)."
         schema:
           format: date-time
           type: string
@@ -2457,8 +2461,10 @@ paths:
                 $ref: '#/components/schemas/SimulationJobPage'
         "400":
           description: "Problem validation-failed, with errors[] naming each invalid\
-            \ parameter: invalid-value (state, a date, an id, hasData), out-of-range\
-            \ (limit) or invalid-cursor (cursor)."
+            \ parameter: invalid-value (state, a date, an id, hasData, an empty site\
+            \ or computeHost), out-of-range (limit, or a date outside the years 1970\
+            \ to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor\
+            \ (cursor)."
           content:
             application/problem+json:
               schema:
@@ -2634,13 +2640,15 @@ paths:
         \ latest document that links it. Newest first, by submit date and then by\
         \ job; a page holds at most 'limit' jobs (default 100, at most 500). To read\
         \ the next page, pass the response's nextCursor as 'cursor' with the same\
-        \ filters; nextCursor is null on the last page. Paging is by position, not\
-        \ by offset, so jobs that change state while you page are neither skipped\
-        \ nor repeated. Filters are combined with AND; a filter that matches nothing\
-        \ gives an empty page, not an error. Requires a signed-in user with a linked\
-        \ VCell account, and returns only jobs of simulations that user owns; there\
-        \ is no way to name another user. Anonymous callers get 401 (not-authenticated);\
-        \ a login with no linked VCell account gets 403 (account-not-linked)."
+        \ filters; nextCursor is null on the last page. A page can hold fewer jobs\
+        \ than 'limit', even none, while nextCursor is not null (a stored job this\
+        \ server cannot read is left out), so page until nextCursor is null. Paging\
+        \ is by position, not by offset, so jobs that change state while you page\
+        \ are neither skipped nor repeated. Filters are combined with AND; a filter\
+        \ that matches nothing gives an empty page, not an error. Requires a signed-in\
+        \ user with a linked VCell account, and returns only jobs of simulations that\
+        \ user owns; there is no way to name another user. Anonymous callers get 401\
+        \ (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked)."
       operationId: listMySimulationJobs
       parameters:
       - name: cursor
@@ -2682,14 +2690,14 @@ paths:
       - name: submittedFrom
         in: query
         description: "Only jobs submitted at or after this time (RFC 3339, with an\
-          \ offset). Submit times are kept in whole seconds."
+          \ offset, in the years 1970 to 9999). Submit times are kept in whole seconds."
         schema:
           format: date-time
           type: string
       - name: submittedTo
         in: query
         description: "Only jobs submitted at or before this time (RFC 3339, with an\
-          \ offset)."
+          \ offset, in the years 1970 to 9999)."
         schema:
           format: date-time
           type: string
@@ -2702,8 +2710,10 @@ paths:
                 $ref: '#/components/schemas/SimulationJobPage'
         "400":
           description: "Problem validation-failed, with errors[] naming each invalid\
-            \ parameter: invalid-value (state, a date, an id, hasData), out-of-range\
-            \ (limit) or invalid-cursor (cursor)."
+            \ parameter: invalid-value (state, a date, an id, hasData, an empty site\
+            \ or computeHost), out-of-range (limit, or a date outside the years 1970\
+            \ to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor\
+            \ (cursor)."
           content:
             application/problem+json:
               schema:

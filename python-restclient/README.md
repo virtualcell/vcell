@@ -79,8 +79,8 @@ with vcell_client.ApiClient(configuration) as api_client:
     simulation_id = 'simulation_id_example' # str | Only jobs of this simulation. (optional)
     site = 'REL' # str | Only jobs of this VCell site, ignoring case. (optional)
     state = [vcell_client.JobState()] # List[JobState] | Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states. (optional)
-    submitted_from = '2013-10-20T19:20:30+01:00' # datetime | Only jobs submitted at or after this time (RFC 3339, with an offset). Submit times are kept in whole seconds. (optional)
-    submitted_to = '2013-10-20T19:20:30+01:00' # datetime | Only jobs submitted at or before this time (RFC 3339, with an offset). (optional)
+    submitted_from = '2013-10-20T19:20:30+01:00' # datetime | Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds. (optional)
+    submitted_to = '2013-10-20T19:20:30+01:00' # datetime | Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999). (optional)
     task_id = 'task_id_example' # str | Only jobs with this task id. (optional)
     user_id = 'user_id_example' # str | Only jobs of simulations this user owns: the user's VCell id (key). (optional)
 

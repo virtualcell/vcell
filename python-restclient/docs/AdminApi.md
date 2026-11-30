@@ -12,7 +12,7 @@ Method | HTTP request | Description
 
 List all users' simulation jobs
 
-Returns the simulation jobs of every user, for administrators: one item per job, with its simulation, the latest document that links it and the owner's user name. Newest first, by submit date and then by job; a page holds at most 'limit' jobs (default 100, at most 500). To read the next page, pass the response's nextCursor as 'cursor' with the same filters; nextCursor is null on the last page. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Administrators may also filter by owner (userId), site, compute host and task id. Requires a VCell administrator, as recorded in VCell's database (not a role in the token). Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked); any other user gets 403 (forbidden).
+Returns the simulation jobs of every user, for administrators: one item per job, with its simulation, the latest document that links it and the owner's user name. Newest first, by submit date and then by job; a page holds at most 'limit' jobs (default 100, at most 500). To read the next page, pass the response's nextCursor as 'cursor' with the same filters; nextCursor is null on the last page. A page can hold fewer jobs than 'limit', even none, while nextCursor is not null (a stored job this server cannot read is left out), so page until nextCursor is null. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Administrators may also filter by owner (userId), site, compute host and task id. Requires a VCell administrator, as recorded in VCell's database (not a role in the token). Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked); any other user gets 403 (forbidden).
 
 ### Example
 
@@ -47,8 +47,8 @@ with vcell_client.ApiClient(configuration) as api_client:
     simulation_id = 'simulation_id_example' # str | Only jobs of this simulation. (optional)
     site = 'REL' # str | Only jobs of this VCell site, ignoring case. (optional)
     state = [vcell_client.JobState()] # List[JobState] | Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states. (optional)
-    submitted_from = '2013-10-20T19:20:30+01:00' # datetime | Only jobs submitted at or after this time (RFC 3339, with an offset). Submit times are kept in whole seconds. (optional)
-    submitted_to = '2013-10-20T19:20:30+01:00' # datetime | Only jobs submitted at or before this time (RFC 3339, with an offset). (optional)
+    submitted_from = '2013-10-20T19:20:30+01:00' # datetime | Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds. (optional)
+    submitted_to = '2013-10-20T19:20:30+01:00' # datetime | Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999). (optional)
     task_id = 'task_id_example' # str | Only jobs with this task id. (optional)
     user_id = 'user_id_example' # str | Only jobs of simulations this user owns: the user's VCell id (key). (optional)
 
@@ -74,8 +74,8 @@ Name | Type | Description  | Notes
  **simulation_id** | **str**| Only jobs of this simulation. | [optional] 
  **site** | **str**| Only jobs of this VCell site, ignoring case. | [optional] 
  **state** | [**List[JobState]**](JobState.md)| Only jobs in one of these states; repeat the parameter for several (state&#x3D;running&amp;state&#x3D;queued). Default: all states. | [optional] 
- **submitted_from** | **datetime**| Only jobs submitted at or after this time (RFC 3339, with an offset). Submit times are kept in whole seconds. | [optional] 
- **submitted_to** | **datetime**| Only jobs submitted at or before this time (RFC 3339, with an offset). | [optional] 
+ **submitted_from** | **datetime**| Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds. | [optional] 
+ **submitted_to** | **datetime**| Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999). | [optional] 
  **task_id** | **str**| Only jobs with this task id. | [optional] 
  **user_id** | **str**| Only jobs of simulations this user owns: the user&#39;s VCell id (key). | [optional] 
 
@@ -96,7 +96,7 @@ Name | Type | Description  | Notes
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 **200** | One page of jobs, newest first. |  -  |
-**400** | Problem validation-failed, with errors[] naming each invalid parameter: invalid-value (state, a date, an id, hasData), out-of-range (limit) or invalid-cursor (cursor). |  -  |
+**400** | Problem validation-failed, with errors[] naming each invalid parameter: invalid-value (state, a date, an id, hasData, an empty site or computeHost), out-of-range (limit, or a date outside the years 1970 to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor (cursor). |  -  |
 **401** | Problem not-authenticated: no valid sign-in. |  -  |
 **403** | Problem account-not-linked (the login has no linked VCell account) or forbidden (the user is not a VCell administrator). |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |

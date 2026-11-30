@@ -91,8 +91,8 @@ public class AdminApiExample {
         String simulationId = "simulationId_example"; // String | Only jobs of this simulation.
         String site = "REL"; // String | Only jobs of this VCell site, ignoring case.
         List<org.vcell.api.dto.simulations.JobState> state = Arrays.asList(); // List<org.vcell.api.dto.simulations.JobState> | Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.
-        OffsetDateTime submittedFrom = OffsetDateTime.now(); // OffsetDateTime | Only jobs submitted at or after this time (RFC 3339, with an offset). Submit times are kept in whole seconds.
-        OffsetDateTime submittedTo = OffsetDateTime.now(); // OffsetDateTime | Only jobs submitted at or before this time (RFC 3339, with an offset).
+        OffsetDateTime submittedFrom = OffsetDateTime.now(); // OffsetDateTime | Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds.
+        OffsetDateTime submittedTo = OffsetDateTime.now(); // OffsetDateTime | Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).
         String taskId = "taskId_example"; // String | Only jobs with this task id.
         String userId = "userId_example"; // String | Only jobs of simulations this user owns: the user's VCell id (key).
         try {

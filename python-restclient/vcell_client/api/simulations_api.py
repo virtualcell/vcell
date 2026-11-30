@@ -61,8 +61,8 @@ class SimulationsApi:
         limit: Annotated[Optional[Annotated[int, Field(le=500, strict=True, ge=1)]], Field(description="The most jobs on one page, from 1 to 500.")] = None,
         simulation_id: Annotated[Optional[StrictStr], Field(description="Only jobs of this simulation.")] = None,
         state: Annotated[Optional[List[JobState]], Field(description="Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.")] = None,
-        submitted_from: Annotated[Optional[datetime], Field(description="Only jobs submitted at or after this time (RFC 3339, with an offset). Submit times are kept in whole seconds.")] = None,
-        submitted_to: Annotated[Optional[datetime], Field(description="Only jobs submitted at or before this time (RFC 3339, with an offset).")] = None,
+        submitted_from: Annotated[Optional[datetime], Field(description="Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds.")] = None,
+        submitted_to: Annotated[Optional[datetime], Field(description="Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).")] = None,
         _request_timeout: Union[
             None,
             Annotated[StrictFloat, Field(gt=0)],
@@ -78,7 +78,7 @@ class SimulationsApi:
     ) -> SimulationJobPage:
         """List your simulation jobs
 
-        Returns the signed-in user's simulation jobs: one item per job (one point of a parameter scan of one run), with its simulation and the latest document that links it. Newest first, by submit date and then by job; a page holds at most 'limit' jobs (default 100, at most 500). To read the next page, pass the response's nextCursor as 'cursor' with the same filters; nextCursor is null on the last page. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Requires a signed-in user with a linked VCell account, and returns only jobs of simulations that user owns; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
+        Returns the signed-in user's simulation jobs: one item per job (one point of a parameter scan of one run), with its simulation and the latest document that links it. Newest first, by submit date and then by job; a page holds at most 'limit' jobs (default 100, at most 500). To read the next page, pass the response's nextCursor as 'cursor' with the same filters; nextCursor is null on the last page. A page can hold fewer jobs than 'limit', even none, while nextCursor is not null (a stored job this server cannot read is left out), so page until nextCursor is null. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Requires a signed-in user with a linked VCell account, and returns only jobs of simulations that user owns; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
 
         :param cursor: Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.
         :type cursor: str
@@ -90,9 +90,9 @@ class SimulationsApi:
         :type simulation_id: str
         :param state: Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.
         :type state: List[JobState]
-        :param submitted_from: Only jobs submitted at or after this time (RFC 3339, with an offset). Submit times are kept in whole seconds.
+        :param submitted_from: Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds.
         :type submitted_from: datetime
-        :param submitted_to: Only jobs submitted at or before this time (RFC 3339, with an offset).
+        :param submitted_to: Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).
         :type submitted_to: datetime
         :param _request_timeout: timeout setting for this request. If one
                                  number provided, it will be total request
@@ -157,8 +157,8 @@ class SimulationsApi:
         limit: Annotated[Optional[Annotated[int, Field(le=500, strict=True, ge=1)]], Field(description="The most jobs on one page, from 1 to 500.")] = None,
         simulation_id: Annotated[Optional[StrictStr], Field(description="Only jobs of this simulation.")] = None,
         state: Annotated[Optional[List[JobState]], Field(description="Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.")] = None,
-        submitted_from: Annotated[Optional[datetime], Field(description="Only jobs submitted at or after this time (RFC 3339, with an offset). Submit times are kept in whole seconds.")] = None,
-        submitted_to: Annotated[Optional[datetime], Field(description="Only jobs submitted at or before this time (RFC 3339, with an offset).")] = None,
+        submitted_from: Annotated[Optional[datetime], Field(description="Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds.")] = None,
+        submitted_to: Annotated[Optional[datetime], Field(description="Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).")] = None,
         _request_timeout: Union[
             None,
             Annotated[StrictFloat, Field(gt=0)],
@@ -174,7 +174,7 @@ class SimulationsApi:
     ) -> ApiResponse[SimulationJobPage]:
         """List your simulation jobs
 
-        Returns the signed-in user's simulation jobs: one item per job (one point of a parameter scan of one run), with its simulation and the latest document that links it. Newest first, by submit date and then by job; a page holds at most 'limit' jobs (default 100, at most 500). To read the next page, pass the response's nextCursor as 'cursor' with the same filters; nextCursor is null on the last page. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Requires a signed-in user with a linked VCell account, and returns only jobs of simulations that user owns; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
+        Returns the signed-in user's simulation jobs: one item per job (one point of a parameter scan of one run), with its simulation and the latest document that links it. Newest first, by submit date and then by job; a page holds at most 'limit' jobs (default 100, at most 500). To read the next page, pass the response's nextCursor as 'cursor' with the same filters; nextCursor is null on the last page. A page can hold fewer jobs than 'limit', even none, while nextCursor is not null (a stored job this server cannot read is left out), so page until nextCursor is null. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Requires a signed-in user with a linked VCell account, and returns only jobs of simulations that user owns; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
 
         :param cursor: Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.
         :type cursor: str
@@ -186,9 +186,9 @@ class SimulationsApi:
         :type simulation_id: str
         :param state: Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.
         :type state: List[JobState]
-        :param submitted_from: Only jobs submitted at or after this time (RFC 3339, with an offset). Submit times are kept in whole seconds.
+        :param submitted_from: Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds.
         :type submitted_from: datetime
-        :param submitted_to: Only jobs submitted at or before this time (RFC 3339, with an offset).
+        :param submitted_to: Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).
         :type submitted_to: datetime
         :param _request_timeout: timeout setting for this request. If one
                                  number provided, it will be total request
@@ -253,8 +253,8 @@ class SimulationsApi:
         limit: Annotated[Optional[Annotated[int, Field(le=500, strict=True, ge=1)]], Field(description="The most jobs on one page, from 1 to 500.")] = None,
         simulation_id: Annotated[Optional[StrictStr], Field(description="Only jobs of this simulation.")] = None,
         state: Annotated[Optional[List[JobState]], Field(description="Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.")] = None,
-        submitted_from: Annotated[Optional[datetime], Field(description="Only jobs submitted at or after this time (RFC 3339, with an offset). Submit times are kept in whole seconds.")] = None,
-        submitted_to: Annotated[Optional[datetime], Field(description="Only jobs submitted at or before this time (RFC 3339, with an offset).")] = None,
+        submitted_from: Annotated[Optional[datetime], Field(description="Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds.")] = None,
+        submitted_to: Annotated[Optional[datetime], Field(description="Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).")] = None,
         _request_timeout: Union[
             None,
             Annotated[StrictFloat, Field(gt=0)],
@@ -270,7 +270,7 @@ class SimulationsApi:
     ) -> RESTResponseType:
         """List your simulation jobs
 
-        Returns the signed-in user's simulation jobs: one item per job (one point of a parameter scan of one run), with its simulation and the latest document that links it. Newest first, by submit date and then by job; a page holds at most 'limit' jobs (default 100, at most 500). To read the next page, pass the response's nextCursor as 'cursor' with the same filters; nextCursor is null on the last page. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Requires a signed-in user with a linked VCell account, and returns only jobs of simulations that user owns; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
+        Returns the signed-in user's simulation jobs: one item per job (one point of a parameter scan of one run), with its simulation and the latest document that links it. Newest first, by submit date and then by job; a page holds at most 'limit' jobs (default 100, at most 500). To read the next page, pass the response's nextCursor as 'cursor' with the same filters; nextCursor is null on the last page. A page can hold fewer jobs than 'limit', even none, while nextCursor is not null (a stored job this server cannot read is left out), so page until nextCursor is null. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Requires a signed-in user with a linked VCell account, and returns only jobs of simulations that user owns; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
 
         :param cursor: Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.
         :type cursor: str
@@ -282,9 +282,9 @@ class SimulationsApi:
         :type simulation_id: str
         :param state: Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.
         :type state: List[JobState]
-        :param submitted_from: Only jobs submitted at or after this time (RFC 3339, with an offset). Submit times are kept in whole seconds.
+        :param submitted_from: Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds.
         :type submitted_from: datetime
-        :param submitted_to: Only jobs submitted at or before this time (RFC 3339, with an offset).
+        :param submitted_to: Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).
         :type submitted_to: datetime
         :param _request_timeout: timeout setting for this request. If one
                                  number provided, it will be total request
