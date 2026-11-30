@@ -922,6 +922,11 @@ it does not carry VCell roles.
    one that cannot call VCell), an Auth0 Action may copy them from VCell at login. VCell's database
    stays the source; the copy is only as fresh as the token.
 
+**Admin = the caller's VCell user is in the database's `admins` special users.** No separate elevation
+for now (decided 2026-11-30); administrators use a separate login identity for admin work. All admin
+checks go through `AccessPolicy.isAdmin` (`org.vcell.access.AccessPolicy`, vcell-server), so an elevation
+requirement can be added in one place later.
+
 **No superuser role.** Auth0's `owner` role was apparently meant as a superuser above admin; a single
 all-powerful role is avoided. Roles stay narrow (least privilege), and an operation that needs more
 than admin gets a **specific permission** (for example `canEditPublishedModel`), granted to the few

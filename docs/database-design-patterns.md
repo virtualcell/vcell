@@ -366,6 +366,15 @@ Controls who can read/modify a record:
 
 Enforced in SELECT queries via `DatabasePolicySQL.enforceOwnershipSelect()`.
 
+`/api/v2` decides reads with `org.vcell.access.AccessPolicy` (vcell-server; style guide §10.2-§10.4, §10.7)
+instead: the same owner / public / group-member rule on BioModel and MathModel versions, written as bind-parameter
+SQL; a simulation's results are readable through any readable document version that links it or one of its
+children (`parentSimRef`), never through `vc_simulation.privacy`, which is not maintained; admin is the `admins`
+claim in `vc_specialusers` (`AccessPolicy.isAdmin`, the single admin check). A `vc_group` row for group 1
+(private) grants nothing there. Decisions are cached per (caller, object) for 60 s. Its queries use the
+`bmsim_simref`, `mmsim_simref` and `sim_parentsimref` indexes (DDL log below). Tests: `AccessPolicySqlTest`
+(Oracle_IT, Oracle and PostgreSQL), `AccessPolicyWiringTest` (vcell-rest, `init.sql`).
+
 ### Curation Status (VersionFlag)
 
 Indicates model maturity, **not** access control:
@@ -631,3 +640,96 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON vc_simrunrequest TO vcell_role;
 The indexes are created on an empty table, so they need no `ONLINE`. Verify afterwards, read-only, with a
 non-service account: `db-compare-schema` from a build that has the table, and `ALL_INDEXES` /
 `ALL_IND_COLUMNS` for the four indexes. To undo (before 2b/2c reach a site): `DROP TABLE vc_simrunrequest;`
+
+### AccessPolicy indexes (`bmsim_simref`, `mmsim_simref`, `sim_parentsimref`): **NOT APPLIED — needs the lead architect's OK**
+
+Three indexes on existing shared tables for `org.vcell.access.AccessPolicy` (results reachability, style guide
+§10.4 and dataset-metadata DM-3; plan "AccessPolicy (results reachability), ahead of Phase 3"). Java definition:
+`SQLCreateAllTables` (`createIndex` / `writeScript`); `init.sql` regenerated. Every access check starts from a
+simulation key: the link rows that name it (`vc_biomodelsim.simRef`, `vc_mathmodelsim.simRef`) and its children
+(`vc_simulation.parentSimRef`). None of the three columns is indexed in the Java definitions. Whether the shared
+Oracle schema already has an index on them is not known from the repository (`db-compare-schema` does not compare
+indexes), so the script's pre-check lists any `VCELL` index leading with one of the columns, or with one of the three
+names, and refuses to create anything if it finds one.
+
+Additive (rule 1): indexes only, built `ONLINE`, so prod's DML continues during the build, and prod's release ignores
+them. They also index the two link tables' foreign keys into `vc_simulation`, which are unindexed today, so a delete
+from `vc_simulation` no longer scans (or locks) the link tables. `ONLINE` index builds need Enterprise Edition (Oracle
+23 Free, the rehearsal image, has it); check prod's edition with `SELECT banner FROM v$version` before running. Apply
+before any image whose `/api/v2` endpoints call `AccessPolicy` reaches a site (Phase 5 step 5, Phase 3); without them
+the policy is correct but scans.
+
+Rehearsed 2026-11-30 on `gvenzl/oracle-free:23-slim-faststart` as SYSDBA with `FREEPDB1` (stand-in tables owned by
+`vcell` with 20,000 rows; `vcell_role`; a `vcell_service` with only that role and the README's logon trigger). Run 1
+created the three indexes, owned by `VCELL`, `VALID`. As `vcell_service`, the plans of the policy's lookups use them
+(`INDEX RANGE SCAN` on each), and prod-style deletes of a simulation, its child and their link rows succeed. Run 2
+was refused by the pre-check (`ORA-20001`, exit 1, nothing created). The undo dropped all three.
+
+Run as SYSDBA inside the `oracle-database` container (rule 4):
+`sudo docker exec -it oracle-database sqlplus / as sysdba @/tmp/access_policy_indexes.sql ORCLPDB1`
+
+```sql
+-- AccessPolicy (results reachability) indexes on the shared VCELL schema.
+-- Run as SYSDBA inside the oracle-database container:  sqlplus / as sysdba @/tmp/access_policy_indexes.sql ORCLPDB1
+-- (rehearsal: FREEPDB1). docs/database-design-patterns.md, "Shared database", rule 4.
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+SET LINESIZE 200
+ALTER SESSION SET CONTAINER = &1;
+
+-- Pre-check: list, then refuse if any of the three indexes, or any VCELL index leading with one of the three
+-- columns, already exists.
+COLUMN index_name FORMAT A18
+COLUMN table_name FORMAT A16
+COLUMN column_name FORMAT A13
+COLUMN owner FORMAT A6
+COLUMN tablespace_name FORMAT A16
+SELECT c.index_name, c.table_name, c.column_name
+  FROM dba_ind_columns c
+ WHERE c.index_owner = 'VCELL' AND c.table_owner = 'VCELL'
+   AND ((c.column_position = 1
+         AND ((c.table_name = 'VC_BIOMODELSIM'  AND c.column_name = 'SIMREF')
+           OR (c.table_name = 'VC_MATHMODELSIM' AND c.column_name = 'SIMREF')
+           OR (c.table_name = 'VC_SIMULATION'   AND c.column_name = 'PARENTSIMREF')))
+     OR c.index_name IN ('BMSIM_SIMREF', 'MMSIM_SIMREF', 'SIM_PARENTSIMREF'));
+DECLARE
+  n INTEGER;
+BEGIN
+  SELECT COUNT(DISTINCT c.index_name) INTO n
+    FROM dba_ind_columns c
+   WHERE c.index_owner = 'VCELL' AND c.table_owner = 'VCELL'
+     AND ((c.column_position = 1
+           AND ((c.table_name = 'VC_BIOMODELSIM'  AND c.column_name = 'SIMREF')
+             OR (c.table_name = 'VC_MATHMODELSIM' AND c.column_name = 'SIMREF')
+             OR (c.table_name = 'VC_SIMULATION'   AND c.column_name = 'PARENTSIMREF')))
+       OR c.index_name IN ('BMSIM_SIMREF', 'MMSIM_SIMREF', 'SIM_PARENTSIMREF'));
+  IF n > 0 THEN
+    RAISE_APPLICATION_ERROR(-20001, 'refused: ' || n || ' index(es) already present (listed above); nothing created');
+  END IF;
+END;
+/
+
+CREATE INDEX VCELL.bmsim_simref     ON VCELL.vc_biomodelsim(simRef)      ONLINE;
+CREATE INDEX VCELL.mmsim_simref     ON VCELL.vc_mathmodelsim(simRef)     ONLINE;
+CREATE INDEX VCELL.sim_parentsimref ON VCELL.vc_simulation(parentSimRef) ONLINE;
+
+-- Post-check (read-only).
+SELECT i.owner, i.index_name, i.table_name, c.column_name, i.status, i.tablespace_name
+  FROM dba_indexes i JOIN dba_ind_columns c ON c.index_owner = i.owner AND c.index_name = i.index_name
+ WHERE i.owner = 'VCELL' AND i.index_name IN ('BMSIM_SIMREF', 'MMSIM_SIMREF', 'SIM_PARENTSIMREF')
+ ORDER BY i.index_name;
+EXIT
+```
+
+Undo (`access_policy_indexes_undo.sql`, same route):
+
+```sql
+-- undo, as SYSDBA:  sqlplus / as sysdba @/tmp/access_policy_indexes_undo.sql ORCLPDB1
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+ALTER SESSION SET CONTAINER = &1;
+DROP INDEX VCELL.bmsim_simref ONLINE;
+DROP INDEX VCELL.mmsim_simref ONLINE;
+DROP INDEX VCELL.sim_parentsimref ONLINE;
+SELECT COUNT(*) AS remaining FROM dba_indexes
+ WHERE owner = 'VCELL' AND index_name IN ('BMSIM_SIMREF', 'MMSIM_SIMREF', 'SIM_PARENTSIMREF');
+EXIT
+```
