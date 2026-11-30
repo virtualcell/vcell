@@ -538,6 +538,74 @@ users. Two constraints shape it:
 - **R3 (PROPOSED).** Phases 4 and 5, including events. The current desktop no longer needs v0
   (Phase 6). Phase 7 deprecation signals start, and the cadence can loosen.
 
+
+### 5.2 Independent reviews
+
+_Agreed with the lead architect, 2026-11-30: a formal part of the plan for the rest of the migration._
+
+Most of this migration is built by an agent working with a lot of autonomy (decided 2026-11-28). Tests and
+CI check what the author thought to check. So at fixed points, two fresh reviewers read the work again
+without the author's reasoning:
+
+- a **correctness reviewer**, looking for real bugs;
+- a **plan-conformance reviewer**, comparing the work and the documents against this plan, the style
+  guide, the designs and the recorded decisions, and reporting drift.
+
+The procedure is the lead architect's Claude Code skill `refactor-review` (`~/.claude/skills/`), with the
+agents `correctness-reviewer` and `plan-conformance-reviewer` (`~/.claude/agents/`). The parts that hold
+for anyone reviewing this migration, agent or human:
+
+1. **Independent and read-only.** Reviewers read a clean checkout. They get the code, the decisions, and
+   the documents listed in the manifest [`api-v2-migration-manifest.md`](api-v2-migration-manifest.md),
+   but not the author's conclusions. They report only to the author.
+   - The manifest is the one list of documents that matter for this initiative. A PR that adds a
+     governing document adds it there.
+   - A decision not yet in a merged document is listed there until it is.
+2. **Every finding is verified against the code before anything changes.** A finding is recorded as
+   confirmed, refuted (with the reason), or needing the lead architect.
+3. **Reviewers report; the author reacts, in batches.** Reviewers never open PRs or issues. The author
+   collects their findings, verifies them, and acts on them:
+   - fixes belonging to an open PR go into that PR;
+   - stale documents go into one "round N corrections" docs PR;
+   - code findings in a risky area go into one proposal for that area, for the lead architect;
+   - other confirmed bugs go into one fix PR per area, each with a negative-control test;
+   - deviations, drift and obsolete plan items go to the lead architect as questions, never as silent
+     edits;
+   - deferred items go into one tracking issue.
+
+   The aim is at most three new PRs per round.
+4. **The author must not explain findings away.** A refuted finding needs evidence (a code path or a test),
+   and every refutation is reported to the lead architect. A disputed finding goes back to its reviewer;
+   if the dispute stands, it becomes a decision for the lead architect. The next round's conformance
+   reviewer re-checks the previous round's refutations. A regression in the author's own recent work is
+   never deferred without the lead architect seeing it.
+5. **Reviews come on top of the lead architect's gates, never instead of them.** Those gates stay: prod
+   releases (§5.1 rule 1), DDL on the shared database, and any change to sched.
+
+**Risky areas for this migration.** A PR touching any of these gets a correctness review before it
+merges:
+
+- sched's state machine, dispatch pass and job-row writes (`vcell-server/.../server/dispatcher/`,
+  `SimulationJobDbDriver`). Findings here go to the lead architect as hypotheses, never as direct fixes
+  (run-control design §4.3 review gate);
+- any DDL or change of meaning on the shared database (`docs/sched-run-request-proposal.md` §3.5);
+- authorization: `AccessPolicy`, `Callers`, the v0 RPC allowlist. Security findings follow
+  `docs/SECURITY-FIXES.md` and stay out of public text.
+
+**When a round runs:**
+
+- at every phase gate (§5);
+- before a risky-area PR merges;
+- before any release that takes migration work to prod (R1, R2, …);
+- after about ten migration PRs since the last round.
+
+**Log.**
+
+| Round | Date | Trigger | Scope (merged since / PRs) | Outcome |
+|---|---|---|---|---|
+| 1 | 2026-11-28 | request (plan review) | the work up to the plan review | plan corrections #2265; follow-ups issue #2266; security findings handled privately |
+| 2 | 2026-11-30 | request; catch-up (18 PRs incl. sched fixes) | since 2026-11-28 15:16Z (#2263–#2287; pyvcell #70, #72; vcell-fluxcd #71), plus proposals #2279 and #2288 | 5 correctness findings confirmed (2 bugs in sched: a stop regression from A, a dispatch race), 1 possible (preference byte length), 1 harmless; 13 conformance findings confirmed. Sched proposal #2290; docs corrections #2291; preference fix #2292; pyvcell release guard pyvcell #73; fixes folded into #2279 and #2288; this manifest; `api-contract` made a required check; deferred items in issue #2293. 0 refuted. Not covered: pyvcell #72 and vcell-fluxcd #71 by the correctness reviewer (its `gh` was blocked) |
+
 ---
 
 ## 6. Compatibility strategy for old desktop clients
