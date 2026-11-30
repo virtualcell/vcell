@@ -503,9 +503,10 @@ When modifying the database schema (adding tables, columns, or indexes):
 
 _Rule agreed with the lead architect, 2026-11-30._
 
-**Dev and prod use one database.** Services in both namespaces connect to the same `VCELL` schema on the
-production Oracle; there is no separate dev schema. So prod never sees dev's APIs, but it reads everything
-dev writes. Sites keep their rows apart by `serverID` where a table has one (`vc_simulationjob`); most
+**Dev, stage and prod use one database.** Services in all three namespaces connect to the same `VCELL`
+schema on the production Oracle (vcell-fluxcd `kustomize/config/{dev,stage,prod}/shared.env`); there is no
+separate dev or stage schema. So prod never sees dev's or stage's APIs, but it reads everything they write,
+and these rules apply to a release on stage as much as to one on dev. Sites keep their rows apart by `serverID` where a table has one (`vc_simulationjob`); most
 tables, simulations and models included, are shared outright.
 
 1. **Schema changes to existing tables are additive only.** New tables, or new nullable columns that prod's

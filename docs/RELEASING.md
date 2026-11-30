@@ -123,6 +123,7 @@ By default, one file per `MAJOR.MINOR` line, not per build.
 
 - `release-notes/major/8.0.md` — VCell 8.0
 - `release-notes/major/8.1.md` — VCell 8.1
+- `release-notes/major/8.2.md` — VCell 8.2 (in progress)
 
 ### The narrative name and the build version may differ
 
@@ -140,9 +141,11 @@ again from that build onward; the divergence covers 8.0.2.01–8.0.28.01
 only.
 
 So, at release-cut time, add the user-facing items to the narrative
-file for the release **currently being accumulated** — today
-`8.1.md` — which is not necessarily the file whose name matches the
-build's `MAJOR.MINOR`. `CHANGELOG.md` is unaffected: it is organised strictly
+file for the release **currently being accumulated**: the newest file in
+`release-notes/major/` whose `**Released:**` line says it is in progress
+(`8.2.md` as of 2026-11-30, which the dev-line 8.3.x builds also feed).
+That is not necessarily the file whose name matches the build's
+`MAJOR.MINOR`. `CHANGELOG.md` is unaffected: it is organised strictly
 by build version and always records the real number.
 
 When a long-running `MAJOR.MINOR` line accumulates multiple distinct
