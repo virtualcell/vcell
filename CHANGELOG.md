@@ -16,11 +16,136 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 _(Release-manager scratchpad. Populated at release-cut time.)_
 
+## [8.3.6.01] - 2026-11-30
+
+**Highlights.** v1 simulation start and stop are now asynchronous. `startSimulation` and `stopSimulation`
+record a request that the scheduler (sched) carries out on its next dispatch pass, and both return an empty
+list; until then `simulationStatus` reports `START_REQUESTED` or `STOP_REQUESTED`. A second start while one is
+running or pending is now 409, a parameter scan over the job limit is 409 instead of a `FAILED` status, and an
+unknown simulation is 404 instead of 500. A new public endpoint, `GET /api/v2/capabilities`, reports the
+server's version and the `/api/v2` features it serves, and `/api/v2` preference lengths are now counted in
+UTF-8 bytes. Sched's stop is more reliable: it no longer fails when a job finishes during the stop, a stopped
+job's solver is killed at the ZombieKiller's next pass, and a stop kills only its own site's batch jobs.
+Underneath are the Phase 5 foundations: the `vc_simrunrequest` request table, sched's request processor, and
+the run-control DTOs and mappers. Desktop users should see no change.
+
+### Added
+- `GET /api/v2/capabilities` (`getCapabilities`, tag `Server`, public): the server's VCell version, the API
+  areas it serves (`core`) and the feature groups it offers (`users.preferences`). (#2297)
+- `GET` and `PUT /api/v2/users/me/preferences`, the first `/api/v2` endpoints: read or replace the signed-in
+  user's preferences. Anonymous callers get 401; a login with no linked VCell account gets 403. Every
+  `/api/v2` error is an RFC 9457 `application/problem+json` body (`Problem`, with one `FieldError` per invalid
+  field). The desktop client reads and saves preferences through these endpoints and falls back to the legacy
+  RPC call against a server that does not serve them. (#2275)
+- Sched: a request processor (`RunRequestProcessor`) carries out the start and stop requests recorded in
+  `vc_simrunrequest` for its site, as the first step of each dispatch pass, at most 50 per pass. A start uses
+  sched's existing start code and is accepted only once a complete run exists; a stop does what an RPC stop
+  does. Each request ends `ACCEPTED`, or `REJECTED` with a reason (`not-found`, `simulation-running`,
+  `too-many-jobs`, `wrong-site`, `internal-error`). If the table cannot be read, sched logs it once an hour and
+  dispatches as usual. (#2303)
+- Database: the `vc_simrunrequest` table (start and stop requests; every foreign key cascades and is indexed)
+  and its database layer. Additive; the DDL has been applied to the shared database. (#2298, #2304)
+- vcell-rest: a scheduled job deletes decided (`ACCEPTED`/`REJECTED`) run requests older than
+  `vcell.simrunrequest.cleanup.retention` (default `24h`), every `vcell.simrunrequest.cleanup.every` (default
+  `1h`; `off` disables it). Pending requests are never deleted. (#2302)
+- Run-control and event DTOs in `vcell-api-dto` (simulation jobs, runs, statuses and run requests;
+  simulation-job, export-job and announcement events) and their mappers in `vcell-api-mapping`, with the problem
+  types `simulation-running`, `too-many-jobs`, `wrong-site` (409) and `cursor-expired` (410). No endpoint
+  serves them yet. (#2299)
+- New modules `vcell-api-dto` (the `/api/v2` wire records) and `vcell-api-mapping` (domain-to-DTO mappers),
+  with build rules on what each may depend on. (#2273)
+- Webapp: sends `VCell-Client: vcell-webapp` and `VCell-Client-Version` (the release the image was built for)
+  on every request to the VCell API. (#2274)
+
+### Changed
+- v1 `startSimulation` and `stopSimulation` record a request in `vc_simrunrequest` and return an empty
+  `StatusMessage[]`, instead of starting or stopping the jobs themselves; this site's sched carries the request
+  out within seconds. vcell-rest no longer writes simulation job rows, and its own copy of the simulation state
+  machine is removed. A stop cancels a pending start and records a stop of the simulation's latest run, whether
+  or not that run is still active; for a simulation that has never run it records nothing. Start and stop read
+  the simulation from the database, so a deleted simulation is 404. **vcell-rest from this build needs sched
+  from this build on every site that shares the database:** without sched's request processor, starts stay
+  `START_REQUESTED`. (#2302)
+- v1 `simulationStatus` returns `START_REQUESTED` or `STOP_REQUESTED` while a request for the simulation is
+  pending (the newest pending request decides which), and the stored status otherwise. It now also validates
+  its parameters: the simulation must be one of the given BioModel version's simulations, otherwise 404. (#2302)
+- v1 `startSimulation` refuses a non-admin's parameter scan with more jobs than `vcell.server.maxJobsPerScan`
+  with 409 `too-many-jobs`. vcell-rest now sets that property to 100, the value sched uses on every site.
+  (#2302)
+- `/api/v2` preferences: the length limits on keys (128) and values (4000) are counted in UTF-8 bytes as
+  stored, not in characters, so a key or value with non-ASCII characters that would not fit the database
+  column is refused with 400. (#2292)
+- Telemetry: the `rpc call` and `http request` log lines use Elastic Common Schema field names
+  (`event.action`, `event.outcome`, `event.duration` in nanoseconds, `http.request.id`,
+  `http.request.body.bytes`, `http.response.body.bytes`, `rpc.system`, `rpc.service`, `user.roles`,
+  `user_agent.name`, `user_agent.version`, and the new `user_agent.original`), replacing the names introduced
+  in 8.3.5.02. Absent values are omitted instead of logged as `none`, and caller-supplied values are cleaned and
+  length-capped. The desktop client now also identifies itself on error reports and export downloads. (#2264)
+
+### Removed
+- `VCellClientDevMain` and `VCellStandaloneModule`, the desktop launcher that connected directly to the
+  database. Developers run `VCellClientMain` against the dev site or a local stack (see README). (#2260)
+
+### Fixed
+- Sched: a simulation job that is `COMPLETED`, `STOPPED` or `FAILED` in the database takes no further status
+  updates. A v1 stop was overwritten when sched, holding an older cached copy of the job, applied the solver's
+  next progress report; sched now drops its cached copy instead. (#2283)
+- Sched: when a solver keeps reporting for a job that was stopped outside sched, sched sends the solver a stop
+  message (#2285), and the ZombieKiller kills a `STOPPED` job's batch job at its next pass instead of waiting
+  for the solver to go quiet. `COMPLETED` and `FAILED` jobs keep their 10-minute grace. (#2296)
+- Sched: a stop no longer fails, or skips the simulation's remaining jobs, when a job finishes during the stop;
+  a job that is no longer active is skipped. The batch-job kill runs even when recording the stop fails, and a
+  refused update of an already finished job is no longer logged as an error. (#2294)
+- Sched: a stop kills only its own site's batch jobs. Sites that share the cluster could otherwise kill each
+  other's jobs for the same simulation. (#2295)
+- vcell-rest: v1 start and stop read job statuses from the database instead of a private cache, so a restart
+  soon after a run completed is no longer refused as "running already". (#2287; this code is replaced by #2302)
+
+### Security
+- Server: hardening of several database queries and of an internal administrative operation. Also in 8.1.9.03
+  (production). (#2271)
+
+### Changed (build and CI)
+- CI: a new `api-contract` job checks `tools/openapi.yaml` with Spectral (new style findings only; legacy
+  `/api/v1` findings are in a baseline) and oasdiff (no breaking change unless the PR has the
+  `api-breaking-change` label). (#2273)
+- CI and CodeQL: a branch or pull request is judged by everything it changes, not by its last push, so a
+  docs-only final push no longer skips the tests or the analysis. (#2263)
+- Build: Restlet 2.4.3 (used by `vcell-api`, `/api/v0`) is vendored in `lib/maven-repo`, because its only Maven
+  repository no longer resolves and cold builds failed. (#2261)
+- `tools/release/verify-deploy.sh` reports NOT VERIFIED when it cannot read the cluster, instead of passing on
+  an empty list. (#2270)
+- Fast tests: the twelve vcell-core classes that set `vcell.installDir` share a resource lock, so parallel runs
+  no longer clear it under each other. (#2276)
+- Tests: characterization tests of sched's job-status handling, ahead of the run-control work; no production
+  change. (#2281)
+- Docs: the `/api/v2` run-control design and its review gate (#2277, #2278, #2280); the sched job-status guard
+  and stop-robustness proposals (#2282, #2290); the run-request proposal (#2288); migration-plan decisions,
+  review rounds and corrections (#2265, #2272, #2289, #2291); the DDL rehearsal rule and the applied-DDL record
+  in `docs/database-design-patterns.md` (#2301, #2304).
+
 ### Notes for API consumers
+- **v1 start and stop are asynchronous** (#2302). Both return an empty list. Poll `simulationStatus`, which
+  reads `START_REQUESTED` or `STOP_REQUESTED` until sched acts, usually within seconds; neither value is final.
+  New responses: start can return **404** (unknown or deleted simulation) and **409** (`simulation-running` when
+  a run is active or a start is already pending; `too-many-jobs` when a non-admin's scan is over the limit,
+  previously a 200 with a `FAILED` status). Stop and `simulationStatus` can return **404**; `simulationStatus`
+  answers 404 when the simulation is not one of the given BioModel's simulations. The schema is unchanged and
+  oasdiff reports no breaking change, but the behaviour change is a deliberate v1 break (the PR carries the
+  `api-breaking-change` label). pyvcell already polls the status and treats both pending values as not final.
 - New public endpoint `GET /api/v2/capabilities` (`getCapabilities`, tag `Server`): the server's VCell
   version, the API areas it serves (`core`) and the feature groups it offers (`users.preferences`). Read it
   once per session to decide whether to use `/api/v2`; both lists only grow, so ignore identifiers you do not
   know. (#2297)
+- New: `GET` and `PUT /api/v2/users/me/preferences` (tag `Users & accounts`), signed-in users only. Errors are
+  RFC 9457 `application/problem+json`; branch on `type`. The key and value limits (128 and 4000) are UTF-8
+  bytes as stored, where a single quote is stored as 6 characters. (#2275, #2292)
+- The `Problem` schema's description lists the new problem types `simulation-running`, `too-many-jobs`,
+  `wrong-site` and `cursor-expired`. (#2299)
+- The generated Java client maps `/api/v2` schemas onto the `vcell-api-dto` records instead of generating its
+  own models; `UsersAccountsApi` returns `org.vcell.api.dto.users.Preferences`. (#2275)
+- Telemetry field names changed (see Changed); log queries written against the 8.3.5.02 names need updating.
+  (#2264)
 
 ## [8.3.5.02] - 2026-11-28
 
