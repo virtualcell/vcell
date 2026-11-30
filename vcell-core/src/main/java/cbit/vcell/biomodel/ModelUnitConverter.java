@@ -23,6 +23,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Function;
 
 public class ModelUnitConverter {
 
@@ -220,6 +221,49 @@ public class ModelUnitConverter {
 			}
 		}
 		return newBioModel;
+	}
+
+	/**
+	 * A value written in old units, in new units: {@code factor * value}, with each symbol of the value replaced by
+	 * {@code replacementOfSymbol} (typically the symbol in new units divided by its own factor; null keeps it).
+	 *
+	 * @param factor new = old * factor, for the quantity the value is assigned to
+	 * @return the converted value; numeric whenever the result is
+	 */
+	public static Expression convertValue(Expression value, double factor, Function<String, Expression> replacementOfSymbol)
+			throws ExpressionException {
+		if (null == value) return null;
+		Expression converted = new Expression(value);
+		String[] symbols = converted.getSymbols();
+		if (null != symbols) {
+			for (String symbol : symbols) {
+				Expression replacement = replacementOfSymbol.apply(symbol);
+				if (null != replacement) converted.substituteInPlace(new Expression(symbol), replacement);
+			}
+		}
+		if (1.0 != factor) converted = Expression.mult(new Expression(factor), converted);
+		converted = converted.flattenSafe();
+		return converted.isNumeric() ? new Expression(converted.evaluateConstant()) : converted;
+	}
+
+	/**
+	 * new value = old value * factor, for a quantity whose unit changes from {@code oldUnit} to {@code newUnit}
+	 * (1 when either unit is unknown or TBD, or the two are equivalent); powers of KMOLE are evaluated.
+	 */
+	public static double getConversionFactor(VCUnitDefinition oldUnit, VCUnitDefinition newUnit,
+											 VCUnitDefinition dimensionless, Model.ReservedSymbol KMOLE) {
+		if (null == oldUnit || null == newUnit || oldUnit.isTBD() || newUnit.isTBD()) return 1.0;
+		if (oldUnit.isEquivalent(newUnit)) return 1.0;
+		// as SimulationContextOverridesResolver: the scale factor of new/old converts an old value
+		Expression factor = ModelUnitConverter.getDimensionlessScaleFactor(newUnit.divideBy(oldUnit), dimensionless, KMOLE);
+		try {
+			Expression numeric = new Expression(factor);
+			numeric.substituteInPlace(new Expression(KMOLE.getName()), new Expression(KMOLE.getExpression().evaluateConstant()));
+			return numeric.evaluateConstant();
+		} catch (ExpressionException e) {
+			throw new RuntimeException("could not evaluate unit conversion factor " + factor.infix()
+					+ " from " + oldUnit.getSymbol() + " to " + newUnit.getSymbol(), e);
+		}
 	}
 
 	private static void convertVarsWithUnitFactors(SymbolTable oldSymbolTable, SymbolTable newSymbolTable, Parameter newParameter,

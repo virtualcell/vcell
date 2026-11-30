@@ -53,6 +53,11 @@ public class VectorRange extends Range {
         return List.copyOf(this.values);
     }
 
+    /** Multiplies every value of the range by <code>factor</code> (e.g. to convert units). */
+    public void scale(double factor) {
+        this.values.replaceAll(value -> value * factor);
+    }
+
     @Override
     public String getElementName() {
         return SedMLTags.VECTOR_RANGE_TAG;

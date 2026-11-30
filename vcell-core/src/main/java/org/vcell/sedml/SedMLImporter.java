@@ -55,9 +55,9 @@ import org.jlibsedml.components.simulation.UniformTimeCourse;
 import org.jlibsedml.components.task.*;
 import org.jlibsedml.execution.ArchiveModelResolver;
 import org.jlibsedml.execution.FileModelResolver;
+import org.jlibsedml.execution.IModelResolver;
 import org.jlibsedml.execution.ModelResolver;
 import org.jlibsedml.modelsupport.SBMLSupport;
-import org.jlibsedml.modelsupport.SUPPORTED_LANGUAGE;
 import org.jmathml.ASTNode;
 import org.sbml.jsbml.SBase;
 import org.vcell.sbml.vcell.SBMLImportException;
@@ -120,9 +120,12 @@ public class SedMLImporter {
      *
 	 * @throws IOException if the sedml archive can not be found, or the IO stream reading it failed
 	 * @throws XMLException if the sedml has invalid xml.
-     * @return the sedml data container to be used for this importer
+	 * @throws SEDMLImportException if a VCML model source can not be converted to SBML
+	 *         (see {@link VcmlSourceConversion}).
+     * @return the sedml data container to be used for this importer. Models that referenced VCML now
+     *         reference SBML, with their targets rewritten; ids are unchanged.
 	 */
-	public SedMLDataContainer initialize(File fileWithSedmlToProcess, SedMLDataContainer sedml) throws XMLException, IOException {
+	public SedMLDataContainer initialize(File fileWithSedmlToProcess, SedMLDataContainer sedml) throws XMLException, IOException, SEDMLImportException {
 		if (fileWithSedmlToProcess == null) throw new IllegalArgumentException("Source file of SedML can not be null!");
 		if (sedml == null) throw new IllegalArgumentException("Provided SedML can not be null!");
         // Determine sedml to import off of.
@@ -133,18 +136,36 @@ public class SedMLImporter {
 				|| fileWithSedmlToProcess.getPath().toLowerCase().endsWith("omex")) {
 			this.archiveComponents = Libsedml.readSEDMLArchive(Files.newInputStream(fileWithSedmlToProcess.toPath()));
 		}
-		this.resolver = new ModelResolver(this.sedmlContainer);
-		if(this.archiveComponents != null) {
-			ArchiveModelResolver amr = new ArchiveModelResolver(this.archiveComponents);
-			amr.setSedmlPath(this.sedmlContainer.getPathForURI());
-			this.resolver.add(amr);
+		ModelResolver sourceResolver = this.createSourceResolver(fileWithSedmlToProcess);
+		// Everything after this point handles SBML only: VCML sources are converted here.
+		IModelResolver convertedVcml = VcmlSourceConversion.convertVcmlSources(this.sedmlContainer, sourceResolver);
+		if (null == convertedVcml) {
+			this.resolver = sourceResolver;
 		} else {
-			this.resolver.add(new FileModelResolver()); // assumes absolute paths
-			String sedmlRelativePrefix = fileWithSedmlToProcess.getParent() + File.separator;
-			this.resolver.add(new RelativeFileModelResolver(sedmlRelativePrefix)); // in case model URIs are relative paths
+			this.resolver = new ModelResolver(this.sedmlContainer);
+			this.resolver.add(convertedVcml);
+			this.addSourceResolvers(this.resolver, fileWithSedmlToProcess);
 		}
 		this.sbmlSupport = new SBMLSupport();
         return this.sedmlContainer;
+	}
+
+	private ModelResolver createSourceResolver(File fileWithSedmlToProcess) {
+		ModelResolver modelResolver = new ModelResolver(this.sedmlContainer);
+		this.addSourceResolvers(modelResolver, fileWithSedmlToProcess);
+		return modelResolver;
+	}
+
+	private void addSourceResolvers(ModelResolver modelResolver, File fileWithSedmlToProcess) {
+		if(this.archiveComponents != null) {
+			ArchiveModelResolver amr = new ArchiveModelResolver(this.archiveComponents);
+			amr.setSedmlPath(this.sedmlContainer.getPathForURI());
+			modelResolver.add(amr);
+		} else {
+			modelResolver.add(new FileModelResolver()); // assumes absolute paths
+			String sedmlRelativePrefix = fileWithSedmlToProcess.getParent() + File.separator;
+			modelResolver.add(new RelativeFileModelResolver(sedmlRelativePrefix)); // in case model URIs are relative paths
+		}
 	}
 
     /**
@@ -690,8 +711,6 @@ public class SedMLImporter {
                 logger.error("Model reference of task `{}` is invalid", baseTaskName);
                 continue;
             }
-            // can be sbml or vcml
-            String sedmlOriginalModelLanguage = sedmlModel.getLanguage();
             // this will be used in the BioModel name
             String sedmlOriginalModelName = sedmlModel.getName() != null ? sedmlModel.getName() : "";
 
@@ -735,30 +754,13 @@ public class SedMLImporter {
 
             BioModel bioModel = bioModelMap.get(sedmlModel.getId());
 
-            // if language is VCML, we don't need to create Applications and Simulations in BioModel
-            // we allow a subset of SED-ML Simulation settings (may have been edited) to override existing BioModel Simulation settings
-
-            if(sedmlOriginalModelLanguage.contentEquals(SUPPORTED_LANGUAGE.VCELL_GENERIC.getURN())) {
-                Simulation theSimulation = null;
-                for (Simulation sim : bioModel.getSimulations()) {
-                    if (sim.getName().equals(baseTask.getName())) {
-                        logger.trace(" --- selected task - name: " + baseTask.getName() + ", id: " + baseTask.getId());
-                        sim.setImportedTaskID(baseTask.getId().string());
-                        theSimulation = sim;
-                        break;	// found the one, no point to continue the for loop
-                    }
-                }if(theSimulation == null) {
-                    logger.error("Couldn't match sedml task '" + baseTask.getName() + "' with any biomodel simulation");
-                    // TODO: should we throw an exception?
-                    continue;	// should never happen
-                }
-
-                SolverTaskDescription simTaskDesc = theSimulation.getSolverTaskDescription();
-                this.translateTimeBounds(simTaskDesc, utcSimulation);
+            if (VcmlSourceConversion.isVcml(sedmlModel)) {
+                // a complete VCell document, not converted in initialize(): its own simulations run
+                this.selectVcmlSimulation(bioModel, baseTask, utcSimulation);
                 continue;
             }
 
-            // if language is SBML, we must create Simulations
+            // models are SBML here (VCML payloads were converted in initialize()), so we must create Simulations
             // we may need to also create Applications (if the default one from SBML import is not the right type)
 
             // see first if there is a suitable application type for the specified kisao
@@ -1132,40 +1134,27 @@ public class SedMLImporter {
 	private BioModel importModel(Model mm) {
 		BioModel bioModel;
 		SId sedmlOriginalModelId = mm.getId();
-		String sedmlOriginalModelLanguage = mm.getLanguage();
 		String modelXML = this.resolver.getXMLStringRepresentationOfModel(mm); // source with all the changes applied
 		if (modelXML == null) {
 			throw new RuntimeException("Resolver could not find model: " + mm.getId()
 					+ ", source: " + mm.getSourceAsString());
 		}
 		String bioModelName = this.bioModelBaseName + "_" + this.sedmlContainer.getFileName() + "_" + sedmlOriginalModelId.string();
+		if (VcmlSourceConversion.isVcml(mm)) return SedMLImporter.readCompleteVcml(modelXML, bioModelName);
 		try {
-			if(sedmlOriginalModelLanguage.contentEquals(SUPPORTED_LANGUAGE.VCELL_GENERIC.getURN())) {	// vcml
-				XMLSource vcmlSource = new XMLSource(modelXML);
-				bioModel = XmlHelper.XMLToBioModel(vcmlSource);
-				bioModel.setName(bioModelName);
-				try {
-					bioModel.getVCMetaData().createBioPaxObjects(bioModel);
-				} catch (Exception e) {
-					logger.error("failed to make BioPax objects", e);
-				}
-			} else {				// we assume it's sbml, if it's neither import will fail
-				InputStream sbmlSource = IOUtils.toInputStream(modelXML, StandardCharsets.UTF_8);
-				boolean bValidateSBML = false;
-				SBMLImporter sbmlImporter = new SBMLImporter(sbmlSource, this.transLogger, bValidateSBML);
-				bioModel = sbmlImporter.getBioModel();
-				bioModel.setName(bioModelName);
-				SimulationContext simContext = bioModel.getSimulationContext(0);
-				simContext.setName(mm.getName() != null? mm.getName() : mm.getIdAsString());
-				bioModel.updateAll(false);
-				this.contextToSBMLImporter.put(simContext, sbmlImporter);
-			}
+			// SBML (VCML payloads were converted in initialize()); any other language fails here
+			InputStream sbmlSource = IOUtils.toInputStream(modelXML, StandardCharsets.UTF_8);
+			boolean bValidateSBML = false;
+			SBMLImporter sbmlImporter = new SBMLImporter(sbmlSource, this.transLogger, bValidateSBML);
+			bioModel = sbmlImporter.getBioModel();
+			bioModel.setName(bioModelName);
+			SimulationContext simContext = bioModel.getSimulationContext(0);
+			simContext.setName(null != mm.getName() ? mm.getName() : mm.getIdAsString());
+			bioModel.updateAll(false);
+			this.contextToSBMLImporter.put(simContext, sbmlImporter);
 			return bioModel;
 		} catch (PropertyVetoException e){
 			String message = "PropertyVetoException occurred: " + e.getMessage();
-			throw new RuntimeException(message, e);
-		} catch (XmlParseException e){
-			String message = "XmlParseException occurred: " + e.getMessage();
 			throw new RuntimeException(message, e);
 		} catch (VCLoggerException e){
 			String message = "VCLoggerException occurred: " + e.getMessage();
@@ -1180,6 +1169,40 @@ public class SedMLImporter {
 			logger.error("Unknown error occurred:" + e.getMessage());
 			throw e;
 		}
+	}
+
+	/**
+	 * A complete VCell document (one with simulations) that SED-ML references, read as is: VcmlSourceConversion
+	 * converts only VCell's SED-ML export payloads, which have none.
+	 */
+	private static BioModel readCompleteVcml(String modelXML, String bioModelName) {
+		BioModel bioModel;
+		try {
+			bioModel = XmlHelper.XMLToBioModel(new XMLSource(modelXML));
+			bioModel.setName(bioModelName);
+		} catch (XmlParseException | PropertyVetoException e) {
+			throw new RuntimeException(e.getClass().getSimpleName() + " occurred: " + e.getMessage(), e);
+		}
+		try {
+			bioModel.getVCMetaData().createBioPaxObjects(bioModel);
+		} catch (Exception e) {
+			logger.error("failed to make BioPax objects", e);
+		}
+		return bioModel;
+	}
+
+	/** A task on a complete VCML document runs the document's simulation named like the task, with the task's time bounds. */
+	private void selectVcmlSimulation(BioModel bioModel, Task baseTask, UniformTimeCourse utcSimulation) throws PropertyVetoException {
+		Simulation simulation = Arrays.stream(bioModel.getSimulations())
+				.filter(candidate -> candidate.getName().equals(baseTask.getName()))
+				.findFirst().orElse(null);
+		if (null == simulation) {
+			logger.error("Couldn't match sedml task '" + baseTask.getName() + "' with any biomodel simulation");
+			return;
+		}
+		logger.trace(" --- selected task - name: " + baseTask.getName() + ", id: " + baseTask.getId());
+		simulation.setImportedTaskID(baseTask.getId().string());
+		this.translateTimeBounds(simulation.getSolverTaskDescription(), utcSimulation);
 	}
 
 	private void printSEDMLSummary(List<Model> mmm, List<org.jlibsedml.components.simulation.Simulation> sss,

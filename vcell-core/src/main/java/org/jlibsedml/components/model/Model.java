@@ -101,6 +101,15 @@ public final class Model extends SedBase {
         this.language = language;
     }
 
+    /**
+     * Sets the model's source: a path or URI, or <code>#modelId</code> for a model derived from another.
+     * @param source_path_or_URI_string the new, non-null source
+     */
+    public void setSource(String source_path_or_URI_string) {
+        if (null == source_path_or_URI_string) throw new IllegalArgumentException("Model source can not be null");
+        this.source_path_or_URI_string = source_path_or_URI_string;
+    }
+
 
     public ListOfChanges getListOfChanges() {
         return this.listOfChanges;
