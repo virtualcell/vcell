@@ -18,6 +18,7 @@ import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * SQL for {@code vc_simrunrequest} (docs/sched-run-request-proposal.md §3.1, §3.4, §4). Every value is a bind
@@ -73,7 +74,7 @@ public class SimRunRequestDbDriver {
 			ps.setString(9, SimRunRequest.State.PENDING.name());
 			ps.executeUpdate();
 		} catch (SQLException e) {
-			if (isIntegrityConstraintViolation(e)) {
+			if (isForeignKeyViolation(e)) {
 				// the simulation (or the requester) was deleted after the lookup: the ORA-02291 race of
 				// "Shared database" rule 5, reported as not found
 				throw new ObjectNotFoundException("simulation " + simKey + " or user " + requesterKey + " no longer exists", e);
@@ -122,19 +123,25 @@ public class SimRunRequestDbDriver {
 	 * Records sched's decision, only while the request is still PENDING: {@code ... WHERE id = ? AND state = 'PENDING'}.
 	 * A request is decided at most once; a second decision (or one for a missing row) changes nothing.
 	 *
+	 * <p>The result says whether the row now holds <em>this</em> decision. When the update changes no row, the row is
+	 * read back: if it is already decided with the same state, problem and (when {@code runID} is given) runID, the
+	 * call returns true. That makes a repeat of the same decision idempotent, in particular a retry after a lost
+	 * commit reply, where the first attempt did write the row. The detail is not compared.
+	 *
 	 * @param state   ACCEPTED or REJECTED
 	 * @param runID   the run (an accepted START's new run); null leaves the stored runID unchanged
 	 * @param problem the problem slug for REJECTED, or null
 	 * @param detail  human-readable reason, or null; truncated to fit the column
-	 * @return true if the row was PENDING and is now decided, false if nothing changed
+	 * @return true if the row is now decided as requested (by this call, or already by an identical one); false if the
+	 *         row is missing or was decided differently
 	 */
 	public boolean completeSimRunRequest(Connection con, KeyValue key, SimRunRequest.State state, Integer runID,
 										 String problem, String detail) throws SQLException {
 		if (state == null || state == SimRunRequest.State.PENDING) {
 			throw new IllegalArgumentException("a request is completed as ACCEPTED or REJECTED, not " + state);
 		}
-		if (problem != null && problem.length() > SimRunRequestTable.PROBLEM_MAX_LENGTH) {
-			throw new IllegalArgumentException("problem slug longer than " + SimRunRequestTable.PROBLEM_MAX_LENGTH + ": " + problem);
+		if (problem != null && problem.getBytes(StandardCharsets.UTF_8).length > SimRunRequestTable.PROBLEM_MAX_BYTES) {
+			throw new IllegalArgumentException("problem slug longer than " + SimRunRequestTable.PROBLEM_MAX_BYTES + " bytes: " + problem);
 		}
 		String sql = "UPDATE " + reqTable.getTableName()
 				+ " SET " + reqTable.state + " = ?,"
@@ -153,12 +160,20 @@ public class SimRunRequestDbDriver {
 			setNullableString(ps, i++, truncateUtf8(detail, SimRunRequestTable.DETAIL_MAX_BYTES));
 			ps.setBigDecimal(i++, toBigDecimal(key));
 			ps.setString(i, SimRunRequest.State.PENDING.name());
-			int rows = ps.executeUpdate();
-			if (rows == 0 && lg.isDebugEnabled()) {
-				lg.debug("run request " + key + " not completed as " + state + ": it is no longer PENDING, or missing");
+			if (ps.executeUpdate() == 1) {
+				return true;
 			}
-			return rows == 1;
 		}
+		SimRunRequest stored = getSimRunRequest(con, key);
+		boolean sameDecision = stored != null
+				&& stored.state() == state
+				&& Objects.equals(stored.problem(), problem)
+				&& (runID == null || runID.equals(stored.runID()));
+		if (!sameDecision && lg.isDebugEnabled()) {
+			lg.debug("run request " + key + " not completed as " + state + ": " + (stored == null ? "missing"
+					: "already " + stored.state() + " (problem " + stored.problem() + ", run " + stored.runID() + ")"));
+		}
+		return sameDecision;
 	}
 
 	/**
@@ -207,9 +222,17 @@ public class SimRunRequestDbDriver {
 		}
 	}
 
-	/** SQLState class 23: integrity constraint violation (Oracle ORA-02291 reports 23000, PostgreSQL 23503). */
-	static boolean isIntegrityConstraintViolation(SQLException e) {
-		return e.getSQLState() != null && e.getSQLState().startsWith("23");
+	/** PostgreSQL SQLState 23503 (foreign_key_violation) */
+	private static final String POSTGRES_FOREIGN_KEY_VIOLATION = "23503";
+	/** ORA-02291: integrity constraint violated - parent key not found */
+	private static final int ORACLE_PARENT_KEY_NOT_FOUND = 2291;
+
+	/**
+	 * Only a foreign-key violation (parent row missing): PostgreSQL 23503, Oracle ORA-02291. Other integrity errors
+	 * (a duplicate key, a NOT NULL violation) share SQLState class 23 but are not "not found".
+	 */
+	static boolean isForeignKeyViolation(SQLException e) {
+		return POSTGRES_FOREIGN_KEY_VIOLATION.equals(e.getSQLState()) || e.getErrorCode() == ORACLE_PARENT_KEY_NOT_FOUND;
 	}
 
 	/** {@code value} cut to at most {@code maxBytes} bytes of UTF-8, never splitting a character. */

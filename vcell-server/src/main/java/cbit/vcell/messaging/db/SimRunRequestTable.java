@@ -40,8 +40,8 @@ public class SimRunRequestTable extends Table {
 	public final Field createDate   = new Field("createDate",   SQLDataType.date,          "NOT NULL");
 	public final Field processDate  = new Field("processDate",  SQLDataType.date,          "");
 
-	/** Maximum length of {@link #problem}, in characters. */
-	public static final int PROBLEM_MAX_LENGTH = 64;
+	/** Maximum length of {@link #problem}, in bytes of UTF-8 (Oracle's default VARCHAR2 length semantics is bytes). */
+	public static final int PROBLEM_MAX_BYTES = 64;
 	/** Maximum length of {@link #detail}, in bytes of UTF-8 (Oracle's default VARCHAR2 length semantics is bytes). */
 	public static final int DETAIL_MAX_BYTES = 1024;
 
