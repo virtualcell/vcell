@@ -187,16 +187,22 @@ only if runnable (Q4, decided). A separate thread would be a fourth concurrent u
   newer run of this site, made by an RPC start or by a second sched (the rolling-restart case below), makes it
   `ACCEPTED` with that run, as §3.4 says for a run made "in between"; a newer run of another site, or an active
   run that is not newer, makes it `REJECTED simulation-running`. Otherwise the error is logged and the row stays
-  `PENDING`. If the engine returns without creating a run (its unstored `FAILED` cases), the row stays `PENDING`
-  and the next pass decides it (normally `not-found` at step 1).
+  `PENDING`.
+- *The engine refuses without throwing.* `onStartRequest` returns an unstored `FAILED` status and inserts nothing
+  when the simulation can't be read or the scan is over the limit. Job 0's latest run is then the previous one. So
+  before recording `ACCEPTED`, the processor checks that job 0's latest run is newer than the `baseTaskID` run and
+  belongs to this site. If it isn't, the processor logs the refusal and records `REJECTED`: `not-found` if the
+  simulation is gone, `simulation-running` if a run appeared meanwhile, `too-many-jobs` if the scan is over the
+  limit, otherwise `internal-error` with the engine's status in `detail` (found in the 2c review).
 - *STOP of a run newer than the latest* (no such run, a writer error) is `REJECTED not-found`, with no message and
   no kill.
 - *A start cancelled while sched carries it out* (found by the 2c builder). A v1 stop can mark the PENDING start
   `REJECTED cancelled` after the engine inserted the new run and before sched records `ACCEPTED`. The STOP that
-  vcell-rest records then targets the run that was latest before, so nothing would stop the new one. When recording
-  an accepted start returns `false`, the processor re-reads the request; if it is `REJECTED cancelled`, it stops
-  the run it just created exactly as a STOP of the latest run does (engine `onStopRequest` and the site-filtered
-  `killJobs`) and logs it. Any other `false` is logged and not acted on.
+  vcell-rest records then targets the run that was latest before, or doesn't exist (a simulation that never ran),
+  so nothing would stop the new run. When recording an accepted start returns `false`, the processor re-reads the
+  request. If it is `REJECTED cancelled`, the processor stops the run it just created exactly as a STOP of the
+  latest run does (engine `onStopRequest` and the site-filtered `killJobs`) and logs it. Any other `false` is
+  logged and not acted on.
 
 The shared stop method (`SimulationDispatcher.stopSimulationAndKillJobs`) takes a flag: RPC stop still reads and
 returns the status between the engine's stop and the kill, exactly as before; a STOP request skips that read.
@@ -210,7 +216,11 @@ stop survive a job that finishes during it, E stops any solver that reports for 
 
 - **"Not decided" after a retried completion.** `completeSimRunRequest` re-reads the row when its conditional
   update changes nothing, and reports success when the row already holds the requested decision. The processor
-  treats `false` only as "decided differently or missing": log it, and don't act on the request again.
+  treats `false` as "decided differently or missing": log it, and don't act on the request again. **One
+  exception:** when recording an accepted START returns `false` and the request now reads `REJECTED cancelled`
+  (a v1 stop cancelled it while sched carried it out), sched stops the run it just created, because the request
+  was cancelled. It doesn't rely on a STOP row: vcell-rest's STOP targets the run that was latest before, and when
+  the simulation never ran it records no STOP at all (found in the 2c review).
 - **Two scheds on one site during a rolling restart.** The conditional update guarantees one decision per
   row, not one execution. Two scheds could both run the engine for the same PENDING START before either
   records it. The engine's own "running already" check and `sim_job_task_unique` refuse the second insert,
