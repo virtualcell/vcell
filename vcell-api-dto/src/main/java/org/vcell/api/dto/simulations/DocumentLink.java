@@ -1,11 +1,13 @@
 package org.vcell.api.dto.simulations;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 /**
  * The latest document version that links a simulation: a BioModel application or a MathModel. Exactly one of
  * the two kinds is set.
  */
+@JsonInclude(JsonInclude.Include.NON_NULL)   // absent means null (docs/api-style-guide.md §2.2 rule 2)
 @Schema(description = "The latest document that links a simulation: either a BioModel and one of its "
         + "applications, or a MathModel. Exactly one of the two kinds is set.")
 public record DocumentLink(
