@@ -527,7 +527,8 @@ tables, simulations and models included, are shared outright.
    don't exist, and every foreign key is indexed, because Oracle locks the child table on a parent delete
    when the key isn't indexed.
 4. **Every DDL statement is a change to prod's database.** It needs the lead architect's explicit OK
-   before it runs. That includes `CREATE INDEX` on an existing table, which is built `ONLINE`. It runs as
+   before it runs. That includes `CREATE INDEX` on an existing table (a plain build on prod's SE2, which blocks DML on
+   that table while it runs, so pick a quiet time). It runs as
    the `vcell` schema owner, because the service accounts have no `ALTER`. It is recorded in this document,
    and applied before any image that depends on it.
 
@@ -551,6 +552,8 @@ tables, simulations and models included, are shared outright.
 
    Report the rehearsal's output with the request for the OK. The container runs Oracle 23 Free. If a script
    uses anything newer than long-standing syntax, check it against prod's Oracle version too.
+   Prod is Oracle 19c SE2: no Enterprise-only features (e.g. `ONLINE` index builds); the Free 23 rehearsal
+   image won't catch them, so check the edition explicitly.
    First done for `vc_simrunrequest` (2026-11-30).
 
    **How to run it on the shared database: as SYSDBA, with OS authentication, inside the container.** The
@@ -652,16 +655,25 @@ Oracle schema already has an index on them is not known from the repository (`db
 indexes), so the script's pre-check lists any `VCELL` index leading with one of the columns, or with one of the three
 names, and refuses to create anything if it finds one.
 
-Additive (rule 1): indexes only, built `ONLINE`, so prod's DML continues during the build, and prod's release ignores
-them. They also index the two link tables' foreign keys into `vc_simulation`, which are unindexed today, so a delete
-from `vc_simulation` no longer scans (or locks) the link tables. `ONLINE` index builds need Enterprise Edition (Oracle
-23 Free, the rehearsal image, has it); check prod's edition with `SELECT banner FROM v$version` before running. Apply
-before any image whose `/api/v2` endpoints call `AccessPolicy` reaches a site (Phase 5 step 5, Phase 3); without them
-the policy is correct but scans.
+Additive (rule 1): indexes only, and prod's release ignores them. They also index the two link tables' foreign keys
+into `vc_simulation`, which are unindexed today, so a delete from `vc_simulation` no longer scans (or locks) the link
+tables. Apply before any image whose `/api/v2` endpoints call `AccessPolicy` reaches a site (Phase 5 step 5, Phase 3);
+without them the policy is correct but scans.
+
+**Plain builds, not `ONLINE`.** Prod is Oracle 19c Standard Edition 2 (`docker/README_Oracle.md`), where `ONLINE`
+index builds are not available. A plain `CREATE INDEX` holds a table lock that blocks inserts, updates and deletes on
+that table (`vc_biomodelsim`, `vc_mathmodelsim`, `vc_simulation`, one after the other) until its build finishes;
+reads continue. Saves of models and simulations wait during that time. The tables' sizes are **not known here**
+(order of magnitude to be checked before choosing a time, read-only, for example
+`SELECT table_name, num_rows, last_analyzed FROM dba_tables WHERE owner = 'VCELL' AND table_name IN ('VC_BIOMODELSIM',
+'VC_MATHMODELSIM', 'VC_SIMULATION')`, or `COUNT(*)`), so the lead architect picks a quiet time from them. The script
+prints `v$version` first.
 
 Rehearsed 2026-11-30 on `gvenzl/oracle-free:23-slim-faststart` as SYSDBA with `FREEPDB1` (stand-in tables owned by
-`vcell` with 20,000 rows; `vcell_role`; a `vcell_service` with only that role and the README's logon trigger). Run 1
-created the three indexes, owned by `VCELL`, `VALID`. As `vcell_service`, the plans of the policy's lookups use them
+`vcell` with 20,000 rows; `vcell_role`; a `vcell_service` with only that role and the README's logon trigger). The
+rehearsal image is Free 23, which has Enterprise features, so it can't show an SE2-only failure; the script uses only
+plain `CREATE INDEX` / `DROP INDEX`, valid on 19c SE2. Run 1 created the three indexes, owned by `VCELL`, `VALID`.
+As `vcell_service`, the plans of the policy's lookups use them
 (`INDEX RANGE SCAN` on each), and prod-style deletes of a simulation, its child and their link rows succeed. Run 2
 was refused by the pre-check (`ORA-20001`, exit 1, nothing created). The undo dropped all three.
 
@@ -675,6 +687,9 @@ Run as SYSDBA inside the `oracle-database` container (rule 4):
 WHENEVER SQLERROR EXIT FAILURE ROLLBACK
 SET LINESIZE 200
 ALTER SESSION SET CONTAINER = &1;
+-- Edition and version (prod: 19c Standard Edition 2, so no ONLINE builds; read-only)
+COLUMN banner FORMAT A80
+SELECT banner FROM v$version;
 
 -- Pre-check: list, then refuse if any of the three indexes, or any VCELL index leading with one of the three
 -- columns, already exists.
@@ -708,9 +723,9 @@ BEGIN
 END;
 /
 
-CREATE INDEX VCELL.bmsim_simref     ON VCELL.vc_biomodelsim(simRef)      ONLINE;
-CREATE INDEX VCELL.mmsim_simref     ON VCELL.vc_mathmodelsim(simRef)     ONLINE;
-CREATE INDEX VCELL.sim_parentsimref ON VCELL.vc_simulation(parentSimRef) ONLINE;
+CREATE INDEX VCELL.bmsim_simref     ON VCELL.vc_biomodelsim(simRef);
+CREATE INDEX VCELL.mmsim_simref     ON VCELL.vc_mathmodelsim(simRef);
+CREATE INDEX VCELL.sim_parentsimref ON VCELL.vc_simulation(parentSimRef);
 
 -- Post-check (read-only).
 SELECT i.owner, i.index_name, i.table_name, c.column_name, i.status, i.tablespace_name
@@ -726,9 +741,9 @@ Undo (`access_policy_indexes_undo.sql`, same route):
 -- undo, as SYSDBA:  sqlplus / as sysdba @/tmp/access_policy_indexes_undo.sql ORCLPDB1
 WHENEVER SQLERROR EXIT FAILURE ROLLBACK
 ALTER SESSION SET CONTAINER = &1;
-DROP INDEX VCELL.bmsim_simref ONLINE;
-DROP INDEX VCELL.mmsim_simref ONLINE;
-DROP INDEX VCELL.sim_parentsimref ONLINE;
+DROP INDEX VCELL.bmsim_simref;
+DROP INDEX VCELL.mmsim_simref;
+DROP INDEX VCELL.sim_parentsimref;
 SELECT COUNT(*) AS remaining FROM dba_indexes
  WHERE owner = 'VCELL' AND index_name IN ('BMSIM_SIMREF', 'MMSIM_SIMREF', 'SIM_PARENTSIMREF');
 EXIT
