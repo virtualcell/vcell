@@ -632,7 +632,9 @@ included); rounds run on the triggers below.
   (run-control design §4.3 review gate);
 - any DDL or change of meaning on the shared database (`docs/sched-run-request-proposal.md` §3.5);
 - authorization: `AccessPolicy`, `Callers`, the v0 RPC allowlist. Security findings follow
-  `docs/SECURITY-FIXES.md` and stay out of public text.
+  `docs/SECURITY-FIXES.md` and stay out of public text;
+- in-place edits of saved document rows, which leave the cached VCML stale (`docs/database-design-patterns.md`,
+  "Cached VCML (vc_biomodelxml, vc_mathmodelxml)", decided 2026-11-30).
 
 **When a round runs:**
 

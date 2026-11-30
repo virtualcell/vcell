@@ -431,7 +431,8 @@ because the desktop now compiles against those records.
 
 `tools/spectral/vcell-api.spectral.yaml` extends Spectral's recommended OpenAPI rules with the
 guide's rules. Rules for questions still open in this guide are kept in the file, commented out, until decided;
-listed named actions (§1.1) are exempted from the verb rule by `overrides` entries.
+listed named actions (§1.1) are exempted from the verb rule by `overrides` entries. An `overrides` entry for a
+path with parameters writes its braces URL-encoded (`%7B`, `%7D`).
 
 ```bash
 npx @stoplight/spectral-cli@6.13.1 lint tools/openapi.yaml \
