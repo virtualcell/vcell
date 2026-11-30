@@ -37,19 +37,19 @@ import java.util.Map;
  * <p>Only Slurm and the broker are stand-ins: {@code killJobs} calls are recorded in {@link #killJobsCalls}, and the
  * status messages sched publishes go nowhere ({@link #discardingSession()}).
  */
-final class SchedStandIn {
+public final class SchedStandIn {
 
-	final SimulationDispatcherEngine engine = new SimulationDispatcherEngine();
-	final SimulationDatabaseDirect schedDb;
+	public final SimulationDispatcherEngine engine = new SimulationDispatcherEngine();
+	public final SimulationDatabaseDirect schedDb;
 	/** The job-name substrings sched's {@code htcProxy.killJobs} was called with, in order. */
-	final List<String> killJobsCalls = Collections.synchronizedList(new ArrayList<>());
+	public final List<String> killJobsCalls = Collections.synchronizedList(new ArrayList<>());
 	/** Runs once, between the processor's poll and its work on the rows it read (another process acting then). */
-	volatile Runnable afterPoll;
+	public volatile Runnable afterPoll;
 
 	private final RunRequestProcessor processor;
 	private int lastPollSize;
 
-	SchedStandIn(AgroalConnectionFactory connectionFactory) throws Exception {
+	public SchedStandIn(AgroalConnectionFactory connectionFactory) throws Exception {
 		AdminDBTopLevel adminDb = new AdminDBTopLevel(connectionFactory);
 		DatabaseServerImpl databaseServer = new DatabaseServerImpl(connectionFactory, connectionFactory.getKeyFactory());
 		schedDb = new SimulationDatabaseDirect(adminDb, databaseServer, true);
@@ -82,7 +82,7 @@ final class SchedStandIn {
 	}
 
 	/** One pass of the real processor over this site's PENDING requests. Returns how many its poll read. */
-	int processRunRequests() {
+	public int processRunRequests() {
 		lastPollSize = 0;
 		processor.processPendingRequests();
 		return lastPollSize;
@@ -110,7 +110,7 @@ final class SchedStandIn {
 	}
 
 	/** Sched publishes each status on the client topic; the tests have no broker, so the messages go nowhere. */
-	static VCMessageSession discardingSession() {
+	public static VCMessageSession discardingSession() {
 		VCMessage message = (VCMessage) Proxy.newProxyInstance(VCMessage.class.getClassLoader(),
 				new Class<?>[]{VCMessage.class}, (p, m, a) -> defaultFor(m.getReturnType()));
 		return (VCMessageSession) Proxy.newProxyInstance(VCMessageSession.class.getClassLoader(),
