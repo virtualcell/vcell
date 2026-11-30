@@ -386,7 +386,7 @@ process.
 | Mechanism | What it does |
 |---|---|
 | **Area gate** (one `@PreMatching` JAX-RS filter in `org.vcell.restq.v2`) | maps `/api/v2/data/…` to `data` and every other `/api/v2/…` path to `core`. A request for an area the pod does not serve gets `404` with `type: about:blank` (the no-route answer, Phase 5 P5-10), a `WARN` log line with the area, and a counter, so a misrouted request fails loudly and is visible. `/api/v1` and `/api/v0` paths are not gated |
-| **`VCell-Api-Areas` response header** | the gate adds the areas the pod serves (`core,data`) to **every** `/api/v2` response, problems included. Operations can see which pod answered; the desktop uses it as its capability check (§5.1) |
+| **`VCell-Api-Areas` response header** | the gate adds the areas the pod serves (`core,data`) to **every** `/api/v2` response, problems included, so operations can see which pod answered. It is for operations only: clients decide by `GET /api/v2/capabilities` (D-16, #2297; §5.1), whose `areas` `CapabilitiesService` reports from the same `vcell.api.areas` |
 | **Data-area beans** | `@ApplicationScoped`, so Quarkus creates them on first use: a core-only pod never builds the `DataSetControllerImpl`, its `Cachetable` or the worker pool. At startup, when `data` is enabled, required settings (the simulation-storage roots) are checked and a missing one fails startup with a clear message |
 | **Background work** | each consumer and scheduler checks its own runtime setting. Data-only pods turn off rest's AMQP consumer `subscriber-opt-status` (`mp.messaging.incoming.subscriber-opt-status.enabled=false`; the `enabled` attribute of SmallRye Reactive Messaging, to verify on vcell-rest's Quarkus version in §8 step 2) |
 | **Build-time switch** | not used. The exporter's `@IfBuildProperty(vcell.exporter)` stays until the exporter moves to this model (plan §3.5, after this group) |
@@ -510,12 +510,12 @@ RPC. `MergedDataInfo` identifiers stay on RPC (DM-16); `ExternalDataIdentifier`s
 
 **How the desktop decides v2 or RPC.** The pilot's rule cannot be reused: an unknown v2 route answers `404
 not-found` on the pilot's servers (`ProblemMapper.forStatus`, `vcell-api-mapping/.../ProblemMapper.java:37-52`),
-the same problem as "no such dataset". And unlike the Phase 5 group there is no id-free endpoint to probe.
+the same problem as "no such dataset", and there is no id-free endpoint to probe.
 
 1. **Once per session, the capabilities endpoint decides** (DM-12). D-16 was decided on 2026-11-30 (plan
    §3.0): one `GET /api/v2/capabilities`, built before the first desktop step that needs it. The desktop
-   reads it once per session. If it lists the `data` area with this group's endpoints, the session uses v2
-   for these methods. Any other answer (an older server, an ingress without the route, a pilot-era
+   reads it once per session. If it lists the `data` area and the feature group `data.dataset-info` (added
+   by §8 step 6), the session uses v2 for these methods. Any other answer (an older server, an ingress without the route, a pilot-era
    server) switches the session to RPC. The `VCell-Api-Areas` response header (§3.2) stays for
    operations, but the desktop no longer decides by it.
 2. **A 404 from the data area is final.** `not-found` and `no-results` map to the `DataAccessException` the
@@ -530,7 +530,8 @@ the same problem as "no such dataset". And unlike the Phase 5 group there is no 
    `vcell.api.data.anonymous` is `false` (§2.5) it gets `401` and falls back per call, as the pilot's guest
    does.
 
-**Compatibility.** A new desktop against an older server sees no header and uses RPC as today. An old desktop
+**Compatibility.** A new desktop against an older server finds no `GET /api/v2/capabilities`, or one that
+lacks the `data` area or `data.dataset-info`, and uses RPC as today. An old desktop
 against a new server keeps using RPC, which keeps working (plan §6). The RPC handlers stay until telemetry by
 client version shows no calls (D-24, Phase 7).
 
@@ -544,7 +545,8 @@ pyvcell is generated from its own trimmed spec (`scripts/openapi.yaml`). In its 
 3. `export_n5` uses it: the real saved times replace the guess, so runs that keep every N steps can be
    exported (`vcml_remote.py:296-305`); the variable list comes from the dataset, not the species mappings
    (`:307-312`); and the job index becomes a parameter, so parameter scans can be exported (`:322`).
-4. Fallback: against a server without the header (§5.1), today's behaviour.
+4. Fallback: against a server whose `GET /api/v2/capabilities` is missing or lacks the `data` area and
+   `data.dataset-info` (§5.1), today's behaviour.
 
 ### 5.3 Other consumers
 
@@ -611,8 +613,9 @@ compared with `info` mapped back by the desktop's mapper:
   results files but no `vc_simulationjob` row (DM-7).
 - Java, Python and TypeScript clients regenerated; `mvn compile test-compile -pl vcell-rest -am`; webapp-ng
   builds; pyvcell `make check`.
-- Facade tests mirroring `LocalUserMetaDbServerMessagingPreferencesTest`: v2 path, header capability, 404
-  final, per-call fallback on 5xx, `If-None-Match`.
+- Facade tests mirroring `LocalUserMetaDbServerMessagingPreferencesTest`: v2 path, capability from
+  `GET /api/v2/capabilities` (missing endpoint, missing area, missing feature group → RPC), 404 final,
+  per-call fallback on 5xx, `If-None-Match`.
 - An old-client check (plan §8): a released 8.1 desktop opens results against the new server (RPC).
 
 ---
@@ -633,7 +636,7 @@ compared with `info` mapped back by the desktop's mapper:
 | DM-8 | "Not run yet" | new problem type `no-results` (404) | lets clients tell it from `not-found` |
 | DM-9 | Storage stall | bounded worker pool + timeout → `503` + `Retry-After` | a hard-mounted NFS stall cannot be interrupted (`c74bd5d23f`); it is transient by construction |
 | DM-10 | How data is reached | in-process `DataSetControllerImpl` in pods serving the data area | already done by the exporter and `FieldDataService`; no JMS from vcell-rest |
-| DM-11 | Gate | `@PreMatching` filter; refused area → `404 about:blank` + `WARN` + counter; `VCell-Api-Areas` on every v2 response | D-22's loud failure; the header serves operations and §5.1 |
+| DM-11 | Gate | `@PreMatching` filter; refused area → `404 about:blank` + `WARN` + counter; `VCell-Api-Areas` on every v2 response | D-22's loud failure; the header serves operations (clients use `/api/v2/capabilities`, DM-12) |
 | DM-12 | Desktop capability | D-16's `GET /api/v2/capabilities`, once per session (D-16 decided 2026-11-30); the `VCell-Api-Areas` header stays for operations only | one mechanism for every desktop facade; a v2 `404` is ambiguous on pilot servers |
 | DM-13 | HTTP caching | strong `ETag` from `resultsVersion`; `Cache-Control: private, no-cache`; `304` | revalidation re-checks access; a live run's times change per step |
 | DM-14 | Admin | reads any dataset | support work; matches Phase 5 (#2, #4) |
@@ -680,17 +683,19 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
 | # | PR | Contents | Size |
 |---|---|---|---|
 | 1 | Characterize today | an equivalence harness recording `DataServerImpl` answers for the fixtures (§6.2), new fixtures (NFSim `.species`, a scan with `.log`s, a FEniCSx bundle's D1/D2 answer); the two dev-database counts of §6.4 as a gated test | ~300 |
-| 2 | Area switch | `vcell.api.areas`, the gate and `VCell-Api-Areas` header, `quarkus-smallrye-health` with the database check, startup tests per configuration, the `enabled` setting for the AMQP consumer verified; no endpoint | ~400 |
-| 3 | Access policy (results) | `AccessPolicy.canReadResults` in a shared library, its cache; link and `parentSimRef` indexes: first check `ALL_INDEXES` (read-only, non-service account); then regenerate PostgreSQL `init.sql`, and write the Oracle DDL (`ONLINE`, run with the lead architect's OK on the shared schema) and its `docs/database-design-patterns.md` entry; access tests on the query alone | ~500 |
+| 2 | Area switch | `vcell.api.areas`, the gate and `VCell-Api-Areas` header (operations only); `CapabilitiesService` reports the areas from `vcell.api.areas` (replacing its fixed `servedAreas()`); `quarkus-smallrye-health` with the database check, startup tests per configuration, the `enabled` setting for the AMQP consumer verified; no endpoint | ~400 |
+| 3 | Access policy (results) | `AccessPolicy.canReadResults` in a shared library, its cache; link and `parentSimRef` indexes: first check `ALL_INDEXES` (read-only, non-service account); then regenerate PostgreSQL `init.sql`, and write the Oracle DDL (`ONLINE`, run with the lead architect's OK on the shared schema) and its `docs/database-design-patterns.md` entry; rehearse the DDL on the Oracle test container and apply it via the SYSDBA route (`database-design-patterns.md` rule 4); access tests on the query alone | ~500 |
 | 4 | DTOs and mappers | `org.vcell.api.dto.data`, `no-results` in the catalogue, `org.vcell.api.mapping.data` with round trips; style guide amendments (§10.3 field data; §10.4 if Q-1 is A) | ~500 |
 | 5 | Data store | the data-area bean (`DataSetControllerImpl` + `Cachetable`), worker pool, timeout → 503, storage readiness, resolution (§2.7 steps 2-5), the `DatasetInfo` cache | ~600 |
-| 6 | Dataset info endpoint | #1 with access-matrix, error, 304 and equivalence tests; regenerated spec and clients | ~700 |
-| 7 | Desktop | facade switch for D1, D2, D3, D14, D24; capability via D-16's endpoint (built before this step); 404 final; ETag revalidation; facade tests | ~500 |
-| 8 | Field-data info | #2 and its tests; `FieldDataWindowManager` through the facade | ~300 |
+| 6 | Dataset info endpoint | #1 with access-matrix, error, 304 and equivalence tests; regenerated spec and clients; add the feature group `data.dataset-info` (area `data`) to `/api/v2/capabilities` | ~700 |
+| 7 | Desktop | facade switch for D1, D2, D3, D14, D24; capability via D-16's `GET /api/v2/capabilities` (#2297: the `data` area and `data.dataset-info`); 404 final; ETag revalidation; facade tests | ~500 |
+| 8 | Field-data info | #2 and its tests; `FieldDataWindowManager` through the facade; add the feature group `data.field-data-info` (area `data`) to `/api/v2/capabilities` | ~300 |
 | 9 | pyvcell (its repository) | spec, `get_dataset_info`, `export_n5` with real times, variables and job index | ~200 |
 
 - **Steps 2 and 3 can ship before any data endpoint**; step 3 is the access policy Phase 5's status reads also
-  need.
+  need: Phase 5 step 5's endpoints #2 and #4–#6 check reachability with `AccessPolicy.canReadResults`
+  ([`api-v2-run-control-design.md`](api-v2-run-control-design.md) §7 row 5), so step 3 lands before Phase 5
+  step 5.
 - **Steps 5-7 reach a server release together**, and step 7 ships to prod only with that server release (plan
   §5.1, rule 3), with `vcell.api.data.anonymous=false` there until D-20.
 - **vcell-fluxcd** changes nothing for stage A on dev and stage (§3.5); prod's `/api/v2/` route and the stage B
