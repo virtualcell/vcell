@@ -96,8 +96,7 @@ the run-control DTOs and mappers. Desktop users should see no change.
 - Sched: a stop no longer fails, or skips the simulation's remaining jobs, when a job finishes during the stop;
   a job that is no longer active is skipped. The batch-job kill runs even when recording the stop fails, and a
   refused update of an already finished job is no longer logged as an error. (#2294)
-- Sched: a stop kills only its own site's batch jobs. Sites that share the cluster could otherwise kill each
-  other's jobs for the same simulation. (#2295)
+- Sched: a stop kills only its own site's batch jobs of the simulation. (#2295)
 - vcell-rest: v1 start and stop read job statuses from the database instead of a private cache, so a restart
   soon after a run completed is no longer refused as "running already". (#2287; this code is replaced by #2302)
 
