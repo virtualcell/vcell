@@ -27,6 +27,7 @@ import cbit.vcell.message.server.htc.HtcProxy;
 import cbit.vcell.message.server.htc.HtcProxy.HtcJobInfo;
 import cbit.vcell.message.server.htc.HtcProxy.PartitionStatistics;
 import cbit.vcell.message.server.htc.slurm.SlurmProxy;
+import cbit.vcell.messaging.db.SimRunRequest;
 import cbit.vcell.messaging.db.SimulationRequirements;
 import cbit.vcell.modeldb.AdminDBTopLevel;
 import cbit.vcell.modeldb.DatabaseServerImpl;
@@ -98,6 +99,8 @@ public class SimulationDispatcher {
 
 	protected final SimulationDispatcherEngine simDispatcherEngine = new SimulationDispatcherEngine();
 
+	protected final RunRequestProcessor runRequestProcessor;
+
 	protected final DispatchThread dispatchThread;
 	protected final SimulationMonitor simMonitor;
 	private final VCMessageSession dispatcherQueueSession_int;
@@ -108,24 +111,35 @@ public class SimulationDispatcher {
 	public static Logger lg = LogManager.getLogger(SimulationDispatcher.class);
 	public final SimulationService simServiceImpl;
 
-	public class SimulationServiceImpl implements SimulationService {
-
-		@Override
-		public SimulationStatus stopSimulation(User user, VCSimulationIdentifier vcSimulationIdentifier) throws DataAccessException {
-			if (lg.isDebugEnabled()) {
-				lg.debug("stop simulation requested for "+vcSimulationIdentifier);
-			}
+	/**
+	 * What a stop does, for RPC stop and for a STOP request (docs/sched-run-request-proposal.md §3.2): the engine's
+	 * stop of this site's active jobs of the simulation, then the batch-job kill, which runs even if the first part
+	 * fails (docs/sched-stop-robustness-proposal.md, change D). Moved unchanged out of
+	 * {@link SimulationServiceImpl#stopSimulation}, so the two paths cannot drift.
+	 *
+	 * @param bReadStatus RPC stop reads and returns the simulation's status (before the kill, as it always has);
+	 *                    a STOP request does not need it
+	 * @return the simulation's status, or null if {@code bReadStatus} is false
+	 */
+	private SimulationStatus stopSimulationAndKillJobs(User user, VCSimulationIdentifier vcSimulationIdentifier, boolean bReadStatus) throws DataAccessException {
+		try {
 			try {
 				simDispatcherEngine.onStopRequest(vcSimulationIdentifier, user, simulationDatabase, dispatcherQueueSession_int);
 			} catch (VCMessagingException | SQLException e) {
 				lg.error("failed to stop simulation "+vcSimulationIdentifier, e);
 				throw new DataAccessException(e.getMessage(),e);
 			}
+			if (!bReadStatus) {
+				return null;
+			}
 			SimulationStatus simulationStatus = simulationDatabase.getSimulationStatus(vcSimulationIdentifier.getSimulationKey());
 			if (lg.isDebugEnabled()) {
 				lg.debug("stopped simulation processed for "+vcSimulationIdentifier+", status="+simulationStatus);
 			}
-			
+			return simulationStatus;
+		} finally {
+			// kill the batch jobs even if recording the stop failed: a stop must not leave solvers running
+			// (docs/sched-stop-robustness-proposal.md, change D)
 			try {
 				String htcJobNameSubstring = "_"+vcSimulationIdentifier.getSimulationKey()+"_";
 				if (lg.isTraceEnabled()) lg.trace("killing batch jobs with jobName substring of "+htcJobNameSubstring);
@@ -134,7 +148,17 @@ public class SimulationDispatcher {
 			}catch (Exception e) {
 				lg.error("failed to kill one or more simulation jobs for Simid "+vcSimulationIdentifier.getSimulationKey(), e);
 			}
-			return simulationStatus;
+		}
+	}
+
+	public class SimulationServiceImpl implements SimulationService {
+
+		@Override
+		public SimulationStatus stopSimulation(User user, VCSimulationIdentifier vcSimulationIdentifier) throws DataAccessException {
+			if (lg.isDebugEnabled()) {
+				lg.debug("stop simulation requested for "+vcSimulationIdentifier);
+			}
+			return stopSimulationAndKillJobs(user, vcSimulationIdentifier, true);
 		}
 
 		@Override
@@ -303,6 +327,10 @@ public class SimulationDispatcher {
 				boolean bDispatchedAnyJobs = false;
 
 				try {
+					// start and stop requests recorded by other processes (vc_simrunrequest), first, so that a start
+					// accepted here is scheduled in this pass like any other waiting job (docs/sched-run-request-proposal.md §3.2)
+					runRequestProcessor.processPendingRequests();
+
 					final SimulationJobStatus[] allActiveJobsAllSites = simulationDatabase.getActiveJobs(null);
 					Set<KeyValue> simKeys = new LinkedHashSet<KeyValue>(); //Linked hash set maintains insertion order
 					for (SimulationJobStatus simJobStatus : allActiveJobsAllSites){
@@ -368,6 +396,9 @@ public class SimulationDispatcher {
 								}
 								simDispatcherEngine.onDispatch(sim, jobStatus, simulationDatabase, dispatcherQueueSession_int);
 								bDispatchedAnyJobs = true;
+							} catch (UpdateSynchronizationException e) {
+								// the job was stopped (e.g. through v1) after this pass read it as WAITING; leave it stopped
+								lg.warn("dispatch not applied for simKey="+vcSimID+", jobId="+jobStatus.getJobIndex()+", taskId="+jobStatus.getTaskID()+": "+e.getMessage());
 							} catch (Exception e) {
 								lg.error("failed to dispatch simKey="+vcSimID+", jobId="+jobStatus.getJobIndex()+", taskId="+jobStatus.getTaskID(), e);
 								final String failureMessage = FAILED_LOAD_MESSAGE + e.getMessage();
@@ -538,7 +569,15 @@ public class SimulationDispatcher {
 								failureMessage = jobIsAlreadyDone;
 								if (simJobStatus.getSimulationExecutionStatus()==null){
 									killJob = true;
+								}else if (simJobStatus.getSchedulerStatus().isStopped() && simTaskInfo.taskId == simJobStatus.getTaskID()){
+									// A STOPPED job's solver is killed at once. Its worker events restart the activity clock
+									// below, so while it keeps reporting it would never be killed: a stop that lands during
+									// dispatch, or a stop whose own kill failed, would leave it running to completion.
+									// (docs/sched-stop-robustness-proposal.md, change E)
+									killJob = true;
 								}else{
+									// COMPLETED and FAILED keep a deliberate 10-minute grace (lead architect, 2026-11-30): a
+									// solver may still be finishing its work after it reports a terminal state.
 									SimulationStateMachine ssm = simDispatcherEngine.getSimulationStateMachine(simTaskInfo.simId, simTaskInfo.jobIndex);
 									long elapsedTimeMS = System.currentTimeMillis() - ssm.getSolverProcessTimestamp(); 
 									if (elapsedTimeMS > MessageConstants.INTERVAL_HTCJOBKILL_DONE_TIMEOUT_MS){
@@ -690,9 +729,36 @@ public class SimulationDispatcher {
 		}
 	}
 
+	/**
+	 * <b>Tests only: run-request processing is OFF.</b> The dispatcher gets a request store that is always empty, so
+	 * start and stop requests in {@code vc_simrunrequest} are never carried out. For tests of the other parts of
+	 * sched; production uses {@link #simulationDispatcherCreator()}, which always passes the real table.
+	 */
 	public static SimulationDispatcher simulationDispatcherCreator(SimulationDatabase simulationDatabase, VCMessagingService messagingServiceInternal,
 																   VCMessagingService messagingServiceSim, HtcProxy htcProxy, boolean startDispatcher){
-		return new SimulationDispatcher(simulationDatabase, messagingServiceInternal, messagingServiceSim, htcProxy, startDispatcher);
+		RunRequestProcessor.RunRequestStore noRequests = new RunRequestProcessor.RunRequestStore() {
+			@Override
+			public List<SimRunRequest> getPendingSimRunRequests(VCellServerID serverID, int limit) {
+				return List.of();
+			}
+
+			@Override
+			public boolean completeSimRunRequest(KeyValue requestKey, SimRunRequest.State state, Integer runID, String problem, String detail) {
+				throw new IllegalStateException("there are no run requests");
+			}
+
+			@Override
+			public SimRunRequest getSimRunRequest(KeyValue requestKey) {
+				return null;
+			}
+		};
+		return simulationDispatcherCreator(simulationDatabase, messagingServiceInternal, messagingServiceSim, htcProxy, noRequests, startDispatcher);
+	}
+
+	public static SimulationDispatcher simulationDispatcherCreator(SimulationDatabase simulationDatabase, VCMessagingService messagingServiceInternal,
+																   VCMessagingService messagingServiceSim, HtcProxy htcProxy,
+																   RunRequestProcessor.RunRequestStore runRequestStore, boolean startDispatcher){
+		return new SimulationDispatcher(simulationDatabase, messagingServiceInternal, messagingServiceSim, htcProxy, runRequestStore, startDispatcher);
 	}
 
 	public static SimulationDispatcher simulationDispatcherCreator() throws SQLException, DataAccessException {
@@ -713,11 +779,13 @@ public class SimulationDispatcher {
 		vcMessagingServiceSim.setConfiguration(new ServerMessagingDelegate(), jmshost_sim, jmsport_sim);
 
 		return SimulationDispatcher.simulationDispatcherCreator(simulationDatabase,
-				vcMessagingServiceInternal, vcMessagingServiceSim, SlurmProxy.createRemoteProxy(), true);
+				vcMessagingServiceInternal, vcMessagingServiceSim, SlurmProxy.createRemoteProxy(),
+				RunRequestProcessor.RunRequestStore.of(adminDbTopLevel), true);
 	}
 
 	private SimulationDispatcher(SimulationDatabase simulationDatabase, VCMessagingService messagingServiceInternal,
-								 VCMessagingService messagingServiceSim, HtcProxy htcProxy, boolean startDispatcher){
+								 VCMessagingService messagingServiceSim, HtcProxy htcProxy,
+								 RunRequestProcessor.RunRequestStore runRequestStore, boolean startDispatcher){
 		this.simulationDatabase = simulationDatabase;
 		this.vcMessagingService_int = messagingServiceInternal;
 		this.vcMessagingService_sim = messagingServiceSim;
@@ -750,6 +818,9 @@ public class SimulationDispatcher {
 
 		this.simMonitorThreadSession_sim = this.vcMessagingService_sim.createProducerSession();
 		this.htcProxy = htcProxy;
+		this.runRequestProcessor = new RunRequestProcessor(runRequestStore, simulationDatabase, simDispatcherEngine,
+				dispatcherQueueSession_int, (owner, vcSimID) -> stopSimulationAndKillJobs(owner, vcSimID, false),
+				System::currentTimeMillis);
 
 		// Wait until all resources are created to start separate threads
 
@@ -760,6 +831,55 @@ public class SimulationDispatcher {
 		}
 	}
 
+
+	void onWorkerEvent(WorkerEvent workerEvent) {
+		boolean refusedAsAlreadyDone = simDispatcherEngine.onWorkerEvent(workerEvent, simulationDatabase, clientStatusTopicSession_int);
+		if (refusedAsAlreadyDone) {
+			stopSolverOfJobStoppedElsewhere(workerEvent);
+		}
+	}
+
+	/**
+	 * A worker event was refused because its job is already done in the database, although sched still
+	 * held it as active: another process changed it. If that process stopped the job (a v1 stop through
+	 * vcell-rest writes STOPPED and nothing else), the solver is still running and was never told. Do
+	 * what sched's own stop does (SimulationServiceImpl.stopSimulation, SimulationStateMachine.onStopRequest):
+	 * send StopSimulation on the service-control topic for the one task that reported. The batch job is killed
+	 * by the ZombieKiller at its next pass (change E of docs/sched-stop-robustness-proposal.md).
+	 *
+	 * <p>Runs once per such job: the refusal drops sched's cached copy, so later events from the same
+	 * solver read STOPPED and are discarded by the state machine without reaching the database.
+	 * See docs/sched-status-guard-proposal.md, change B1.
+	 */
+	void stopSolverOfJobStoppedElsewhere(WorkerEvent workerEvent) {
+		KeyValue simKey = workerEvent.getVCSimulationDataIdentifier().getSimulationKey();
+		int jobIndex = workerEvent.getJobIndex();
+		int taskID = workerEvent.getTaskID();
+		try {
+			SimulationJobStatus jobStatus = simulationDatabase.getLatestSimulationJobStatus(simKey, jobIndex);
+			if (jobStatus == null || !jobStatus.getSchedulerStatus().isStopped() || jobStatus.getTaskID() != taskID) {
+				return; // completed or failed, or a newer task exists: nothing to stop here
+			}
+			lg.warn("simKey={}, jobIndex={}, taskID={} was stopped outside sched but its solver is still reporting; stopping the solver",
+					simKey, jobIndex, taskID);
+
+			VCMessage msg = clientStatusTopicSession_int.createMessage();
+			msg.setStringProperty(VCMessagingConstants.MESSAGE_TYPE_PROPERTY, MessageConstants.MESSAGE_TYPE_STOPSIMULATION_VALUE);
+			msg.setLongProperty(MessageConstants.SIMKEY_PROPERTY, Long.parseLong(simKey.toString()));
+			msg.setIntProperty(MessageConstants.JOBINDEX_PROPERTY, jobIndex);
+			msg.setIntProperty(MessageConstants.TASKID_PROPERTY, taskID);
+			msg.setStringProperty(VCMessagingConstants.USERNAME_PROPERTY, jobStatus.getVCSimulationIdentifier().getOwner().getName());
+			if (jobStatus.getSimulationExecutionStatus() != null && jobStatus.getSimulationExecutionStatus().getHtcJobID() != null) {
+				msg.setStringProperty(MessageConstants.HTCJOBID_PROPERTY, jobStatus.getSimulationExecutionStatus().getHtcJobID().toDatabase());
+			}
+			clientStatusTopicSession_int.sendTopicMessage(VCellTopic.ServiceControlTopic, msg);
+			// The batch job itself is killed by the ZombieKiller at its next pass (within a minute), which treats a
+			// STOPPED job's running solver as a zombie and keeps retrying while it runs. Killing it here would need
+			// squeue over ssh on the worker-event thread (docs/sched-stop-robustness-proposal.md, change E).
+		} catch (Exception e) {
+			lg.error("failed to stop the solver of simKey=" + simKey + ", jobIndex=" + jobIndex + ", taskID=" + taskID, e);
+		}
+	}
 
 	/**
 	 * @param vcMessage
@@ -796,7 +916,7 @@ public class SimulationDispatcher {
 			
 			WorkerEventMessage workerEventMessage = new WorkerEventMessage(userResolver, vcMessage);
 			WorkerEvent workerEvent = workerEventMessage.getWorkerEvent();
-			simDispatcherEngine.onWorkerEvent(workerEvent, simulationDatabase, clientStatusTopicSession_int);
+			onWorkerEvent(workerEvent);
 
 		} catch (Exception ex) {
 			lg.error(ex.getMessage(), ex);

@@ -6,8 +6,8 @@ design question at a time; the questions and their options are in
 below names the question it settles. Questions not listed here are still open.
 
 Implemented so far: client identification (§6.3) and the request log line (§7.1), from 8.3.5.02. The
-first `/api/v2` endpoints are the Phase 2 pilot, `GET`/`PUT /api/v2/users/me/preferences` (branch
-`api-v2/pilot-preferences`), with RFC 9457 problems (§9) and the vcell-rest ArchUnit rules (§4.1).
+first `/api/v2` endpoints are the Phase 2 pilot, `GET`/`PUT /api/v2/users/me/preferences` (merged in #2275),
+with RFC 9457 problems (§9) and the vcell-rest ArchUnit rules (§4.1).
 
 Every `/api/v2` endpoint is reviewed against this guide (§6).
 
@@ -15,7 +15,8 @@ Every `/api/v2` endpoint is reviewed against this guide (§6).
 
 **The guide defines `/api/v2`** (§6). Endpoints are designed to it from the start; existing
 `/api/v1` endpoints that are inconsistent with it (D-1) are not restyled in place but get guide-conformant
-`/api/v2` equivalents, and `/api/v1` is frozen and retired (§6.2). The `/api/v0` RPC functionality moves
+`/api/v2` equivalents, and `/api/v1` is retired by telemetry (§6.2). During the dev-only transition, v1
+may change where that makes the move simpler (§6.2). The `/api/v0` RPC functionality moves
 straight to `/api/v2`, so nothing is ported twice.
 
 ## 1. Resources and URLs
@@ -45,7 +46,7 @@ listed paths (§4.3). Prefer a resource first; an action added because it was qu
 
 | Path | Reason |
 |---|---|
-| _(none yet)_ | |
+| `POST /api/v2/simulations/{simulationId}/runs/{runId}/stop` | Stopping keeps the run, its partial results and its history, so `DELETE …/runs/{runId}` would promise a removal that does not happen; a `PATCH` of a desired state would hide that the server also kills the batch jobs. Answers `202` with the run while the stop is pending, `200` if the run had already ended (repeatable). ([`api-v2-run-control-design.md`](api-v2-run-control-design.md) P5-3; added 2026-11-30.) |
 
 ### 1.2 Queries use `GET` (D-3, D-11)
 
@@ -75,6 +76,23 @@ drop or reject it.
 Why: a `POST` that only reads gives up HTTP caching (finished simulations and published models never
 change), automatic retries, shareable links, and the read/write distinction that ingress logging and
 rate limiting rely on. Generated clients and users also assume a `POST` may change something.
+
+**Collections are paged with `limit` and an opaque `cursor` (D-11; added 2026-11-30 with Phase 5).**
+
+- A collection endpoint takes `limit` (each endpoint documents its default and maximum) and `cursor`, and
+  answers `{items, nextCursor}`. `nextCursor` is `null` on the last page; the client passes it back as
+  `cursor` to read the next page.
+- **Keyset paging, never offsets.** The cursor encodes the last row's position in a stable order (for
+  example `(submitDate, id)`, newest first). Rows that change while a client pages neither skip nor repeat,
+  where `startRow`-style offsets (v0) do.
+- The cursor is opaque to clients: they never build or parse one. A malformed cursor is
+  `400 validation-failed` with code `invalid-cursor`.
+- **The event log is the one exception in form** (D-13): it is polled with `after=<cursor>`, answers
+  `{items, nextCursor, hasMore}`, and returns a fresh cursor on every response, even an empty one. A cursor
+  older than the log's retention is `410 cursor-expired` (§9.2).
+
+Source: [`api-v2-run-control-design.md`](api-v2-run-control-design.md) §2.6 and P5-11 (job queries), §3.3
+(events).
 
 ### 1.3 One endpoint, one purpose, one response type (D-3, D-12)
 
@@ -364,7 +382,8 @@ row).
 
 _State on 2026-11-27: 51 of the spec's 60 operations are called through the generated client in
 some test; cross-user and anonymous cases exist in some classes but not as a per-endpoint matrix; no
-response validation against the spec yet._
+response validation against the spec yet. Since the pilot (#2275), `/api/v2` tests have a per-endpoint access
+matrix and validate responses against the spec._
 
 ## 4. Tooling: rules as code
 
@@ -373,6 +392,11 @@ reviewer (human or AI) remembering it. Tools are established, widely used projec
 pinned.
 
 ### 4.1 Which tool enforces which rule
+
+_Running as of 2026-11-30:_ Spectral, oasdiff, ArchUnit, the Maven Enforcer rule on `vcell-api-dto`, and
+swagger-request-validator in the v2 HTTP tests, all in the Fast lane's `api-contract` job or the module
+tests. **Every other tool in this table is planned, not running.** japicmp on `vcell-api-dto` comes next,
+because the desktop now compiles against those records.
 
 | Rule | Tool | Where it runs |
 |---|---|---|
@@ -397,7 +421,7 @@ pinned.
   on new ones, so new code meets the rules immediately and the backlog shrinks over time without
   blocking work.
 - **New code has no baseline.** `vcell-api-dto`, `vcell-api-mapping` and every `/api/v2` endpoint
-  must pass every check from its first commit. The frozen `/api/v1` keeps a baseline.
+  must pass every check from its first commit. `/api/v1` keeps a baseline.
 - **Fast checks run in the Fast lane** (seconds each: Spectral, oasdiff, ArchUnit, Semgrep,
   actionlint, ShellCheck); slower ones (SpotBugs, Schemathesis, Trivy) run in CI-full or nightly.
 - **The same checks run locally**: a pre-commit configuration for the fast ones, and Claude Code
@@ -507,8 +531,12 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
 
 - A major version is a new path prefix. It is rare and deliberate; after `/api/v2` the expectation is
   additive evolution (§6.1), not `/api/v3`.
-- **`/api/v2` is the API this guide defines.** `/api/v1` is frozen: security and correctness fixes
-  only, no new endpoints. Each v1 endpoint gets a v2 equivalent when its area is worked on; v1 is
+- **`/api/v2` is the API this guide defines.** `/api/v1` gets no new endpoints. _Revised 2026-11-30
+  (lead architect):_ v1 may change during the transition where that makes the move simpler. The
+  transition is fast and dev-only, so compatibility matters less. A breaking v1 change still goes through
+  oasdiff with the `api-breaking-change` label, and must keep v1's real callers (pyvcell) working, or be
+  paired with their change. The compatibility line that cannot move is the shared database
+  ([`database-design-patterns.md`](database-design-patterns.md), "Shared database"). Each v1 endpoint gets a v2 equivalent when its area is worked on; v1 is
   retired by telemetry (§6.3), as v0 is. v1 and v2 run side by side in vcell-rest during the
   transition.
 - The `/api/v0` RPC functionality (the migration plan) is built directly in `/api/v2`.
@@ -524,7 +552,9 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
   serves, and a clear error (not a failure deep in a call) for older ones.
 - **Capability discovery** (D-16): a version endpoint (replacing `/api/v0/swversion`) reports the
   API versions and optional capabilities the server offers, so a new client can fall back against an
-  older server (prod lags master).
+  older server (prod lags master). _Built:_ `GET /api/v2/capabilities` (plan D-16) answers the server
+  version, the API areas served and the feature groups offered; a group of v2 endpoints adds its identifier
+  there when it is complete.
 
 ## 7. Observability
 
@@ -705,6 +735,7 @@ The full internal detail (exception, stack trace, cause) goes to the server log 
 | `403` | Authenticated, and the caller **can see** the resource but may not do this to it. |
 | `404` | Not found, **or the caller cannot see it** (a private resource of another user), so its existence is not revealed. |
 | `409` | Conflict: duplicate name, or the resource's state does not allow the operation. |
+| `410` | Gone: an event-log cursor older than the log's retention (`cursor-expired`). The client re-reads the resources it follows and continues from the head cursor the problem carries (extension member `cursor`). A malformed cursor is `400`. (Added 2026-11-30, run-control design P5-9.) |
 | `412` | Precondition failed (`If-Match` with a stale ETag). |
 | `413` | Request or result over the size limits (D-10). |
 | `429` | Rate or cost limit exceeded (§8.3), with `Retry-After`. |
@@ -720,10 +751,13 @@ each cause maps to its own problem type and status.
   titles and statuses; the `Problem` record is the RFC 9457 body).
 - The spec lists the catalogue, and **every operation documents which problem types it can return**.
 - Adding a problem type is an additive change; renaming or removing one is a breaking change (§6.1).
-- The catalogue on 2026-11-28 (`org.vcell.api.dto.problem.ProblemType`): `bad-request` (400),
+- The catalogue on 2026-11-30 (`org.vcell.api.dto.problem.ProblemType`): `bad-request` (400),
   `validation-failed` (400), `not-authenticated` (401), `account-not-linked` (403), `forbidden` (403),
-  `not-found` (404), `request-too-large` (413), `internal-error` (500), `service-unavailable` (503).
-  Clients map a slug they do not know to `unknown` and fall back on the status.
+  `not-found` (404), `simulation-running` (409), `too-many-jobs` (409), `wrong-site` (409),
+  `cursor-expired` (410), `request-too-large` (413), `internal-error` (500), `service-unavailable` (503).
+  The four Phase 5 types are defined in
+  [`api-v2-run-control-design.md`](api-v2-run-control-design.md) §2.3 and
+  [`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.2 (`wrong-site`). Clients map a slug they do not know to `unknown` and fall back on the status.
 - **A `4xx` the framework produces with no catalogue type** (`405`, `406`, `415`, …) is answered as
   problems with `type: "about:blank"` (RFC 9457 §4.2.1) and the standard reason phrase as title, not
   given catalogue entries.

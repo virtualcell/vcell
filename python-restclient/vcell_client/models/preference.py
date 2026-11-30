@@ -32,8 +32,8 @@ class Preference(BaseModel):
     """
     One preference of the signed-in user: an opaque key and its value. The desktop client decides what keys mean; the server stores them unchanged.
     """ # noqa: E501
-    key: Annotated[str, Field(min_length=1, strict=True, max_length=128)] = Field(description="Preference key, unique within the user's preferences. At most 128 characters as stored, where each single quote (') is stored as 6 characters.")
-    value: Annotated[str, Field(min_length=1, strict=True, max_length=4000)] = Field(description="Preference value. At most 4000 characters as stored, where each single quote (') is stored as 6 characters.")
+    key: Annotated[str, Field(min_length=1, strict=True, max_length=128)] = Field(description="Preference key, unique within the user's preferences. At most 128 bytes as stored in UTF-8, where each single quote (') is stored as 6 characters and a non-ASCII character takes 2 to 4 bytes.")
+    value: Annotated[str, Field(min_length=1, strict=True, max_length=4000)] = Field(description="Preference value. At most 4000 bytes as stored in UTF-8, where each single quote (') is stored as 6 characters and a non-ASCII character takes 2 to 4 bytes.")
     __properties: ClassVar[List[str]] = ["key", "value"]
 
     model_config = {

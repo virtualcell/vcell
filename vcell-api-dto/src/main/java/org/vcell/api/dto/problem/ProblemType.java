@@ -19,6 +19,14 @@ public enum ProblemType {
     ACCOUNT_NOT_LINKED("account-not-linked", "No VCell account is linked to this login", 403),
     FORBIDDEN("forbidden", "Not allowed", 403),
     NOT_FOUND("not-found", "Not found", 404),
+    /** A start while the simulation's latest run is still active, or a start is already pending. */
+    SIMULATION_RUNNING("simulation-running", "The simulation is already running", 409),
+    /** The simulation's job count (its scan count) is over the per-scan limit for a non-administrator. */
+    TOO_MANY_JOBS("too-many-jobs", "The simulation has more jobs than allowed", 409),
+    /** A stop of a run whose jobs belong to another VCell site, which this site may not touch. */
+    WRONG_SITE("wrong-site", "The run belongs to another VCell site", 409),
+    /** An event cursor older than the log's retention: re-read the resources and continue from a new cursor. */
+    CURSOR_EXPIRED("cursor-expired", "The cursor has expired", 410),
     REQUEST_TOO_LARGE("request-too-large", "The request is over the size limit", 413),
     INTERNAL_ERROR("internal-error", "Unexpected server error", 500),
     SERVICE_UNAVAILABLE("service-unavailable", "A service the server depends on is unavailable", 503),
@@ -37,7 +45,8 @@ public enum ProblemType {
      */
     public static final String CATALOGUE_DESCRIPTION =
             "bad-request (400), validation-failed (400), not-authenticated (401), account-not-linked (403), "
-                    + "forbidden (403), not-found (404), request-too-large (413), internal-error (500), "
+                    + "forbidden (403), not-found (404), simulation-running (409), too-many-jobs (409), "
+                    + "wrong-site (409), cursor-expired (410), request-too-large (413), internal-error (500), "
                     + "service-unavailable (503).";
 
     private final String slug;

@@ -1,0 +1,221 @@
+package org.vcell.api.mapping.simulations;
+
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+import org.vcell.api.dto.simulations.JobState;
+import org.vcell.api.dto.simulations.SimulationJob;
+import org.vcell.api.dto.simulations.SimulationRun;
+import org.vcell.api.dto.simulations.SimulationRunStatus;
+import org.vcell.api.dto.simulations.SimulationState;
+import org.vcell.util.document.KeyValue;
+import org.vcell.util.document.User;
+
+import cbit.rmi.event.SimulationJobStatusEvent;
+import cbit.vcell.server.SimulationJobStatus;
+import cbit.vcell.server.SimulationStatus;
+import cbit.vcell.solver.Simulation;
+
+/**
+ * Maps a simulation's run status between the wire ({@link SimulationRunStatus}, {@link SimulationRun}) and the
+ * domain aggregate ({@link SimulationStatus}), in both directions (docs/api-v2-run-control-design.md §2.2, §4.1).
+ *
+ * <p>The server builds a {@link SimulationStatus} from the job rows, as RPC does, and maps it here. The
+ * desktop maps the wire back to a {@link SimulationStatus} with the jobs' progress and estimated durations, so
+ * its callers do not change. {@link #aggregate} is the aggregation rule of design §1.2 on wire jobs; it
+ * agrees with {@link SimulationStatus}'s own (tested over every combination of up to three jobs).
+ */
+public final class SimulationStatusMapper {
+
+    private SimulationStatusMapper() {
+    }
+
+    /** The aggregate of a run's jobs: its state, the message of the job that set it, and whether any has data. */
+    public record Aggregate(SimulationState state, String detail, boolean hasData) {
+    }
+
+    /**
+     * The aggregation rule (design §1.2, read from {@code SimulationStatus.initStatus}): the highest job state in
+     * the order dispatched &lt; waiting &lt; queued &lt; running &lt; completed &lt; failed &lt; stopped; but
+     * running if that highest state is an end state (completed, failed, stopped) while another job is still
+     * active; the detail is the message of the first job, in list order, that reached the highest state (also
+     * when the state became running). No jobs: {@link SimulationState#NEVER_RAN}.
+     *
+     * @throws IllegalArgumentException if a job's state is {@link JobState#UNKNOWN}
+     */
+    public static Aggregate aggregate(List<SimulationJob> jobs) {
+        if (jobs == null || jobs.isEmpty()) {
+            return new Aggregate(SimulationState.NEVER_RAN, null, false);
+        }
+        int highest = -1;
+        String detail = null;
+        boolean active = false;
+        boolean hasData = false;
+        for (SimulationJob job : jobs) {
+            hasData |= job.hasData();
+            active |= job.state().isActive();
+            int rank = rank(job.state());
+            if (rank > highest) {
+                highest = rank;
+                detail = job.message();
+            }
+        }
+        SimulationState state = ORDER[highest];
+        if (state.isEnded() && active) {
+            state = SimulationState.RUNNING;
+        }
+        return new Aggregate(state, detail, hasData);
+    }
+
+    /** Job states in {@code SimulationStatus}'s numeric order (its constants DISPATCHED=3 ... STOPPED=10). */
+    private static final SimulationState[] ORDER = {
+            SimulationState.DISPATCHED, SimulationState.WAITING, SimulationState.QUEUED, SimulationState.RUNNING,
+            SimulationState.COMPLETED, SimulationState.FAILED, SimulationState.STOPPED};
+
+    private static int rank(JobState state) {
+        return switch (state) {
+            case DISPATCHED -> 0;
+            case WAITING -> 1;
+            case QUEUED -> 2;
+            case RUNNING -> 3;
+            case COMPLETED -> 4;
+            case FAILED -> 5;
+            case STOPPED -> 6;
+            case UNKNOWN -> throw new IllegalArgumentException("unknown job state");
+        };
+    }
+
+    // ------------------------------------------------------------------ domain to wire
+
+    /**
+     * The state of a domain aggregate. {@code null} is a simulation that never ran (RPC answers null for it).
+     *
+     * @throws IllegalArgumentException for the desktop-only states (not saved, start or stop requested,
+     *                                  unknown), which the server never builds
+     */
+    public static SimulationState stateOf(SimulationStatus status) {
+        if (status == null || status.isNeverRan()) {
+            return SimulationState.NEVER_RAN;
+        }
+        if (status.isWaiting()) {
+            return SimulationState.WAITING;
+        }
+        if (status.isQueued()) {
+            return SimulationState.QUEUED;
+        }
+        if (status.isDispatched()) {
+            return SimulationState.DISPATCHED;
+        }
+        if (status.isRunning()) {
+            return SimulationState.RUNNING;
+        }
+        if (status.isFailed()) {
+            return SimulationState.FAILED;
+        }
+        if (status.isStopped()) {
+            return SimulationState.STOPPED;
+        }
+        // what is left: completed, or a desktop-only state (none of which has job statuses)
+        if (!status.isStartRequested() && !status.isStopRequested() && !status.isUnknown()
+                && status.getJobStatus(0) != null) {
+            return SimulationState.COMPLETED;
+        }
+        throw new IllegalArgumentException("not a server-side simulation status: " + status.getStatusString());
+    }
+
+    /**
+     * Domain to wire: a simulation's run status.
+     *
+     * @param simulationId           the simulation (a never-ran status names none)
+     * @param status                 its aggregate, built from its latest job rows; null when it never ran
+     * @param stopRequested          true while a stop of the latest run is pending
+     * @param includeInternalDetails true only for the owner and administrators (compute host, batch job id)
+     */
+    public static SimulationRunStatus toDto(String simulationId, SimulationStatus status, boolean stopRequested,
+                                            boolean includeInternalDetails) {
+        SimulationRun run = toRunDto(status, stopRequested, includeInternalDetails);
+        if (run == null) {
+            return new SimulationRunStatus(simulationId, SimulationState.NEVER_RAN, null, false, null);
+        }
+        return new SimulationRunStatus(simulationId, run.state(), status.getDetails(), status.getHasData(), run);
+    }
+
+    /**
+     * Domain to wire: the latest run in a domain aggregate, its jobs by job index; null when it has no jobs.
+     * Progress and estimated durations are those the aggregate holds (from worker events), and otherwise read
+     * from stored progress messages.
+     */
+    public static SimulationRun toRunDto(SimulationStatus status, boolean stopRequested, boolean includeInternalDetails) {
+        List<SimulationJobStatus> jobStatuses = jobStatuses(status);
+        if (jobStatuses.isEmpty()) {
+            return null;
+        }
+        List<SimulationJob> jobs = new ArrayList<>();
+        OffsetDateTime submittedAt = null;
+        int latestTaskId = Integer.MIN_VALUE;
+        for (SimulationJobStatus js : jobStatuses) {
+            SimulationJob job = SimulationJobMapper.toDto(js, status.getProgressAt(js.getJobIndex()),
+                    status.getEstimatedTimeAt(js.getJobIndex()), includeInternalDetails);
+            jobs.add(job);
+            if (job.submittedAt() != null && (submittedAt == null || job.submittedAt().isBefore(submittedAt))) {
+                submittedAt = job.submittedAt();
+            }
+            latestTaskId = Math.max(latestTaskId, js.getTaskID());
+        }
+        User owner = jobStatuses.get(0).getVCSimulationIdentifier().getOwner();
+        return new SimulationRun(
+                jobStatuses.get(0).getVCSimulationIdentifier().getSimulationKey().toString(),
+                SimulationJobMapper.runId(latestTaskId),
+                owner == null || owner.getID() == null ? null : owner.getID().toString(),
+                owner == null ? null : owner.getName(),
+                stateOf(status),
+                jobs.size(),
+                stopRequested,
+                submittedAt,
+                status.getHasData(),
+                List.copyOf(jobs));
+    }
+
+    /** The job statuses of a domain aggregate, by job index; empty for null or a status without jobs. */
+    static List<SimulationJobStatus> jobStatuses(SimulationStatus status) {
+        List<SimulationJobStatus> list = new ArrayList<>();
+        if (status == null) {
+            return list;
+        }
+        for (int i = 0; status.getJobStatus(i) != null; i++) {
+            list.add(status.getJobStatus(i));
+        }
+        list.sort(Comparator.comparingInt(SimulationJobStatus::getJobIndex));
+        return list;
+    }
+
+    // ------------------------------------------------------------------ wire to domain
+
+    /**
+     * Wire to domain, for the desktop: the aggregate RPC would have returned, with each job's progress and
+     * estimated duration as a status event would have set them. Null for a simulation that never ran, as RPC
+     * answers (the desktop then makes its own never-ran status).
+     *
+     * @throws IllegalArgumentException if a job's state is {@link JobState#UNKNOWN}
+     */
+    public static SimulationStatus toDomain(SimulationRunStatus dto) {
+        if (dto == null || dto.latestRun() == null || dto.latestRun().jobs() == null || dto.latestRun().jobs().isEmpty()) {
+            return null;
+        }
+        SimulationRun run = dto.latestRun();
+        User owner = new User(run.ownerName(), run.ownerId() == null ? null : new KeyValue(run.ownerId()));
+        SimulationStatus status = null;
+        List<SimulationJob> jobs = new ArrayList<>(run.jobs());
+        jobs.sort(Comparator.comparingInt(SimulationJob::jobIndex));
+        for (SimulationJob job : jobs) {
+            SimulationJobStatus jobStatus = SimulationJobMapper.toDomain(job, owner);
+            SimulationJobStatusEvent event = new SimulationJobStatusEvent(SimulationStatusMapper.class,
+                    Simulation.createSimulationID(jobStatus.getVCSimulationIdentifier().getSimulationKey()), jobStatus,
+                    job.progress(), job.estimatedDurationSeconds(), null, owner.getName());
+            status = SimulationStatus.updateFromJobEvent(status, event);
+        }
+        return status;
+    }
+}

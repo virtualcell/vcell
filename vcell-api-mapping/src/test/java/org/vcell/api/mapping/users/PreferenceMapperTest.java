@@ -100,6 +100,18 @@ public class PreferenceMapperTest {
     }
 
     @Test
+    public void lengthsAreCountedInUtf8Bytes() {
+        // 2000 'é' are 2000 characters but 4000 bytes: at the limit. One more is over it, though far under
+        // 4000 characters. Oracle's varchar2(4000) holds 4000 bytes unless the database counts characters.
+        Preferences atLimit = new Preferences(List.of(new Preference("k", "\u00e9".repeat(2000))));
+        assertEquals(List.of(), codes(PreferenceMapper.validate(atLimit)));
+        Preferences over = new Preferences(List.of(new Preference("k", "\u00e9".repeat(2001)),
+                new Preference("\u4e2d".repeat(43), "v")));  // 43 CJK characters are 129 bytes
+        assertEquals(List.of("preferences[0].value too-long", "preferences[1].key too-long"),
+                codes(PreferenceMapper.validate(over)));
+    }
+
+    @Test
     public void duplicateKeysAreRefused() {
         Preferences dto = new Preferences(List.of(new Preference("a", "1"), new Preference("b", "2"), new Preference("a", "3")));
         assertEquals(List.of("preferences[2].key duplicate"), codes(PreferenceMapper.validate(dto)));

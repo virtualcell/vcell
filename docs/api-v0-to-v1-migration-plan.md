@@ -1,14 +1,17 @@
 # Migrating `/api/v0` (RPC and legacy resources) to `/api/v1`: plan
 
-> **Decided 2026-11-27: the target is `/api/v2`,** not `/api/v1` (style guide §6). `/api/v1` is frozen;
-> wherever this document says "v1" for new endpoints, read "v2". The style guide is
+> **Decided 2026-11-27: the target is `/api/v2`,** not `/api/v1` (style guide §6). Wherever this document
+> says "v1" for new endpoints, read "v2". _Revised 2026-11-30:_ `/api/v1` gets no new endpoints, but may
+> change during the dev-only transition where that makes the move simpler (style §6.2).
+> All of this initiative's documents are listed in [`api-v2-migration-manifest.md`](api-v2-migration-manifest.md). The style guide is
 > [`api-style-guide.md`](api-style-guide.md).
 
-Status: **in progress**, updated 2026-11-28. Decisions are recorded where they are made: their status in §3.0,
+Status: **in progress**, updated 2026-11-30. Decisions are recorded where they are made: their status in §3.0,
 the rules in the style guide, the release plan in §5.1. Anything marked **PROPOSED** is still open.
 Inventory and evidence:
 [`api-v0-rpc-inventory.md`](api-v0-rpc-inventory.md) (section numbers below like "inv §3.1" refer
-to it).
+to it). The time-series plan, cited below as "time-series plan", is
+[`api-v1-plan-timeseries.md`](api-v1-plan-timeseries.md).
 
 **Ground rule from the lead architect:** new `/api/v2` endpoints are designed and agreed with him
 before any is built. So this plan:
@@ -51,9 +54,10 @@ before any is built. So this plan:
 
 - v1 already covers model/geometry/image CRUD, the model lists, field data, N5 export, parameter
   estimation, publications, users. The desktop moved those off RPC in 2025–2026.
-- Still RPC-only: all simulation-data reads (23), the document-sharing, curation, preferences,
-  species/reaction dictionary and testing-framework database calls (19), and simulation dispatch (4;
-  start/stop already exist on v1 but the desktop does not use them, #2184).
+- Still RPC-only: all simulation-data reads (23), the document-sharing, curation,
+  species/reaction dictionary and testing-framework database calls (17), and simulation dispatch (4;
+  start/stop already exist on v1 but the desktop does not use them, #2184). Preferences (B11, B23)
+  moved to `/api/v2` in the pilot (#2275); the desktop keeps the RPC call as a fallback.
 - Still v0-only and used by the desktop: `/events`, `/swversion`.
 - v0-only and used by the public / monitoring: model pages and downloads (SBML/OMEX/BNGL/diagram
   have no working v1 equivalent), `/simdata`, `/health`, `/admin/*`.
@@ -87,7 +91,7 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-13 | decided 2026-11-28: cursor polling over a persisted event log | §3.3 below |
 | D-14 | decided (RFC 9457) | style §9 |
 | D-15 | decided (additive within a version; `/api/v2` is the break) | style §6 |
-| D-16 | direction: a version and capabilities endpoint; its shape is open | style §6.3 |
+| D-16 | decided 2026-11-30 (default taken in review round 2, overturnable): one `GET /api/v2/capabilities` endpoint, built before the first desktop step that needs it. **Built** 2026-11-30 (#2297); no desktop uses it yet | D-16 below |
 | D-17 | decided | style §1.4, §5 |
 | D-18 | partly: anonymous access for public data, `vcellguest` retired in v2; the legacy token is open | style §10.3 |
 | D-19 | decided; roles come from VCell's database | style §10 |
@@ -205,7 +209,20 @@ warranted?
 **D-16. Capability discovery.** RPC clients detect missing server methods by catching "No such method"
 (FEniCSx fallback, inv §2.3). Options: (a) rely on 404 for unknown routes; (b) a `GET /api/v1/version`
 or `/capabilities` endpoint (would also replace `/api/v0/swversion`); (c) server version header on
-every response.
+every response. _Decided 2026-11-30 (default taken in review round 2; the lead architect may overturn
+it):_ **(b)**, `GET /api/v2/capabilities`, public, answering the server version and the API areas and
+feature groups it serves. The desktop calls it once per session. It is built before the first desktop step
+that needs it (run-control step 8, dataset-metadata step 7), so both use one mechanism. The run-control
+design's interim events probe and #2279's `VCell-Api-Areas` header are replaced by it.
+
+_Built 2026-11-30 (#2297):_ `GET /api/v2/capabilities` (`operationId` `getCapabilities`, tag `Server`) answers
+the `Capabilities` record (`vcell-api-dto`, `org.vcell.api.dto.meta`):
+`{"serverVersion": "Rel_Version_8.3.5_build_02", "areas": ["core"], "featureGroups": ["users.preferences"]}`.
+`serverVersion` is `vcell.softwareVersion`, the string `/api/v0/swversion` returns (`null` if not configured).
+`areas` is `core` only until the D-22 area switch exists (#2279 step 2, `vcell.api.areas`); it then replaces
+`CapabilitiesService.servedAreas()`. `featureGroups` names sets of v2 endpoints a client switches to together;
+each later group (Phase 5 run control, dataset metadata) adds its identifier in the PR that completes it. Both
+lists only grow, and clients ignore identifiers they do not know. Public (`@PermitAll`), `Cache-Control: no-cache`.
 
 **D-17. Generated-client ergonomics.** operationIds become method names in three generated clients and
 pyvcell's. Agree naming (verb + noun, unique, stable), tags (one per resource), and whether
@@ -324,7 +341,8 @@ anonymous/guest and cross-user permission cases; a live-service test against rea
 
 **D-24. Definition of done for a port.** _Decided 2026-11-28._ A port is done when:
 - the spec passes Spectral and oasdiff (style §4);
-- the Java, Python and TypeScript clients and pyvcell are regenerated, and webapp-ng builds;
+- the Java, Python and TypeScript clients are regenerated, and webapp-ng builds; pyvcell is regenerated
+  when it uses the endpoint (it generates from its own trimmed spec);
 - the D-23 tests are in place (style §3);
 - the desktop facade is switched to the new endpoint, **keeping the RPC call as a fallback** (the RPC client stub is removed in Phase 6, not at port time);
 - the server handler is kept until telemetry shows no use (Phase 7);
@@ -346,7 +364,7 @@ would replace and the design questions it depends on.
 
 | Group (placeholder) | Replaces | Depends on | Notes |
 |---|---|---|---|
-| **Simulation run control** | S1 start, S2 stop | D-1, D-2, D-14 | v1 endpoints exist (#2184). Decide whether to keep their shape or reshape now; reconcile scan-count handling, return type (`StatusMessage[]` vs status), batch-job kill on stop, and the duplicate state machine |
+| **Simulation run control** | S1 start, S2 stop | D-1, D-2, D-14 | Designed in [`api-v2-run-control-design.md`](api-v2-run-control-design.md): v2 start and stop are requests in `vc_simrunrequest` that sched carries out; v1 start and stop move onto the same path and vcell-rest's duplicate state machine goes (#2288) |
 | **Simulation status and jobs** | S3 status (single + batch), S4 job query; v0 `/simstatus`, `/simtask`, `/admin/jobs` | D-3, D-11, D-19 | Status by sim id alone (pyvcell need); batch form for the desktop's model-open poll |
 | **Events** | `/api/v0/events`; result delivery for D16 background and D17 | D-13, D-12 | Prerequisite for moving the desktop off v0 entirely |
 | **Dataset metadata** | D1, D2, D3, D14, D19, D23, D24, D25 (metadata parts) | D-2, D-9 | Small, read-only; good pilot candidate |
@@ -383,8 +401,8 @@ and low-risk first; keep the old server path until telemetry says it is unused.
    on master (#2254, #2255) and `vc8.1-prod` (#2256); live on dev from 8.3.5.02, log lines verified
    2026-11-28; on prod from R1. Field names follow ECS (style guide §7.1). **Not done:** the non-RPC v0
    routes (`/events`, `/swversion`, `/biomodel…`, `/publication…`, `/simdata…`, `/health`, `/admin/*`)
-   have no per-route line, and only the desktop identifies itself (not webapp-ng, python-restclient,
-   pyvcell or vcell-ai)._
+   have no per-route line. The desktop, webapp-ng (#2274) and pyvcell (pyvcell #70) identify
+   themselves; python-restclient and vcell-ai do not yet._
 2. **Harden v0 while it lives.** _Done in 8.1.9.02 and 8.3.5.01:_ RPC dispatch accepts only the
    methods listed per service queue (`RpcMethodAllowlist`, covering live methods and the
    retired-but-supported ones in inv §3.2). Further hardening follows `SECURITY-FIXES.md`, not this
@@ -406,7 +424,8 @@ and low-risk first; keep the old server path until telemetry says it is unused.
    lane; create `vcell-api-dto` and `vcell-api-mapping`; add an `/api/v2/` ingress route in vcell-fluxcd
    (today every overlay routes only `/api/v1/export`, `/api/v1/` and `/api/v0/`).
 
-_Status 2026-11-28: items 1, 3 and 4 decided for what gates the pilot and the parallel phases (D-13, D-21, D-22, D-24, the pilot group, the phase order; the rest of §3 is decided when its phase starts). Item 2 is mostly done (the style guide, with the time-series plan as its worked example). Item 5 is in progress; the `/api/v2/` ingress route needs a vcell-fluxcd change._
+_Status 2026-11-28: items 1, 3 and 4 decided for what gates the pilot and the parallel phases (D-13, D-21, D-22, D-24, the pilot group, the phase order; the rest of §3 is decided when its phase starts). Item 2 is mostly done (the style guide, with the time-series plan as its worked example). Item 5 is done for dev and stage: the `/api/v2/` ingress route is vcell-fluxcd #71. Prod gets the route
+with its first release that serves `/api/v2` endpoints (R2 at the earliest; R1 is on the 8.1 line)._
 
 No endpoint work starts before this phase closes.
 
@@ -532,6 +551,13 @@ users. Two constraints shape it:
   the long tail. The Phase 7 thresholds ("no calls from supported versions for N weeks") are counted
   from R1, so a later R1 means a later earliest v0 switch-off.
 
+**Prod releases so far (recorded 2026-11-30, review round 2).** 8.1.9.02 (2026-11-27) and 8.1.9.03
+(2026-11-28) were security releases built from side branches (`security/rpc-dispatch-8.1`,
+`security/query-hardening-8.1`), each starting from the previous prod tag. **Neither is R1.** They carry
+neither the data-service fix #2248 nor the v0 telemetry #2256/#2268, so prod still has no v0 telemetry, and
+the Phase 7 clock hasn't started. Both went to prod without a full release on stage first (rule 2). Whether
+that is an accepted exception for urgent security fixes is the lead architect's decision.
+
 **Prod releases.**
 
 - **R1, the next prod release.** It carries what is already on the prod line: the data-service fix
@@ -543,6 +569,74 @@ users. Two constraints shape it:
   its RPC fallback kept.
 - **R3 (PROPOSED).** Phases 4 and 5, including events. The current desktop no longer needs v0
   (Phase 6). Phase 7 deprecation signals start, and the cadence can loosen.
+
+
+### 5.2 Independent reviews
+
+_Agreed with the lead architect, 2026-11-30: a formal part of the plan for the rest of the migration._
+
+Most of this migration is built by an agent working with a lot of autonomy (decided 2026-11-28). Tests and
+CI check what the author thought to check. So at fixed points, two fresh reviewers read the work again
+without the author's reasoning:
+
+- a **correctness reviewer**, looking for real bugs;
+- a **plan-conformance reviewer**, comparing the work and the documents against this plan, the style
+  guide, the designs and the recorded decisions, and reporting drift.
+
+The procedure is the lead architect's Claude Code skill `refactor-review` (`~/.claude/skills/`), with the
+agents `correctness-reviewer` and `plan-conformance-reviewer` (`~/.claude/agents/`). The parts that hold
+for anyone reviewing this migration, agent or human:
+
+1. **Independent and read-only.** Reviewers read a clean checkout. They get the code, the decisions, and
+   the documents listed in the manifest [`api-v2-migration-manifest.md`](api-v2-migration-manifest.md),
+   but not the author's conclusions. They report only to the author.
+   - The manifest is the one list of documents that matter for this initiative. A PR that adds a
+     governing document adds it there.
+   - A decision not yet in a merged document is listed there until it is.
+2. **Every finding is verified against the code before anything changes.** A finding is recorded as
+   confirmed, refuted (with the reason), or needing the lead architect.
+3. **Reviewers report; the author reacts, in batches.** Reviewers never open PRs or issues. The author
+   collects their findings, verifies them, and acts on them:
+   - fixes belonging to an open PR go into that PR;
+   - stale documents go into one "round N corrections" docs PR;
+   - code findings in a risky area go into one proposal for that area, for the lead architect;
+   - other confirmed bugs go into one fix PR per area, each with a negative-control test;
+   - deviations, drift and obsolete plan items go to the lead architect as questions, never as silent
+     edits;
+   - deferred items go into one tracking issue.
+
+   The aim is at most three new PRs per round.
+4. **The author must not explain findings away.** A refuted finding needs evidence (a code path or a test),
+   and every refutation is reported to the lead architect. A disputed finding goes back to its reviewer;
+   if the dispute stands, it becomes a decision for the lead architect. The next round's conformance
+   reviewer re-checks the previous round's refutations. A regression in the author's own recent work is
+   never deferred without the lead architect seeing it.
+5. **Reviews come on top of the lead architect's gates, never instead of them.** Those gates stay: prod
+   releases (§5.1 rule 1), DDL on the shared database, and any change to sched.
+
+**Risky areas for this migration.** A PR touching any of these gets a correctness review before it
+merges:
+
+- sched's state machine, dispatch pass and job-row writes (`vcell-server/.../server/dispatcher/`,
+  `SimulationJobDbDriver`). Findings here go to the lead architect as hypotheses, never as direct fixes
+  (run-control design §4.3 review gate);
+- any DDL or change of meaning on the shared database (`docs/sched-run-request-proposal.md` §3.5);
+- authorization: `AccessPolicy`, `Callers`, the v0 RPC allowlist. Security findings follow
+  `docs/SECURITY-FIXES.md` and stay out of public text.
+
+**When a round runs:**
+
+- at every phase gate (§5);
+- before a risky-area PR merges;
+- before any release that takes migration work to prod (R1, R2, …);
+- after about ten migration PRs since the last round.
+
+**Log.**
+
+| Round | Date | Trigger | Scope (merged since / PRs) | Outcome |
+|---|---|---|---|---|
+| 1 | 2026-11-28 | request (plan review) | the work up to the plan review | plan corrections #2265; follow-ups issue #2266; security findings handled privately |
+| 2 | 2026-11-30 | request; catch-up (18 PRs incl. sched fixes) | since 2026-11-28 15:16Z (#2263–#2287; pyvcell #70, #72; vcell-fluxcd #71), plus proposals #2279 and #2288 | 5 correctness findings confirmed (2 bugs in sched: a stop regression from A, a dispatch race), 1 possible (preference byte length), 1 harmless; 13 conformance findings confirmed. Sched proposal #2290; docs corrections #2291; preference fix #2292; pyvcell release guard pyvcell #73; fixes folded into #2279 and #2288; this manifest; `api-contract` made a required check; deferred items in issue #2293. 0 refuted. Not covered: pyvcell #72 and vcell-fluxcd #71 by the correctness reviewer (its `gh` was blocked) |
 
 ---
 

@@ -20,6 +20,8 @@ api/optimization-resource.service.ts
 api/optimization-resource.serviceInterface.ts
 api/publication-resource.service.ts
 api/publication-resource.serviceInterface.ts
+api/server.service.ts
+api/server.serviceInterface.ts
 api/simulation-resource.service.ts
 api/simulation-resource.serviceInterface.ts
 api/solver-resource.service.ts
@@ -45,6 +47,7 @@ model/bio-model-child-summary.ts
 model/bio-model-summary.ts
 model/bio-model.ts
 model/biomodel-ref.ts
+model/capabilities.ts
 model/composite-curve.ts
 model/control-point-curve.ts
 model/coordinate.ts

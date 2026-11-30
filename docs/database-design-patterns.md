@@ -147,6 +147,23 @@ public String getSQLUpdateList(SimulationJobStatus jobStatus, DatabaseSyntax dbS
 }
 ```
 
+### Conditional UPDATE — guarding a state machine's invariant
+
+When rows belong to a state machine and more than one process (or a cache) can hold a stale copy of a
+row's state, put the state machine's rule in the UPDATE's WHERE clause and check the row count, rather
+than trusting the writer's copy. `SimulationJobDbDriver.updateSimulationJobStatus` updates a
+`vc_simulationjob` row only while it is not done:
+
+```sql
+UPDATE vc_simulationjob SET ... WHERE simRef=? AND jobIndex=? AND taskID=?
+   AND schedulerStatus NOT IN (4, 5, 6)   -- COMPLETED, STOPPED, FAILED
+```
+
+The driver returns the row count; `AdminDBTopLevel` turns 0 into `UpdateSynchronizationException`, and
+`SimulationDatabaseDirect` drops its cache entry for that job so the next read sees the database. Plain
+SQL on an integer column, identical on Oracle and PostgreSQL; covered by `SimulationJobDoneIsFinalSqlTest`
+(Oracle_IT, both databases). Background: `docs/sched-status-guard-proposal.md`.
+
 ### SELECT — `getXxx(ResultSet)`
 
 Reads a domain object from a `ResultSet`:
@@ -403,6 +420,11 @@ Tables are ordered by dependency (referenced tables before referencing tables) s
 
 **When adding a new table**, insert it at the appropriate position in the array, after any tables it references via foreign keys.
 
+**Indexes.** `Table.getCreateSQL()` emits no indexes, and Oracle and PostgreSQL don't index a foreign key by
+themselves. A table that needs indexes (every new table with a foreign key does, see "Shared database" rule 3)
+declares them as `CREATE INDEX` statements, as `SimRunRequestTable.getCreateIndexSQL()` does, and
+`SQLCreateAllTables` writes them into the creation script and runs them in `destroyAndRecreateTables`.
+
 ## Database Utilities (AdminCli)
 
 The `vcell-admin` module provides CLI commands (PicoCLI) for database management. These are in `org.vcell.admin.cli.db`.
@@ -470,5 +492,139 @@ When modifying the database schema (adding tables, columns, or indexes):
    AdminCli db-create-script --database-type=postgres --bootstrap-data=false \
      --create-script=vcell-rest/src/main/resources/scripts/init.sql
    ```
-4. **Verify** with `db-compare-schema` against a dev database if available
-5. **Create production migration DDL** (Oracle `ALTER TABLE` / `CREATE TABLE` statements) for deployed databases
+4. **Verify** with `db-compare-schema`. It compares the software's tables and columns with the live
+   database. It reports tables missing from the database, but **not extra tables, and not indexes**.
+   Check an index directly (`ALL_INDEXES` on Oracle), read-only, with a non-service account.
+5. **Create the Oracle DDL** (`CREATE TABLE`, `ALTER TABLE`, `CREATE INDEX`) for the shared database, and
+   follow "Shared database" below before running it. Record it in the "Shared-database DDL log" at the end of
+   this document, marked not applied until it has been.
+
+## Shared database
+
+_Rule agreed with the lead architect, 2026-11-30._
+
+**Dev and prod use one database.** Services in both namespaces connect to the same `VCELL` schema on the
+production Oracle; there is no separate dev schema. So prod never sees dev's APIs, but it reads everything
+dev writes. Sites keep their rows apart by `serverID` where a table has one (`vc_simulationjob`); most
+tables, simulations and models included, are shared outright.
+
+1. **Schema changes to existing tables are additive only.** New tables, or new nullable columns that prod's
+   release ignores. No renames, no dropped or retyped columns, no new `NOT NULL` or `CHECK` constraints on
+   existing tables.
+2. **Write only values prod's release can read.** No new `schedulerStatus` codes, no new `statusMsg`
+   formats, no new meanings for existing columns.
+3. **New tables never block prod's writes.** Their foreign keys into existing tables either cascade or
+   don't exist, and every foreign key is indexed, because Oracle locks the child table on a parent delete
+   when the key isn't indexed.
+4. **Every DDL statement is a change to prod's database.** It needs the lead architect's explicit OK
+   before it runs. That includes `CREATE INDEX` on an existing table, which is built `ONLINE`. It runs as
+   the `vcell` schema owner, because the service accounts have no `ALTER`. It is recorded in this document,
+   and applied before any image that depends on it.
+
+   **Before asking for the OK, rehearse the exact script on the Oracle test container.** The `Oracle_IT`
+   tests create tables from the Java `Table` definitions, not from the hand-written statements that will run
+   on prod, so those statements are otherwise never executed until the real run. Rehearse on the same image
+   the tests use (`gvenzl/oracle-free:23-slim-faststart`):
+
+   1. Start a throwaway container, for example
+      `docker run -d --name ddl-rehearsal -e ORACLE_PASSWORD=x -e APP_USER=vcell -e APP_USER_PASSWORD=x gvenzl/oracle-free:23-slim-faststart`.
+      Wait for `DATABASE IS READY TO USE` in `docker logs`.
+   2. As `system`, create `vcell_role`. As `vcell`, create minimal stand-ins for every parent table the
+      script references, with just their primary keys (for example `CREATE TABLE vc_simulation(id integer PRIMARY KEY)`).
+   3. Run the **exact** apply script as `vcell` in `sqlplus` inside the container, with
+      `WHENEVER SQLERROR EXIT FAILURE`. Its pre-checks and read-only post-checks must show the expected
+      results.
+   4. Create a `vcell_service` stand-in that has only `vcell_role`. As that user, insert rows, then delete their
+      parent rows. This proves the role grants work and that cascades never block a delete prod makes
+      (rule 3).
+   5. Run the undo statement and check the object is gone. Then remove the container.
+
+   Report the rehearsal's output with the request for the OK. The container runs Oracle 23 Free. If a script
+   uses anything newer than long-standing syntax, check it against prod's Oracle version too.
+   First done for `vc_simrunrequest` (2026-11-30).
+
+   **How to run it on the shared database: as SYSDBA, with OS authentication, inside the container.** The
+   database runs in the `oracle-database` container on the host `vcell-oracle` (`docker/README_Oracle.md`).
+   `sqlplus / as sysdba` inside that container needs no password, so there is no risk of locking out the
+   `vcell` owner with a mistyped one.
+   - Write the script for that route:
+     - take the PDB as an argument (`ALTER SESSION SET CONTAINER = &1;`, run with `ORCLPDB1`), so the
+       rehearsal can pass `FREEPDB1` and run identical text;
+     - qualify every name with `VCELL.` (objects created that way are owned by `VCELL`, in its tablespace);
+     - check with `DBA_*` views filtered on `owner = 'VCELL'`;
+     - stop at the first error (`WHENEVER SQLERROR EXIT FAILURE ROLLBACK`).
+   - Rehearse it as `sysdba` on the test container (steps 1–5 above). Include the service-account check with
+     the README's logon trigger, because the services use unqualified names.
+   - Run it:
+     - copy the script to the host;
+     - `sudo docker cp <script> oracle-database:/tmp/`;
+     - `sudo docker exec -it oracle-database sqlplus / as sysdba @/tmp/<script> ORCLPDB1`.
+   - Clean up with `sudo docker exec -u root oracle-database rm /tmp/<script>`. `docker cp` leaves the
+     file owned by root, and `/tmp` is sticky.
+   - Mark the entry below as applied, with the date.
+5. **Inserts that reference shared rows can lose a race with prod's cleanup.** Prod's sweep may delete a
+   simulation between a lookup and an insert that references it, the ORA-02291 pattern. Map that
+   foreign-key failure to "not found", never to an internal error.
+
+## Shared-database DDL log
+
+Every DDL statement for the shared Oracle database, in the order it is to be applied (rule 4 above). Each entry
+says whether it has been applied. The statements create objects owned by the `VCELL` schema, either run as `VCELL` or
+as SYSDBA with `VCELL.`-qualified names (rule 4). The grant gives the service accounts (through `vcell_role`) the same
+access they have to every other table.
+
+### `vc_simrunrequest` (API v2 Phase 5 step 2a): **APPLIED 2026-11-30**
+
+Applied by the lead architect on 2026-11-30, as SYSDBA via OS authentication inside the `oracle-database`
+container, with the `VCELL.`-qualified variant of the statements below (rule 4). It was rehearsed beforehand on
+`gvenzl/oracle-free`: objects owned by `VCELL`, grants to `vcell_role`, service-account access through the logon
+trigger, cascades on prod-style deletes, a second run refused (ORA-00955), and the undo.
+
+Start and stop requests that vcell-rest records and sched carries out
+(`docs/sched-run-request-proposal.md` §3.1, §3.4, §3.5). Java definition: `cbit.vcell.messaging.db.SimRunRequestTable`;
+SQL: `SimRunRequestDbDriver`; tests: `SimRunRequestSqlTest` (Oracle_IT, Oracle and PostgreSQL).
+Reader (step 2b): sched's `cbit.vcell.message.server.dispatcher.RunRequestProcessor`, at the start of every dispatch
+pass: one poll on `simrunreq_poll` for this site's `PENDING` rows (at most 50, in id order), then one conditional
+update per decided row. Its tests: `RunRequestProcessorTest` (Fast) and `RunRequestProcessorPostgresTest` (Oracle_IT
+group, PostgreSQL only: two scheds deciding one request against the real table and `vc_simulationjob`).
+`SimRunRequestTable` reads a `kind` or `state` value this software does not know as `UNKNOWN` instead of failing, so
+a row written by a newer writer cannot stop a site's poll; sched rejects such a PENDING row as `internal-error`.
+
+Who uses it: vcell-rest's v1 start and stop (step 2c) insert requests, read one simulation's PENDING requests
+(`getPendingSimRunRequestsOfSimulation`, on the `simrunreq_simref` index) to refuse a second start, to cancel a
+pending start (the conditional complete, as `REJECTED cancelled`) and to report a pending request as the v1 status,
+and delete decided rows older than 24 h (`SimRunRequestCleanup`, `@Scheduled`, `vcell.simrunrequest.cleanup.*`;
+never a PENDING row). Sched (step 2b) polls by site and records its decisions.
+
+A new table, so additive (rule 1). Prod's release never reads or writes it, and `db-compare-schema` on prod's
+release does not report extra tables. All three foreign keys cascade and are indexed (rule 3): prod deleting a
+simulation or a user removes its requests and is never refused or blocked by them. It must be applied before any
+image that reads or writes the table reaches a site (steps 2b and 2c).
+
+```sql
+-- as the VCELL schema owner, on the shared database
+CREATE TABLE vc_simrunrequest(
+    id           integer       PRIMARY KEY,
+    simRef       integer       NOT NULL REFERENCES vc_simulation(id) ON DELETE CASCADE,
+    serverID     varchar2(20)  NOT NULL,
+    kind         varchar2(10)  NOT NULL,
+    ownerRef     integer       NOT NULL REFERENCES vc_userinfo(id) ON DELETE CASCADE,
+    requesterRef integer       NOT NULL REFERENCES vc_userinfo(id) ON DELETE CASCADE,
+    baseTaskID   integer,
+    runID        integer,
+    state        varchar2(10)  NOT NULL,
+    problem      varchar2(64),
+    detail       varchar2(1024),
+    createDate   date          NOT NULL,
+    processDate  date
+);
+CREATE INDEX simrunreq_poll         ON vc_simrunrequest(serverID, state, id);
+CREATE INDEX simrunreq_simref       ON vc_simrunrequest(simRef);
+CREATE INDEX simrunreq_ownerref     ON vc_simrunrequest(ownerRef);
+CREATE INDEX simrunreq_requesterref ON vc_simrunrequest(requesterRef);
+GRANT SELECT, INSERT, UPDATE, DELETE ON vc_simrunrequest TO vcell_role;
+```
+
+The indexes are created on an empty table, so they need no `ONLINE`. Verify afterwards, read-only, with a
+non-service account: `db-compare-schema` from a build that has the table, and `ALL_INDEXES` /
+`ALL_IND_COLUMNS` for the four indexes. To undo (before 2b/2c reach a site): `DROP TABLE vc_simrunrequest;`
