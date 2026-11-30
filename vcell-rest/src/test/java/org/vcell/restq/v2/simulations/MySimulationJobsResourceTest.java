@@ -225,6 +225,43 @@ public class MySimulationJobsResourceTest {
     }
 
     @Test
+    public void unreadableJobRowsAreLeftOutAndNeverStopPaging() throws Exception {
+        // two jobs this software cannot read: an unknown scheduler status (DAY2) and a NULL queueID (DAY1, old data)
+        rows.insert(TestEndpointUtils.vcellNagiosUser, rows.nagiosSim, 1, 32, SimulationJobRows.DAY2, SchedulerStatus.COMPLETED,
+                SimulationJobRows.SITE, "nodeA", true);
+        rows.corrupt(rows.nagiosSim, 1, 32, "schedulerStatus = 99");
+        rows.insert(TestEndpointUtils.vcellNagiosUser, rows.nagiosSim, 1, 16, SimulationJobRows.DAY1, SchedulerStatus.COMPLETED,
+                SimulationJobRows.SITE, "nodeA", true);
+        rows.corrupt(rows.nagiosSim, 1, 16, "queueID = NULL");
+
+        Response all = as(Caller.LINKED_USER).get(PATH);
+        all.then().statusCode(200).body("nextCursor", nullValue());
+        assertEquals(nagiosJobsNewestFirst(), jobs(all), "one page");
+
+        String token = keycloakClient.getAccessToken(TestOIDCUsers.alice.name());
+        List<String> seen = new ArrayList<>();
+        String cursor = null;
+        int pages = 0;
+        boolean emptyPageWithMore = false;
+        do {
+            RequestSpecification request = given().filter(RESPONSES_MATCH_THE_SPEC).auth().oauth2(token).queryParam("limit", 1);
+            if (cursor != null) {
+                request.queryParam("cursor", cursor);
+            }
+            Response page = request.get(PATH);
+            page.then().statusCode(200);
+            List<String> items = jobs(page);
+            seen.addAll(items);
+            cursor = page.jsonPath().getString("nextCursor");
+            emptyPageWithMore |= items.isEmpty() && cursor != null;
+            pages++;
+        } while (cursor != null && pages < 20);
+        assertEquals(nagiosJobsNewestFirst(), seen, "pages of one: every readable job once");
+        assertEquals(7, pages, "one page per row read, two of them empty");
+        assertEquals(true, emptyPageWithMore);
+    }
+
+    @Test
     public void aFullLastPageHasNoNextCursor() throws ApiException {
         Response response = as(Caller.LINKED_USER).queryParam("limit", 5).get(PATH);
         response.then().statusCode(200).body("items", hasSize(5)).body("nextCursor", nullValue());
@@ -261,7 +298,12 @@ public class MySimulationJobsResourceTest {
                 Arguments.of("cursor", "not-a-cursor", FieldError.INVALID_CURSOR),
                 Arguments.of("submittedFrom", "yesterday", FieldError.INVALID_VALUE),
                 Arguments.of("simulationId", "12 OR 1=1", FieldError.INVALID_VALUE),
-                Arguments.of("hasData", "maybe", FieldError.INVALID_VALUE));
+                Arguments.of("hasData", "maybe", FieldError.INVALID_VALUE),
+                Arguments.of("submittedFrom", "+999999999-12-31T23:59:59-18:00", FieldError.OUT_OF_RANGE),
+                Arguments.of("submittedTo", "9999-12-31T23:59:59.5Z", FieldError.OUT_OF_RANGE),
+                Arguments.of("cursor", java.util.Base64.getUrlEncoder().withoutPadding()
+                        .encodeToString("j1|+12000-01-01T00:00|123".getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                        FieldError.INVALID_CURSOR));
     }
 
     @ParameterizedTest(name = "{0}={1} -> {2}")

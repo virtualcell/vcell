@@ -96,9 +96,11 @@ public class AdminSimulationJobsResource {
             @QueryParam("hasData") String hasData,
             @Parameter(description = "Only jobs of simulations this user owns: the user's VCell id (key).")
             @QueryParam("userId") String userId,
-            @Parameter(description = "Only jobs of this VCell site, ignoring case.", example = "REL")
+            @Parameter(description = "Only jobs of this VCell site, ignoring case.", example = "REL",
+                    schema = @Schema(type = SchemaType.STRING, maxLength = 100))
             @QueryParam("site") String site,
-            @Parameter(description = "Only jobs that ran on this compute host, ignoring case.")
+            @Parameter(description = "Only jobs that ran on this compute host, ignoring case.",
+                    schema = @Schema(type = SchemaType.STRING, maxLength = 100))
             @QueryParam("computeHost") String computeHost,
             @Parameter(description = "Only jobs with this task id.")
             @QueryParam("taskId") String taskId,

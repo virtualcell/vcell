@@ -127,6 +127,26 @@ public final class SimulationJobRows {
         }
     }
 
+    /**
+     * Makes a job row unreadable for this software with a raw update ({@code SET schedulerStatus = 99}, or
+     * {@code SET queueID = NULL}, as on old data).
+     */
+    public void corrupt(KeyValue simKey, int jobIndex, int taskId, String assignment) throws Exception {
+        Connection con = connectionFactory.getConnection(new Object());
+        try (PreparedStatement ps = con.prepareStatement(
+                "UPDATE vc_simulationjob SET " + assignment + " WHERE simRef = ? AND jobIndex = ? AND taskID = ?")) {
+            ps.setLong(1, Long.parseLong(simKey.toString()));
+            ps.setInt(2, jobIndex);
+            ps.setInt(3, taskId);
+            if (ps.executeUpdate() != 1) {
+                throw new IllegalStateException("no such job");
+            }
+            con.commit();
+        } finally {
+            con.close();
+        }
+    }
+
     /** Deletes every document, simulation and job row (jobs cascade from their simulations). */
     public static void clear(AgroalConnectionFactory connectionFactory) throws Exception {
         TestEndpointUtils.clearAllBioModelEntries(connectionFactory);

@@ -231,7 +231,10 @@ public class AdminSimulationJobsResourceTest {
                 Arguments.of("taskId", "-1", FieldError.INVALID_VALUE),
                 Arguments.of("site", "", FieldError.INVALID_VALUE),
                 Arguments.of("limit", "1000", FieldError.OUT_OF_RANGE),
-                Arguments.of("cursor", "AAAA", FieldError.INVALID_CURSOR));
+                Arguments.of("cursor", "AAAA", FieldError.INVALID_CURSOR),
+                Arguments.of("site", "x".repeat(101), FieldError.TOO_LONG),
+                Arguments.of("computeHost", "x".repeat(101), FieldError.TOO_LONG),
+                Arguments.of("submittedFrom", "9999-12-31T23:59:59.5Z", FieldError.OUT_OF_RANGE));
     }
 
     @ParameterizedTest(name = "{0}={1} -> {2}")
