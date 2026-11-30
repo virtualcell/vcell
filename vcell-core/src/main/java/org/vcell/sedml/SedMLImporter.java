@@ -546,62 +546,67 @@ public class SedMLImporter {
 
 	private void createOverrides(Simulation newSimulation, List<Change> changes) throws SEDMLImportException {
 		for (Change change : changes) {
-			String targetID = this.sbmlSupport.getIdFromXPathIdentifer(change.getTargetXPath().getTargetAsString());
-			SimulationContext importedSimcontext; SimulationContext convertedSimcontext;
-			SimulationContext currentSC = (SimulationContext)newSimulation.getSimulationOwner();
-			if (((SimulationContext)newSimulation.getSimulationOwner()).getApplicationType()
-					== Application.NETWORK_STOCHASTIC) {
-				importedSimcontext = currentSC.getBioModel().getSimulationContext(0);
-				convertedSimcontext = (SimulationContext)newSimulation.getSimulationOwner();
-			} else {
-				importedSimcontext = (SimulationContext)newSimulation.getSimulationOwner();
-				convertedSimcontext = null;
-			}
-			Variable vcVar = this.resolveMathVariable(importedSimcontext, convertedSimcontext, targetID);
-			if (this.isMathVariableNonConstantValued(vcVar)) {
-				logger.error("target in change "+change+" could not be resolved to Constant, overrides not applied");
-				continue;
-			}
-			try {
-				Expression exp;
-				if (change.isChangeAttribute()) {
-					exp = new Expression(((ChangeAttribute)change).getNewValue());
-				} else if (change.isComputeChange() || change.isSetValue()) {
-					ComputeChange cc = (ComputeChange)change;
-					ASTNode math = cc.getMath();
-					exp = new ExpressionMathMLParser(null).fromMathML(math, "t");
-					
-					// Substitute SED-ML parameters
-					List<Parameter> params = cc.getParameters();
-					System.out.println(params);
-					for (Parameter param : params) {
-						exp.substituteInPlace(new Expression(param.getIdAsString()), new Expression(param.getValue()));
-					}
-					
-					// Substitute SED-ML variables (which reference SBML entities)
-					List<org.jlibsedml.components.Variable> vars = cc.getVariables();
-					System.out.println(vars);
-					for (org.jlibsedml.components.Variable var : vars) {
-						String sbmlID = this.sbmlSupport.getIdFromXPathIdentifer(var.getTarget());
-						vcVar = this.resolveMathVariable(importedSimcontext, convertedSimcontext, sbmlID);
-						if (this.isMathVariableNonConstantValued(vcVar)){
-							throw new SEDMLImportException("could not evaluate var '"+vcVar.getName()+" as a constant");
-						}
-						exp.substituteInPlace(new Expression(var.getIdAsString()), new Expression(vcVar.getName()));
-					}
-				} else {
-					logger.error("unsupported change "+change+" encountered, overrides not applied");
-					continue;
-				}
-				exp = this.scaleIfChanged(exp, targetID, importedSimcontext, convertedSimcontext);
-				exp = exp.simplifyJSCL();
-				Constant constant = new Constant(vcVar.getName(),exp);
-				newSimulation.getMathOverrides().putConstant(constant);
-			} catch (ExpressionException e) {
-				String message = "expression in change %s could not be resolved to Constant, overrides not applied";
-				logger.error(String.format(message, change));
-			}
+			this.createOverride(newSimulation, change);
 		}
+	}
+
+	/** Adds the math override {@code change} makes, or logs why it cannot be made. */
+	private void createOverride(Simulation newSimulation, Change change) throws SEDMLImportException {
+		String targetID = this.sbmlSupport.getIdFromXPathIdentifer(change.getTargetXPath().getTargetAsString());
+		// a stochastic application is converted from the imported (first) one; SBML ids resolve through the import
+		SimulationContext owner = (SimulationContext) newSimulation.getSimulationOwner();
+		boolean bStochastic = Application.NETWORK_STOCHASTIC == owner.getApplicationType();
+		SimulationContext importedSimcontext = bStochastic ? owner.getBioModel().getSimulationContext(0) : owner;
+		SimulationContext convertedSimcontext = bStochastic ? owner : null;
+		Variable vcVar = this.resolveMathVariable(importedSimcontext, convertedSimcontext, targetID);
+		if (this.isMathVariableNonConstantValued(vcVar)) {
+			logger.error("target in change "+change+" could not be resolved to Constant, overrides not applied");
+			return;
+		}
+		try {
+			Expression exp = this.getChangeExpression(change, importedSimcontext, convertedSimcontext);
+			if (null == exp) return;
+			exp = this.scaleIfChanged(exp, targetID, importedSimcontext, convertedSimcontext);
+			exp = exp.simplifyJSCL();
+			newSimulation.getMathOverrides().putConstant(new Constant(vcVar.getName(), exp));
+		} catch (ExpressionException e) {
+			String message = "expression in change %s could not be resolved to Constant, overrides not applied";
+			logger.error(String.format(message, change));
+		}
+	}
+
+	/** The value {@code change} assigns, in VCell math names; null (logged) for a change that is not a value. */
+	private Expression getChangeExpression(Change change, SimulationContext importedSimcontext, SimulationContext convertedSimcontext)
+			throws ExpressionException, SEDMLImportException {
+		if (change.isChangeAttribute()) {
+			return new Expression(((ChangeAttribute) change).getNewValue());
+		}
+		if (change.isComputeChange() || change.isSetValue()) {
+			return this.getComputedExpression((ComputeChange) change, importedSimcontext, convertedSimcontext);
+		}
+		logger.error("unsupported change "+change+" encountered, overrides not applied");
+		return null;
+	}
+
+	/**
+	 * The math of a computeChange (or setValue), with its SED-ML parameters substituted by their values and its
+	 * variables (which reference SBML entities) by the math constants they resolve to.
+	 */
+	private Expression getComputedExpression(ComputeChange computeChange, SimulationContext importedSimcontext,
+											 SimulationContext convertedSimcontext) throws ExpressionException, SEDMLImportException {
+		Expression exp = new ExpressionMathMLParser(null).fromMathML(computeChange.getMath(), "t");
+		for (Parameter param : computeChange.getParameters()) {
+			exp.substituteInPlace(new Expression(param.getIdAsString()), new Expression(param.getValue()));
+		}
+		for (org.jlibsedml.components.Variable var : computeChange.getVariables()) {
+			String sbmlID = this.sbmlSupport.getIdFromXPathIdentifer(var.getTarget());
+			Variable referencedVariable = this.resolveMathVariable(importedSimcontext, convertedSimcontext, sbmlID);
+			if (this.isMathVariableNonConstantValued(referencedVariable)) {
+				throw new SEDMLImportException("could not evaluate var '"+referencedVariable.getName()+" as a constant");
+			}
+			exp.substituteInPlace(new Expression(var.getIdAsString()), new Expression(referencedVariable.getName()));
+		}
+		return exp;
 	}
 
 	private Expression scaleIfChanged (Expression exp, String targetID, SimulationContext importedSC, SimulationContext convertedSC) throws ExpressionException, SEDMLImportException {
@@ -827,9 +832,10 @@ public class SedMLImporter {
             bioModel.addSimulation(newSimulation);
             newSimulation.refreshDependencies();
 
-            // finally, add MathOverrides if referenced model has specified compatible changes
-            if (!sedmlModel.getChanges().isEmpty() && this.canTranslateToOverrides(bioModel, sedmlModel)) {
-                this.createOverrides(newSimulation, sedmlModel.getChanges());
+            // finally, add MathOverrides for the changes of the task's model and the models it derives from
+            List<Change> overrideChanges = this.getOverrideChanges(sedmlModel, bioModelMap);
+            if (!overrideChanges.isEmpty()) {
+                this.createOverrides(newSimulation, overrideChanges);
             }
 
         }
@@ -1083,7 +1089,8 @@ public class SedMLImporter {
 					count = 0;
 				} catch (RuntimeException e){
 					Tracer.failure(e, "Error processing model: " + nextModel.getId() + " - " + e.getMessage());
-					errorsReported.append(e.getMessage()).append("\n");
+					errorsReported.append("Model ").append(nextModel.getId().string()).append(" (source ")
+							.append(nextModel.getSourceAsString()).append("): ").append(e.getMessage()).append("\n");
 					advancedModels.add(nextModel);
 					count++;
 				}
@@ -1096,6 +1103,25 @@ public class SedMLImporter {
 	private static SId getSedMLReferenceId(Model model){
 		String referenceId = model.getSourceAsString();
 		return referenceId.startsWith("#") ? new SId(referenceId.substring(1)) : null;
+	}
+
+	/**
+	 * The changes to apply as math overrides for a task on {@code model}, parent first: the changes of {@code model}
+	 * and of each model it derives from ({@code source="#parent"}) that shares its parent's BioModel, i.e. whose
+	 * changes were translated to overrides. A model imported on its own (e.g. with XML changes) already has the
+	 * changes of its whole chain applied to its XML, so the walk stops there.
+	 */
+	private List<Change> getOverrideChanges(Model model, Map<SId, BioModel> bioModelMap) {
+		LinkedList<Change> changes = new LinkedList<>();
+		Set<SId> visited = new HashSet<>();
+		Model current = model;
+		while (null != current && visited.add(current.getId())) {
+			SId parentId = SedMLImporter.getSedMLReferenceId(current);
+			if (null == parentId || bioModelMap.get(current.getId()) != bioModelMap.get(parentId)) break;
+			changes.addAll(0, current.getChanges());
+			current = this.sedmlContainer.findModelById(parentId);
+		}
+		return changes;
 	}
 
 	private BioModel getModelReference(SId sedmlReference, Model model, Map<SId, BioModel> idToBiomodelMap) {
