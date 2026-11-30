@@ -177,9 +177,10 @@ public final class SimulationStatusMapper {
         List<SimulationJob> jobs = new ArrayList<>();
         OffsetDateTime submittedAt = null;
         // jobStatuses is sorted by job index: the first is job 0 (or, if job 0 is missing, the lowest index)
-        int runTaskId = jobStatuses.get(0).getTaskID();
+        int run = SimulationJobMapper.runOf(jobStatuses.get(0).getTaskID());
         for (SimulationJobStatus js : jobStatuses) {
-            SimulationJob job = SimulationJobMapper.toDto(js, status.getProgressAt(js.getJobIndex()),
+            // every job reports the run's id, not its own task's counter (P5-1a); its taskId stays its own
+            SimulationJob job = SimulationJobMapper.toDto(js, run, status.getProgressAt(js.getJobIndex()),
                     status.getEstimatedTimeAt(js.getJobIndex()), includeInternalDetails);
             jobs.add(job);
             if (job.submittedAt() != null && (submittedAt == null || job.submittedAt().isBefore(submittedAt))) {
@@ -188,7 +189,7 @@ public final class SimulationStatusMapper {
         }
         return new SimulationRun(
                 jobStatuses.get(0).getVCSimulationIdentifier().getSimulationKey().toString(),
-                SimulationJobMapper.runId(runTaskId),
+                Integer.toString(run),
                 owner.getID().toString(),
                 owner.getName(),
                 stateOf(status),

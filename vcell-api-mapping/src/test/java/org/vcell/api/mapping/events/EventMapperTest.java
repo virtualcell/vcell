@@ -56,7 +56,8 @@ public class EventMapperTest {
         SimulationJobStatusEvent original = new SimulationJobStatusEvent(this, Simulation.createSimulationID(SIM_KEY),
                 job(0, 48, SchedulerStatus.RUNNING, SimulationMessage.solverProgressPhase("solving"), true),
                 0.37, 86400, 12.5, OWNER.getName());
-        SimulationJobEvent dto = EventMapper.toDto(original, "1001", AT);
+        SimulationJobEvent dto = EventMapper.toDto(original, 3, "1001", AT);
+        assertEquals("3", dto.job().runId());
         JsonNode payload = JSON.readTree(JSON.writeValueAsString(dto));
         assertEquals("simulation-job", payload.get("type").asText());
         assertEquals("running", payload.get("job").get("state").asText());
@@ -139,7 +140,7 @@ public class EventMapperTest {
     public void aStateAddedLaterIsUnknownAndTheEventIgnored() throws Exception {
         ObjectNode job = (ObjectNode) JSON.readTree(JSON.writeValueAsString(EventMapper.toDto(new SimulationJobStatusEvent(
                 this, Simulation.createSimulationID(SIM_KEY), job(0, SchedulerStatus.RUNNING, "r", false), null, null,
-                OWNER.getName()), "1006", AT)));
+                OWNER.getName()), 3, "1006", AT)));
         ((ObjectNode) job.get("job")).put("state", "suspended");
         SimulationJobEvent read = assertInstanceOf(SimulationJobEvent.class, JSON.treeToValue(job, Event.class));
         assertEquals(JobState.UNKNOWN, read.job().state());
