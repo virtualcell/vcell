@@ -2,6 +2,7 @@
 README.md
 api/openapi.yaml
 docs/AccesTokenRepresentationRecord.md
+docs/AdminApi.md
 docs/AdminResourceApi.md
 docs/AnalyticCurve.md
 docs/AnnotatedFunctionDTO.md
@@ -83,6 +84,7 @@ docs/SimulationQueueEntryStatusRecord.md
 docs/SimulationQueueID.md
 docs/SimulationResourceApi.md
 docs/SimulationStatusPersistentRecord.md
+docs/SimulationsApi.md
 docs/SolverResourceApi.md
 docs/SourceModel.md
 docs/SpatialSelection.md
@@ -125,6 +127,7 @@ src/main/java/org/vcell/restclient/Pair.java
 src/main/java/org/vcell/restclient/RFC3339DateFormat.java
 src/main/java/org/vcell/restclient/ServerConfiguration.java
 src/main/java/org/vcell/restclient/ServerVariable.java
+src/main/java/org/vcell/restclient/api/AdminApi.java
 src/main/java/org/vcell/restclient/api/AdminResourceApi.java
 src/main/java/org/vcell/restclient/api/BioModelResourceApi.java
 src/main/java/org/vcell/restclient/api/ExportResourceApi.java
@@ -136,6 +139,7 @@ src/main/java/org/vcell/restclient/api/OptimizationResourceApi.java
 src/main/java/org/vcell/restclient/api/PublicationResourceApi.java
 src/main/java/org/vcell/restclient/api/ServerApi.java
 src/main/java/org/vcell/restclient/api/SimulationResourceApi.java
+src/main/java/org/vcell/restclient/api/SimulationsApi.java
 src/main/java/org/vcell/restclient/api/SolverResourceApi.java
 src/main/java/org/vcell/restclient/api/UsersAccountsApi.java
 src/main/java/org/vcell/restclient/api/UsersResourceApi.java
@@ -240,5 +244,7 @@ src/main/java/org/vcell/restclient/model/VariableType.java
 src/main/java/org/vcell/restclient/model/Vcellopt.java
 src/main/java/org/vcell/restclient/model/VcelloptStatus.java
 src/main/java/org/vcell/restclient/model/VersionRep.java
+src/test/java/org/vcell/restclient/api/AdminApiTest.java
 src/test/java/org/vcell/restclient/api/ServerApiTest.java
+src/test/java/org/vcell/restclient/api/SimulationsApiTest.java
 src/test/java/org/vcell/restclient/api/UsersAccountsApiTest.java

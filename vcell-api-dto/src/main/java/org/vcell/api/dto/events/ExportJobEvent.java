@@ -2,9 +2,11 @@ package org.vcell.api.dto.events;
 
 import java.time.OffsetDateTime;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 /** An export job started, progressed, completed or failed. Sent to the user who requested the export. */
+@JsonInclude(JsonInclude.Include.NON_NULL)   // absent means null (style §2.2 rule 2)
 @Schema(description = "An export job started, progressed, completed or failed. Sent to the user who "
         + "requested the export.")
 public record ExportJobEvent(

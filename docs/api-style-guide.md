@@ -431,7 +431,8 @@ because the desktop now compiles against those records.
 
 `tools/spectral/vcell-api.spectral.yaml` extends Spectral's recommended OpenAPI rules with the
 guide's rules. Rules for questions still open in this guide are kept in the file, commented out, until decided;
-listed named actions (§1.1) are exempted from the verb rule by `overrides` entries.
+listed named actions (§1.1) are exempted from the verb rule by `overrides` entries. An `overrides` entry for a
+path with parameters writes its braces URL-encoded (`%7B`, `%7D`).
 
 ```bash
 npx @stoplight/spectral-cli@6.13.1 lint tools/openapi.yaml \
@@ -468,7 +469,9 @@ The published spec is read by people (Swagger UI) as much as by generators. It m
   description. Never the default derived from the Java class name ("Bio Model Resource").
 - **Tags are declared once at the top level of the spec, in a deliberate order:** core documents
   first, admin last. Proposed order: *BioModels, MathModels, Geometries, Images, Simulations,
-  Simulation data, Exports, Field data, Publications, Optimization, Users & accounts, Admin.*
+  Simulation data, Exports, Field data, Publications, Optimization, Users & accounts, Server, Admin.*
+  *Server* (added by #2297) holds server-wide information that belongs to no resource family, such as
+  `GET /api/v2/capabilities` (D-16).
 - **Exactly one tag per operation.**
 - **A tag name becomes a class name in every generated client** (*Users & accounts* →
   `UsersAccountsApi` in Java and Python, `UsersAccountsService` in TypeScript). Choose it with that in
@@ -546,7 +549,9 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
 - **Every client identifies itself** on each request with two headers: `VCell-Client` (a name such as
   `vcell-desktop`) and `VCell-Client-Version` (its version string). The server logs both with the
   endpoint, as `user_agent.name` and `user_agent.version` (§7.1), and omits them when absent. The
-  desktop has sent them since 8.3.5.02 (#2254). Desktop installers live in the field for years; this is
+  desktop has sent them since 8.3.5.02 (#2254); webapp-ng (`vcell-webapp`, #2274), pyvcell (pyvcell #70)
+  and python-restclient (`python-restclient`, with its package version; the hook is re-applied by
+  `tools/python-fix.sh` after each regeneration) send them too. Desktop installers live in the field for years; this is
   the evidence for removing anything.
 - **A published supported-version policy:** the oldest desktop and pyvcell versions the server
   serves, and a clear error (not a failure deep in a call) for older ones.
@@ -581,7 +586,12 @@ are then one LogQL query.
 **Field names follow Elastic Common Schema (ECS)**, and OpenTelemetry's semantic conventions where ECS
 has none (`http.route`, `rpc.*`). Absent values are omitted, never written as placeholders. Every value
 a caller supplies is made printable and capped in length before it is logged. Implemented in vcell-rest
-(message `http request`) and the legacy RPC endpoint (message `rpc call`); `/api/v2` uses the same.
+(message `http request`), the legacy RPC endpoint (message `rpc call`) and the other legacy `/api/v0` routes
+(message `http request`, with `user.name` and the `user`/`guest` roles as on the RPC line, and no
+`http.request.id`); `/api/v2` uses the same. The desktop polls `/api/v0/events` every 3 s, so that route
+writes at most one line per (user, client name, client version, status) per window, with `event.count`
+(the polls it stands for), `event.start` and `event.end`, the longest poll as `event.duration` and the
+total bytes; the window is `vcell.api.v0.events.logWindowSeconds` (default 300, 0 turns it off).
 
 | Field | HTTP request | Legacy RPC call |
 |---|---|---|
@@ -851,7 +861,10 @@ VCell's storage makes "the simulation's owner and sharing" the wrong question:
 **Rule.** A simulation's results are readable by a caller **if the caller can read at least one
 document version (BioModel or MathModel) that links that simulation**, judged by that document's owner,
 `GroupAccess` or public status. The simulation's own `privacy` column is not used. A simulation that no
-document links any more is readable only by its owner and admins.
+document links any more is readable only by its owner and admins. The simulation's owner can always read its
+results (decided 2026-11-30), whichever documents link it. v2 has no support-staff read path (the legacy
+`vcellSupport` access to documents shared with the VCellSupport account is not carried over; decided
+2026-11-30).
 
 - **Implementation:** one indexed query in the `AccessPolicy` (a link row joined to a document version
   the caller can read, for BioModels and MathModels), cached briefly per caller and simulation.
@@ -919,6 +932,11 @@ it does not carry VCell roles.
 5. **Optional later:** if an application genuinely needs VCell roles inside its tokens (for example,
    one that cannot call VCell), an Auth0 Action may copy them from VCell at login. VCell's database
    stays the source; the copy is only as fresh as the token.
+
+**Admin = the caller's VCell user is in the database's `admins` special users.** No separate elevation
+for now (decided 2026-11-30); administrators use a separate login identity for admin work. All admin
+checks go through `AccessPolicy.isAdmin` (`org.vcell.access.AccessPolicy`, vcell-server), so an elevation
+requirement can be added in one place later.
 
 **No superuser role.** Auth0's `owner` role was apparently meant as a superuser above admin; a single
 all-powerful role is avoided. Roles stay narrow (least privilege), and an operation that needs more

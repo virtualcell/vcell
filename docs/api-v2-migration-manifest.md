@@ -53,6 +53,8 @@ Status:
 | `tools/geometry-server/` | context | authoritative | geometry-server spike, option D of plan §7 |
 | `docs/sim-monitor-warning-2026-06-01.md` | context | authoritative | incident note cited by the RPC inventory |
 | `docs/3d-renderer-design.md` | context | authoritative | the hosted field viewer (plan §7) and its authorization notes |
+| Issue #2293: https://github.com/virtualcell/vcell/issues/2293 | context | external | review round 2 follow-ups (plan §5.2 item 3) |
+| Issue #2307: https://github.com/virtualcell/vcell/issues/2307 | context | external | review round 3 tracking issue (plan §5.2 log) |
 | Decision sheet: https://claude.ai/artifact/FVzVpR2N1PHsfUndR3YY8D | decisions | external | decisions taken autonomously and awaiting the lead architect's ruling; #2279's defaults |
 
 ## Decisions not yet in a merged document
@@ -62,10 +64,5 @@ deleted. Reviewers treat these rows as binding.
 
 | Date | Decision | Will be recorded in |
 |---|---|---|
-| 2026-11-30 | `/api/v1` may change during the migration; the transition is fast and dev-only (replaces P5-21) | #2291 (style guide §6.2, plan header); #2288 (run-control design P5-21, §4.2, §4.3) |
-| 2026-11-30 | Dev and prod share one database: additive-only schema changes, only prod-readable values, cascading and indexed foreign keys, every DDL needs the lead architect's OK | #2291 (`database-design-patterns.md`, "Shared database"); #2288 (proposal §3.5) |
-| 2026-11-30 | pyvcell may change along the way, but its releases don't track intermediate steps; pyvcell `main` defaults to the dev site until its next release | #2288 (run-control design §4.2) |
-| 2026-11-30 | Only the latest run should be active, but stray Slurm processes from older runs can exist and the state machine must ignore their messages; retries have been off for 10+ years | #2288 (proposal §3.2, Q4) |
-| 2026-11-30 | #2288 Q1, Q2, Q5: yes | #2288 (proposal §6) |
-| 2026-11-30 | Independent review rounds are part of the plan; reviewers report, the author reacts in batches, with guards against explaining findings away | #2289 (plan §5.2) |
-| 2026-11-30 | D-16: one `GET /api/v2/capabilities` endpoint, built before the first desktop step that needs it (default taken in review round 2; the lead architect may overturn it) | #2291 (plan §3.0, D-16); #2279 (DM-12) |
+| 2026-11-29 | Dataset-metadata Q-1, answer A: a data URL may name the simulation that holds the results (its `parentSimRef` target); results are readable when the caller can read a document version that links it or any of its children | #2279 (plan D-2, style §10.4, DM-3) |
+| 2026-11-30 | D-16 (in the plan since #2291): #2279's desktop capability check uses `GET /api/v2/capabilities` (#2297) instead of its `VCell-Api-Areas` header | #2279 (DM-12) |

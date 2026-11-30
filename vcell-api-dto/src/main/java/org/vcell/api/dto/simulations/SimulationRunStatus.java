@@ -1,8 +1,10 @@
 package org.vcell.api.dto.simulations;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 /** The run status of one simulation: the state of its latest run, or never ran. */
+@JsonInclude(JsonInclude.Include.NON_NULL)   // absent means null (style §2.2 rule 2)
 @Schema(description = "The run status of one simulation: the state of its latest run, or 'never-ran'.")
 public record SimulationRunStatus(
         @Schema(required = true, description = "The simulation.", example = "301234567")

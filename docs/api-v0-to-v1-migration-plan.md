@@ -73,7 +73,7 @@ the trade-offs visible, not to recommend; where an option is marked "(today)" it
 v1 endpoints do (inv §5.1). The intent is that the agreed answers become a short API style guide
 (Phase 1 deliverable) that every new endpoint is reviewed against.
 
-### 3.0 Decision status (2026-11-28)
+### 3.0 Decision status (2026-11-30)
 
 | D | Status | Where |
 |---|---|---|
@@ -375,7 +375,7 @@ would replace and the design questions it depends on.
 | **Simulation document** | B15 | D-8 | VCML of one simulation |
 | **References** | B6 | D-2 | "What uses this", before delete |
 | **Species and reaction dictionary** | B8, B9, B10, B12, B13, B18 | D-11, D-5 | Search endpoints |
-| **Identity and roles** | B1; `/api/v0/swversion` | D-16, D-19 | Possibly folded into `/users/me` and a version endpoint |
+| **Identity and roles** | B1; `/api/v0/swversion` | D-16, D-19 | Possibly folded into `/users/me` and a version endpoint; the capabilities endpoint `GET /api/v2/capabilities` (D-16) is built (#2297) |
 | **Testing framework** | B5, B16, B17 | D-21 | Drop, admin-only, or keep on a non-public path |
 | **Public model pages and downloads** | v0 `/biomodel…`, `/publication…`, `/modelbrick` | D-8, D-20 | Finish the 501 stubs; decide on redirects for ~850 external links per URL pattern |
 | **Health** | v0 `/health` | — | Rehome `HealthService` (into vcell-rest or a small service); keep the monitor URL stable or move monitors |
@@ -395,10 +395,14 @@ and low-risk first; keep the old server path until telemetry says it is unused.
    v0 route. Add a client-version header to the desktop's v0 and v1 requests (none is sent today) and
    log it. Without this, no switch-off date is defensible. _RPC calls and vcell-rest requests: merged
    on master (#2254, #2255) and `vc8.1-prod` (#2256); live on dev from 8.3.5.02, log lines verified
-   2026-11-28; on prod from R1. Field names follow ECS (style guide §7.1). **Not done:** the non-RPC v0
-   routes (`/events`, `/swversion`, `/biomodel…`, `/publication…`, `/simdata…`, `/health`, `/admin/*`)
-   have no per-route line. The desktop, webapp-ng (#2274) and pyvcell (pyvcell #70) identify
-   themselves; python-restclient and vcell-ai do not yet._
+   2026-11-28; on prod from R1. Field names follow ECS (style guide §7.1). The non-RPC v0 routes
+   (`/events`, `/swversion`, `/biomodel…`, `/publication…`, `/simdata…`, `/health`, `/admin/*` and the
+   rest) log one `http request` line each, with the route template, the same fields as vcell-rest and
+   the v0 user/guest roles (`/events` polls are counted into one line per client version per 5-minute
+   window, style guide §7.1); the RPC route keeps its `rpc call` line only: built in PR #2313, live on dev
+   from the first release after it merges. The desktop, webapp-ng (#2274), pyvcell (pyvcell #70) and
+   python-restclient (PR #2313; `VCell-Client: python-restclient`, version = the package version)
+   identify themselves. **Not done:** vcell-ai (another repository) does not yet._
 2. **Harden v0 while it lives.** _Done in 8.1.9.02 and 8.3.5.01:_ RPC dispatch accepts only the
    methods listed per service queue (`RpcMethodAllowlist`, covering live methods and the
    retired-but-supported ones in inv §3.2). Further hardening follows `SECURITY-FIXES.md`, not this
@@ -449,6 +453,14 @@ choice, made with the first numeric endpoint at the start of Phase 3 if the pilo
 changes solver output formats (a server-side translation layer converts). A data-area pilot also needs
 the area runtime switch (§3.5, D-22).
 
+### AccessPolicy (results reachability), ahead of Phase 3
+
+_Decided 2026-11-30 (lead architect, review round 3):_ `AccessPolicy.canReadResults`, the reachability check of style
+§10.4 including the parent rule of dataset-metadata Q-1 (DM-3), is built as its own step. It doesn't wait on the
+Phase 3 decision sheet. Phase 5's status reads (run-control design #2, #4–#6) and Phase 3's data reads both use it.
+Any indexes it needs on shared tables go through rule 4 of `database-design-patterns.md`: rehearsed, then applied
+with the lead architect's OK.
+
 ### Phase 3 — Simulation data reads
 
 Depends on D-6, D-7, D-9, D-10, D-22. Order inside the phase: metadata → field values → mesh → time
@@ -468,6 +480,8 @@ exports. Could move earlier: start/stop already exist on v1, and pyvcell already
 Events must land before the desktop can drop v0 entirely.
 
 Design: [`api-v2-run-control-design.md`](api-v2-run-control-design.md) (proposed 2026-11-28). _Decided 2026-11-28: starts and stops go through a request table (`vc_simrunrequest`) that sched reads on each dispatch pass; sched is the only writer of job rows; v2 start answers `202` with a request to poll._
+
+_Status 2026-11-30:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied; v1 start/stop go through sched; vcell-rest's state-machine copy deleted) and 4 built, plus sched fixes A–G and D-16's capabilities endpoint; on dev from 8.3.6.01. Step 3 proposed in #2300.
 
 ### Phase 6 — Desktop cut-over and release
 
@@ -511,7 +525,7 @@ users. Two constraints shape it:
 | Ring | Site (`vcell_site`) | Who uses it | Role | How it is released |
 |---|---|---|---|---|
 | dev | `alpha`, vcell-dev | a small group of stakeholders and developers with Alpha installers | every phase is proven here first; telemetry from current workflows, by client version | full lockstep releases (server plus Alpha installers, `server_only=false`), batched per milestone; Alpha users install the new client |
-| stage | `test`, vcell-stage | normally idle | rehearsals of prod releases and deploy mechanics | anything, any time |
+| stage | `test`, vcell-stage | normally idle | rehearsals of prod releases and deploy mechanics | anything, any time, within the shared-database rules ([`database-design-patterns.md`](database-design-patterns.md)): stage writes to prod's database |
 | prod | `rel`, vcell | all users | stable service | rare, scheduled lockstep releases with a named scope (R1, R2, …) |
 
 **Rules.**
@@ -608,20 +622,23 @@ for anyone reviewing this migration, agent or human:
 5. **Reviews come on top of the lead architect's gates, never instead of them.** Those gates stay: prod
    releases (§5.1 rule 1), DDL on the shared database, and any change to sched.
 
-**Risky areas for this migration.** A PR touching any of these gets a correctness review before it
-merges:
+**Risky areas for this migration.** A PR touching any of these gets a **correctness review** before it
+merges: one fresh correctness reviewer reads the PR, the author verifies and handles its findings, and the
+PR records the review in its body or comments. This is not a full round (two reviewers, conformance
+included); rounds run on the triggers below.
 
 - sched's state machine, dispatch pass and job-row writes (`vcell-server/.../server/dispatcher/`,
   `SimulationJobDbDriver`). Findings here go to the lead architect as hypotheses, never as direct fixes
   (run-control design §4.3 review gate);
 - any DDL or change of meaning on the shared database (`docs/sched-run-request-proposal.md` §3.5);
 - authorization: `AccessPolicy`, `Callers`, the v0 RPC allowlist. Security findings follow
-  `docs/SECURITY-FIXES.md` and stay out of public text.
+  `docs/SECURITY-FIXES.md` and stay out of public text;
+- in-place edits of saved document rows, which leave the cached VCML stale (`docs/database-design-patterns.md`,
+  "Cached VCML (vc_biomodelxml, vc_mathmodelxml)", decided 2026-11-30).
 
 **When a round runs:**
 
 - at every phase gate (§5);
-- before a risky-area PR merges;
 - before any release that takes migration work to prod (R1, R2, …);
 - after about ten migration PRs since the last round.
 
@@ -631,6 +648,10 @@ merges:
 |---|---|---|---|---|
 | 1 | 2026-11-28 | request (plan review) | the work up to the plan review | plan corrections #2265; follow-ups issue #2266; security findings handled privately |
 | 2 | 2026-11-30 | request; catch-up (18 PRs incl. sched fixes) | since 2026-11-28 15:16Z (#2263–#2287; pyvcell #70, #72; vcell-fluxcd #71), plus proposals #2279 and #2288 | 5 correctness findings confirmed (2 bugs in sched: a stop regression from A, a dispatch race), 1 possible (preference byte length), 1 harmless; 13 conformance findings confirmed. Sched proposal #2290; docs corrections #2291; preference fix #2292; pyvcell release guard pyvcell #73; fixes folded into #2279 and #2288; this manifest; `api-contract` made a required check; deferred items in issue #2293. 0 refuted. Not covered: pyvcell #72 and vcell-fluxcd #71 by the correctness reviewer (its `gh` was blocked) |
+| 3 | 2026-11-30 | catch-up; phase 5 milestone (8.3.6.01 on dev) | #2289–#2305, proposals #2279, #2300 | in progress; tracking issue #2307 |
+
+Pre-merge correctness reviews of risky-area PRs are not rounds and are not logged here; each is listed in
+its PR's body or comments. #2294, #2295, #2296, #2298, #2302 and #2303 had one.
 
 ---
 
@@ -742,7 +763,7 @@ serialization.
 | Authorization mistakes when opening data to anonymous users | D-19 explicit model; cross-user and anonymous tests on every endpoint |
 | Wire-format changes force full client releases (as 8.0.2.04 did) | Compatibility rules (D-15); additive changes; version gating |
 | Old clients broken by premature removal | Telemetry by client version; supported-version policy; two-phase retirement |
-| Two state machines diverge further while start/stop is dual-pathed | Resolve in the run-control group (#2184 item 4) |
+| Two state machines diverge further while start/stop is dual-pathed | Resolved 2026-11-30 (#2302): sched is the only writer of job rows |
 | Events: losing or duplicating status events during the switch | Run both paths during transition; cursor-based delivery (D-13) |
 | ActiveMQ Classic work creeping in | Follow `docs/MESSAGING.md`: no new Classic machinery |
 | `/api/v0` runs on Restlet 2.4.3, which has no maintained upstream or Maven repository (vendored, #2261) | No new work in vcell-api beyond fixes; retire on the Phase 7–8 schedule |

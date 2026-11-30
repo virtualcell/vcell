@@ -15,10 +15,14 @@ info:
 servers:
 - url: https://vcell.cam.uchc.edu
 tags:
-- name: Server
-  description: What this server is and what it serves.
+- name: Simulations
+  description: "Simulations: start and stop runs, follow them, and list their jobs."
 - name: Users & accounts
   description: The signed-in user's account and own settings.
+- name: Server
+  description: What this server is and what it serves.
+- name: Admin
+  description: Operations for VCell administrators only.
 paths:
   /api/v1/Simulation/{simID}/simulationStatus:
     get:
@@ -2352,6 +2356,140 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
+  /api/v2/admin/simulation-jobs:
+    get:
+      tags:
+      - Admin
+      summary: List all users' simulation jobs
+      description: "Returns the simulation jobs of every user, for administrators:\
+        \ one item per job, with its simulation, the latest document that links it\
+        \ and the owner's user name. Newest first, by submit date and then by job;\
+        \ a page holds at most 'limit' jobs (default 100, at most 500). To read the\
+        \ next page, pass the response's nextCursor as 'cursor' with the same filters;\
+        \ nextCursor is null on the last page. A page can hold fewer jobs than 'limit',\
+        \ even none, while nextCursor is not null (a stored job this server cannot\
+        \ read is left out), so page until nextCursor is null. Paging is by position,\
+        \ not by offset, so jobs that change state while you page are neither skipped\
+        \ nor repeated. Filters are combined with AND; a filter that matches nothing\
+        \ gives an empty page, not an error. Administrators may also filter by owner\
+        \ (userId), site, compute host and task id. Requires a VCell administrator,\
+        \ as recorded in VCell's database (not a role in the token). Anonymous callers\
+        \ get 401 (not-authenticated); a login with no linked VCell account gets 403\
+        \ (account-not-linked); any other user gets 403 (forbidden)."
+      operationId: listSimulationJobs
+      parameters:
+      - name: computeHost
+        in: query
+        description: "Only jobs that ran on this compute host, ignoring case."
+        schema:
+          maxLength: 100
+          type: string
+      - name: cursor
+        in: query
+        description: "Where the page starts: the nextCursor of the previous page,\
+          \ exactly as received. Omit for the first page."
+        schema:
+          type: string
+      - name: hasData
+        in: query
+        description: Only jobs that have (true) or have not (false) written results
+          that can be read.
+        schema:
+          type: boolean
+      - name: limit
+        in: query
+        description: "The most jobs on one page, from 1 to 500."
+        schema:
+          format: int32
+          default: 100
+          maximum: 500
+          minimum: 1
+          type: integer
+      - name: simulationId
+        in: query
+        description: Only jobs of this simulation.
+        schema:
+          type: string
+      - name: site
+        in: query
+        description: "Only jobs of this VCell site, ignoring case."
+        schema:
+          maxLength: 100
+          type: string
+        example: REL
+      - name: state
+        in: query
+        description: "Only jobs in one of these states; repeat the parameter for several\
+          \ (state=running&state=queued). Default: all states."
+        schema:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobState'
+        style: form
+        explode: true
+      - name: submittedFrom
+        in: query
+        description: "Only jobs submitted at or after this time (RFC 3339, with an\
+          \ offset, in the years 1970 to 9999). Submit times are kept in whole seconds."
+        schema:
+          format: date-time
+          type: string
+      - name: submittedTo
+        in: query
+        description: "Only jobs submitted at or before this time (RFC 3339, with an\
+          \ offset, in the years 1970 to 9999)."
+        schema:
+          format: date-time
+          type: string
+      - name: taskId
+        in: query
+        description: Only jobs with this task id.
+        schema:
+          type: string
+      - name: userId
+        in: query
+        description: "Only jobs of simulations this user owns: the user's VCell id\
+          \ (key)."
+        schema:
+          type: string
+      responses:
+        "200":
+          description: "One page of jobs, newest first."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulationJobPage'
+        "400":
+          description: "Problem validation-failed, with errors[] naming each invalid\
+            \ parameter: invalid-value (state, a date, an id, hasData, an empty site\
+            \ or computeHost), out-of-range (limit, or a date outside the years 1970\
+            \ to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor\
+            \ (cursor)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: Problem account-not-linked (the login has no linked VCell account)
+            or forbidden (the user is not a VCell administrator).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
   /api/v2/capabilities:
     get:
       tags:
@@ -2386,6 +2524,248 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v2/simulations/{simulationId}/run-requests/{requestId}:
+    get:
+      tags:
+      - Simulations
+      summary: Get a run request
+      description: "Returns a start or stop request of the simulation and where it\
+        \ stands: 'pending' until the scheduler carries it out (within a few seconds),\
+        \ then 'accepted' (a start carries the run it created), 'rejected' (with a\
+        \ problem: simulation-running, too-many-jobs, wrong-site, not-found or internal-error),\
+        \ or 'cancelled' (a start that a stop overtook while it was pending). Decided\
+        \ requests are kept for about a day. The simulation's owner and administrators\
+        \ may read it; anyone else gets 404 (not-found). Requires a signed-in user\
+        \ with a linked VCell account: anonymous callers get 401 (not-authenticated),\
+        \ a login with no linked VCell account 403 (account-not-linked)."
+      operationId: getSimulationRunRequest
+      parameters:
+      - name: simulationId
+        in: path
+        description: The simulation.
+        required: true
+        schema:
+          type: string
+          example: "301234567"
+      - name: requestId
+        in: path
+        description: "The request, from a start's answer."
+        required: true
+        schema:
+          type: string
+          example: "401234567"
+      responses:
+        "200":
+          description: The request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulationRunRequest'
+        "400":
+          description: "Problem validation-failed: an id is not a number (errors[]\
+            \ code invalid-id)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such request of this simulation, or\
+            \ not one the caller may read."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+  /api/v2/simulations/{simulationId}/runs:
+    post:
+      tags:
+      - Simulations
+      summary: Start a run of a simulation
+      description: "Asks the server to start a new run of the simulation: one job\
+        \ per point of its parameter scan, counted by the server from the stored simulation.\
+        \ The scheduler carries the request out within a few seconds; the answer is\
+        \ the pending request, and the Location header names it. Read it (getSimulationRunRequest)\
+        \ until it is 'accepted' (with the new run's runId), 'rejected' (with a problem\
+        \ saying why) or 'cancelled' (a stop overtook it). Refused at once with 409\
+        \ simulation-running while the simulation's latest run is active or a start\
+        \ of it is already pending, and with 409 too-many-jobs when its scan has more\
+        \ jobs than a non-administrator may run. Do not repeat a start after a lost\
+        \ response: read the simulation's requests and runs instead. Only the simulation's\
+        \ owner may start it; an administrator who is not the owner gets 403 (forbidden),\
+        \ anyone else 404 (not-found). Requires a signed-in user with a linked VCell\
+        \ account: anonymous callers get 401 (not-authenticated), a login with no\
+        \ linked VCell account 403 (account-not-linked)."
+      operationId: startSimulationRun
+      parameters:
+      - name: simulationId
+        in: path
+        description: The simulation.
+        required: true
+        schema:
+          type: string
+          example: "301234567"
+      responses:
+        "202":
+          description: "The start request, pending."
+          headers:
+            Location:
+              description: "The request's path, to read it until it is decided."
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulationRunRequest'
+        "400":
+          description: "Problem validation-failed: the simulation id is not a number\
+            \ (errors[] code invalid-id)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account; or forbidden: an administrator who is not the owner."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such simulation, or not one the caller\
+            \ may start."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "409":
+          description: Problem simulation-running (a run is active or a start is pending)
+            or too-many-jobs (the scan is over the per-scan limit).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+  /api/v2/simulations/{simulationId}/runs/{runId}/stop:
+    post:
+      tags:
+      - Simulations
+      summary: Stop a run of a simulation
+      description: "Asks the server to stop the run: its jobs are stopped and their\
+        \ batch jobs killed by the scheduler within a few seconds. The run, its partial\
+        \ results and its history are kept. Answers 202 with the run while it is still\
+        \ active (stopRequested is true), and 200 with the run if it had already ended;\
+        \ repeating a stop is harmless. A start of the simulation that is still pending\
+        \ is cancelled (its request reads 'cancelled'). A stop of the latest run also\
+        \ asks the scheduler to clear any stray solver processes of the simulation,\
+        \ even when the run has ended. A run that belongs to another VCell site is\
+        \ refused with 409 wrong-site. The simulation's owner and administrators may\
+        \ stop a run; anyone else gets 404 (not-found). Requires a signed-in user\
+        \ with a linked VCell account: anonymous callers get 401 (not-authenticated),\
+        \ a login with no linked VCell account 403 (account-not-linked)."
+      operationId: stopSimulationRun
+      parameters:
+      - name: simulationId
+        in: path
+        description: The simulation.
+        required: true
+        schema:
+          type: string
+          example: "301234567"
+      - name: runId
+        in: path
+        description: "The run: a SimulationRun's runId, or an accepted start request's."
+        required: true
+        schema:
+          type: string
+          example: "3"
+      responses:
+        "200":
+          description: The run had already ended; nothing more to stop.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulationRun'
+        "202":
+          description: "The run, with its stop requested."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulationRun'
+        "400":
+          description: "Problem validation-failed: an id is not a number (errors[]\
+            \ code invalid-id)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such simulation or run, or not one the\
+            \ caller may stop."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "409":
+          description: "Problem wrong-site: the run belongs to another VCell site."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
   /api/v2/users/me/preferences:
     get:
       tags:
@@ -2480,6 +2860,115 @@ paths:
                 $ref: '#/components/schemas/Problem'
         "415":
           description: "Problem about:blank: the request body is not application/json."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+  /api/v2/users/me/simulation-jobs:
+    get:
+      tags:
+      - Simulations
+      summary: List your simulation jobs
+      description: "Returns the signed-in user's simulation jobs: one item per job\
+        \ (one point of a parameter scan of one run), with its simulation and the\
+        \ latest document that links it. Newest first, by submit date and then by\
+        \ job; a page holds at most 'limit' jobs (default 100, at most 500). To read\
+        \ the next page, pass the response's nextCursor as 'cursor' with the same\
+        \ filters; nextCursor is null on the last page. A page can hold fewer jobs\
+        \ than 'limit', even none, while nextCursor is not null (a stored job this\
+        \ server cannot read is left out), so page until nextCursor is null. Paging\
+        \ is by position, not by offset, so jobs that change state while you page\
+        \ are neither skipped nor repeated. Filters are combined with AND; a filter\
+        \ that matches nothing gives an empty page, not an error. Requires a signed-in\
+        \ user with a linked VCell account, and returns only jobs of simulations that\
+        \ user owns; there is no way to name another user. Anonymous callers get 401\
+        \ (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked)."
+      operationId: listMySimulationJobs
+      parameters:
+      - name: cursor
+        in: query
+        description: "Where the page starts: the nextCursor of the previous page,\
+          \ exactly as received. Omit for the first page."
+        schema:
+          type: string
+      - name: hasData
+        in: query
+        description: Only jobs that have (true) or have not (false) written results
+          that can be read.
+        schema:
+          type: boolean
+      - name: limit
+        in: query
+        description: "The most jobs on one page, from 1 to 500."
+        schema:
+          format: int32
+          default: 100
+          maximum: 500
+          minimum: 1
+          type: integer
+      - name: simulationId
+        in: query
+        description: Only jobs of this simulation.
+        schema:
+          type: string
+      - name: state
+        in: query
+        description: "Only jobs in one of these states; repeat the parameter for several\
+          \ (state=running&state=queued). Default: all states."
+        schema:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobState'
+        style: form
+        explode: true
+      - name: submittedFrom
+        in: query
+        description: "Only jobs submitted at or after this time (RFC 3339, with an\
+          \ offset, in the years 1970 to 9999). Submit times are kept in whole seconds."
+        schema:
+          format: date-time
+          type: string
+      - name: submittedTo
+        in: query
+        description: "Only jobs submitted at or before this time (RFC 3339, with an\
+          \ offset, in the years 1970 to 9999)."
+        schema:
+          format: date-time
+          type: string
+      responses:
+        "200":
+          description: "One page of the user's jobs, newest first."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulationJobPage'
+        "400":
+          description: "Problem validation-failed, with errors[] naming each invalid\
+            \ parameter: invalid-value (state, a date, an id, hasData, an empty site\
+            \ or computeHost), out-of-range (limit, or a date outside the years 1970\
+            \ to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor\
+            \ (cursor)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account."
           content:
             application/problem+json:
               schema:
@@ -3009,6 +3498,29 @@ components:
       - WORKEREVENT_FAILURE
       - JOB_FAILED
       type: string
+    DocumentLink:
+      description: "The latest document that links a simulation: either a BioModel\
+        \ and one of its applications, or a MathModel. Exactly one of the two kinds\
+        \ is set."
+      type: object
+      properties:
+        bioModelId:
+          description: "The BioModel, for a simulation of a BioModel application."
+          type: string
+          example: "201234567"
+        bioModelName:
+          description: The BioModel's name.
+          type: string
+        applicationName:
+          description: The BioModel application's name.
+          type: string
+        mathModelId:
+          description: "The MathModel, for a simulation of a MathModel."
+          type: string
+          example: "201234568"
+        mathModelName:
+          description: The MathModel's name.
+          type: string
     Domain:
       type: object
       properties:
@@ -3172,12 +3684,16 @@ components:
       type: object
       properties:
         field:
-          description: "Path of the field in the request body, for example 'preferences[2].value'."
+          description: "Path of the field in the request body, for example 'preferences[2].value',\
+            \ or the name of a path or query parameter, for example 'simulationId'\
+            \ or 'limit'."
           type: string
           example: "preferences[2].value"
         code:
-          description: "Stable machine-readable reason: 'required', 'too-long' or\
-            \ 'duplicate'. Clients branch on this, not on the message."
+          description: "Stable machine-readable reason: 'required', 'too-long', 'duplicate',\
+            \ 'invalid-id' (a path id not of the id's form), 'invalid-value', 'out-of-range'\
+            \ or 'invalid-cursor'. Clients branch on this, not on the message; more\
+            \ codes may be added."
           type: string
           example: too-long
         message:
@@ -3325,6 +3841,18 @@ components:
       format: date-time
       type: string
       example: 2022-03-10T16:15:50Z
+    JobState:
+      description: The state of one simulation job. A client must accept values it
+        does not know.
+      enum:
+      - waiting
+      - queued
+      - dispatched
+      - running
+      - completed
+      - stopped
+      - failed
+      type: string
     KeyValue:
       type: string
     MathModelChildSummary:
@@ -3408,6 +3936,10 @@ components:
           $ref: '#/components/schemas/ExportableDataType'
         datasetName:
           type: string
+    OffsetDateTime:
+      format: date-time
+      type: string
+      example: 2022-03-10T12:15:50-04:00
     OptJobStatus:
       enum:
       - SUBMITTED
@@ -3714,6 +4246,28 @@ components:
       - dependent
       - independent
       type: string
+    RunRequestKind:
+      description: "What a run request asks for: start a new run, or stop a run; 'unknown'\
+        \ for a request of a kind this server version does not know. A client must\
+        \ accept values it does not know."
+      enum:
+      - start
+      - stop
+      - unknown
+      type: string
+    RunRequestState:
+      description: "Where a run request stands: 'pending' until the server carries\
+        \ it out (within a few seconds); then 'accepted', 'rejected' (with a problem\
+        \ saying why) or, for a start that a stop overtook while it was pending, 'cancelled';\
+        \ 'unknown' for a stored state this server version does not know. A client\
+        \ must accept values it does not know."
+      enum:
+      - pending
+      - accepted
+      - rejected
+      - cancelled
+      - unknown
+      type: string
     SPECIAL_CLAIM:
       enum:
       - admins
@@ -3771,6 +4325,114 @@ components:
           type: boolean
         fieldHtcJobID:
           $ref: '#/components/schemas/HtcJobID'
+    SimulationJob:
+      description: "One job of a simulation run: one point of its parameter scan.\
+        \ A run has one job per scan point; the trials of a stochastic solver run\
+        \ inside a job and are not listed."
+      required:
+      - simulationId
+      - runId
+      - jobIndex
+      - taskId
+      - state
+      - hasData
+      type: object
+      properties:
+        simulationId:
+          description: The simulation.
+          type: string
+          example: "301234567"
+        runId:
+          description: "The run this job belongs to, unique within the simulation."
+          type: string
+          example: "3"
+        jobIndex:
+          format: int32
+          description: "The job's index in the run, from 0: its scan point."
+          type: integer
+          example: 0
+        taskId:
+          description: "The job's task id: the run, plus a server retry counter."
+          type: string
+          example: "48"
+        state:
+          description: The job's state.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/JobState'
+        message:
+          description: "The job's latest status message, safe to show to a user."
+          type: string
+          example: running...
+        phase:
+          description: "The phase a running solver names ('meshing', 'solving'), when\
+            \ it names one; otherwise null."
+          type: string
+          example: solving
+        progress:
+          format: double
+          description: "Progress of a running job, from 0 to 1; null when not known\
+            \ or not running."
+          type: number
+          example: 0.37
+        estimatedDurationSeconds:
+          format: int32
+          description: "The job's estimated total duration in seconds (not the time\
+            \ remaining), from solvers that estimate it; null when not known."
+          type: integer
+          example: 86400
+        submittedAt:
+          description: When the run was requested.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/OffsetDateTime'
+        startedAt:
+          description: When the job started; null before it starts.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/OffsetDateTime'
+        updatedAt:
+          description: When the job's status last changed; null before it is dispatched.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/OffsetDateTime'
+        endedAt:
+          description: When the job ended; null while it is active.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/OffsetDateTime'
+        hasData:
+          description: True once the job has written results that can be read.
+          type: boolean
+        site:
+          description: The VCell site that runs the job.
+          type: string
+          example: REL
+        computeHost:
+          description: The compute host. Filled only for the simulation's owner and
+            administrators; null for everyone else.
+          type: string
+        batchJobId:
+          description: The batch scheduler's job id. Filled only for the simulation's
+            owner and administrators; null for everyone else.
+          type: string
+          example: SLURM:1234567
+    SimulationJobPage:
+      description: "One page of a job query, newest first. Pass 'nextCursor' as 'cursor'\
+        \ to read the next page; it is null on the last page."
+      required:
+      - items
+      type: object
+      properties:
+        items:
+          description: The jobs on this page; an empty list when none match.
+          type: array
+          items:
+            $ref: '#/components/schemas/SimulationJobSummary'
+        nextCursor:
+          description: Opaque cursor of the next page; null on the last page.
+          type: string
+          nullable: true
     SimulationJobStatusRecord:
       type: object
       properties:
@@ -3796,6 +4458,72 @@ components:
           $ref: '#/components/schemas/SimulationExecutionStatusRecord'
         fieldSimulationQueueEntryStatus:
           $ref: '#/components/schemas/SimulationQueueEntryStatusRecord'
+    SimulationJobSummary:
+      description: "One simulation job in a job query, with the simulation and document\
+        \ it belongs to."
+      required:
+      - simulationId
+      - runId
+      - jobIndex
+      - taskId
+      - state
+      - hasData
+      type: object
+      properties:
+        simulationId:
+          description: The simulation.
+          type: string
+          example: "301234567"
+        simulationName:
+          description: The simulation's name.
+          type: string
+        runId:
+          description: The run this job belongs to.
+          type: string
+          example: "3"
+        jobIndex:
+          format: int32
+          description: "The job's index in the run, from 0."
+          type: integer
+          example: 0
+        taskId:
+          description: The job's task id.
+          type: string
+          example: "48"
+        state:
+          description: The job's state.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/JobState'
+        message:
+          description: "The job's latest status message, safe to show to a user."
+          type: string
+        solver:
+          description: "The solver, by the name VCell shows for it."
+          type: string
+          example: Combined Stiff Solver (IDA/CVODE)
+        submittedAt:
+          description: When the run was requested.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/OffsetDateTime'
+        hasData:
+          description: True once the job has written results that can be read.
+          type: boolean
+        site:
+          description: The VCell site that runs the job.
+          type: string
+          example: REL
+        document:
+          description: The latest document that links the simulation; null when none
+            does.
+          type: object
+          allOf:
+          - $ref: '#/components/schemas/DocumentLink'
+        ownerName:
+          description: The simulation owner's user name. Filled only in the administrators'
+            query.
+          type: string
     SimulationMessage:
       type: object
       properties:
@@ -3822,6 +4550,130 @@ components:
       - QUEUE_ID_WAITING
       - QUEUE_ID_SIMULATIONJOB
       - QUEUE_ID_NULL
+      type: string
+    SimulationRun:
+      description: "One run of a simulation: the jobs one start created, one per point\
+        \ of its parameter scan."
+      required:
+      - simulationId
+      - runId
+      - ownerId
+      - ownerName
+      - state
+      - jobCount
+      - stopRequested
+      - hasData
+      - jobs
+      type: object
+      properties:
+        simulationId:
+          description: The simulation.
+          type: string
+          example: "301234567"
+        runId:
+          description: "The run, unique within the simulation."
+          type: string
+          example: "3"
+        ownerId:
+          description: "The simulation's owner, who started the run."
+          type: string
+          example: "4567"
+        ownerName:
+          description: The owner's user name.
+          type: string
+          example: jdoe
+        state:
+          description: "The run's state, aggregated over its jobs."
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/SimulationState'
+        jobCount:
+          format: int32
+          description: How many jobs the run has (its scan count).
+          type: integer
+          example: 1
+        stopRequested:
+          description: True while a stop of this run has been requested and not yet
+            carried out.
+          type: boolean
+        submittedAt:
+          description: When the run was requested.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/OffsetDateTime'
+        hasData:
+          description: True once any job has written results that can be read.
+          type: boolean
+        jobs:
+          description: "The run's jobs, by job index."
+          type: array
+          items:
+            $ref: '#/components/schemas/SimulationJob'
+    SimulationRunRequest:
+      description: A request to start or stop a simulation run. The server carries
+        it out within a few seconds; read it again until it is no longer 'pending'.
+      required:
+      - requestId
+      - simulationId
+      - kind
+      - state
+      type: object
+      properties:
+        requestId:
+          description: The request.
+          type: string
+          example: "401234567"
+        simulationId:
+          description: The simulation.
+          type: string
+          example: "301234567"
+        kind:
+          description: Start or stop.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/RunRequestKind'
+        state:
+          description: Where the request stands.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/RunRequestState'
+        runId:
+          description: "For an accepted start, the run it created; for a stop, the\
+            \ run to stop. Otherwise null."
+          type: string
+          example: "3"
+        problem:
+          description: "Why the request was rejected ('simulation-running', 'too-many-jobs',\
+            \ 'wrong-site', 'not-found', ...); null unless the state is 'rejected'."
+          type: object
+          allOf:
+          - $ref: '#/components/schemas/Problem'
+        requestedAt:
+          description: When the request was recorded.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/OffsetDateTime'
+        processedAt:
+          description: When the server carried it out; null while it is pending.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/OffsetDateTime'
+    SimulationState:
+      description: "The state of a simulation's latest run, aggregated over its jobs:\
+        \ 'never-ran' when there is no run; otherwise the highest job state in the\
+        \ order dispatched < waiting < queued < running < completed < failed < stopped,\
+        \ except that an end state (completed, failed, stopped) counts as 'running'\
+        \ while another job is still active. A client must accept values it does not\
+        \ know."
+      enum:
+      - never-ran
+      - waiting
+      - queued
+      - dispatched
+      - running
+      - completed
+      - stopped
+      - failed
       type: string
     SimulationStatusPersistentRecord:
       type: object

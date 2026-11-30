@@ -186,6 +186,10 @@ public class SimRunRequestSqlTest {
 			assertTrue(driver.completeSimRunRequest(con, key(id), State.REJECTED, null, "test", null), syntax.toString());
 		}
 		assertEquals(List.of(), ids(driver.getPendingSimRunRequestsOfSimulation(con, key(10))), syntax + ": decided rows are not pending");
+		// the newest request of a simulation, decided or not, on any site
+		assertEquals(key(104), driver.getNewestSimRunRequestOfSimulation(con, key(10)).id(), syntax + ": newest of simulation 10");
+		assertEquals(key(103), driver.getNewestSimRunRequestOfSimulation(con, key(11)).id(), syntax + ": newest of simulation 11, another site's");
+		assertNull(driver.getNewestSimRunRequestOfSimulation(con, key(12)), syntax + ": none");
 	}
 
 	private static void baseTaskIdIsJobZerosLatestTaskOnAnySite(Connection con, SimRunRequestDbDriver driver, DatabaseSyntax syntax) throws Exception {

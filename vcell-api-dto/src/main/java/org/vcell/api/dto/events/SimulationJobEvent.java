@@ -2,10 +2,12 @@ package org.vcell.api.dto.events;
 
 import java.time.OffsetDateTime;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import org.vcell.api.dto.simulations.SimulationJob;
 
 /** A simulation job changed state or reported progress. Sent to the simulation's owner. */
+@JsonInclude(JsonInclude.Include.NON_NULL)   // absent means null (style §2.2 rule 2)
 @Schema(description = "A simulation job changed state or reported progress. Sent to the simulation's owner.")
 public record SimulationJobEvent(
         @Schema(required = true, description = "Always 'simulation-job'.", example = TYPE)
