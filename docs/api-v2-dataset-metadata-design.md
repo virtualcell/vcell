@@ -144,8 +144,10 @@ data service's cache settings, and serialized the replies the way RPC does
 - **The simulation link tables have no index on `simRef`.** `SQLCreateAllTables` creates six indexes, none on
   `vc_biomodelsim.simRef` or `vc_mathmodelsim.simRef` (`vcell-server/.../modeldb/SQLCreateAllTables.java:202-207`;
   `vcell-rest/src/main/resources/scripts/init.sql:42,44,85-90`). The reachability query of style §10.4 starts
-  from `simRef`. Whether production's Oracle schema has such an index is not known from the repository;
-  `db-compare-schema` on dev answers it (§8 step 3).
+  from `simRef`. Whether the Oracle schema has such an index is not known from the repository. Dev and prod
+  share **one** schema (`database-design-patterns.md`, "Shared database"), so there is one answer.
+  `db-compare-schema` can't give it, because it compares tables and columns, not indexes. §8 step 3 queries
+  `ALL_INDEXES` directly, read-only, with a non-service account.
 - **Ingress** routes `/api/v1/export` → `export`, `/api/v1/` → `rest`, `/api/v0/` → `api`
   (`kustomize/overlays/{dev,stage,prod}/vcell-ingress.yaml`), and `/api/v2/` → `rest` on dev and stage
   (vcell-fluxcd #71).
@@ -353,8 +355,9 @@ FETCH FIRST 1 ROWS ONLY
 - `<children>` is DM-3: the simulations whose `parentSimRef` is `:simKey`. Without DM-3, `l.simRef = :simKey`.
 - **A simulation linked by no document**: owner and admins only (style §10.4).
 - **Indexes.** `vc_biomodelsim(simRef)`, `vc_mathmodelsim(simRef)` and `vc_simulation(parentSimRef)` are added
-  (DDL per `docs/database-design-patterns.md`, updated in the same change) unless dev's and prod's schemas
-  already have them (§1.5).
+  (DDL per `docs/database-design-patterns.md`, updated in the same change) unless the shared schema already
+  has them (§1.5). They are indexes on existing, shared tables, so they are built `ONLINE`, and only with
+  the lead architect's OK ("Shared database", rule 4).
 - Decisions are cached per (caller, simulation) for 60 s (§4.1), so revoking a share takes effect within a
   minute.
 
@@ -509,11 +512,12 @@ RPC. `MergedDataInfo` identifiers stay on RPC (DM-16); `ExternalDataIdentifier`s
 not-found` on the pilot's servers (`ProblemMapper.forStatus`, `vcell-api-mapping/.../ProblemMapper.java:37-52`),
 the same problem as "no such dataset". And unlike the Phase 5 group there is no id-free endpoint to probe.
 
-1. **Once per session, the first data call decides** (DM-12). The first `getDatasetInfo` response is judged by
-   its `VCell-Api-Areas` header (§3.2): it names `data` on any server with this group, on every status. A
-   response without the header (an older server, an ingress without the route, a pilot-era server) switches
-   the session to RPC for these methods. When D-16's capabilities endpoint exists, it replaces the header
-   check. (Later data endpoints need D-16: the header says the area exists, not which endpoints it has.)
+1. **Once per session, the capabilities endpoint decides** (DM-12). D-16 was decided on 2026-11-30 (plan
+   §3.0): one `GET /api/v2/capabilities`, built before the first desktop step that needs it. The desktop
+   reads it once per session. If it lists the `data` area with this group's endpoints, the session uses v2
+   for these methods. Any other answer (an older server, an ingress without the route, a pilot-era
+   server) switches the session to RPC. The `VCell-Api-Areas` response header (§3.2) stays for
+   operations, but the desktop no longer decides by it.
 2. **A 404 from the data area is final.** `not-found` and `no-results` map to the `DataAccessException` the
    viewers already handle for missing data. The facade never repeats a read over RPC that the v2 access policy
    refused, so both paths give one answer for the same caller.
@@ -630,7 +634,7 @@ compared with `info` mapped back by the desktop's mapper:
 | DM-9 | Storage stall | bounded worker pool + timeout → `503` + `Retry-After` | a hard-mounted NFS stall cannot be interrupted (`c74bd5d23f`); it is transient by construction |
 | DM-10 | How data is reached | in-process `DataSetControllerImpl` in pods serving the data area | already done by the exporter and `FieldDataService`; no JMS from vcell-rest |
 | DM-11 | Gate | `@PreMatching` filter; refused area → `404 about:blank` + `WARN` + counter; `VCell-Api-Areas` on every v2 response | D-22's loud failure; the header serves operations and §5.1 |
-| DM-12 | Desktop capability | the `VCell-Api-Areas` header of the first data response, once per session; D-16 replaces it | a v2 `404` is ambiguous on pilot servers; there is no id-free data endpoint to probe |
+| DM-12 | Desktop capability | D-16's `GET /api/v2/capabilities`, once per session (D-16 decided 2026-11-30); the `VCell-Api-Areas` header stays for operations only | one mechanism for every desktop facade; a v2 `404` is ambiguous on pilot servers |
 | DM-13 | HTTP caching | strong `ETag` from `resultsVersion`; `Cache-Control: private, no-cache`; `304` | revalidation re-checks access; a live run's times change per step |
 | DM-14 | Admin | reads any dataset | support work; matches Phase 5 (#2, #4) |
 | DM-15 | Unlinked login | reads as anonymous | it is a read of possibly public data; no account is needed to read public data |
@@ -677,11 +681,11 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
 |---|---|---|---|
 | 1 | Characterize today | an equivalence harness recording `DataServerImpl` answers for the fixtures (§6.2), new fixtures (NFSim `.species`, a scan with `.log`s, a FEniCSx bundle's D1/D2 answer); the two dev-database counts of §6.4 as a gated test | ~300 |
 | 2 | Area switch | `vcell.api.areas`, the gate and `VCell-Api-Areas` header, `quarkus-smallrye-health` with the database check, startup tests per configuration, the `enabled` setting for the AMQP consumer verified; no endpoint | ~400 |
-| 3 | Access policy (results) | `AccessPolicy.canReadResults` in a shared library, its cache; link and `parentSimRef` indexes (PostgreSQL `init.sql` regenerated, Oracle DDL, `docs/database-design-patterns.md`); access tests on the query alone | ~500 |
+| 3 | Access policy (results) | `AccessPolicy.canReadResults` in a shared library, its cache; link and `parentSimRef` indexes: first check `ALL_INDEXES` (read-only, non-service account); then regenerate PostgreSQL `init.sql`, and write the Oracle DDL (`ONLINE`, run with the lead architect's OK on the shared schema) and its `docs/database-design-patterns.md` entry; access tests on the query alone | ~500 |
 | 4 | DTOs and mappers | `org.vcell.api.dto.data`, `no-results` in the catalogue, `org.vcell.api.mapping.data` with round trips; style guide amendments (§10.3 field data; §10.4 if Q-1 is A) | ~500 |
 | 5 | Data store | the data-area bean (`DataSetControllerImpl` + `Cachetable`), worker pool, timeout → 503, storage readiness, resolution (§2.7 steps 2-5), the `DatasetInfo` cache | ~600 |
 | 6 | Dataset info endpoint | #1 with access-matrix, error, 304 and equivalence tests; regenerated spec and clients | ~700 |
-| 7 | Desktop | facade switch for D1, D2, D3, D14, D24; header capability; 404 final; ETag revalidation; facade tests | ~500 |
+| 7 | Desktop | facade switch for D1, D2, D3, D14, D24; capability via D-16's endpoint (built before this step); 404 final; ETag revalidation; facade tests | ~500 |
 | 8 | Field-data info | #2 and its tests; `FieldDataWindowManager` through the facade | ~300 |
 | 9 | pyvcell (its repository) | spec, `get_dataset_info`, `export_n5` with real times, variables and job index | ~200 |
 
