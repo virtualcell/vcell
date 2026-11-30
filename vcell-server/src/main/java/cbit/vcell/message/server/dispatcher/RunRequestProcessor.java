@@ -331,12 +331,14 @@ public class RunRequestProcessor {
 	 * Completeness of a run found in the table (made by another process: a second sched, an RPC start, or this sched
 	 * before a crash), judged per job. {@code job0} is job 0's latest task, of this site, newer than the request.
 	 *
-	 * <p>Job j belongs to the same start when its latest task is on this site and was submitted at or after job 0's new
-	 * task. The engine inserts job 0 first and the other jobs after it, in one loop of one sched, so their submit dates
-	 * (that sched's clock) are not earlier than job 0's; every task of an earlier start was submitted before this start
-	 * began. The comparison holds when the stored dates are truncated to seconds (Oracle DATE). It is wrong only if
-	 * that sched's clock stepped back during the loop, or an earlier start's task of job j was submitted in the same
-	 * second as this start's job 0.
+	 * <p>Job j belongs to the same start when its latest task is on this site and was submitted in the same second as
+	 * job 0's new task or later. The engine inserts job 0 first and the other jobs after it, in one loop of one sched,
+	 * so their submit dates (that sched's clock) are not earlier than job 0's; every task of an earlier start was
+	 * submitted before this start began. Both dates are compared in whole seconds: Oracle's DATE keeps seconds, while
+	 * sched's cached statuses keep the milliseconds of {@code new Date()}, so a cached job 0 (12:00:00.900) and a
+	 * re-read job j (12:00:00) must compare equal. The rule is wrong only if that sched's clock stepped back during the
+	 * loop (including a DST fall-back, as the DATE columns hold local wall-clock time), or an earlier start's task of
+	 * job j was submitted in the same second as this start's job 0.
 	 *
 	 * <p>A run that is partial may still be being inserted by another process, so it is stopped only after it has
 	 * stayed partial for {@link #incompleteRunGraceMs}; until then the request stays PENDING.
@@ -348,7 +350,7 @@ public class RunRequestProcessor {
 		for (int jobIndex = 1; jobIndex < scanCount; jobIndex++) {
 			SimulationJobStatus job = simulationDatabase.getLatestSimulationJobStatus(simKey, jobIndex);
 			if (job != null && isThisSite(job) && job.getSubmitDate() != null && job0.getSubmitDate() != null
-					&& !job.getSubmitDate().before(job0.getSubmitDate())) {
+					&& wholeSeconds(job.getSubmitDate()) >= wholeSeconds(job0.getSubmitDate())) {
 				created++;
 			}
 		}
@@ -464,6 +466,11 @@ public class RunRequestProcessor {
 			}
 		}
 		return false;
+	}
+
+	/** Milliseconds since the epoch, cut to whole seconds (the precision of Oracle's DATE). */
+	static long wholeSeconds(java.util.Date date) {
+		return Math.floorDiv(date.getTime(), 1000L);
 	}
 
 	/** Step 2 for job 0's latest task: decides the request if it belongs to a start made since the request. */

@@ -410,6 +410,60 @@ public class RunRequestProcessorTest {
 		assertEquals(List.of("stop"), stops);
 	}
 
+	/**
+	 * The submit-date rule compares whole seconds. Sched's cached job 0 keeps the milliseconds of {@code new Date()}
+	 * (12:00:00.900) while a job re-read from Oracle's DATE is cut to the second (12:00:00): they are the same start.
+	 * PostgreSQL can't show this: the vc_simulationjob SQL writes the submit date there through TO_DATE, which stores
+	 * midnight, so the rule is covered by these Fast tests and not in RunRequestProcessorPostgresTest.
+	 */
+	@Test
+	public void theSubmitDateRuleComparesWholeSecondsSoAMillisecondJob0MatchesATruncatedJob() throws Exception {
+		db.addSimulation(SIM, alice, 3, false);
+		long second = (System.currentTimeMillis() / 1000L - 60) * 1000L;
+		Date before = new Date(second - 60_000);
+		db.addTask(SIM, alice, 0, 16, SchedulerStatus.STOPPED, THIS_SITE, before);
+		db.addTask(SIM, alice, 1, 0, SchedulerStatus.COMPLETED, THIS_SITE, before);
+		db.addTask(SIM, alice, 2, 0, SchedulerStatus.COMPLETED, THIS_SITE, before);
+		long id = table.start(db, SIM, alice); // baseTaskID 16
+		db.addTask(SIM, alice, 0, 32, SchedulerStatus.WAITING, THIS_SITE, new Date(second + 900)); // cached: milliseconds
+		db.addTask(SIM, alice, 1, 16, SchedulerStatus.WAITING, THIS_SITE, new Date(second));       // re-read: whole second
+		db.addTask(SIM, alice, 2, 16, SchedulerStatus.WAITING, THIS_SITE, new Date(second));
+		List<String> stops = new ArrayList<>();
+		RunRequestProcessor processor = new RunRequestProcessor(table, db, new SimulationDispatcherEngine(),
+				new MockVCMessageSession(), (owner, vcSimID) -> stops.add("stop"), System::currentTimeMillis);
+		processor.incompleteRunGraceMs = 0; // a run judged partial would be stopped at once
+
+		processor.processPendingRequests();
+
+		assertRequest(id, State.ACCEPTED, 2, null);
+		assertEquals(List.of(), stops, "a complete run, not stopped");
+	}
+
+	/**
+	 * Step 3 reads job 0 again before rejecting for an active job: another sched started this request's run after the
+	 * first read of job 0 (nothing yet) and before job 1 is read. The run is then this request's, not a running
+	 * simulation that blocks it.
+	 */
+	@Test
+	public void step3ReadsJob0AgainSoARunStartedMeanwhileIsAcceptedNotRejected() throws Exception {
+		db.addSimulation(SIM, alice, 2, false);
+		long id = table.start(db, SIM, alice); // never ran: baseTaskID -1
+		db.beforeReadingJob1 = () -> {
+			Date now = new Date();
+			db.addTask(SIM, alice, 0, 0, SchedulerStatus.WAITING, THIS_SITE, now); // the other sched's run, job 0 first
+			db.addTask(SIM, alice, 1, 0, SchedulerStatus.WAITING, THIS_SITE, now);
+		};
+		List<String> stops = new ArrayList<>();
+		RunRequestProcessor processor = new RunRequestProcessor(table, db, new SimulationDispatcherEngine(),
+				new MockVCMessageSession(), (owner, vcSimID) -> stops.add("stop"), System::currentTimeMillis);
+
+		processor.processPendingRequests();
+
+		assertRequest(id, State.ACCEPTED, 0, null);
+		assertEquals(2, db.rows(SIM).size(), "no second run");
+		assertEquals(List.of(), stops);
+	}
+
 	/** Round 3: a START cancelled after sched's poll and before the engine call creates no run. */
 	@Test
 	public void aStartCancelledAfterThePollCreatesNoRun() throws Exception {
@@ -916,6 +970,8 @@ public class RunRequestProcessorTest {
 		volatile boolean simulationInfoFails;
 		/** inserts that succeed before every further insert fails; negative: never fail */
 		volatile int insertsBeforeFailure = -1;
+		/** runs once, just before job 1's latest task is read (another process inserting a run meanwhile) */
+		volatile Runnable beforeReadingJob1;
 
 		RunDB(List<String> events) {
 			this.events = events;
@@ -972,6 +1028,11 @@ public class RunRequestProcessorTest {
 
 		@Override
 		public synchronized SimulationJobStatus getLatestSimulationJobStatus(KeyValue simKey, int jobIndex) {
+			Runnable hook = beforeReadingJob1;
+			if (jobIndex == 1 && hook != null) {
+				beforeReadingJob1 = null;
+				hook.run();
+			}
 			events.add("read latest " + simKey + " job " + jobIndex);
 			SimulationJobStatus latest = null;
 			for (SimulationJobStatus r : rows(simKey)) {
