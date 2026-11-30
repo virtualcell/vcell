@@ -449,6 +449,14 @@ choice, made with the first numeric endpoint at the start of Phase 3 if the pilo
 changes solver output formats (a server-side translation layer converts). A data-area pilot also needs
 the area runtime switch (§3.5, D-22).
 
+### AccessPolicy (results reachability), ahead of Phase 3
+
+_Decided 2026-11-30 (lead architect, review round 3):_ `AccessPolicy.canReadResults`, the reachability check of style
+§10.4 including the parent rule of dataset-metadata Q-1 (DM-3), is built as its own step. It doesn't wait on the
+Phase 3 decision sheet. Phase 5's status reads (run-control design #2, #4–#6) and Phase 3's data reads both use it.
+Any indexes it needs on shared tables go through rule 4 of `database-design-patterns.md`: rehearsed, then applied
+with the lead architect's OK.
+
 ### Phase 3 — Simulation data reads
 
 Depends on D-6, D-7, D-9, D-10, D-22. Order inside the phase: metadata → field values → mesh → time
