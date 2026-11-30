@@ -4583,15 +4583,16 @@ components:
       properties:
         key:
           description: "Preference key, unique within the user's preferences. At most\
-            \ 128 characters as stored, where each single quote (') is stored as 6\
-            \ characters."
+            \ 128 bytes as stored in UTF-8, where each single quote (') is stored\
+            \ as 6 characters and a non-ASCII character takes 2 to 4 bytes."
           example: WARN3
           maxLength: 128
           minLength: 1
           type: string
         value:
-          description: "Preference value. At most 4000 characters as stored, where\
-            \ each single quote (') is stored as 6 characters."
+          description: "Preference value. At most 4000 bytes as stored in UTF-8, where\
+            \ each single quote (') is stored as 6 characters and a non-ASCII character\
+            \ takes 2 to 4 bytes."
           example: "true"
           maxLength: 4000
           minLength: 1
