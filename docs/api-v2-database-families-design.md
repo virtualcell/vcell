@@ -1,6 +1,6 @@
 # API v2 Phase 4: database families (design)
 
-Status: **proposed**, 2026-11-30. Nothing here is built. It designs plan Phase 4
+Status: **proposed** 2026-11-30 (PR #2314). Nothing here is built. It designs plan Phase 4
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5): the database calls the desktop still makes
 over `/api/v0/rpc` (inventory [`api-v0-rpc-inventory.md`](api-v0-rpc-inventory.md) §3.2: B2, B5, B6, B8–B10, B12,
 B13, B15–B22), under the rules of [`api-style-guide.md`](api-style-guide.md), following the pilot's patterns
