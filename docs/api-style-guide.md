@@ -874,7 +874,8 @@ results (decided 2026-11-30), whichever documents link it. v2 has no support-sta
 - **A data URL may name the parent itself** (decided 2026-11-29). Clients often hold only the key of the
   simulation that stores the results (the desktop builds it at 53 call sites). A simulation's results are
   readable when the caller can read a document version that links **it, or any simulation whose
-  `parentSimRef` is it** (its children). This serves exactly the bytes the child path already allows; it
+  `parentSimRef` is it and whose owner is its owner** (its children; decided 2026-11-30: results are stored
+  under the owner, so a child of another owner has no usable data under the parent). This serves exactly the bytes the child path already allows; it
   grants nothing about the parent beyond its results (its document, settings and changes stay governed
   by its own links and owner).
 - **Earlier public versions keep their results public.** If v1 of a document is public and v2 private,

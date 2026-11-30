@@ -348,9 +348,10 @@ FETCH FIRST 1 ROWS ONLY
 
 - `privacy = 0` is `GroupAccess.GROUPACCESS_ALL`; other values name a group (`docs/database-design-patterns.md`,
   "Privacy (GroupAccess)"). Anonymous callers match only `privacy = 0`.
-- `<children>` is DM-3: the simulations whose `parentSimRef` is `:simKey`. Without DM-3, `l.simRef = :simKey`.
-  _Pending the lead architect's ruling (review round 4): `AccessPolicy` counts a child toward its parent only when
-  both have the same owner; this section will be aligned with that ruling._
+- `<children>` is DM-3: the simulations whose `parentSimRef` is `:simKey` **and whose owner is the parent's
+  owner**. Results are stored under the owner, so a child with another owner has no usable data under the parent
+  and does not count toward it (decided by the lead architect 2026-11-30, review round 4; `AccessPolicy` already
+  joins the parent row to check it). Without DM-3, `l.simRef = :simKey`.
 - **A simulation linked by no document**: owner and admins only (style §10.4).
 - **Indexes.** `vc_biomodelsim(simRef)`, `vc_mathmodelsim(simRef)` and `vc_simulation(parentSimRef)`, per
   `docs/database-design-patterns.md`'s shared-database DDL log ("AccessPolicy indexes"): plain `CREATE INDEX`
@@ -563,7 +564,7 @@ pyvcell is generated from its own trimmed spec (`scripts/openapi.yaml`). In its 
 - **Access-matrix test** per endpoint, parameterized by §2.5's rows, with fixtures in the test database: an
   owner's private BioModel and MathModel; one shared with a group member; a public version and a later private
   version linking the same simulation; a public version linking a child whose `parentSimRef` is a simulation
-  linked only from a private version (DM-3); a simulation linked by no document; users with and without the
+  linked only from a private version (DM-3), and the same with a child of another owner (does not count); a simulation linked by no document; users with and without the
   `admins` special claim; an unlinked login; `vcell.api.data.anonymous=false` as a separate profile. Results files
   come from the fixtures in `vcell-rest/src/test/resources/simdata/` (one already exists, used by the export
   tests). Each row is checked once against a deliberately broken implementation (the pilot's practice).
@@ -625,7 +626,7 @@ compared with `info` mapped back by the desktop's mapper:
 |---|---|---|---|
 | DM-1 | Resource shape | one `info` resource per dataset for D1, D2, D3, D14, D24 (and D19, D25 existence) | one dataset's metadata, read together, ~2 ms warm (§1.4); four round trips become one |
 | DM-2 | URL | `/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info`; field data `/api/v2/data/field-data/{fieldDataId}/info` | D-2 and D-22 name these |
-| DM-3 | Path simulation | the requested simulation **or** the one holding its data; reach is judged over it and the simulations that inherit its results | the desktop only has the second (53 call sites, §1.2); same bytes either way. **Changes style §10.4's wording: open question Q-1** |
+| DM-3 | Path simulation | the requested simulation **or** the one holding its data; reach is judged over it and the simulations that inherit its results and have the same owner (decided 2026-11-30, review round 4) | the desktop only has the second (53 call sites, §1.2); same bytes either way. **Changes style §10.4's wording: open question Q-1** |
 | DM-4 | Functions | stored functions only; no `OutputContext` on `GET`; the desktop appends its own | D-9; one `.functions` file per job is the only per-dataset truth (§2.6) |
 | DM-5 | D23 VTU variable lists | moved to the Mesh group (D-7); RPC kept | computed from the mesh; its extra fields belong to the VTU representation |
 | DM-6 | D25 | existence in `info`; content in Bulk results | content is result data |
@@ -647,9 +648,6 @@ compared with `info` mapped back by the desktop's mapper:
 | DM-22 | Anonymous reads on prod | `vcell.api.data.anonymous=false` on prod until D-20 limits exist | plan §9: D-20 before any public data endpoint ships |
 | DM-23 | Health | readiness: database (all), primary storage (data, bounded); liveness: process only | a restart does not fix NFS; core must not go unready with storage |
 
-DM-3: _Pending the lead architect's ruling (review round 4): `AccessPolicy` counts a child toward its parent only when
-both have the same owner; this section will be aligned with that ruling._
-
 ### 7.2 Open questions (no defensible default)
 
 _Q-1 decided 2026-11-29 (A); Q-2 still open._
@@ -667,7 +665,9 @@ a v2 read by the parent's key is refused for every reader but the owner.
 
 **Decided 2026-11-29 (lead architect): A.** A data URL may name the parent simulation that holds the results.
 It is readable when the caller can read a document version that links it **or links any simulation whose
-`parentSimRef` is it** (its children). Style §10.4 is amended to say so.
+`parentSimRef` is it** (its children). Style §10.4 is amended to say so. _Refined 2026-11-30 (lead architect,
+review round 4):_ a child counts only when it has the same owner as the parent, because results are stored under
+the owner (§2.8).
 
 **Q-2. Where FEniCSx results' metadata lives.** A FEniCSx bundle has its own manifest, read today through D9/D12
 by the field viewer, and what `DataSetControllerImpl` answers for D1/D2 on a bundle is not known (§8 step 1
@@ -685,7 +685,7 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
 | 1 | Characterize today | an equivalence harness recording `DataServerImpl` answers for the fixtures (§6.2), new fixtures (NFSim `.species`, a scan with `.log`s, a FEniCSx bundle's D1/D2 answer); the two dev-database counts of §6.4 as a gated test | ~300 |
 | 2 | Area switch | `vcell.api.areas`, the gate and `VCell-Api-Areas` header (operations only); `CapabilitiesService` reports the areas from `vcell.api.areas` (replacing its fixed `servedAreas()`); `quarkus-smallrye-health` with the database check, startup tests per configuration, the `enabled` setting for the AMQP consumer verified; no endpoint | ~400 |
 | 3 | Access policy (results) | **Done in #2315**: this design uses `AccessPolicy.canReadResults` as merged. Its indexes are per `docs/database-design-patterns.md`'s shared-database DDL log ("AccessPolicy indexes": plain `CREATE INDEX`, prod is 19c SE2), **not applied yet**; applied with the lead architect's OK before step 6's endpoint reaches a site | — |
-| 4 | DTOs and mappers | `org.vcell.api.dto.data`, `no-results` in the catalogue, `org.vcell.api.mapping.data` with round trips; style guide amendments (§10.3 field data; §10.4 if Q-1 is A, stating the same-owner condition of §2.8 only once the lead architect's ruling is in) | ~500 |
+| 4 | DTOs and mappers | `org.vcell.api.dto.data`, `no-results` in the catalogue, `org.vcell.api.mapping.data` with round trips; style guide amendments (§10.3 field data; §10.4 for Q-1 (A), with the same-owner condition of §2.8; both are in this PR) | ~500 |
 | 5 | Data store | the data-area bean (`DataSetControllerImpl` + `Cachetable`), worker pool, timeout → 503, storage readiness, resolution (§2.7 steps 2-5), the `DatasetInfo` cache | ~600 |
 | 6 | Dataset info endpoint | #1 with access-matrix, error, 304 and equivalence tests; regenerated spec and clients; add the feature group `data.dataset-info` (area `data`) to `/api/v2/capabilities` | ~700 |
 | 7 | Desktop | facade switch for D1, D2, D3, D14, D24; capability via D-16's `GET /api/v2/capabilities` (#2297: the `data` area and `data.dataset-info`); 404 final; ETag revalidation; facade tests | ~500 |
