@@ -9,6 +9,7 @@ import org.restlet.data.ChallengeResponse;
 import org.restlet.data.ChallengeScheme;
 import org.restlet.security.Verifier;
 import org.vcell.rest.UserService;
+import org.vcell.rest.telemetry.V0RequestLogFilter;
 import org.vcell.util.DataAccessException;
 
 import java.sql.SQLException;
@@ -28,7 +29,9 @@ public class CookieVerifier implements Verifier {
         if (challengeResponse != null && challengeResponse.getScheme().equals(ChallengeScheme.HTTP_COOKIE) && challengeResponse.getSecret() != null) {
             String token = new String(challengeResponse.getSecret());
             try {
-                if (userService.getApiAccessToken(token, false) != null) {
+                ApiAccessToken accessToken = userService.getApiAccessToken(token, false);
+                if (accessToken != null) {
+                    V0RequestLogFilter.recordUser(request, accessToken);
                     return RESULT_VALID;
                 } else {
                     lg.info("invalid token from Cookie Scheme");

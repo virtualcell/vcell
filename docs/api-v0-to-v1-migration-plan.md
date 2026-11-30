@@ -395,10 +395,14 @@ and low-risk first; keep the old server path until telemetry says it is unused.
    v0 route. Add a client-version header to the desktop's v0 and v1 requests (none is sent today) and
    log it. Without this, no switch-off date is defensible. _RPC calls and vcell-rest requests: merged
    on master (#2254, #2255) and `vc8.1-prod` (#2256); live on dev from 8.3.5.02, log lines verified
-   2026-11-28; on prod from R1. Field names follow ECS (style guide §7.1). **Not done:** the non-RPC v0
-   routes (`/events`, `/swversion`, `/biomodel…`, `/publication…`, `/simdata…`, `/health`, `/admin/*`)
-   have no per-route line. The desktop, webapp-ng (#2274) and pyvcell (pyvcell #70) identify
-   themselves; python-restclient and vcell-ai do not yet._
+   2026-11-28; on prod from R1. Field names follow ECS (style guide §7.1). The non-RPC v0 routes
+   (`/events`, `/swversion`, `/biomodel…`, `/publication…`, `/simdata…`, `/health`, `/admin/*` and the
+   rest) log one `http request` line each, with the route template, the same fields as vcell-rest and
+   the v0 user/guest roles (`/events` polls are counted into one line per client version per 5-minute
+   window, style guide §7.1); the RPC route keeps its `rpc call` line only: built in PR #2313, live on dev
+   from the first release after it merges. The desktop, webapp-ng (#2274), pyvcell (pyvcell #70) and
+   python-restclient (PR #2313; `VCell-Client: python-restclient`, version = the package version)
+   identify themselves. **Not done:** vcell-ai (another repository) does not yet._
 2. **Harden v0 while it lives.** _Done in 8.1.9.02 and 8.3.5.01:_ RPC dispatch accepts only the
    methods listed per service queue (`RpcMethodAllowlist`, covering live methods and the
    retired-but-supported ones in inv §3.2). Further hardening follows `SECURITY-FIXES.md`, not this
