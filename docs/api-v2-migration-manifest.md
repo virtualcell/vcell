@@ -39,7 +39,7 @@ Status:
 | `docs/RELEASING.md` | rules | authoritative | release mechanics behind plan §5.1 |
 | `docs/api-v2-dataset-metadata-design.md` | proposal | open PR #2279 | Phase 3 dataset metadata design; waits on the decision sheet |
 | `docs/sched-run-request-proposal.md` | proposal | open PR #2288 | Phase 5 step 2: request table, sched processor, v1 cut-over, shared-database rule §3.5 |
-| `docs/sched-stop-robustness-proposal.md` | proposal | open PR #2290 | round-2 sched findings: stop regression from A, dispatch race, B1 limits, cross-site kill; D/E/F/G |
+| `docs/sched-stop-robustness-proposal.md` | decisions | authoritative | round-2 sched findings: stop regression from A, dispatch race, B1 limits, cross-site kill; D/E/F/G |
 | `docs/sched-event-log-proposal.md` | proposal | open PR #2300 | Phase 5 step 3: `vc_eventlog`, sched writes `simulation-job` events with the job status (outbox), cleanup; §4.3 gate |
 | `docs/api-v2-migration-manifest.md` | plan | authoritative | this file (added by #2289) |
 | `tools/openapi.yaml` | contract | authoritative | the generated OpenAPI spec; its diff is reviewed as the contract |
@@ -69,4 +69,3 @@ deleted. Reviewers treat these rows as binding.
 | 2026-11-30 | #2288 Q1, Q2, Q5: yes | #2288 (proposal §6) |
 | 2026-11-30 | Independent review rounds are part of the plan; reviewers report, the author reacts in batches, with guards against explaining findings away | #2289 (plan §5.2) |
 | 2026-11-30 | D-16: one `GET /api/v2/capabilities` endpoint, built before the first desktop step that needs it (default taken in review round 2; the lead architect may overturn it) | #2291 (plan §3.0, D-16); #2279 (DM-12) |
-| 2026-11-30 | The ZombieKiller is the mechanism for killing a stopped job's still-running solver (the lead architect's suggestion; #2290 change E) | #2290, once approved |
