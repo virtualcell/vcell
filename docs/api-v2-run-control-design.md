@@ -4,7 +4,7 @@ Status: **proposed** 2026-11-28; **in progress** 2026-11-30. Built so far: step 
 and D–G (#2283–#2287, #2294–#2296; [`sched-status-guard-proposal.md`](sched-status-guard-proposal.md),
 [`sched-stop-robustness-proposal.md`](sched-stop-robustness-proposal.md)); step 2 (2a #2298, 2b #2303, 2c #2302;
 DDL applied 2026-11-30; [`sched-run-request-proposal.md`](sched-run-request-proposal.md)); step 4 (#2299; §2.2
-"As built in step 4"); D-16's capabilities endpoint (#2297). Step 3 is proposed in #2300. It designs plan Phase 5
+"As built in step 4"); step 5a (#2316), run control #1, #3, #12 (§2.7); D-16's capabilities endpoint (#2297). Step 3 is proposed in #2300. It designs plan Phase 5
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5) under the rules of
 [`api-style-guide.md`](api-style-guide.md), and follows the pilot's patterns (`GET`/`PUT
 /api/v2/users/me/preferences`, PR #2275: `org.vcell.restq.v2`, `vcell-api-dto`, `vcell-api-mapping`, the
@@ -371,6 +371,55 @@ database, never from the request.
   - stopping an ended run changes nothing and answers `200` with the run.
 - **Desktop fallback (§4.1):** never retries a start or stop over RPC after an ambiguous failure (timeout,
   5xx). Only an unambiguous "this server has no v2 run control" switches it to RPC.
+
+### 2.7 As built in step 5a (run control: #1, #3, #12; #2316)
+
+`org.vcell.restq.v2.simulations` (`SimulationRunsResource`, `SimulationRunsService`, `RunTasks`); mappers
+`RunRequestMapper` and `SimulationIds` in `vcell-api-mapping`. Starts and stops are recorded through v1's writer
+(`SimulationRestService.recordStartRequest`, `cancelPendingStarts`, `recordStopRequest`), so v1 and v2 share one write
+path and its checks. Where it differs from §2.1–§2.5, or settles what they leave open:
+
+- **Callers who may not act get `404`, reachable or not.** §2.4 answers `403` to a group member or to anyone for
+  a public model; telling them from callers who cannot see the simulation needs `AccessPolicy.canReadResults`
+  (style §10.4), built in its own step. Until then they are answered as callers who cannot see it, which reveals
+  nothing; the access-matrix test marks those rows.
+- **Admin.** Every admin check goes through `AccessPolicy.isAdmin` (#2315): listed in the database's `admins`
+  special users (lead architect, 2026-11-30: no elevation for now). v2 reaches it through `Callers.isAdmin`, and v1's
+  per-scan exemption through the same bean, so no other admin query remains. An admin who is not the owner gets `403 forbidden` on a start,
+  may stop any run, and **may read any run request** (row 12 of §2.4 said `403`; the lead architect's instruction
+  for 5a allows it).
+- **Stop of the latest run**, in v1's order: first the simulation's pending starts are cancelled (a cancelled start
+  reads `cancelled` on #12), **then** the runs are read and the stop decided. If sched accepted a pending start
+  before it could be cancelled, that start made a newer run, and **that run is stopped**, as a v1 stop would (it
+  targets the latest run read after the cancel); the answer is the named run, ended, `200`. A newer run made with no
+  request (an RPC start) leaves the named run an older one. Otherwise a stop of the named run is recorded, unless one
+  of it is already pending **for this site**. A stop is recorded **even when the run has ended**, so sched clears
+  stray solver processes as RPC and v1 stops do ([`sched-run-request-proposal.md`](sched-run-request-proposal.md)
+  §3.2); the answer is then `200`, with `stopRequested` true while that stop is pending. (Order and site filter: review
+  of #2316, findings 1 and 2.)
+- **Stop of an older run** answers `200` with that run and records nothing. Its members are found by P5-1a's rule:
+  job 0's task of the run, and for each other job its latest task submitted in the same second as job 0's or later
+  and before job 0's next start (`RunTasks`; the processor's rule, with its limits). PostgreSQL drops the time of
+  day from these dates (#2310), so the rule is tested by the Fast `RunTasksTest`.
+- **Another site's latest run** is `409 wrong-site` at request time, whether or not it has ended, and no stop is
+  recorded; the simulation's pending starts are still cancelled first (review of #2316, finding 3).
+- **A never-ran simulation's pending start cannot be cancelled through v2**: there is no run id to name. v1 stop
+  still cancels it.
+- **Malformed ids** (`simulationId`, `requestId` not a key; `runId` not a non-negative `int`) are
+  `400 validation-failed` with `errors[]` code `invalid-id` (new `FieldError` code).
+- Every record of `org.vcell.api.dto.simulations` and `org.vcell.api.dto.events` omits null members
+  (`@JsonInclude(NON_NULL)`, as `Problem`): absent means null (style §2.2 rule 2). Not `UnknownEvent`, which is
+  client side only and never serialized. `SimulationRun.ownerId` and `ownerName` stay required: the server fills them
+  from the database's owner, and the mapper refuses a run without them.
+- **A stored request of a kind or state this server does not know** (a newer writer's row) reads `unknown` on #12
+  instead of failing (style §2.2 rule 1). `unknown` is therefore listed in the `RunRequestKind` and
+  `RunRequestState` schemas: the server sends it, unlike the other enums' client-only `UNKNOWN`.
+- **The per-scan admin exemption is asked only for a scan over the limit** (`SimulationRestService.AdminCheck`), as
+  before the shared writer, so an ordinary start makes no admin query.
+- `SimulationStatusMapper.toRunDto` takes the run id from job 0 (P5-1a), not from the highest task.
+- `Location` on #1 is a path (`/api/v2/simulations/{id}/run-requests/{requestId}`).
+- Phase 5's feature group is **not** in `GET /api/v2/capabilities`: it is added by the PR that completes step 7
+  (§4.1).
 
 ### 2.6 Job queries and pagination (D-11)
 
@@ -810,7 +859,7 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
 | 2 | Sched carries out requests | `vc_simrunrequest` (start and stop) + Oracle DDL; a request processor in sched's dispatch pass that calls the existing engine; v1 start/stop moved onto requests and vcell-rest's state-machine copy deleted (revised 2026-11-30). **Behind the §4.3 review gate:** proposal in [`sched-run-request-proposal.md`](sched-run-request-proposal.md) | ~750 added, ~800 deleted, ~800 test, in three PRs | built (2a #2298, 2b #2303, 2c #2302; DDL applied 2026-11-30) |
 | 3 | Event log store | `EventLogTable`, DbDriver/TopLevel methods (insert with the status update; poll; cleanup), multi-column index helper, `init.sql` regenerated, Oracle DDL, sched writes `simulation-job` events (with JMS unchanged), cleanup job; §5.4 store tests | ~700 | proposed (#2300) |
 | 4 | DTOs and mappers | `org.vcell.api.dto.simulations`/`events` records, catalogue entries, mappers and round-trip tests; style guide amendments (§1.1 stop action, §9.2 `410`, D-11 rule) | ~700 | built (#2299) |
-| 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients. **Depends on:** #2 and #4–#6 need the reachability check of style §10.4 (`AccessPolicy.canReadResults`), which is built in its own step ahead of Phase 3 (plan §5, "AccessPolicy"; decided 2026-11-30). #1, #3 and #12 (start, stop, request) need only owner/admin checks and can be built before it | ~1,000 | not started |
+| 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients. **Depends on:** #2 and #4–#6 need the reachability check of style §10.4 (`AccessPolicy.canReadResults`), which is built in its own step ahead of Phase 3 (plan §5, "AccessPolicy"; decided 2026-11-30). #1, #3 and #12 (start, stop, request) need only owner/admin checks and can be built before it | ~1,000 | 5a built (#2316): #1, #3, #12 (§2.7); #2, #4–#6 wait for `AccessPolicy` |
 | 6 | Job queries | #7, #8 with keyset paging and admin check; tests | ~500 | not started |
 | 7 | Events endpoint | #9 (cursor, settle, expiry), export pod writer, announcement #10/#11 and `vc_announcement`; tests | ~800 | not started |
 | 8 | Desktop | v2 `SimulationController` facade in vcell-apiclient, capability check, document-scoped preload, v2 events with v0 fallback, `410` resync; facade tests | ~800 | not started |

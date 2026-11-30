@@ -5,8 +5,8 @@ One invalid field of a request that failed validation.
 ## Properties
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**field** | **str** | Path of the field in the request body, for example &#39;preferences[2].value&#39;. | 
-**code** | **str** | Stable machine-readable reason: &#39;required&#39;, &#39;too-long&#39; or &#39;duplicate&#39;. Clients branch on this, not on the message. | 
+**field** | **str** | Path of the field in the request body, for example &#39;preferences[2].value&#39;, or the name of a path parameter, for example &#39;simulationId&#39;. | 
+**code** | **str** | Stable machine-readable reason: &#39;required&#39;, &#39;too-long&#39;, &#39;duplicate&#39; or &#39;invalid-id&#39; (a path id not of the id&#39;s form). Clients branch on this, not on the message; more codes may be added. | 
 **message** | **str** | Human-readable explanation, safe to show to a user. | [optional] 
 
 ## Example

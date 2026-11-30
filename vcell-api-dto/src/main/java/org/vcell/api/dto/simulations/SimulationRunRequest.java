@@ -2,6 +2,7 @@ package org.vcell.api.dto.simulations;
 
 import java.time.OffsetDateTime;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import org.vcell.api.dto.problem.Problem;
 
@@ -9,6 +10,7 @@ import org.vcell.api.dto.problem.Problem;
  * A request to start or stop a run, which sched carries out in its next dispatch pass
  * (docs/api-v2-run-control-design.md §2.1 #1 and #12, §4.3; docs/sched-run-request-proposal.md).
  */
+@JsonInclude(JsonInclude.Include.NON_NULL)   // absent means null (style §2.2 rule 2)
 @Schema(description = "A request to start or stop a simulation run. The server carries it out within a few "
         + "seconds; read it again until it is no longer 'pending'.")
 public record SimulationRunRequest(

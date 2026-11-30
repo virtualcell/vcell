@@ -143,18 +143,41 @@ public final class SimulationStatusMapper {
     }
 
     /**
-     * Domain to wire: the latest run in a domain aggregate, its jobs by job index; null when it has no jobs.
-     * Progress and estimated durations are those the aggregate holds (from worker events), and otherwise read
-     * from stored progress messages.
+     * Domain to wire: the run in a domain aggregate, its jobs by job index; null when it has no jobs. The run id is
+     * job 0's run (design P5-1a): the scheduler numbers each job's tasks separately, so after a partial start a
+     * scan's jobs can sit at different run numbers, and job 0 is always inserted first. Progress and estimated
+     * durations are those the aggregate holds (from worker events), and otherwise read from stored progress
+     * messages. The owner is the one the jobs name.
+     *
+     * @throws IllegalArgumentException if the jobs name no owner with an id and a name (both are required on the wire)
      */
     public static SimulationRun toRunDto(SimulationStatus status, boolean stopRequested, boolean includeInternalDetails) {
         List<SimulationJobStatus> jobStatuses = jobStatuses(status);
         if (jobStatuses.isEmpty()) {
             return null;
         }
+        return toRunDto(status, jobStatuses.get(0).getVCSimulationIdentifier().getOwner(), stopRequested, includeInternalDetails);
+    }
+
+    /**
+     * Domain to wire, as {@link #toRunDto(SimulationStatus, boolean, boolean)}, with the owner given by the caller
+     * (the server reads it from the database).
+     *
+     * @throws IllegalArgumentException if {@code owner} has no id or no name: {@code ownerId} and {@code ownerName} are
+     *                                  required on the wire, so a run is never sent without them
+     */
+    public static SimulationRun toRunDto(SimulationStatus status, User owner, boolean stopRequested, boolean includeInternalDetails) {
+        if (owner == null || owner.getID() == null || owner.getName() == null) {
+            throw new IllegalArgumentException("a run needs its owner's id and name");
+        }
+        List<SimulationJobStatus> jobStatuses = jobStatuses(status);
+        if (jobStatuses.isEmpty()) {
+            return null;
+        }
         List<SimulationJob> jobs = new ArrayList<>();
         OffsetDateTime submittedAt = null;
-        int latestTaskId = Integer.MIN_VALUE;
+        // jobStatuses is sorted by job index: the first is job 0 (or, if job 0 is missing, the lowest index)
+        int runTaskId = jobStatuses.get(0).getTaskID();
         for (SimulationJobStatus js : jobStatuses) {
             SimulationJob job = SimulationJobMapper.toDto(js, status.getProgressAt(js.getJobIndex()),
                     status.getEstimatedTimeAt(js.getJobIndex()), includeInternalDetails);
@@ -162,14 +185,12 @@ public final class SimulationStatusMapper {
             if (job.submittedAt() != null && (submittedAt == null || job.submittedAt().isBefore(submittedAt))) {
                 submittedAt = job.submittedAt();
             }
-            latestTaskId = Math.max(latestTaskId, js.getTaskID());
         }
-        User owner = jobStatuses.get(0).getVCSimulationIdentifier().getOwner();
         return new SimulationRun(
                 jobStatuses.get(0).getVCSimulationIdentifier().getSimulationKey().toString(),
-                SimulationJobMapper.runId(latestTaskId),
-                owner == null || owner.getID() == null ? null : owner.getID().toString(),
-                owner == null ? null : owner.getName(),
+                SimulationJobMapper.runId(runTaskId),
+                owner.getID().toString(),
+                owner.getName(),
                 stateOf(status),
                 jobs.size(),
                 stopRequested,

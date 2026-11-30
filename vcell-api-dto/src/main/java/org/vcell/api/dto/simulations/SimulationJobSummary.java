@@ -2,9 +2,11 @@ package org.vcell.api.dto.simulations;
 
 import java.time.OffsetDateTime;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 /** One simulation job in a job query: the job and the simulation and document it belongs to. */
+@JsonInclude(JsonInclude.Include.NON_NULL)   // absent means null (style §2.2 rule 2)
 @Schema(description = "One simulation job in a job query, with the simulation and document it belongs to.")
 public record SimulationJobSummary(
         @Schema(required = true, description = "The simulation.", example = "301234567")

@@ -3,10 +3,12 @@ package org.vcell.restq.v2.auth;
 import io.quarkus.security.identity.SecurityIdentity;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import org.vcell.access.AccessPolicy;
 import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.restq.errors.exceptions.DataAccessWebException;
 import org.vcell.restq.services.UserRestService;
 import org.vcell.restq.v2.problems.ProblemException;
+import org.vcell.util.DataAccessException;
 import org.vcell.util.document.User;
 
 /**
@@ -19,6 +21,9 @@ public class Callers {
 
     @Inject
     UserRestService userRestService;
+
+    @Inject
+    AccessPolicy accessPolicy;
 
     /**
      * The VCell user linked to the signed-in caller.
@@ -43,5 +48,15 @@ public class Callers {
                     "This login is not linked to a VCell account. Link one, then try again.");
         }
         return user;
+    }
+
+    /**
+     * Whether {@code user} is a VCell administrator. Delegates to {@link AccessPolicy#isAdmin}, the single admin check
+     * of the {@code /api/v2} authorization code (listed in the database's {@code admins} special users, cached briefly;
+     * no elevation for now, lead architect 2026-11-30), so this class makes no admin query of its own. Kept as the
+     * entry point endpoints already use.
+     */
+    public boolean isAdmin(User user) throws DataAccessException {
+        return accessPolicy.isAdmin(user);
     }
 }
