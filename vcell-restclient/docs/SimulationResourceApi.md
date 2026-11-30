@@ -83,6 +83,7 @@ public class Example {
 | **200** | OK |  -  |
 | **401** | Not Authenticated |  -  |
 | **403** | Not Allowed |  -  |
+| **404** | Not found |  -  |
 | **500** | Data Access Exception |  -  |
 
 ## getSimulationStatusWithHttpInfo
@@ -158,6 +159,7 @@ ApiResponse<[**SimulationStatusPersistentRecord**](SimulationStatusPersistentRec
 | **200** | OK |  -  |
 | **401** | Not Authenticated |  -  |
 | **403** | Not Allowed |  -  |
+| **404** | Not found |  -  |
 | **500** | Data Access Exception |  -  |
 
 

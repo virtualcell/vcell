@@ -113,6 +113,7 @@ class SimulationResourceApi:
             '200': "SimulationStatusPersistentRecord",
             '401': "VCellHTTPError",
             '403': "VCellHTTPError",
+            '404': "VCellHTTPError",
             '500': "VCellHTTPError"
             
         }
@@ -191,6 +192,7 @@ class SimulationResourceApi:
             '200': "SimulationStatusPersistentRecord",
             '401': "VCellHTTPError",
             '403': "VCellHTTPError",
+            '404': "VCellHTTPError",
             '500': "VCellHTTPError"
             
         }
@@ -269,6 +271,7 @@ class SimulationResourceApi:
             '200': "SimulationStatusPersistentRecord",
             '401': "VCellHTTPError",
             '403': "VCellHTTPError",
+            '404': "VCellHTTPError",
             '500': "VCellHTTPError"
             
         }
