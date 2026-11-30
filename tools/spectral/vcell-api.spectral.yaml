@@ -20,8 +20,10 @@ rules:
     then:
       function: pattern
       functionOptions:
-        # a path segment that is a verb, or a verb followed by a capitalised noun (startSimulation)
-        notMatch: "/\\/(get|create|delete|remove|update|save|start|stop|submit|list|find|do|add|set|copy|analyze|process|publish|request|forgot|map|unmap|recover|retrieve|fetch|upload|download|run|cancel|send|register|login|logout)([A-Z_-][A-Za-z0-9_-]*)?(\\/|$)/"
+        # a path segment that is a verb, or a verb followed by a capitalised noun (startSimulation). A segment in
+        # the noun list (a compound resource noun whose first word is also a verb) is not one:
+        #   run-requests: requests to start or stop a run (run-control design #12), not "run" + "-requests"
+        notMatch: "/\\/(?!(run-requests)(\\/|$))(get|create|delete|remove|update|save|start|stop|submit|list|find|do|add|set|copy|analyze|process|publish|request|forgot|map|unmap|recover|retrieve|fetch|upload|download|run|cancel|send|register|login|logout)([A-Z_-][A-Za-z0-9_-]*)?(\\/|$)/"
 
   # ---------------------------------------------------------------- §1.2 queries use GET
   vcell-get-no-request-body:
@@ -195,8 +197,9 @@ rules:
         functionOptions: { values: ["form"] }
 
 # ---------------------------------------------------------------- listed named actions (guide §1.1)
-# A named action listed in the guide is exempted from vcell-path-no-verbs with an override, e.g.:
-# overrides:
-#   - files: ["tools/openapi.yaml#/paths/~1api~1v2~1users~1{userId}~1recover"]
-#     rules: { vcell-path-no-verbs: "off" }
-# Add one entry per row of the guide's §1.1 table, and no others.
+# A named action listed in the guide is exempted from vcell-path-no-verbs with an override. Add one entry per
+# row of the guide's §1.1 table, and no others. `files` is relative to this ruleset; the pointer escapes '/' as ~1 and must percent-encode braces (%7B, %7D), or the override matches nothing.
+overrides:
+  # POST /api/v2/simulations/{simulationId}/runs/{runId}/stop (guide §1.1; run-control design P5-3)
+  - files: ["../openapi.yaml#/paths/~1api~1v2~1simulations~1%7BsimulationId%7D~1runs~1%7BrunId%7D~1stop"]
+    rules: { vcell-path-no-verbs: "off" }

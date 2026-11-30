@@ -27,10 +27,24 @@ class TestSimulationsApi(unittest.TestCase):
     def tearDown(self) -> None:
         pass
 
-    def test_list_my_simulation_jobs(self) -> None:
-        """Test case for list_my_simulation_jobs
+    def test_get_simulation_run_request(self) -> None:
+        """Test case for get_simulation_run_request
 
-        List your simulation jobs
+        Get a run request
+        """
+        pass
+
+    def test_start_simulation_run(self) -> None:
+        """Test case for start_simulation_run
+
+        Start a run of a simulation
+        """
+        pass
+
+    def test_stop_simulation_run(self) -> None:
+        """Test case for stop_simulation_run
+
+        Stop a run of a simulation
         """
         pass
 

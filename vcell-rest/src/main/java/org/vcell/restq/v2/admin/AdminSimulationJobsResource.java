@@ -40,7 +40,8 @@ import static org.vcell.restq.v2.simulations.SimulationJobQueryDocs.*;
  * telemetry retires v0; vcell-admin's {@code showjobs} moves onto it later (design §7 step 9).
  *
  * <p>Access (design §2.4 row 8; the access-matrix test is {@code AdminSimulationJobsResourceTest}): administrators
- * only, as listed ({@code admins}) in the database's special users, looked up for each request by {@link Callers}.
+ * only, as listed ({@code admins}) in the database's special users, through {@link Callers#requireAdmin}
+ * and the single admin check {@code AccessPolicy.isAdmin} (cached per user for 60 s).
  * A role or claim in the token is never consulted. Anonymous callers get 401 {@code not-authenticated}, a login with no
  * linked VCell account 403 {@code account-not-linked}, any other user 403 {@code forbidden}. Items carry the
  * simulation owner's name ({@code ownerName}), which the own-jobs query leaves out.

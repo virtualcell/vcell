@@ -17,6 +17,8 @@ import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaParameter;
+import com.tngtech.archunit.core.domain.JavaParameterizedType;
+import com.tngtech.archunit.core.domain.JavaType;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchCondition;
@@ -37,6 +39,7 @@ import jakarta.ws.rs.Path;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.jboss.resteasy.reactive.RestResponse;
 import org.vcell.api.dto.users.Preference;
 import org.vcell.restq.archfixture.V2ResourceOutsideTheV2Package;
 import org.vcell.restq.errors.exceptions.DataAccessWebException;
@@ -132,6 +135,8 @@ public class ApiV2ArchitectureTest {
         V2_ENDPOINTS_USE_ONLY_DTOS.check(production);
         assertRejects(V2_ENDPOINTS_USE_ONLY_DTOS, ReturnsADomainType.class);
         assertRejects(V2_ENDPOINTS_USE_ONLY_DTOS, TakesADomainBody.class);
+        assertRejects(V2_ENDPOINTS_USE_ONLY_DTOS, ReturnsARestResponseOfADomainType.class);
+        assertRejects(V2_ENDPOINTS_USE_ONLY_DTOS, ReturnsARawRestResponse.class);
     }
 
     @Test
@@ -179,6 +184,18 @@ public class ApiV2ArchitectureTest {
         return c.getPackageName().startsWith("org.vcell.api.dto");
     }
 
+    /**
+     * {@code RestResponse<D>} with {@code D} a DTO: the typed response of an endpoint that sets its status or headers
+     * (202 with {@code Location}, 200 or 202); SmallRye documents it as {@code D}.
+     */
+    private static boolean isRestResponseOfADto(JavaType type) {
+        if (!(type instanceof JavaParameterizedType p) || !p.toErasure().getName().equals(RestResponse.class.getName())) {
+            return false;
+        }
+        List<JavaType> args = p.getActualTypeArguments();
+        return args.size() == 1 && args.get(0) instanceof JavaClass c && isDto(c);
+    }
+
     private static boolean isBody(JavaParameter p) {
         for (JavaAnnotation<JavaParameter> a : p.getAnnotations()) {
             if (NON_BODY_PARAMETER_ANNOTATIONS.contains(a.getRawType().getName())) {
@@ -193,8 +210,8 @@ public class ApiV2ArchitectureTest {
             @Override
             public void check(JavaMethod m, ConditionEvents events) {
                 JavaClass ret = m.getRawReturnType();
-                boolean returnOk = ret.getName().equals("void") || isDto(ret);
-                events.add(new SimpleConditionEvent(m, returnOk, m.getFullName() + " returns " + ret.getName()));
+                boolean returnOk = ret.getName().equals("void") || isDto(ret) || isRestResponseOfADto(m.getReturnType());
+                events.add(new SimpleConditionEvent(m, returnOk, m.getFullName() + " returns " + m.getReturnType().getName()));
                 for (JavaParameter p : m.getParameters()) {
                     if (isBody(p)) {
                         boolean ok = isDto(p.getRawType());
@@ -245,6 +262,23 @@ public class ApiV2ArchitectureTest {
     public static class ReturnsADomainType {
         @GET
         public org.vcell.util.Preference get() { return null; }
+    }
+
+    @IfBuildProfile("archunit-fixture-never-active")
+    @Path("/api/v2/archunit-fixtures/rest-response-domain")
+    @Authenticated
+    public static class ReturnsARestResponseOfADomainType {
+        @GET
+        public RestResponse<org.vcell.util.Preference> get() { return null; }
+    }
+
+    @IfBuildProfile("archunit-fixture-never-active")
+    @Path("/api/v2/archunit-fixtures/rest-response-raw")
+    @Authenticated
+    @SuppressWarnings("rawtypes")
+    public static class ReturnsARawRestResponse {
+        @GET
+        public RestResponse get() { return null; }
     }
 
     @IfBuildProfile("archunit-fixture-never-active")

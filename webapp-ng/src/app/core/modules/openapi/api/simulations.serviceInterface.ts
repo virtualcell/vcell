@@ -16,6 +16,8 @@ import { Observable }                                        from 'rxjs';
 import { JobState } from '../model/models';
 import { Problem } from '../model/models';
 import { SimulationJobPage } from '../model/models';
+import { SimulationRun } from '../model/models';
+import { SimulationRunRequest } from '../model/models';
 
 
 import { Configuration }                                     from '../configuration';
@@ -25,6 +27,14 @@ import { Configuration }                                     from '../configurat
 export interface SimulationsServiceInterface {
     defaultHeaders: HttpHeaders;
     configuration: Configuration;
+
+    /**
+     * Get a run request
+     * Returns a start or stop request of the simulation and where it stands: \&#39;pending\&#39; until the scheduler carries it out (within a few seconds), then \&#39;accepted\&#39; (a start carries the run it created), \&#39;rejected\&#39; (with a problem: simulation-running, too-many-jobs, wrong-site, not-found or internal-error), or \&#39;cancelled\&#39; (a start that a stop overtook while it was pending). Decided requests are kept for about a day. The simulation\&#39;s owner and administrators may read it; anyone else gets 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
+     * @param simulationId The simulation.
+     * @param requestId The request, from a start\&#39;s answer.
+     */
+    getSimulationRunRequest(simulationId: string, requestId: string, extraHttpRequestParams?: any): Observable<SimulationRunRequest>;
 
     /**
      * List your simulation jobs
@@ -38,5 +48,20 @@ export interface SimulationsServiceInterface {
      * @param submittedTo Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).
      */
     listMySimulationJobs(cursor?: string, hasData?: boolean, limit?: number, simulationId?: string, state?: Array<JobState>, submittedFrom?: string, submittedTo?: string, extraHttpRequestParams?: any): Observable<SimulationJobPage>;
+
+    /**
+     * Start a run of a simulation
+     * Asks the server to start a new run of the simulation: one job per point of its parameter scan, counted by the server from the stored simulation. The scheduler carries the request out within a few seconds; the answer is the pending request, and the Location header names it. Read it (getSimulationRunRequest) until it is \&#39;accepted\&#39; (with the new run\&#39;s runId), \&#39;rejected\&#39; (with a problem saying why) or \&#39;cancelled\&#39; (a stop overtook it). Refused at once with 409 simulation-running while the simulation\&#39;s latest run is active or a start of it is already pending, and with 409 too-many-jobs when its scan has more jobs than a non-administrator may run. Do not repeat a start after a lost response: read the simulation\&#39;s requests and runs instead. Only the simulation\&#39;s owner may start it; an administrator who is not the owner gets 403 (forbidden), anyone else 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
+     * @param simulationId The simulation.
+     */
+    startSimulationRun(simulationId: string, extraHttpRequestParams?: any): Observable<SimulationRunRequest>;
+
+    /**
+     * Stop a run of a simulation
+     * Asks the server to stop the run: its jobs are stopped and their batch jobs killed by the scheduler within a few seconds. The run, its partial results and its history are kept. Answers 202 with the run while it is still active (stopRequested is true), and 200 with the run if it had already ended; repeating a stop is harmless. A start of the simulation that is still pending is cancelled (its request reads \&#39;cancelled\&#39;). A stop of the latest run also asks the scheduler to clear any stray solver processes of the simulation, even when the run has ended. A run that belongs to another VCell site is refused with 409 wrong-site. The simulation\&#39;s owner and administrators may stop a run; anyone else gets 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
+     * @param simulationId The simulation.
+     * @param runId The run: a SimulationRun\&#39;s runId, or an accepted start request\&#39;s.
+     */
+    stopSimulationRun(simulationId: string, runId: string, extraHttpRequestParams?: any): Observable<SimulationRun>;
 
 }

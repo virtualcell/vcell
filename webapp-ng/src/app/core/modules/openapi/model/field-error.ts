@@ -16,11 +16,11 @@
  */
 export interface FieldError { 
     /**
-     * Path of the field in the request body, for example \'preferences[2].value\', or the name of the query parameter, for example \'limit\'.
+     * Path of the field in the request body, for example \'preferences[2].value\', or the name of a path or query parameter, for example \'simulationId\' or \'limit\'.
      */
     field: string;
     /**
-     * Stable machine-readable reason: \'required\', \'too-long\', \'duplicate\', \'invalid-value\', \'out-of-range\' or \'invalid-cursor\'. Clients branch on this, not on the message, and treat a code they do not know like any other validation failure.
+     * Stable machine-readable reason: \'required\', \'too-long\', \'duplicate\', \'invalid-id\' (a path id not of the id\'s form), \'invalid-value\', \'out-of-range\' or \'invalid-cursor\'. Clients branch on this, not on the message; more codes may be added.
      */
     code: string;
     /**

@@ -201,6 +201,17 @@ public class V1RunRequestTest {
 		}
 	}
 
+	/**
+	 * Review of #2316, finding 4: admin status is asked only for a scan over the per-scan limit, so an ordinary start
+	 * makes no admin query and cannot fail on one.
+	 */
+	@Test
+	public void anOrdinaryStartAsksNoAdminQuestion() throws Exception {
+		SimRunRequest request = simulationRestService.recordStartRequest(simulationRestService.readSimulationRep(simKey), owner,
+				user -> { throw new AssertionError("admin status asked for a start within the limit"); });
+		Assertions.assertEquals(SimRunRequest.State.PENDING, request.state());
+	}
+
 	@Test
 	public void aStopWhileAStartIsPendingCancelsItAndItNeverRuns() throws Exception {
 		runToCompletion();

@@ -144,7 +144,10 @@ Class | Method | HTTP request | Description
 *SimulationResourceApi* | [**get_simulation_status**](docs/SimulationResourceApi.md#get_simulation_status) | **GET** /api/v1/Simulation/{simID}/simulationStatus | Get the status of simulation running
 *SimulationResourceApi* | [**start_simulation**](docs/SimulationResourceApi.md#start_simulation) | **POST** /api/v1/Simulation/{simID}/startSimulation | Start a simulation.
 *SimulationResourceApi* | [**stop_simulation**](docs/SimulationResourceApi.md#stop_simulation) | **POST** /api/v1/Simulation/{simID}/stopSimulation | Stop a simulation.
+*SimulationsApi* | [**get_simulation_run_request**](docs/SimulationsApi.md#get_simulation_run_request) | **GET** /api/v2/simulations/{simulationId}/run-requests/{requestId} | Get a run request
 *SimulationsApi* | [**list_my_simulation_jobs**](docs/SimulationsApi.md#list_my_simulation_jobs) | **GET** /api/v2/users/me/simulation-jobs | List your simulation jobs
+*SimulationsApi* | [**start_simulation_run**](docs/SimulationsApi.md#start_simulation_run) | **POST** /api/v2/simulations/{simulationId}/runs | Start a run of a simulation
+*SimulationsApi* | [**stop_simulation_run**](docs/SimulationsApi.md#stop_simulation_run) | **POST** /api/v2/simulations/{simulationId}/runs/{runId}/stop | Stop a run of a simulation
 *SolverResourceApi* | [**get_fv_solver_input_from_sbml**](docs/SolverResourceApi.md#get_fv_solver_input_from_sbml) | **POST** /api/v1/solver/getFVSolverInput | Retrieve finite volume input from SBML spatial model.
 *SolverResourceApi* | [**get_fv_solver_input_from_vcml**](docs/SolverResourceApi.md#get_fv_solver_input_from_vcml) | **POST** /api/v1/solver/getFVSolverInputFromVCML | Retrieve finite volume input from SBML spatial model.
 *UsersResourceApi* | [**forgot_legacy_password**](docs/UsersResourceApi.md#forgot_legacy_password) | **POST** /api/v1/users/forgotLegacyPassword | The end user has forgotten the legacy password they used for VCell, so they will be emailed it.
@@ -238,16 +241,22 @@ Class | Method | HTTP request | Description
  - [PublishModelsRequest](docs/PublishModelsRequest.md)
  - [ReferenceVariable](docs/ReferenceVariable.md)
  - [ReferenceVariableReferenceVariableType](docs/ReferenceVariableReferenceVariableType.md)
+ - [RunRequestKind](docs/RunRequestKind.md)
+ - [RunRequestState](docs/RunRequestState.md)
  - [SPECIALCLAIM](docs/SPECIALCLAIM.md)
  - [SampledCurve](docs/SampledCurve.md)
  - [SchedulerStatus](docs/SchedulerStatus.md)
  - [SimulationExecutionStatusRecord](docs/SimulationExecutionStatusRecord.md)
+ - [SimulationJob](docs/SimulationJob.md)
  - [SimulationJobPage](docs/SimulationJobPage.md)
  - [SimulationJobStatusRecord](docs/SimulationJobStatusRecord.md)
  - [SimulationJobSummary](docs/SimulationJobSummary.md)
  - [SimulationMessage](docs/SimulationMessage.md)
  - [SimulationQueueEntryStatusRecord](docs/SimulationQueueEntryStatusRecord.md)
  - [SimulationQueueID](docs/SimulationQueueID.md)
+ - [SimulationRun](docs/SimulationRun.md)
+ - [SimulationRunRequest](docs/SimulationRunRequest.md)
+ - [SimulationState](docs/SimulationState.md)
  - [SimulationStatusPersistentRecord](docs/SimulationStatusPersistentRecord.md)
  - [SourceModel](docs/SourceModel.md)
  - [SpatialSelection](docs/SpatialSelection.md)

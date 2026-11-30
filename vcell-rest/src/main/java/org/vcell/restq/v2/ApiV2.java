@@ -10,7 +10,7 @@ public final class ApiV2 {
     /** Path prefix of every v2 endpoint. */
     public static final String PATH = "/api/v2";
 
-    /** Swagger tag of simulations: their runs, status and jobs (style guide §5.1: "Simulations"). */
+    /** Swagger tag of running simulations: run control, and later status and jobs (style guide §5.1: "Simulations"). */
     public static final String TAG_SIMULATIONS = "Simulations";
 
     /** Swagger tag of the signed-in user's own resources (style guide §5.1: "Users & accounts"). */

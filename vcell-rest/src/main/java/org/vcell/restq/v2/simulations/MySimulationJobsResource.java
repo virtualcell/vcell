@@ -48,7 +48,7 @@ import static org.vcell.restq.v2.simulations.SimulationJobQueryDocs.*;
  * <p>The caller is resolved before the parameters are checked, so an anonymous request with bad parameters is 401.
  */
 @Path(ApiV2.PATH + "/users/me/simulation-jobs")
-@Tag(name = ApiV2.TAG_SIMULATIONS, description = "Simulations: their runs, run status and jobs.")
+@Tag(name = ApiV2.TAG_SIMULATIONS, description = "Simulations: start and stop runs, follow them, and list their jobs.")
 @Authenticated
 public class MySimulationJobsResource {
 

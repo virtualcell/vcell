@@ -53,6 +53,8 @@ public class AdminSimulationJobsResourceTest {
     static final String PATH = "/api/v2/admin/simulation-jobs";
     /** A special-users row this test adds and removes: makes vcellNagios an administrator. */
     static final long TEMPORARY_ADMIN_ROW = 990001L;
+    /** Keys of the VCell users this test creates and deletes (above the seeded users, below the key sequence). */
+    static final long TEMPORARY_USER_BASE = 980000L;
 
     static final OpenApiValidationFilter RESPONSES_MATCH_THE_SPEC = new OpenApiValidationFilter(
             OpenApiInteractionValidator.createForSpecificationUrl(Path.of("../tools/openapi.yaml").toAbsolutePath().toString())
@@ -152,13 +154,44 @@ public class AdminSimulationJobsResourceTest {
 
     @Test
     public void theAdministratorRoleComesFromTheDatabaseNotTheToken() throws Exception {
-        as(Caller.NON_ADMIN).get(PATH).then().statusCode(403);   // alice's token says admin; the database does not
-        addTemporaryAdmin(TestEndpointUtils.vcellNagiosUser.getID().toString());
-        given().filter(RESPONSES_MATCH_THE_SPEC).auth().oauth2(keycloakClient.getAccessToken(TestOIDCUsers.alice.name()))
-                .get(PATH).then().statusCode(200);
-        removeTemporaryAdmin();
-        given().filter(RESPONSES_MATCH_THE_SPEC).auth().oauth2(keycloakClient.getAccessToken(TestOIDCUsers.alice.name()))
-                .get(PATH).then().statusCode(403).body("type", equalTo(ProblemType.FORBIDDEN.type()));
+        // alice's token carries Keycloak's admin role; linked to vcellNagios, who is not an admin in the database: 403
+        as(Caller.NON_ADMIN).get(PATH).then().statusCode(403).body("type", equalTo(ProblemType.FORBIDDEN.type()));
+
+        // the same token, linked to a new VCell user who is listed in admins: 200. The admin check is
+        // AccessPolicy.isAdmin, cached per user for its TTL (60 s), so a user no request has checked yet is used: the
+        // answer can only have come from this test's database row.
+        long key = TEMPORARY_USER_BASE + (System.nanoTime() & 0xffff);
+        String userid = "jobq_admin_" + key;
+        Connection con = agroalConnectionFactory.getConnection(new Object());
+        try {
+            con.prepareStatement("INSERT INTO vc_userinfo (id, userid, password, email, firstname, notify, insertDate, digestpw)"
+                    + " SELECT " + key + ", '" + userid + "', password, email, firstname, notify, insertDate, digestpw"
+                    + " FROM vc_userinfo WHERE id = 5").executeUpdate();
+            con.commit();
+        } finally {
+            con.close();
+        }
+        try {
+            TestEndpointUtils.removeAllMappings(agroalConnectionFactory);
+            String token = keycloakClient.getAccessToken(TestOIDCUsers.alice.name());
+            com.fasterxml.jackson.databind.JsonNode claims = new com.fasterxml.jackson.databind.ObjectMapper().readTree(
+                    java.util.Base64.getUrlDecoder().decode(token.split("\\.")[1]));
+            new cbit.vcell.modeldb.AdminDBTopLevel(agroalConnectionFactory).setUserIdentityFromIdentityProvider(
+                    new org.vcell.util.document.User(userid, new org.vcell.util.document.KeyValue(Long.toString(key))),
+                    claims.get("sub").asText(), claims.get("iss").asText(), true);
+            addTemporaryAdmin(Long.toString(key));
+            given().filter(RESPONSES_MATCH_THE_SPEC).auth().oauth2(token).get(PATH).then().statusCode(200);
+        } finally {
+            removeTemporaryAdmin();
+            TestEndpointUtils.removeAllMappings(agroalConnectionFactory);
+            Connection c = agroalConnectionFactory.getConnection(new Object());
+            try {
+                c.prepareStatement("DELETE FROM vc_userinfo WHERE id = " + key).executeUpdate();
+                c.commit();
+            } finally {
+                c.close();
+            }
+        }
     }
 
     // ------------------------------------------------------------------ what administrators see
