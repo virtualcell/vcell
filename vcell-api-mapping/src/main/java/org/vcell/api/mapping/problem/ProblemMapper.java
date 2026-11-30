@@ -68,8 +68,9 @@ public final class ProblemMapper {
     /**
      * The domain exception the desktop throws for a problem it received: not found is an
      * {@link ObjectNotFoundException}; refusals are a {@link PermissionException}; a refused request is
-     * an {@link IllegalArgumentException}; everything else (server faults, unknown types) is a
-     * {@link DataAccessException}.
+     * an {@link IllegalArgumentException}; everything else (refused run requests, an expired cursor, server
+     * faults, unknown types) is a {@link DataAccessException}, whose message carries the problem's detail, as
+     * RPC's exception text reaches users today (docs/api-v2-run-control-design.md §4.1).
      */
     public static Exception toDomainException(Problem problem) {
         ProblemType type = problem == null ? ProblemType.UNKNOWN : ProblemType.fromType(problem.type());
@@ -78,7 +79,8 @@ public final class ProblemMapper {
             case NOT_FOUND -> new ObjectNotFoundException(message);
             case NOT_AUTHENTICATED, ACCOUNT_NOT_LINKED, FORBIDDEN -> new PermissionException(message);
             case BAD_REQUEST, VALIDATION_FAILED, REQUEST_TOO_LARGE -> new IllegalArgumentException(message);
-            case INTERNAL_ERROR, SERVICE_UNAVAILABLE, UNKNOWN -> new DataAccessException(message);
+            case SIMULATION_RUNNING, TOO_MANY_JOBS, WRONG_SITE, CURSOR_EXPIRED,
+                 INTERNAL_ERROR, SERVICE_UNAVAILABLE, UNKNOWN -> new DataAccessException(message);
         };
     }
 

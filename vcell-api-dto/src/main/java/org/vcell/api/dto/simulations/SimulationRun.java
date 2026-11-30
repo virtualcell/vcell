@@ -1,0 +1,36 @@
+package org.vcell.api.dto.simulations;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+
+import org.eclipse.microprofile.openapi.annotations.media.Schema;
+
+/**
+ * One start of a simulation: the jobs one start request created, one per scan point
+ * (docs/api-v2-run-control-design.md §2.1, "A run").
+ */
+@Schema(description = "One run of a simulation: the jobs one start created, one per point of its parameter "
+        + "scan.")
+public record SimulationRun(
+        @Schema(required = true, description = "The simulation.", example = "301234567")
+        String simulationId,
+        @Schema(required = true, description = "The run, unique within the simulation.", example = "3")
+        String runId,
+        @Schema(required = true, description = "The simulation's owner, who started the run.", example = "4567")
+        String ownerId,
+        @Schema(required = true, description = "The owner's user name.", example = "jdoe")
+        String ownerName,
+        @Schema(required = true, description = "The run's state, aggregated over its jobs.")
+        SimulationState state,
+        @Schema(required = true, description = "How many jobs the run has (its scan count).", example = "1")
+        int jobCount,
+        @Schema(required = true, description = "True while a stop of this run has been requested and not yet "
+                + "carried out.")
+        boolean stopRequested,
+        @Schema(description = "When the run was requested.")
+        OffsetDateTime submittedAt,
+        @Schema(required = true, description = "True once any job has written results that can be read.")
+        boolean hasData,
+        @Schema(required = true, description = "The run's jobs, by job index.")
+        List<SimulationJob> jobs) {
+}
