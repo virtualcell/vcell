@@ -541,7 +541,15 @@ public class SimulationDispatcher {
 								failureMessage = jobIsAlreadyDone;
 								if (simJobStatus.getSimulationExecutionStatus()==null){
 									killJob = true;
+								}else if (simJobStatus.getSchedulerStatus().isStopped() && simTaskInfo.taskId == simJobStatus.getTaskID()){
+									// A STOPPED job's solver is killed at once. Its worker events restart the activity clock
+									// below, so while it keeps reporting it would never be killed: a stop that lands during
+									// dispatch, or a stop whose own kill failed, would leave it running to completion.
+									// (docs/sched-stop-robustness-proposal.md, change E)
+									killJob = true;
 								}else{
+									// COMPLETED and FAILED keep a deliberate 10-minute grace (lead architect, 2026-11-30): a
+									// solver may still be finishing its work after it reports a terminal state.
 									SimulationStateMachine ssm = simDispatcherEngine.getSimulationStateMachine(simTaskInfo.simId, simTaskInfo.jobIndex);
 									long elapsedTimeMS = System.currentTimeMillis() - ssm.getSolverProcessTimestamp(); 
 									if (elapsedTimeMS > MessageConstants.INTERVAL_HTCJOBKILL_DONE_TIMEOUT_MS){
@@ -776,8 +784,8 @@ public class SimulationDispatcher {
 	 * held it as active: another process changed it. If that process stopped the job (a v1 stop through
 	 * vcell-rest writes STOPPED and nothing else), the solver is still running and was never told. Do
 	 * what sched's own stop does (SimulationServiceImpl.stopSimulation, SimulationStateMachine.onStopRequest):
-	 * send StopSimulation on the service-control topic and kill the batch job - here only the one task
-	 * that reported, matched exactly, not every job whose name contains the simulation key.
+	 * send StopSimulation on the service-control topic for the one task that reported. The batch job is killed
+	 * by the ZombieKiller at its next pass (change E of docs/sched-stop-robustness-proposal.md).
 	 *
 	 * <p>Runs once per such job: the refusal drops sched's cached copy, so later events from the same
 	 * solver read STOPPED and are discarded by the state machine without reaching the database.
@@ -805,16 +813,9 @@ public class SimulationDispatcher {
 				msg.setStringProperty(MessageConstants.HTCJOBID_PROPERTY, jobStatus.getSimulationExecutionStatus().getHtcJobID().toDatabase());
 			}
 			clientStatusTopicSession_int.sendTopicMessage(VCellTopic.ServiceControlTopic, msg);
-
-			for (HtcJobInfo htcJobInfo : htcProxy.getRunningJobs().keySet()) {
-				if (!HtcProxy.isMySimulationJob(htcJobInfo)) {
-					continue;
-				}
-				HtcProxy.SimTaskInfo simTaskInfo = HtcProxy.getSimTaskInfoFromSimJobName(htcJobInfo.getJobName());
-				if (simTaskInfo.simId.equals(simKey) && simTaskInfo.jobIndex == jobIndex && simTaskInfo.taskId == taskID) {
-					htcProxy.killJobSafe(htcJobInfo);
-				}
-			}
+			// The batch job itself is killed by the ZombieKiller at its next pass (within a minute), which treats a
+			// STOPPED job's running solver as a zombie and keeps retrying while it runs. Killing it here would need
+			// squeue over ssh on the worker-event thread (docs/sched-stop-robustness-proposal.md, change E).
 		} catch (Exception e) {
 			lg.error("failed to stop the solver of simKey=" + simKey + ", jobIndex=" + jobIndex + ", taskID=" + taskID, e);
 		}

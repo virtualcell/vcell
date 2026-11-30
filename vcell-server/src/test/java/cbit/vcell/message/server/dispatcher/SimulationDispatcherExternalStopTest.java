@@ -109,8 +109,11 @@ public class SimulationDispatcherExternalStopTest {
 			return new HtcJobInfo(htcJobID, HtcProxy.createHtcSimJobName(new SimTaskInfo(simKey, jobIndex, taskID)));
 		}
 
+		int runningJobsCalls;
+
 		@Override
 		public Map<HtcJobInfo, HtcJobStatus> getRunningJobs() {
+			runningJobsCalls++;
 			Map<HtcJobInfo, HtcJobStatus> running = new LinkedHashMap<>();
 			for (HtcJobInfo j : List.of(target, otherTask, otherJobIndex)) running.put(j, null);
 			return running;
@@ -143,12 +146,18 @@ public class SimulationDispatcherExternalStopTest {
 		Assertions.assertEquals(MessageConstants.MESSAGE_TYPE_STOPSIMULATION_VALUE, stop.getStringProperty(VCMessagingConstants.MESSAGE_TYPE_PROPERTY));
 		Assertions.assertEquals(Long.parseLong(simKey.toString()), stop.getLongProperty(MessageConstants.SIMKEY_PROPERTY));
 		Assertions.assertEquals(taskID, stop.getIntProperty(MessageConstants.TASKID_PROPERTY));
-		Assertions.assertEquals(List.of(htc.target), htc.jobsKilledSafely, "exactly the reporting task's batch job");
+		// change E: B1 no longer queries Slurm on the worker-event thread; the ZombieKiller kills the batch job
+		Assertions.assertTrue(htc.jobsKilledSafely.isEmpty(), "B1 itself kills nothing");
+		Assertions.assertEquals(0, htc.runningJobsCalls, "no squeue call on the worker-event thread");
 
 		// the solver may report again before it dies: the cached copy is gone, so nothing more happens
 		dispatcher.onWorkerEvent(progress(0.6));
-		Assertions.assertEquals(1, htc.jobsKilledSafely.size());
 		Assertions.assertThrows(NoSuchElementException.class, this::nextServiceControlMessage);
+
+		// the next ZombieKiller pass kills the reporting task's batch job, although its events keep the clock fresh
+		dispatcher.simMonitor.initialZombieKiller.run();
+		Assertions.assertTrue(htc.jobsKilledSafely.contains(htc.target), "the stopped task's solver is killed");
+		Assertions.assertFalse(htc.jobsKilledSafely.contains(htc.otherTask), "a task the stop didn't cover keeps the grace");
 	}
 
 	@Test
