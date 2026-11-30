@@ -579,6 +579,25 @@ tables, simulations and models included, are shared outright.
    simulation between a lookup and an insert that references it, the ORA-02291 pattern. Map that
    foreign-key failure to "not found", never to an internal error.
 
+### Cached VCML (vc_biomodelxml, vc_mathmodelxml)
+
+_Decided by the lead architect, 2026-11-30._
+
+`vc_biomodelxml` and `vc_mathmodelxml` (`BioModelXMLTable`, `MathModelXMLTable`) keep the full VCML of each saved
+document version. `ServerDocumentManager` writes the row when the version is saved, or on its first read if it is
+missing (`insertVersionableXML`). `DBTopLevel.getBioModelXML` / `getMathModelXML` serve it after a permission check
+against the version tables (`getVersionableInfos`).
+
+- **The cached VCML is not authoritative for permissions or curation.** The VCML holds a `<Version>` element with
+  the document's GroupAccess and version flag, as they were when it was saved. Access (owner, `privacy`, `vc_group`)
+  and curation status come only from the relational rows. Sharing changes (`DbDriver.groupSetPublic`,
+  `groupSetPrivate`, `groupAddUser`, `groupRemoveUser`) do not clear the cache, and that is acceptable. `/api/v2`
+  never decides or reports access or curation status from cached VCML.
+- **Saved document versions are immutable.** A saved version's model content is not edited in place; a change is a
+  new version. An exception needs a very good reason and the lead architect's agreement first, and the edit must
+  clear or rewrite the matching XML row in the same transaction. Precedent: `DbDriver.curate` deletes the XML row
+  after changing the version flag, inside `DBTopLevel.curate`'s transaction.
+
 ## Shared-database DDL log
 
 Every DDL statement for the shared Oracle database, in the order it is to be applied (rule 4 above). Each entry
