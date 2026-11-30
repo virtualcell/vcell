@@ -7,6 +7,7 @@ import cbit.vcell.field.FieldUtilities;
 import cbit.vcell.messaging.db.SimulationRequirements;
 import cbit.vcell.modeldb.AdminDBTopLevel;
 import cbit.vcell.modeldb.DatabaseServerImpl;
+import cbit.vcell.modeldb.SimulationRep;
 import cbit.vcell.server.*;
 import cbit.vcell.server.SimulationJobStatus.SchedulerStatus;
 import cbit.vcell.server.SimulationJobStatus.SimulationQueueID;
@@ -345,6 +346,12 @@ public class SimulationDatabaseDirect implements SimulationDatabase {
 	public SimulationInfo getSimulationInfo(User user, KeyValue simKey) throws ObjectNotFoundException, DataAccessException {
 		SimulationInfo simInfo = databaseServerImpl.getSimulationInfo(user, simKey);
 		return simInfo;
+	}
+
+	@Override
+	public SimulationRep getSimulationRep(KeyValue simKey) throws DataAccessException, SQLException {
+		// not cached: a simulation deleted since the last read must read as missing
+		return databaseServerImpl.getSimulationRep(simKey);
 	}
 
 	@Override

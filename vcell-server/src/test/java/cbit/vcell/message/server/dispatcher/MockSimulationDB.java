@@ -2,6 +2,7 @@ package cbit.vcell.message.server.dispatcher;
 
 import cbit.vcell.field.FieldDataIdentifierSpec;
 import cbit.vcell.messaging.db.SimulationRequirements;
+import cbit.vcell.modeldb.SimulationRep;
 import cbit.vcell.server.*;
 import cbit.vcell.solver.Simulation;
 import cbit.vcell.solver.SimulationInfo;
@@ -27,6 +28,8 @@ public class MockSimulationDB implements SimulationDatabase{
     };
 
     private final HashMap<String, Simulation> simulations = new HashMap<>();
+
+    private final HashMap<KeyValue, SimulationRep> simulationReps = new HashMap<>();
 
     private final Set<KeyValue> unreferencedSimKeys = new HashSet<>();
 
@@ -173,6 +176,11 @@ public class MockSimulationDB implements SimulationDatabase{
     }
 
     @Override
+    public SimulationRep getSimulationRep(KeyValue simKey) throws DataAccessException, SQLException {
+        return simulationReps.get(simKey);
+    }
+
+    @Override
     public SimulationStatus[] getSimulationStatus(KeyValue[] simKeys) throws ObjectNotFoundException, DataAccessException {
         return new SimulationStatus[0];
     }
@@ -207,10 +215,19 @@ public class MockSimulationDB implements SimulationDatabase{
         badLatestSimulation = BadLatestSimulation.DO_NOTHING;
         unreferencedSimKeys.clear();
         simulations.clear();
+        simulationReps.clear();
     }
 
     public void insertSimulation(User user, Simulation sim){
         simulations.put(sim.getKey().toString() + user.getName(), sim);
+    }
+
+    public void insertSimulationRep(SimulationRep simulationRep){
+        simulationReps.put(simulationRep.getKey(), simulationRep);
+    }
+
+    public void deleteSimulationRep(KeyValue simKey){
+        simulationReps.remove(simKey);
     }
 
     public void insertUnreferencedSimKey(KeyValue k){

@@ -39,13 +39,36 @@ public record SimRunRequest(
 		Instant createDate,
 		Instant processDate) {
 
-	public enum Kind { START, STOP }
+	/**
+	 * {@link #UNKNOWN} stands for a value this software does not know (written by a newer writer); reading such a row
+	 * must not fail, or one row would stop a site's whole poll.
+	 */
+	public enum Kind {
+		START, STOP, UNKNOWN;
 
+		/** The stored value, or {@link #UNKNOWN} for one this software does not know. */
+		public static Kind fromDatabase(String value) {
+			for (Kind kind : values()) {
+				if (kind != UNKNOWN && kind.name().equals(value)) return kind;
+			}
+			return UNKNOWN;
+		}
+	}
+
+	/** {@link #UNKNOWN} as for {@link Kind}; it is never PENDING, so it is treated as decided. */
 	public enum State {
-		PENDING, ACCEPTED, REJECTED;
+		PENDING, ACCEPTED, REJECTED, UNKNOWN;
 
 		public boolean isFinal() {
 			return this != PENDING;
+		}
+
+		/** The stored value, or {@link #UNKNOWN} for one this software does not know. */
+		public static State fromDatabase(String value) {
+			for (State state : values()) {
+				if (state != UNKNOWN && state.name().equals(value)) return state;
+			}
+			return UNKNOWN;
 		}
 	}
 }
