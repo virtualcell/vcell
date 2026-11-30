@@ -538,6 +538,56 @@ users. Two constraints shape it:
 - **R3 (PROPOSED).** Phases 4 and 5, including events. The current desktop no longer needs v0
   (Phase 6). Phase 7 deprecation signals start, and the cadence can loosen.
 
+
+### 5.2 Independent reviews
+
+_Agreed with the lead architect, 2026-11-30: a formal part of the plan for the rest of the migration._
+
+Most of this migration is built by an agent working with a lot of autonomy (decided 2026-11-28). Tests and
+CI check what the author thought to check. So at fixed points, two fresh reviewers read the work again
+without the author's reasoning.
+
+**The two reviewers.**
+
+| Reviewer | Reads | Answers |
+|---|---|---|
+| **Correctness** | the code merged since the previous round, and any PR named by a trigger below | real bugs: races, refused or lost updates, authorization gaps, error mapping, SQL that differs between Oracle and PostgreSQL, tests that would pass with the fix reverted |
+| **Plan conformance** | the same code, plus the plan, the style guide, the designs, the proposals and the recorded decisions | does what was built match the plan and the style guide; do the documents agree with each other and with the decisions; is the work in phase order; what is drifting or obsolete |
+
+**Rules for a round.**
+
+1. **Independent.** Each reviewer is a fresh agent. It gets the code, the documents and the decisions, but
+   not the author's conclusions or a list of suspected problems. An author's hypothesis handed to a
+   reviewer tends to come back confirmed.
+2. **Read-only.** Reviewers read a clean checkout of the commit under review. They don't edit, push, or
+   connect to any database, cluster or site.
+3. **Confidential where needed.** Reviewers report only to the author. Security findings stay out of
+   public PRs, issues and documents, and follow `docs/SECURITY-FIXES.md`.
+4. **Findings are triaged, not just filed.** Each finding is confirmed or refuted against the code before
+   anything is changed. A confirmed bug gets a fix PR. A document problem gets a docs PR. Anything deferred
+   goes into one tracking issue per round. A finding about sched's state machine or dispatch logic is a
+   hypothesis for the lead architect, never a direct fix (§4.3 review gate of the run-control design).
+5. **Recorded.** Each round adds a row to the log below.
+6. **Not a substitute for the lead architect.** Reviews come on top of the architect's gates, which stay:
+   prod releases (§5.1 rule 1), DDL on the shared database, and any change to sched.
+
+**When a round runs.**
+
+- **At every phase gate:** before a phase is declared done and before the next phase's build starts.
+- **Before merging a PR that changes sched or the shared database** (state machine, dispatch, job-row
+  writes, or any DDL). The correctness reviewer reads that PR before it merges, in addition to the
+  architect's approval of its proposal.
+- **Before any release that takes migration work to prod** (R1, R2, …), covering everything the release
+  adds.
+- **As a catch-up** when about ten migration PRs have merged since the last round.
+
+**Log.**
+
+| Round | Date | Scope (merged since) | Outcome |
+|---|---|---|---|
+| 1 | 2026-11-28 | the work up to the plan review | plan corrections #2265; follow-ups issue #2266; security findings handled privately |
+| 2 | 2026-11-30 | since 2026-11-28 15:16Z (#2263–#2287; pyvcell #70, #72; vcell-fluxcd #71), plus proposals #2279 and #2288 | in progress |
+
 ---
 
 ## 6. Compatibility strategy for old desktop clients
