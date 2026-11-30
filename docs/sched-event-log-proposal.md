@@ -6,9 +6,9 @@
 §8 lists the questions. The Oracle DDL in §3.1 needs the lead architect's explicit OK before it runs
 ([`database-design-patterns.md`](database-design-patterns.md), "Shared database", rule 4).
 
-Line numbers are from `master` at `42e3cc1c34` (after D, E, F, G of
-[`sched-stop-robustness-proposal.md`](sched-stop-robustness-proposal.md) and step 4, #2299). Where a
-behaviour was read from code and not run, the text says so.
+Line numbers are from `master` at `3f51c29ac9` (after D, E, F, G of
+[`sched-stop-robustness-proposal.md`](sched-stop-robustness-proposal.md), step 2 (2a #2298, 2b #2303, 2c #2302)
+and step 4, #2299). Where a behaviour was read from code and not run, the text says so.
 
 **`SimulationStateMachine` does not change in the recommended design.** Every event is written inside
 `SimulationDatabaseDirect`, in the same `AdminDBTopLevel` transaction as the job row. The `SimulationDatabase`
@@ -38,7 +38,7 @@ who is not always the simulation's owner, `ServerExportEventController.java:87-1
 ### 2.1 Every job-row write goes through two methods
 
 The state machine writes job rows only through the `SimulationDatabase` interface, and sched's implementation
-is `SimulationDatabaseDirect` (constructed with the cache on at `SimulationDispatcher.java:718`):
+is `SimulationDatabaseDirect` (constructed with the cache on at `SimulationDispatcher.java:769`):
 
 | State machine call | Line | Database method | Then sends to client |
 |---|---|---|---|
@@ -54,16 +54,18 @@ is `SimulationDatabaseDirect` (constructed with the cache on at `SimulationDispa
 Two more `sendToClient` calls write nothing: the "not authorized" replies to a start (`:410`) and a stop
 (`:555`) by a non-owner. They report a `FAILED` status that is never stored.
 
-`SimulationDatabaseDirect.insertSimulationJobStatus` (`:196-201`) and `updateSimulationJobStatus`
-(`:226-240`) each call one `AdminDBTopLevel` method, which opens a connection, runs one statement and commits
-(`AdminDBTopLevel.java:1067-1099` insert, `:1142-1189` update). The update is guarded (A, #2283): a done row
-changes nothing, and the method throws `UpdateSynchronizationException` (`:1180-1187`). On a bad connection
-the update is retried once on a new one (`:1163-1166`).
+`SimulationDatabaseDirect.insertSimulationJobStatus` (`:197-202`) and `updateSimulationJobStatus`
+(`:227-241`) each call one `AdminDBTopLevel` method, which opens a connection, runs one statement and commits
+(`AdminDBTopLevel.java:1070-1102` insert, `:1145-1192` update). The update is guarded (A, #2283): a done row
+changes nothing, and the method throws `UpdateSynchronizationException` (`:1183-1190`). On a bad connection
+the update is retried once on a new one (`:1166-1169`).
 
 **So these two methods are the single choke point** for every job-row write sched makes, and each already
-is one transaction. The only other writer of job rows is vcell-rest's v1 copy of the state machine, which
-also writes through sched's `SimulationDatabaseDirect` class (`SimulationRestService.java:41`) and is deleted
-by step 2c ([`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.8).
+is one transaction. Since 2c (#2302) vcell-rest writes no job rows: v1 start and stop are requests that sched
+carries out ([`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.8). Sched's request
+processor (`RunRequestProcessor`, 2b) calls the engine through `InsertCountingSimulationDatabase`, a counting
+wrapper whose write methods delegate to `SimulationDatabaseDirect` (`InsertCountingSimulationDatabase.java:47-48`,
+`:73-79`), so its writes pass the same choke point.
 
 ### 2.2 What the database layer knows at that point
 
@@ -108,7 +110,8 @@ As design §3.1, built like `vc_simrunrequest` in 2a (#2298): `cbit.vcell.modeld
 | `insertDate` | `date NOT NULL` | database clock, `current_timestamp` (as 2a) |
 
 ```sql
--- Oracle, as the VCELL schema owner, on the shared database. NOT applied; needs the lead architect's OK.
+-- Oracle, on the shared database. NOT applied; needs the lead architect's OK. Shown unqualified for
+-- reading; the apply script uses the SYSDBA route (VCELL.-qualified names, PDB as an argument).
 CREATE TABLE vc_eventlog(
     id         integer        PRIMARY KEY,
     ownerRef   integer        REFERENCES vc_userinfo(id) ON DELETE CASCADE,
@@ -125,6 +128,14 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON vc_eventlog TO vcell_role;
 ```
 
 PostgreSQL gets the generated equivalent in `init.sql` (`AdminCli db-create-script`).
+
+**How the DDL is run** ([`database-design-patterns.md`](database-design-patterns.md), "Shared database",
+rule 4, as for `vc_simrunrequest`): 3a's PR carries the exact apply script, written for the SYSDBA route
+(`sqlplus / as sysdba` inside the `oracle-database` container, `VCELL.`-qualified names, the PDB as an
+argument, `WHENEVER SQLERROR EXIT FAILURE ROLLBACK`, `DBA_*` post-checks). It is rehearsed on the Oracle test
+container first (rule 4's steps 1–5, including the `vcell_service` stand-in with only `vcell_role` that
+inserts events and then deletes their user, and the undo), and the rehearsal's output goes with the request
+for the OK. The statement is recorded in the "Shared-database DDL log" and marked applied with its date.
 
 How it meets "Shared database":
 
@@ -182,8 +193,9 @@ coalescing map (§3.5). The state machine then sends its JMS message exactly as 
 - **Starts** (RPC, and 2b's request processor, which calls the same engine) insert one row per job index, each
   in its own transaction, so each job's `waiting` event commits with that job's row. A run's jobs appear as
   separate events, just as its rows are separate inserts today.
-- **Every writer is covered**, whichever path called the state machine: RPC, the request processor, the
-  dispatch pass, worker events, system aborts, and vcell-rest's v1 copy until 2c deletes it.
+- **Every writer is covered**, whichever path called the state machine: RPC, the request processor (which
+  carries out v1 starts and stops since 2c, and v2's once step 5 exists), the dispatch pass, worker events and
+  system aborts.
 
 **Option B (not recommended): write at each `sendToClient` call site** (design §3.2's first wording). That
 edits the state machine in six places, and the event still has to reach the same transaction as the row, so
@@ -270,7 +282,8 @@ As design §3.4 and P5-20: a Quarkus `@Scheduled` job in vcell-rest, every 15 mi
 `concurrentExecution = SKIP`, deleting `WHERE serverID = :site AND insertDate < current_timestamp - :retention`
 in batches of 10,000 (`id IN (SELECT id … FETCH FIRST 10000 ROWS ONLY)`, which works the same on both
 databases) until none remain. Retention 24 h and batch size are runtime settings. It sits next to 2c's
-`vc_simrunrequest` cleanup (2a's `deleteFinishedSimRunRequests`), as #2288 §3.1 planned. Replicas running it
+`vc_simrunrequest` cleanup (`SimRunRequestCleanup`, which calls 2a's `deleteFinishedSimRunRequests`), as #2288 §3.1
+planned. Replicas running it
 at once are harmless.
 
 It is not in sched: the cleanup isn't on any job's path, and vcell-rest already hosts 2c's cleanup.
@@ -286,7 +299,7 @@ The outbox's promise is "commit together or not at all" (P5-13). I recommend kee
 Why not fail the status update when the event can't be written:
 
 1. **Dispatch would start duplicate solvers.** `onDispatch` sends the task **before** it writes `DISPATCHED`
-   (`:531-534`). If that write failed because of the event, the dispatch pass would catch it (`SimulationDispatcher.java:378-381`),
+   (`:531-534`). If that write failed because of the event, the dispatch pass would catch it (`SimulationDispatcher.java:402-405`),
    call `onSystemAbort`, whose write fails the same way, and leave the row `WAITING`. The next pass, 5 s later,
    would send the task again. A broken event table would turn into a stream of duplicate Slurm submissions.
 2. **Stops and completions would fail.** `STOPPED` and `COMPLETED` writes would roll back, and jobs would
@@ -355,6 +368,8 @@ is recorded). Reverting the change it covers makes it fail again.
 | a payload over 4,000 bytes round-trips (CLOB) | |
 | poll: two connections, insert *n* and hold, insert and commit *n*+1; inside the settle window nothing, after it both, in order (design §5.4) | settle filter removed |
 | cleanup deletes only this site's rows older than retention, in batches; never newer rows, never another site's | site filter removed |
+| **isolation** (design §5.4): the poll for user A never returns user B's events; another site's rows are invisible; announcements (`ownerRef IS NULL`) reach both A and B | the `ownerRef` filter, and separately the `serverID` filter, removed |
+| **Oracle plan** (design §3.1, §5.4): `EXPLAIN PLAN` of the poll on Oracle Free shows both branches, `ownerRef = :caller` and `ownerRef IS NULL`, as range scans of `eventlog_owner_id`, not a full scan. Oracle indexes a `NULL` `ownerRef` only because `id` in the composite key is never null | index on `ownerRef` alone: the `IS NULL` branch becomes a full table scan |
 | `current_timestamp` written and compared agree with writer and reader JVMs in different time zones, or the test documents that they must match | |
 
 **Sched** (vcell-server, real `SimulationDatabaseDirect` with its cache on, a PostgreSQL testcontainer, mocked
@@ -416,14 +431,12 @@ events (design §5.4), and recorded in design §3:
 
 | PR | Contents | Gated? | Size |
 |---|---|---|---|
-| 3a | `EventLogTable`, `EventLogDbDriver` (job insert with owner from `vc_simulation`, insert with explicit owner, poll, cleanup), `AdminDBTopLevel` row+event methods with savepoint, `init.sql`, Oracle DDL in the PR and the DDL log of `database-design-patterns.md`, store tests | DDL needs OK; no sched behaviour change (nothing calls it yet) | ~300 lines plus ~300 test |
+| 3a | `EventLogTable`, `EventLogDbDriver` (job insert with owner from `vc_simulation`, insert with explicit owner, poll, cleanup), `AdminDBTopLevel` row+event methods with savepoint, `init.sql`, Oracle DDL in the PR (SYSDBA-route script, rehearsed on the Oracle test container, rule 4) and the DDL log of `database-design-patterns.md`, store tests | DDL needs OK; no sched behaviour change (nothing calls it yet) | ~300 lines plus ~300 test |
 | 3b | `SimulationDatabaseDirect` writes events (payload, coalescing, settings), `vcell-server` → `vcell-api-mapping`, the shared JSON mapper, sched tests | **yes, §4.3** | ~150 lines plus ~350 test |
-| 3c | the vcell-rest cleanup job, merged with 2c's request cleanup if 2c has landed | no | ~60 lines plus ~80 test |
+| 3c | the vcell-rest cleanup job, next to 2c's `SimRunRequestCleanup` | no | ~60 lines plus ~80 test |
 
 - 3a, then 3b and 3c in either order. Each is a risky-area PR and gets a correctness review before it merges
   (plan §5.2).
-- Independent of step 2's order: if 3b lands before 2c, v1's copy also writes events through
-  `SimulationDatabaseDirect`, which is correct.
 - **The DDL is applied before any image with 3b reaches a site.** With §3.7, an image that reaches a site
   first does no harm: every event insert fails and is logged, and sched works.
 - 3b and 3c reach dev together, because rows accumulate from the first event.
@@ -455,7 +468,8 @@ Recommended: **leave the gap now** (the field stays null in v2 events), and deci
 desktop's v2 events are built. Only the Langevin watchdog sends an estimate.
 
 **Q5. The DDL in §3.1** (table, two indexes, grant) **on the shared database.** It needs your explicit OK
-before it runs, as the `VCELL` owner, before 3b reaches dev. Also please confirm the two departures:
+before it runs, through the SYSDBA route after a rehearsal on the Oracle test container (rule 4; §3.1), before
+3b reaches dev. Also please confirm the two departures:
 `(serverID, insertDate)` instead of `insertDate`, and the body-only payload.
 
 **Q6. Defaults: progress interval 30 s, kill switch on, retention 24 h.** Recommended: **yes, on dev**. The
@@ -470,3 +484,22 @@ rather than a second serializer in sched (§3.4). Recommended: **yes**.
 `LocalAdminDbServer.insertSimulationJobStatus` / `updateSimulationJobStatus` (`:191`, `:229`), which nothing
 in the repository calls for writing that I could find. And is there a case where the per-job order of events
 must hold **across** jobs of a run?
+
+## 9. Design amendments (apply if Q1, Q2 and Q5 are approved)
+
+If the questions are answered as recommended, these change
+[`api-v2-run-control-design.md`](api-v2-run-control-design.md). This PR marks each in the design at its
+place, as "Amendment proposed in #2300"; they become plain text when the proposal is decided.
+
+- **Design §3.1, table (Q5).** The cleanup index is `(serverID, insertDate)`, not `(insertDate)`; the payload
+  is the event body, not the envelope; `EventLogTable` declares its own indexes in `getCreateIndexSQL()`, so
+  `SQLCreateAllTables.createIndex` gets no multi-column overload; the Oracle DDL runs through the SYSDBA route
+  after a rehearsal (rule 4).
+- **Design §3.2, writers (Q1, Q2).** `simulation-job` events are written inside `SimulationDatabaseDirect`'s
+  two write methods, not at the state machine's `sendToClient` call sites; the state machine does not change.
+  A start's `waiting` events commit with each job's row insert, which settles the §3.2 table's open start row.
+  The outbox is relaxed as in §3.7: an event-insert failure is rolled back to a savepoint and never fails the
+  status update.
+- **Design §3.4, cleanup (Q5).** The job deletes only its own site's rows (`serverID = :site`).
+- **Design P5-13 (Q1, Q2).** "Same transaction as the status change, inside `SimulationDatabaseDirect`; an
+  event-insert failure loses the event, never the status (sched-event-log-proposal §3.7)."
