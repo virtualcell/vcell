@@ -416,7 +416,12 @@ path and its checks. Where it differs from §2.1–§2.5, or settles what they l
   `RunRequestState` schemas: the server sends it, unlike the other enums' client-only `UNKNOWN`.
 - **The per-scan admin exemption is asked only for a scan over the limit** (`SimulationRestService.AdminCheck`), as
   before the shared writer, so an ordinary start makes no admin query.
-- `SimulationStatusMapper.toRunDto` takes the run id from job 0 (P5-1a), not from the highest task.
+- `SimulationStatusMapper.toRunDto` takes the run id from job 0 (P5-1a), not from the highest task, and gives it to
+  every job of the run: `SimulationJobMapper.toDto` takes the run as an argument instead of deriving it from the job's
+  own task id, whose `taskId` stays visible (review round 4). `EventMapper.toDto` takes it too: an event carries one
+  job's status, so its writer (step 7) decides job 0's run.
+- A stop whose simulation is deleted, or whose run's rows disappear, between the first read and the re-read after the
+  cancel answers `404 not-found` (review round 4).
 - `Location` on #1 is a path (`/api/v2/simulations/{id}/run-requests/{requestId}`).
 - Phase 5's feature group is **not** in `GET /api/v2/capabilities`: it is added by the PR that completes step 7
   (§4.1).
