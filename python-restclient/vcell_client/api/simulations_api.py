@@ -26,8 +26,14 @@ except ImportError:
 
 from pydantic import Field
 from typing_extensions import Annotated
-from pydantic import StrictStr
+from datetime import datetime
 
+from pydantic import StrictBool, StrictStr
+
+from typing import List, Optional
+
+from vcell_client.models.job_state import JobState
+from vcell_client.models.simulation_job_page import SimulationJobPage
 from vcell_client.models.simulation_run import SimulationRun
 from vcell_client.models.simulation_run_request import SimulationRunRequest
 
@@ -327,6 +333,404 @@ class SimulationsApi:
         return self.api_client.param_serialize(
             method='GET',
             resource_path='/api/v2/simulations/{simulationId}/run-requests/{requestId}',
+            path_params=_path_params,
+            query_params=_query_params,
+            header_params=_header_params,
+            body=_body_params,
+            post_params=_form_params,
+            files=_files,
+            auth_settings=_auth_settings,
+            collection_formats=_collection_formats,
+            _host=_host,
+            _request_auth=_request_auth
+        )
+
+
+
+
+    @validate_call
+    def list_my_simulation_jobs(
+        self,
+        cursor: Annotated[Optional[StrictStr], Field(description="Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.")] = None,
+        has_data: Annotated[Optional[StrictBool], Field(description="Only jobs that have (true) or have not (false) written results that can be read.")] = None,
+        limit: Annotated[Optional[Annotated[int, Field(le=500, strict=True, ge=1)]], Field(description="The most jobs on one page, from 1 to 500.")] = None,
+        simulation_id: Annotated[Optional[StrictStr], Field(description="Only jobs of this simulation.")] = None,
+        state: Annotated[Optional[List[JobState]], Field(description="Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.")] = None,
+        submitted_from: Annotated[Optional[datetime], Field(description="Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds.")] = None,
+        submitted_to: Annotated[Optional[datetime], Field(description="Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).")] = None,
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)],
+                Annotated[StrictFloat, Field(gt=0)]
+            ]
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> SimulationJobPage:
+        """List your simulation jobs
+
+        Returns the signed-in user's simulation jobs: one item per job (one point of a parameter scan of one run), with its simulation and the latest document that links it. Newest first, by submit date and then by job; a page holds at most 'limit' jobs (default 100, at most 500). To read the next page, pass the response's nextCursor as 'cursor' with the same filters; nextCursor is null on the last page. A page can hold fewer jobs than 'limit', even none, while nextCursor is not null (a stored job this server cannot read is left out), so page until nextCursor is null. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Requires a signed-in user with a linked VCell account, and returns only jobs of simulations that user owns; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
+
+        :param cursor: Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.
+        :type cursor: str
+        :param has_data: Only jobs that have (true) or have not (false) written results that can be read.
+        :type has_data: bool
+        :param limit: The most jobs on one page, from 1 to 500.
+        :type limit: int
+        :param simulation_id: Only jobs of this simulation.
+        :type simulation_id: str
+        :param state: Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.
+        :type state: List[JobState]
+        :param submitted_from: Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds.
+        :type submitted_from: datetime
+        :param submitted_to: Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).
+        :type submitted_to: datetime
+        :param _request_timeout: timeout setting for this request. If one
+                                 number provided, it will be total request
+                                 timeout. It can also be a pair (tuple) of
+                                 (connection, read) timeouts.
+        :type _request_timeout: int, tuple(int, int), optional
+        :param _request_auth: set to override the auth_settings for an a single
+                              request; this effectively ignores the
+                              authentication in the spec for a single request.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: set to override the headers for a single
+                         request; this effectively ignores the headers
+                         in the spec for a single request.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """ # noqa: E501
+
+        _param = self._list_my_simulation_jobs_serialize(
+            cursor=cursor,
+            has_data=has_data,
+            limit=limit,
+            simulation_id=simulation_id,
+            state=state,
+            submitted_from=submitted_from,
+            submitted_to=submitted_to,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            '200': "SimulationJobPage",
+            '400': "Problem",
+            '401': "Problem",
+            '403': "Problem",
+            '500': "Problem"
+            
+        }
+        response_data = self.api_client.call_api(
+            *_param,
+            _request_timeout=_request_timeout
+        )
+        response_data.read()
+        return self.api_client.response_deserialize(
+            response_data=response_data,
+            response_types_map=_response_types_map,
+        ).data
+
+
+    @validate_call
+    def list_my_simulation_jobs_with_http_info(
+        self,
+        cursor: Annotated[Optional[StrictStr], Field(description="Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.")] = None,
+        has_data: Annotated[Optional[StrictBool], Field(description="Only jobs that have (true) or have not (false) written results that can be read.")] = None,
+        limit: Annotated[Optional[Annotated[int, Field(le=500, strict=True, ge=1)]], Field(description="The most jobs on one page, from 1 to 500.")] = None,
+        simulation_id: Annotated[Optional[StrictStr], Field(description="Only jobs of this simulation.")] = None,
+        state: Annotated[Optional[List[JobState]], Field(description="Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.")] = None,
+        submitted_from: Annotated[Optional[datetime], Field(description="Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds.")] = None,
+        submitted_to: Annotated[Optional[datetime], Field(description="Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).")] = None,
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)],
+                Annotated[StrictFloat, Field(gt=0)]
+            ]
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> ApiResponse[SimulationJobPage]:
+        """List your simulation jobs
+
+        Returns the signed-in user's simulation jobs: one item per job (one point of a parameter scan of one run), with its simulation and the latest document that links it. Newest first, by submit date and then by job; a page holds at most 'limit' jobs (default 100, at most 500). To read the next page, pass the response's nextCursor as 'cursor' with the same filters; nextCursor is null on the last page. A page can hold fewer jobs than 'limit', even none, while nextCursor is not null (a stored job this server cannot read is left out), so page until nextCursor is null. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Requires a signed-in user with a linked VCell account, and returns only jobs of simulations that user owns; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
+
+        :param cursor: Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.
+        :type cursor: str
+        :param has_data: Only jobs that have (true) or have not (false) written results that can be read.
+        :type has_data: bool
+        :param limit: The most jobs on one page, from 1 to 500.
+        :type limit: int
+        :param simulation_id: Only jobs of this simulation.
+        :type simulation_id: str
+        :param state: Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.
+        :type state: List[JobState]
+        :param submitted_from: Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds.
+        :type submitted_from: datetime
+        :param submitted_to: Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).
+        :type submitted_to: datetime
+        :param _request_timeout: timeout setting for this request. If one
+                                 number provided, it will be total request
+                                 timeout. It can also be a pair (tuple) of
+                                 (connection, read) timeouts.
+        :type _request_timeout: int, tuple(int, int), optional
+        :param _request_auth: set to override the auth_settings for an a single
+                              request; this effectively ignores the
+                              authentication in the spec for a single request.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: set to override the headers for a single
+                         request; this effectively ignores the headers
+                         in the spec for a single request.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """ # noqa: E501
+
+        _param = self._list_my_simulation_jobs_serialize(
+            cursor=cursor,
+            has_data=has_data,
+            limit=limit,
+            simulation_id=simulation_id,
+            state=state,
+            submitted_from=submitted_from,
+            submitted_to=submitted_to,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            '200': "SimulationJobPage",
+            '400': "Problem",
+            '401': "Problem",
+            '403': "Problem",
+            '500': "Problem"
+            
+        }
+        response_data = self.api_client.call_api(
+            *_param,
+            _request_timeout=_request_timeout
+        )
+        response_data.read()
+        return self.api_client.response_deserialize(
+            response_data=response_data,
+            response_types_map=_response_types_map,
+        )
+
+
+    @validate_call
+    def list_my_simulation_jobs_without_preload_content(
+        self,
+        cursor: Annotated[Optional[StrictStr], Field(description="Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.")] = None,
+        has_data: Annotated[Optional[StrictBool], Field(description="Only jobs that have (true) or have not (false) written results that can be read.")] = None,
+        limit: Annotated[Optional[Annotated[int, Field(le=500, strict=True, ge=1)]], Field(description="The most jobs on one page, from 1 to 500.")] = None,
+        simulation_id: Annotated[Optional[StrictStr], Field(description="Only jobs of this simulation.")] = None,
+        state: Annotated[Optional[List[JobState]], Field(description="Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.")] = None,
+        submitted_from: Annotated[Optional[datetime], Field(description="Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds.")] = None,
+        submitted_to: Annotated[Optional[datetime], Field(description="Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).")] = None,
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)],
+                Annotated[StrictFloat, Field(gt=0)]
+            ]
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> RESTResponseType:
+        """List your simulation jobs
+
+        Returns the signed-in user's simulation jobs: one item per job (one point of a parameter scan of one run), with its simulation and the latest document that links it. Newest first, by submit date and then by job; a page holds at most 'limit' jobs (default 100, at most 500). To read the next page, pass the response's nextCursor as 'cursor' with the same filters; nextCursor is null on the last page. A page can hold fewer jobs than 'limit', even none, while nextCursor is not null (a stored job this server cannot read is left out), so page until nextCursor is null. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Requires a signed-in user with a linked VCell account, and returns only jobs of simulations that user owns; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
+
+        :param cursor: Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.
+        :type cursor: str
+        :param has_data: Only jobs that have (true) or have not (false) written results that can be read.
+        :type has_data: bool
+        :param limit: The most jobs on one page, from 1 to 500.
+        :type limit: int
+        :param simulation_id: Only jobs of this simulation.
+        :type simulation_id: str
+        :param state: Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.
+        :type state: List[JobState]
+        :param submitted_from: Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds.
+        :type submitted_from: datetime
+        :param submitted_to: Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).
+        :type submitted_to: datetime
+        :param _request_timeout: timeout setting for this request. If one
+                                 number provided, it will be total request
+                                 timeout. It can also be a pair (tuple) of
+                                 (connection, read) timeouts.
+        :type _request_timeout: int, tuple(int, int), optional
+        :param _request_auth: set to override the auth_settings for an a single
+                              request; this effectively ignores the
+                              authentication in the spec for a single request.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: set to override the headers for a single
+                         request; this effectively ignores the headers
+                         in the spec for a single request.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """ # noqa: E501
+
+        _param = self._list_my_simulation_jobs_serialize(
+            cursor=cursor,
+            has_data=has_data,
+            limit=limit,
+            simulation_id=simulation_id,
+            state=state,
+            submitted_from=submitted_from,
+            submitted_to=submitted_to,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            '200': "SimulationJobPage",
+            '400': "Problem",
+            '401': "Problem",
+            '403': "Problem",
+            '500': "Problem"
+            
+        }
+        response_data = self.api_client.call_api(
+            *_param,
+            _request_timeout=_request_timeout
+        )
+        return response_data.response
+
+
+    def _list_my_simulation_jobs_serialize(
+        self,
+        cursor,
+        has_data,
+        limit,
+        simulation_id,
+        state,
+        submitted_from,
+        submitted_to,
+        _request_auth,
+        _content_type,
+        _headers,
+        _host_index,
+    ) -> Tuple:
+
+        _host = None
+
+        _collection_formats: Dict[str, str] = {
+            
+            'state': 'multi',
+        }
+
+        _path_params: Dict[str, str] = {}
+        _query_params: List[Tuple[str, str]] = []
+        _header_params: Dict[str, Optional[str]] = _headers or {}
+        _form_params: List[Tuple[str, str]] = []
+        _files: Dict[str, str] = {}
+        _body_params: Optional[bytes] = None
+
+        # process the path parameters
+        # process the query parameters
+        if cursor is not None:
+            
+            _query_params.append(('cursor', cursor))
+            
+        if has_data is not None:
+            
+            _query_params.append(('hasData', has_data))
+            
+        if limit is not None:
+            
+            _query_params.append(('limit', limit))
+            
+        if simulation_id is not None:
+            
+            _query_params.append(('simulationId', simulation_id))
+            
+        if state is not None:
+            
+            _query_params.append(('state', state))
+            
+        if submitted_from is not None:
+            if isinstance(submitted_from, datetime):
+                _query_params.append(
+                    (
+                        'submittedFrom',
+                        submitted_from.strftime(
+                            self.api_client.configuration.datetime_format
+                        )
+                    )
+                )
+            else:
+                _query_params.append(('submittedFrom', submitted_from))
+            
+        if submitted_to is not None:
+            if isinstance(submitted_to, datetime):
+                _query_params.append(
+                    (
+                        'submittedTo',
+                        submitted_to.strftime(
+                            self.api_client.configuration.datetime_format
+                        )
+                    )
+                )
+            else:
+                _query_params.append(('submittedTo', submitted_to))
+            
+        # process the header parameters
+        # process the form parameters
+        # process the body parameter
+
+
+        # set the HTTP header `Accept`
+        _header_params['Accept'] = self.api_client.select_header_accept(
+            [
+                'application/json', 
+                'application/problem+json'
+            ]
+        )
+
+
+        # authentication setting
+        _auth_settings: List[str] = [
+            'openId'
+        ]
+
+        return self.api_client.param_serialize(
+            method='GET',
+            resource_path='/api/v2/users/me/simulation-jobs',
             path_params=_path_params,
             query_params=_query_params,
             header_params=_header_params,

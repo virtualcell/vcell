@@ -34,6 +34,7 @@ from vcell_client.models.curve import Curve
 from vcell_client.models.curve_selection_info import CurveSelectionInfo
 from vcell_client.models.data_identifier import DataIdentifier
 from vcell_client.models.detailed_state import DetailedState
+from vcell_client.models.document_link import DocumentLink
 from vcell_client.models.domain import Domain
 from vcell_client.models.export_event import ExportEvent
 from vcell_client.models.export_progress_type import ExportProgressType
@@ -87,7 +88,9 @@ from vcell_client.models.sampled_curve import SampledCurve
 from vcell_client.models.scheduler_status import SchedulerStatus
 from vcell_client.models.simulation_execution_status_record import SimulationExecutionStatusRecord
 from vcell_client.models.simulation_job import SimulationJob
+from vcell_client.models.simulation_job_page import SimulationJobPage
 from vcell_client.models.simulation_job_status_record import SimulationJobStatusRecord
+from vcell_client.models.simulation_job_summary import SimulationJobSummary
 from vcell_client.models.simulation_message import SimulationMessage
 from vcell_client.models.simulation_queue_entry_status_record import SimulationQueueEntryStatusRecord
 from vcell_client.models.simulation_queue_id import SimulationQueueID

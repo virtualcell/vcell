@@ -17,6 +17,7 @@ import org.vcell.restclient.ApiException;
 import org.vcell.restclient.ApiResponse;
 import org.vcell.restclient.Pair;
 
+import java.time.OffsetDateTime;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -153,6 +154,112 @@ public class SimulationsApi {
         .replace("{requestId}", ApiClient.urlEncode(requestId.toString()));
 
     localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Accept", "application/json, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * List your simulation jobs
+   * Returns the signed-in user&#39;s simulation jobs: one item per job (one point of a parameter scan of one run), with its simulation and the latest document that links it. Newest first, by submit date and then by job; a page holds at most &#39;limit&#39; jobs (default 100, at most 500). To read the next page, pass the response&#39;s nextCursor as &#39;cursor&#39; with the same filters; nextCursor is null on the last page. A page can hold fewer jobs than &#39;limit&#39;, even none, while nextCursor is not null (a stored job this server cannot read is left out), so page until nextCursor is null. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Requires a signed-in user with a linked VCell account, and returns only jobs of simulations that user owns; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
+   * @param cursor Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page. (optional)
+   * @param hasData Only jobs that have (true) or have not (false) written results that can be read. (optional)
+   * @param limit The most jobs on one page, from 1 to 500. (optional, default to 100)
+   * @param simulationId Only jobs of this simulation. (optional)
+   * @param state Only jobs in one of these states; repeat the parameter for several (state&#x3D;running&amp;state&#x3D;queued). Default: all states. (optional
+   * @param submittedFrom Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds. (optional)
+   * @param submittedTo Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999). (optional)
+   * @return org.vcell.api.dto.simulations.SimulationJobPage
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.simulations.SimulationJobPage listMySimulationJobs(String cursor, Boolean hasData, Integer limit, String simulationId, List<org.vcell.api.dto.simulations.JobState> state, OffsetDateTime submittedFrom, OffsetDateTime submittedTo) throws ApiException {
+    ApiResponse<org.vcell.api.dto.simulations.SimulationJobPage> localVarResponse = listMySimulationJobsWithHttpInfo(cursor, hasData, limit, simulationId, state, submittedFrom, submittedTo);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * List your simulation jobs
+   * Returns the signed-in user&#39;s simulation jobs: one item per job (one point of a parameter scan of one run), with its simulation and the latest document that links it. Newest first, by submit date and then by job; a page holds at most &#39;limit&#39; jobs (default 100, at most 500). To read the next page, pass the response&#39;s nextCursor as &#39;cursor&#39; with the same filters; nextCursor is null on the last page. A page can hold fewer jobs than &#39;limit&#39;, even none, while nextCursor is not null (a stored job this server cannot read is left out), so page until nextCursor is null. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Requires a signed-in user with a linked VCell account, and returns only jobs of simulations that user owns; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
+   * @param cursor Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page. (optional)
+   * @param hasData Only jobs that have (true) or have not (false) written results that can be read. (optional)
+   * @param limit The most jobs on one page, from 1 to 500. (optional, default to 100)
+   * @param simulationId Only jobs of this simulation. (optional)
+   * @param state Only jobs in one of these states; repeat the parameter for several (state&#x3D;running&amp;state&#x3D;queued). Default: all states. (optional
+   * @param submittedFrom Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds. (optional)
+   * @param submittedTo Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999). (optional)
+   * @return ApiResponse&lt;org.vcell.api.dto.simulations.SimulationJobPage&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.simulations.SimulationJobPage> listMySimulationJobsWithHttpInfo(String cursor, Boolean hasData, Integer limit, String simulationId, List<org.vcell.api.dto.simulations.JobState> state, OffsetDateTime submittedFrom, OffsetDateTime submittedTo) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = listMySimulationJobsRequestBuilder(cursor, hasData, limit, simulationId, state, submittedFrom, submittedTo);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("listMySimulationJobs", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.simulations.SimulationJobPage>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.simulations.SimulationJobPage>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder listMySimulationJobsRequestBuilder(String cursor, Boolean hasData, Integer limit, String simulationId, List<org.vcell.api.dto.simulations.JobState> state, OffsetDateTime submittedFrom, OffsetDateTime submittedTo) throws ApiException {
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/users/me/simulation-jobs";
+
+    List<Pair> localVarQueryParams = new ArrayList<>();
+    StringJoiner localVarQueryStringJoiner = new StringJoiner("&");
+    String localVarQueryParameterBaseName;
+    localVarQueryParameterBaseName = "cursor";
+    localVarQueryParams.addAll(ApiClient.parameterToPairs("cursor", cursor));
+    localVarQueryParameterBaseName = "hasData";
+    localVarQueryParams.addAll(ApiClient.parameterToPairs("hasData", hasData));
+    localVarQueryParameterBaseName = "limit";
+    localVarQueryParams.addAll(ApiClient.parameterToPairs("limit", limit));
+    localVarQueryParameterBaseName = "simulationId";
+    localVarQueryParams.addAll(ApiClient.parameterToPairs("simulationId", simulationId));
+    localVarQueryParameterBaseName = "state";
+    localVarQueryParams.addAll(ApiClient.parameterToPairs("multi", "state", state));
+    localVarQueryParameterBaseName = "submittedFrom";
+    localVarQueryParams.addAll(ApiClient.parameterToPairs("submittedFrom", submittedFrom));
+    localVarQueryParameterBaseName = "submittedTo";
+    localVarQueryParams.addAll(ApiClient.parameterToPairs("submittedTo", submittedTo));
+
+    if (!localVarQueryParams.isEmpty() || localVarQueryStringJoiner.length() != 0) {
+      StringJoiner queryJoiner = new StringJoiner("&");
+      localVarQueryParams.forEach(p -> queryJoiner.add(p.getName() + '=' + p.getValue()));
+      if (localVarQueryStringJoiner.length() != 0) {
+        queryJoiner.add(localVarQueryStringJoiner.toString());
+      }
+      localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath + '?' + queryJoiner.toString()));
+    } else {
+      localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+    }
 
     localVarRequestBuilder.header("Accept", "application/json, application/problem+json");
 

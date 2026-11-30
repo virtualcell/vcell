@@ -19,7 +19,11 @@ import { CustomHttpParameterCodec }                          from '../encoder';
 import { Observable }                                        from 'rxjs';
 
 // @ts-ignore
+import { JobState } from '../model/job-state';
+// @ts-ignore
 import { Problem } from '../model/problem';
+// @ts-ignore
+import { SimulationJobPage } from '../model/simulation-job-page';
 // @ts-ignore
 import { SimulationRun } from '../model/simulation-run';
 // @ts-ignore
@@ -159,6 +163,108 @@ export class SimulationsService implements SimulationsServiceInterface {
         return this.httpClient.request<SimulationRunRequest>('get', `${this.configuration.basePath}${localVarPath}`,
             {
                 context: localVarHttpContext,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
+     * List your simulation jobs
+     * Returns the signed-in user\&#39;s simulation jobs: one item per job (one point of a parameter scan of one run), with its simulation and the latest document that links it. Newest first, by submit date and then by job; a page holds at most \&#39;limit\&#39; jobs (default 100, at most 500). To read the next page, pass the response\&#39;s nextCursor as \&#39;cursor\&#39; with the same filters; nextCursor is null on the last page. A page can hold fewer jobs than \&#39;limit\&#39;, even none, while nextCursor is not null (a stored job this server cannot read is left out), so page until nextCursor is null. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Requires a signed-in user with a linked VCell account, and returns only jobs of simulations that user owns; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
+     * @param cursor Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.
+     * @param hasData Only jobs that have (true) or have not (false) written results that can be read.
+     * @param limit The most jobs on one page, from 1 to 500.
+     * @param simulationId Only jobs of this simulation.
+     * @param state Only jobs in one of these states; repeat the parameter for several (state&#x3D;running&amp;state&#x3D;queued). Default: all states.
+     * @param submittedFrom Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds.
+     * @param submittedTo Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public listMySimulationJobs(cursor?: string, hasData?: boolean, limit?: number, simulationId?: string, state?: Array<JobState>, submittedFrom?: string, submittedTo?: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<SimulationJobPage>;
+    public listMySimulationJobs(cursor?: string, hasData?: boolean, limit?: number, simulationId?: string, state?: Array<JobState>, submittedFrom?: string, submittedTo?: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<SimulationJobPage>>;
+    public listMySimulationJobs(cursor?: string, hasData?: boolean, limit?: number, simulationId?: string, state?: Array<JobState>, submittedFrom?: string, submittedTo?: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<SimulationJobPage>>;
+    public listMySimulationJobs(cursor?: string, hasData?: boolean, limit?: number, simulationId?: string, state?: Array<JobState>, submittedFrom?: string, submittedTo?: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+
+        let localVarQueryParameters = new HttpParams({encoder: this.encoder});
+        if (cursor !== undefined && cursor !== null) {
+          localVarQueryParameters = this.addToHttpParams(localVarQueryParameters,
+            <any>cursor, 'cursor');
+        }
+        if (hasData !== undefined && hasData !== null) {
+          localVarQueryParameters = this.addToHttpParams(localVarQueryParameters,
+            <any>hasData, 'hasData');
+        }
+        if (limit !== undefined && limit !== null) {
+          localVarQueryParameters = this.addToHttpParams(localVarQueryParameters,
+            <any>limit, 'limit');
+        }
+        if (simulationId !== undefined && simulationId !== null) {
+          localVarQueryParameters = this.addToHttpParams(localVarQueryParameters,
+            <any>simulationId, 'simulationId');
+        }
+        if (state) {
+            state.forEach((element) => {
+                localVarQueryParameters = this.addToHttpParams(localVarQueryParameters,
+                  <any>element, 'state');
+            })
+        }
+        if (submittedFrom !== undefined && submittedFrom !== null) {
+          localVarQueryParameters = this.addToHttpParams(localVarQueryParameters,
+            <any>submittedFrom, 'submittedFrom');
+        }
+        if (submittedTo !== undefined && submittedTo !== null) {
+          localVarQueryParameters = this.addToHttpParams(localVarQueryParameters,
+            <any>submittedTo, 'submittedTo');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/json',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/users/me/simulation-jobs`;
+        return this.httpClient.request<SimulationJobPage>('get', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                params: localVarQueryParameters,
                 responseType: <any>responseType_,
                 withCredentials: this.configuration.withCredentials,
                 headers: localVarHeaders,

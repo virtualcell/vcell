@@ -45,7 +45,7 @@ import org.vcell.util.document.User;
  * listed there only once its last endpoints (step 7) are built (design §4.1).
  */
 @Path(ApiV2.PATH + "/simulations/{simulationId}")
-@Tag(name = ApiV2.TAG_SIMULATIONS, description = "Running simulations: start and stop runs, and follow them.")
+@Tag(name = ApiV2.TAG_SIMULATIONS, description = "Simulations: start and stop runs, follow them, and list their jobs.")
 @Authenticated
 public class SimulationRunsResource {
 

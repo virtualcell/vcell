@@ -2,6 +2,7 @@
 .gitignore
 README.md
 docs/AccesTokenRepresentationRecord.md
+docs/AdminApi.md
 docs/AdminResourceApi.md
 docs/AnalyticCurve.md
 docs/AnnotatedFunctionDTO.md
@@ -25,6 +26,7 @@ docs/Curve.md
 docs/CurveSelectionInfo.md
 docs/DataIdentifier.md
 docs/DetailedState.md
+docs/DocumentLink.md
 docs/Domain.md
 docs/ExportEvent.md
 docs/ExportProgressType.md
@@ -86,7 +88,9 @@ docs/SchedulerStatus.md
 docs/ServerApi.md
 docs/SimulationExecutionStatusRecord.md
 docs/SimulationJob.md
+docs/SimulationJobPage.md
 docs/SimulationJobStatusRecord.md
+docs/SimulationJobSummary.md
 docs/SimulationMessage.md
 docs/SimulationQueueEntryStatusRecord.md
 docs/SimulationQueueID.md
@@ -129,7 +133,9 @@ docs/Vcellopt.md
 docs/VcelloptStatus.md
 docs/VersionRep.md
 test/__init__.py
+test/test_admin_api.py
 test/test_capabilities.py
+test/test_document_link.py
 test/test_field_error.py
 test/test_job_state.py
 test/test_preference.py
@@ -139,6 +145,8 @@ test/test_run_request_kind.py
 test/test_run_request_state.py
 test/test_server_api.py
 test/test_simulation_job.py
+test/test_simulation_job_page.py
+test/test_simulation_job_summary.py
 test/test_simulation_run.py
 test/test_simulation_run_request.py
 test/test_simulation_state.py
@@ -147,6 +155,7 @@ test/test_users_accounts_api.py
 tox.ini
 vcell_client/__init__.py
 vcell_client/api/__init__.py
+vcell_client/api/admin_api.py
 vcell_client/api/admin_resource_api.py
 vcell_client/api/bio_model_resource_api.py
 vcell_client/api/export_resource_api.py
@@ -191,6 +200,7 @@ vcell_client/models/curve.py
 vcell_client/models/curve_selection_info.py
 vcell_client/models/data_identifier.py
 vcell_client/models/detailed_state.py
+vcell_client/models/document_link.py
 vcell_client/models/domain.py
 vcell_client/models/export_event.py
 vcell_client/models/export_progress_type.py
@@ -243,7 +253,9 @@ vcell_client/models/sampled_curve.py
 vcell_client/models/scheduler_status.py
 vcell_client/models/simulation_execution_status_record.py
 vcell_client/models/simulation_job.py
+vcell_client/models/simulation_job_page.py
 vcell_client/models/simulation_job_status_record.py
+vcell_client/models/simulation_job_summary.py
 vcell_client/models/simulation_message.py
 vcell_client/models/simulation_queue_entry_status_record.py
 vcell_client/models/simulation_queue_id.py
