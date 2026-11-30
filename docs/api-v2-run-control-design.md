@@ -13,7 +13,8 @@ fallback in `LocalUserMetaDbServerMessaging`).
 It covers the plan's three §4 groups: **Simulation run control** (RPC S1, S2), **Simulation status and
 jobs** (S3, S4; v0 `/simstatus`, `/simtask`, `/admin/jobs`) and **Events** (v0 `/events`; D-13 is
 decided). §6 lists every decision with a recommended default, and the two questions the lead architect decided
-(2026-11-28: starts and stops go through a request table read by sched).
+(2026-11-28: starts and stops go through a request table read by sched). §6.1 defaults are in force unless the lead
+architect overturns them.
 
 Line numbers are from `master` at `8f8a7d1a57`, the pilot branch at `bd72c0f43d` and pyvcell's `main`. Where
 a behaviour was read from code and not run, the text says so.
@@ -353,9 +354,11 @@ database, never from the request.
   (style §8.3).
 - **#5/#6 check the document, not each simulation.** Reading the document version grants reach to every
   simulation it links, which is exactly the §10.4 rule, in one check.
-- **Admin role.** Until the `SecurityIdentityAugmentor` of style §10.7 exists, admin is checked in
-  `Callers` against the database's `admins` special users, like `DBTopLevel.mayRunTestSuiteOP`
-  (`docs/database-design-patterns.md`, "Administrative operations"), never from a token claim.
+- **Admin role.** Decided from the database's `admins` special users, never from a token claim. All `/api/v2`
+  admin checks go through `AccessPolicy.isAdmin` (#2315); `Callers.isAdmin` delegates to it. Admin status is
+  cached for 60 s, so granting or revoking admin takes effect within a minute (accepted by the lead architect
+  2026-11-30). Sched's per-scan exemption (`RunRequestProcessor.isAdmin`) and v1's usage summary
+  (`AdminRestService`) keep their own checks until changed under the sched review gate or retired with v1.
 
 ### 2.5 Idempotency and retries
 
@@ -371,55 +374,6 @@ database, never from the request.
   - stopping an ended run changes nothing and answers `200` with the run.
 - **Desktop fallback (§4.1):** never retries a start or stop over RPC after an ambiguous failure (timeout,
   5xx). Only an unambiguous "this server has no v2 run control" switches it to RPC.
-
-### 2.7 As built in step 5a (run control: #1, #3, #12; #2316)
-
-`org.vcell.restq.v2.simulations` (`SimulationRunsResource`, `SimulationRunsService`, `RunTasks`); mappers
-`RunRequestMapper` and `SimulationIds` in `vcell-api-mapping`. Starts and stops are recorded through v1's writer
-(`SimulationRestService.recordStartRequest`, `cancelPendingStarts`, `recordStopRequest`), so v1 and v2 share one write
-path and its checks. Where it differs from §2.1–§2.5, or settles what they leave open:
-
-- **Callers who may not act get `404`, reachable or not.** §2.4 answers `403` to a group member or to anyone for
-  a public model; telling them from callers who cannot see the simulation needs `AccessPolicy.canReadResults`
-  (style §10.4), built in its own step. Until then they are answered as callers who cannot see it, which reveals
-  nothing; the access-matrix test marks those rows.
-- **Admin.** Every admin check goes through `AccessPolicy.isAdmin` (#2315): listed in the database's `admins`
-  special users (lead architect, 2026-11-30: no elevation for now). v2 reaches it through `Callers.isAdmin`, and v1's
-  per-scan exemption through the same bean, so no other admin query remains. An admin who is not the owner gets `403 forbidden` on a start,
-  may stop any run, and **may read any run request** (row 12 of §2.4 said `403`; the lead architect's instruction
-  for 5a allows it).
-- **Stop of the latest run**, in v1's order: first the simulation's pending starts are cancelled (a cancelled start
-  reads `cancelled` on #12), **then** the runs are read and the stop decided. If sched accepted a pending start
-  before it could be cancelled, that start made a newer run, and **that run is stopped**, as a v1 stop would (it
-  targets the latest run read after the cancel); the answer is the named run, ended, `200`. A newer run made with no
-  request (an RPC start) leaves the named run an older one. Otherwise a stop of the named run is recorded, unless one
-  of it is already pending **for this site**. A stop is recorded **even when the run has ended**, so sched clears
-  stray solver processes as RPC and v1 stops do ([`sched-run-request-proposal.md`](sched-run-request-proposal.md)
-  §3.2); the answer is then `200`, with `stopRequested` true while that stop is pending. (Order and site filter: review
-  of #2316, findings 1 and 2.)
-- **Stop of an older run** answers `200` with that run and records nothing. Its members are found by P5-1a's rule:
-  job 0's task of the run, and for each other job its latest task submitted in the same second as job 0's or later
-  and before job 0's next start (`RunTasks`; the processor's rule, with its limits). PostgreSQL drops the time of
-  day from these dates (#2310), so the rule is tested by the Fast `RunTasksTest`.
-- **Another site's latest run** is `409 wrong-site` at request time, whether or not it has ended, and no stop is
-  recorded; the simulation's pending starts are still cancelled first (review of #2316, finding 3).
-- **A never-ran simulation's pending start cannot be cancelled through v2**: there is no run id to name. v1 stop
-  still cancels it.
-- **Malformed ids** (`simulationId`, `requestId` not a key; `runId` not a non-negative `int`) are
-  `400 validation-failed` with `errors[]` code `invalid-id` (new `FieldError` code).
-- Every record of `org.vcell.api.dto.simulations` and `org.vcell.api.dto.events` omits null members
-  (`@JsonInclude(NON_NULL)`, as `Problem`): absent means null (style §2.2 rule 2). Not `UnknownEvent`, which is
-  client side only and never serialized. `SimulationRun.ownerId` and `ownerName` stay required: the server fills them
-  from the database's owner, and the mapper refuses a run without them.
-- **A stored request of a kind or state this server does not know** (a newer writer's row) reads `unknown` on #12
-  instead of failing (style §2.2 rule 1). `unknown` is therefore listed in the `RunRequestKind` and
-  `RunRequestState` schemas: the server sends it, unlike the other enums' client-only `UNKNOWN`.
-- **The per-scan admin exemption is asked only for a scan over the limit** (`SimulationRestService.AdminCheck`), as
-  before the shared writer, so an ordinary start makes no admin query.
-- `SimulationStatusMapper.toRunDto` takes the run id from job 0 (P5-1a), not from the highest task.
-- `Location` on #1 is a path (`/api/v2/simulations/{id}/run-requests/{requestId}`).
-- Phase 5's feature group is **not** in `GET /api/v2/capabilities`: it is added by the PR that completes step 7
-  (§4.1).
 
 ### 2.6 Job queries and pagination (D-11)
 
@@ -487,6 +441,57 @@ than the list above:
   declared nullable and sent as `null`. Step 4's other records will need the same choice when their endpoints are
   built.
 - **Capabilities.** Not listed in `GET /api/v2/capabilities` yet: Phase 5's feature group is added with step 7 (§7).
+
+### 2.7 As built in step 5a (run control: #1, #3, #12; #2316)
+
+`org.vcell.restq.v2.simulations` (`SimulationRunsResource`, `SimulationRunsService`, `RunTasks`); mappers
+`RunRequestMapper` and `SimulationIds` in `vcell-api-mapping`. Starts and stops are recorded through v1's writer
+(`SimulationRestService.recordStartRequest`, `cancelPendingStarts`, `recordStopRequest`), so v1 and v2 share one write
+path and its checks. Where it differs from §2.1–§2.5, or settles what they leave open:
+
+- **Callers who may not act get `404`, reachable or not.** §2.4 answers `403` to a group member or to anyone for
+  a public model; telling them from callers who cannot see the simulation needs `AccessPolicy.canReadResults`
+  (style §10.4), built in its own step. Until then they are answered as callers who cannot see it, which reveals
+  nothing; the access-matrix test marks those rows.
+- **Admin.** Every admin check goes through `AccessPolicy.isAdmin` (#2315): listed in the database's `admins`
+  special users (lead architect, 2026-11-30: no elevation for now). v2 reaches it through `Callers.isAdmin`, and v1's
+  per-scan exemption through the same bean. Two checks outside `/api/v2` remain: sched's per-scan exemption
+  (`RunRequestProcessor.isAdmin`) and v1's usage summary (`AdminRestService`), until changed under the sched review
+  gate or retired with v1 (§2.4). An admin who is not the owner gets `403 forbidden` on a start,
+  may stop any run, and **may read any run request** (row 12 of §2.4 said `403`; the lead architect's instruction
+  for 5a allows it).
+- **Stop of the latest run**, in v1's order: first the simulation's pending starts are cancelled (a cancelled start
+  reads `cancelled` on #12), **then** the runs are read and the stop decided. If sched accepted a pending start
+  before it could be cancelled, that start made a newer run, and **that run is stopped**, as a v1 stop would (it
+  targets the latest run read after the cancel); the answer is the named run, ended, `200`. A newer run made with no
+  request (an RPC start) leaves the named run an older one. Otherwise a stop of the named run is recorded, unless one
+  of it is already pending **for this site**. A stop is recorded **even when the run has ended**, so sched clears
+  stray solver processes as RPC and v1 stops do ([`sched-run-request-proposal.md`](sched-run-request-proposal.md)
+  §3.2); the answer is then `200`, with `stopRequested` true while that stop is pending. (Order and site filter: review
+  of #2316, findings 1 and 2.)
+- **Stop of an older run** answers `200` with that run and records nothing. Its members are found by P5-1a's rule:
+  job 0's task of the run, and for each other job its latest task submitted in the same second as job 0's or later
+  and before job 0's next start (`RunTasks`; the processor's rule, with its limits). PostgreSQL drops the time of
+  day from these dates (#2310), so the rule is tested by the Fast `RunTasksTest`.
+- **Another site's latest run** is `409 wrong-site` at request time, whether or not it has ended, and no stop is
+  recorded; the simulation's pending starts are still cancelled first (review of #2316, finding 3).
+- **A never-ran simulation's pending start cannot be cancelled through v2**: there is no run id to name. v1 stop
+  still cancels it.
+- **Malformed ids** (`simulationId`, `requestId` not a key; `runId` not a non-negative `int`) are
+  `400 validation-failed` with `errors[]` code `invalid-id` (new `FieldError` code).
+- Every record of `org.vcell.api.dto.simulations` and `org.vcell.api.dto.events` omits null members
+  (`@JsonInclude(NON_NULL)`, as `Problem`): absent means null (style §2.2 rule 2). Not `UnknownEvent`, which is
+  client side only and never serialized. `SimulationRun.ownerId` and `ownerName` stay required: the server fills them
+  from the database's owner, and the mapper refuses a run without them.
+- **A stored request of a kind or state this server does not know** (a newer writer's row) reads `unknown` on #12
+  instead of failing (style §2.2 rule 1). `unknown` is therefore listed in the `RunRequestKind` and
+  `RunRequestState` schemas: the server sends it, unlike the other enums' client-only `UNKNOWN`.
+- **The per-scan admin exemption is asked only for a scan over the limit** (`SimulationRestService.AdminCheck`), as
+  before the shared writer, so an ordinary start makes no admin query.
+- `SimulationStatusMapper.toRunDto` takes the run id from job 0 (P5-1a), not from the highest task.
+- `Location` on #1 is a path (`/api/v2/simulations/{id}/run-requests/{requestId}`).
+- Phase 5's feature group is **not** in `GET /api/v2/capabilities`: it is added by the PR that completes step 7
+  (§4.1).
 
 ---
 
@@ -917,7 +922,10 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
 | 10 | pyvcell (its own repo) | spec additions, regeneration, run-id waits, stop, fallback | ~300 | not started |
 
 - **Steps 2 and 3 can ship before any v2 endpoint.** They fix v1 for pyvcell and make sched write the log.
+- **Built out of order:** steps 5a and 6 were built ahead of 3 and 5b (5b waited for `AccessPolicy`, #2315).
 - **Steps 5–7 reach a server release together, and step 7 adds Phase 5's feature group to
-  `/api/v2/capabilities`.**
+  `/api/v2/capabilities`.** "A server release" here means the prod release (R3, plan §5.1). Dev releases may carry
+  built steps before then, hidden because the feature group is not yet in `/capabilities` (default taken 2026-11-30;
+  the lead architect may overturn).
 - **Step 8 ships to prod only with that server release** (plan §5.1, rule 3).
 - **Retiring v0 `/events` and the S1-S4 handlers** follows plan Phases 7-8, on telemetry.
