@@ -10,8 +10,8 @@ Phase 3 design (`docs/api-v2-dataset-metadata-design.md`, PR #2279).
 
 It covers the plan's §4 groups **Document sharing** (B19–B22), **Curation** (B2), **References** (B6),
 **Species and reaction dictionary** (B8–B10, B12, B13, B18), **Simulation document** (B15) and **Testing framework**
-(B5, B16, B17, decided by D-21). §6 lists every decision with a recommended default, and the two questions that
-have none.
+(B5, B16, B17, decided by D-21). §6 lists every decision with a recommended default, and the questions for the lead
+architect.
 
 Line numbers are from `master` at `950d3d0b8e`. Where a behaviour was read from code and not run, the text says so.
 
@@ -20,8 +20,8 @@ Line numbers are from `master` at `950d3d0b8e`. Where a behaviour was read from 
 callers changed the work list: two of the inventory's "live" dictionary methods (B8, B10) have no caller in the
 current desktop, `getSimulationXML` (B15) is used only by the testing framework, and one user-facing operation
 (picking the geometry of another model) travels inside the testing-framework call `doTestSuiteOP` (B5). So Phase 4
-proposes **21 operations in six groups** (§2), leaves B8, B10, B15 and the testing framework out, and builds on the
-`AccessPolicy` step that is being considered ahead of Phase 3.
+proposes **21 operations in six groups** (§2), leaves the testing framework out (D-21), recommends leaving B8, B10
+and B15 out too (scope decisions for the lead architect, §6.2 Q-4, Q-5), and builds on the `AccessPolicy` (#2315).
 
 ---
 
@@ -75,9 +75,10 @@ only the support checkbox enabled ("grant support access" from a support request
 can read the document (RPC `getVersionInfos`, and v1's `GroupAccessRep`,
 `vcell-rest/.../handlers/dto/GroupAccessRep.java:39-66`, which also lists hidden members with a flag).
 
-**Support access.** A user with the `vcellSupport` claim can read documents shared with the support account
-(`DatabasePolicySQL.getVTableDirectSelectClause`, `vcell-server/.../modeldb/DatabasePolicySQL.java:306-336`). The
-v2 `AccessPolicy` must keep that rule.
+**Support access.** Today a user with the `vcellSupport` claim can read documents shared with the support account
+(`DatabasePolicySQL.getVTableDirectSelectClause`, `vcell-server/.../modeldb/DatabasePolicySQL.java:306-336`). v2
+has no support-staff read path (style §10.4, decided 2026-11-30), and `AccessPolicy` has none: a document shared
+with the support account is readable by that account as by any group member, and the claim grants nothing more.
 
 ### 1.2 Curation (B2)
 
@@ -174,9 +175,10 @@ otherwise an admin-only endpoint later.
 - `Callers.requireLinkedUser` (`vcell-rest/.../v2/auth/Callers.java:29-48`) returns the linked `User`, without
   database claims. `DbDriver.curate` checks `SpecialUser` claims (§1.2), so the v2 service must build the caller's
   claims **from the database** (style §10.7), never from the token.
-- **No `AccessPolicy` exists yet** (style §10.2). The lead architect is considering it as its own step ahead of
-  Phase 3. Phase 4 needs from it: `canReadDocument` (owner, `GroupAccess`, public, the support rule of §1.1),
-  `isOwner`, roles from the database, and reachability for geometries and reactions (style §10.4).
+- **`AccessPolicy` exists** (`vcell-server/.../org/vcell/access/AccessPolicy.java`, #2315; style §10.2). It has
+  `canReadBioModel` and `canReadMathModel` (owner, `GroupAccess`, public; no support rule, §1.1), `canReadResults`
+  (reachability, style §10.4) and `isAdmin` (the database `admins` claim). It has no rule yet for geometries and
+  images, for a reaction's model, or for the `publicationEditors` role, which Phase 4 also needs (§6.2 Q-1).
 - The v1 summary endpoints the desktop already uses (`GET /api/v1/bioModel/{id}/summary` and the MathModel,
   geometry and image equivalents; LUMDSM:271, :421, :643) map to `VersionInfo` in `DtoModelTransforms`.
 
@@ -209,8 +211,9 @@ and `org.vcell.api.dto.dictionary`; mappers in `org.vcell.api.mapping.documents`
 | 20 | `GET /api/v2/reactions` | `listModelReactions` | `200` `ModelReactionPage` | B18, B13 |
 | 21 | `GET /api/v2/reactions/{reactionId}/model` | `getModelReactionModelVcml` | `200` VCML (`Model` element) | B12 |
 
-Twenty-one operations on 15 paths. Not ported: B8, B10 (no live caller, P4-14), B15 and the testing framework
-(D-21, P4-13), and the document search of B9 (b), which waits for the v2 BioModel list (P4-18).
+Twenty-one operations on 15 paths. Not ported: the testing framework (D-21); B8, B10 (no live caller) and B15, if
+the lead architect agrees (§6.2 Q-4, Q-5); and the document search of B9 (b), which waits for the v2 BioModel list
+(P4-18).
 
 Notes:
 
@@ -355,7 +358,7 @@ database" rule 5) maps to `404 not-found`.
 
 Resolution: endpoints that admit anonymous callers resolve an optional user; the others are `@Authenticated` +
 `Callers.requireLinkedUser` (style §10.7). "Readable" is the `AccessPolicy` rule for the object: owner, a member of
-its `GroupAccess`, public, the support rule (§1.1), and for geometries and images also reachability through a
+its `GroupAccess`, public, and for geometries and images also reachability through a
 document version that links them (style §10.4). Roles come from the database. Admin means the database `admins`
 claim.
 
@@ -529,7 +532,8 @@ telemetry by client version shows no calls (D-24, Phase 7).
   - an owner's private, shared, public and published BioModel versions, and the same for a MathModel, a geometry
     and an image;
   - a geometry reachable only through another user's public BioModel;
-  - a group member; a user with the `vcellSupport` claim and a document shared with the support account; users
+  - a group member; a user with the `vcellSupport` claim and a document shared with the support account (the claim grants no
+    read, §1.1); users
     with `admins` and with `publicationEditors` (set in the test database, style §10.7); an unlinked login;
   - field data used by a private model, and an orphaned simulation row that still refers to it;
   - a small dictionary (two compounds, enzymes and proteins with aliases, one bound in the owner's model, one in
@@ -598,9 +602,7 @@ telemetry by client version shows no calls (D-24, Phase 7).
 | P4-9 | References shape | flat, paginated list of referencing versions; unreadable ones filtered and counted for the owner | what both dialogs build; today's all-or-nothing failure hides the readable ones |
 | P4-10 | Writes inside reads | none: #14 does not sweep orphans; they are reported (`hasUnlinkedReferences`) and left to the daily cleanup | `GET` is safe (style §1.1); the RPC path keeps its sweep for released clients |
 | P4-11 | `ModelGeometryOP` | its own document endpoints (#15/#16), in Phase 4 | a user operation that only rides the testing-framework call; moving it lets D-21's telemetry test mean what it says |
-| P4-12 | D-21's telemetry test for B5 | count `doTestSuiteOP` only from the test account and admins (`user.name`) until #15/#16 ship to prod | ordinary users' geometry lookups would otherwise keep the testing framework alive forever |
-| P4-13 | B15 `getSimulationXML` | not ported; it follows the testing framework under D-21 | testing-framework-only caller (§1.5); a public simulation document, if wanted later, is designed with reachability |
-| P4-14 | B8, B10 | not ported; their client stubs are deleted with D-21's dead stubs, after a telemetry check | no live caller (§1.4); B8 is a write behind a read name |
+| P4-12–P4-14 | _moved to §6.2 as Q-3–Q-5 (review round 4): scope decisions, not defaults_ | | |
 | P4-15 | Dictionary resources | three typed collections; `q` + repeated `field` + `scope` filter; keyset by entry id; min pattern length 2 | different fields per type (style §1.3); filters, not modes; bounded searches |
 | P4-16 | Reactions | one collection for B18 and B13 (`id` filter, max 200); items carry B13's fields | one response type; the wizard's second call becomes optional |
 | P4-17 | B12 content | the physiology VCML of the containing BioModel version, as today, after a reachability check | same bytes the caller could open; a reaction-only extract changes what the wizard rebinds |
@@ -614,13 +616,22 @@ telemetry by client version shows no calls (D-24, Phase 7).
 | P4-25 | Limits | ≤100 `sharedWith`; references 100/500; dictionary and reactions 200/1000; `id` ≤200 | bounded collections (style §8.3); dictionary default matches today's 200 |
 | P4-26 | `412` | add `precondition-failed` (412) to the catalogue | style §9.2 lists `412`; the catalogue has no entry yet |
 
-### 6.2 Open questions (no defensible default)
+### 6.2 Open questions for the lead architect
 
-**Q-1. Where Phase 4's access rules live, given the `AccessPolicy` step.** Phase 4 needs `canReadDocument` (with
-the support rule), owner checks, database roles, and reachability for geometries and for reactions' models
-(§1.7). If the `AccessPolicy` step ahead of Phase 3 covers documents and geometries, Phase 4 adds only the reaction
-rule; if it covers results only (#2279's `canReadResults`), Phase 4's step 3 has to add the document rules first.
-Which scope the lead architect gives that step decides Phase 4's first code PR.
+Q-2 has no defensible default; the others carry a recommendation. Q-3 to Q-5 were defaults in §6.1 until review
+round 4 moved them here: they change D-21's telemetry test or leave out methods that the inventory lists as live and
+D-21 does not cut, so they are scope decisions, not defaults.
+
+**Q-1. How Phase 4 reaches the objects `AccessPolicy` does not cover.** `AccessPolicy` (#2315, §1.7) covers
+documents: `canReadBioModel` and `canReadMathModel` serve the document access, curation and document-geometry
+endpoints (#1–#4, #9–#12, #15, #16), and `isAdmin` the admin column of §2.5. It has no rule for **geometries and
+images** (their own access **or** reachability through a document version that links them, style §10.4: #5–#8,
+#13), for **a reaction's model** (reachability through the BioModel version that contains the reaction: #20, #21), or
+for the **`publicationEditors` role** (#10, #12). The question is how those are reached. Options: (A) one PR, before
+step 3, adds them all to `AccessPolicy`, with the same pre-merge correctness review as #2315; (B) each Phase 4 step
+adds to `AccessPolicy` the rule it needs. Either way the rules live in `AccessPolicy` (style §10.2), never in an
+endpoint. _Recommendation:_ (A), so the inner-object rule of style §10.4 is set and reviewed once. If reachability
+through the link tables needs indexes, they are shared-database DDL and need the lead architect's OK first.
 
 **Q-2. Should the owner keep a "Publish" action at all?** Two rules set the same flag today (§1.2): owner-publish
 (owner with the `publicationEditors` claim, archived and public first) and curator-publish through v1 publications
@@ -628,6 +639,23 @@ Which scope the lead architect gives that step decides Phase 4's first code PR.
 curation process intends. Options: (A) keep both, as P4-8 proposes; (B) v2 drops owner-publish, and the desktop's
 Publish menu sends users to the publication workflow; (C) one rule for both paths. This changes a user-facing
 workflow, so it needs the lead architect's ruling.
+
+**Q-3 (was P4-12). D-21's telemetry test for B5.** D-21 drops the testing framework if prod telemetry shows no calls
+for 30 days, but `doTestSuiteOP` also carries `ModelGeometryOP`, which ordinary users make (§1.6), so the test as
+written can never pass. Options: (A) count `doTestSuiteOP` only from the test account and admins (`user.name`) until
+#15/#16 ship to prod; (B) keep D-21's test as written and start its 30 days only after #15/#16 reach prod and the
+desktops that still send `ModelGeometryOP` are retired. _Recommendation:_ (A); otherwise ordinary users' geometry
+lookups keep the testing framework alive indefinitely. It changes the wording of a decided rule (D-21), so it needs the
+lead architect's ruling.
+
+**Q-4 (was P4-13). B15 `getSimulationXML`.** The inventory lists it as live (loading a simulation from the job
+list); its only desktop caller is the testing framework (§1.5). _Recommendation:_ not ported; it follows the testing
+framework under D-21. A public simulation document, if wanted later, is designed with reachability (style §10.4).
+
+**Q-5 (was P4-14). B8 `getBoundSpecies`, B10 `getDictionaryReactions`.** The inventory lists both as live; neither
+has a caller in the current desktop (§1.4), and B8 is a write behind a read name. _Recommendation:_ not ported; their
+client stubs are deleted with D-21's dead stubs (step 8), if step 1's telemetry shows no current or released client
+calls them.
 
 ---
 
@@ -641,12 +669,12 @@ areas).
 |---|---|---|---|
 | 1 | Characterize today | the §5.3 tests; read-only counts on dev: hidden group members, documents shared with the support account, documents whose stored VCML cache is older than a sharing change; telemetry on dev by method and client version for every Phase 4 method, `doTestSuiteOP` split by caller class, and B8/B10 | ~300 |
 | 2 | DTOs and mappers | `org.vcell.api.dto.documents` and `.dictionary`, catalogue entries (`document-published`, `curation-transition`, `precondition-failed`), mappers and round trips, the **Dictionary** tag | ~700 |
-| 3 | Sharing | #1–#8, `DbDriver.groupReplace` and its PostgreSQL and `Oracle_IT` tests, the §5.2 equivalence test, access-matrix and error tests, regenerated spec and clients; feature group `documents.access`. **Depends on Q-1:** the document rules of the `AccessPolicy` | ~900 |
-| 4 | Curation | #9–#12 through `DatabaseServerImpl.curate` with database claims; tests; `documents.curation` | ~400 |
+| 3 | Sharing | #1–#8, `DbDriver.groupReplace` and its PostgreSQL and `Oracle_IT` tests, the §5.2 equivalence test, access-matrix and error tests, regenerated spec and clients; feature group `documents.access`. **Depends on Q-1** for geometries and images (#5–#8); the document rules exist in `AccessPolicy` | ~900 |
+| 4 | Curation | #9–#12 through `DatabaseServerImpl.curate` with database claims; tests; `documents.curation`. **Needs a pre-merge correctness review** (plan §5.2 risky area "in-place edits of saved document rows"): it edits a saved version's row in place (`versionFlag`), so the matching cached VCML row must be cleared in the same transaction, as `DbDriver.curate` does inside `DBTopLevel.curate`'s (`docs/database-design-patterns.md`, "Cached VCML") | ~400 |
 | 5 | References and document geometries | #13–#16, the flattened reference query with keyset paging, no sweep; tests; `documents.references`, `documents.geometries` | ~700 |
 | 6 | Dictionary and reactions | #17–#21, pattern handling, keyset paging, reaction reachability; equivalence tests; dev timing of the slowest searches recorded here; `dictionary.species`, `dictionary.reactions` | ~1,000 |
 | 7 | Desktop | facade switches, `replaceAccess`, flat reference lists with the RPC helper, capability checks, fallback rules; facade tests; debug-bridge check on dev | ~900 |
-| 8 | Dead stubs | delete the B8 and B10 client stubs (and CDM/`DocumentManager` methods) with D-21's dead stubs, if step 1's telemetry shows no current client calls them | ~150 |
+| 8 | Dead stubs | **only if Q-5 is answered as recommended:** delete the B8 and B10 client stubs (and CDM/`DocumentManager` methods) with D-21's dead stubs, if step 1's telemetry shows no current client calls them | ~150 |
 
 - **Steps 3–6 can merge in any order after step 2**; each adds its own feature group, so the desktop (step 7)
   switches each group as its server side exists.
