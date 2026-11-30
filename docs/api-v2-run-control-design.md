@@ -799,7 +799,7 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
 |---|---|---|---|
 | 1 | Characterize today | the two §5.2 tests (v1 stop overwritten, `All`-addressed aborts), marked expected-to-fail where they fail | ~300 |
 | 2 | One state machine | `SimulationRunControl` (start: scan count, limit, owner from DB) in vcell-server; `vc_simrunrequest` (start and stop, v2 only) + sched pass + Oracle DDL; v1 unchanged. **Behind the §4.3 review gate.** §5.2 tests pass | ~700 added, ~800 deleted |
-| 3 | Event log store | `EventLogTable`, DbDriver/TopLevel methods (insert with the status update; poll; cleanup), multi-column index helper, `init.sql` regenerated, Oracle DDL, sched writes `simulation-job` events (with JMS unchanged), cleanup job; §5.4 store tests | ~700 |
+| 3 | Event log store | `EventLogTable`, DbDriver/TopLevel methods (insert with the status update; poll; cleanup), multi-column index helper, `init.sql` regenerated, Oracle DDL, sched writes `simulation-job` events (with JMS unchanged), cleanup job; §5.4 store tests. **Proposed in [`sched-event-log-proposal.md`](sched-event-log-proposal.md) (behind the §4.3 review gate).** | ~700 |
 | 4 | DTOs and mappers | `org.vcell.api.dto.simulations`/`events` records, catalogue entries, mappers and round-trip tests; style guide amendments (§1.1 stop action, §9.2 `410`, D-11 rule) | ~700 |
 | 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients | ~1,000 |
 | 6 | Job queries | #7, #8 with keyset paging and admin check; tests | ~500 |
