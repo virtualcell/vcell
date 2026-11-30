@@ -96,7 +96,7 @@ int executeUpdate(Connection con, String sql, boolean zeroRowsExpected) throws S
         int numRecordsChanged = s.executeUpdate(sql); // jcs: added logging
         if (numRecordsChanged == 0 && zeroRowsExpected) {
             if (lg.isDebugEnabled()) {
-                lg.debug("0 records changed (refused by the done-is-final guard): " + sql);
+                lg.debug("0 records changed (the job is done or the row is missing; the caller handles it): " + sql);
             }
         } else if (numRecordsChanged != 1) {
             lg.error(numRecordsChanged + " records changed: " + sql, new DbDriver.StackTraceGenerationException());

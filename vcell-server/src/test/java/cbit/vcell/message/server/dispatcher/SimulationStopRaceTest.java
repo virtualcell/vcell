@@ -59,6 +59,10 @@ public class SimulationStopRaceTest {
 	static class ScanDB extends MockSimulationDB {
 		final int finishingJob;
 		boolean getActiveJobsFails;
+		/** job whose first STOPPED write is refused although it is still active (sched's cache was stale) */
+		int staleOnceJob = -1;
+		/** job that a new start replaces with a newer task right after the stop reads the active jobs */
+		int restartedJob = -1;
 
 		ScanDB(int jobCount, int finishingJob) throws Exception {
 			this.finishingJob = finishingJob;
@@ -79,24 +83,78 @@ public class SimulationStopRaceTest {
 			if (getActiveJobsFails) {
 				throw new SQLException("database unavailable");
 			}
-			SimulationJobStatus[] active = super.getActiveJobs(vcellServerID);
+			List<SimulationJobStatus> activeList = new ArrayList<>();
+			for (SimulationJobStatus r : rows) if (r.getSchedulerStatus().isActive()) activeList.add(r);
+			SimulationJobStatus[] active = activeList.toArray(new SimulationJobStatus[0]);
 			if (finishingJob >= 0) {
-				super.updateSimulationJobStatus(row(finishingJob, SchedulerStatus.COMPLETED), null);
+				replaceRow(row(finishingJob, SchedulerStatus.COMPLETED));
+			}
+			if (restartedJob >= 0) {
+				replaceRow(row(restartedJob, SchedulerStatus.COMPLETED));
+				Date later = new Date(System.currentTimeMillis() + 1000);
+				rows.add(new SimulationJobStatus(VCellServerID.getSystemServerID(), simID, restartedJob, later,
+						SchedulerStatus.WAITING, taskID + 16, SimulationMessage.MESSAGE_JOB_WAITING, null,
+						new SimulationExecutionStatus(null, null, later, null, false, null)));
 			}
 			return active;
 		}
 
 		@Override
 		public void updateSimulationJobStatus(SimulationJobStatus newStatus, StateInfo stateInfo) throws DataAccessException, UpdateSynchronizationException, SQLException {
-			SimulationJobStatus stored = getLatestSimulationJobStatus(newStatus.getVCSimulationIdentifier().getSimulationKey(), newStatus.getJobIndex());
-			if (stored != null && stored.getSchedulerStatus().isDone()) {
-				throw new UpdateSynchronizationException("job " + newStatus.getJobIndex() + " is already " + stored.getSchedulerStatus());
+			if (newStatus.getJobIndex() == staleOnceJob) {
+				staleOnceJob = -1;
+				throw new UpdateSynchronizationException("refused once: stale cache");
 			}
-			super.updateSimulationJobStatus(newStatus, stateInfo);
+			// the real guard matches simRef, jobIndex AND taskID, and refuses a done row
+			SimulationJobStatus stored = row(newStatus.getJobIndex(), newStatus.getTaskID());
+			if (stored == null || stored.getSchedulerStatus().isDone()) {
+				throw new UpdateSynchronizationException("job " + newStatus.getJobIndex() + " task " + newStatus.getTaskID() + " is done or missing");
+			}
+			replaceRow(newStatus);
 		}
 
-		SchedulerStatus status(int job) throws Exception {
+		final List<SimulationJobStatus> rows = new ArrayList<>();
+
+		@Override
+		public void insertSimulationJobStatus(SimulationJobStatus status) throws DataAccessException, SQLException {
+			rows.add(status);
+		}
+
+		@Override
+		public SimulationJobStatus getLatestSimulationJobStatus(KeyValue key, int job) {
+			SimulationJobStatus latest = null;
+			for (SimulationJobStatus r : rows) {
+				if (r.getJobIndex() == job && (latest == null || r.getTaskID() > latest.getTaskID())) latest = r;
+			}
+			return latest;
+		}
+
+		@Override
+		public cbit.vcell.server.SimulationStatus getSimulationStatus(KeyValue key) {
+			return new cbit.vcell.server.SimulationStatus(rows.toArray(new SimulationJobStatus[0]));
+		}
+
+		SimulationJobStatus row(int job, int task) {
+			for (SimulationJobStatus r : rows) {
+				if (r.getJobIndex() == job && r.getTaskID() == task) return r;
+			}
+			return null;
+		}
+
+		void replaceRow(SimulationJobStatus status) {
+			for (int i = 0; i < rows.size(); i++) {
+				if (rows.get(i).getJobIndex() == status.getJobIndex() && rows.get(i).getTaskID() == status.getTaskID()) {
+					rows.set(i, status);
+				}
+			}
+		}
+
+		SchedulerStatus status(int job) {
 			return getLatestSimulationJobStatus(simKey, job).getSchedulerStatus();
+		}
+
+		SchedulerStatus status(int job, int task) {
+			return row(job, task).getSchedulerStatus();
 		}
 	}
 
@@ -144,6 +202,31 @@ public class SimulationStopRaceTest {
 		// the state machine sends StopSimulation before it writes STOPPED, so the finishing job gets one too (harmless,
 		// its solver is done); before the fix it got two, because the stale retry sent another
 		Assertions.assertEquals(List.of(0, 1, 2), stopMessageJobIndexes(session), "exactly one StopSimulation per job");
+	}
+
+	@Test
+	public void aStaleRefusalOfAStillActiveJobIsRetriedWithTheFreshStatus() throws Exception {
+		ScanDB db = new ScanDB(3, -1);
+		db.staleOnceJob = 1;
+
+		Assertions.assertDoesNotThrow(() -> new SimulationDispatcherEngine().onStopRequest(simID, alice, db, new MockVCMessageSession()));
+
+		Assertions.assertEquals(SchedulerStatus.STOPPED, db.status(0));
+		Assertions.assertEquals(SchedulerStatus.STOPPED, db.status(1), "retried once with the re-read status and stopped");
+		Assertions.assertEquals(SchedulerStatus.STOPPED, db.status(2));
+	}
+
+	@Test
+	public void aJobReplacedByANewerTaskIsSkippedAndTheNewTaskIsNotStopped() throws Exception {
+		ScanDB db = new ScanDB(3, -1);
+		db.restartedJob = 1;
+
+		Assertions.assertDoesNotThrow(() -> new SimulationDispatcherEngine().onStopRequest(simID, alice, db, new MockVCMessageSession()));
+
+		Assertions.assertEquals(SchedulerStatus.STOPPED, db.status(0));
+		Assertions.assertEquals(SchedulerStatus.COMPLETED, db.status(1, taskID), "the old task finished");
+		Assertions.assertEquals(SchedulerStatus.WAITING, db.status(1, taskID + 16), "the newer task (a later start) is left alone");
+		Assertions.assertEquals(SchedulerStatus.STOPPED, db.status(2));
 	}
 
 	@Test
