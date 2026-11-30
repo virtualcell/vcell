@@ -183,6 +183,8 @@ Class | Method | HTTP request | Description
 *PublicationResourceApi* | [**publishBioModelsWithHttpInfo**](docs/PublicationResourceApi.md#publishBioModelsWithHttpInfo) | **PUT** /api/v1/publications/{id}/publish | Publish selected BioModels and MathModels associated with a publication
 *PublicationResourceApi* | [**updatePublication**](docs/PublicationResourceApi.md#updatePublication) | **PUT** /api/v1/publications | Update publication
 *PublicationResourceApi* | [**updatePublicationWithHttpInfo**](docs/PublicationResourceApi.md#updatePublicationWithHttpInfo) | **PUT** /api/v1/publications | Update publication
+*ServerApi* | [**getCapabilities**](docs/ServerApi.md#getCapabilities) | **GET** /api/v2/capabilities | Get the server&#39;s capabilities
+*ServerApi* | [**getCapabilitiesWithHttpInfo**](docs/ServerApi.md#getCapabilitiesWithHttpInfo) | **GET** /api/v2/capabilities | Get the server&#39;s capabilities
 *SimulationResourceApi* | [**getSimulationStatus**](docs/SimulationResourceApi.md#getSimulationStatus) | **GET** /api/v1/Simulation/{simID}/simulationStatus | Get the status of simulation running
 *SimulationResourceApi* | [**getSimulationStatusWithHttpInfo**](docs/SimulationResourceApi.md#getSimulationStatusWithHttpInfo) | **GET** /api/v1/Simulation/{simID}/simulationStatus | Get the status of simulation running
 *SimulationResourceApi* | [**startSimulation**](docs/SimulationResourceApi.md#startSimulation) | **POST** /api/v1/Simulation/{simID}/startSimulation | Start a simulation.

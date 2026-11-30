@@ -12,6 +12,7 @@ docs/BioModelChildSummary.md
 docs/BioModelResourceApi.md
 docs/BioModelSummary.md
 docs/BiomodelRef.md
+docs/Capabilities.md
 docs/CompositeCurve.md
 docs/ControlPointCurve.md
 docs/Coordinate.md
@@ -79,6 +80,7 @@ docs/ReferenceVariableReferenceVariableType.md
 docs/SPECIALCLAIM.md
 docs/SampledCurve.md
 docs/SchedulerStatus.md
+docs/ServerApi.md
 docs/SimulationExecutionStatusRecord.md
 docs/SimulationJobStatusRecord.md
 docs/SimulationMessage.md
@@ -119,10 +121,12 @@ docs/Vcellopt.md
 docs/VcelloptStatus.md
 docs/VersionRep.md
 test/__init__.py
+test/test_capabilities.py
 test/test_field_error.py
 test/test_preference.py
 test/test_preferences.py
 test/test_problem.py
+test/test_server_api.py
 test/test_users_accounts_api.py
 tox.ini
 vcell_client/__init__.py
@@ -136,6 +140,7 @@ vcell_client/api/hello_world_api.py
 vcell_client/api/math_model_resource_api.py
 vcell_client/api/optimization_resource_api.py
 vcell_client/api/publication_resource_api.py
+vcell_client/api/server_api.py
 vcell_client/api/simulation_resource_api.py
 vcell_client/api/solver_resource_api.py
 vcell_client/api/users_accounts_api.py
@@ -156,6 +161,7 @@ vcell_client/models/bio_model.py
 vcell_client/models/bio_model_child_summary.py
 vcell_client/models/bio_model_summary.py
 vcell_client/models/biomodel_ref.py
+vcell_client/models/capabilities.py
 vcell_client/models/composite_curve.py
 vcell_client/models/control_point_curve.py
 vcell_client/models/coordinate.py
