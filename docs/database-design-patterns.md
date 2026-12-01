@@ -684,7 +684,8 @@ step 3a (#2334); the cleanup job in step 3c; nothing writes it until 3b (sched).
   aborts the transaction until the rollback to the savepoint (`SchedEventLogSqlTest` shows both). **On Oracle a
   cancel interrupts a lock wait only as an out-of-band break**: with `DISABLE_OOB=ON` (server `sqlnet.ora`), the
   client's `oracle.net.disableOob`, or a network path that drops TCP urgent data, the timeout never fires and the
-  insert waits as before (proposal §3.7).
+  insert waits as before (proposal §3.7). A late or stray cancel never fails the status write: with breaks off and
+  in 300-write races around the timeout on both databases, every status committed (proposal §3.7, R1 and R2).
 - **The owner comes from the database.** The job-event insert is one `INSERT ... SELECT` from `vc_simulation`, so the
   event reaches `vc_simulation.ownerRef` whatever user the status names, and a simulation deleted meanwhile inserts
   nothing (no foreign key to `vc_simulation`, so never ORA-02291). Other writers pass an explicit owner, or `NULL`

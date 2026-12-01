@@ -374,6 +374,39 @@ test turns the image's out-of-band breaks on and connects to the container's own
 unreachable (a macOS host, behind Docker Desktop's forwarder) it skips only this check and says so, and on Linux (CI)
 it fails instead of skipping.
 
+**A late or stray cancel never fails the status write** (pre-merge review of #2358, measured 2026-12-01). The one
+outcome to rule out is an ORA-01013 that misses the insert and lands on the next call (the rollback to the savepoint,
+the commit, or the next transaction's first statement), which would roll back the status. Two ways it could happen,
+both tested in `SchedEventLogSqlTest`:
+
+- **R1, out-of-band breaks off** (the server's `DISABLE_OOB=ON`, the client's `oracle.net.disableOob=true`, or a
+  forwarded route): the cancel goes in band, and the server could act on it only after the lock is gone. With a lock
+  held 5 s, in each of the three modes, the start's status committed at about 5 s with its event, the next two writes
+  on the same pooled connection committed with theirs, and no status write reached `AdminDBTopLevel`'s failure path.
+- **R2, a timeout racing the insert's completion:** with the timeout at 1 s and the lock released after a random
+  0.7-2.6 s (0.8-1.3 s on PostgreSQL), 300 status writes per mode, each followed by a lock-free write on the same
+  connection. Every status committed in every mode; the lost events (all with ORA-01013, or 57014, on the insert
+  itself) show the cancel landed on both sides of the release, the closest within 1 ms of it:
+
+  | Mode (300 writes each) | start events lost / written |
+  |---|---|
+  | Oracle, out-of-band breaks on | 173 / 127 |
+  | Oracle, client `oracle.net.disableOob=true` | 1 / 299 |
+  | Oracle, server `DISABLE_OOB=ON` | 4 / 296 |
+  | PostgreSQL | 191 / 109 |
+
+  The driver explains why: ojdbc 23.3's `OracleStatement.doCancel` sends a break only when
+  `CancelLock.enterCanceling()` finds the statement still executing, and `CancelLock.exitExecuting()` waits while a
+  cancel is in progress, so a break is never sent after the insert has returned and the insert never returns while
+  one is being sent (read from the driver's bytecode; it has no published source). pgjdbc does the same
+  (`PgStatement.killTimerTask` waits for a cancel in progress).
+
+One more effect, harmless: ojdbc's timeout thread measures with `System.currentTimeMillis`, so a forward step of the
+wall clock (an NTP correction) can fire the timeout early. Observed once in a test whose Docker VM clock jumped about
+10 minutes: an event lost at 0.8 s, the status committed.
+
+The suite runs 30 writes per mode; `-DschedEventLogSqlTest.raceWrites=300` repeats the measurement above.
+
 **Option (fail together), not recommended:** a strict outbox, where a failed event insert rolls back the
 status. It is simpler to state, but it brings the three failures above.
 
