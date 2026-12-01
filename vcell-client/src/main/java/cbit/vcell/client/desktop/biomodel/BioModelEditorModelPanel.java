@@ -1118,7 +1118,7 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 			public void paintComponent(Graphics g) {
 				super.paintComponent(g);
 				if(stls != null) {
-					stls.paintSelf(g);
+					stls.paintCentered(g, this);
 				}
 			}
 		};
@@ -1153,7 +1153,7 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 			public void paintComponent(Graphics g) {
 				super.paintComponent(g);
 				if(spss != null) {
-					spss.paintSelf(g);
+					spss.paintCentered(g, this);
 				}
 			}
 		};
@@ -1264,7 +1264,7 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 					if(spss == null) {
 						continue;
 					}
-					spss.paintSelf(g);
+					spss.paintCentered(g, this);
 				}
 			}
 		};
@@ -1310,7 +1310,7 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 					if(spss == null) {
 						continue;
 					}
-					spss.paintSelf(g);
+					spss.paintCentered(g, this);
 				}
 			}
 		};

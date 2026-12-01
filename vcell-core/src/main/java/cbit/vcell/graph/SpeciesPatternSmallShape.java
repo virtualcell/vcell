@@ -178,7 +178,32 @@ public class SpeciesPatternSmallShape extends AbstractComponentShape implements 
 	}
 
 	
+	/** Paints the pattern at the text's scale (see {@link SmallShapeScale}). */
 	public void paintSelf(Graphics g) {
+		Graphics2D scaled = SmallShapeScale.scaled(g);
+		try {
+			this.paintUnscaled(scaled);
+		} finally {
+			scaled.dispose();
+		}
+	}
+
+	/** As {@link #paintSelf(Graphics)}, in the middle of the cell's height: for a table, list or tree row. */
+	public void paintCentered(Graphics g, Component cell) {
+		if (null == cell) {
+			this.paintSelf(g);
+			return;
+		}
+		Graphics2D centered = SmallShapeScale.centered(g, this.yPos, this.height, cell.getHeight());
+		try {
+			this.paintUnscaled(centered);
+		} finally {
+			centered.dispose();
+		}
+	}
+
+	// the pattern in its design coordinates, on graphics already scaled
+	private void paintUnscaled(Graphics g) {
 		int offset = 2;			// initial lenth of vertical bar
 		if(getDisplayRequirements() == DisplayRequirements.highlightBonds) {
 			offset = 2;			// we can make it 1 pixel taller perhaps but there's no need
@@ -204,7 +229,7 @@ public class SpeciesPatternSmallShape extends AbstractComponentShape implements 
 		}
 
 		for(MolecularTypeSmallShape stls : speciesShapes) {
-			stls.paintSelf(g);
+			stls.paintUnscaled(g);
 		}
 
 		// bonds
@@ -254,12 +279,12 @@ public class SpeciesPatternSmallShape extends AbstractComponentShape implements 
 	}
 	@Override
 	public int getIconWidth() {
-		return xPos + width;
+		return SmallShapeScale.scaled(this.xPos + this.width);
 //		return width;			// TODO: delete these after we make sure all renders correctly
 	}
 	@Override
 	public int getIconHeight() {
-		return 2 + height;
+		return SmallShapeScale.scaled(2 + this.height);
 //		return height;			// TODO: delete these after we make sure all renders correctly
 	}
 

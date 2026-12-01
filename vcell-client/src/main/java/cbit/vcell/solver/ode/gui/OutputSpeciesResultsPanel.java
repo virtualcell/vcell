@@ -747,7 +747,7 @@ private void initialize() {
 			public void paintComponent(Graphics g) {
 				super.paintComponent(g);
 				if(spss != null) {
-					spss.paintSelf(g);
+					spss.paintCentered(g, this);
 				}
 			}
 		};
