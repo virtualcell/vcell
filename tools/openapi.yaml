@@ -4007,7 +4007,8 @@ paths:
         \ which every answer carries, even an empty one; when hasMore is true, poll\
         \ again at once. Events appear a few seconds after they happen (the server\
         \ holds the newest back until they are settled). A cursor older than the log's\
-        \ retention (about a day) is refused with 410 (cursor-expired): re-read the\
+        \ retention (about a day), or one the server can no longer read (for example\
+        \ after a server change), is refused with 410 (cursor-expired): re-read the\
         \ resources you follow (simulation run statuses, export jobs) and continue\
         \ from the cursor the problem carries. Requires a signed-in user with a linked\
         \ VCell account, and returns only that user's events and announcements; there\
@@ -4039,8 +4040,8 @@ paths:
                 $ref: '#/components/schemas/EventPage'
         "400":
           description: "Problem validation-failed, with errors[] naming each invalid\
-            \ parameter: 'after' (invalid-cursor: not a cursor this endpoint issued\
-            \ to you), 'limit' (invalid-value, out-of-range)."
+            \ parameter: 'after' (invalid-cursor: not in a cursor's form, or dated\
+            \ in the future), 'limit' (invalid-value, out-of-range)."
           content:
             application/problem+json:
               schema:
@@ -4060,8 +4061,9 @@ paths:
                 $ref: '#/components/schemas/Problem'
         "410":
           description: "Problem cursor-expired: the cursor is older than the log's\
-            \ retention. Its 'cursor' member is a head cursor: re-read the resources\
-            \ you follow, then poll with it."
+            \ retention, or this server can no longer read it (it was issued before\
+            \ a server change, or not issued to you). Its 'cursor' member is a head\
+            \ cursor: re-read the resources you follow, then poll with it."
           content:
             application/problem+json:
               schema:
