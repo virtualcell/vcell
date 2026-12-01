@@ -228,31 +228,32 @@ public class SimulationRunsResourceTest {
     // ------------------------------------------------------------------ the access matrix (design §2.4 rows 1, 3, 12)
 
     /**
-     * Rows 1 (start), 3 (stop) and 12 (read a request). Group members and other users who can reach the simulation
-     * get 404 here, where the design has 403: telling them apart needs AccessPolicy.canReadResults (style §10.4),
-     * built in its own step. Until then they are answered like users who cannot see the simulation.
+     * Rows 1 (start), 3 (stop) and 12 (read a request). Group members of a document linking the simulation and
+     * other users of a public one can read its results (AccessPolicy.canReadResults, style §10.4), so they get 403
+     * forbidden; a user who cannot see it gets 404, as for a simulation that does not exist. An admin may read any
+     * request (§2.7).
      */
     static Stream<Arguments> accessMatrix() {
         return Stream.of(
                 Arguments.of("start", Caller.ANONYMOUS, 401, ProblemType.NOT_AUTHENTICATED),
                 Arguments.of("start", Caller.UNLINKED_LOGIN, 403, ProblemType.ACCOUNT_NOT_LINKED),
                 Arguments.of("start", Caller.OWNER, 202, null),
-                Arguments.of("start", Caller.GROUP_MEMBER, 404, ProblemType.NOT_FOUND),
-                Arguments.of("start", Caller.OTHER_USER_PUBLIC, 404, ProblemType.NOT_FOUND),
+                Arguments.of("start", Caller.GROUP_MEMBER, 403, ProblemType.FORBIDDEN),
+                Arguments.of("start", Caller.OTHER_USER_PUBLIC, 403, ProblemType.FORBIDDEN),
                 Arguments.of("start", Caller.OTHER_USER_PRIVATE, 404, ProblemType.NOT_FOUND),
                 Arguments.of("start", Caller.ADMIN, 403, ProblemType.FORBIDDEN),
                 Arguments.of("stop", Caller.ANONYMOUS, 401, ProblemType.NOT_AUTHENTICATED),
                 Arguments.of("stop", Caller.UNLINKED_LOGIN, 403, ProblemType.ACCOUNT_NOT_LINKED),
                 Arguments.of("stop", Caller.OWNER, 202, null),
-                Arguments.of("stop", Caller.GROUP_MEMBER, 404, ProblemType.NOT_FOUND),
-                Arguments.of("stop", Caller.OTHER_USER_PUBLIC, 404, ProblemType.NOT_FOUND),
+                Arguments.of("stop", Caller.GROUP_MEMBER, 403, ProblemType.FORBIDDEN),
+                Arguments.of("stop", Caller.OTHER_USER_PUBLIC, 403, ProblemType.FORBIDDEN),
                 Arguments.of("stop", Caller.OTHER_USER_PRIVATE, 404, ProblemType.NOT_FOUND),
                 Arguments.of("stop", Caller.ADMIN, 202, null),
                 Arguments.of("request", Caller.ANONYMOUS, 401, ProblemType.NOT_AUTHENTICATED),
                 Arguments.of("request", Caller.UNLINKED_LOGIN, 403, ProblemType.ACCOUNT_NOT_LINKED),
                 Arguments.of("request", Caller.OWNER, 200, null),
-                Arguments.of("request", Caller.GROUP_MEMBER, 404, ProblemType.NOT_FOUND),
-                Arguments.of("request", Caller.OTHER_USER_PUBLIC, 404, ProblemType.NOT_FOUND),
+                Arguments.of("request", Caller.GROUP_MEMBER, 403, ProblemType.FORBIDDEN),
+                Arguments.of("request", Caller.OTHER_USER_PUBLIC, 403, ProblemType.FORBIDDEN),
                 Arguments.of("request", Caller.OTHER_USER_PRIVATE, 404, ProblemType.NOT_FOUND),
                 Arguments.of("request", Caller.ADMIN, 200, null));
     }

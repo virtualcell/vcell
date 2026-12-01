@@ -37,8 +37,9 @@ import org.vcell.util.document.User;
  *
  * <p>Access (§2.4; the access-matrix test is {@code SimulationRunsResourceTest}): a signed-in caller with a linked
  * VCell account (anonymous: 401 {@code not-authenticated}; a login with no linked account: 403
- * {@code account-not-linked}). Start: the owner only. Stop and reading a request: the owner or an admin. Everyone
- * else: 404, until the reachability check exists (see {@link SimulationRunsService}).
+ * {@code account-not-linked}). Start: the owner only. Stop and reading a request: the owner or an admin. Anyone
+ * else who can read the simulation's results: 403 {@code forbidden}; a caller who cannot see it: 404 (see
+ * {@link SimulationRunsService}).
  *
  * <p>Clients decide whether to use these endpoints from {@code GET /api/v2/capabilities}; Phase 5's feature group is
  * listed there only once its last endpoints (step 7) are built (design §4.1).
@@ -74,7 +75,8 @@ public class SimulationRunsResource {
                     + "already pending, and with 409 too-many-jobs when its scan has more jobs than a "
                     + "non-administrator may run. Do not repeat a start after a lost response: read the simulation's "
                     + "requests and runs instead. Only the simulation's owner may start it; an administrator who is "
-                    + "not the owner gets 403 (forbidden), anyone else 404 (not-found)." + WHO)
+                    + "not the owner, or another user who can read the simulation's results (through a public or "
+                    + "group-shared document), gets 403 (forbidden), and a caller who cannot see it 404 (not-found)." + WHO)
     @Parameter(name = "simulationId", description = "The simulation.",
             schema = @Schema(type = SchemaType.STRING, example = "301234567"))
     @APIResponse(responseCode = "202", description = "The start request, pending.",
@@ -86,9 +88,9 @@ public class SimulationRunsResource {
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: no valid sign-in.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "403", description = "Problem account-not-linked: the login has no linked VCell account; "
-            + "or forbidden: an administrator who is not the owner.",
+            + "or forbidden: an administrator who is not the owner, or another user who can read the simulation's results.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
-    @APIResponse(responseCode = "404", description = "Problem not-found: no such simulation, or not one the caller may start.",
+    @APIResponse(responseCode = "404", description = "Problem not-found: no such simulation, or not one the caller can see.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "409", description = "Problem simulation-running (a run is active or a start is pending) "
             + "or too-many-jobs (the scan is over the per-scan limit).",
@@ -112,7 +114,9 @@ public class SimulationRunsResource {
                     + "is cancelled (its request reads 'cancelled'). A stop of the latest run also asks the scheduler to "
                     + "clear any stray solver processes of the simulation, even when the run has ended. A run that "
                     + "belongs to another VCell site is refused with 409 wrong-site. The simulation's owner and "
-                    + "administrators may stop a run; anyone else gets 404 (not-found)." + WHO)
+                    + "administrators may stop a run; another user who can read the simulation's results (through a "
+                    + "public or group-shared document) gets 403 (forbidden), and a caller who cannot see it 404 "
+                    + "(not-found)." + WHO)
     @Parameter(name = "simulationId", description = "The simulation.",
             schema = @Schema(type = SchemaType.STRING, example = "301234567"))
     @Parameter(name = "runId", description = "The run: a SimulationRun's runId, or an accepted start request's.",
@@ -125,9 +129,10 @@ public class SimulationRunsResource {
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: no valid sign-in.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
-    @APIResponse(responseCode = "403", description = "Problem account-not-linked: the login has no linked VCell account.",
+    @APIResponse(responseCode = "403", description = "Problem account-not-linked: the login has no linked VCell account; "
+            + "or forbidden: a user who can read the simulation's results but is neither its owner nor an administrator.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
-    @APIResponse(responseCode = "404", description = "Problem not-found: no such simulation or run, or not one the caller may stop.",
+    @APIResponse(responseCode = "404", description = "Problem not-found: no such simulation or run, or not one the caller can see.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "409", description = "Problem wrong-site: the run belongs to another VCell site.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
@@ -150,7 +155,8 @@ public class SimulationRunsResource {
                     + "created), 'rejected' (with a problem: simulation-running, too-many-jobs, wrong-site, not-found "
                     + "or internal-error), or 'cancelled' (a start that a stop overtook while it was pending). "
                     + "Decided requests are kept for about a day. The simulation's owner and administrators may read "
-                    + "it; anyone else gets 404 (not-found)." + WHO)
+                    + "it; another user who can read the simulation's results (through a public or group-shared "
+                    + "document) gets 403 (forbidden), and a caller who cannot see it 404 (not-found)." + WHO)
     @Parameter(name = "simulationId", description = "The simulation.",
             schema = @Schema(type = SchemaType.STRING, example = "301234567"))
     @Parameter(name = "requestId", description = "The request, from a start's answer.",
@@ -161,9 +167,10 @@ public class SimulationRunsResource {
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: no valid sign-in.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
-    @APIResponse(responseCode = "403", description = "Problem account-not-linked: the login has no linked VCell account.",
+    @APIResponse(responseCode = "403", description = "Problem account-not-linked: the login has no linked VCell account; "
+            + "or forbidden: a user who can read the simulation's results but is neither its owner nor an administrator.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
-    @APIResponse(responseCode = "404", description = "Problem not-found: no such request of this simulation, or not one the caller may read.",
+    @APIResponse(responseCode = "404", description = "Problem not-found: no such request of this simulation, or not one the caller can see.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))

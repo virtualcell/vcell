@@ -11,6 +11,7 @@ import jakarta.inject.Inject;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jboss.resteasy.reactive.RestResponse;
+import org.vcell.access.AccessPolicy;
 import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.api.dto.simulations.SimulationRun;
@@ -41,11 +42,14 @@ import org.vcell.util.document.VCellServerID;
  *   <li>start: the owner; an admin who is not the owner gets 403 {@code forbidden} (a start runs as the owner);</li>
  *   <li>stop: the owner or an admin;</li>
  *   <li>read a request: the owner or an admin;</li>
- *   <li>anyone else gets 404 {@code not-found}, whether or not they can read the simulation's documents. The design
- *       answers 403 to a caller who can reach the simulation (a group member, or anyone for a public model); that
- *       needs the reachability check of style §10.4 ({@code AccessPolicy.canReadResults}), built in its own step.
- *       Until then every caller who may not act is answered as one who cannot see, which reveals nothing.</li>
+ *   <li>anyone else who can read the simulation's results ({@link AccessPolicy#canReadResults}, style §10.4: a group
+ *       member of a document linking it, or anyone for a public one) gets 403 {@code forbidden}: they can see it, but
+ *       may not act on it;</li>
+ *   <li>a caller who cannot see the simulation gets 404 {@code not-found}, as for one that does not exist, so its
+ *       existence is not revealed.</li>
  * </ul>
+ * The order is: no such simulation (or request) → 404; owner or admin → proceed; can read its results → 403; else
+ * 404. Reachability is asked only of a caller who may not act, so an owner's or admin's call makes no extra query.
  */
 @ApplicationScoped
 public class SimulationRunsService {
@@ -58,6 +62,9 @@ public class SimulationRunsService {
     @Inject
     Callers callers;
 
+    @Inject
+    AccessPolicy accessPolicy;
+
     private enum Role { OWNER, ADMIN, NONE }
 
     /** #1: records a start request of the caller's simulation and answers it, pending, with its location. */
@@ -67,7 +74,7 @@ public class SimulationRunsService {
         SimulationRep simRep = requireSimulation(simKey);
         Role role = roleOf(caller, simRep.getOwner().getID());
         if (role == Role.NONE) {
-            throw notFound(simulationId);
+            throw mayNotAct(caller, simKey, "Only the simulation's owner can start a run of it.");
         }
         if (role == Role.ADMIN) {
             throw new ProblemException(ProblemType.FORBIDDEN, "Only the simulation's owner can start a run of it.");
@@ -108,7 +115,7 @@ public class SimulationRunsService {
         SimulationRep simRep = requireSimulation(simKey);
         User owner = simRep.getOwner();
         if (roleOf(caller, owner.getID()) == Role.NONE) {
-            throw notFound(simulationId);
+            throw mayNotAct(caller, simKey, "Only the simulation's owner and administrators can stop its runs.");
         }
         // Which run is named: read first only to answer 404 and to tell an older run from the latest.
         SimulationJobStatusPersistent[] tasks = writer.readAllJobTasks(simKey);
@@ -179,7 +186,10 @@ public class SimulationRunsService {
                 : RestResponse.ResponseBuilder.accepted(body).build();
     }
 
-    /** #12: a run request of the simulation, for its owner or an admin. */
+    /**
+     * #12: a run request of the simulation, for its owner or an admin (design §2.4 row 12; an admin may read any
+     * request, §2.7). Another caller who can read the simulation's results gets 403, anyone else 404.
+     */
     public SimulationRunRequest getRunRequest(User caller, String simulationId, String requestId) throws DataAccessException, SQLException {
         validate("simulationId", simulationId, "requestId", requestId);
         SimRunRequest request = writer.getRunRequest(new KeyValue(requestId));
@@ -188,6 +198,10 @@ public class SimulationRunsService {
         }
         // the owner recorded with the request was read from the database by the writer
         if (roleOf(caller, request.ownerKey()) == Role.NONE) {
+            if (accessPolicy.canReadResults(caller, request.simKey())) {
+                throw new ProblemException(ProblemType.FORBIDDEN,
+                        "Only the simulation's owner and administrators can read its run requests.");
+            }
             throw new ProblemException(ProblemType.NOT_FOUND, "Simulation " + simulationId + " has no run request " + requestId + ".");
         }
         return toDto(request, requestPath(simulationId, requestId));
@@ -215,6 +229,17 @@ public class SimulationRunsService {
         if (!errors.isEmpty()) {
             throw new ProblemException(ProblemType.VALIDATION_FAILED, "An id in the path is not valid.", errors);
         }
+    }
+
+    /**
+     * The refusal of a caller who is neither the owner nor an admin: 403 {@code forbidden} with {@code detail} if they
+     * can read the simulation's results (style §10.4), else 404 {@code not-found}, as if it did not exist.
+     */
+    private ProblemException mayNotAct(User caller, KeyValue simKey, String detail) throws DataAccessException {
+        if (accessPolicy.canReadResults(caller, simKey)) {
+            return new ProblemException(ProblemType.FORBIDDEN, detail);
+        }
+        return notFound(simKey.toString());
     }
 
     private static ProblemException notFound(String simulationId) {

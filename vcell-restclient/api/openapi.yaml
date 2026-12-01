@@ -2680,9 +2680,11 @@ paths:
         \ problem: simulation-running, too-many-jobs, wrong-site, not-found or internal-error),\
         \ or 'cancelled' (a start that a stop overtook while it was pending). Decided\
         \ requests are kept for about a day. The simulation's owner and administrators\
-        \ may read it; anyone else gets 404 (not-found). Requires a signed-in user\
-        \ with a linked VCell account: anonymous callers get 401 (not-authenticated),\
-        \ a login with no linked VCell account 403 (account-not-linked)."
+        \ may read it; another user who can read the simulation's results (through\
+        \ a public or group-shared document) gets 403 (forbidden), and a caller who\
+        \ cannot see it 404 (not-found). Requires a signed-in user with a linked VCell\
+        \ account: anonymous callers get 401 (not-authenticated), a login with no\
+        \ linked VCell account 403 (account-not-linked)."
       operationId: getSimulationRunRequest
       parameters:
       - description: The simulation.
@@ -2729,14 +2731,15 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem account-not-linked: the login has no linked VCell\
-            \ account."
+            \ account; or forbidden: a user who can read the simulation's results\
+            \ but is neither its owner nor an administrator."
         "404":
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such request of this simulation, or\
-            \ not one the caller may read."
+            \ not one the caller can see."
         "500":
           content:
             application/problem+json:
@@ -2761,10 +2764,11 @@ paths:
         \ of it is already pending, and with 409 too-many-jobs when its scan has more\
         \ jobs than a non-administrator may run. Do not repeat a start after a lost\
         \ response: read the simulation's requests and runs instead. Only the simulation's\
-        \ owner may start it; an administrator who is not the owner gets 403 (forbidden),\
-        \ anyone else 404 (not-found). Requires a signed-in user with a linked VCell\
-        \ account: anonymous callers get 401 (not-authenticated), a login with no\
-        \ linked VCell account 403 (account-not-linked)."
+        \ owner may start it; an administrator who is not the owner, or another user\
+        \ who can read the simulation's results (through a public or group-shared\
+        \ document), gets 403 (forbidden), and a caller who cannot see it 404 (not-found).\
+        \ Requires a signed-in user with a linked VCell account: anonymous callers\
+        \ get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked)."
       operationId: startSimulationRun
       parameters:
       - description: The simulation.
@@ -2809,14 +2813,15 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem account-not-linked: the login has no linked VCell\
-            \ account; or forbidden: an administrator who is not the owner."
+            \ account; or forbidden: an administrator who is not the owner, or another\
+            \ user who can read the simulation's results."
         "404":
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such simulation, or not one the caller\
-            \ may start."
+            \ can see."
         "409":
           content:
             application/problem+json:
@@ -2847,9 +2852,11 @@ paths:
         \ asks the scheduler to clear any stray solver processes of the simulation,\
         \ even when the run has ended. A run that belongs to another VCell site is\
         \ refused with 409 wrong-site. The simulation's owner and administrators may\
-        \ stop a run; anyone else gets 404 (not-found). Requires a signed-in user\
-        \ with a linked VCell account: anonymous callers get 401 (not-authenticated),\
-        \ a login with no linked VCell account 403 (account-not-linked)."
+        \ stop a run; another user who can read the simulation's results (through\
+        \ a public or group-shared document) gets 403 (forbidden), and a caller who\
+        \ cannot see it 404 (not-found). Requires a signed-in user with a linked VCell\
+        \ account: anonymous callers get 401 (not-authenticated), a login with no\
+        \ linked VCell account 403 (account-not-linked)."
       operationId: stopSimulationRun
       parameters:
       - description: The simulation.
@@ -2902,14 +2909,15 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem account-not-linked: the login has no linked VCell\
-            \ account."
+            \ account; or forbidden: a user who can read the simulation's results\
+            \ but is neither its owner nor an administrator."
         "404":
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such simulation or run, or not one the\
-            \ caller may stop."
+            \ caller can see."
         "409":
           content:
             application/problem+json:
