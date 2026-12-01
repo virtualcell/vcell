@@ -44,5 +44,9 @@ export interface Problem {
      * For a failed validation: one entry per invalid field.
      */
     errors?: Array<FieldError>;
+    /**
+     * For cursor-expired (410) only: a cursor at the head of the event log. Re-read the resources you follow, then poll again with this cursor as \'after\'.
+     */
+    cursor?: string;
 }
 

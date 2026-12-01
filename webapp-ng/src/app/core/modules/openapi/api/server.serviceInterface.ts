@@ -13,6 +13,7 @@ import { HttpHeaders }                                       from '@angular/comm
 
 import { Observable }                                        from 'rxjs';
 
+import { Announcement } from '../model/models';
 import { Capabilities } from '../model/models';
 import { Problem } from '../model/models';
 
@@ -24,6 +25,12 @@ import { Configuration }                                     from '../configurat
 export interface ServerServiceInterface {
     defaultHeaders: HttpHeaders;
     configuration: Configuration;
+
+    /**
+     * Get the announcement
+     * Returns the announcement this server shows to all users, with when it last changed; 404 when there is none. Changes also arrive as \&#39;announcement\&#39; events (listMyEvents). Anyone may read it, signed in or not.
+     */
+    getAnnouncement(extraHttpRequestParams?: any): Observable<Announcement>;
 
     /**
      * Get the server\&#39;s capabilities

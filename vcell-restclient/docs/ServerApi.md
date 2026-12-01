@@ -4,9 +4,149 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 
 | Method | HTTP request | Description |
 |------------- | ------------- | -------------|
+| [**getAnnouncement**](ServerApi.md#getAnnouncement) | **GET** /api/v2/announcement | Get the announcement |
+| [**getAnnouncementWithHttpInfo**](ServerApi.md#getAnnouncementWithHttpInfo) | **GET** /api/v2/announcement | Get the announcement |
 | [**getCapabilities**](ServerApi.md#getCapabilities) | **GET** /api/v2/capabilities | Get the server&#39;s capabilities |
 | [**getCapabilitiesWithHttpInfo**](ServerApi.md#getCapabilitiesWithHttpInfo) | **GET** /api/v2/capabilities | Get the server&#39;s capabilities |
 
+
+
+## getAnnouncement
+
+> org.vcell.api.dto.events.Announcement getAnnouncement()
+
+Get the announcement
+
+Returns the announcement this server shows to all users, with when it last changed; 404 when there is none. Changes also arrive as &#39;announcement&#39; events (listMyEvents). Anyone may read it, signed in or not.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.ServerApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+
+        ServerApi apiInstance = new ServerApi(defaultClient);
+        try {
+            org.vcell.api.dto.events.Announcement result = apiInstance.getAnnouncement();
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling ServerApi#getAnnouncement");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+This endpoint does not need any parameter.
+
+### Return type
+
+[**org.vcell.api.dto.events.Announcement**](org.vcell.api.dto.events.Announcement.md)
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The current announcement. |  -  |
+| **401** | Problem not-authenticated: a token was sent and is not valid (send none to read anonymously). |  -  |
+| **403** | Problem forbidden: the login is linked to more than one VCell account. |  -  |
+| **404** | Problem not-found: there is no announcement. |  -  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+
+## getAnnouncementWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.events.Announcement> getAnnouncement getAnnouncementWithHttpInfo()
+
+Get the announcement
+
+Returns the announcement this server shows to all users, with when it last changed; 404 when there is none. Changes also arrive as &#39;announcement&#39; events (listMyEvents). Anyone may read it, signed in or not.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.ServerApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+
+        ServerApi apiInstance = new ServerApi(defaultClient);
+        try {
+            ApiResponse<org.vcell.api.dto.events.Announcement> response = apiInstance.getAnnouncementWithHttpInfo();
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling ServerApi#getAnnouncement");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+This endpoint does not need any parameter.
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.events.Announcement**](org.vcell.api.dto.events.Announcement.md)>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The current announcement. |  -  |
+| **401** | Problem not-authenticated: a token was sent and is not valid (send none to read anonymously). |  -  |
+| **403** | Problem forbidden: the login is linked to more than one VCell account. |  -  |
+| **404** | Problem not-found: there is no announcement. |  -  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
 
 
 ## getCapabilities

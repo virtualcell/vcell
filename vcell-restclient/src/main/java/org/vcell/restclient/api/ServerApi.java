@@ -87,6 +87,71 @@ public class ServerApi {
   }
 
   /**
+   * Get the announcement
+   * Returns the announcement this server shows to all users, with when it last changed; 404 when there is none. Changes also arrive as &#39;announcement&#39; events (listMyEvents). Anyone may read it, signed in or not.
+   * @return org.vcell.api.dto.events.Announcement
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.events.Announcement getAnnouncement() throws ApiException {
+    ApiResponse<org.vcell.api.dto.events.Announcement> localVarResponse = getAnnouncementWithHttpInfo();
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get the announcement
+   * Returns the announcement this server shows to all users, with when it last changed; 404 when there is none. Changes also arrive as &#39;announcement&#39; events (listMyEvents). Anyone may read it, signed in or not.
+   * @return ApiResponse&lt;org.vcell.api.dto.events.Announcement&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.events.Announcement> getAnnouncementWithHttpInfo() throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getAnnouncementRequestBuilder();
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("getAnnouncement", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.events.Announcement>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.events.Announcement>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder getAnnouncementRequestBuilder() throws ApiException {
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/announcement";
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Accept", "application/json, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
    * Get the server&#39;s capabilities
    * Returns this server&#39;s VCell version, the API areas it serves (core today) and the feature groups it offers, each a set of /api/v2 endpoints a client switches to together (users.preferences today). Read it once per session: use /api/v2 for a feature group only if it is listed, and the older path otherwise, or when this endpoint answers 404 (an older server). Both lists only grow; ignore identifiers you do not know. Public: no sign-in is needed and the answer is the same for every caller. A token that is sent but invalid or expired gets 401 (not-authenticated).
    * @return org.vcell.api.dto.meta.Capabilities

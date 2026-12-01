@@ -2357,6 +2357,104 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
+  /api/v2/admin/announcement:
+    put:
+      tags:
+      - Admin
+      summary: Replace the announcement
+      description: "Sets the announcement this server shows to all users, replacing\
+        \ any earlier one, and returns what is now stored. Every user receives an\
+        \ 'announcement' event. The message is required, not blank, at most 1000 characters,\
+        \ and has no control characters other than tab and line breaks; updatedAt\
+        \ is set by the server and ignored if sent. VCell administrators only (listed\
+        \ in VCell's database; a role in the token is not consulted). Anonymous callers\
+        \ get 401 (not-authenticated); a login with no linked VCell account gets 403\
+        \ (account-not-linked); any other user 403 (forbidden)."
+      operationId: replaceAnnouncement
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Announcement'
+        required: true
+      responses:
+        "200":
+          description: The announcement now stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+        "400":
+          description: "Problem validation-failed (errors[] on 'message': required,\
+            \ too-long, invalid-value) or bad-request (unreadable body)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account; or forbidden: the user is not an administrator, or the login\
+            \ is linked to more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "415":
+          description: "Problem about:blank: the request body is not application/json."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+    delete:
+      tags:
+      - Admin
+      summary: Clear the announcement
+      description: Removes the announcement this server shows to all users. Every
+        user receives an 'announcement' event with no message. Clearing when there
+        is none changes nothing and also answers 204. VCell administrators only (listed
+        in VCell's database; a role in the token is not consulted). Anonymous callers
+        get 401 (not-authenticated); a login with no linked VCell account gets 403
+        (account-not-linked); any other user 403 (forbidden).
+      operationId: deleteAnnouncement
+      responses:
+        "204":
+          description: There is no announcement now.
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account; or forbidden: the user is not an administrator, or the login\
+            \ is linked to more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
   /api/v2/admin/simulation-jobs:
     get:
       tags:
@@ -2492,6 +2590,51 @@ paths:
                 $ref: '#/components/schemas/Problem'
       security:
       - openId: []
+  /api/v2/announcement:
+    get:
+      tags:
+      - Server
+      summary: Get the announcement
+      description: "Returns the announcement this server shows to all users, with\
+        \ when it last changed; 404 when there is none. Changes also arrive as 'announcement'\
+        \ events (listMyEvents). Anyone may read it, signed in or not."
+      operationId: getAnnouncement
+      responses:
+        "200":
+          description: The current announcement.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+        "401":
+          description: "Problem not-authenticated: a token was sent and is not valid\
+            \ (send none to read anonymously)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: the login is linked to more than one VCell\
+            \ account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: there is no announcement."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
   /api/v2/biomodels/{bioModelId}/simulation-run-statuses:
     get:
       tags:
@@ -3069,6 +3212,86 @@ paths:
                 $ref: '#/components/schemas/Problem'
       security:
       - openId: []
+  /api/v2/users/me/events:
+    get:
+      tags:
+      - Users & accounts
+      summary: Poll your events
+      description: "Returns the signed-in user's events after a cursor, oldest first:\
+        \ changes of their simulation jobs and export jobs, and announcements to all\
+        \ users. Events are notifications; the resources they name are the truth.\
+        \ Start without 'after': the answer has no events and a cursor at the head\
+        \ of the log. Then poll with 'after' set to the last answer's nextCursor,\
+        \ which every answer carries, even an empty one; when hasMore is true, poll\
+        \ again at once. Events appear a few seconds after they happen (the server\
+        \ holds the newest back until they are settled). A cursor older than the log's\
+        \ retention (about a day) is refused with 410 (cursor-expired): re-read the\
+        \ resources you follow (simulation run statuses, export jobs) and continue\
+        \ from the cursor the problem carries. Requires a signed-in user with a linked\
+        \ VCell account, and returns only that user's events and announcements; there\
+        \ is no way to name another user. Anonymous callers get 401 (not-authenticated);\
+        \ a login with no linked VCell account gets 403 (account-not-linked)."
+      operationId: listMyEvents
+      parameters:
+      - name: after
+        in: query
+        description: "The cursor to continue from: nextCursor of the previous answer,\
+          \ exactly as received. Omit it to start at the head of the log."
+        schema:
+          type: string
+      - name: limit
+        in: query
+        description: "At most this many events, from 1 to 1000; default 500."
+        schema:
+          format: int32
+          default: 500
+          maximum: 1000
+          minimum: 1
+          type: integer
+      responses:
+        "200":
+          description: "The events after the cursor, with the next cursor."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventPage'
+        "400":
+          description: "Problem validation-failed, with errors[] naming each invalid\
+            \ parameter: 'after' (invalid-cursor: not a cursor from this endpoint),\
+            \ 'limit' (invalid-value, out-of-range)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account; or forbidden: the login is linked to more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "410":
+          description: "Problem cursor-expired: the cursor is older than the log's\
+            \ retention. Its 'cursor' member is a head cursor: re-read the resources\
+            \ you follow, then poll with it."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
   /api/v2/users/me/preferences:
     get:
       tags:
@@ -3344,6 +3567,44 @@ components:
           $ref: '#/components/schemas/VariableType'
         category:
           $ref: '#/components/schemas/FunctionCategory'
+    Announcement:
+      description: The current announcement to all users.
+      required:
+      - message
+      type: object
+      properties:
+        message:
+          description: "The announcement, safe to show to a user."
+          type: string
+        updatedAt:
+          description: When it was last changed.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/OffsetDateTime'
+    AnnouncementEvent:
+      description: "The announcement to all users changed, or was cleared (message\
+        \ null). Sent to every user."
+      required:
+      - type
+      - eventId
+      - occurredAt
+      type: object
+      properties:
+        type:
+          description: Always 'announcement'.
+          type: string
+          example: announcement
+        eventId:
+          description: The event's id.
+          type: string
+        occurredAt:
+          description: When the server recorded the event.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/OffsetDateTime'
+        message:
+          description: The new announcement; null when it was cleared.
+          type: string
     Application:
       type: object
     ApplicationInfo:
@@ -3530,6 +3791,7 @@ components:
           items:
             type: string
           example:
+          - simulations.runs
           - users.preferences
     CompositeCurve:
       required:
@@ -3829,6 +4091,41 @@ components:
       properties:
         name:
           type: string
+    Event:
+      description: "One event: a notification that a resource changed. Branch on 'type'\
+        \ and ignore types you do not know; new types may be added."
+      type: object
+      oneOf:
+      - $ref: '#/components/schemas/SimulationJobEvent'
+      - $ref: '#/components/schemas/ExportJobEvent'
+      - $ref: '#/components/schemas/AnnouncementEvent'
+      discriminator:
+        propertyName: type
+        mapping:
+          simulation-job: '#/components/schemas/SimulationJobEvent'
+          export-job: '#/components/schemas/ExportJobEvent'
+          announcement: '#/components/schemas/AnnouncementEvent'
+    EventPage:
+      description: "One poll of the event log, oldest first. Poll again with 'after'\
+        \ set to 'nextCursor'; every response has one, even when it has no events."
+      required:
+      - items
+      - nextCursor
+      - hasMore
+      type: object
+      properties:
+        items:
+          description: "The events since the cursor, oldest first; an empty list when\
+            \ there are none."
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+        nextCursor:
+          description: Opaque cursor to pass as 'after' in the next poll.
+          type: string
+        hasMore:
+          description: "True when more events are waiting: poll again at once."
+          type: boolean
     ExportEvent:
       type: object
       properties:
@@ -3852,6 +4149,70 @@ components:
           type: string
         humanReadableData:
           $ref: '#/components/schemas/HumanReadableExportData'
+    ExportJobEvent:
+      description: "An export job started, progressed, completed or failed. Sent to\
+        \ the user who requested the export."
+      required:
+      - type
+      - eventId
+      - occurredAt
+      - exportJobId
+      - state
+      type: object
+      properties:
+        type:
+          description: Always 'export-job'.
+          type: string
+          example: export-job
+        eventId:
+          description: The event's id.
+          type: string
+        occurredAt:
+          description: When the server recorded the event.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/OffsetDateTime'
+        exportJobId:
+          description: The export job.
+          type: string
+          example: "1732900000123"
+        simulationId:
+          description: The simulation whose results are exported; null for an export
+            that is not of one simulation.
+          type: string
+          example: "301234567"
+        dataId:
+          description: "The exported dataset, as VCell names it (a simulation job's\
+            \ results, or field data)."
+          type: string
+          example: SimID_301234567_0_
+        state:
+          description: The export job's state.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/ExportJobState'
+        progress:
+          format: double
+          description: "Progress from 0 to 1, for state 'progress'; otherwise null."
+          type: number
+          example: 0.5
+        format:
+          description: The export format.
+          type: string
+          example: CSV
+        location:
+          description: "Where the finished export can be downloaded, for state 'completed'."
+          type: string
+    ExportJobState:
+      description: The state of an export job. A client must accept values it does
+        not know.
+      enum:
+      - started
+      - assembling
+      - progress
+      - completed
+      - failed
+      type: string
     ExportProgressType:
       enum:
       - EXPORT_START
@@ -4457,6 +4818,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/FieldError'
+        cursor:
+          description: "For cursor-expired (410) only: a cursor at the head of the\
+            \ event log. Re-read the resources you follow, then poll again with this\
+            \ cursor as 'after'."
+          type: string
     Publication:
       type: object
       properties:
@@ -4720,6 +5086,33 @@ components:
             owner and administrators; null for everyone else.
           type: string
           example: SLURM:1234567
+    SimulationJobEvent:
+      description: A simulation job changed state or reported progress. Sent to the
+        simulation's owner.
+      required:
+      - type
+      - eventId
+      - occurredAt
+      - job
+      type: object
+      properties:
+        type:
+          description: Always 'simulation-job'.
+          type: string
+          example: simulation-job
+        eventId:
+          description: The event's id.
+          type: string
+        occurredAt:
+          description: When the server recorded the event.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/OffsetDateTime'
+        job:
+          description: The job as it is now.
+          type: object
+          allOf:
+          - $ref: '#/components/schemas/SimulationJob'
     SimulationJobPage:
       description: "One page of a job query, newest first. Pass 'nextCursor' as 'cursor'\
         \ to read the next page; it is null on the last page."

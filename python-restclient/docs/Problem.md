@@ -12,6 +12,7 @@ Name | Type | Description | Notes
 **instance** | **str** | The request path. | [optional] 
 **request_id** | **str** | The request id (also in the X-Request-Id header), to quote in a support request. | [optional] 
 **errors** | [**List[FieldError]**](FieldError.md) | For a failed validation: one entry per invalid field. | [optional] 
+**cursor** | **str** | For cursor-expired (410) only: a cursor at the head of the event log. Re-read the resources you follow, then poll again with this cursor as &#39;after&#39;. | [optional] 
 
 ## Example
 
