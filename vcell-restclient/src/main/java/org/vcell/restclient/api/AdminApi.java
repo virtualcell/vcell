@@ -82,6 +82,74 @@ public class AdminApi {
   }
 
   /**
+   * Clear the announcement
+   * Removes the announcement this server shows to all users. Every user receives an &#39;announcement&#39; event with no message. Clearing when there is none changes nothing and also answers 204. VCell administrators only (listed in VCell&#39;s database; a role in the token is not consulted). Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked); any other user 403 (forbidden).
+   * @throws ApiException if fails to make API call
+   */
+  public void deleteAnnouncement() throws ApiException {
+    deleteAnnouncementWithHttpInfo();
+  }
+
+  /**
+   * Clear the announcement
+   * Removes the announcement this server shows to all users. Every user receives an &#39;announcement&#39; event with no message. Clearing when there is none changes nothing and also answers 204. VCell administrators only (listed in VCell&#39;s database; a role in the token is not consulted). Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked); any other user 403 (forbidden).
+   * @return ApiResponse&lt;Void&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<Void> deleteAnnouncementWithHttpInfo() throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = deleteAnnouncementRequestBuilder();
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("deleteAnnouncement", localVarResponse);
+        }
+        return new ApiResponse<Void>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          null
+        );
+      } finally {
+        // Drain the InputStream
+        while (localVarResponse.body().read() != -1) {
+            // Ignore
+        }
+        localVarResponse.body().close();
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder deleteAnnouncementRequestBuilder() throws ApiException {
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/admin/announcement";
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Accept", "application/problem+json");
+
+    localVarRequestBuilder.method("DELETE", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
    * List all users&#39; simulation jobs
    * Returns the simulation jobs of every user, for administrators: one item per job, with its simulation, the latest document that links it and the owner&#39;s user name. Newest first, by submit date and then by job; a page holds at most &#39;limit&#39; jobs (default 100, at most 500). To read the next page, pass the response&#39;s nextCursor as &#39;cursor&#39; with the same filters; nextCursor is null on the last page. A page can hold fewer jobs than &#39;limit&#39;, even none, while nextCursor is not null (a stored job this server cannot read is left out), so page until nextCursor is null. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Administrators may also filter by owner (userId), site, compute host and task id. Requires a VCell administrator, as recorded in VCell&#39;s database (not a role in the token). Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked); any other user gets 403 (forbidden).
    * @param computeHost Only jobs that ran on this compute host, ignoring case. (optional)
@@ -195,6 +263,83 @@ public class AdminApi {
     localVarRequestBuilder.header("Accept", "application/json, application/problem+json");
 
     localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Replace the announcement
+   * Sets the announcement this server shows to all users, replacing any earlier one, and returns what is now stored. Every user receives an &#39;announcement&#39; event. The message is required, not blank, at most 1000 characters, and has no control characters other than tab and line breaks; updatedAt is set by the server and ignored if sent. VCell administrators only (listed in VCell&#39;s database; a role in the token is not consulted). Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked); any other user 403 (forbidden).
+   * @param orgVcellApiDtoEventsAnnouncement  (required)
+   * @return org.vcell.api.dto.events.Announcement
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.events.Announcement replaceAnnouncement(org.vcell.api.dto.events.Announcement orgVcellApiDtoEventsAnnouncement) throws ApiException {
+    ApiResponse<org.vcell.api.dto.events.Announcement> localVarResponse = replaceAnnouncementWithHttpInfo(orgVcellApiDtoEventsAnnouncement);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Replace the announcement
+   * Sets the announcement this server shows to all users, replacing any earlier one, and returns what is now stored. Every user receives an &#39;announcement&#39; event. The message is required, not blank, at most 1000 characters, and has no control characters other than tab and line breaks; updatedAt is set by the server and ignored if sent. VCell administrators only (listed in VCell&#39;s database; a role in the token is not consulted). Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked); any other user 403 (forbidden).
+   * @param orgVcellApiDtoEventsAnnouncement  (required)
+   * @return ApiResponse&lt;org.vcell.api.dto.events.Announcement&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.events.Announcement> replaceAnnouncementWithHttpInfo(org.vcell.api.dto.events.Announcement orgVcellApiDtoEventsAnnouncement) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = replaceAnnouncementRequestBuilder(orgVcellApiDtoEventsAnnouncement);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("replaceAnnouncement", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.events.Announcement>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.events.Announcement>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder replaceAnnouncementRequestBuilder(org.vcell.api.dto.events.Announcement orgVcellApiDtoEventsAnnouncement) throws ApiException {
+    // verify the required parameter 'orgVcellApiDtoEventsAnnouncement' is set
+    if (orgVcellApiDtoEventsAnnouncement == null) {
+      throw new ApiException(400, "Missing the required parameter 'orgVcellApiDtoEventsAnnouncement' when calling replaceAnnouncement");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/admin/announcement";
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Content-Type", "application/json");
+    localVarRequestBuilder.header("Accept", "application/json, application/problem+json");
+
+    try {
+      byte[] localVarPostBody = memberVarObjectMapper.writeValueAsBytes(orgVcellApiDtoEventsAnnouncement);
+      localVarRequestBuilder.method("PUT", HttpRequest.BodyPublishers.ofByteArray(localVarPostBody));
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
     if (memberVarReadTimeout != null) {
       localVarRequestBuilder.timeout(memberVarReadTimeout);
     }

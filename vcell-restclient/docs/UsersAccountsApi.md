@@ -6,6 +6,8 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 |------------- | ------------- | -------------|
 | [**getMyPreferences**](UsersAccountsApi.md#getMyPreferences) | **GET** /api/v2/users/me/preferences | Get your preferences |
 | [**getMyPreferencesWithHttpInfo**](UsersAccountsApi.md#getMyPreferencesWithHttpInfo) | **GET** /api/v2/users/me/preferences | Get your preferences |
+| [**listMyEvents**](UsersAccountsApi.md#listMyEvents) | **GET** /api/v2/users/me/events | Poll your events |
+| [**listMyEventsWithHttpInfo**](UsersAccountsApi.md#listMyEventsWithHttpInfo) | **GET** /api/v2/users/me/events | Poll your events |
 | [**replaceMyPreferences**](UsersAccountsApi.md#replaceMyPreferences) | **PUT** /api/v2/users/me/preferences | Replace your preferences |
 | [**replaceMyPreferencesWithHttpInfo**](UsersAccountsApi.md#replaceMyPreferencesWithHttpInfo) | **PUT** /api/v2/users/me/preferences | Replace your preferences |
 
@@ -144,6 +146,158 @@ ApiResponse<[**org.vcell.api.dto.users.Preferences**](org.vcell.api.dto.users.Pr
 | **200** | The user&#39;s preferences. |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+
+
+## listMyEvents
+
+> org.vcell.api.dto.events.EventPage listMyEvents(after, limit)
+
+Poll your events
+
+Returns the signed-in user&#39;s events after a cursor, oldest first: changes of their simulation jobs and export jobs, and announcements to all users. Events are notifications; the resources they name are the truth. Start without &#39;after&#39;: the answer has no events and a cursor at the head of the log. Then poll with &#39;after&#39; set to the last answer&#39;s nextCursor, which every answer carries, even an empty one; when hasMore is true, poll again at once. Events appear a few seconds after they happen (the server holds the newest back until they are settled). A cursor older than the log&#39;s retention (about a day) is refused with 410 (cursor-expired): re-read the resources you follow (simulation run statuses, export jobs) and continue from the cursor the problem carries. Requires a signed-in user with a linked VCell account, and returns only that user&#39;s events and announcements; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.UsersAccountsApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+
+        UsersAccountsApi apiInstance = new UsersAccountsApi(defaultClient);
+        String after = "after_example"; // String | The cursor to continue from: nextCursor of the previous answer, exactly as received. Omit it to start at the head of the log.
+        Integer limit = 500; // Integer | At most this many events, from 1 to 1000; default 500.
+        try {
+            org.vcell.api.dto.events.EventPage result = apiInstance.listMyEvents(after, limit);
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling UsersAccountsApi#listMyEvents");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **after** | **String**| The cursor to continue from: nextCursor of the previous answer, exactly as received. Omit it to start at the head of the log. | [optional] |
+| **limit** | **Integer**| At most this many events, from 1 to 1000; default 500. | [optional] [default to 500] |
+
+### Return type
+
+[**org.vcell.api.dto.events.EventPage**](org.vcell.api.dto.events.EventPage.md)
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The events after the cursor, with the next cursor. |  -  |
+| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;after&#39; (invalid-cursor: not a cursor from this endpoint), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
+| **401** | Problem not-authenticated: no valid sign-in. |  -  |
+| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
+| **410** | Problem cursor-expired: the cursor is older than the log&#39;s retention. Its &#39;cursor&#39; member is a head cursor: re-read the resources you follow, then poll with it. |  -  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+
+## listMyEventsWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.events.EventPage> listMyEvents listMyEventsWithHttpInfo(after, limit)
+
+Poll your events
+
+Returns the signed-in user&#39;s events after a cursor, oldest first: changes of their simulation jobs and export jobs, and announcements to all users. Events are notifications; the resources they name are the truth. Start without &#39;after&#39;: the answer has no events and a cursor at the head of the log. Then poll with &#39;after&#39; set to the last answer&#39;s nextCursor, which every answer carries, even an empty one; when hasMore is true, poll again at once. Events appear a few seconds after they happen (the server holds the newest back until they are settled). A cursor older than the log&#39;s retention (about a day) is refused with 410 (cursor-expired): re-read the resources you follow (simulation run statuses, export jobs) and continue from the cursor the problem carries. Requires a signed-in user with a linked VCell account, and returns only that user&#39;s events and announcements; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.UsersAccountsApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+
+        UsersAccountsApi apiInstance = new UsersAccountsApi(defaultClient);
+        String after = "after_example"; // String | The cursor to continue from: nextCursor of the previous answer, exactly as received. Omit it to start at the head of the log.
+        Integer limit = 500; // Integer | At most this many events, from 1 to 1000; default 500.
+        try {
+            ApiResponse<org.vcell.api.dto.events.EventPage> response = apiInstance.listMyEventsWithHttpInfo(after, limit);
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling UsersAccountsApi#listMyEvents");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **after** | **String**| The cursor to continue from: nextCursor of the previous answer, exactly as received. Omit it to start at the head of the log. | [optional] |
+| **limit** | **Integer**| At most this many events, from 1 to 1000; default 500. | [optional] [default to 500] |
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.events.EventPage**](org.vcell.api.dto.events.EventPage.md)>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The events after the cursor, with the next cursor. |  -  |
+| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;after&#39; (invalid-cursor: not a cursor from this endpoint), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
+| **401** | Problem not-authenticated: no valid sign-in. |  -  |
+| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
+| **410** | Problem cursor-expired: the cursor is older than the log&#39;s retention. Its &#39;cursor&#39; member is a head cursor: re-read the resources you follow, then poll with it. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
 

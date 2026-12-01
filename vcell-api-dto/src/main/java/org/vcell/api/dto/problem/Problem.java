@@ -30,7 +30,16 @@ public record Problem(
         @Schema(description = "The request id (also in the X-Request-Id header), to quote in a support request.")
         String requestId,
         @Schema(description = "For a failed validation: one entry per invalid field.")
-        List<FieldError> errors) {
+        List<FieldError> errors,
+        @Schema(description = "For cursor-expired (410) only: a cursor at the head of the event log. Re-read the "
+                + "resources you follow, then poll again with this cursor as 'after'.")
+        String cursor) {
+
+    /** A problem without the {@code cursor} extension member (every type but {@code cursor-expired}). */
+    public Problem(String type, String title, int status, String detail, String instance, String requestId,
+                   List<FieldError> errors) {
+        this(type, title, status, detail, instance, requestId, errors, null);
+    }
 
     /** The media type of a problem body. */
     public static final String MEDIA_TYPE = "application/problem+json";

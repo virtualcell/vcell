@@ -106,6 +106,14 @@ public class ProblemMapperTest {
     }
 
     @Test
+    public void cursorExpiredCarriesTheHeadCursorAndOtherProblemsNone() {
+        Problem gone = ProblemMapper.problem(ProblemType.CURSOR_EXPIRED, "re-read", "/api/v2/users/me/events", "r1", null, "abc");
+        assertEquals(410, gone.status());
+        assertEquals("abc", gone.cursor());
+        assertNull(ProblemMapper.problem(ProblemType.NOT_FOUND, null, null, null, null).cursor());
+    }
+
+    @Test
     public void anUnknownProblemTypeIsADataAccessException() {
         Problem future = new Problem("/api/problems/added-later", "Something new", 409, null, null, null, null);
         assertEquals(DataAccessException.class, ProblemMapper.toDomainException(future).getClass());

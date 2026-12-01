@@ -5,6 +5,7 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 Method | HTTP request | Description
 ------------- | ------------- | -------------
 [**get_my_preferences**](UsersAccountsApi.md#get_my_preferences) | **GET** /api/v2/users/me/preferences | Get your preferences
+[**list_my_events**](UsersAccountsApi.md#list_my_events) | **GET** /api/v2/users/me/events | Poll your events
 [**replace_my_preferences**](UsersAccountsApi.md#replace_my_preferences) | **PUT** /api/v2/users/me/preferences | Replace your preferences
 
 
@@ -74,6 +75,84 @@ This endpoint does not need any parameter.
 **200** | The user&#39;s preferences. |  -  |
 **401** | Problem not-authenticated: no valid sign-in. |  -  |
 **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
+**500** | Problem internal-error: unexpected server error. |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **list_my_events**
+> EventPage list_my_events(after=after, limit=limit)
+
+Poll your events
+
+Returns the signed-in user's events after a cursor, oldest first: changes of their simulation jobs and export jobs, and announcements to all users. Events are notifications; the resources they name are the truth. Start without 'after': the answer has no events and a cursor at the head of the log. Then poll with 'after' set to the last answer's nextCursor, which every answer carries, even an empty one; when hasMore is true, poll again at once. Events appear a few seconds after they happen (the server holds the newest back until they are settled). A cursor older than the log's retention (about a day) is refused with 410 (cursor-expired): re-read the resources you follow (simulation run statuses, export jobs) and continue from the cursor the problem carries. Requires a signed-in user with a linked VCell account, and returns only that user's events and announcements; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
+
+### Example
+
+```python
+import time
+import os
+import vcell_client
+from vcell_client.models.event_page import EventPage
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.UsersAccountsApi(api_client)
+    after = 'after_example' # str | The cursor to continue from: nextCursor of the previous answer, exactly as received. Omit it to start at the head of the log. (optional)
+    limit = 500 # int | At most this many events, from 1 to 1000; default 500. (optional) (default to 500)
+
+    try:
+        # Poll your events
+        api_response = api_instance.list_my_events(after=after, limit=limit)
+        print("The response of UsersAccountsApi->list_my_events:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling UsersAccountsApi->list_my_events: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **after** | **str**| The cursor to continue from: nextCursor of the previous answer, exactly as received. Omit it to start at the head of the log. | [optional] 
+ **limit** | **int**| At most this many events, from 1 to 1000; default 500. | [optional] [default to 500]
+
+### Return type
+
+[**EventPage**](EventPage.md)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The events after the cursor, with the next cursor. |  -  |
+**400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;after&#39; (invalid-cursor: not a cursor from this endpoint), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
+**401** | Problem not-authenticated: no valid sign-in. |  -  |
+**403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
+**410** | Problem cursor-expired: the cursor is older than the log&#39;s retention. Its &#39;cursor&#39; member is a head cursor: re-read the resources you follow, then poll with it. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
