@@ -46,7 +46,7 @@ public class CapabilitiesResource {
     @Produces(MediaType.APPLICATION_JSON)
     @NoCache
     @Operation(operationId = "getCapabilities", summary = "Get the server's capabilities",
-            description = "Returns this server's VCell version, the API areas it serves (core today) and the "
+            description = "Returns this server's VCell version, the API areas it serves (core, data) and the "
                     + "feature groups it offers, each a set of /api/v2 endpoints a client switches to together "
                     + "(users.preferences today). Read it once per session: use /api/v2 for a feature group only "
                     + "if it is listed, and the older path otherwise, or when this endpoint answers 404 (an older "
