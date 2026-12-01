@@ -761,13 +761,15 @@ each cause maps to its own problem type and status.
   titles and statuses; the `Problem` record is the RFC 9457 body).
 - The spec lists the catalogue, and **every operation documents which problem types it can return**.
 - Adding a problem type is an additive change; renaming or removing one is a breaking change (§6.1).
-- The catalogue on 2026-11-30 (`org.vcell.api.dto.problem.ProblemType`): `bad-request` (400),
+- The catalogue on 2026-12-01 (`org.vcell.api.dto.problem.ProblemType`): `bad-request` (400),
   `validation-failed` (400), `not-authenticated` (401), `account-not-linked` (403), `forbidden` (403),
-  `not-found` (404), `simulation-running` (409), `too-many-jobs` (409), `wrong-site` (409),
+  `not-found` (404), `no-results` (404), `simulation-running` (409), `too-many-jobs` (409), `wrong-site` (409),
   `cursor-expired` (410), `request-too-large` (413), `internal-error` (500), `service-unavailable` (503).
   The four Phase 5 types are defined in
   [`api-v2-run-control-design.md`](api-v2-run-control-design.md) §2.3 and
-  [`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.2 (`wrong-site`). Clients map a slug they do not know to `unknown` and fall back on the status.
+  [`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.2 (`wrong-site`); `no-results` (a
+  readable simulation job with no results yet, distinct from `not-found`) in
+  [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) §2.4 (DM-8). Clients map a slug they do not know to `unknown` and fall back on the status.
 - **A `4xx` the framework produces with no catalogue type** (`405`, `406`, `415`, …) is answered as
   problems with `type: "about:blank"` (RFC 9457 §4.2.1) and the standard reason phrase as title, not
   given catalogue entries.
@@ -830,15 +832,19 @@ occurred in VCell's legacy API.
 |---|---|---|
 | Model documents (BioModel, MathModel) | owner; group members if shared; anyone if public | owner only |
 | Geometries, images | their own access (as documents) **or** reachability through a linking document (§10.4) | owner only |
-| **Simulation results** | **reachability** (§10.4): anyone who can read at least one document version that links the simulation, so public and published models' results are readable by anyone, including anonymous callers | — |
+| **Simulation results** | **reachability** (§10.4): anyone who can read at least one document version that links the simulation (or, for a parent's results, one of its same-owner children), so public and published models' results are readable by anyone, including anonymous callers | — |
 | Runs and run status | reachability, as results (§10.4; run-control P5-7) | owner (start); owner or admin (stop) |
 | Exports, jobs | their creator | their creator |
-| Field data | owner, and those it is shared with | owner |
+| Field data | owner and admin (corrected 2026-12-01, DM-17: field data has no sharing in storage) | owner |
 | Publications | anyone | curator / publication editor role |
 | Admin operations | admin role | admin role |
 
 - **A simulation's results are reached through its documents** (§10.4), not through the simulation's
   own access fields.
+- **Field data is read by its owner and admins only.** `vc_externaldata` has an owner and no privacy
+  column, so there is nothing to share it through; field data that a public model uses is read by that
+  model's solvers, not by the model's readers (dataset metadata design §2.5, DM-17). This row first said
+  "owner, and those it is shared with".
 - **Group sharing is read-only.** Group members can read a shared document; only the owner changes
   it.
 - **Anonymous callers** see public and published objects only, under the strictest rate tier
@@ -879,7 +885,10 @@ results (decided 2026-11-30), whichever documents link it. v2 has no support-sta
   `parentSimRef` is it and whose owner is its owner** (its children; decided 2026-11-30: results are stored
   under the owner, so a child of another owner has no usable data under the parent). This serves exactly the bytes the child path already allows; it
   grants nothing about the parent beyond its results (its document, settings and changes stay governed
-  by its own links and owner).
+  by its own links and owner). A same-owner child counts whether or not it has been started itself
+  (decided 2026-12-01, dataset metadata design Q-3): it reveals nothing new, since the reader could reach
+  the parent's results through the child before it ran; which results a child serves is decided by the data
+  rule (run-control design §2.9), not by access.
 - **Earlier public versions keep their results public.** If v1 of a document is public and v2 private,
   simulations shared by both stay readable through v1, which really is public.
 
