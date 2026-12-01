@@ -112,11 +112,10 @@ public void resyncSimulationStatuses() {
 			SimulationStatus status = controller.getSimulationStatus(key);
 			// a status made on the desktop has no jobs, and so no owner
 			VCSimulationIdentifier statusId = status == null || status.getJobStatus(0) == null ? null : status.getVCSimulationIdentifier();
-			SimulationJobStatus failedJob = status == null ? null : failedJobOf(status, -1);
-			boolean newFailure = failedJob != null && !failedBefore(before, failedJob);
-			boolean newData = status != null && status.getHasData() && (before == null || !before.getHasData());
+			SimulationJobStatus newlyFailed = firstNewlyFailedJob(before, status);
+			boolean newData = status != null && status.getHasData() && !jobsSignature(status).equals(jobsSignature(before));
 			simulationStatusPolled(new VCSimulationIdentifier(key, statusId == null ? null : statusId.getOwner()), status,
-					newData, newFailure, failedJob == null ? 0 : failedJob.getJobIndex());
+					newData, newlyFailed != null, newlyFailed == null ? 0 : newlyFailed.getJobIndex());
 			read++;
 		} catch (Exception e) {
 			dm.forgetServerSimulationStatus(key);
@@ -124,6 +123,39 @@ public void resyncSimulationStatuses() {
 		}
 	}
 	lg.info("resync: read the status of " + read + " simulation(s) again after the event cursor expired");
+}
+
+/**
+ * The first job of {@code status} that failed and that {@code before} did not already show failed (same job and
+ * task); null if none. For a scan whose job 0 failed before the gap and job 3 in it, job 3.
+ */
+static SimulationJobStatus firstNewlyFailedJob(SimulationStatus before, SimulationStatus status) {
+	for (int i = 0; status != null && status.getJobStatus(i) != null; i++) {
+		SimulationJobStatus job = status.getJobStatus(i);
+		if (job.getSchedulerStatus().isFailed() && !failedBefore(before, job)) {
+			return job;
+		}
+	}
+	return null;
+}
+
+/**
+ * What the result windows show of a status's jobs: each job's state, task, progress and end date. A status with data
+ * whose signature changed (a run that progressed or finished) is new data for them; one that did not is not.
+ */
+static String jobsSignature(SimulationStatus status) {
+	if (status == null) {
+		return "never-ran";
+	}
+	StringBuilder sb = new StringBuilder(String.valueOf(status.getStatusString())).append('|').append(status.getHasData());
+	for (int i = 0; status.getJobStatus(i) != null; i++) {
+		SimulationJobStatus job = status.getJobStatus(i);
+		sb.append('|').append(job.getJobIndex()).append('/').append(job.getSchedulerStatus()).append('/').append(job.getTaskID())
+				.append('/').append(job.hasData()).append('/').append(status.getProgressAt(job.getJobIndex()))
+				.append('/').append(job.getEndDate() == null ? "-" : job.getEndDate().getTime())
+				.append('/').append(job.getSimulationMessage() == null ? "-" : job.getSimulationMessage().getDisplayMessage());
+	}
+	return sb.toString();
 }
 
 /** True if the status cached before already showed this job, with this task, failed. */
@@ -233,11 +265,20 @@ public synchronized void removeSimStatusListener(SimStatusListener listener) {
 
 public void simulationJobStatusChanged(cbit.rmi.event.SimulationJobStatusEvent simJobStatusEvent) {
 	try {
-		getDocumentManager().updateServerSimulationStatusFromJobEvent(simJobStatusEvent);
+		DocumentManager dm = getDocumentManager();
+		String before = jobsSignature(dm.getServerSimulationStatus(simJobStatusEvent.getVCSimulationIdentifier()));
+		dm.updateServerSimulationStatusFromJobEvent(simJobStatusEvent);
+		boolean changed = !before.equals(jobsSignature(dm.getServerSimulationStatus(simJobStatusEvent.getVCSimulationIdentifier())));
 		SimulationJobStatus jobStatus = simJobStatusEvent.getJobStatus();
 		boolean newFailure = jobStatus.getSchedulerStatus().isFailed()
 				&& firstAnnouncement(failureKey(simJobStatusEvent.getVCSimulationIdentifier().getSimulationKey(), jobStatus));
-		fireSimStatusEvent(new SimStatusEvent(this, simJobStatusEvent.getVCSimulationIdentifier(), simJobStatusEvent.getTimepoint() != null, newFailure, jobStatus.getJobIndex()));
+		boolean newData = simJobStatusEvent.getTimepoint() != null;
+		if (!changed && !newData && !newFailure) {
+			// nothing to tell the windows: the same change already came (a v2 session applies v0's and v2's job events),
+			// or an older event that the status ignored
+			return;
+		}
+		fireSimStatusEvent(new SimStatusEvent(this, simJobStatusEvent.getVCSimulationIdentifier(), newData, newFailure, jobStatus.getJobIndex()));
 	} catch (Exception e) {
 		lg.error(e.getMessage(), e);
 	}

@@ -20,6 +20,7 @@ import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
 import org.vcell.util.document.VCellServerID;
 
+import cbit.rmi.event.SimulationJobStatusEvent;
 import cbit.vcell.client.server.AsyncMessageManagerInterface;
 import cbit.vcell.client.server.SimStatusEvent;
 import cbit.vcell.clientdb.ClientDocumentManager;
@@ -118,12 +119,18 @@ public class ClientJobManagerResyncTest {
         return jm;
     }
 
-    private static SimulationStatus status(KeyValue key, SchedulerStatus state, boolean hasData) {
-        SimulationJobStatus job = new SimulationJobStatus(VCellServerID.getServerID("REL"), new VCSimulationIdentifier(key, OWNER),
-                0, new Date(), state, 32, state.isFailed() ? SimulationMessage.workerFailure("solver failed")
+    private static final Date SUBMITTED = new Date(1_000_000_000L);
+
+    private static SimulationJobStatus job(KeyValue key, int jobIndex, SchedulerStatus state, boolean hasData, Date endDate) {
+        return new SimulationJobStatus(VCellServerID.getServerID("REL"), new VCSimulationIdentifier(key, OWNER),
+                jobIndex, SUBMITTED, state, 32, state.isFailed() ? SimulationMessage.workerFailure("solver failed")
                 : SimulationMessage.MESSAGE_JOB_WAITING, null,
-                hasData ? new SimulationExecutionStatus(null, null, new Date(), null, true, null) : null);
-        return new SimulationStatus(new SimulationJobStatus[]{job});
+                hasData ? new SimulationExecutionStatus(SUBMITTED, null, endDate == null ? SUBMITTED : endDate, endDate, true, null) : null);
+    }
+
+    private static SimulationStatus status(KeyValue key, SchedulerStatus state, boolean hasData) {
+        Date end = state.isDone() ? new Date(2_000_000_000L) : null;
+        return new SimulationStatus(new SimulationJobStatus[]{job(key, 0, state, hasData, end)});
     }
 
     private SimulationStatus cached(KeyValue key) throws DataAccessException {
@@ -181,6 +188,49 @@ public class ClientJobManagerResyncTest {
         server.put(A, status(A, SchedulerStatus.COMPLETED, true));
         jobManager().resyncSimulationStatuses();
         assertFalse(told.get(0).isNewDataEvent());
+    }
+
+    /**
+     * Second-pass review of #2365, regression 1: a run that already had data and finished in the gap is new data, so
+     * open result windows refresh.
+     */
+    @Test
+    public void aRunWithDataThatFinishedInTheGapIsNewData() throws Exception {
+        documentManager.setServerSimulationStatus(new VCSimulationIdentifier(A, OWNER), status(A, SchedulerStatus.RUNNING, true));
+        server.put(A, status(A, SchedulerStatus.COMPLETED, true));
+        jobManager().resyncSimulationStatuses();
+        assertTrue(told.get(0).isNewDataEvent());
+    }
+
+    /**
+     * Second-pass review of #2365, 2: in a scan whose job 0 failed before the gap and job 3 in it, job 3's failure is
+     * announced, not job 0's again.
+     */
+    @Test
+    public void aScanAnnouncesTheJobThatFailedInTheGap() throws Exception {
+        documentManager.setServerSimulationStatus(new VCSimulationIdentifier(A, OWNER), new SimulationStatus(new SimulationJobStatus[]{
+                job(A, 0, SchedulerStatus.FAILED, false, null), job(A, 3, SchedulerStatus.RUNNING, false, null)}));
+        server.put(A, new SimulationStatus(new SimulationJobStatus[]{
+                job(A, 0, SchedulerStatus.FAILED, false, null), job(A, 3, SchedulerStatus.FAILED, false, null)}));
+        jobManager().resyncSimulationStatuses();
+        assertTrue(told.get(0).isNewFailureEvent());
+        assertEquals(3, told.get(0).getJobIndex());
+    }
+
+    /**
+     * Second-pass review of #2365, nit 8: one change delivered by both feeds (a v2 session applies v0's and v2's job
+     * events) tells the windows once; a data event (a time point) is always told.
+     */
+    @Test
+    public void theSameJobEventFromBothFeedsTellsTheWindowsOnce() {
+        ClientJobManager jm = jobManager();
+        SimulationJobStatus running = job(A, 0, SchedulerStatus.RUNNING, false, null);
+        jm.simulationJobStatusChanged(new SimulationJobStatusEvent(this, "SimID_1001", running, 0.5, null, OWNER.getName()));
+        jm.simulationJobStatusChanged(new SimulationJobStatusEvent(this, "SimID_1001", running, 0.5, null, OWNER.getName()));
+        assertEquals(1, told.size(), "the second copy changed nothing");
+        jm.simulationJobStatusChanged(new SimulationJobStatusEvent(this, "SimID_1001", running, 0.5, 1.0, OWNER.getName()));
+        assertEquals(2, told.size(), "new data at a time point");
+        assertTrue(told.get(1).isNewDataEvent());
     }
 
     @Test
