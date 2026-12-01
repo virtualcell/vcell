@@ -1,7 +1,7 @@
 # API v2 Phase 3: dataset metadata and the area switch (design)
 
 Status: **decided 2026-12-01** (lead architect: the §7.1 defaults DM-1 to DM-23; Q-1 and Q-3 decided; Q-2 open, it
-concerns FEniCSx bundles only and waits on the hosted field viewer's option). Step 4 (DTOs and mappers) is built (§8); the rest is not. It designs the first group of plan Phase 3
+concerns FEniCSx bundles only and waits on the hosted field viewer's option). Steps 4 (DTOs and mappers) and 5 (data store) are built (§8); the rest is not. It designs the first group of plan Phase 3
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5), **Dataset metadata** (RPC D1, D2,
 D3, D14, D19, D23, D24, and the metadata part of D25), and the **area runtime switch** that D-22 decided
 ("API areas, one image configured at run time"), which every Phase 3 group depends on. It follows
@@ -699,7 +699,7 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
 | 2 | Area switch | `vcell.api.areas`, the gate and `VCell-Api-Areas` header (operations only); `CapabilitiesService` reports the areas from `vcell.api.areas` (replacing its fixed `servedAreas()`); `quarkus-smallrye-health` with the database check, startup tests per configuration, the `enabled` setting for the AMQP consumer verified; no endpoint | ~400 |
 | 3 | Access policy (results) | **Done in #2315**: this design uses `AccessPolicy.canReadResults` as merged. Its indexes were checked on 2026-12-01: prod already had equivalents (`VC_BIOMODELSIM_SIMREF`, `VC_MATHMODELSIM_SIMREF`, `VC_SIMULATION_PRNTSIMREF`), so nothing was created (`docs/database-design-patterns.md` DDL log; #2332) | done |
 | 4 | DTOs and mappers | **Built in #2342**: `org.vcell.api.dto.data`, `no-results` in the catalogue (and `ProblemMapper`: a plain `DataAccessException`, §5.1), `org.vcell.api.mapping.data` (`DatasetInfoMapper`, `DatasetVariableMapper`) with round trips; style guide amendments (§10.3 field data, DM-17; §10.4 for Q-1 (A) with the same-owner condition of §2.8, which #2279 already carried, plus Q-3). No endpoint, so the spec changes only in the `Problem` description. Shape defaults taken: below | ~500 |
-| 5 | Data store | the data-area bean (`DataSetControllerImpl` + `Cachetable`), worker pool, timeout → 503, storage readiness, resolution (§2.7 steps 2-5), the `DatasetInfo` cache | ~600 |
+| 5 | Data store | the data-area bean (`DataSetControllerImpl` + `Cachetable`), worker pool, timeout → 503, storage readiness, resolution (§2.7 steps 2-5), the `DatasetInfo` cache. **Built (step 5 PR)**: `org.vcell.restq.v2.data` (`SimulationDataStore`, `SimulationStorage`, `DataStorageWorkers`, `StorageReadiness`, `ResolvedDataset`) and `ServiceUnavailableException` (`Retry-After` on the problem response). No endpoint. Defaults taken: below | ~600 |
 | 6 | Dataset info endpoint | #1 with access-matrix, error, 304 and equivalence tests; regenerated spec and clients; add the feature group `data.dataset-info` (area `data`) to `/api/v2/capabilities` | ~700 |
 | 7 | Desktop | facade switch for D1, D2, D3, D14, D24; capability via D-16's `GET /api/v2/capabilities` (#2297: the `data` area and `data.dataset-info`); 404 final; ETag revalidation; facade tests | ~500 |
 | 8 | Field-data info | #2 and its tests; `FieldDataWindowManager` through the facade; add the feature group `data.field-data-info` (area `data`) to `/api/v2/capabilities` | ~300 |
@@ -726,6 +726,32 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
     unknown or absent `functionOrigin` maps back to `PREDEFINED` (read-only on the desktop); an unknown
     `format` is ignored (no RPC answer carries one).
   - **No mesh fields:** §2.1 leaves spatial extent to the Mesh group, so no mesh mapper is in this step.
+- **Step 5's defaults** (review with step 6, which calls the store):
+  - **Settings** (§3.5): `vcell.api.data.workers` 16, `vcell.api.data.timeout` 30 s, `vcell.api.data.health-timeout`
+    2 s, `Retry-After: 30` (a constant). `vcell.simdataCacheSize` defaults to **500,000 in vcell-rest** (250 datasets
+    at the `Cachetable`'s 2,000 B each): DM-19's starting point of 500 entries on 2 GiB, scaled to rest's 1000 Mi for
+    stage A. No vcell-fluxcd change; the data service keeps its own 10,000,000.
+  - **The pool** has no queue (a `SynchronousQueue`, core = max): a read finding every worker busy is refused with
+    `503` at once, so stalled reads beyond the pool's size cost no thread. A timed-out worker is **not
+    interrupted** (an interrupt cannot unblock a hard mount and would close the NIO channels a cached
+    `SimulationData` shares); it stays busy until storage answers. One worker and one timeout cover a whole
+    `info` read (version, cache lookup, and on a miss the read).
+  - **`resultsVersion`** also hashes whether the latest job row has ended, so `resultsFinal` turning true changes the
+    `ETag` even when no file changed; 16 hex digits of SHA-256. The `.log` and `.functions` are found by
+    `SimulationData.SimDataFileLocator` (primary, then secondary; old-style names for job 0), exactly as the read
+    finds them.
+  - **The `DatasetInfo` cache key** is the named simulation and the `resultsVersion`: a child and its parent share the
+    version (the same results) but not the entry, since `simulationId` is in the body.
+  - **A job row with `hasData` but no results files** (removed, or never where they are looked for) is `404
+    no-results`, logged at `WARN`.
+  - **The simulation-row cache** keeps found rows only: a missing one is asked again.
+  - **The data simulation and the latest job row** are read on every request (step 5 is not cached); the latest job
+    row is the highest task id of (data simulation, job index), read with `AdminDBTopLevel.getSimulationJobStatusArray`.
+  - **Validation of the path** (step 1) is step 6's: `resolve` takes a key and a non-negative job index.
+  - **Readiness** is self-contained (`StorageReadiness`, `SimulationDataStore.storageReadiness()`): step 2 (#2344) adds
+    `quarkus-smallrye-health`, so registering it as a `@Readiness` check on data pods, and the startup check of the
+    storage roots, follow once both are merged. Until then a missing `vcell.primarySimdatadir.internal` fails the
+    first data read with a clear message, not startup.
 - **Step 2 can ship before any data endpoint; step 3 is done** (#2315). Phase 5 step 5's endpoints #2 and #4–#6
   use the same `AccessPolicy.canReadResults` ([`api-v2-run-control-design.md`](api-v2-run-control-design.md)
   §7 row 5).
