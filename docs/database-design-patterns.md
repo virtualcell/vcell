@@ -372,7 +372,8 @@ SQL; a simulation's results are readable through any readable document version t
 children (`parentSimRef`, with the same owner: results are stored under the owner), or by the simulation's owner, never through `vc_simulation.privacy`, which is not maintained; admin is the `admins`
 claim in `vc_specialusers` (`AccessPolicy.isAdmin`, the single admin check). A `vc_group` row for group 1
 (private) grants nothing there. Decisions are cached per (caller, object) for 60 s. Its queries use the
-`bmsim_simref`, `mmsim_simref` and `sim_parentsimref` indexes (DDL log below). Tests: `AccessPolicySqlTest`
+`vc_biomodelsim_simref`, `vc_mathmodelsim_simref` and `vc_simulation_prntsimref` indexes (prod's names; DDL log
+below). Tests: `AccessPolicySqlTest`
 (Oracle_IT, Oracle and PostgreSQL), `AccessPolicyWiringTest` (vcell-rest, `init.sql`). After the policy allows a
 document, the v2 document status views list the simulations it links, with their owners, with `DocumentSimulationsDbDriver`
 (one statement: `vc_biomodelsim` / `vc_mathmodelsim` by document key joined to `vc_simulation` and `vc_userinfo`, bind
@@ -682,7 +683,24 @@ The indexes are created on an empty table, so they need no `ONLINE`. Verify afte
 non-service account: `db-compare-schema` from a build that has the table, and `ALL_INDEXES` /
 `ALL_IND_COLUMNS` for the four indexes. To undo (before 2b/2c reach a site): `DROP TABLE vc_simrunrequest;`
 
-### AccessPolicy indexes (`bmsim_simref`, `mmsim_simref`, `sim_parentsimref`): **NOT APPLIED — needs the lead architect's OK**
+### AccessPolicy indexes (`bmsim_simref`, `mmsim_simref`, `sim_parentsimref`): **APPLIED 2026-12-01 — nothing created**
+
+Run by the lead architect on 2026-12-01 (~05:25 UTC), as SYSDBA inside the `oracle-database` container, on prod
+(Oracle 19c SE2, `ORCLPDB1`), with the script below unchanged. **It created nothing:** prod already had equivalent
+indexes on all three columns, so the script skipped all three:
+
+| Proposed name | Prod's existing index (`VCELL`) | Column |
+|---|---|---|
+| `BMSIM_SIMREF` | `VC_BIOMODELSIM_SIMREF` | `vc_biomodelsim(simRef)` |
+| `MMSIM_SIMREF` | `VC_MATHMODELSIM_SIMREF` | `vc_mathmodelsim(simRef)` |
+| `SIM_PARENTSIMREF` | `VC_SIMULATION_PRNTSIMREF` | `vc_simulation(parentSimRef)` |
+
+**The undo must not be run:** none of the three names exists, and the indexes the policy uses belong to prod.
+`SQLCreateAllTables` now declares the indexes under prod's names, so new and test databases (`init.sql`) match prod.
+The link tables' `biomodelRef` / `mathmodelRef` are also indexed on prod (`VC_BIOMODELSIM_BIOMODELREF`,
+`VC_MATHMODELSIM_MATHMODELREF`), which the step-5b document views (`DocumentSimulationsDbDriver`) use; they are
+declared too. Table sizes at the run: `vc_biomodelsim` 686,234 rows (25 MB), `vc_mathmodelsim` 172,175 (5 MB),
+`vc_simulation` 745,913 (824 MB). The record of the proposal follows unchanged.
 
 Three indexes on existing shared tables for `org.vcell.access.AccessPolicy` (results reachability, style guide
 §10.4 and dataset-metadata DM-3; plan "AccessPolicy (results reachability), ahead of Phase 3"). Java definition:
@@ -784,6 +802,9 @@ SELECT i.owner, i.index_name, i.table_name, c.column_name, i.status, i.tablespac
 EXIT
 ```
 
+Run the undo only for indexes the apply printed as **created**. An index of the same name that already existed
+(printed **skipped**) is not this change's to drop.
+
 Undo (`access_policy_indexes_undo.sql`, same route):
 
 ```sql
@@ -815,7 +836,20 @@ SELECT COUNT(*) AS remaining FROM dba_indexes
 EXIT
 ```
 
-### Job-query indexes (`simjob_submit_id`, `sim_ownerref`; API v2 Phase 5 step 6): **NOT APPLIED — needs the lead architect's OK**
+### Job-query indexes (`simjob_submit_id`, `sim_ownerref`; API v2 Phase 5 step 6): **APPLIED 2026-12-01 — created `SIMJOB_SUBMIT_ID`**
+
+Run by the lead architect on 2026-12-01 (~05:25 UTC), as SYSDBA inside the `oracle-database` container, on prod
+(Oracle 19c SE2, `ORCLPDB1`), with the script below unchanged, after the AccessPolicy indexes above:
+- **Created `SIMJOB_SUBMIT_ID`** on `vc_simulationjob(submitDate, id)`: owned by `VCELL`, `VALID`, tablespace
+  `USERS`. The build was brief (`vc_simulationjob`: 1,318,651 rows, 240 MB).
+- **Skipped `SIM_OWNERREF`:** prod already has `VC_SIMULATION_OWNERREF` on `vc_simulation(ownerRef)`
+  (`vc_simulation`: 745,913 rows, 824 MB).
+
+The undo drops only `SIMJOB_SUBMIT_ID` (it reports `SIM_OWNERREF` not present and never touches
+`VC_SIMULATION_OWNERREF`). `SQLCreateAllTables` declares both, `simjob_submit_id` and `vc_simulation_ownerref`
+(prod's name), and `init.sql` is regenerated. Prod's other `vc_simulationjob` indexes, for reference: `SIMJOB_SCHDST
+(schedulerStatus)`, `SIMJOB_SRVID (serverID)`, the unique `(simRef, jobIndex, taskID)` and the primary key. The
+record of the proposal follows unchanged.
 
 Two indexes on existing shared tables for the v2 job queries (`GET /api/v2/users/me/simulation-jobs`,
 `GET /api/v2/admin/simulation-jobs`; `SimulationJobQueryDbDriver`). Nothing depends on them: the endpoints return the
@@ -924,6 +958,9 @@ SELECT i.owner, i.index_name, i.table_name, c.column_name, c.column_position, i.
 EXIT
 ```
 
+Run the undo only for indexes the apply printed as **created**. An index of the same name that already existed
+(printed **skipped**) is not this change's to drop.
+
 Undo (`job_query_indexes_undo.sql`, same route):
 
 ```sql
@@ -954,4 +991,5 @@ SELECT COUNT(*) AS remaining FROM dba_indexes
 EXIT
 ```
 
-If applied: declare the indexes in the Java definitions (as #2315 does in `SQLCreateAllTables`) and regenerate `init.sql`.
+Applied 2026-12-01: both are declared in `SQLCreateAllTables` (`simjob_submit_id`, and `sim_ownerref` under prod's
+name `vc_simulation_ownerref`) and `init.sql` is regenerated.

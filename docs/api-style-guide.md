@@ -831,7 +831,8 @@ occurred in VCell's legacy API.
 | Model documents (BioModel, MathModel) | owner; group members if shared; anyone if public | owner only |
 | Geometries, images | their own access (as documents) **or** reachability through a linking document (§10.4) | owner only |
 | **Simulation results** | **reachability** (§10.4): anyone who can read at least one document version that links the simulation, so public and published models' results are readable by anyone, including anonymous callers | — |
-| Exports, jobs, runs | their creator | their creator |
+| Runs and run status | reachability, as results (§10.4; run-control P5-7) | owner (start); owner or admin (stop) |
+| Exports, jobs | their creator | their creator |
 | Field data | owner, and those it is shared with | owner |
 | Publications | anyone | curator / publication editor role |
 | Admin operations | admin role | admin role |
@@ -855,8 +856,9 @@ VCell's storage makes "the simulation's owner and sharing" the wrong question:
   MathModel, and those versions can differ in privacy (v1 published, v2 private).
 - **A simulation's own `privacy` column is not maintained.** Sharing or publishing a document
   (`groupSetPublic`, `groupAddUser`) updates only the document's row.
-- **Results may belong to another simulation.** A simulation with a `parentSimRef` has no data of its
-  own; it reuses its parent's results (an edit that did not change the math kept them).
+- **Results may belong to another simulation.** A simulation whose `parentSimRef` names a parent with the
+  same owner, and which has never been started itself, reuses its parent's results (an edit that did not
+  change the math kept them). Once it is started it holds its own (run-control design §2.9).
 
 **Rule.** A simulation's results are readable by a caller **if the caller can read at least one
 document version (BioModel or MathModel) that links that simulation**, judged by that document's owner,
@@ -956,6 +958,12 @@ token, linked to a VCell account or not, so that annotation admits logins with n
 declare `@Authenticated` and resolve the caller through `Callers.requireLinkedUser`, which looks the user
 up in VCell's database: anonymous → `401 not-authenticated`, a login with no linked account →
 `403 account-not-linked`.
+
+Endpoints that admit anonymous callers are `@PermitAll` and resolve the caller with
+`Callers.optionalLinkedUser`; an unlinked login is anonymous. Their spec declares sign-in optional
+(`security: [{openId: []}, {}]`) so generated clients send a token when they have one. A class that mixes
+anonymous and signed-in methods declares access per method, because SmallRye OpenAPI documents a `@PermitAll`
+method of an `@Authenticated` class as secured.
 
 Facts behind the decision (2026-11-27): vcell-ai keeps its own application roles in Supabase, reads no
 VCell roles or role claims, and forwards the user's Auth0 token to VCell's API, which decides object

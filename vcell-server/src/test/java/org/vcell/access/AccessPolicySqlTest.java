@@ -158,7 +158,7 @@ public class AccessPolicySqlTest {
 				}
 				numericPlan = plan(ps);
 			}
-			for (String index : new String[]{"bmsim_simref", "mmsim_simref", "sim_parentsimref"}) {
+			for (String index : new String[]{"vc_biomodelsim_simref", "vc_mathmodelsim_simref", "vc_simulation_prntsimref"}) {
 				assertTrue(longPlan.contains(index), "long binds use " + index + ":\n" + longPlan);
 			}
 			assertFalse(longPlan.contains("Seq Scan") || longPlan.contains("::numeric"), "long binds: no scan, no cast:\n" + longPlan);
@@ -405,9 +405,9 @@ public class AccessPolicySqlTest {
 			stmt.executeUpdate("CREATE TABLE vc_mathmodelsim (id " + n + " PRIMARY KEY, mathmodelRef " + n + " NOT NULL REFERENCES vc_mathmodel(id) ON DELETE CASCADE, simRef " + n + " NOT NULL REFERENCES vc_simulation(id))");
 			// as SQLCreateAllTables creates them
 			stmt.executeUpdate("CREATE INDEX grp_grpid ON vc_group(groupid)");
-			stmt.executeUpdate("CREATE INDEX bmsim_simref ON vc_biomodelsim(simRef)");
-			stmt.executeUpdate("CREATE INDEX mmsim_simref ON vc_mathmodelsim(simRef)");
-			stmt.executeUpdate("CREATE INDEX sim_parentsimref ON vc_simulation(parentSimRef)");
+			stmt.executeUpdate("CREATE INDEX vc_biomodelsim_simref ON vc_biomodelsim(simRef)");
+			stmt.executeUpdate("CREATE INDEX vc_mathmodelsim_simref ON vc_mathmodelsim(simRef)");
+			stmt.executeUpdate("CREATE INDEX vc_simulation_prntsimref ON vc_simulation(parentSimRef)");
 		}
 	}
 
