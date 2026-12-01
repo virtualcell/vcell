@@ -1,6 +1,7 @@
 # API v2 Phase 3: dataset metadata and the area switch (design)
 
-Status: **proposed**, 2026-11-28. Nothing here is built. It designs the first group of plan Phase 3
+Status: **decided 2026-12-01** (lead architect: the §7.1 defaults DM-1 to DM-23; Q-1 and Q-3 decided; Q-2 open, it
+concerns FEniCSx bundles only and waits on the hosted field viewer's option). Nothing here is built yet. It designs the first group of plan Phase 3
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5), **Dataset metadata** (RPC D1, D2,
 D3, D14, D19, D23, D24, and the metadata part of D25), and the **area runtime switch** that D-22 decided
 ("API areas, one image configured at run time"), which every Phase 3 group depends on. It follows
@@ -623,7 +624,7 @@ compared with `info` mapped back by the desktop's mapper:
 
 ## 7. Decisions
 
-### 7.1 Recommended defaults
+### 7.1 Decisions (recommended defaults, approved by the lead architect 2026-12-01)
 
 | # | Decision | Default | Why |
 |---|---|---|---|
@@ -696,7 +697,7 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
 |---|---|---|---|
 | 1 | Characterize today | an equivalence harness recording `DataServerImpl` answers for the fixtures (§6.2), new fixtures (NFSim `.species`, a scan with `.log`s, a FEniCSx bundle's D1/D2 answer); the two dev-database counts of §6.4 as a gated test | ~300 |
 | 2 | Area switch | `vcell.api.areas`, the gate and `VCell-Api-Areas` header (operations only); `CapabilitiesService` reports the areas from `vcell.api.areas` (replacing its fixed `servedAreas()`); `quarkus-smallrye-health` with the database check, startup tests per configuration, the `enabled` setting for the AMQP consumer verified; no endpoint | ~400 |
-| 3 | Access policy (results) | **Done in #2315**: this design uses `AccessPolicy.canReadResults` as merged. Its indexes are per `docs/database-design-patterns.md`'s shared-database DDL log ("AccessPolicy indexes": plain `CREATE INDEX`, prod is 19c SE2), **not applied yet**; applied with the lead architect's OK before step 6's endpoint reaches a site | — |
+| 3 | Access policy (results) | **Done in #2315**: this design uses `AccessPolicy.canReadResults` as merged. Its indexes were checked on 2026-12-01: prod already had equivalents (`VC_BIOMODELSIM_SIMREF`, `VC_MATHMODELSIM_SIMREF`, `VC_SIMULATION_PRNTSIMREF`), so nothing was created (`docs/database-design-patterns.md` DDL log; #2332) | done |
 | 4 | DTOs and mappers | `org.vcell.api.dto.data`, `no-results` in the catalogue, `org.vcell.api.mapping.data` with round trips; style guide amendments (§10.3 field data; §10.4 for Q-1 (A), with the same-owner condition of §2.8; both are in this PR) | ~500 |
 | 5 | Data store | the data-area bean (`DataSetControllerImpl` + `Cachetable`), worker pool, timeout → 503, storage readiness, resolution (§2.7 steps 2-5), the `DatasetInfo` cache | ~600 |
 | 6 | Dataset info endpoint | #1 with access-matrix, error, 304 and equivalence tests; regenerated spec and clients; add the feature group `data.dataset-info` (area `data`) to `/api/v2/capabilities` | ~700 |

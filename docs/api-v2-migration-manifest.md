@@ -37,7 +37,7 @@ Status:
 | `docs/database-design-patterns.md` | rules | authoritative | how tables, drivers, keys and DDL are done; updated with any DB change |
 | `docs/SECURITY-FIXES.md` | rules | open PR #2239 | how a security fix lands without disclosing it; cited by the plan and inventory |
 | `docs/RELEASING.md` | rules | authoritative | release mechanics behind plan §5.1 |
-| `docs/api-v2-dataset-metadata-design.md` | proposal | open PR #2279 | Phase 3 dataset metadata design; waits on the decision sheet |
+| `docs/api-v2-dataset-metadata-design.md` | design | authoritative | Phase 3 dataset metadata and area switch; decided 2026-12-01 (DM-1 to DM-23; Q-2 open, FEniCSx bundles only) |
 | `docs/api-v2-database-families-design.md` | proposal | open PR #2314 | Phase 4 database families: sharing, curation, references, document geometries, dictionary; P4-1..P4-26 (P4-12..P4-14 moved to Q-3..Q-5), Q-1..Q-5 |
 | `docs/sched-run-request-proposal.md` | decisions | authoritative | Phase 5 step 2: request table, sched processor, v1 cut-over, shared-database rule §3.5 |
 | `docs/sched-stop-robustness-proposal.md` | decisions | authoritative | round-2 sched findings: stop regression from A, dispatch race, B1 limits, cross-site kill; D/E/F/G (decided and merged: #2294, #2295, #2296) |
@@ -66,6 +66,3 @@ deleted. Reviewers treat these rows as binding.
 
 | Date | Decision | Will be recorded in |
 |---|---|---|
-| 2026-11-29 | Dataset-metadata Q-1, answer A: a data URL may name the simulation that holds the results (its `parentSimRef` target); results are readable when the caller can read a document version that links it or any of its children. A child counts toward its parent only when both have the same owner (the lead architect, 2026-11-30, review round 4; built in `AccessPolicy`, #2315) | #2279 (plan D-2, style §10.4, DM-3) |
-| 2026-11-30 | D-16 (in the plan since #2291): #2279's desktop capability check uses `GET /api/v2/capabilities` (#2297) instead of its `VCell-Api-Areas` header | #2279 (DM-12) |
-| 2026-12-01 | Dataset-metadata Q-3: keep the access rule as it is: a same-owner child counts toward its parent's results whether or not it has run. The lead architect's decision | #2279 (Q-3) |
