@@ -51,6 +51,12 @@ public record Capabilities(
     public static final String FEATURE_SIMULATIONS_RUNS = "simulations.runs";
 
     /**
+     * {@code GET} and {@code PUT /api/v2/biomodels/{bioModelId}/access} and the same for MathModels, geometries and
+     * images (docs/api-v2-database-families-design.md §2.1 #1-#8, build step 3).
+     */
+    public static final String FEATURE_DOCUMENTS_ACCESS = "documents.access";
+
+    /**
      * {@code GET} and {@code PUT /api/v2/biomodels/{bioModelId}/curation-status} and the same for MathModels
      * (docs/api-v2-database-families-design.md §2.1 #9-#12, build step 4a).
      */
