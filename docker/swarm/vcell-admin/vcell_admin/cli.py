@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 
 import logging
+import os
 from pprint import pprint
 from subprocess import call, PIPE, Popen
 from typing import List, Dict
@@ -14,41 +15,9 @@ from pymongo.database import Database
 from requests import get, Response
 from tabulate import tabulate
 
+from vcell_admin import showjobs
+
 app = typer.Typer()
-
-
-class SimJobQuery:
-    fields = {}
-
-    def __init__(self):
-        # type: () -> None
-        self.fields = {
-            "submitLowMS": None,
-            "submitHighMS": None,
-            "startLowMS": None,
-            "startHighMS": None,
-            "endLowMS": None,
-            "endHighMS": None,
-            "startRow": 1,
-            "maxRows": 100,
-            "serverId": None,
-            "computeHost": None,
-            "userid": None,
-            "simId": None,
-            "jobId": None,
-            "taskId": None,
-            "hasData": None,
-            "waiting": None,
-            "queued": None,
-            "dispatched": None,
-            "running": None,
-            "completed": None,
-            "failed": None,
-            "stopped": None,
-        }
-
-    def params(self):
-        return {k: v for k, v in self.fields.items() if v is not None}
 
 
 class HealthQuery:
@@ -153,109 +122,38 @@ def parse_slurm(squeue_output: str) -> List[Dict]:
     return list_of_dict
 
 
-def merge_slurm_vcell(showjobs_ouptput, slurmjobs_output):
-    merged_list = []
-    for vcell_job in showjobs_ouptput:
-        merged_job = vcell_job.copy()
-        site = str(vcell_job['vcellServerID'])
-        sim_key = str(vcell_job['simulationKey'])
-        job_index = str(vcell_job['jobIndex'])
-        task_id = str(vcell_job['taskID'])
-        slurm_job_name = 'V_' + site + '_' + sim_key + '_' + job_index + '_' + task_id
-        merged_job['vcSimID'] = slurm_job_name
-        merged_job['found'] = 'vcell'
-        matching_slurmjobs = list(filter(lambda slurmjob: slurmjob['NAME'] == slurm_job_name, slurmjobs_output))
-        if matching_slurmjobs is not None and len(matching_slurmjobs) > 0 and matching_slurmjobs[0] is not None:
-            merged_job.update(matching_slurmjobs[0])
-            merged_job['found'] += ',slurm'
-        merged_list.append(merged_job)
-    for slurm_job in slurmjobs_output:
-        matching_vcell_job = list(filter(lambda job: job.get('vcSimID') == slurm_job['NAME'], merged_list))
-        if matching_vcell_job is None or len(matching_vcell_job) == 0:
-            merged_job = slurm_job.copy()
-            merged_job['found'] = 'slurm'
-            merged_list.append(merged_job)
-
-    return merged_list
-
-
-def sim_query(query: SimJobQuery, host_port: str) -> List[Dict]:
-    """
-    :param SimJobQuery query: query parameters for /admin/jobs
-    :param str host_port: vcell api host:port separated by colon
-    :returns list of dict:
-    """
-
-    r = get('https://' + host_port + '/admin/jobs', params=query.params())
-    logger = logging.getLogger("paramiko")
-    logger.debug(r.url)
-    json = r.json()
-    """
-    [{ u'computeHost' = {unicode} u'shangrila14'
-       u'detailedState' = {unicode} u'WORKEREVENT_PROGRESS'
-       u'detailedStateMessage' = {unicode} u'0.270433'
-       u'hasData' = {bool} True
-       u'jobIndex' = {int} 0
-       u'onwer_userkey' = {unicode} u'120840072'
-       u'owner_userid' = {unicode} u'975464864'
-       u'queueDate' = {unicode} u'May 10, 2018 6:40:20 AM'
-       u'queueId' = {unicode} u'QUEUE_ID_NULL'
-       u'queuePriority' = {int} 5
-       u'schedulerStatus' = {unicode} u'RUNNING'
-       u'simexe_latestUpdateDate' = {unicode} u'May 10, 2018 2:07:32 PM'
-       u'simexe_startDate' = {unicode} u'May 10, 2018 6:41:27 AM'
-       u'simulationKey' = {unicode} u'130250352'
-       u'submitDate' = {unicode} u'May 10, 2018 6:40:20 AM'
-       u'taskID' = {int} 0
-       u'vcellServerID' = {unicode} u'REL'}
-    ]
-    """
-    return json
-
-
-@app.command(name="showjobs", help="show simulation jobs (using vcell database and slurm)")
-def showjobs_command(userid: Optional[str] = typer.Option(None, "--userid", "-u", help="job owner"),
-                     sim_id: Optional[int] = typer.Option(None, "--simId", "-s", help="simulation id"),
-                     job_id: Optional[int] = typer.Option(None, "--jobId", "-j",
-                                                          help="sim job id (index for scans/trials)"),
-                     task_id: Optional[int] = typer.Option(None, "--taskId", "-t",
-                                                           help="sim task id (for job restarts)"),
-                     status: str = typer.Option("wqdr", help="job status (default wqdr) "
-                                                             "a-all, w-waiting, q-queued, d-dispatched, "
-                                                             "r-running, c-completed, s-stopped"),
-                     max_rows: int = typer.Option(500, "--maxRows", "-m"),
-                     host: str = typer.Option("vcellapi.cam.uchc.edu", "--host", help='host of server'),
-                     api_port: int = typer.Option(443, "--apiport", help='port of api service'),
-                     slurm_host: str = typer.Option("vcell-service.cam.uchc.edu", "--slurmhost"),
-                     partition: str = typer.Option("vcell2,vcell", help="slurm partition"),
-                     debug: bool = typer.Option(False, is_flag=True)
+@app.command(name="showjobs", short_help="show all users' simulation jobs (API v2, admin)",
+             help="show all users' simulation jobs, newest first (API v2, administrators only; "
+                  "set VCELL_API_TOKEN to an administrator's access token)")
+def showjobs_command(user_id: Optional[str] = typer.Option(None, "--userId", "-u", help="owner's user key"),
+                     sim_id: Optional[str] = typer.Option(None, "--simId", "-s", help="simulation id"),
+                     task_id: Optional[str] = typer.Option(None, "--taskId", "-t", help="task id"),
+                     site: Optional[str] = typer.Option(None, "--site", help="VCell site, e.g. REL"),
+                     compute_host: Optional[str] = typer.Option(None, "--computeHost", help="compute host"),
+                     has_data: Optional[bool] = typer.Option(None, "--hasData/--noData",
+                                                             help="only jobs with (or without) data"),
+                     submitted_from: Optional[str] = typer.Option(None, "--from",
+                                                                  help="submitted at or after (RFC 3339)"),
+                     submitted_to: Optional[str] = typer.Option(None, "--to", help="submitted at or before (RFC 3339)"),
+                     status: str = typer.Option("wqdr", help="job states (default wqdr): a-all, w-waiting, q-queued, "
+                                                             "d-dispatched, r-running, c-completed, s-stopped, f-failed"),
+                     limit: int = typer.Option(500, "--limit", "-m", "--maxRows", min=1, help="most jobs to show"),
+                     as_json: bool = typer.Option(False, "--json", help="print the jobs as JSON"),
+                     base_url: str = typer.Option("https://vcell.cam.uchc.edu", "--base-url",
+                                                  envvar="VCELL_API_BASE_URL", help="VCell API server")
                      ) -> None:
-
-    set_debug(debug)
-
-    query = SimJobQuery()
-    query.fields['userid'] = userid
-    query.fields['simId'] = sim_id
-    query.fields['jobId'] = job_id
-    query.fields['taskId'] = task_id
-    query.fields['waiting'] = True if ('w' in status or 'a' in status) else False
-    query.fields['queued'] = True if ('q' in status or 'a' in status) else False
-    query.fields['dispatched'] = True if ('d' in status or 'a' in status) else False
-    query.fields['running'] = True if ('r' in status or 'a' in status) else False
-    query.fields['completed'] = True if ('c' in status or 'a' in status) else False
-    query.fields['failed'] = True if ('f' in status or 'a' in status) else False
-    query.fields['stopped'] = True if ('s' in status or 'a' in status) else False
-    query.fields['maxRows'] = max_rows
-    api_host_port = host + ":" + str(api_port)
-    json_response = sim_query(query, api_host_port)
-    slurm_jobs = slurmquery(debug, slurm_host, partition)
-    merged_jobs = merge_slurm_vcell(json_response, slurm_jobs)
-    col_names = ["JOBID", "STATE", "NAME", "EXEC_HOST", "found", "owner_userid", "vcSimID", "schedulerStatus",
-                 "hasData",
-                 "queueDate", "simexe_startDate", "simexe_latestUpdateDate",
-                 "computeHost", "detailedStateMessage"]
-    table = [[row.get(col_name, '') for col_name in col_names] for row in merged_jobs]
-    print(tabulate(table, headers=col_names))
+    token = os.environ.get("VCELL_API_TOKEN")
+    if not token:
+        typer.echo("VCELL_API_TOKEN is not set: export an administrator's access token", err=True)
+        raise typer.Exit(2)
+    try:
+        params = showjobs.query_params(status, user_id, sim_id, task_id, site, compute_host, has_data,
+                                       submitted_from, submitted_to)
+        items = showjobs.fetch_jobs(get, base_url, token, params, limit)
+    except showjobs.JobQueryError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1)
+    typer.echo(showjobs.format_jobs(items, as_json))
 
 
 @app.command(name="slurmjobs", help="query slurm running jobs")
