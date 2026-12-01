@@ -371,6 +371,16 @@ parameters); otherwise it inserts a new group. `groupMemberHash` (a CRC32 of the
 `vc_group` has no declared index on `groupMemberHash` (only `grp_grpid` on `groupid`), so the lookup scans the table.
 Tests: `GroupExactMembersSqlTest` (Oracle_IT, Oracle and PostgreSQL), `SharingGroupReuseTest` (vcell-rest).
 
+`/api/v2`'s `PUT …/access` replaces a version's whole setting with `DbDriver.groupReplace` (Phase 4 design §2.6), in
+one transaction and with bind parameters only: the same group rule (the current group kept when its rows equal the
+target set; otherwise an exact match through `findGroupWithExactMembers`, or a new group with RPC's columns and hash),
+the hidden members of the group read kept by a `shared` replace, then `UPDATE … SET privacy = ? WHERE id = ? AND
+versionFlag <> Published AND privacy = <the value read> AND ownerRef = ?` with one row expected, then the delete of the
+version's cached VCML row. The reads behind it are `DocumentAccessRow` (the version row; a group's members with their
+names, by group id; users by exact name), which bypasses `getGroupAccessFromGroupID`'s process-wide cache of every
+group. Tests: `GroupReplaceSqlTest` (Oracle_IT, Oracle and PostgreSQL), `DocumentAccessResourceTest` (vcell-rest, with
+the races and an equivalence run against the RPC calls).
+
 Enforced in SELECT queries via `DatabasePolicySQL.enforceOwnershipSelect()`.
 
 `/api/v2` decides reads with `org.vcell.access.AccessPolicy` (vcell-server; style guide §10.2-§10.4, §10.7)
@@ -640,7 +650,9 @@ against the version tables (`getVersionableInfos`).
   and curation status come only from the relational rows. Sharing changes (`DbDriver.groupSetPublic`,
   `groupSetPrivate`, `groupAddUser`, `groupRemoveUser`) do not clear the cache, and that is acceptable. Every
   reader is then served the access of the save until something deletes the row (`SharingCharacterizationTest`,
-  vcell-rest). `/api/v2` never decides or reports access or curation status from cached VCML.
+  vcell-rest). `/api/v2`'s sharing write (`DbDriver.groupReplace`) does delete the version's row, after its
+  conditional `UPDATE … SET privacy` and in the same transaction, so a v2 change is served at once; a replace that
+  changes nothing leaves it. `/api/v2` never decides or reports access or curation status from cached VCML.
 - **Saved document versions are immutable.** A saved version's model content is not edited in place; a change is a
   new version. An exception needs a very good reason and the lead architect's agreement first, and the edit must
   clear or rewrite the matching XML row in the same transaction. Precedent: `DbDriver.curate` deletes the XML row
@@ -665,7 +677,10 @@ against the version tables (`getVersionableInfos`).
   `UPDATE … SET privacy` also carries `AND versionFlag <> Published` (`updatePrivacyUnlessPublished`, bind
   parameters) and checks the row count, so an owner's sharing change that loses the race to a curator's publish is
   refused ("Cannot change permission of PUBLISHED documents") instead of leaving the version published and not
-  public. Tests: `SharingPublishRaceTest` (PostgreSQL) and `PublishDirectlySqlTest` (`Oracle_IT`).
+  public. Tests: `SharingPublishRaceTest` (PostgreSQL) and `PublishDirectlySqlTest` (`Oracle_IT`). v2's
+  `groupReplace` carries the same condition and also `AND privacy = <the value read>`, a compare-and-set: a lost race
+  to a publish is `409 document-published`, to another sharing change `412` (with `If-Match`) or a re-read and retry
+  (without); nothing of the lost attempt is kept (`DocumentAccessResourceTest`, `GroupReplaceSqlTest`).
 - **`privacy` is a group id from the key sequence**: read it as a long (or `BigDecimal`), never an int, which can
   wrap a group id to 0 (public).
 
