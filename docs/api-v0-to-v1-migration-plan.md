@@ -334,7 +334,8 @@ configuration:
 The exporter can later move to the same model (one image, the `data` area enabled in its deployment,
 the build property removed).
 
-_Still to decide in the pilot:_ whether the JMS export path (`ExportRequestListenerMQ`) is still in use.
+_Decided 2026-12-01:_ the legacy JMS export path (`ExportRequestListenerMQ`) is treated as unused by `/api/v2`. Step 7
+writes no events for it (run-control design §3.8). This is to be confirmed from telemetry before v0 retires.
 
 ### 3.6 Quality requirements
 
@@ -409,7 +410,7 @@ and low-risk first; keep the old server path until telemetry says it is unused.
    rest) log one `http request` line each, with the route template, the same fields as vcell-rest and
    the v0 user/guest roles (`/events` polls are counted into one line per client version per 5-minute
    window, style guide §7.1); the RPC route keeps its `rpc call` line only: built in PR #2313, live on dev
-   from the first release after it merges. The desktop, webapp-ng (#2274), pyvcell (pyvcell #70) and
+   from 8.3.7.01. The desktop, webapp-ng (#2274), pyvcell (pyvcell #70) and
    python-restclient (PR #2313; `VCell-Client: python-restclient`, version = the package version)
    identify themselves. **Not done:** vcell-ai (another repository) does not yet._
 2. **Harden v0 while it lives.** _Done in 8.1.9.02 and 8.3.5.01:_ RPC dispatch accepts only the
@@ -433,7 +434,8 @@ and low-risk first; keep the old server path until telemetry says it is unused.
    lane; create `vcell-api-dto` and `vcell-api-mapping`; add an `/api/v2/` ingress route in vcell-fluxcd
    (today every overlay routes only `/api/v1/export`, `/api/v1/` and `/api/v0/`).
 
-_Status 2026-11-28: items 1, 3 and 4 decided for what gates the pilot and the parallel phases (D-13, D-21, D-22, D-24, the pilot group, the phase order; the rest of §3 is decided when its phase starts). Item 2 is mostly done (the style guide, with the time-series plan as its worked example). Item 5 is done for dev and stage: the `/api/v2/` ingress route is vcell-fluxcd #71. Prod gets the route
+_Status 2026-11-28: items 1, 3 and 4 decided for what gates the pilot and the parallel phases (D-13, D-21, D-22, D-24, the pilot group, the phase order; the rest of §3 is decided when its phase starts). Item 2 is mostly done (the style guide, with the time-series plan as its worked example). Item 5 is done for dev: the `/api/v2/` ingress route is vcell-fluxcd #71. On stage #71 is merged but not applied,
+because stage's Flux sync has been failing since 2026-09-27 (§5.1). Prod gets the route
 with its first release that serves `/api/v2` endpoints (R2 at the earliest; R1 is on the 8.1 line)._
 
 No endpoint work starts before this phase closes.
@@ -486,7 +488,8 @@ delivers what the hosted field viewer needs (§7).
 
 Design of the first group (dataset metadata, and the D-22 area runtime switch): [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) (proposed 2026-11-28, decided 2026-12-01).
 
-_Status 2026-12-01:_ steps 1 (#2343), 3 (#2315) and 4 (#2342) built; step 2 open (#2344); step 5 open (#2345).
+_Status 2026-12-01:_ steps 1 (#2343), 2 (#2344), 3 (#2315), 4 (#2342), 5 (#2345) and 6 (#2352: the dataset-info
+endpoint) built; step 6's dev counts (design §6.4) were recorded 2026-12-01.
 
 ### Phase 4 — Database families
 
@@ -496,6 +499,10 @@ vcell-rest already embeds.
 
 Design: [`api-v2-database-families-design.md`](api-v2-database-families-design.md) (proposed 2026-11-30, decided 2026-12-01, PR #2314).
 
+_Status 2026-12-01:_ steps 1 (#2347), 2 (#2348), 2b (#2350), 4a (#2351), 4b (#2353) and 5 (#2357) built. Legacy
+sharing reuses an existing group only when its members match exactly (#2356, master only). 4a and 4b are on dev in
+8.3.7.03. Next: step 3 (sharing, in progress), then step 7 (desktop).
+
 ### Phase 5 — Dispatch and events
 
 Run control (#2184), status and jobs, events (D-13), and result delivery for async data calls and
@@ -504,7 +511,7 @@ Events must land before the desktop can drop v0 entirely.
 
 Design: [`api-v2-run-control-design.md`](api-v2-run-control-design.md) (proposed 2026-11-28). _Decided 2026-11-28: starts and stops go through a request table (`vc_simrunrequest`) that sched reads on each dispatch pass; sched is the only writer of job rows; v2 start answers `202` with a request to poll._
 
-_Status 2026-12-01:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied), 4, 5a (#2316: start, stop, run request), 5b (#2326: run, run status and the document status views, on `AccessPolicy`) and 6 (#2317: job queries) built; child simulations (`parentSimRef`) resolved on the server for v1 and v2 stop, status and result reads, a start always on the simulation's own key (design §2.9, `dataSimulationId` on the responses; #2328; pyvcell #74 saves the simulation to run as independent), plus sched fixes A–G, the round-3 request-path fixes (#2309) and D-16's capabilities endpoint; 1, 2 and 4 on dev from 8.3.6.01. The AccessPolicy and job-query indexes are applied (2026-12-01; database-design-patterns DDL log), so the hold on dev releases is lifted: everything merged since 8.3.6.02 (5a, 5b, 6, #2319, #2328, #2330) can go to dev. Step 3 decided (#2300): 3a built (#2334, the `vc_eventlog` store), 3b built (#2339: sched writes `simulation-job` events with each job-row write, inside `SimulationDatabaseDirect`; state machine and engine unchanged), 3c built (#2338: vcell-rest `EventLogCleanup`, this site's rows older than 24 h every 15 min); 3b and 3c reach dev together. 8.3.7.01 is on dev; 8.3.7.02 (on dev) carries the time-zone fix, 3b and 3c. Step 8a built (#2341): the desktop's v2 `SimulationController` facade (run control, status, document-scoped preload, polling in place of events), gated on the `simulations.runs` feature group with a developer override (`-Dvcell.api.v2.runControl`), so inactive until step 7 lists the group; 8b built: the desktop reads v2 events (head start, `hasMore`, `410` resync of its cached statuses; merged with v0 `/events`, which keeps running as heartbeat, for data-job and legacy export events, and as a second source of job events and broadcasts) and the jobs dialog reads #7, behind the same check (design §4.1 "As built in step 8b"). Step 9 built (#2336: vcell-admin `showjobs`), step 10 built (pyvcell #76, on pyvcell `main`, not released); step 7 built (#2340): `GET /api/v2/users/me/events`, the announcement (`GET /api/v2/announcement`, `PUT`/`DELETE /api/v2/admin/announcement`), the export pod's event writer, and `simulations.runs` in `/api/v2/capabilities`, which activates 8a (design §3.8); `vc_eventlog` and `vc_announcement` are both applied (2026-12-01; database-design-patterns DDL log), so step 7 may reach dev; prod waits for steps 5–7's server release (R3) and the lead architect's permission.
+_Status 2026-12-01:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied), 4, 5a (#2316: start, stop, run request), 5b (#2326: run, run status and the document status views, on `AccessPolicy`) and 6 (#2317: job queries) built; child simulations (`parentSimRef`) resolved on the server for v1 and v2 stop, status and result reads, a start always on the simulation's own key (design §2.9, `dataSimulationId` on the responses; #2328; pyvcell #74 saves the simulation to run as independent), plus sched fixes A–G, the round-3 request-path fixes (#2309) and D-16's capabilities endpoint; 1, 2 and 4 on dev from 8.3.6.01. The AccessPolicy and job-query indexes are applied (2026-12-01; database-design-patterns DDL log), so the hold on dev releases is lifted: everything merged since 8.3.6.02 (5a, 5b, 6, #2319, #2328, #2330) can go to dev. Step 3 decided (#2300): 3a built (#2334, the `vc_eventlog` store), 3b built (#2339: sched writes `simulation-job` events with each job-row write, inside `SimulationDatabaseDirect`; state machine and engine unchanged), 3c built (#2338: vcell-rest `EventLogCleanup`, this site's rows older than 24 h every 15 min); 3b and 3c reach dev together. 8.3.7.01 is on dev; 8.3.7.02 (on dev) carries the time-zone fix, 3b and 3c. Step 8a built (#2341): the desktop's v2 `SimulationController` facade (run control, status, document-scoped preload, polling in place of events), gated on the `simulations.runs` feature group with a developer override (`-Dvcell.api.v2.runControl`), so inactive until step 7 lists the group; 8b built: the desktop reads v2 events (head start, `hasMore`, `410` resync of its cached statuses; merged with v0 `/events`, which keeps running as heartbeat, for data-job and legacy export events, and as a second source of job events and broadcasts) and the jobs dialog reads #7, behind the same check (design §4.1 "As built in step 8b"). Step 9 built (#2336: vcell-admin `showjobs`), step 10 built (pyvcell #76, on pyvcell `main`, not released); step 7 built (#2340): `GET /api/v2/users/me/events`, the announcement (`GET /api/v2/announcement`, `PUT`/`DELETE /api/v2/admin/announcement`), the export pod's event writer, and `simulations.runs` in `/api/v2/capabilities`, which activates 8a (design §3.8); `vc_eventlog` and `vc_announcement` are both applied (2026-12-01; database-design-patterns DDL log), so step 7 may reach dev; prod waits for steps 5–7's server release (R3) and the lead architect's permission. 8.3.7.03 (dev) carries step 7 and lists `simulations.runs`, so 8a is active on dev; 8b (#2365) is not in a release yet. 8.3.7.04 (dev) carries #2352, #2356, #2357 and #2358.
 
 ### Phase 6 — Desktop cut-over and release
 
@@ -570,6 +577,13 @@ users. Two constraints shape it:
 6. Prod fixes land on the prod-line branch (`vc8.1-prod` today) as well as master. A release built
    from a side branch is merged into the prod-line branch straight away, so the next prod release
    can't drop it (8.1.9.02 was built from `security/rpc-dispatch-8.1` and merged later in #2257).
+
+**Stage is not syncing (recorded 2026-12-01).** Stage's Flux sync has been failing since 2026-09-27. vcell-fluxcd
+#71 (the `/api/v2/` ingress route) and #72 (the paging-cursor key `VCELL_API_CURSOR_KEY`) are merged but **not
+applied** on stage. R1 cannot be rehearsed on stage (rule 2) until the sync is repaired.
+
+**Before the first prod release that serves `/api/v2`**, the prod configuration and checks listed in
+[`RELEASING.md`](RELEASING.md) ("Before the first prod release that serves `/api/v2`") are done.
 
 **When the telemetry starts counting (Phase 0).**
 
@@ -674,10 +688,11 @@ included); rounds run on the triggers below.
 | 3 | 2026-11-30 | catch-up; phase 5 milestone (8.3.6.01 on dev) | #2289–#2305, proposals #2279, #2300 | docs corrections #2308; request-path fixes #2309; decisions #2312 (AccessPolicy as its own step, P5-1a); deferred items in #2307; 0 refuted |
 | 4 | 2026-11-30 | catch-up (#2308–#2318) and pre-merge review of #2319 | #2308, #2309, #2311–#2313, #2315–#2318; open #2319; proposals #2279, #2300, #2314 | 1 correctness bug in the DDL runbook (a merge interleaved two scripts; the job-query undo would have dropped the AccessPolicy indexes), repaired in #2320 before any index was applied; 2 code findings (per-job `runId` ignored P5-1a; stop 500 on a mid-request delete) fixed in #2324; #2319 reviewed, no defects, merged; 13 conformance findings, docs corrected in #2322, proposals #2279, #2300 and #2314 updated; the lead architect confirmed #2309's sched changes after the fact and kept the same-owner rule (#2323); deferred items in #2321; 0 refuted |
 | 5 | 2026-12-01 | catch-up (#2319–#2328) | #2319, #2320, #2322–#2328, pyvcell #74; proposals #2279, #2300, #2314 | correctness: 0 bugs; the risks fixed in #2330 (a start refused while the run its status shows is active) and recorded. The pyvcell finding refuted: pyvcell sends no `<Version>` the server reads, so every `save_and_start` saves a new model (the lead architect keeps that for now; pyvcell #75 closed). Conformance: 12 findings, docs corrected in #2329, proposals #2279 and #2300 updated. Decisions: dataset-metadata Q-3, keep the access rule (lead architect, 2026-12-01); AccessPolicy and job-query indexes applied 2026-12-01 (only `SIMJOB_SUBMIT_ID` created; Java declarations renamed to prod's names). 1 refuted |
-| 6 | 2026-12-01 | request; catch-up (#2329–#2344) | #2329–#2344, focus on the dataset and database APIs | in progress: docs corrections (#2349); follow-up fixes; decisions to the lead architect |
+| 6 | 2026-12-01 | request; catch-up (#2329–#2344) | #2329–#2344, focus on the dataset and database APIs | docs corrections #2349; follow-up fixes in the step PRs; decisions of 2026-12-01 (anonymous dataset reads, the cursor key, the curation workflow, the sharing fix on master only). 0 refuted |
+| 7 | 2026-12-01 | catch-up | #2340, #2341, #2345, #2347–#2360 (except #2346 and #2306), and #2352 | **in progress.** Correctness: 0 bugs; its two risks and two nits are being fixed. 1 hypothesis refuted: that the cancel of a timed-out event insert could land on the next statement. Evidence: #2358's analysis of ojdbc's `CancelLock` and pgjdbc's `killTimerTask`, and 300-write race tests on both databases. Conformance: 20 findings, corrected here (round 7 corrections) and in the round 7 fix PR; several left with the lead architect; decisions 1–5 recorded (#2363) |
 
 Pre-merge correctness reviews of risky-area PRs are not rounds and are not logged here; each is listed in
-its PR's body or comments. #2294, #2295, #2296, #2298, #2302, #2303, #2309, #2315, #2316, #2317, #2319, #2326, #2328, #2330, #2334, #2338 and #2339 had one.
+its PR's body or comments. #2294, #2295, #2296, #2298, #2302, #2303, #2309, #2315, #2316, #2317, #2319, #2326, #2328, #2330, #2334, #2338, #2339, #2340, #2345, #2350, #2351, #2352, #2353, #2356, #2357 and #2358 had one.
 
 ---
 
