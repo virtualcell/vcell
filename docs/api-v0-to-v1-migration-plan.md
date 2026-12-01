@@ -334,7 +334,8 @@ configuration:
 The exporter can later move to the same model (one image, the `data` area enabled in its deployment,
 the build property removed).
 
-_Still to decide in the pilot:_ whether the JMS export path (`ExportRequestListenerMQ`) is still in use.
+_Decided 2026-12-01:_ the legacy JMS export path (`ExportRequestListenerMQ`) is treated as unused by `/api/v2`. Step 7
+writes no events for it (run-control design §3.8). This is to be confirmed from telemetry before v0 retires.
 
 ### 3.6 Quality requirements
 
@@ -688,7 +689,7 @@ included); rounds run on the triggers below.
 | 4 | 2026-11-30 | catch-up (#2308–#2318) and pre-merge review of #2319 | #2308, #2309, #2311–#2313, #2315–#2318; open #2319; proposals #2279, #2300, #2314 | 1 correctness bug in the DDL runbook (a merge interleaved two scripts; the job-query undo would have dropped the AccessPolicy indexes), repaired in #2320 before any index was applied; 2 code findings (per-job `runId` ignored P5-1a; stop 500 on a mid-request delete) fixed in #2324; #2319 reviewed, no defects, merged; 13 conformance findings, docs corrected in #2322, proposals #2279, #2300 and #2314 updated; the lead architect confirmed #2309's sched changes after the fact and kept the same-owner rule (#2323); deferred items in #2321; 0 refuted |
 | 5 | 2026-12-01 | catch-up (#2319–#2328) | #2319, #2320, #2322–#2328, pyvcell #74; proposals #2279, #2300, #2314 | correctness: 0 bugs; the risks fixed in #2330 (a start refused while the run its status shows is active) and recorded. The pyvcell finding refuted: pyvcell sends no `<Version>` the server reads, so every `save_and_start` saves a new model (the lead architect keeps that for now; pyvcell #75 closed). Conformance: 12 findings, docs corrected in #2329, proposals #2279 and #2300 updated. Decisions: dataset-metadata Q-3, keep the access rule (lead architect, 2026-12-01); AccessPolicy and job-query indexes applied 2026-12-01 (only `SIMJOB_SUBMIT_ID` created; Java declarations renamed to prod's names). 1 refuted |
 | 6 | 2026-12-01 | request; catch-up (#2329–#2344) | #2329–#2344, focus on the dataset and database APIs | docs corrections #2349; follow-up fixes in the step PRs; decisions of 2026-12-01 (anonymous dataset reads, the cursor key, the curation workflow, the sharing fix on master only). 0 refuted |
-| 7 | 2026-12-01 | catch-up | #2340, #2341, #2345, #2347–#2360 (except #2346 and #2306), and #2352 | **in progress.** Correctness: 0 bugs; its two risks and two nits are being fixed. 1 hypothesis refuted: that the cancel of a timed-out event insert could land on the next statement. Evidence: #2358's analysis of ojdbc's `CancelLock` and pgjdbc's `killTimerTask`, and 300-write race tests on both databases. Conformance: 20 findings, corrected here (round 7 corrections) and in the round 7 fix PR; several left with the lead architect |
+| 7 | 2026-12-01 | catch-up | #2340, #2341, #2345, #2347–#2360 (except #2346 and #2306), and #2352 | **in progress.** Correctness: 0 bugs; its two risks and two nits are being fixed. 1 hypothesis refuted: that the cancel of a timed-out event insert could land on the next statement. Evidence: #2358's analysis of ojdbc's `CancelLock` and pgjdbc's `killTimerTask`, and 300-write race tests on both databases. Conformance: 20 findings, corrected here (round 7 corrections) and in the round 7 fix PR; several left with the lead architect; decisions 1–5 recorded (#PRNUM) |
 
 Pre-merge correctness reviews of risky-area PRs are not rounds and are not logged here; each is listed in
 its PR's body or comments. #2294, #2295, #2296, #2298, #2302, #2303, #2309, #2315, #2316, #2317, #2319, #2326, #2328, #2330, #2334, #2338, #2339, #2340, #2345, #2350, #2351, #2352, #2353, #2356, #2357 and #2358 had one.
