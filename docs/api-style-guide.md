@@ -787,7 +787,8 @@ each cause maps to its own problem type and status.
   (a stale `If-Match`) in [`api-v2-database-families-design.md`](api-v2-database-families-design.md) §2.4. Clients map a slug they do not know to `unknown` and fall back on the status.
 - **A `4xx` the framework produces with no catalogue type** (`405`, `406`, `415`, …) is answered as
   problems with `type: "about:blank"` (RFC 9457 §4.2.1) and the standard reason phrase as title, not
-  given catalogue entries.
+  given catalogue entries. So is a `404` for a path no endpoint matches (run-control P5-10): `not-found` means
+  "no such object" and is answered only by an endpoint that exists.
 
 ### 9.4 Mapping, on both ends (§2.1)
 
