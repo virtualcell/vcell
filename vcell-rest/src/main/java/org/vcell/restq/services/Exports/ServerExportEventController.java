@@ -118,7 +118,7 @@ public class ServerExportEventController implements cbit.rmi.event.ExportEventCo
         } catch (JsonProcessingException e) {
             logger.error(e);
         }
-        eventLogWriter.write(event);
+        eventLogWriter.submit(event);   // hands over and returns: the database write is not under this lock
     }
 
     private synchronized void fireExportEvent(long jobID, VCDataIdentifier vcdID, String format, Double progress, ExportEnums.ExportProgressType exportProgressType, String message){

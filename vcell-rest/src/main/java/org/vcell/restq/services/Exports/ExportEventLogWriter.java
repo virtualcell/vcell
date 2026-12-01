@@ -1,14 +1,21 @@
 package org.vcell.restq.services.Exports;
 
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
 import cbit.rmi.event.ExportEvent;
 import cbit.vcell.export.server.ExportEnums.ExportProgressType;
 import cbit.vcell.modeldb.AdminDBTopLevel;
+import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -20,21 +27,23 @@ import org.vcell.util.document.VCellServerID;
 
 /**
  * Writes {@code export-job} events to {@code vc_eventlog} for the export pod (docs/api-v2-run-control-design.md §3.2,
- * the {@code export-job} row), beside the AMQP {@code client-status} message that v1's {@code /export/status} and v0
- * clients read, which is unchanged.
+ * the {@code export-job} row; §3.8), beside the AMQP {@code client-status} message that v1's {@code /export/status} and
+ * v0 clients read, which is unchanged.
  *
  * <ul>
  *   <li><b>Owner:</b> the user who requested the export ({@link ExportEvent#getUser()}, the caller resolved when the
  *   request was accepted), never the simulation's owner: the requester need not own the simulation.</li>
  *   <li><b>Site:</b> this pod's site.</li>
  *   <li><b>Rate:</b> start, assembling, completion and failure always; progress at most once per
- *   {@link #PROGRESS_INTERVAL_MILLIS} per export job.</li>
+ *   {@link #PROGRESS_INTERVAL_MILLIS} per export job, measured when the event is handed over.</li>
  *   <li><b>Size:</b> the body is bounded to 4,000 bytes by {@link EventLogPayloads#exportJob}.</li>
- *   <li><b>Failure</b> never affects the export: an event that cannot be written is lost and logged at ERROR at most
- *   once a minute, as sched's lost events are (events are notifications; v1's export status still has it).</li>
+ *   <li><b>Never in the export's way.</b> {@link #submit} only hands the event to one writer thread, which inserts the
+ *   rows in hand-over order (so per-job order, and the order across jobs, are kept), each in its own transaction. The
+ *   controller calls it inside its {@code synchronized} methods, so a slow or hanging database never holds the
+ *   controller's lock. The hand-off queue is bounded ({@link #QUEUE_CAPACITY}); when it is full the event is dropped
+ *   rather than the export blocked. A lost event is logged at ERROR at most once a minute, with a count; a database
+ *   failure is not logged again by the database layer ({@code AdminDBTopLevel.insertEvent(..., false)}).</li>
  * </ul>
- * Each event is its own transaction ({@code AdminDBTopLevel.insertEvent}), written in the order the export reports
- * them (the controller's methods are synchronized).
  */
 @ApplicationScoped
 public class ExportEventLogWriter {
@@ -43,16 +52,36 @@ public class ExportEventLogWriter {
 
     /** Progress events of one export job are written at most this often (design §3.2: "at most every 10 s"). */
     static final long PROGRESS_INTERVAL_MILLIS = 10_000L;
+    /** Events waiting for the writer thread; beyond this, new ones are dropped (and counted as lost). */
+    static final int QUEUE_CAPACITY = 10_000;
 
-    private final AdminDBTopLevel adminDBTopLevel;
-    /** export job id → when its last progress event was written */
+    /** Inserts one event row; the database by default, replaceable in tests. */
+    @FunctionalInterface
+    interface Inserter {
+        void insert(KeyValue owner, VCellServerID site, String eventType, String subject, String payload) throws Exception;
+    }
+
+    private final ThreadPoolExecutor executor = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
+            new LinkedBlockingQueue<>(QUEUE_CAPACITY), r -> {
+                Thread t = new Thread(r, "export-eventlog-writer");
+                t.setDaemon(true);
+                return t;
+            });
+    /** export job id → when its last progress event was handed over; touched by the writer thread only */
     private final Map<Long, Long> lastProgressMillis = new ConcurrentHashMap<>();
     private final AtomicLong lastErrorLogMillis = new AtomicLong(Long.MIN_VALUE);
     private final AtomicLong lostSinceLastLog = new AtomicLong(0);
     private volatile LongSupplier clockMillis = System::currentTimeMillis;
+    private volatile Inserter inserter;
 
     public ExportEventLogWriter(AgroalConnectionFactory agroalConnectionFactory) throws SQLException {
-        this.adminDBTopLevel = new AdminDBTopLevel(agroalConnectionFactory);
+        AdminDBTopLevel adminDBTopLevel = new AdminDBTopLevel(agroalConnectionFactory);
+        this.inserter = (owner, site, type, subject, payload) -> adminDBTopLevel.insertEvent(owner, site, type, subject, payload, false);
+    }
+
+    @PreDestroy
+    void shutdown() {
+        executor.shutdown();
     }
 
     /** For tests: the clock the progress interval is measured with. */
@@ -60,19 +89,49 @@ public class ExportEventLogWriter {
         this.clockMillis = clockMillis;
     }
 
+    /** For tests: what inserts a row (null restores the database). */
+    void setInserterForTesting(Inserter testInserter, AgroalConnectionFactory agroalConnectionFactory) throws SQLException {
+        if (testInserter != null) {
+            this.inserter = testInserter;
+        } else {
+            AdminDBTopLevel adminDBTopLevel = new AdminDBTopLevel(agroalConnectionFactory);
+            this.inserter = (owner, site, type, subject, payload) -> adminDBTopLevel.insertEvent(owner, site, type, subject, payload, false);
+        }
+    }
+
     /**
-     * Writes the event, unless it is a progress event within the interval of the job's last one.
+     * Hands the event to the writer thread and returns at once; never throws. Called inside the controller's lock.
+     */
+    public void submit(ExportEvent event) {
+        long handedOverAt = clockMillis.getAsLong();
+        try {
+            executor.execute(() -> write(event, handedOverAt));
+        } catch (RejectedExecutionException e) {
+            lost("exports/" + event.getJobID(), e);   // queue full, or shutting down
+        } catch (RuntimeException e) {
+            lost("exports/" + event.getJobID(), e);
+        }
+    }
+
+    /** For tests: waits until every event handed over so far has been written or lost. */
+    boolean awaitIdleForTesting(Duration timeout) throws InterruptedException {
+        CountDownLatch done = new CountDownLatch(1);
+        executor.execute(done::countDown);
+        return done.await(timeout.toMillis(), TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * Writes the event on the writer thread, unless it is a progress event within the interval of the job's last one.
      *
      * @return true if an event row was written
      */
-    public boolean write(ExportEvent event) {
+    boolean write(ExportEvent event, long handedOverAt) {
         String subject = "exports/" + event.getJobID();
+        ExportProgressType type = event.getEventType();
         try {
-            ExportProgressType type = event.getEventType();
-            long now = clockMillis.getAsLong();
             if (type == ExportProgressType.EXPORT_PROGRESS) {
                 Long last = lastProgressMillis.get(event.getJobID());
-                if (last != null && now - last < PROGRESS_INTERVAL_MILLIS) {
+                if (last != null && handedOverAt - last < PROGRESS_INTERVAL_MILLIS) {
                     return false;
                 }
             }
@@ -85,19 +144,18 @@ public class ExportEventLogWriter {
             if (payload == null) {
                 throw new IllegalArgumentException("export event body over " + EventLogPayloads.MAX_BYTES + " bytes");
             }
-            adminDBTopLevel.insertEvent(owner, VCellServerID.getSystemServerID(), ExportJobEvent.TYPE, subject, payload);
+            inserter.insert(owner, VCellServerID.getSystemServerID(), ExportJobEvent.TYPE, subject, payload);
             if (type == ExportProgressType.EXPORT_PROGRESS) {
-                lastProgressMillis.put(event.getJobID(), now);
-            } else if (type == ExportProgressType.EXPORT_COMPLETE || type == ExportProgressType.EXPORT_FAILURE) {
-                lastProgressMillis.remove(event.getJobID());
+                lastProgressMillis.put(event.getJobID(), handedOverAt);
             }
             return true;
         } catch (Exception e) {
-            if (event.getEventType() == ExportProgressType.EXPORT_COMPLETE || event.getEventType() == ExportProgressType.EXPORT_FAILURE) {
-                lastProgressMillis.remove(event.getJobID());
-            }
             lost(subject, e);
             return false;
+        } finally {
+            if (type == ExportProgressType.EXPORT_COMPLETE || type == ExportProgressType.EXPORT_FAILURE) {
+                lastProgressMillis.remove(event.getJobID());
+            }
         }
     }
 

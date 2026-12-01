@@ -1838,6 +1838,15 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
      * @return the new event's id
      */
     public KeyValue insertEvent(KeyValue ownerKey, VCellServerID serverID, String eventType, String subject, String payload) throws SQLException, DataAccessException{
+        return insertEvent(ownerKey, serverID, eventType, subject, payload, true);
+    }
+
+    /**
+     * As {@link #insertEvent(KeyValue, VCellServerID, String, String, String)}; with {@code logFailure} false the failure
+     * is only thrown, not also logged here, for a caller that logs lost events itself, rate-limited (the export writer).
+     */
+    public KeyValue insertEvent(KeyValue ownerKey, VCellServerID serverID, String eventType, String subject, String payload,
+                                boolean logFailure) throws SQLException, DataAccessException{
         Object lock = new Object();
         Connection con = conFactory.getConnection(lock);
         try {
@@ -1846,7 +1855,9 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
             con.commit();
             return key;
         } catch(Throwable e){
-            lg.error("failure in insertEvent()", e);
+            if(logFailure){
+                lg.error("failure in insertEvent()", e);
+            }
             try {
                 con.rollback();
             } catch(Throwable rbe){

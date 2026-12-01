@@ -7,7 +7,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.ResultSet;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -98,7 +103,9 @@ public class ExportEventLogWriterTest {
     record Row(long ownerRef, String serverID, String eventType, String subject, String payload) {
     }
 
+    /** The rows written so far, once the writer thread has handled everything handed to it. */
     List<Row> rows() throws Exception {
+        assertTrue(writer.awaitIdleForTesting(Duration.ofSeconds(30)), "the writer thread drained");
         List<Row> rows = new ArrayList<>();
         Connection con = agroalConnectionFactory.getConnection(new Object());
         try (ResultSet rs = con.prepareStatement("SELECT ownerRef, serverID, eventType, subject, payload FROM vc_eventlog ORDER BY id").executeQuery()) {
@@ -172,6 +179,42 @@ public class ExportEventLogWriterTest {
         assertEquals(1000, body.get("location").asText().length());
     }
 
+    /**
+     * The database write is not under the controller's lock (review of #2340): with the writer's insert blocked, the
+     * controller's callbacks for this and other exports, and accepting a new export, all return at once; once the insert
+     * is released, each job's events are written in the order they happened. Negative control (recorded in the PR): with
+     * the insert made inside {@code fireExportEvent}'s lock again, the second export's callbacks wait for the first's
+     * insert and this test fails on its timeout.
+     */
+    @Test
+    public void aBlockedInsertNeverHoldsTheControllerAndOrderIsKept() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        List<String> written = Collections.synchronizedList(new ArrayList<>());
+        writer.setInserterForTesting((owner, site, type, subject, payload) -> {
+            release.await(60, TimeUnit.SECONDS);
+            written.add(subject + " " + WireJson.MAPPER.readTree(payload).get("state").asText());
+        }, agroalConnectionFactory);
+        try {
+            VCSimulationDataIdentifier data = new VCSimulationDataIdentifier(new VCSimulationIdentifier(SIM_KEY, OWNER), 0);
+            CompletableFuture<Void> callbacks = CompletableFuture.runAsync(() -> {
+                controller.addServerExportListener(job(501L));        // the first insert blocks on the writer thread
+                controller.fireExportStarted(501L, data, "CSV");
+                controller.addServerExportListener(job(502L));        // another export is accepted meanwhile
+                controller.fireExportStarted(502L, data, "CSV");
+                controller.fireExportCompleted(502L, data, "CSV", "https://example.org/502.csv", null);
+                controller.fireExportCompleted(501L, data, "CSV", "https://example.org/501.csv", null);
+            });
+            callbacks.get(5, TimeUnit.SECONDS);   // returns although no insert has finished
+            assertEquals(List.of(), written, "nothing written yet: the insert is blocked");
+        } finally {
+            release.countDown();
+            assertTrue(writer.awaitIdleForTesting(Duration.ofSeconds(30)));
+            writer.setInserterForTesting(null, agroalConnectionFactory);
+        }
+        assertEquals(List.of("exports/501 assembling", "exports/501 started", "exports/502 assembling",
+                "exports/502 started", "exports/502 completed", "exports/501 completed"), written, "in order");
+    }
+
     /** The writer never fails the export: an event it cannot write is lost and logged. */
     @Test
     public void aWriteFailureNeverReachesTheExport() throws Exception {
@@ -182,13 +225,14 @@ public class ExportEventLogWriterTest {
             controller.addServerExportListener(job(jobId));
             controller.fireExportStarted(jobId, data, "CSV");
             controller.fireExportCompleted(jobId, data, "CSV", "https://example.org/y.csv", null);   // no exception
+            assertTrue(writer.awaitIdleForTesting(Duration.ofSeconds(30)));   // the writes failed while the table was away
         } finally {
             sql("ALTER TABLE vc_eventlog_away RENAME TO vc_eventlog");
         }
         assertEquals(List.of(), rows());
         // an event without a requester key is never written as an every-user event
         assertEquals(false, writer.write(new cbit.rmi.event.ExportEvent(this, 44L, new User("nobody", null), "d", SIM_KEY,
-                cbit.vcell.export.server.ExportEnums.ExportProgressType.EXPORT_START, "CSV", null, null)));
+                cbit.vcell.export.server.ExportEnums.ExportProgressType.EXPORT_START, "CSV", null, null), 0L));
         assertNull(rows().stream().findFirst().orElse(null));
     }
 }
