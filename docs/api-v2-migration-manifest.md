@@ -39,6 +39,7 @@ Status:
 | `docs/RELEASING.md` | rules | authoritative | release mechanics behind plan §5.1 |
 | `docs/api-v2-dataset-metadata-design.md` | design | authoritative | Phase 3 dataset metadata and area switch; decided 2026-12-01 (DM-1 to DM-23; Q-2 open, FEniCSx bundles only) |
 | `docs/api-v2-database-families-design.md` | design | authoritative | Phase 4 database families: sharing, curation, references, document geometries; decided 2026-12-01 (P4 defaults, Q-1 to Q-5; dictionary and testing framework deferred, data retained; v1 publish tightened) |
+| `docs/api-v2-hosted-viewer-design.md` | proposal | open PR | plan §7 hosted 3D field viewer: option C, one protocol on vcell-rest and the desktop's loopback server; decisions HV-1 to HV-17 (proposed) |
 | `docs/sched-run-request-proposal.md` | decisions | authoritative | Phase 5 step 2: request table, sched processor, v1 cut-over, shared-database rule §3.5 |
 | `docs/sched-stop-robustness-proposal.md` | decisions | authoritative | round-2 sched findings: stop regression from A, dispatch race, B1 limits, cross-site kill; D/E/F/G (decided and merged: #2294, #2295, #2296) |
 | `docs/sched-event-log-proposal.md` | decisions | authoritative | Phase 5 step 3: `vc_eventlog`, sched writing events; Q1–Q8 decided 2026-12-01 |
@@ -54,6 +55,8 @@ Status:
 | `tools/geometry-server/` | context | authoritative | geometry-server spike, option D of plan §7 |
 | `docs/sim-monitor-warning-2026-06-01.md` | context | authoritative | incident note cited by the RPC inventory |
 | `docs/3d-renderer-design.md` | context | authoritative | the hosted field viewer (plan §7) and its authorization notes |
+| `docs/salad-3d-renderer-design.md` | context | authoritative | settled renderer decision (§8.13: vtk.wasm everywhere, raw data, client-side geometry); cited by the hosted viewer proposal |
+| `docs/swagger-ui-sign-in.md` | context | authoritative | how Swagger UI signs in with Auth0 (PKCE, SPA client, audience); the hosted viewer's sign-in follows it |
 | Issue #2293: https://github.com/virtualcell/vcell/issues/2293 | context | external | review round 2 follow-ups (plan §5.2 item 3) |
 | Issue #2307: https://github.com/virtualcell/vcell/issues/2307 | context | external | review round 3 tracking issue (plan §5.2 log) |
 | Issue #2321: https://github.com/virtualcell/vcell/issues/2321 | context | external | review round 4 tracking issue (plan §5.2 log) |

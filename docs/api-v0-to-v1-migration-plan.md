@@ -720,6 +720,11 @@ its PR's body or comments. #2294, #2295, #2296, #2298, #2302, #2303, #2309, #231
 
 ## 7. The hosted 3D field viewer (PROPOSED — needs agreement)
 
+_Proposal (2026-12-01, still PROPOSED):_ [`api-v2-hosted-viewer-design.md`](api-v2-hosted-viewer-design.md)
+recommends option C as "one viewer, one protocol, two servers": the viewer speaks only `/api/v2/data/...`, served by
+vcell-rest remotely and by the desktop's loopback `FieldViewerServer` locally, with the grid built in the browser and a
+CI golden check that the two servers agree. It answers §7.2 and §7.3 below and the dataset-metadata design's Q-2.
+
 Target: a version of the vtk.wasm viewer (`webapp-viewer/`) that runs in a browser against
 `/api/v1`, with no desktop running, for simulations the viewer is authorized to read (public ones at
 least). The desktop's loopback server would keep working for local runs; ideally both would speak
