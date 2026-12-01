@@ -23,7 +23,7 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 
 Get who may read a BioModel
 
-Returns who may read this BioModel version: only its owner (&#39;private&#39;), everyone (&#39;public&#39;), or its owner and the users it is shared with (&#39;shared&#39;). The owner and administrators also get the users, in &#39;sharedWith&#39;; any other reader gets the visibility only (&#39;sharedWith&#39; absent). The ETag header identifies the setting; send it back in If-Match when replacing it. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+Returns who may read this BioModel version: only its owner (&#39;private&#39;), everyone (&#39;public&#39;), or its owner and the users it is shared with (&#39;shared&#39;). The owner and administrators also get the users, in &#39;sharedWith&#39;; any other reader gets the visibility only (&#39;sharedWith&#39; absent). The ETag header identifies the setting; the owner sends it back in If-Match when replacing it. Readers other than the owner and administrators get an ETag made from what they are shown, which does not change when only the users the version is shared with change. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
 
 ### Example
 
@@ -95,7 +95,7 @@ public class Example {
 
 Get who may read a BioModel
 
-Returns who may read this BioModel version: only its owner (&#39;private&#39;), everyone (&#39;public&#39;), or its owner and the users it is shared with (&#39;shared&#39;). The owner and administrators also get the users, in &#39;sharedWith&#39;; any other reader gets the visibility only (&#39;sharedWith&#39; absent). The ETag header identifies the setting; send it back in If-Match when replacing it. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+Returns who may read this BioModel version: only its owner (&#39;private&#39;), everyone (&#39;public&#39;), or its owner and the users it is shared with (&#39;shared&#39;). The owner and administrators also get the users, in &#39;sharedWith&#39;; any other reader gets the visibility only (&#39;sharedWith&#39; absent). The ETag header identifies the setting; the owner sends it back in If-Match when replacing it. Readers other than the owner and administrators get an ETag made from what they are shown, which does not change when only the users the version is shared with change. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
 
 ### Example
 
@@ -540,6 +540,7 @@ public class Example {
 | **413** | Problem request-too-large: more than 100 users in &#39;sharedWith&#39;. |  -  |
 | **415** | Problem about:blank: the request body is not application/json. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
+| **503** | Problem service-unavailable: another request held the version for longer than the server waits; nothing was changed. Retry after the Retry-After delay. |  * Retry-After - Seconds to wait before retrying. <br>  |
 
 ## replaceBioModelAccessWithHttpInfo
 
@@ -623,6 +624,7 @@ ApiResponse<[**org.vcell.api.dto.documents.DocumentAccess**](org.vcell.api.dto.d
 | **413** | Problem request-too-large: more than 100 users in &#39;sharedWith&#39;. |  -  |
 | **415** | Problem about:blank: the request body is not application/json. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
+| **503** | Problem service-unavailable: another request held the version for longer than the server waits; nothing was changed. Retry after the Retry-After delay. |  * Retry-After - Seconds to wait before retrying. <br>  |
 
 
 ## replaceBioModelCurationStatus

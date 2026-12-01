@@ -71,7 +71,7 @@ class MathModelsApi:
     ) -> DocumentAccess:
         """Get who may read a MathModel
 
-        Returns who may read this MathModel version: only its owner ('private'), everyone ('public'), or its owner and the users it is shared with ('shared'). The owner and administrators also get the users, in 'sharedWith'; any other reader gets the visibility only ('sharedWith' absent). The ETag header identifies the setting; send it back in If-Match when replacing it. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a MathModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+        Returns who may read this MathModel version: only its owner ('private'), everyone ('public'), or its owner and the users it is shared with ('shared'). The owner and administrators also get the users, in 'sharedWith'; any other reader gets the visibility only ('sharedWith' absent). The ETag header identifies the setting; the owner sends it back in If-Match when replacing it. Readers other than the owner and administrators get an ETag made from what they are shown, which does not change when only the users the version is shared with change. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a MathModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
 
         :param math_model_id: The MathModel version. (required)
         :type math_model_id: str
@@ -144,7 +144,7 @@ class MathModelsApi:
     ) -> ApiResponse[DocumentAccess]:
         """Get who may read a MathModel
 
-        Returns who may read this MathModel version: only its owner ('private'), everyone ('public'), or its owner and the users it is shared with ('shared'). The owner and administrators also get the users, in 'sharedWith'; any other reader gets the visibility only ('sharedWith' absent). The ETag header identifies the setting; send it back in If-Match when replacing it. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a MathModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+        Returns who may read this MathModel version: only its owner ('private'), everyone ('public'), or its owner and the users it is shared with ('shared'). The owner and administrators also get the users, in 'sharedWith'; any other reader gets the visibility only ('sharedWith' absent). The ETag header identifies the setting; the owner sends it back in If-Match when replacing it. Readers other than the owner and administrators get an ETag made from what they are shown, which does not change when only the users the version is shared with change. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a MathModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
 
         :param math_model_id: The MathModel version. (required)
         :type math_model_id: str
@@ -217,7 +217,7 @@ class MathModelsApi:
     ) -> RESTResponseType:
         """Get who may read a MathModel
 
-        Returns who may read this MathModel version: only its owner ('private'), everyone ('public'), or its owner and the users it is shared with ('shared'). The owner and administrators also get the users, in 'sharedWith'; any other reader gets the visibility only ('sharedWith' absent). The ETag header identifies the setting; send it back in If-Match when replacing it. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a MathModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+        Returns who may read this MathModel version: only its owner ('private'), everyone ('public'), or its owner and the users it is shared with ('shared'). The owner and administrators also get the users, in 'sharedWith'; any other reader gets the visibility only ('sharedWith' absent). The ETag header identifies the setting; the owner sends it back in If-Match when replacing it. Readers other than the owner and administrators get an ETag made from what they are shown, which does not change when only the users the version is shared with change. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a MathModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
 
         :param math_model_id: The MathModel version. (required)
         :type math_model_id: str
@@ -957,7 +957,8 @@ class MathModelsApi:
             '412': "Problem",
             '413': "Problem",
             '415': "Problem",
-            '500': "Problem"
+            '500': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -1042,7 +1043,8 @@ class MathModelsApi:
             '412': "Problem",
             '413': "Problem",
             '415': "Problem",
-            '500': "Problem"
+            '500': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -1127,7 +1129,8 @@ class MathModelsApi:
             '412': "Problem",
             '413': "Problem",
             '415': "Problem",
-            '500': "Problem"
+            '500': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(

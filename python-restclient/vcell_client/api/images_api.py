@@ -69,7 +69,7 @@ class ImagesApi:
     ) -> DocumentAccess:
         """Get who may read an image
 
-        Returns who may read this image: only its owner ('private'), everyone ('public'), or its owner and the users it is shared with ('shared'). The owner and administrators also get the users, in 'sharedWith'; any other reader gets the visibility only ('sharedWith' absent). The ETag header identifies the setting; send it back in If-Match when replacing it. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, anyone, without signing in, when it is public, and anyone who can read a geometry that uses it, or a BioModel or MathModel version that uses such a geometry. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for an image that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+        Returns who may read this image: only its owner ('private'), everyone ('public'), or its owner and the users it is shared with ('shared'). The owner and administrators also get the users, in 'sharedWith'; any other reader gets the visibility only ('sharedWith' absent). The ETag header identifies the setting; the owner sends it back in If-Match when replacing it. Readers other than the owner and administrators get an ETag made from what they are shown, which does not change when only the users the version is shared with change. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, anyone, without signing in, when it is public, and anyone who can read a geometry that uses it, or a BioModel or MathModel version that uses such a geometry. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for an image that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
 
         :param image_id: The image. (required)
         :type image_id: str
@@ -142,7 +142,7 @@ class ImagesApi:
     ) -> ApiResponse[DocumentAccess]:
         """Get who may read an image
 
-        Returns who may read this image: only its owner ('private'), everyone ('public'), or its owner and the users it is shared with ('shared'). The owner and administrators also get the users, in 'sharedWith'; any other reader gets the visibility only ('sharedWith' absent). The ETag header identifies the setting; send it back in If-Match when replacing it. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, anyone, without signing in, when it is public, and anyone who can read a geometry that uses it, or a BioModel or MathModel version that uses such a geometry. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for an image that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+        Returns who may read this image: only its owner ('private'), everyone ('public'), or its owner and the users it is shared with ('shared'). The owner and administrators also get the users, in 'sharedWith'; any other reader gets the visibility only ('sharedWith' absent). The ETag header identifies the setting; the owner sends it back in If-Match when replacing it. Readers other than the owner and administrators get an ETag made from what they are shown, which does not change when only the users the version is shared with change. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, anyone, without signing in, when it is public, and anyone who can read a geometry that uses it, or a BioModel or MathModel version that uses such a geometry. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for an image that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
 
         :param image_id: The image. (required)
         :type image_id: str
@@ -215,7 +215,7 @@ class ImagesApi:
     ) -> RESTResponseType:
         """Get who may read an image
 
-        Returns who may read this image: only its owner ('private'), everyone ('public'), or its owner and the users it is shared with ('shared'). The owner and administrators also get the users, in 'sharedWith'; any other reader gets the visibility only ('sharedWith' absent). The ETag header identifies the setting; send it back in If-Match when replacing it. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, anyone, without signing in, when it is public, and anyone who can read a geometry that uses it, or a BioModel or MathModel version that uses such a geometry. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for an image that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+        Returns who may read this image: only its owner ('private'), everyone ('public'), or its owner and the users it is shared with ('shared'). The owner and administrators also get the users, in 'sharedWith'; any other reader gets the visibility only ('sharedWith' absent). The ETag header identifies the setting; the owner sends it back in If-Match when replacing it. Readers other than the owner and administrators get an ETag made from what they are shown, which does not change when only the users the version is shared with change. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, anyone, without signing in, when it is public, and anyone who can read a geometry that uses it, or a BioModel or MathModel version that uses such a geometry. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for an image that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
 
         :param image_id: The image. (required)
         :type image_id: str
@@ -399,7 +399,8 @@ class ImagesApi:
             '412': "Problem",
             '413': "Problem",
             '415': "Problem",
-            '500': "Problem"
+            '500': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -484,7 +485,8 @@ class ImagesApi:
             '412': "Problem",
             '413': "Problem",
             '415': "Problem",
-            '500': "Problem"
+            '500': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -569,7 +571,8 @@ class ImagesApi:
             '412': "Problem",
             '413': "Problem",
             '415': "Problem",
-            '500': "Problem"
+            '500': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(

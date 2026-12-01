@@ -2673,12 +2673,14 @@ paths:
         \ everyone ('public'), or its owner and the users it is shared with ('shared').\
         \ The owner and administrators also get the users, in 'sharedWith'; any other\
         \ reader gets the visibility only ('sharedWith' absent). The ETag header identifies\
-        \ the setting; send it back in If-Match when replacing it. Readable by whoever\
-        \ can read the version: its owner, administrators, members of the group it\
-        \ is shared with, and anyone, without signing in, when it is public. A login\
-        \ with no linked VCell account is treated as anonymous. Anyone else gets 404\
-        \ (not-found), as for a BioModel that does not exist. A token that is sent\
-        \ but invalid or expired gets 401 (not-authenticated)."
+        \ the setting; the owner sends it back in If-Match when replacing it. Readers\
+        \ other than the owner and administrators get an ETag made from what they\
+        \ are shown, which does not change when only the users the version is shared\
+        \ with change. Readable by whoever can read the version: its owner, administrators,\
+        \ members of the group it is shared with, and anyone, without signing in,\
+        \ when it is public. A login with no linked VCell account is treated as anonymous.\
+        \ Anyone else gets 404 (not-found), as for a BioModel that does not exist.\
+        \ A token that is sent but invalid or expired gets 401 (not-authenticated)."
       operationId: getBioModelAccess
       parameters:
       - name: bioModelId
@@ -2855,6 +2857,20 @@ paths:
                 $ref: '#/components/schemas/Problem'
         "500":
           description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "503":
+          description: "Problem service-unavailable: another request held the version\
+            \ for longer than the server waits; nothing was changed. Retry after the\
+            \ Retry-After delay."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
           content:
             application/problem+json:
               schema:
@@ -3415,13 +3431,15 @@ paths:
         \ everyone ('public'), or its owner and the users it is shared with ('shared').\
         \ The owner and administrators also get the users, in 'sharedWith'; any other\
         \ reader gets the visibility only ('sharedWith' absent). The ETag header identifies\
-        \ the setting; send it back in If-Match when replacing it. Readable by whoever\
-        \ can read the version: its owner, administrators, members of the group it\
-        \ is shared with, anyone, without signing in, when it is public, and anyone\
-        \ who can read a BioModel or MathModel version that uses it. A login with\
-        \ no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found),\
-        \ as for a geometry that does not exist. A token that is sent but invalid\
-        \ or expired gets 401 (not-authenticated)."
+        \ the setting; the owner sends it back in If-Match when replacing it. Readers\
+        \ other than the owner and administrators get an ETag made from what they\
+        \ are shown, which does not change when only the users the version is shared\
+        \ with change. Readable by whoever can read the version: its owner, administrators,\
+        \ members of the group it is shared with, anyone, without signing in, when\
+        \ it is public, and anyone who can read a BioModel or MathModel version that\
+        \ uses it. A login with no linked VCell account is treated as anonymous. Anyone\
+        \ else gets 404 (not-found), as for a geometry that does not exist. A token\
+        \ that is sent but invalid or expired gets 401 (not-authenticated)."
       operationId: getGeometryAccess
       parameters:
       - name: geometryId
@@ -3602,6 +3620,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        "503":
+          description: "Problem service-unavailable: another request held the version\
+            \ for longer than the server waits; nothing was changed. Retry after the\
+            \ Retry-After delay."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
       security:
       - openId: []
   /api/v2/geometries/{geometryId}/referencing-documents:
@@ -3705,13 +3737,16 @@ paths:
         \ ('public'), or its owner and the users it is shared with ('shared'). The\
         \ owner and administrators also get the users, in 'sharedWith'; any other\
         \ reader gets the visibility only ('sharedWith' absent). The ETag header identifies\
-        \ the setting; send it back in If-Match when replacing it. Readable by whoever\
-        \ can read the version: its owner, administrators, members of the group it\
-        \ is shared with, anyone, without signing in, when it is public, and anyone\
-        \ who can read a geometry that uses it, or a BioModel or MathModel version\
-        \ that uses such a geometry. A login with no linked VCell account is treated\
-        \ as anonymous. Anyone else gets 404 (not-found), as for an image that does\
-        \ not exist. A token that is sent but invalid or expired gets 401 (not-authenticated)."
+        \ the setting; the owner sends it back in If-Match when replacing it. Readers\
+        \ other than the owner and administrators get an ETag made from what they\
+        \ are shown, which does not change when only the users the version is shared\
+        \ with change. Readable by whoever can read the version: its owner, administrators,\
+        \ members of the group it is shared with, anyone, without signing in, when\
+        \ it is public, and anyone who can read a geometry that uses it, or a BioModel\
+        \ or MathModel version that uses such a geometry. A login with no linked VCell\
+        \ account is treated as anonymous. Anyone else gets 404 (not-found), as for\
+        \ an image that does not exist. A token that is sent but invalid or expired\
+        \ gets 401 (not-authenticated)."
       operationId: getImageAccess
       parameters:
       - name: imageId
@@ -3892,6 +3927,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        "503":
+          description: "Problem service-unavailable: another request held the version\
+            \ for longer than the server waits; nothing was changed. Retry after the\
+            \ Retry-After delay."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
       security:
       - openId: []
   /api/v2/mathmodels/{mathModelId}/access:
@@ -3903,12 +3952,14 @@ paths:
         \ everyone ('public'), or its owner and the users it is shared with ('shared').\
         \ The owner and administrators also get the users, in 'sharedWith'; any other\
         \ reader gets the visibility only ('sharedWith' absent). The ETag header identifies\
-        \ the setting; send it back in If-Match when replacing it. Readable by whoever\
-        \ can read the version: its owner, administrators, members of the group it\
-        \ is shared with, and anyone, without signing in, when it is public. A login\
-        \ with no linked VCell account is treated as anonymous. Anyone else gets 404\
-        \ (not-found), as for a MathModel that does not exist. A token that is sent\
-        \ but invalid or expired gets 401 (not-authenticated)."
+        \ the setting; the owner sends it back in If-Match when replacing it. Readers\
+        \ other than the owner and administrators get an ETag made from what they\
+        \ are shown, which does not change when only the users the version is shared\
+        \ with change. Readable by whoever can read the version: its owner, administrators,\
+        \ members of the group it is shared with, and anyone, without signing in,\
+        \ when it is public. A login with no linked VCell account is treated as anonymous.\
+        \ Anyone else gets 404 (not-found), as for a MathModel that does not exist.\
+        \ A token that is sent but invalid or expired gets 401 (not-authenticated)."
       operationId: getMathModelAccess
       parameters:
       - name: mathModelId
@@ -4085,6 +4136,20 @@ paths:
                 $ref: '#/components/schemas/Problem'
         "500":
           description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "503":
+          description: "Problem service-unavailable: another request held the version\
+            \ for longer than the server waits; nothing was changed. Retry after the\
+            \ Retry-After delay."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
           content:
             application/problem+json:
               schema:
