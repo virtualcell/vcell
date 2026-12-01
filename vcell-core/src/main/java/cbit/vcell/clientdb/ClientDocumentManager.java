@@ -1165,7 +1165,8 @@ public SimulationStatus getServerSimulationStatus(VCSimulationIdentifier vcSimul
 				throw new DataAccessException("SimulationStatus inquiry for '"+vcSimulationIdentifier+"' failed\n"+e2.getMessage());
 			}
 		}
-		// an event that arrived during the read is newer than the read: keep it
+		// keep an entry another thread cached meanwhile: it rests on its own server read (a status event reads the
+		// server first on a miss, then applies the event), so replacing it would undo that event, not make it newer
 		return simulationStatusHash.putIfAbsent(vcSimulationIdentifier.getSimulationKey(),simulationStatus);
 	}
 }
@@ -1746,7 +1747,8 @@ void preloadDocumentSimulationStatus(boolean bBioModel, KeyValue documentKey, Si
 
 /**
  * Caches a status a preload read. A key that was cached before the read is replaced, as preloads always did; one
- * that was not is filled only if still empty, so a status event that arrived during the read, which is newer, wins.
+ * that was not is filled only if still empty: an entry another thread cached meanwhile rests on its own server read,
+ * and a status event's on its event too, which replacing it would undo.
  */
 private void cacheReadStatus(KeyValue simKey, SimulationStatus status, boolean cachedBeforeRead) {
 	if (cachedBeforeRead){

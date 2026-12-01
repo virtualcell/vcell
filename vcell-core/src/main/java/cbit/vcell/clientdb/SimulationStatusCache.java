@@ -40,8 +40,11 @@ final class SimulationStatusCache {
     }
 
     /**
-     * Caches a status read from the server unless the key was cached meanwhile (an event that arrived during the
-     * read is newer than the read), and answers the status the cache holds afterwards.
+     * Caches a status read from the server unless the key was cached meanwhile, and answers the status the cache holds
+     * afterwards. The read is usually the newer of the two (an event reaches the desktop only after the server's settle
+     * window), but whatever another thread cached rests on a server read of its own: a status event reads the server
+     * first on a miss, then applies the event ({@link #update}). Replacing it would drop that event; keeping it loses
+     * nothing the next event or read does not bring back.
      */
     SimulationStatus putIfAbsent(KeyValue key, SimulationStatus status) {
         Entry entry = new Entry(status);
