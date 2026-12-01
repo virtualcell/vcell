@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
@@ -43,6 +44,7 @@ import org.vcell.restq.TestEndpointUtils.TestOIDCUsers;
 import org.vcell.restq.apiclient.SchedStandIn;
 import org.vcell.restq.config.CDIVCellConfigProvider;
 import org.vcell.restq.db.AgroalConnectionFactory;
+import org.vcell.restq.errors.exceptions.ConflictWebException;
 import org.vcell.restq.activemq.ExportRequestListenerMQ;
 import org.vcell.restq.handlers.ExportResource;
 import org.vcell.restq.services.BioModelRestService;
@@ -442,6 +444,89 @@ public class ChildSimulationResolutionTest {
         asBob().get(SimulationRunsResourceTest.request(f.c(), old.id())).then().statusCode(200).body("state", equalTo("cancelled"));
         assertTrue(pending(f.c()).isEmpty() && pending(f.p()).isEmpty(), "nothing else recorded");
         asBob().get(runStatus(f.c())).then().statusCode(200).body("dataSimulationId", equalTo(c)).body("state", equalTo("never-ran"));
+    }
+
+    // ------------------------------------------------------------------ a start is judged by what the status shows
+
+    /**
+     * A never-started child whose status shows its parent's active run cannot be started: v1 and v2 answer
+     * simulation-running, as for the parent itself, and nothing is recorded on either key (design §2.9, a default).
+     */
+    @Test
+    public void aStartOfANeverStartedChildIsRefusedWhileTheRunItsStatusShowsIsActive() throws Exception {
+        Family f = family(NAGIOS, NAGIOS);
+        rows.insert(NAGIOS, f.p(), 0, 32, SimulationJobRows.DAY2, SchedulerStatus.RUNNING, SITE, "nodeB", false);
+        asBob().get(runStatus(f.c())).then().statusCode(200)
+                .body("dataSimulationId", equalTo(f.p().toString())).body("state", equalTo("running"));
+
+        assertProblem(asBob().post(SimulationRunsResourceTest.runs(f.c())), 409, ProblemType.SIMULATION_RUNNING);
+        assertThrows(ConflictWebException.class, () -> simulationRestService.startSimulation(f.c().toString(), NAGIOS));
+        assertNothingRecorded(f);
+        assertEquals(Status.RUNNING, v1Status(f), "the child still shows the parent's run");
+    }
+
+    /** A START or a STOP pending on the parent refuses a start of the never-started child; nothing is recorded. */
+    @Test
+    public void aStartOfANeverStartedChildIsRefusedWhileARequestIsPendingOnItsParent() throws Exception {
+        for (SimRunRequest.Kind kind : List.of(SimRunRequest.Kind.START, SimRunRequest.Kind.STOP)) {
+            Family f = family(NAGIOS, NAGIOS);
+            SimRunRequest onParent = adminDb.insertSimRunRequest(f.p(), VCellServerID.getSystemServerID(), kind, NAGIOS.getID(),
+                    kind == SimRunRequest.Kind.STOP ? 1 : null);
+            assertProblem(asBob().post(SimulationRunsResourceTest.runs(f.c())), 409, ProblemType.SIMULATION_RUNNING);
+            assertThrows(ConflictWebException.class, () -> simulationRestService.startSimulation(f.c().toString(), NAGIOS), kind.name());
+            assertEquals(null, adminDb.getNewestSimRunRequestOfSimulation(f.c(), true), kind + ": nothing on the child's key");
+            assertEquals(List.of(onParent.id()), pending(f.p()).stream().map(SimRunRequest::id).toList(),
+                    kind + ": the parent's request is untouched");
+        }
+    }
+
+    /**
+     * Once the parent's run has ended, a start of the never-started child is accepted on the child's own key and the
+     * parent is untouched; the child is then judged by its own key (its own pending START refuses a second start).
+     */
+    @Test
+    public void aStartOfANeverStartedChildIsAcceptedOnceTheParentsRunEnded() throws Exception {
+        Family f = family(NAGIOS, NAGIOS);
+        rows.insert(NAGIOS, f.p(), 0, 32, SimulationJobRows.DAY2, SchedulerStatus.STOPPED, SITE, "nodeB", false);
+        int parentRows = simulationRestService.readAllJobTasks(f.p()).length;
+
+        asBob().post(SimulationRunsResourceTest.runs(f.c())).then().statusCode(202)
+                .body("simulationId", equalTo(f.c().toString())).body("dataSimulationId", equalTo(f.c().toString()));
+        assertEquals(1, pending(f.c()).size(), "recorded on the child's own key");
+        assertEquals(null, adminDb.getNewestSimRunRequestOfSimulation(f.p(), true), "nothing on the parent's key");
+        assertEquals(parentRows, simulationRestService.readAllJobTasks(f.p()).length);
+        assertEquals(SchedulerStatus.STOPPED, sched.schedDb.getLatestSimulationJobStatus(f.p(), 0).getSchedulerStatus());
+        assertThrows(ConflictWebException.class, () -> simulationRestService.startSimulation(f.c().toString(), NAGIOS),
+                "the child's own pending start");
+
+        // v1, on a second family
+        Family g = family(NAGIOS, NAGIOS);
+        assertTrue(simulationRestService.startSimulation(g.c().toString(), NAGIOS).isEmpty());
+        assertEquals(1, pending(g.c()).size());
+        assertEquals(null, adminDb.getNewestSimRunRequestOfSimulation(g.p(), true));
+    }
+
+    /**
+     * A child that already has runs of its own is its own data simulation, so its start is judged by its own key only:
+     * its parent's active run and pending START do not refuse it.
+     */
+    @Test
+    public void aStartOfAChildWithRunsOfItsOwnIsJudgedByItsOwnKeyOnly() throws Exception {
+        Family f = family(NAGIOS, NAGIOS);
+        rows.insert(NAGIOS, f.c(), 0, 16, SimulationJobRows.DAY2, SchedulerStatus.COMPLETED, SITE, "nodeB", true);
+        rows.insert(NAGIOS, f.p(), 0, 32, SimulationJobRows.DAY3, SchedulerStatus.RUNNING, SITE, "nodeA", false);
+        SimRunRequest onParent = adminDb.insertSimRunRequest(f.p(), VCellServerID.getSystemServerID(), SimRunRequest.Kind.START, NAGIOS.getID(), null);
+
+        asBob().post(SimulationRunsResourceTest.runs(f.c())).then().statusCode(202)
+                .body("dataSimulationId", equalTo(f.c().toString()));
+        assertEquals(1, pending(f.c()).size());
+        assertEquals(List.of(onParent.id()), pending(f.p()).stream().map(SimRunRequest::id).toList());
+    }
+
+    private void assertNothingRecorded(Family f) throws Exception {
+        assertEquals(null, adminDb.getNewestSimRunRequestOfSimulation(f.c(), true), "no request on the child's key");
+        assertEquals(null, adminDb.getNewestSimRunRequestOfSimulation(f.p(), true), "no request on the parent's key");
+        assertEquals(0, simulationRestService.readAllJobTasks(f.c()).length, "no job row on the child's key");
     }
 
     // ------------------------------------------------------------------ v1 export
