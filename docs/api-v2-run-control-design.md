@@ -1165,7 +1165,7 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
 | 6 | Job queries | #7, #8 with keyset paging and admin check; tests | ~500 | built (#2317); proposed indexes not applied (database-design-patterns.md DDL log) |
 | 7 | Events endpoint | #9 (cursor, settle, expiry), export pod writer, announcement #10/#11 and `vc_announcement`; tests | ~800 | not started |
 | 8 | Desktop | v2 `SimulationController` facade in vcell-apiclient, capability check, document-scoped preload, v2 events with v0 fallback, `410` resync; facade tests | ~800 | not started |
-| 9 | vcell-admin CLI | `showjobs` on #8 | ~100 | not started |
+| 9 | vcell-admin CLI | `showjobs` on #8 | ~100 | built (#2336): the Python CLI in `docker/swarm/vcell-admin` (`vcell_admin/showjobs.py`), replacing its v0 `/admin/jobs` call; follows `nextCursor` to `--limit`, table or `--json`; bearer token from `VCELL_API_TOKEN` (the variable `LiveVCInfoContainerRoundTripTest` uses), no login flow; the slurm merge and `--jobId` filter of the v0 command are dropped (`slurmjobs` remains) |
 | 10 | pyvcell (its own repo) | spec additions, regeneration, run-id waits, stop, fallback | ~300 | not started |
 
 - **Steps 2 and 3 can ship before any v2 endpoint.** They fix v1 for pyvcell and make sched write the log.
