@@ -280,19 +280,26 @@ public class DefaultScrollTableCellRenderer extends DefaultTableCellRenderer {
 		
 	}
 	
+	// Whether the mouse is over a row's issue icon, so its tooltip gives the issues. Asked only of cells that show one:
+	// on macOS each ask goes to the window system, and asking for every cell painted made each repaint slow
+	private static boolean isMouseOverIssueIcon(JTable table, Icon icon) {
+		Point mousePosition = table.getMousePosition();
+		if (null == mousePosition) return false;
+		return mousePosition.getX() > LEFT_ICON_MARGIN && mousePosition.getX() <= icon.getIconWidth() + LEFT_ICON_MARGIN;
+	}
+
 	public static void issueRenderer(JLabel renderer, String defaultToolTipText, JTable table, int row, int column, SortTableModel tableModel) {
 		// if the following lists are empty (when they shouldn't), check in tableModel.getIssues() 
 		// if the instanceof the class of the IssueSource is properly filtered in
 		List<Issue> issueListError = tableModel.getIssues(row, column, Issue.Severity.ERROR);
 		List<Issue> issueListWarning = tableModel.getIssues(row, column, Issue.Severity.WARNING);
 		Icon icon = null;
-		Point mousePosition = table.getMousePosition();
 		Color red = Color.getHSBColor(0f, 0.4f, 1.0f);		// hue, saturation, brightness
 		
 		if (issueListError.size() > 0) {
 			if (column == 0) {
 				icon = VCellIcons.issueErrorIcon;
-				if(mousePosition !=null && mousePosition.getX()>LEFT_ICON_MARGIN && mousePosition.getX()<=(icon.getIconWidth()+LEFT_ICON_MARGIN)) {
+				if(DefaultScrollTableCellRenderer.isMouseOverIssueIcon(table, icon)) {
 					String tt = Issue.getHtmlIssueMessage(issueListError);
 					renderer.setToolTipText(tt);
 				} else {
@@ -307,7 +314,7 @@ public class DefaultScrollTableCellRenderer extends DefaultTableCellRenderer {
 		} else if(issueListWarning.size() > 0) {
 			if (column == 0) {
 				icon = VCellIcons.issueWarningIcon;
-				if(mousePosition !=null && mousePosition.getX()>LEFT_ICON_MARGIN && mousePosition.getX()<=(icon.getIconWidth()+LEFT_ICON_MARGIN)) {
+				if(DefaultScrollTableCellRenderer.isMouseOverIssueIcon(table, icon)) {
 					renderer.setToolTipText(Issue.getHtmlIssueMessage(issueListWarning));
 				} else {
 					renderer.setToolTipText(defaultToolTipText);
