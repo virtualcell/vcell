@@ -18,6 +18,8 @@ export * from './copasi-optimization-method-optimization-method-type';
 export * from './copasi-optimization-parameter';
 export * from './copasi-optimization-parameter-data-type';
 export * from './copasi-optimization-parameter-param-type';
+export * from './curation-state';
+export * from './curation-status';
 export * from './curve';
 export * from './curve-selection-info';
 export * from './data-identifier';

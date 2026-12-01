@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.vcell.api.dto.documents.CurationState;
 import org.vcell.api.dto.documents.CurationStatus;
+import org.vcell.api.dto.problem.FieldError;
 import org.vcell.util.document.VersionFlag;
 
 /** DB-free round trips of {@link CurationStatusMapper} (docs/api-v2-database-families-design.md §5.1). */
@@ -51,5 +52,16 @@ public class CurationStatusMapperTest {
         assertThrows(IllegalArgumentException.class, () -> CurationStatusMapper.toVersionFlag((CurationState) null));
         assertThrows(IllegalArgumentException.class, () -> CurationStatusMapper.toVersionFlag(new CurationStatus(null)));
         assertThrows(IllegalArgumentException.class, () -> CurationStatusMapper.stateOf(null));
+    }
+
+    @Test
+    public void aRequestNamesAKnownState() {
+        assertEquals(FieldError.REQUIRED, CurationStatusMapper.validateRequest(null).get(0).code());
+        assertEquals(FieldError.REQUIRED, CurationStatusMapper.validateRequest(new CurationStatus(null)).get(0).code());
+        assertEquals("state", CurationStatusMapper.validateRequest(new CurationStatus(null)).get(0).field());
+        assertEquals(FieldError.INVALID_VALUE, CurationStatusMapper.validateRequest(new CurationStatus(CurationState.UNKNOWN)).get(0).code());
+        for (CurationState state : new CurationState[]{CurationState.CURRENT, CurationState.ARCHIVED, CurationState.PUBLISHED}) {
+            assertEquals(0, CurationStatusMapper.validateRequest(new CurationStatus(state)).size(), state.value());
+        }
     }
 }

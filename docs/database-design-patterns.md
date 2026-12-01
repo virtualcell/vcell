@@ -638,6 +638,14 @@ against the version tables (`getVersionableInfos`).
   new version. An exception needs a very good reason and the lead architect's agreement first, and the edit must
   clear or rewrite the matching XML row in the same transaction. Precedent: `DbDriver.curate` deletes the XML row
   after changing the version flag, inside `DBTopLevel.curate`'s transaction.
+- **An in-place edit is a compare-and-set on the value it read.** Between reading a row and updating it, another
+  writer can change it (a curator publishing while the owner archives). The `UPDATE` must carry the value read as a
+  condition and check the row count; 0 rows means a concurrent change, and the edit is refused (thrown, so the
+  transaction, including the XML delete, rolls back), never applied over the other writer's value. `DbDriver.curate`
+  does this with `updateVersionFlagIfUnchanged` (`AND versionFlag = <the flag read>`; the retired value 2 counts as
+  current), added in #2351; RPC `curate` and v2's `PUT …/curation-status` share it, and v2 answers a lost race by the
+  state now stored (`archived`: 200; `published`: 409 `curation-transition`). Tests: `DocumentCurationRowSqlTest`
+  (`Oracle_IT`, Oracle and PostgreSQL) and the race tests of `CurationStatusResourceTest` (PostgreSQL).
 
 ### Event log (vc_eventlog)
 

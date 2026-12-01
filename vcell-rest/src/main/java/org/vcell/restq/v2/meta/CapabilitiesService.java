@@ -28,6 +28,7 @@ public class CapabilitiesService {
     /** Every feature group this build implements, with the area whose endpoints it consists of. */
     static final Map<String, String> FEATURE_GROUPS = Map.of(
             Capabilities.FEATURE_USERS_PREFERENCES, Capabilities.AREA_CORE,
+            Capabilities.FEATURE_DOCUMENTS_CURATION, Capabilities.AREA_CORE,
             // Phase 5 (run control, status, jobs, events, announcement): added by the PR that completes its step 7 (§4.1)
             Capabilities.FEATURE_SIMULATIONS_RUNS, Capabilities.AREA_CORE);
 
