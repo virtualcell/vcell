@@ -4818,6 +4818,7 @@ components:
         \ of its parameter scan."
       required:
       - simulationId
+      - dataSimulationId
       - runId
       - ownerId
       - ownerName
@@ -4829,9 +4830,16 @@ components:
       type: object
       properties:
         simulationId:
-          description: The simulation.
+          description: "The simulation, as the request names it or the document links\
+            \ it."
           type: string
           example: "301234567"
+        dataSimulationId:
+          description: "The simulation that holds the runs and results: the named\
+            \ simulation, or the parent it was saved as equivalent to (its parentSimRef)\
+            \ when both have the same owner. Read the results with this id."
+          type: string
+          example: "301234500"
         runId:
           description: "The run, unique within the simulation."
           type: string
@@ -4877,6 +4885,7 @@ components:
       required:
       - requestId
       - simulationId
+      - dataSimulationId
       - kind
       - state
       type: object
@@ -4886,9 +4895,15 @@ components:
           type: string
           example: "401234567"
         simulationId:
-          description: The simulation.
+          description: The simulation named in the request.
           type: string
           example: "301234567"
+        dataSimulationId:
+          description: "The simulation the request was recorded on, which holds the\
+            \ runs: the named simulation, or the parent it was saved as equivalent\
+            \ to (its parentSimRef) when both have the same owner."
+          type: string
+          example: "301234500"
         kind:
           description: Start or stop.
           type: string
@@ -4925,14 +4940,22 @@ components:
         \ or 'never-ran'."
       required:
       - simulationId
+      - dataSimulationId
       - state
       - hasData
       type: object
       properties:
         simulationId:
-          description: The simulation.
+          description: "The simulation, as the request names it or the document links\
+            \ it."
           type: string
           example: "301234567"
+        dataSimulationId:
+          description: "The simulation that holds the runs and results: the named\
+            \ simulation, or the parent it was saved as equivalent to (its parentSimRef)\
+            \ when both have the same owner. Read the results with this id."
+          type: string
+          example: "301234500"
         state:
           description: "The latest run's state, or 'never-ran'."
           type: string

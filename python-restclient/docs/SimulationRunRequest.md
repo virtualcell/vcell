@@ -6,7 +6,8 @@ A request to start or stop a simulation run. The server carries it out within a 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **request_id** | **str** | The request. | 
-**simulation_id** | **str** | The simulation. | 
+**simulation_id** | **str** | The simulation named in the request. | 
+**data_simulation_id** | **str** | The simulation the request was recorded on, which holds the runs: the named simulation, or the parent it was saved as equivalent to (its parentSimRef) when both have the same owner. | 
 **kind** | [**RunRequestKind**](RunRequestKind.md) |  | 
 **state** | [**RunRequestState**](RunRequestState.md) |  | 
 **run_id** | **str** | For an accepted start, the run it created; for a stop, the run to stop. Otherwise null. | [optional] 

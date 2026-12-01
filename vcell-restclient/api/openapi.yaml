@@ -6271,6 +6271,7 @@ components:
       description: "One run of a simulation: the jobs one start created, one per point\
         \ of its parameter scan."
       example:
+        dataSimulationId: "301234500"
         ownerName: jdoe
         hasData: true
         jobs:
@@ -6317,8 +6318,15 @@ components:
         jobCount: 1
       properties:
         simulationId:
-          description: The simulation.
+          description: "The simulation, as the request names it or the document links\
+            \ it."
           example: "301234567"
+          type: string
+        dataSimulationId:
+          description: "The simulation that holds the runs and results: the named\
+            \ simulation, or the parent it was saved as equivalent to (its parentSimRef)\
+            \ when both have the same owner. Read the results with this id."
+          example: "301234500"
           type: string
         runId:
           description: "The run, unique within the simulation."
@@ -6360,6 +6368,7 @@ components:
             $ref: '#/components/schemas/SimulationJob'
           type: array
       required:
+      - dataSimulationId
       - hasData
       - jobCount
       - jobs
@@ -6374,6 +6383,7 @@ components:
       description: A request to start or stop a simulation run. The server carries
         it out within a few seconds; read it again until it is no longer 'pending'.
       example:
+        dataSimulationId: "301234500"
         problem: "{}"
         requestedAt: requestedAt
         requestId: "401234567"
@@ -6388,8 +6398,14 @@ components:
           example: "401234567"
           type: string
         simulationId:
-          description: The simulation.
+          description: The simulation named in the request.
           example: "301234567"
+          type: string
+        dataSimulationId:
+          description: "The simulation the request was recorded on, which holds the\
+            \ runs: the named simulation, or the parent it was saved as equivalent\
+            \ to (its parentSimRef) when both have the same owner."
+          example: "301234500"
           type: string
         kind:
           allOf:
@@ -6423,6 +6439,7 @@ components:
           description: When the server carried it out; null while it is pending.
           type: string
       required:
+      - dataSimulationId
       - kind
       - requestId
       - simulationId
@@ -6432,6 +6449,7 @@ components:
       description: "The run status of one simulation: the state of its latest run,\
         \ or 'never-ran'."
       example:
+        dataSimulationId: "301234500"
         latestRun: "{}"
         hasData: true
         state: state
@@ -6439,8 +6457,15 @@ components:
         simulationId: "301234567"
       properties:
         simulationId:
-          description: The simulation.
+          description: "The simulation, as the request names it or the document links\
+            \ it."
           example: "301234567"
+          type: string
+        dataSimulationId:
+          description: "The simulation that holds the runs and results: the named\
+            \ simulation, or the parent it was saved as equivalent to (its parentSimRef)\
+            \ when both have the same owner. Read the results with this id."
+          example: "301234500"
           type: string
         state:
           allOf:
@@ -6461,6 +6486,7 @@ components:
           description: The latest run; null when the simulation never ran.
           type: object
       required:
+      - dataSimulationId
       - hasData
       - simulationId
       - state
@@ -6470,12 +6496,14 @@ components:
         \ per simulation."
       example:
         statuses:
-        - latestRun: "{}"
+        - dataSimulationId: "301234500"
+          latestRun: "{}"
           hasData: true
           state: state
           detail: completed
           simulationId: "301234567"
-        - latestRun: "{}"
+        - dataSimulationId: "301234500"
+          latestRun: "{}"
           hasData: true
           state: state
           detail: completed

@@ -33,7 +33,8 @@ class SimulationRun(BaseModel):
     """
     One run of a simulation: the jobs one start created, one per point of its parameter scan.
     """ # noqa: E501
-    simulation_id: StrictStr = Field(description="The simulation.", alias="simulationId")
+    simulation_id: StrictStr = Field(description="The simulation, as the request names it or the document links it.", alias="simulationId")
+    data_simulation_id: StrictStr = Field(description="The simulation that holds the runs and results: the named simulation, or the parent it was saved as equivalent to (its parentSimRef) when both have the same owner. Read the results with this id.", alias="dataSimulationId")
     run_id: StrictStr = Field(description="The run, unique within the simulation.", alias="runId")
     owner_id: StrictStr = Field(description="The simulation's owner, who started the run.", alias="ownerId")
     owner_name: StrictStr = Field(description="The owner's user name.", alias="ownerName")
@@ -43,7 +44,7 @@ class SimulationRun(BaseModel):
     submitted_at: Optional[datetime] = Field(default=None, alias="submittedAt")
     has_data: StrictBool = Field(description="True once any job has written results that can be read.", alias="hasData")
     jobs: List[SimulationJob] = Field(description="The run's jobs, by job index.")
-    __properties: ClassVar[List[str]] = ["simulationId", "runId", "ownerId", "ownerName", "state", "jobCount", "stopRequested", "submittedAt", "hasData", "jobs"]
+    __properties: ClassVar[List[str]] = ["simulationId", "dataSimulationId", "runId", "ownerId", "ownerName", "state", "jobCount", "stopRequested", "submittedAt", "hasData", "jobs"]
 
     model_config = {
         "populate_by_name": True,
@@ -106,6 +107,7 @@ class SimulationRun(BaseModel):
 
         _obj = cls.model_validate({
             "simulationId": obj.get("simulationId"),
+            "dataSimulationId": obj.get("dataSimulationId"),
             "runId": obj.get("runId"),
             "ownerId": obj.get("ownerId"),
             "ownerName": obj.get("ownerName"),

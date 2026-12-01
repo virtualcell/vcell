@@ -18,9 +18,13 @@ import { SimulationRun } from './simulation-run';
  */
 export interface SimulationRunStatus { 
     /**
-     * The simulation.
+     * The simulation, as the request names it or the document links it.
      */
     simulationId: string;
+    /**
+     * The simulation that holds the runs and results: the named simulation, or the parent it was saved as equivalent to (its parentSimRef) when both have the same owner. Read the results with this id.
+     */
+    dataSimulationId: string;
     state: SimulationState;
     /**
      * The status message of the job that decided the state, safe to show to a user; null when the simulation never ran.

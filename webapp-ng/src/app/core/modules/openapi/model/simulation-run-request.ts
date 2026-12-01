@@ -23,9 +23,13 @@ export interface SimulationRunRequest {
      */
     requestId: string;
     /**
-     * The simulation.
+     * The simulation named in the request.
      */
     simulationId: string;
+    /**
+     * The simulation the request was recorded on, which holds the runs: the named simulation, or the parent it was saved as equivalent to (its parentSimRef) when both have the same owner.
+     */
+    dataSimulationId: string;
     kind: RunRequestKind;
     state: RunRequestState;
     /**
