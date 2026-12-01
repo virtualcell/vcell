@@ -569,75 +569,129 @@ architect may overturn any):
 
 ### 2.9 Child simulations (`parentSimRef`)
 
-_Decided by the lead architect, 2026-11-30 (review of #2326): child simulations are resolved on the server._
+_Decided by the lead architect, 2026-11-30 (review of #2326): child simulations are resolved on the server. Corrected the
+same day (review of #2328): a start is never resolved._
 
-A simulation saved as mathematically equivalent to an earlier one has a `parentSimRef` (`vc_simulation`), and its runs
-and results live under the parent's key. The desktop resolves this on the client
-(`SimulationInfo.getAuthoritativeVCSimulationIdentifier()`, used by `ClientRequestManager` for status and start and by
-`RunSims` for start). Before this section nothing on the server did, so a pyvcell, v1 or v2 start of a child ran under
-the child's key, where the desktop never looks, and the v2 status reads showed such a simulation as never-ran.
+A simulation saved as mathematically equivalent to an earlier one has a `parentSimRef` (`vc_simulation`): it reuses the
+parent's results, and its status is the parent's. The desktop resolves this on the client
+(`SimulationInfo.getAuthoritativeVCSimulationIdentifier()`, used by `ClientRequestManager` for status). Before this
+section nothing on the server did, so the v2 status reads showed such a simulation as never-ran, and v1 export of it found
+no data.
 
-- **Rule.** The **data simulation** of S is S's `parentSimRef` when that is set, the parent row exists and the parent
-  has the **same owner** (`ownerRef`) as S; otherwise S itself. A cross-owner parent is not followed: results are stored
-  under the owner, so the child's owner has nothing there to start, stop or read (the same condition as
-  `AccessPolicy`'s child rule, style §10.4). A parent row that does not exist (the foreign key forbids it; old data
-  could have it) falls back to S.
+- **Running a child makes it independent; a start is never resolved.** Before running a child, the desktop clears its
+  version (`ClientRequestManager`, the loop over the simulations to run that calls `clearVersion()` on any with a
+  `parentSimRef`) and saves the document with those simulations in `independentSims`, for which
+  `ServerDocumentManager.saveBioModel` skips the equivalence test. The run is therefore a new edition with no parent,
+  under its own key; the desktop never runs anything under a parent's key. The server cannot make a new edition, so v1
+  and v2 starts record the START on **the named simulation's own key**, as before this section, and never write into the
+  parent's key. From then on, the child's own request and then its job rows make it independent (next point).
+- **Rule (the data simulation).** For stop, status, run requests and result reads, the **data simulation** of S is S's
+  `parentSimRef` when all of these hold, otherwise S itself:
+  1. the parent row exists (the foreign key requires it; old data could lack it);
+  2. the parent has the **same owner** (`ownerRef`) as S. A cross-owner parent is not followed: results are stored
+     under the owner, so the child's owner has nothing there to stop or read (the same condition as `AccessPolicy`'s
+     child rule, style §10.4);
+  3. **S was never started:** no `vc_simulationjob` row and no `vc_simrunrequest` row (any kind, any state) has S's key.
+     A child counts as independent once it has requests or runs of its own. A start recorded moments ago, still pending,
+     already counts, so status right after a start shows the child's own pending start (v1 `START_REQUESTED`, v2
+     `never-ran` with `dataSimulationId` the child), never the parent's last run. This gives the desktop's behaviour
+     without editing any row.
+- **Transition (default taken; the lead architect may overturn).** Rule 3 also covers children that v1 (pyvcell)
+  started before this section, whose runs and data are under their own keys, some possibly still running (SpringSaLaD
+  runs last up to 20 days): their own job rows keep them on their own key for status, stop and export, a second start is
+  refused while their run is active, and a START still pending on their own key is found and cancelled by a stop.
+  One corner: the request cleanup deletes decided requests after its retention, so a child whose only own requests
+  were rejected or cancelled (it never got a job row) falls back to its parent once they are deleted. It never ran,
+  so it again shows the results it had before its start.
 - **One hop; parents do not chain.** The save path (`SimulationDbDriver.insertVersionableInit` and
   `updateVersionableInit`) points a new edition at the old one's `parentSimRef` when it has one, else at the old one
   ("prior link is transitive"), and simulation rows are never updated, so a parent never has a parent of its own. A
-  chain could only come from a row written another way; it is resolved one hop, exactly as the desktop and
-  `AccessPolicy` do. No depth cap is needed.
-- **One resolver.** `DataSimulationDbDriver.dataSimulationKey` (vcell-server): one statement joining `vc_simulation`
-  to itself by primary key with the owner condition, the key bound as a number, no stored text (CLOB) read, the same
-  SQL on Oracle and PostgreSQL. vcell-rest calls it through `SimulationRestService.dataSimulationKey`, which v1 and v2
-  share. Not cached: simulation rows do not change, and the lookup costs what a cache miss would. It adds one query to
-  each of #1, #2, #3, #4 and v1's three calls (#12 asks it only for a request recorded on another key), and one per
-  linked simulation to #5/#6, next to the two those already make (§2.8, "Queries").
+  chain could only come from a row written another way; it is resolved one hop, as the desktop and `AccessPolicy` do. No
+  depth cap is needed.
+- **One rule, one SQL expression.** `DataSimulationDbDriver` (vcell-server) holds the rule as one select-list expression
+  over a `LEFT JOIN` to the parent row: the join is by primary key with the owner condition, and rule 3 is two bounded
+  `NOT EXISTS` probes, on `vc_simulationjob.simRef` (the leading column of `sim_job_task_unique (simRef, jobIndex, taskID)`)
+  and `vc_simrunrequest.simRef` (`simrunreq_simref`). Both indexes are in the repository's DDL
+  (`SimulationJobTable`, `SimRunRequestTable.getCreateIndexSQL`, `init.sql`), and the PostgreSQL plan uses them
+  (`DataSimulationDbDriverSqlTest`). Keys are bound as numbers, no stored text (CLOB) is read, and the SQL is the same on
+  Oracle and PostgreSQL. Two users of the expression:
+  - `DataSimulationDbDriver.dataSimulationKey`, one statement for one simulation, which vcell-rest calls through
+    `SimulationRestService.dataSimulationKey`;
+  - `DocumentSimulationsDbDriver`, the one statement of #5/#6, which returns each linked simulation's data key with its
+    owner, so the document views make no lookup per simulation and check out no extra connection.
+
+  Not cached: the answer changes when a child is started. One extra query on #2, #3, #4, #12 (only for a request recorded
+  on another key), v1 stop, status and export, and field data from a simulation; none on #5/#6.
 - **Where it applies.** Access is decided on the simulation the caller **names**, exactly as before: the owner check
   for a start or stop, `canReadResults` for #2, #4 and for telling `403` from `404` on #1, #3 and #12, the document
-  for #5/#6. Then every effect and read uses the data simulation:
-  - #1 start records the START request on it (its scan count is the one checked and run);
-  - #3 stop reads its runs, cancels its pending starts and records the STOP on it;
-  - #2 run, #4 run status, and each linked simulation of #5/#6 read its runs and pending requests;
-  - #12 run request: a request of the named simulation is one recorded on the named key **or** on its data
-    simulation, so a start made through a child (recorded on the parent) is read back through the child, and also
-    through the parent or a sibling child of the same owner. The answer is unchanged otherwise: the owner and admins
-    read it; another caller is `403` if they can read the **named** simulation's results, else `404`. Since a caller
-    who may read a child may read its parent's results (style §10.4, DM-3), showing the parent's requests reveals
-    nothing new. Request ids are the table's own; none is invented or mapped.
+  for #5/#6. Then:
+  - #1 start and v1 start: **the named key**, always (above);
+  - #3 stop and v1 stop read the data simulation's runs, cancel its pending starts and record the STOP on it, so a stop
+    of a never-started child stops the parent's run it shows, and a stop of a started child reaches its own run;
+  - #2 run, #4 run status, each linked simulation of #5/#6, and v1 status read the data simulation's runs and pending
+    requests;
+  - #12 run request: a request of the named simulation is one recorded on the named key **or** on its data simulation
+    (a stop made through a never-started child is recorded on the parent and read back through the child). The answer
+    is unchanged otherwise: the owner and admins read it; another caller is `403` if they can read the **named**
+    simulation's results, else `404`. A caller who may read a child may read its parent's results (style §10.4,
+    DM-3), so showing the parent's requests reveals nothing new. Request ids are the table's own;
+  - **result reads:** v1 export (`ExportService.createExportJobFromRequest`, pyvcell's `export_n5` after its start and
+    status) and field data from a simulation (`FieldDataService.saveFieldDataFromSimulation`) read the data simulation's
+    results, with the named simulation's owner, which the rule makes the parent's too.
 
   Access is never decided on the parent: a caller who can read the parent (say, through a public version) but not the
   child gets `404` on every endpoint of the child (`ChildSimulationResolutionTest.aReaderOfOnlyTheParentCannotReachTheChild`).
-  The owner of the runs is the named simulation's owner, which the rule makes the parent's too.
 - **Responses: `dataSimulationId`.** `SimulationRunStatus`, `SimulationRun` and `SimulationRunRequest` carry
   `dataSimulationId`, the key that holds the runs and results, next to `simulationId`, which is now always the
   simulation as named (or, in #5/#6, as the document links it). Each job keeps its own `simulationId`, the key it ran
-  under, so in a child's status the jobs name the parent. **Always present** (required in the schema), equal to
-  `simulationId` when the simulation has no followed parent. Reasons: a client never needs a fallback rule ("absent
-  means the same"), which generated clients would not encode; the name and the always-present form match the
-  dataset-metadata design's `DatasetInfo.dataSimulationId` (#2279), so one id names the results in every area; and a
-  caller who sees the status may read those results anyway (style §10.4). Additive: no field changed type or was
-  removed; the endpoints are not released (§2.7, §2.8: not in capabilities, no dev release).
-- **v1.** v1 start, stop and status (`SimulationRestService.startSimulation`, `stopSimulation`,
-  `getBioModelSimulationStatus`) check the caller against the simulation named (owner; the BioModel and its link), then
-  act on and read the data simulation, so a pyvcell start of a child runs where the desktop looks. v1's response shapes
-  are unchanged: no field was added.
-- **Sched is unchanged.** The request row already carries the key sched acts on; a start or stop recorded on the
-  parent's key is carried out on the parent like any other. No DDL.
-- **Differences from the desktop's rule** (`getAuthoritativeVCSimulationIdentifier`), both decided: the desktop
-  follows a cross-owner parent and a missing parent row, pairing the parent's key with the child's owner; the server
-  follows neither. For a simulation with no parent, a same-owner child and a one-hop chain the two agree
-  (`ChildSimulationResolutionTest.theDataSimulationIsTheDesktopsAuthoritativeSimulationExceptWhereDecided`).
-- **Not covered here.** v1's export (`ExportService`) still uses the requested simulation's own key (dataset-metadata
-  design §1.2); the data area's resolution (#2279, step 5 of its §2.7) should call this resolver, so its rule gains the
-  same-owner condition.
-- **Tests.** `ChildSimulationResolutionTest` (vcell-rest): a same-owner child for #1, #3 (including cancelling the
-  parent's pending start), #2, #4, #5, #6, #12 and v1 start, stop and status; a cross-owner parent; a missing parent
-  row; a reader through the child's document only; a reader of the parent only; an unrelated user; equivalence with
-  the desktop's rule. `DataSimulationDbDriverSqlTest` (Oracle_IT): the resolver on Oracle and PostgreSQL, including a
-  chain and the PostgreSQL plan (two primary-key lookups). Negative controls, recorded in the PR: without the resolver
-  the six same-owner tests fail; without the owner condition the cross-owner tests fail; with access checked on the
-  data simulation instead of the named one, the parent-only reader reaches the child.
+  under, so in a never-started child's status the jobs name the parent. **Always present** (required in the schema), equal
+  to `simulationId` when no parent is followed. Reasons: a client never needs a fallback rule ("absent means the same"),
+  which generated clients would not encode; the name and the always-present form match the dataset-metadata design's
+  `DatasetInfo.dataSimulationId` (#2279), so one id names the results in every area; and a caller who sees the status may
+  read those results anyway (style §10.4). Additive: no field changed type or was removed; the endpoints are not released
+  (§2.7, §2.8: not in capabilities, no dev release). A start's `dataSimulationId` is always its `simulationId`.
+- **v1.** v1 stop, status and export check the caller against the simulation named (owner; the BioModel and its link;
+  export as before), then act on and read the data simulation. v1 start records on the named key. v1's response shapes are
+  unchanged: no field was added.
+- **Not resolved, and why.**
+  - v0 (`vcell-api`, `RestDatabaseService`: start, stop, status, `/simdata`) builds `VCSimulationIdentifier` from the
+    requested key. It is retiring (plan Phase 8), its start and stop go to sched over RPC (outside this change), and neither
+    the desktop nor pyvcell uses it for these.
+  - The export pipeline after the request (`ExportRequestListenerMQ`, `ServerExportEventController`) carries the
+    identifier the request built, already resolved.
+  - v2 job lists (#7, #8) list job rows, which already carry the key they ran under.
+- **Sched is unchanged.** The request row already carries the key sched acts on. No DDL.
+- **Differences from the desktop**, all decided:
+  - the desktop follows a cross-owner parent and a missing parent row, pairing the parent's key with the child's owner;
+    the server follows neither;
+  - the desktop runs a child as a new, independent edition; the server runs it under its own key (it cannot make an
+    edition), and rule 3 then treats it as independent. Neither ever runs under the parent's key.
+
+  For the status path (a simulation with no parent, a never-started same-owner child, a one-hop chain) the two agree, and
+  for the run path both run under a key with no followed parent
+  (`ChildSimulationResolutionTest.theDataSimulationIsTheDesktopsStatusKeyExceptWhereDecided`,
+  `aRunIsNeverUnderTheParentsKeyOnTheDesktopOrTheServer`).
+- **For the lead architect: how many children already have runs of their own.** Read-only, as SYSDBA; it counts
+  same-owner children with job rows under their own key (rule 3 keeps them there), and how many of those have a job not
+  yet ended (`schedulerStatus` 0–3: waiting, queued, dispatched, running; an upper bound, since an old row of a retried
+  task counts too):
+
+  ```sql
+  SELECT COUNT(DISTINCT c.id) AS children_with_own_runs,
+         COUNT(DISTINCT CASE WHEN j.schedulerStatus IN (0, 1, 2, 3) THEN c.id END) AS of_which_active,
+         COUNT(DISTINCT c.ownerRef) AS owners
+  FROM VCELL.vc_simulation c
+  JOIN VCELL.vc_simulation p ON p.id = c.parentSimRef AND p.ownerRef = c.ownerRef
+  JOIN VCELL.vc_simulationjob j ON j.simRef = c.id;
+  ```
+- **Tests.** `ChildSimulationResolutionTest` (vcell-rest, 18): v2 and v1 start of a child record on the child with the
+  parent's rows and requests untouched, and status right after shows the child's pending start; a never-started child
+  follows the parent for #2, #4, #5, #6, #12, v1 status, v1 export, v2 and v1 stop; after a start (and for a child with
+  its own job rows, or a pending START of its own) status, export and stop use the child, and a stop cancels that START;
+  a cross-owner parent; a missing parent row; a reader through the child's document only; a reader of the parent only;
+  an unrelated user; the desktop's status path and run path. `DataSimulationDbDriverSqlTest` (Oracle_IT): the rule and
+  the document query on Oracle and PostgreSQL, including a chain, own job rows, own pending and decided requests, and the
+  PostgreSQL plans. Negative controls are recorded in #2328.
 
 ---
 

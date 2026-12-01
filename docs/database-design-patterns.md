@@ -378,12 +378,15 @@ document, the v2 document status views list the simulations it links, with their
 (one statement: `vc_biomodelsim` / `vc_mathmodelsim` by document key joined to `vc_simulation` and `vc_userinfo`, bind
 parameters, no CLOB read); that read decides nothing about access.
 
-After access is decided on the simulation a caller names, v1 and v2 run control and status act on its **data
-simulation** with `DataSimulationDbDriver` (vcell-server; run-control design §2.9): its `parentSimRef` when the parent
-row exists and has the same `ownerRef`, else itself, one hop (the save path never chains parents). One statement,
-`vc_simulation` joined to itself by primary key, the key bound as a number, no CLOB read, the same SQL on Oracle and
-PostgreSQL; no index needed. Tests: `DataSimulationDbDriverSqlTest` (Oracle_IT, Oracle and PostgreSQL). It decides
-nothing about access either.
+After access is decided on the simulation a caller names, v1 and v2 stop, status, run-request reads and result reads
+(export, field data from a simulation) use its **data simulation** (run-control design §2.9; starts always use the named
+key): its `parentSimRef` when the parent row exists, has the same `ownerRef`, and the simulation was never started (no
+`vc_simulationjob` row and no `vc_simrunrequest` row has its key), else itself; one hop (the save path never chains
+parents). `DataSimulationDbDriver` holds this as one select-list expression over a `LEFT JOIN` to the parent row by
+primary key, with two bounded `NOT EXISTS` probes served by `sim_job_task_unique` (leading `simRef`) and
+`simrunreq_simref`; it is used by the one-simulation lookup and inside `DocumentSimulationsDbDriver`'s single
+statement. Keys bound as numbers, no CLOB read, the same SQL on Oracle and PostgreSQL; no new index. Tests:
+`DataSimulationDbDriverSqlTest` (Oracle_IT, Oracle and PostgreSQL, with plans). It decides nothing about access either.
 
 ### Curation Status (VersionFlag)
 
