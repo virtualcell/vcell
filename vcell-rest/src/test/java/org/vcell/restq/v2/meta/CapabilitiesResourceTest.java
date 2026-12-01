@@ -112,11 +112,11 @@ public class CapabilitiesResourceTest {
     // ------------------------------------------------------------------ the answer
 
     @Test
-    public void reportsTheConfiguredVersionTheCoreAreaAndThePreferencesGroup() throws ApiException {
+    public void reportsTheConfiguredVersionTheCoreAreaAndItsFeatureGroups() throws ApiException {
         as(Caller.ANONYMOUS).get(PATH).then().statusCode(200).contentType(ContentType.JSON)
                 .body("serverVersion", equalTo("8.0.0"))    // %test.vcell.softwareVersion
                 .body("areas", equalTo(List.of("core")))
-                .body("featureGroups", equalTo(List.of("users.preferences")));
+                .body("featureGroups", equalTo(List.of("simulations.runs", "users.preferences")));
     }
 
     @Test
