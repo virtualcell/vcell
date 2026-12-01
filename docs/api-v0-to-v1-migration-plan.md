@@ -74,7 +74,7 @@ the trade-offs visible, not to recommend; where an option is marked "(today)" it
 v1 endpoints do (inv §5.1). The intent is that the agreed answers become a short API style guide
 (Phase 1 deliverable) that every new endpoint is reviewed against.
 
-### 3.0 Decision status (2026-11-30)
+### 3.0 Decision status (2026-12-01)
 
 | D | Status | Where |
 |---|---|---|
@@ -83,8 +83,9 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-3 | partly: query shape decided; batch caps open with D-10 | style §1.2, §1.3 |
 | D-4 | open; one case decided (time statistics are computed by the client) | time-series plan §3 |
 | D-5 | decided | style §2.1 |
-| D-6 | decided in principle: bulk data is binary. The wire format is an API-layer choice and can be renegotiated; solver output formats do not change, except behind a server-side translation layer. The format is chosen with the first numeric endpoint | style §2.3–2.5 |
-| D-7, D-8 | open | |
+| D-6 | decided: bulk data is binary. The wire format is an API-layer choice and can be renegotiated; solver output formats do not change, except behind a server-side translation layer. Format decided 2026-12-01 with the first numeric endpoint: **Arrow IPC stream** (`application/vnd.apache.arrow.stream`, HTTP `gzip`) | style §2.3–2.5; field values and mesh design FM-1 |
+| D-7 | decided 2026-12-01: a **VCell mesh record**, `Mesh` JSON (structure, regions) plus per-element tables in Arrow or JSON, keyed by `meshId`; body-fitted meshes add an `unstructured` kind (hosted viewer design HV-5) | field values and mesh design FM-3 |
+| D-8 | open | |
 | D-9 | decided: saved functions by name; unsaved expressions only in the `POST` form | time-series plan §4 |
 | D-10 | open; JSON over a threshold gets 413 | style §2.4 |
 | D-11 | decided 2026-11-30: `limit` + opaque keyset `cursor`, answering `{items, nextCursor}`; the event log polls with `after` | style §1.2, §8.3; run-control design §2.6 |
@@ -147,7 +148,7 @@ domain-shaped records where they already serialize cleanly (today: `SimulationSt
 (nested in resources vs `handlers/dto`); where the DTO ↔ domain transformers live on the client
 (`DtoModelTransforms`) and on the server.
 
-**D-6. Numeric and binary payloads.** _Decided 2026-11-27: JSON for metadata and small results; bulk arrays in a binary format chosen in the pilot against the requirements in the style guide §2.4 (candidates: Zarr/N5, Arrow IPC, raw float64 + header); missing values separate from numbers; non-finite values as the strings `"NaN"`/`"Infinity"`/`"-Infinity"` in JSON (§2.3)._ Simulation data is large arrays of doubles. Options:
+**D-6. Numeric and binary payloads.** _Decided 2026-11-27: JSON for metadata and small results; bulk arrays in a binary format chosen in the pilot against the requirements in the style guide §2.4 (candidates: Zarr/N5, Arrow IPC, raw float64 + header); missing values separate from numbers; non-finite values as the strings `"NaN"`/`"Infinity"`/`"-Infinity"` in JSON (§2.3). Format decided 2026-12-01: Arrow IPC stream, `application/vnd.apache.arrow.stream`, no Arrow buffer compression, HTTP `gzip`; JSON by `Accept` up to 100,000 values, then `413` ([`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md) FM-1, FM-2)._ Simulation data is large arrays of doubles. Options:
 (a) JSON arrays (simple, big, slow to parse); (b) `application/octet-stream` raw little-endian
 float64 with metadata in headers or a sibling JSON call; (c) a container format with metadata
 (zarr/N5 chunks — the export path and pyvcell already use N5/zarr; HDF5; Arrow IPC; CBOR/MessagePack);
@@ -155,7 +156,7 @@ float64 with metadata in headers or a sibling JSON call; (c) a container format 
 format-internal), endianness, NaN/Infinity (JSON cannot carry them; the event stream already had an
 Infinity bug, memory: #1837/#1838), `Range` requests.
 
-**D-7. Mesh and geometry representation.** `CartesianMesh`, VTU containers and FEniCSx meshes are
+**D-7. Mesh and geometry representation.** _Decided 2026-12-01: (a), a VCell mesh record: `Mesh` JSON (structure, regions) plus per-element tables (Arrow or JSON), keyed by `meshId`, which rebuilds `CartesianMesh` exactly for the desktop ([`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md) FM-3); body-fitted meshes (FEniCSx, MovingBoundary, Chombo) add an `unstructured` kind of points and cells tables ([`api-v2-hosted-viewer-design.md`](api-v2-hosted-viewer-design.md) HV-5). VTU stays on RPC for now (FM-9, HV-7)._ `CartesianMesh`, VTU containers and FEniCSx meshes are
 rich domain objects. Options: (a) a VCell-specific JSON/binary mesh DTO; (b) standard formats (VTU /
 VTK XML, XDMF, zarr layout of the FEniCSx bundle as-is); (c) the field viewer's existing `/grid`
 shape (points + cells) as the public format.
@@ -488,6 +489,8 @@ delivers what the hosted field viewer needs (§7).
 
 Design of the first group (dataset metadata, and the D-22 area runtime switch): [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) (proposed 2026-11-28, decided 2026-12-01).
 
+Design of the second and third groups (field values and the mesh; D-6's format and D-7): [`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md) (proposed 2026-12-01, decided 2026-12-01).
+
 _Status 2026-12-01:_ steps 1 (#2343), 2 (#2344), 3 (#2315), 4 (#2342), 5 (#2345) and 6 (#2352: the dataset-info
 endpoint) built; step 6's dev counts (design §6.4) were recorded 2026-12-01.
 
@@ -815,7 +818,8 @@ serialization.
 ## 10. Decisions needed from the lead architect
 
 1. All of §3 (D-1 to D-24); status in §3.0. Of the four that gate the most work, D-6 and D-19 are
-   decided, and **D-13** and **D-22** were decided on 2026-11-28 (with D-21 and D-24).
+   decided, and **D-13** and **D-22** were decided on 2026-11-28 (with D-21 and D-24). D-6's format and D-7
+   were decided on 2026-12-01 (Arrow IPC; a VCell mesh record).
 2. Whether to restyle existing v1 endpoints to the new guide or leave them (D-1). _Decided: no; they get
    v2 equivalents (style §6.2)._
 3. The candidate grouping in §4, and the pilot group for Phase 2. _Pilot decided 2026-11-28: Preferences._
