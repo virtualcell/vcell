@@ -30,11 +30,11 @@ except ImportError:
 
 class ReferencingDocumentPage(BaseModel):
     """
-    One page of the document versions that use the object, newest first. Versions the caller cannot read are left out. Pass 'nextCursor' as 'cursor' to read the next page; it is null on the last page.
+    One page of the document versions that use the object, newest first. Versions the caller cannot read are left out. Pass 'nextCursor' as 'cursor' to read the next page; it is null on the last page. A page can hold fewer items than asked for, even none, and still have a next page: each request examines a bounded number of rows. Cursors are opaque and integrity-protected.
     """ # noqa: E501
     items: List[ReferencingDocument] = Field(description="The referencing versions on this page; an empty list when none.")
     next_cursor: Optional[StrictStr] = Field(default=None, description="Opaque cursor of the next page; null on the last page.", alias="nextCursor")
-    has_unlinked_references: StrictBool = Field(description="True when stored rows that no document links any more still use the object (left by earlier edits). They keep it from being deleted until the daily database cleanup removes them.", alias="hasUnlinkedReferences")
+    has_unlinked_references: Optional[StrictBool] = Field(default=None, description="True when no saved version uses the object but stored rows that no document links any more still do (left by earlier edits); they keep it from being deleted until the daily database cleanup removes them. Given to the object's owner and administrators only; null for anyone else.", alias="hasUnlinkedReferences")
     unreadable_count: Optional[StrictInt] = Field(default=None, description="How many referencing versions the caller cannot read and are left out. Given to the object's owner and administrators only; null for anyone else.", alias="unreadableCount")
     __properties: ClassVar[List[str]] = ["items", "nextCursor", "hasUnlinkedReferences", "unreadableCount"]
 
@@ -85,6 +85,11 @@ class ReferencingDocumentPage(BaseModel):
         # and model_fields_set contains the field
         if self.next_cursor is None and "next_cursor" in self.model_fields_set:
             _dict['nextCursor'] = None
+
+        # set to None if has_unlinked_references (nullable) is None
+        # and model_fields_set contains the field
+        if self.has_unlinked_references is None and "has_unlinked_references" in self.model_fields_set:
+            _dict['hasUnlinkedReferences'] = None
 
         # set to None if unreadable_count (nullable) is None
         # and model_fields_set contains the field

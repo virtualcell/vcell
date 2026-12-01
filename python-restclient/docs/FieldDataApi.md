@@ -12,7 +12,7 @@ Method | HTTP request | Description
 
 List documents that use field data
 
-Returns the saved BioModel and MathModel versions that use this field data, newest first: one item per BioModel application whose math uses it, and one per MathModel whose math uses it. Math saved as later versions branched from one that uses it counts too, as it does in the desktop. Versions the caller cannot read are left out and counted in 'unreadableCount' (on this page). 'hasUnlinkedReferences' is true when no saved version uses the field data but stored math left by earlier edits still refers to it, which keeps it from being deleted until the daily cleanup; this call deletes nothing. Paged: pass 'nextCursor' back as 'cursor' until it is null. Callable by the field data's owner and administrators; anyone else gets 404 (not-found), as for field data that does not exist. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
+Returns the saved BioModel and MathModel versions that use this field data, newest first: one item per BioModel application whose math uses it, and one per MathModel whose math uses it. Math saved as later versions branched from one that uses it counts too, as it does in the desktop. Versions the caller cannot read are left out and counted in 'unreadableCount' (on this page). 'hasUnlinkedReferences' is true when no saved version uses the field data but stored math left by earlier edits still refers to it, which keeps it from being deleted until the daily cleanup; this call deletes nothing. Paged: pass 'nextCursor' back as 'cursor' until it is null. Each request examines a bounded number of rows, so a page can hold fewer items than 'limit', even none, and still have a 'nextCursor'. Cursors are opaque and integrity-protected; one that was not issued for this list is refused with 400 (invalid-cursor). Callable by the field data's owner and administrators; anyone else gets 404 (not-found), as for field data that does not exist. Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
 
 ### Example
 
@@ -40,7 +40,7 @@ with vcell_client.ApiClient(configuration) as api_client:
     # Create an instance of the API class
     api_instance = vcell_client.FieldDataApi(api_client)
     field_data_id = '201234580' # str | The field data.
-    cursor = 'cjF8MjAyNi0xMS0zMFQxNDowNXwyMDEyMzQ1Njd8MjAxMjM0NTY5' # str | The page to read: 'nextCursor' of the previous page, exactly as received. Omit it for the first page. (optional)
+    cursor = 'q3v9WkS0bX2pV7cN1eRj8fT4yH6mL0aZ5uQ2iO9gD3sKwE7rY1tB4nC8xM6hJ2vF0lP5zA9' # str | The page to read: 'nextCursor' of the previous page, exactly as received. Omit it for the first page. (optional)
     limit = 100 # int | At most this many items, from 1 to 500; default 100. (optional) (default to 100)
 
     try:
