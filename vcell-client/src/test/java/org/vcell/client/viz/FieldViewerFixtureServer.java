@@ -1,5 +1,7 @@
 package org.vcell.client.viz;
 
+import org.vcell.vis.sampling.FenicsFunctions;
+
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;

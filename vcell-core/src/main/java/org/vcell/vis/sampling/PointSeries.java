@@ -1,4 +1,4 @@
-package org.vcell.client.viz;
+package org.vcell.vis.sampling;
 
 import java.util.List;
 import org.vcell.vis.vtk.VtuGridParser;
@@ -13,10 +13,10 @@ import org.vcell.vis.vtk.VtuGridParser;
  * are read once for all the points it holds. More points therefore cost nothing extra over the remote
  * seam, where reading a row is the expensive step.
  */
-final class PointSeries {
+public final class PointSeries {
 
 	/** Points per request. The viewer caps its probes at 12 (for distinct colours); this is the server's limit. */
-	static final int MAX_POINTS = 64;
+	public static final int MAX_POINTS = 64;
 
 	private PointSeries() {
 	}
@@ -29,7 +29,7 @@ final class PointSeries {
 	 * @throws IllegalArgumentException (a 400) for a malformed list, a non-finite coordinate, a missing z in
 	 *             3D, or more than {@link #MAX_POINTS} points
 	 */
-	static double[][] parsePoints(String param, Double planeZ) {
+	public static double[][] parsePoints(String param, Double planeZ) {
 		return parsePoints(param, planeZ, "points", MAX_POINTS, "points");
 	}
 
@@ -41,7 +41,7 @@ final class PointSeries {
 	 * @param max the most entries allowed
 	 * @param noun what an entry is called in the "at most" message, e.g. "points" or "path vertices"
 	 */
-	static double[][] parsePoints(String param, Double planeZ, String name, int max, String noun) {
+	public static double[][] parsePoints(String param, Double planeZ, String name, int max, String noun) {
 		if (param == null || param.isBlank()) {
 			throw new IllegalArgumentException("'" + name + "' is empty; expected x,y,z;x,y,z;…");
 		}
@@ -84,7 +84,7 @@ final class PointSeries {
 	}
 
 	/** How a located cell turns a row of values into a value at a point. */
-	enum Location {
+	public enum Location {
 		/** one value per cell, constant in it (finite volume, Chombo, MovingBoundary) */
 		CELL("cell"),
 		/** one value per mesh vertex, interpolated linearly in the cell (FEniCSx P1) */
@@ -98,7 +98,7 @@ final class PointSeries {
 	}
 
 	/** The rows of a body-fitted run, as the loop reads them. */
-	interface Rows {
+	public interface Rows {
 		/** The mesh of {@code row}. Rows sharing a mesh must return the same instance: identity is what says "not moved". */
 		VtuGridParser.VtuGrid grid(int row) throws Exception;
 
@@ -137,21 +137,21 @@ final class PointSeries {
 	 * Points located by a {@link Rows} source: the cell of each ({@code -1} outside), and where a snap moved
 	 * each ({@code snapped[p]}, null where it did not).
 	 */
-	record Located(int[] cells, double[][] snapped) {
+	public record Located(int[] cells, double[][] snapped) {
 	}
 
 	/** The loop's output, one entry per requested point. */
-	static final class Result {
+	public static final class Result {
 		/** {@code values[p][row]}; NaN (serialized as null) where the point is outside the domain at that row */
-		final double[][] values;
+		public final double[][] values;
 		/** rows at which each point lay in the domain */
-		final int[] insideCount;
+		public final int[] insideCount;
 		/** the located cell of each point (-1 outside), meaningful only when {@link #singleMesh} */
-		final int[] cell;
+		public final int[] cell;
 		/** true when every row had the same mesh, so a point's cell is one number */
-		boolean singleMesh = true;
+		public boolean singleMesh = true;
 		/** where {@code snap} moved each point, in the first mesh that point snapped to; null where it did not move */
-		final double[][] snapped;
+		public final double[][] snapped;
 
 		Result(int nPoints, int nRows) {
 			values = new double[nPoints][nRows];
@@ -169,7 +169,7 @@ final class PointSeries {
 	 *            nearest cell — for a membrane (a line or surface mesh), which a click almost never lands on
 	 *            exactly
 	 */
-	static Result sample(int nRows, double[][] points, Rows rows, Location location, boolean snap) throws Exception {
+	public static Result sample(int nRows, double[][] points, Rows rows, Location location, boolean snap) throws Exception {
 		int n = points.length;
 		Result result = new Result(n, nRows);
 		int[] cells = new int[n];
@@ -252,12 +252,12 @@ final class PointSeries {
 	 * One series of a multi-point response. {@code cell}, {@code volumeIndex} and {@code membraneIndex} are left
 	 * out when null.
 	 */
-	record Series(double[] point, Integer cell, Integer volumeIndex, Integer membraneIndex, boolean inDomain,
+	public record Series(double[] point, Integer cell, Integer volumeIndex, Integer membraneIndex, boolean inDomain,
 			double[] snapped, double[] values) {
 	}
 
 	/** The body-fitted series of a {@link Result}: {@code cell} only for a single mesh, {@code inDomain} when inside at any row. */
-	static Series[] series(double[][] points, Result r) {
+	public static Series[] series(double[][] points, Result r) {
 		Series[] out = new Series[points.length];
 		for (int p = 0; p < points.length; p++) {
 			out[p] = new Series(points[p], r.singleMesh ? Integer.valueOf(r.cell[p]) : null, null, null,
@@ -270,21 +270,21 @@ final class PointSeries {
 	 * The multi-point response:
 	 * {@code {"name","domain","times","location","series":[{"point","cell","volumeIndex","inDomain","values"}…]}}.
 	 */
-	static String json(String name, String domain, double[] times, Location location, Series[] series) {
+	public static String json(String name, String domain, double[] times, Location location, Series[] series) {
 		StringBuilder sb = new StringBuilder(256 + series.length * (24 * times.length + 128));
-		sb.append("{\"name\":\"").append(FieldViewerServer.jsonEscape(name)).append('"');
-		sb.append(",\"domain\":\"").append(FieldViewerServer.jsonEscape(domain)).append('"');
+		sb.append("{\"name\":\"").append(SamplingJson.jsonEscape(name)).append('"');
+		sb.append(",\"domain\":\"").append(SamplingJson.jsonEscape(domain)).append('"');
 		sb.append(",\"times\":");
-		FieldViewerServer.appendDoubles(sb, times, times.length);
+		SamplingJson.appendDoubles(sb, times, times.length);
 		sb.append(",\"location\":\"").append(location.json).append('"');
 		sb.append(",\"series\":[");
 		for (int s = 0; s < series.length; s++) {
 			Series se = series[s];
 			sb.append(s > 0 ? ",{" : "{").append("\"point\":");
-			FieldViewerServer.appendDoubles(sb, se.point(), 3);
+			SamplingJson.appendDoubles(sb, se.point(), 3);
 			if (se.snapped() != null) {
 				sb.append(",\"snapped\":");
-				FieldViewerServer.appendDoubles(sb, se.snapped(), 3);
+				SamplingJson.appendDoubles(sb, se.snapped(), 3);
 			}
 			if (se.cell() != null) {
 				sb.append(",\"cell\":").append(se.cell().intValue());
@@ -297,7 +297,7 @@ final class PointSeries {
 			}
 			sb.append(",\"inDomain\":").append(se.inDomain());
 			sb.append(",\"values\":");
-			FieldViewerServer.appendDoubles(sb, se.values(), se.values().length);
+			SamplingJson.appendDoubles(sb, se.values(), se.values().length);
 			sb.append('}');
 		}
 		sb.append("]}");

@@ -1,5 +1,7 @@
 package org.vcell.client.viz;
 
+import org.vcell.vis.sampling.MembraneArc;
+
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;

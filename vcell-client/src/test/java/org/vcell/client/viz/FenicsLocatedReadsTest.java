@@ -1,5 +1,7 @@
 package org.vcell.client.viz;
 
+import org.vcell.vis.sampling.FenicsFunctions;
+
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.AfterEach;

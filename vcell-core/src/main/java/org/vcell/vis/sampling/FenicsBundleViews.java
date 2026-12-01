@@ -1,4 +1,4 @@
-package org.vcell.client.viz;
+package org.vcell.vis.sampling;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -16,7 +16,7 @@ import org.vcell.vis.vtk.VtuGridParser;
 
 /**
  * The field viewer's endpoints for a FEniCSx results bundle ({@code <SimID_..._>.fenics/}, vcell-fenics
- * ADR 010) — the same JSON contract {@link FieldViewerServer} serves for its other data sources, with
+ * ADR 010) — the same JSON contract the desktop field viewer server serves for its other data sources, with
  * two differences that follow from the finite-element solution: values are <b>point</b> data (one per
  * mesh vertex, {@code "location":"point"}), and the statistics are the solver's own integrals, read
  * from the bundle rather than recomputed ({@code "weighting":"integral"}).
@@ -24,24 +24,24 @@ import org.vcell.vis.vtk.VtuGridParser;
  * The bundle is re-read on every request, so a run that is still writing is viewable: the times grow
  * as rows land. Meshes are parsed once per segment and domain.
  */
-final class FenicsBundleViews {
+public final class FenicsBundleViews {
 
 	/** A bundle a window has made available, keyed like the other data sources by sim key and job. */
-	static final class BundleSource {
-		final String simId;
-		final int jobIndex;
-		final BundleStore store;
-		final String simName;
+	public static final class BundleSource {
+		public final String simId;
+		public final int jobIndex;
+		public final BundleStore store;
+		public final String simName;
 		/** the run's VCell functions (from its simulation), evaluated on the bundle's variables */
-		final FenicsFunctions functions;
+		public final FenicsFunctions functions;
 		private final Map<String, VtuGridParser.VtuGrid> grids = new ConcurrentHashMap<>();
 		private final Map<String, int[]> pointMaps = new ConcurrentHashMap<>();
 
-		BundleSource(String simId, int jobIndex, BundleStore store, String simName) {
+		public BundleSource(String simId, int jobIndex, BundleStore store, String simName) {
 			this(simId, jobIndex, store, simName, FenicsFunctions.NONE);
 		}
 
-		BundleSource(String simId, int jobIndex, BundleStore store, String simName, FenicsFunctions functions) {
+		public BundleSource(String simId, int jobIndex, BundleStore store, String simName, FenicsFunctions functions) {
 			this.simId = simId;
 			this.jobIndex = jobIndex;
 			this.store = store;
@@ -49,14 +49,14 @@ final class FenicsBundleViews {
 			this.functions = functions == null ? FenicsFunctions.NONE : functions;
 		}
 
-		FenicsBundle bundle() throws IOException {
+		public FenicsBundle bundle() throws IOException {
 			return FenicsBundle.open(store);
 		}
 
 		private final Map<VtuGridParser.VtuGrid, Double> measures = new ConcurrentHashMap<>();
 
 		/** the length, area or volume of {@code domain} in the segment holding {@code row} */
-		double measure(FenicsBundle bundle, String domain, int row) throws Exception {
+		public double measure(FenicsBundle bundle, String domain, int row) throws Exception {
 			VtuGridParser.VtuGrid grid = grid(bundle, domain, row);
 			Double m = measures.get(grid);
 			if (m == null) {
@@ -74,7 +74,7 @@ final class FenicsBundleViews {
 		 * The membrane's point map onto an adjacent {@code compartment} in the segment holding {@code row}
 		 * ({@link FenicsBundle#adjacentPoints}), read once per segment.
 		 */
-		int[] pointMap(FenicsBundle bundle, String membrane, String compartment, int row) throws IOException {
+		public int[] pointMap(FenicsBundle bundle, String membrane, String compartment, int row) throws IOException {
 			String key = bundle.segmentOf(row).segment().index() + "/" + membrane + "/" + compartment;
 			int[] map = pointMaps.get(key);
 			if (map == null) {
@@ -88,7 +88,7 @@ final class FenicsBundleViews {
 		 * The domain's mesh at output row {@code row}: the segment's mesh, and — in a moving (ALE) segment —
 		 * with that row's recorded point positions (same topology, moved points).
 		 */
-		VtuGridParser.VtuGrid grid(FenicsBundle bundle, String domain, int row) throws Exception {
+		public VtuGridParser.VtuGrid grid(FenicsBundle bundle, String domain, int row) throws Exception {
 			FenicsBundle.Segment segment = bundle.segmentOf(row).segment();
 			boolean moving = "ale".equals(segment.motion());
 			String key = segment.index() + "/" + domain + (moving ? "@t" + row : "");
@@ -113,10 +113,10 @@ final class FenicsBundleViews {
 	}
 
 	/** the most bytes of rows one prefetch window asks for (see {@link RowPrefetcher}) */
-	static final long PREFETCH_WINDOW_BYTES = 64L * 1024 * 1024;
+	public static final long PREFETCH_WINDOW_BYTES = 64L * 1024 * 1024;
 
 	/** the most rows one prefetch window asks for */
-	static final int PREFETCH_WINDOW_ROWS = 256;
+	public static final int PREFETCH_WINDOW_ROWS = 256;
 
 	/**
 	 * Fetches a run of rows ahead of the loop that reads them, a window at a time, so a bundle read from
@@ -124,7 +124,7 @@ final class FenicsBundleViews {
 	 * ({@link BundleStore#prefetch}). The window is sized to the rows' raw bytes, so a fine 3D mesh does
 	 * not pull more into memory than the cache keeps. {@code rows} is the order the loop reads them in.
 	 */
-	static final class RowPrefetcher {
+	public static final class RowPrefetcher {
 		interface Fetch {
 			void rows(int[] rows) throws IOException;
 		}
@@ -164,7 +164,7 @@ final class FenicsBundleViews {
 		}
 
 		static int[] stridedRows(int count, int tstep) {
-			int n = FieldViewerServer.strideCount(count, tstep);
+			int n = KymographLimits.strideCount(count, tstep);
 			int[] rows = new int[n];
 			for (int i = 0; i < n; i++) {
 				rows[i] = i * tstep;
@@ -202,7 +202,7 @@ final class FenicsBundleViews {
 	 * vertices the membrane's vertices map to (the bundle's point map): one sampled call per domain read, per
 	 * segment, since a sampled call reads arrays of one domain.
 	 */
-	static final class SampledRows implements PointSeries.Rows {
+	public static final class SampledRows implements PointSeries.Rows {
 		private final BundleSource source;
 		private final FenicsBundle bundle;
 		private final String domain;
@@ -531,7 +531,7 @@ final class FenicsBundleViews {
 	}
 
 	/** whether {@code name} is a stored variable of {@code domain} (a stored variable wins over a function of that name) */
-	static boolean isStored(FenicsBundle bundle, String domain, String name) {
+	public static boolean isStored(FenicsBundle bundle, String domain, String name) {
 		for (FenicsBundle.Variable v : bundle.getVariables()) {
 			if (v.name().equals(name) && v.domain().equals(domain)) {
 				return true;
@@ -544,7 +544,7 @@ final class FenicsBundleViews {
 	 * A function's values at every vertex of {@code domain}'s mesh at {@code row} ({@code /field}): its variables'
 	 * whole rows, the row's mesh positions, the row's time.
 	 */
-	static double[] functionField(BundleSource source, FenicsBundle bundle, String domain, String name, int row) throws Exception {
+	public static double[] functionField(BundleSource source, FenicsBundle bundle, String domain, String name, int row) throws Exception {
 		FenicsFunctions.Compiled f = source.functions.compile(bundle, domain, name);
 		double[][] args = new double[f.variables.length][];
 		for (int k = 0; k < args.length; k++) {
@@ -564,7 +564,7 @@ final class FenicsBundleViews {
 	 * -- on a membrane -- on the adjacent compartment {@code on}, carried to the membrane's vertices through the
 	 * bundle's point map (NaN at a vertex the map leaves out).
 	 */
-	static double[] argumentRow(BundleSource source, FenicsBundle bundle, String domain, String on, String variable, int row)
+	public static double[] argumentRow(BundleSource source, FenicsBundle bundle, String domain, String on, String variable, int row)
 			throws Exception {
 		double[] values = bundle.field(on, variable, row);
 		if (on.equals(domain)) {
@@ -650,25 +650,25 @@ final class FenicsBundleViews {
 	}
 
 	/** {@code /info} */
-	static String info(BundleSource source) throws Exception {
+	public static String info(BundleSource source) throws Exception {
 		FenicsBundle bundle = source.bundle();
 		double[] times = times(bundle);
 		StringBuilder sb = new StringBuilder(1024);
-		sb.append("{\"simId\":\"").append(FieldViewerServer.jsonEscape(source.simId)).append('"');
+		sb.append("{\"simId\":\"").append(SamplingJson.jsonEscape(source.simId)).append('"');
 		if (source.simName != null && !source.simName.isEmpty()) {
-			sb.append(",\"simName\":\"").append(FieldViewerServer.jsonEscape(source.simName)).append('"');
+			sb.append(",\"simName\":\"").append(SamplingJson.jsonEscape(source.simName)).append('"');
 		}
 		sb.append(",\"jobIndex\":").append(source.jobIndex);
-		sb.append(",\"solver\":\"FEniCSx\",\"status\":\"").append(FieldViewerServer.jsonEscape(bundle.getStatus())).append('"');
+		sb.append(",\"solver\":\"FEniCSx\",\"status\":\"").append(SamplingJson.jsonEscape(bundle.getStatus())).append('"');
 		if (Double.isFinite(bundle.getProgress())) {
 			sb.append(",\"progress\":").append(bundle.getProgress()); // fraction 0..1, for the viewer's live readout
 		}
 		sb.append(",\"times\":");
-		FieldViewerServer.appendDoubles(sb, times, times.length);
+		SamplingJson.appendDoubles(sb, times, times.length);
 		sb.append(",\"domains\":[");
 		boolean first = true;
 		for (String domain : bundle.getDomains().keySet()) {
-			sb.append(first ? "" : ",").append('"').append(FieldViewerServer.jsonEscape(domain)).append('"');
+			sb.append(first ? "" : ",").append('"').append(SamplingJson.jsonEscape(domain)).append('"');
 			first = false;
 		}
 		sb.append("],\"variables\":[");
@@ -676,8 +676,8 @@ final class FenicsBundleViews {
 		for (FenicsBundle.Variable v : bundle.getVariables()) {
 			sb.append(first ? "" : ",");
 			first = false;
-			sb.append("{\"name\":\"").append(FieldViewerServer.jsonEscape(v.name())).append('"');
-			sb.append(",\"domain\":\"").append(FieldViewerServer.jsonEscape(v.domain())).append('"');
+			sb.append("{\"name\":\"").append(SamplingJson.jsonEscape(v.name())).append('"');
+			sb.append(",\"domain\":\"").append(SamplingJson.jsonEscape(v.domain())).append('"');
 			sb.append(",\"location\":\"point\",\"isFunction\":false}");
 		}
 		// the run's functions, on each domain where they can be evaluated from the stored variables
@@ -688,8 +688,8 @@ final class FenicsBundleViews {
 				}
 				sb.append(first ? "" : ",");
 				first = false;
-				sb.append("{\"name\":\"").append(FieldViewerServer.jsonEscape(name)).append('"');
-				sb.append(",\"domain\":\"").append(FieldViewerServer.jsonEscape(domain)).append('"');
+				sb.append("{\"name\":\"").append(SamplingJson.jsonEscape(name)).append('"');
+				sb.append(",\"domain\":\"").append(SamplingJson.jsonEscape(domain)).append('"');
 				sb.append(",\"location\":\"point\",\"isFunction\":true}");
 			}
 		}
@@ -699,7 +699,7 @@ final class FenicsBundleViews {
 			sb.append(",\"particleSpecies\":[");
 			first = true;
 			for (String name : bundle.getParticleSpecies().keySet()) {
-				sb.append(first ? "" : ",").append('"').append(FieldViewerServer.jsonEscape(name)).append('"');
+				sb.append(first ? "" : ",").append('"').append(SamplingJson.jsonEscape(name)).append('"');
 				first = false;
 			}
 			sb.append(']');
@@ -709,7 +709,7 @@ final class FenicsBundleViews {
 	}
 
 	/** {@code /grid}: the domain's body-fitted mesh for the segment holding the requested time */
-	static String grid(BundleSource source, Map<String, String> q) throws Exception {
+	public static String grid(BundleSource source, Map<String, String> q) throws Exception {
 		FenicsBundle bundle = open(source);
 		String domain = domainOf(bundle, q);
 		int row = rowFor(bundle, q);
@@ -720,13 +720,13 @@ final class FenicsBundleViews {
 			uniform &= grid.cellTypes[c] == grid.cellTypes[0];
 		}
 		StringBuilder sb = new StringBuilder(32 * grid.numPoints() + 32 * grid.cells.length + 512);
-		sb.append("{\"geometryId\":\"").append(FieldViewerServer.jsonEscape(geometryId(source, bundle, domain, row))).append('"');
+		sb.append("{\"geometryId\":\"").append(SamplingJson.jsonEscape(geometryId(source, bundle, domain, row))).append('"');
 		// the embedding dimension, not the cell dimension: a membrane of a 3D model is a surface in 3D
 		sb.append(",\"dimension\":").append(d.gdim() >= 3 ? 3 : 2).append(",\"bodyFitted\":true");
 		sb.append(",\"timeIndex\":").append(row);
 		sb.append(",\"numPoints\":").append(grid.numPoints());
 		sb.append(",\"points\":");
-		FieldViewerServer.appendDoubles(sb, grid.points, grid.points.length);
+		SamplingJson.appendDoubles(sb, grid.points, grid.points.length);
 		sb.append(",\"cellType\":").append(grid.cellTypes.length > 0 ? grid.cellTypes[0] : d.cellType());
 		if (!uniform) {
 			sb.append(",\"cellTypes\":[");
@@ -743,12 +743,12 @@ final class FenicsBundleViews {
 			}
 			sb.append(']');
 		}
-		sb.append("],\"domain\":\"").append(FieldViewerServer.jsonEscape(domain)).append("\"}");
+		sb.append("],\"domain\":\"").append(SamplingJson.jsonEscape(domain)).append("\"}");
 		return sb.toString();
 	}
 
 	/** {@code /field}: one variable at one time, one value per mesh point */
-	static String field(BundleSource source, Map<String, String> q) throws Exception {
+	public static String field(BundleSource source, Map<String, String> q) throws Exception {
 		FenicsBundle bundle = open(source);
 		String varName = requireVar(q);
 		String domain = q.get("domain");
@@ -771,12 +771,12 @@ final class FenicsBundleViews {
 			max = 0;
 		}
 		StringBuilder sb = new StringBuilder(24 * values.length + 256);
-		sb.append("{\"geometryId\":\"").append(FieldViewerServer.jsonEscape(geometryId(source, bundle, domain, row))).append('"');
-		sb.append(",\"name\":\"").append(FieldViewerServer.jsonEscape(varName)).append('"');
-		sb.append(",\"domain\":\"").append(FieldViewerServer.jsonEscape(domain)).append('"');
+		sb.append("{\"geometryId\":\"").append(SamplingJson.jsonEscape(geometryId(source, bundle, domain, row))).append('"');
+		sb.append(",\"name\":\"").append(SamplingJson.jsonEscape(varName)).append('"');
+		sb.append(",\"domain\":\"").append(SamplingJson.jsonEscape(domain)).append('"');
 		sb.append(",\"time\":").append(bundle.getTimes().get(row));
 		sb.append(",\"location\":\"point\",\"values\":");
-		FieldViewerServer.appendDoubles(sb, values, values.length);
+		SamplingJson.appendDoubles(sb, values, values.length);
 		sb.append(",\"range\":[").append(min).append(',').append(max).append("]}");
 		return sb.toString();
 	}
@@ -802,7 +802,7 @@ final class FenicsBundleViews {
 	 * {@link PointSeries#json}); {@code &snap=nearest} moves a point that misses a membrane domain's mesh
 	 * onto it.
 	 */
-	static String timeSeries(BundleSource source, Map<String, String> q) throws Exception {
+	public static String timeSeries(BundleSource source, Map<String, String> q) throws Exception {
 		FenicsBundle bundle = open(source);
 		String varName = requireVar(q);
 		String domain = q.get("domain");
@@ -831,14 +831,14 @@ final class FenicsBundleViews {
 				PointSeries.Location.POINT, false);
 		double[] values = r.values[0];
 		StringBuilder sb = new StringBuilder(32 * times.length + 256);
-		sb.append("{\"name\":\"").append(FieldViewerServer.jsonEscape(varName)).append('"');
-		sb.append(",\"domain\":\"").append(FieldViewerServer.jsonEscape(domain)).append('"');
+		sb.append("{\"name\":\"").append(SamplingJson.jsonEscape(varName)).append('"');
+		sb.append(",\"domain\":\"").append(SamplingJson.jsonEscape(domain)).append('"');
 		sb.append(",\"x\":").append(x).append(",\"y\":").append(y).append(",\"z\":").append(z);
 		sb.append(",\"insideCount\":").append(r.insideCount[0]);
 		sb.append(",\"times\":");
-		FieldViewerServer.appendDoubles(sb, times, times.length);
+		SamplingJson.appendDoubles(sb, times, times.length);
 		sb.append(",\"values\":");
-		FieldViewerServer.appendDoubles(sb, values, values.length);
+		SamplingJson.appendDoubles(sb, values, values.length);
 		sb.append('}');
 		return sb.toString();
 	}
@@ -850,9 +850,9 @@ final class FenicsBundleViews {
 	 * through it. The default sample count follows the mesh's mean cell diameter, in the first row's mesh.
 	 * On a 2D membrane (a line mesh) the curve runs along the membrane between the snapped path vertices
 	 * ({@link MembraneArc}), sampled at the mesh vertices; {@code samples} is ignored there.
-	 * A heavy job for the caller to run ({@link FieldViewerServer#heavy}).
+	 * A heavy job for the caller to run (the server's one-at-a-time heavy-job gate).
 	 */
-	static String kymograph(BundleSource source, Map<String, String> q, int tstep) throws Exception {
+	public static String kymograph(BundleSource source, Map<String, String> q, int tstep) throws Exception {
 		FenicsBundle bundle = open(source);
 		String varName = requireVar(q);
 		String domain = q.get("domain");
@@ -905,7 +905,7 @@ final class FenicsBundleViews {
 	}
 
 	/** the most molecule positions {@code /particles} sends per species unless {@code max} says otherwise */
-	static final int DEFAULT_MAX_PARTICLES = 20000;
+	public static final int DEFAULT_MAX_PARTICLES = 20000;
 
 	/**
 	 * {@code /particles[?time=][&max=]}: every particle species' molecule positions at one time (lab frame,
@@ -913,7 +913,7 @@ final class FenicsBundleViews {
 	 * through the molecules when there are more. {@code count} is the species' molecules at that time,
 	 * {@code shown} how many positions were sent.
 	 */
-	static String particles(BundleSource source, Map<String, String> q) throws Exception {
+	public static String particles(BundleSource source, Map<String, String> q) throws Exception {
 		FenicsBundle bundle = open(source);
 		if (bundle.getParticleSpecies().isEmpty()) {
 			throw new IllegalArgumentException("the run " + source.simId + " has no particles");
@@ -927,7 +927,7 @@ final class FenicsBundleViews {
 	}
 
 	/** {@code max} from a {@code /particles} query, default {@value #DEFAULT_MAX_PARTICLES} */
-	static int maxParticles(Map<String, String> q) {
+	public static int maxParticles(Map<String, String> q) {
 		int max = DEFAULT_MAX_PARTICLES;
 		if (q.get("max") != null && !q.get("max").isEmpty()) {
 			max = Integer.parseInt(q.get("max"));
@@ -942,7 +942,7 @@ final class FenicsBundleViews {
 	 * The {@code /particles} response: per species (flat x,y,z positions) its molecule count and at most
 	 * {@code max} positions, evenly strided. Shared by results bundles and finite-volume particle files.
 	 */
-	static String particlesJson(double time, int row, Map<String, double[]> species, int max) {
+	public static String particlesJson(double time, int row, Map<String, double[]> species, int max) {
 		StringBuilder sb = new StringBuilder(256);
 		sb.append("{\"time\":").append(time).append(",\"timeIndex\":").append(row);
 		sb.append(",\"species\":[");
@@ -959,9 +959,9 @@ final class FenicsBundleViews {
 			}
 			sb.append(first ? "{" : ",{");
 			first = false;
-			sb.append("\"name\":\"").append(FieldViewerServer.jsonEscape(name)).append('"');
+			sb.append("\"name\":\"").append(SamplingJson.jsonEscape(name)).append('"');
 			sb.append(",\"count\":").append(count).append(",\"shown\":").append(shown).append(",\"points\":");
-			FieldViewerServer.appendDoubles(sb, sent, sent.length);
+			SamplingJson.appendDoubles(sb, sent, sent.length);
 			sb.append('}');
 		}
 		sb.append("]}");
@@ -973,7 +973,7 @@ final class FenicsBundleViews {
 	 * solver computed them (mean = the finite-element integral over the domain's measure), plus the
 	 * integral itself ({@code total}) and the domain measure (summed from its mesh).
 	 */
-	static String stats(BundleSource source, Map<String, String> q) throws Exception {
+	public static String stats(BundleSource source, Map<String, String> q) throws Exception {
 		FenicsBundle bundle = open(source);
 		Set<String> requested = null;
 		String varParam = q.get("var");
@@ -1005,7 +1005,7 @@ final class FenicsBundleViews {
 		}
 		StringBuilder sb = new StringBuilder(96 * times.length * chosen.size() + 512);
 		sb.append("{\"times\":");
-		FieldViewerServer.appendDoubles(sb, times, times.length);
+		SamplingJson.appendDoubles(sb, times, times.length);
 		sb.append(",\"weighting\":\"integral\",\"series\":[");
 		for (int v = 0; v < chosen.size(); v++) {
 			FenicsBundle.Variable var = chosen.get(v);
@@ -1019,12 +1019,12 @@ final class FenicsBundleViews {
 				cols[4][i] = source.measure(bundle, var.domain(), i);
 			}
 			sb.append(v > 0 ? "," : "");
-			sb.append("{\"name\":\"").append(FieldViewerServer.jsonEscape(var.name())).append('"');
-			sb.append(",\"domain\":\"").append(FieldViewerServer.jsonEscape(var.domain())).append('"');
+			sb.append("{\"name\":\"").append(SamplingJson.jsonEscape(var.name())).append('"');
+			sb.append(",\"domain\":\"").append(SamplingJson.jsonEscape(var.domain())).append('"');
 			String[] names = { "min", "max", "mean", "total", "measure" };
 			for (int k = 0; k < names.length; k++) {
 				sb.append(",\"").append(names[k]).append("\":");
-				FieldViewerServer.appendDoubles(sb, cols[k], times.length);
+				SamplingJson.appendDoubles(sb, cols[k], times.length);
 			}
 			sb.append('}');
 		}

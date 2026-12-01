@@ -1,5 +1,20 @@
 package org.vcell.client.viz;
 
+import static org.vcell.vis.sampling.KymographLimits.checkValueLimit;
+import static org.vcell.vis.sampling.KymographLimits.maxKymographValues;
+import static org.vcell.vis.sampling.KymographLimits.strideCount;
+import static org.vcell.vis.sampling.SamplingJson.appendDoubles;
+import static org.vcell.vis.sampling.SamplingJson.jsonEscape;
+
+import org.vcell.vis.sampling.BodyFittedKymograph;
+import org.vcell.vis.sampling.FenicsBundleViews;
+import org.vcell.vis.sampling.FenicsFunctions;
+import org.vcell.vis.sampling.FvLineSampler;
+import org.vcell.vis.sampling.FvMembraneCurve;
+import org.vcell.vis.sampling.KymographLimits;
+import org.vcell.vis.sampling.KymographLimits.TooManyValuesException;
+import org.vcell.vis.sampling.PointSeries;
+
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
@@ -215,20 +230,6 @@ public final class FieldViewerServer {
 	}
 
 	/**
-	 * Raised when a kymograph would return more values than {@link #maxKymographValues()}; a 400 whose JSON
-	 * also carries {@code suggestedTstep}, the smallest stride over the saved times that fits.
-	 */
-	static final class TooManyValuesException extends IllegalArgumentException {
-		private static final long serialVersionUID = 1L;
-		final int suggestedTstep;
-
-		TooManyValuesException(String message, int suggestedTstep) {
-			super(message);
-			this.suggestedTstep = suggestedTstep;
-		}
-	}
-
-	/**
 	 * Heavy jobs run one at a time: a kymograph, and a multi-point time series on Chombo or MovingBoundary
 	 * (which reads every saved time over the remote seam). One more may wait for its turn, up to
 	 * {@link #heavyWaitMillis()}, in {@link #HEAVY_JOB_WAITER}; any other gets a 503 at once, so a long job
@@ -318,39 +319,6 @@ public final class FieldViewerServer {
 			source.kymographSeries.put(key, timesAndValues);
 		}
 		return timesAndValues;
-	}
-
-	/** Samples × returned times per kymograph; {@code -Dvcell.fieldViewer.maxKymographValues} overrides it. */
-	static final int DEFAULT_MAX_KYMOGRAPH_VALUES = 500_000;
-
-	static int maxKymographValues() {
-		return Integer.getInteger("vcell.fieldViewer.maxKymographValues", DEFAULT_MAX_KYMOGRAPH_VALUES);
-	}
-
-	/** How many of {@code nTimes} saved times a stride of {@code tstep} returns: indices 0, k, 2k, … as {@link TimeSeriesJobSpec} steps. */
-	static int strideCount(int nTimes, int tstep) {
-		return (nTimes - 1) / tstep + 1;
-	}
-
-	/**
-	 * Refuses a kymograph of {@code nSamples} over the times a stride returns when that is more values than
-	 * the limit, suggesting the smallest stride that fits.
-	 */
-	static void checkValueLimit(int nSamples, int nTimes, int tstep) {
-		int limit = maxKymographValues();
-		if ((long) nSamples * strideCount(nTimes, tstep) <= limit) {
-			return;
-		}
-		if (nSamples > limit) {
-			throw new IllegalArgumentException("the line has " + nSamples + " samples, more than the limit of "
-					+ limit + " values per kymograph; draw a shorter line");
-		}
-		int k = Math.max(tstep + 1, (int) Math.ceil((double) nSamples * nTimes / limit));
-		while ((long) nSamples * strideCount(nTimes, k) > limit) {
-			k++;
-		}
-		throw new TooManyValuesException(nSamples + " samples × " + strideCount(nTimes, tstep) + " times is more than "
-				+ limit + " values; use tstep=" + k, k);
 	}
 
 	private FieldViewerServer() {
@@ -1557,7 +1525,7 @@ public final class FieldViewerServer {
 	 * <p>
 	 * Samples outside the variable's domain are gaps (null), since the raw array would give another
 	 * compartment's numbers there; {@code raw=1} keeps the raw values, as the desktop shows them. A heavy job
-	 * ({@link #heavy}), refused over {@link #maxKymographValues()} with a suggested {@code tstep}.
+	 * ({@link #heavy}), refused over {@link KymographLimits#maxKymographValues()} with a suggested {@code tstep}.
 	 */
 	private static String handleKymograph(HttpExchange ex) throws Exception {
 		Map<String, String> q = query(ex);
@@ -2350,22 +2318,6 @@ public final class FieldViewerServer {
 		}
 	}
 
-	/** JSON has no NaN or Infinity literal, so non-finite values (blanked cells) go out as null. */
-	static void appendDoubles(StringBuilder sb, double[] values, int count) {
-		sb.append('[');
-		for (int i = 0; i < count; i++) {
-			if (i > 0) {
-				sb.append(',');
-			}
-			if (Double.isFinite(values[i])) {
-				sb.append(values[i]);
-			} else {
-				sb.append("null");
-			}
-		}
-		sb.append(']');
-	}
-
 	private static Map<String, String> query(HttpExchange ex) {
 		Map<String, String> map = new HashMap<>();
 		URI uri = ex.getRequestURI();
@@ -2386,9 +2338,5 @@ public final class FieldViewerServer {
 
 	private static String urlDecode(String s) {
 		return java.net.URLDecoder.decode(s, StandardCharsets.UTF_8);
-	}
-
-	static String jsonEscape(String s) {
-		return String.valueOf(s).replace("\\", "\\\\").replace("\"", "\\\"");
 	}
 }

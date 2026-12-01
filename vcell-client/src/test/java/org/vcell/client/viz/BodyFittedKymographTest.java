@@ -1,5 +1,8 @@
 package org.vcell.client.viz;
 
+import org.vcell.vis.sampling.FvLineSampler;
+import org.vcell.vis.sampling.PointSeries;
+
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
