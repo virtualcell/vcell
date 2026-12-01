@@ -376,7 +376,7 @@ public class PublicationResourceApi {
   }
   /**
    * Publish selected BioModels and MathModels associated with a publication
-   * 
+   * Sets the listed BioModel and MathModel versions of the publication to Published (curators only: the caller needs the publicationEditors claim). With no request body, or a null list, every version of that type linked to the publication is published. Every listed key must be a version linked to this publication, and every version must already be archived and public: its owner shares it with everyone and archives it first. Publishing does not change a version&#39;s access. If any version is refused, nothing is published, and the error message names each refused version and what it lacks. Publishing a version that is already published is harmless.
    * @param id  (required)
    * @param publishModelsRequest  (optional)
    * @throws ApiException if fails to make API call
@@ -387,7 +387,7 @@ public class PublicationResourceApi {
 
   /**
    * Publish selected BioModels and MathModels associated with a publication
-   * 
+   * Sets the listed BioModel and MathModel versions of the publication to Published (curators only: the caller needs the publicationEditors claim). With no request body, or a null list, every version of that type linked to the publication is published. Every listed key must be a version linked to this publication, and every version must already be archived and public: its owner shares it with everyone and archives it first. Publishing does not change a version&#39;s access. If any version is refused, nothing is published, and the error message names each refused version and what it lacks. Publishing a version that is already published is harmless.
    * @param id  (required)
    * @param publishModelsRequest  (optional)
    * @return ApiResponse&lt;Void&gt;
