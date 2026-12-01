@@ -6,7 +6,7 @@ What this server serves: its VCell version, the API areas it serves, and the fea
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **server_version** | **str** | VCell software version of this server, as configured on it (the string /api/v0/swversion returns). Null if the server has no version configured. | 
-**areas** | **List[str]** | API areas this server serves (migration plan D-22), sorted: core (/api/v2/...) and, later, data (/api/v2/data/...). Paths of an area not listed are not served here. | 
+**areas** | **List[str]** | API areas this server serves (migration plan D-22), sorted: core (/api/v2/...) and data (/api/v2/data/...). Paths of an area not listed are not served here. | 
 **feature_groups** | **List[str]** | Feature groups this server offers, sorted. Each names a set of /api/v2 endpoints that a client switches to together, such as users.preferences (GET and PUT /api/v2/users/me/preferences). | 
 
 ## Example

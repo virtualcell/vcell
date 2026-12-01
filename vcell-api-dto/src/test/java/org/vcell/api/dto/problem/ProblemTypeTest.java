@@ -50,4 +50,16 @@ public class ProblemTypeTest {
         assertEquals(true, ProblemType.NO_RESULTS != ProblemType.NOT_FOUND
                 && !ProblemType.NO_RESULTS.title().equals(ProblemType.NOT_FOUND.title()));
     }
+
+    @Test
+    public void documentProblemsHaveTheirDesignedStatuses() {
+        // docs/api-v2-database-families-design.md §2.4
+        assertEquals(409, ProblemType.DOCUMENT_PUBLISHED.status());
+        assertEquals("/api/problems/document-published", ProblemType.DOCUMENT_PUBLISHED.type());
+        assertEquals(409, ProblemType.CURATION_TRANSITION.status());
+        assertEquals("/api/problems/curation-transition", ProblemType.CURATION_TRANSITION.type());
+        assertEquals(412, ProblemType.PRECONDITION_FAILED.status());
+        assertEquals("/api/problems/precondition-failed", ProblemType.PRECONDITION_FAILED.type());
+        assertEquals(ProblemType.CURATION_TRANSITION, ProblemType.fromType("/api/problems/curation-transition"));
+    }
 }

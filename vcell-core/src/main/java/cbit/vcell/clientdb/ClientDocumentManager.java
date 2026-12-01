@@ -38,7 +38,9 @@ import cbit.vcell.numericstest.TestSuiteOP;
 import cbit.vcell.numericstest.TestSuiteOPResults;
 import cbit.vcell.parser.ExpressionException;
 import cbit.vcell.publish.ITextWriter;
+import cbit.vcell.server.DocumentSimulationStatus;
 import cbit.vcell.server.SessionManager;
+import cbit.vcell.server.SimulationController;
 import cbit.vcell.server.SimulationStatus;
 import cbit.vcell.server.UserMetaDbServer;
 import cbit.vcell.solver.Simulation;
@@ -663,7 +665,7 @@ protected void fireFieldDataDB(final FieldDataDBEvent fieldDataDBEvent) {
 			VCSimulationIdentifier vcSimulationIdentifier = simulations[i].getSimulationInfo().getAuthoritativeVCSimulationIdentifier();
 			simKeys[i] = vcSimulationIdentifier.getSimulationKey();
 		}
-		preloadSimulationStatus(simKeys);
+		preloadDocumentSimulationStatus(true, bioModelKey, simulationInfos(simulations), simKeys);
 		
 		return bioModel;
 	}
@@ -1007,7 +1009,7 @@ public MathModel getMathModel(KeyValue mathModelKey) throws DataAccessException 
 		VCSimulationIdentifier vcSimulationIdentifier = simulations[i].getSimulationInfo().getAuthoritativeVCSimulationIdentifier();
 		simKeys[i] = vcSimulationIdentifier.getSimulationKey();
 	}
-	preloadSimulationStatus(simKeys);
+	preloadDocumentSimulationStatus(false, mathModelKey, simulationInfos(simulations), simKeys);
 	return mathModel;
 }
 
@@ -1164,6 +1166,11 @@ public SimulationStatus getServerSimulationStatus(VCSimulationIdentifier vcSimul
 		simulationStatusHash.put(vcSimulationIdentifier.getSimulationKey(),simulationStatus);
 		return simulationStatus;
 	}
+}
+
+@Override
+public void setServerSimulationStatus(VCSimulationIdentifier vcSimulationIdentifier, SimulationStatus simulationStatus) {
+	simulationStatusHash.put(vcSimulationIdentifier.getSimulationKey(), simulationStatus);
 }
 
 	public SessionManager getSessionManager() {
@@ -1663,6 +1670,74 @@ private boolean isChangedVersion(Version v) {
 	return false;
 }
 
+
+/**
+ * Preloads the statuses of a document's simulations from the document's run-status view when the simulation
+ * controller has one (/api/v2, docs/api-v2-run-control-design.md §4.1 point 5: one request per document), and
+ * by key otherwise (RPC), as {@link #preloadSimulationStatus(KeyValue[])} always did.
+ * <p>
+ * The view lists each simulation under its own key and answers the server's status for it, with the key whose runs
+ * it describes ({@code dataSimulationId}, §2.9): for a never-started child, its parent's. Each status is cached under
+ * that key, the one the server answered for, and never under any other: the parent is not resolved again on the
+ * client, and a child's own status never overwrites its parent's. Where the server's key and the desktop's
+ * authoritative key ({@code simKeys[i]}) agree, as they do except in §2.9's "Differences from the desktop", the
+ * desktop finds the status there. Where they disagree, the desktop's key is read by key, as RPC reads it.
+ *
+ * @param bBioModel  true for a BioModel, false for a MathModel
+ * @param documentKey the document version's key
+ * @param simInfos   the document's simulations
+ * @param simKeys    each simulation's authoritative key, the cache key
+ */
+void preloadDocumentSimulationStatus(boolean bBioModel, KeyValue documentKey, SimulationInfo[] simInfos, KeyValue[] simKeys) {
+	boolean bNeedRefreshStatus = false;
+	for (int i = 0; i < simKeys.length; i++){
+		if (!simulationStatusHash.containsKey(simKeys[i])){
+			bNeedRefreshStatus = true;
+		}
+	}
+	if (!bNeedRefreshStatus || documentKey == null){
+		preloadSimulationStatus(simKeys);
+		return;
+	}
+	List<DocumentSimulationStatus> view = null;
+	try {
+		SimulationController simulationController = sessionManager.getSimulationController();
+		view = bBioModel ? simulationController.getBioModelSimulationStatuses(documentKey)
+				: simulationController.getMathModelSimulationStatuses(documentKey);
+	} catch (Exception e){
+		lg.warn("reading the run status of document " + documentKey + " failed; reading by simulation", e);
+	}
+	if (view == null){
+		// no view (RPC) or a failed read: by key, exactly as before
+		preloadSimulationStatus(simKeys);
+		return;
+	}
+	for (DocumentSimulationStatus entry : view){
+		KeyValue answeredFor = entry.dataSimulationKey() != null ? entry.dataSimulationKey() : entry.simulationKey();
+		if (answeredFor != null){
+			simulationStatusHash.put(answeredFor, entry.status());
+		}
+	}
+	// what the view did not cover (a desktop key the server did not answer for, a simulation it did not list) is
+	// read by key; the statuses the view gave are not read again
+	List<KeyValue> missing = new ArrayList<>();
+	for (KeyValue simKey : simKeys){
+		if (!simulationStatusHash.containsKey(simKey) && !missing.contains(simKey)){
+			missing.add(simKey);
+		}
+	}
+	if (!missing.isEmpty()){
+		preloadSimulationStatus(missing.toArray(new KeyValue[0]));
+	}
+}
+
+private static SimulationInfo[] simulationInfos(Simulation[] simulations) {
+	SimulationInfo[] simInfos = new SimulationInfo[simulations.length];
+	for (int i = 0; i < simulations.length; i++){
+		simInfos[i] = simulations[i].getSimulationInfo();
+	}
+	return simInfos;
+}
 
 public void preloadSimulationStatus(VCSimulationIdentifier[] simIDs) {
 	KeyValue simKeys[] = new KeyValue[simIDs.length];

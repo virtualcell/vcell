@@ -1,0 +1,141 @@
+package org.vcell.api.messaging;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.vcell.api.client.VCellApiClient;
+import org.vcell.util.DataAccessException;
+import org.vcell.util.document.KeyValue;
+import org.vcell.util.document.User;
+
+import cbit.vcell.server.DocumentSimulationStatus;
+import cbit.vcell.server.SimulationStatus;
+import cbit.vcell.solver.VCSimulationIdentifier;
+
+/**
+ * The facade over the generated client ({@link SimulationRunsClient#of}) against a stub HTTP server: the paths it
+ * calls, and that a problem body reaches the facade's mapping. The behaviour itself is tested in
+ * {@link SimulationControllerV2FacadeTest}.
+ */
+@Tag("Fast")
+public class SimulationControllerV2FacadeHttpTest {
+
+    private HttpServer server;
+    private final List<String> requests = new CopyOnWriteArrayList<>();
+    private final SimulationControllerV2FacadeTest.FakeRpc rpc = new SimulationControllerV2FacadeTest.FakeRpc();
+
+    /** Answers each "METHOD path" with {status, body}; anything else is 404. */
+    private SimulationControllerV2Facade facade(Map<String, Object[]> answers) throws Exception {
+        server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        server.createContext("/", exchange -> {
+            String key = exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath();
+            requests.add(key);
+            exchange.getRequestBody().readAllBytes();
+            Object[] answer = answers.getOrDefault(key, new Object[]{404,
+                    "{\"type\":\"about:blank\",\"title\":\"Not Found\",\"status\":404}"});
+            int status = (Integer) answer[0];
+            byte[] bytes = ((String) answer[1]).getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", status < 400 ? "application/json" : "application/problem+json");
+            exchange.sendResponseHeaders(status, bytes.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(bytes);
+            }
+            exchange.close();
+        });
+        server.start();
+        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
+        apiClient.createDefaultQuarkusClient(true);
+        return new SimulationControllerV2Facade(rpc, SimulationRunsClient.of(apiClient), () -> null, 0);
+    }
+
+    @AfterEach
+    public void stop() {
+        if (server != null) {
+            server.stop(0);
+        }
+    }
+
+    private static final String CAPABILITIES = "{\"serverVersion\":\"v\",\"areas\":[\"core\"],\"featureGroups\":[\"simulations.runs\",\"users.preferences\"]}";
+    private static final VCSimulationIdentifier SIM = new VCSimulationIdentifier(new KeyValue("1001"), new User("owner", new KeyValue("17")));
+
+    @Test
+    public void startsOverV2WhenTheServerAdvertisesIt() throws Exception {
+        SimulationControllerV2Facade f = facade(Map.of(
+                "GET /api/v2/capabilities", new Object[]{200, CAPABILITIES},
+                "POST /api/v2/simulations/1001/runs", new Object[]{202,
+                        "{\"requestId\":\"41\",\"simulationId\":\"1001\",\"dataSimulationId\":\"1001\",\"kind\":\"start\",\"state\":\"pending\"}"}));
+        SimulationStatus status = f.startSimulation(SIM, 1);
+        assertTrue(status.isStartRequested());
+        assertEquals(List.of("GET /api/v2/capabilities", "POST /api/v2/simulations/1001/runs"), requests);
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    @Test
+    public void aProblemBodyReachesTheMapping() throws Exception {
+        SimulationControllerV2Facade f = facade(Map.of(
+                "GET /api/v2/capabilities", new Object[]{200, CAPABILITIES},
+                "POST /api/v2/simulations/1001/runs", new Object[]{409,
+                        "{\"type\":\"/api/problems/simulation-running\",\"title\":\"t\",\"status\":409,\"detail\":\"run 2 is active\"}"}));
+        DataAccessException e = assertThrows(DataAccessException.class, () -> f.startSimulation(SIM, 1));
+        assertTrue(e.getMessage().contains("is running already (run 2 is active)"), e.getMessage());
+    }
+
+    @Test
+    public void readsTheDocumentView() throws Exception {
+        SimulationControllerV2Facade f = facade(Map.of(
+                "GET /api/v2/capabilities", new Object[]{200, CAPABILITIES},
+                "GET /api/v2/mathmodels/6/simulation-run-statuses", new Object[]{200,
+                        "{\"statuses\":[{\"simulationId\":\"1001\",\"dataSimulationId\":\"1001\",\"state\":\"never-ran\",\"hasData\":false}]}"}));
+        List<DocumentSimulationStatus> statuses = f.getMathModelSimulationStatuses(new KeyValue("6"));
+        assertEquals(List.of(new DocumentSimulationStatus(new KeyValue("1001"), new KeyValue("1001"), null)), statuses);
+    }
+
+    @Test
+    public void aHungServerTimesOutInsteadOfHoldingThePoll() throws Exception {
+        // a server that never answers the status read: the read gives up after its timeout (shortened here)
+        server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool(r -> {
+            Thread t = new Thread(r);
+            t.setDaemon(true);
+            return t;
+        }));
+        server.createContext("/", exchange -> {
+            try {
+                Thread.sleep(3_000);
+            } catch (InterruptedException ignored) {
+                // stopped with the server
+            }
+            exchange.close();
+        });
+        server.start();
+        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
+        apiClient.createDefaultQuarkusClient(true);
+        long start = System.currentTimeMillis();
+        org.vcell.restclient.ApiException e = assertThrows(org.vcell.restclient.ApiException.class,
+                () -> apiClient.getSimulationsApi(java.time.Duration.ofMillis(300)).getSimulationRunStatus("1001"));
+        assertTrue(System.currentTimeMillis() - start < 5000, "timed out, did not wait for the server");
+        assertEquals(0, e.getCode());
+        assertTrue(e.getCause() instanceof java.net.http.HttpTimeoutException, String.valueOf(e.getCause()));
+        assertEquals(java.time.Duration.ofSeconds(15), SimulationRunsClient.READ_TIMEOUT);
+    }
+
+    @Test
+    public void aServerWithoutCapabilitiesUsesRpc() throws Exception {
+        SimulationControllerV2Facade f = facade(Map.of());
+        f.startSimulation(SIM, 1);
+        assertEquals(List.of("GET /api/v2/capabilities"), requests);
+        assertEquals(List.of("start 1001"), rpc.calls);
+    }
+}
