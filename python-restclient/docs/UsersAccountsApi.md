@@ -73,7 +73,7 @@ This endpoint does not need any parameter.
 |-------------|-------------|------------------|
 **200** | The user&#39;s preferences. |  -  |
 **401** | Problem not-authenticated: no valid sign-in. |  -  |
-**403** | Problem account-not-linked: the login has no linked VCell account. |  -  |
+**403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
@@ -148,7 +148,7 @@ Name | Type | Description  | Notes
 **200** | The preferences now stored. |  -  |
 **400** | Problem validation-failed (with errors[] naming each invalid field: required, too-long, duplicate) or bad-request (unreadable body). |  -  |
 **401** | Problem not-authenticated: no valid sign-in. |  -  |
-**403** | Problem account-not-linked: the login has no linked VCell account. |  -  |
+**403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
 **413** | Problem request-too-large: more than 500 preferences. |  -  |
 **415** | Problem about:blank: the request body is not application/json. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |

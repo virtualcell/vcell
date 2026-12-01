@@ -2624,8 +2624,9 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-          description: Problem account-not-linked (the login has no linked VCell account)
-            or forbidden (the user is not a VCell administrator).
+          description: "Problem account-not-linked (the login has no linked VCell\
+            \ account) or forbidden (the user is not a VCell administrator, or the\
+            \ login is linked to more than one VCell account)."
         "500":
           content:
             application/problem+json:
@@ -2681,6 +2682,14 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-authenticated: a token was sent but is invalid\
             \ or expired."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account. (A login with no linked account reads as\
+            \ anonymous.)"
         "404":
           content:
             application/problem+json:
@@ -2780,6 +2789,14 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-authenticated: a token was sent but is invalid\
             \ or expired."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account. (A login with no linked account reads as\
+            \ anonymous.)"
         "404":
           content:
             application/problem+json:
@@ -2860,7 +2877,8 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem account-not-linked: the login has no linked VCell\
             \ account; or forbidden: a user who can read the simulation's results\
-            \ but is neither its owner nor an administrator."
+            \ but is neither its owner nor an administrator, or a login linked to\
+            \ more than one VCell account."
         "404":
           content:
             application/problem+json:
@@ -2927,6 +2945,14 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-authenticated: a token was sent but is invalid\
             \ or expired."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account. (A login with no linked account reads as\
+            \ anonymous.)"
         "404":
           content:
             application/problem+json:
@@ -3012,7 +3038,8 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem account-not-linked: the login has no linked VCell\
             \ account; or forbidden: an administrator who is not the owner, or another\
-            \ user who can read the simulation's results."
+            \ user who can read the simulation's results, or a login linked to more\
+            \ than one VCell account."
         "404":
           content:
             application/problem+json:
@@ -3094,6 +3121,14 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-authenticated: a token was sent but is invalid\
             \ or expired."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account. (A login with no linked account reads as\
+            \ anonymous.)"
         "404":
           content:
             application/problem+json:
@@ -3183,7 +3218,8 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem account-not-linked: the login has no linked VCell\
             \ account; or forbidden: a user who can read the simulation's results\
-            \ but is neither its owner nor an administrator."
+            \ but is neither its owner nor an administrator, or a login linked to\
+            \ more than one VCell account."
         "404":
           content:
             application/problem+json:
@@ -3236,7 +3272,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem account-not-linked: the login has no linked VCell\
-            \ account."
+            \ account; or forbidden: the login is linked to more than one VCell account."
         "500":
           content:
             application/problem+json:
@@ -3292,7 +3328,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem account-not-linked: the login has no linked VCell\
-            \ account."
+            \ account; or forbidden: the login is linked to more than one VCell account."
         "413":
           content:
             application/problem+json:
@@ -3434,7 +3470,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem account-not-linked: the login has no linked VCell\
-            \ account."
+            \ account; or forbidden: the login is linked to more than one VCell account."
         "500":
           content:
             application/problem+json:
