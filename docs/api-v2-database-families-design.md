@@ -953,8 +953,15 @@ _Built in step 1 (tests only, no production code). The test classes say what eac
   VCML older than a sharing change ((a) a lower bound from key order, always; (b) each cached row's own `<Version>`
   compared with the version row, only with `VCELL_DEVDB_XMLCHECK=1`, because the database scans every cached CLOB);
   the curators' backlog. Gated exactly as `DevDatabaseCountsTest` (#2343): never in CI, `vcell_dev` only, one
-  connection attempt, read-only transaction, `SELECT` only. Not yet run against dev: that waits for the lead
-  architect's go-ahead and password.
+  connection attempt, read-only transaction, `SELECT` only. Run by the lead architect on 2026-12-01 as `vcell_dev`
+  against the shared Oracle schema, from master `07c1a0f69f`, without `VCELL_DEVDB_XMLCHECK` (so (b) was not run):
+
+  | Count | Result on dev | Reading |
+  |---|---|---|
+  | 1. Hidden members | 0 `vc_group` rows hidden from the owner; 0 versions of any type shared with such a group | Hidden-member handling has no live cases. |
+  | 2. Shared with `VCellSupport` | BioModels 449 (138 owners; all as a normal member; 0 published), MathModels 13 (11 owners), geometries 4 (1 owner), images 0 | |
+  | 3a. Cached VCML older than its group | `vc_biomodelxml` 94,117 rows, 9,561 shared with a group, 995 with the group created after the row; `vc_mathmodelxml` 24,126, 5,269, 125 | At least 1,120 cached documents predate their sharing group, a lower bound. The cached VCML is not authoritative for permissions (`database-design-patterns.md`, "Cached VCML"). |
+  | 4. Curators' backlog | 250 publications, 164 with a linked version, 22 not yet published, with 33 unpublished versions: BioModel current not public 1, BioModel current public 30, MathModel current public 1, MathModel archived not public 1 | None of the 33 is archived and public. Under step 4b none can be published until it is archived (32 are current) or made public (1 is archived but not public). |
 
   ```
   VCELL_DEVDB_COUNTS=1 VCELL_DEVDB_URL=jdbc:oracle:thin:@//<host>:1521/<service> \
