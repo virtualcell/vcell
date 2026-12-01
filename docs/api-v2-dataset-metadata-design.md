@@ -653,7 +653,7 @@ compared with `info` mapped back by the desktop's mapper:
 
 ### 7.2 Open questions (no defensible default)
 
-_Q-1 decided 2026-11-29 (A); Q-2 and Q-3 still open._
+_Q-1 decided 2026-11-29 (A); Q-3 decided 2026-12-01; Q-2 still open._
 
 **Q-1. May the path name the simulation that holds the data (DM-3)?** Style §10.4 says access is decided on the
 requested simulation. The desktop does not have it at the facade: every data call carries the authoritative
@@ -680,7 +680,11 @@ field viewer's option (plan §7.2, A-D), which is not chosen.
 **Q-3. A started child and its parent's results.** The access rule (§2.8, DM-3) counts a same-owner child toward
 its parent's results whether or not the child has run. Run-control design §2.9 makes a child that has run serve its
 own data. After a child runs, the two differ: a document that links only the child still grants reach to the
-parent's results, which the child no longer serves. This is a question for the lead architect; no default is given.
+parent's results, which the child no longer serves.
+
+_Decided 2026-12-01 (lead architect): keep the access rule as it is._ A same-owner child counts toward its
+parent's results whether or not it has run. It reveals nothing new: the reader could already reach the parent's
+results through the child before it ran, and the data rule (§2.9) only decides which results the child serves.
 
 ---
 
