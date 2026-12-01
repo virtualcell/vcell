@@ -1,6 +1,9 @@
 package org.vcell.api.messaging;
 
 import java.io.IOException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -19,17 +22,22 @@ import org.apache.logging.log4j.Logger;
 import org.vcell.api.dto.meta.Capabilities;
 import org.vcell.api.dto.problem.Problem;
 import org.vcell.api.dto.problem.ProblemType;
+import org.vcell.api.dto.simulations.JobState;
+import org.vcell.api.dto.simulations.SimulationJobPage;
+import org.vcell.api.dto.simulations.SimulationJobSummary;
 import org.vcell.api.dto.simulations.SimulationRun;
 import org.vcell.api.dto.simulations.SimulationRunRequest;
 import org.vcell.api.dto.simulations.SimulationRunStatus;
 import org.vcell.api.dto.simulations.SimulationRunStatuses;
 import org.vcell.api.mapping.problem.ProblemMapper;
+import org.vcell.api.mapping.simulations.SimulationJobSummaryMapper;
 import org.vcell.api.mapping.simulations.SimulationStatusMapper;
 import org.vcell.restclient.ApiException;
 import org.vcell.restclient.CustomObjectMapper;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.ObjectNotFoundException;
 import org.vcell.util.document.KeyValue;
+import org.vcell.util.document.User;
 
 import cbit.vcell.message.server.bootstrap.client.RemoteProxyException;
 import cbit.vcell.server.DocumentSimulationStatus;
@@ -60,15 +68,22 @@ import cbit.vcell.solver.VCSimulationIdentifier;
  * token (401); other problems are reported, and a simulation the caller cannot see ({@code 404}) has no status, as
  * one that never ran.
  *
- * <p><b>Polling, until the desktop reads v2 events</b> (step 8b). A v2 start answers with a request, not a run
- * (§2.1 #1), and stops are carried out by sched in its next pass. So the facade follows each simulation it starts or
- * stops, and each active one it reads, every {@value #POLL_INTERVAL_MILLIS} ms on its own thread: a pending start
- * through its request (#12) to its run id, then that run through the run status (#4) until it ends (§4.2's loop for
- * a client without events). Each change goes to the {@link PolledSimulationStatusListener} (the job manager), which
- * caches it and notifies the windows as a status event does. v0 {@code /events} keeps running unchanged in 8a. A
- * followed simulation is dropped when it ends, at once on {@code 404} or {@code 403}, and after
- * {@value #MAX_CONSECUTIVE_FAILURES} failed polls in a row. {@link #close()} stops all of it when the connection is
- * replaced.
+ * <p><b>Polling while v2 events do not arrive</b> (§4.2's loop for a client without events). A v2 start answers with
+ * a request, not a run (§2.1 #1), and stops are carried out by sched in its next pass. So the facade follows each
+ * simulation it starts or stops, and each active one it reads, every {@value #POLL_INTERVAL_MILLIS} ms on its own
+ * thread: a pending start through its request (#12) to its run id, then that run through the run status (#4) until
+ * it ends. Each change goes to the {@link PolledSimulationStatusListener} (the job manager), which caches it and
+ * notifies the windows as a status event does. A followed simulation is dropped when it ends, at once on {@code 404}
+ * or {@code 403}, and after {@value #MAX_CONSECUTIVE_FAILURES} failed polls in a row. {@link #close()} stops all of
+ * it when the connection is replaced.
+ *
+ * <p><b>Once v2 events arrive</b> (step 8b, {@link #setEventsDelivered}), they carry every job change, so the facade
+ * follows only what events cannot show: a start's request (#12), which has no job rows while it is pending and none
+ * at all if sched rejects it, until its run is visible (one status read, then dropped). Reads and stops are no longer
+ * followed. If the event feed stops working, the desktop's event poll clears the flag and polling resumes.
+ *
+ * <p><b>Job queries</b> (#7, step 8b): {@link #getSimpleJobStatus} reads the caller's own jobs over v2 when the
+ * query can be said there, RPC otherwise.
  */
 public class SimulationControllerV2Facade implements SimulationController {
 
@@ -92,8 +107,12 @@ public class SimulationControllerV2Facade implements SimulationController {
     /** Failed polls in a row after which a simulation is no longer followed (one minute at the default interval). */
     public static final int MAX_CONSECUTIVE_FAILURES = 12;
 
+    /** The largest page the jobs dialog's query asks #7 for (the endpoint's maximum). */
+    static final int JOB_PAGE_LIMIT = 500;
+
     private final SimulationController rpc;
     private final SimulationRunsClient v2;
+    private final Supplier<User> caller;
     private final Supplier<String> override;
     private final long pollIntervalMillis;
     private final Object decisionLock = new Object();
@@ -104,28 +123,58 @@ public class SimulationControllerV2Facade implements SimulationController {
     private ScheduledExecutorService scheduler = null;
     private ScheduledFuture<?> pollTask = null;
     private volatile boolean closed = false;
+    private volatile boolean eventsDelivered = false;
     private final AtomicBoolean pollFailureLogged = new AtomicBoolean(false);
     private final AtomicBoolean statusFallbackLogged = new AtomicBoolean(false);
     private final AtomicBoolean unreadableLogged = new AtomicBoolean(false);
+    private final AtomicBoolean jobRowSkippedLogged = new AtomicBoolean(false);
 
     /**
      * @param rpc                the RPC controller, used when this server has no v2 run control and as the per-call
      *                           fallback of status reads
      * @param v2                 the v2 calls (with their timeouts, {@link SimulationRunsClient#of})
+     * @param caller             the signed-in user, who owns the jobs #7 answers; null (or a null user) keeps job
+     *                           queries on RPC
      * @param override           the developer override's value (normally the system property), read once
      * @param pollIntervalMillis the poll interval; {@code <= 0} to poll only through {@link #pollOnce()} (tests)
      */
-    public SimulationControllerV2Facade(SimulationController rpc, SimulationRunsClient v2, Supplier<String> override,
-                                        long pollIntervalMillis) {
+    public SimulationControllerV2Facade(SimulationController rpc, SimulationRunsClient v2, Supplier<User> caller,
+                                        Supplier<String> override, long pollIntervalMillis) {
         this.rpc = rpc;
         this.v2 = v2;
+        this.caller = caller == null ? () -> null : caller;
         this.override = override;
         this.pollIntervalMillis = pollIntervalMillis;
     }
 
+    /** As the five-argument constructor, without a caller: job queries stay on RPC (tests). */
+    public SimulationControllerV2Facade(SimulationController rpc, SimulationRunsClient v2, Supplier<String> override,
+                                        long pollIntervalMillis) {
+        this(rpc, v2, null, override, pollIntervalMillis);
+    }
+
     /** Production wiring: the override is the system property {@value #OVERRIDE_PROPERTY}; polls every 5 s. */
-    public SimulationControllerV2Facade(SimulationController rpc, SimulationRunsClient v2) {
-        this(rpc, v2, () -> System.getProperty(OVERRIDE_PROPERTY), POLL_INTERVAL_MILLIS);
+    public SimulationControllerV2Facade(SimulationController rpc, SimulationRunsClient v2, Supplier<User> caller) {
+        this(rpc, v2, caller, () -> System.getProperty(OVERRIDE_PROPERTY), POLL_INTERVAL_MILLIS);
+    }
+
+    /** The v2 calls of this connection (the desktop's event feed reads #9 and #10 through them). */
+    public SimulationRunsClient v2Client() {
+        return v2;
+    }
+
+    /**
+     * Whether v2 events reach the desktop now (step 8b): set by the event poll after each poll of
+     * {@code GET /api/v2/users/me/events}, true when it succeeded. While true, the facade no longer follows runs by
+     * polling, except a start until its run is visible; when it turns false, polling resumes for what is followed
+     * from then on.
+     */
+    public void setEventsDelivered(boolean delivered) {
+        this.eventsDelivered = delivered;
+    }
+
+    public boolean isEventsDelivered() {
+        return eventsDelivered;
     }
 
     /** Where polled statuses go (the job manager). */
@@ -418,10 +467,87 @@ public class SimulationControllerV2Facade implements SimulationController {
         return statuses;
     }
 
-    /** Job queries (#7) are not part of step 8a: always RPC. */
+    /**
+     * The jobs dialog's query: the caller's own jobs from #7 (step 8b) when this session uses v2 and the query can be
+     * said there, RPC otherwise. #7 answers only the caller's jobs and filters by state, submit time, simulation and
+     * data, so a query that names another user, a site, a compute host, a job or task id, start or end times, or a
+     * start row other than the first goes over RPC, as before. Pages (newest first) are read until
+     * {@code maxRows} rows or the last page. A transport failure, 5xx or {@code 401} falls back to RPC for this call
+     * (a read is safe to repeat); other problems are reported. A row with a job state this client does not know is
+     * left out.
+     */
     @Override
-    public SimpleJobStatus[] getSimpleJobStatus(SimpleJobStatusQuerySpec simStatusQuerySpec) throws DataAccessException, RemoteProxyException {
-        return rpc.getSimpleJobStatus(simStatusQuerySpec);
+    public SimpleJobStatus[] getSimpleJobStatus(SimpleJobStatusQuerySpec spec) throws DataAccessException, RemoteProxyException {
+        User owner = caller.get();
+        if (owner == null || !expressibleOnV2(spec, owner) || !usesV2()) {
+            return rpc.getSimpleJobStatus(spec);
+        }
+        try {
+            return listMyJobs(spec, owner);
+        } catch (ApiException e) {
+            if (fallsBackPerCall(e)) {
+                logStatusFallback("GET simulation-jobs", e);
+                return rpc.getSimpleJobStatus(spec);
+            }
+            throw statusRefused(e);
+        }
+    }
+
+    /** True when #7 can answer this query exactly (see {@link #getSimpleJobStatus}). */
+    static boolean expressibleOnV2(SimpleJobStatusQuerySpec spec, User owner) {
+        return spec != null
+                && (spec.userid == null || spec.userid.equals(owner.getName()))
+                && spec.serverId == null && spec.computeHost == null && spec.jobId == null && spec.taskId == null
+                && spec.startLowMS == null && spec.startHighMS == null && spec.endLowMS == null && spec.endHighMS == null
+                && spec.startRow <= 1 && spec.maxRows > 0;
+    }
+
+    /** The states the query asks for; null for all of them (all checked, or none: RPC adds no condition then). */
+    static List<JobState> statesOf(SimpleJobStatusQuerySpec spec) {
+        List<JobState> states = new ArrayList<>();
+        if (spec.waiting) states.add(JobState.WAITING);
+        if (spec.queued) states.add(JobState.QUEUED);
+        if (spec.dispatched) states.add(JobState.DISPATCHED);
+        if (spec.running) states.add(JobState.RUNNING);
+        if (spec.completed) states.add(JobState.COMPLETED);
+        if (spec.stopped) states.add(JobState.STOPPED);
+        if (spec.failed) states.add(JobState.FAILED);
+        return states.isEmpty() || states.size() == 7 ? null : states;
+    }
+
+    private static OffsetDateTime timeOf(Long epochMillis) {
+        return epochMillis == null ? null : OffsetDateTime.ofInstant(Instant.ofEpochMilli(epochMillis), ZoneId.systemDefault());
+    }
+
+    private SimpleJobStatus[] listMyJobs(SimpleJobStatusQuerySpec spec, User owner) throws ApiException {
+        List<JobState> states = statesOf(spec);
+        OffsetDateTime from = timeOf(spec.submitLowMS);
+        OffsetDateTime to = timeOf(spec.submitHighMS);
+        String simulationId = spec.simId == null ? null : spec.simId.toString();
+        List<SimpleJobStatus> rows = new ArrayList<>();
+        String cursor = null;
+        do {
+            int limit = Math.min(JOB_PAGE_LIMIT, spec.maxRows - rows.size());
+            SimulationJobPage page = v2.listMySimulationJobs(cursor, spec.hasData, limit, simulationId, states, from, to);
+            if (page == null) {
+                break;
+            }
+            for (SimulationJobSummary item : page.items() == null ? List.<SimulationJobSummary>of() : page.items()) {
+                if (rows.size() >= spec.maxRows) {
+                    break;
+                }
+                try {
+                    rows.add(SimulationJobSummaryMapper.toDomain(item, owner));
+                } catch (RuntimeException e) {
+                    // a job state this client does not know (a newer server's), or a row it cannot read
+                    if (jobRowSkippedLogged.compareAndSet(false, true)) {
+                        lg.warn("jobs: leaving out a job this client cannot read (" + e.getMessage() + ")");
+                    }
+                }
+            }
+            cursor = page.nextCursor();
+        } while (cursor != null && rows.size() < spec.maxRows);
+        return rows.toArray(new SimpleJobStatus[0]);
     }
 
     /** The status a read answers; an active or unreadable one is followed. */
@@ -502,6 +628,9 @@ public class SimulationControllerV2Facade implements SimulationController {
         if (closed) {
             return;
         }
+        if (eventsDelivered && watch.requestId == null) {
+            return;   // v2 events carry this run's changes
+        }
         watched.put(watch.deliverKey, watch);
         if (pollIntervalMillis <= 0) {
             return;
@@ -567,6 +696,10 @@ public class SimulationControllerV2Facade implements SimulationController {
     }
 
     private void poll(Watch watch) throws ApiException {
+        if (eventsDelivered && watch.requestId == null && watch.minRunId == null) {
+            watched.remove(watch.deliverKey, watch);   // followed before events arrived: events carry it from now on
+            return;
+        }
         String requestId = watch.requestId;
         if (requestId != null) {
             SimulationRunRequest request = v2.getSimulationRunRequest(watch.queryKey.toString(), requestId);
@@ -635,7 +768,8 @@ public class SimulationControllerV2Facade implements SimulationController {
             deliver(watch.deliverKey, status, status != null && status.getHasData(), newFailure,
                     newFailure && failedJob >= 0 ? failedJob : changedJob);
         }
-        if (status == null || !status.isActive()) {
+        if (status == null || !status.isActive() || eventsDelivered) {
+            // ended; or, with v2 events, the started run is visible now and its events carry it from here
             watched.remove(watch.deliverKey, watch);
         }
     }

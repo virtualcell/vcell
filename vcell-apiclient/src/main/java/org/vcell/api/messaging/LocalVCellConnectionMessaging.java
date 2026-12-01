@@ -64,10 +64,11 @@ public DataSetController getDataSetController() throws DataAccessException {
 @Override
 public SimulationController getSimulationController() {
 	if (simulationControllerMessaging == null){
-		// /api/v2 run control and status when the server offers them, RPC otherwise (run-control design §4.1, step 8a)
+		// /api/v2 run control, status and job queries when the server offers them, RPC otherwise (run-control design
+		// §4.1, steps 8a and 8b); the caller owns the jobs a v2 job query answers
 		simulationControllerMessaging = new SimulationControllerV2Facade(
 				new LocalSimulationControllerMessaging(getUserLoginInfo(), rpcSender),
-				SimulationRunsClient.of(vCellApiClient));
+				SimulationRunsClient.of(vCellApiClient), () -> getUserLoginInfo().getUser());
 	}
 	return simulationControllerMessaging;
 }
