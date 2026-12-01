@@ -373,7 +373,20 @@ children (`parentSimRef`, with the same owner: results are stored under the owne
 claim in `vc_specialusers` (`AccessPolicy.isAdmin`, the single admin check). A `vc_group` row for group 1
 (private) grants nothing there. Decisions are cached per (caller, object) for 60 s. Its queries use the
 `bmsim_simref`, `mmsim_simref` and `sim_parentsimref` indexes (DDL log below). Tests: `AccessPolicySqlTest`
-(Oracle_IT, Oracle and PostgreSQL), `AccessPolicyWiringTest` (vcell-rest, `init.sql`).
+(Oracle_IT, Oracle and PostgreSQL), `AccessPolicyWiringTest` (vcell-rest, `init.sql`). After the policy allows a
+document, the v2 document status views list the simulations it links, with their owners, with `DocumentSimulationsDbDriver`
+(one statement: `vc_biomodelsim` / `vc_mathmodelsim` by document key joined to `vc_simulation` and `vc_userinfo`, bind
+parameters, no CLOB read); that read decides nothing about access.
+
+After access is decided on the simulation a caller names, v1 and v2 stop, status, run-request reads and result reads
+(export, field data from a simulation) use its **data simulation** (run-control design §2.9; starts always use the named
+key): its `parentSimRef` when the parent row exists, has the same `ownerRef`, and the simulation was never started (no
+`vc_simulationjob` row and no `vc_simrunrequest` row has its key), else itself; one hop (the save path never chains
+parents). `DataSimulationDbDriver` holds this as one select-list expression over a `LEFT JOIN` to the parent row by
+primary key, with two bounded `NOT EXISTS` probes served by `sim_job_task_unique` (leading `simRef`) and
+`simrunreq_simref`; it is used by the one-simulation lookup and inside `DocumentSimulationsDbDriver`'s single
+statement. Keys bound as numbers, no CLOB read, the same SQL on Oracle and PostgreSQL; no new index. Tests:
+`DataSimulationDbDriverSqlTest` (Oracle_IT, Oracle and PostgreSQL, with plans). It decides nothing about access either.
 
 ### Curation Status (VersionFlag)
 
@@ -391,6 +404,12 @@ special-users table (`DbDriver.getSpecialUsers`), matched by user key. The claim
 arrived with a request are the caller's own statement and are never trusted for this. `DBTopLevel.mayRunTestSuiteOP` is
 the pattern: test-suite operations (other than the geometry lookup any user may run) are allowed for the VCell test
 account, which the desktop's testing framework uses, and for listed administrators.
+
+For `/api/v2`, the check is `AccessPolicy.isAdmin` (`org.vcell.access.AccessPolicy`, vcell-server): all `/api/v2` admin
+checks go through it. Admin status is cached for 60 s, so granting or revoking admin takes effect within a minute
+(accepted by the lead architect 2026-11-30). Sched's per-scan exemption (`RunRequestProcessor.isAdmin`) and v1's usage
+summary (`AdminRestService`) keep their own checks until changed under the sched review gate or retired with v1
+(style guide §10.7).
 
 ## Summary: Creating a New Operational Table
 

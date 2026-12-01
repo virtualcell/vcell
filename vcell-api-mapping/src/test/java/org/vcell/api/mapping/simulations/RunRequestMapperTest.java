@@ -29,7 +29,7 @@ public class RunRequestMapperTest {
 
     private static SimulationRunRequest map(String kind, String state, Integer runId, String problem, String detail,
                                             Instant processedAt) {
-        return RunRequestMapper.toDto("401234567", "301234567", kind, state, runId, problem, detail, REQUESTED,
+        return RunRequestMapper.toDto("401234567", "301234567", "301234567", kind, state, runId, problem, detail, REQUESTED,
                 processedAt, PATH);
     }
 
@@ -38,6 +38,7 @@ public class RunRequestMapperTest {
         SimulationRunRequest dto = map("START", "PENDING", null, null, null, null);
         assertEquals("401234567", dto.requestId());
         assertEquals("301234567", dto.simulationId());
+        assertEquals("301234567", dto.dataSimulationId());
         assertEquals(RunRequestKind.START, dto.kind());
         assertEquals(RunRequestState.PENDING, dto.state());
         assertNull(dto.runId());

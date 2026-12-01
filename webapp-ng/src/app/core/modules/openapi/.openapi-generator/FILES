@@ -125,6 +125,8 @@ model/simulation-message.ts
 model/simulation-queue-entry-status-record.ts
 model/simulation-queue-id.ts
 model/simulation-run-request.ts
+model/simulation-run-status.ts
+model/simulation-run-statuses.ts
 model/simulation-run.ts
 model/simulation-state.ts
 model/simulation-status-persistent-record.ts

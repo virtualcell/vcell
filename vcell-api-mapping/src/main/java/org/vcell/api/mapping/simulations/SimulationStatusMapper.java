@@ -9,6 +9,7 @@ import org.vcell.api.dto.simulations.JobState;
 import org.vcell.api.dto.simulations.SimulationJob;
 import org.vcell.api.dto.simulations.SimulationRun;
 import org.vcell.api.dto.simulations.SimulationRunStatus;
+import org.vcell.api.dto.simulations.SimulationRunStatuses;
 import org.vcell.api.dto.simulations.SimulationState;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
@@ -137,9 +138,51 @@ public final class SimulationStatusMapper {
                                             boolean includeInternalDetails) {
         SimulationRun run = toRunDto(status, stopRequested, includeInternalDetails);
         if (run == null) {
-            return new SimulationRunStatus(simulationId, SimulationState.NEVER_RAN, null, false, null);
+            return new SimulationRunStatus(simulationId, simulationId, SimulationState.NEVER_RAN, null, false, null);
         }
-        return new SimulationRunStatus(simulationId, run.state(), status.getDetails(), status.getHasData(), run);
+        return new SimulationRunStatus(simulationId, run.dataSimulationId(), run.state(), status.getDetails(),
+                status.getHasData(), run);
+    }
+
+    /**
+     * Domain to wire: a simulation's run status, as {@link #toDto(String, SimulationStatus, boolean, boolean)}, with the
+     * owner given by the caller (the server reads it from the database, never from the request).
+     *
+     * @param simulationId           the simulation
+     * @param status                 the aggregate of its latest run's jobs (P5-1a); null when it never ran
+     * @param owner                  the simulation's owner, with id and name (unused when it never ran)
+     * @param stopRequested          true while a stop of the latest run is pending
+     * @param includeInternalDetails true only for the owner and administrators (compute host, batch job id)
+     */
+    public static SimulationRunStatus toDto(String simulationId, SimulationStatus status, User owner, boolean stopRequested,
+                                            boolean includeInternalDetails) {
+        return toDto(simulationId, simulationId, status, owner, stopRequested, includeInternalDetails);
+    }
+
+    /**
+     * Domain to wire: the run status of simulation {@code simulationId}, whose runs and results are those of
+     * {@code dataSimulationId} (itself, or its same-owner parent; design §2.9). The status's jobs are the data
+     * simulation's.
+     *
+     * @param simulationId           the simulation the caller named
+     * @param dataSimulationId       the simulation that holds its runs and results
+     * @param status                 the aggregate of the data simulation's latest run's jobs (P5-1a); null when it never ran
+     * @param owner                  the simulation's owner, with id and name (unused when it never ran)
+     * @param stopRequested          true while a stop of the latest run is pending
+     * @param includeInternalDetails true only for the owner and administrators (compute host, batch job id)
+     */
+    public static SimulationRunStatus toDto(String simulationId, String dataSimulationId, SimulationStatus status, User owner,
+                                            boolean stopRequested, boolean includeInternalDetails) {
+        if (jobStatuses(status).isEmpty()) {
+            return new SimulationRunStatus(simulationId, dataSimulationId, SimulationState.NEVER_RAN, null, false, null);
+        }
+        SimulationRun run = toRunDto(simulationId, status, owner, stopRequested, includeInternalDetails);
+        return new SimulationRunStatus(simulationId, dataSimulationId, run.state(), status.getDetails(), status.getHasData(), run);
+    }
+
+    /** Domain to wire: the run statuses of a document's simulations (#5, #6), in the order given. */
+    public static SimulationRunStatuses toStatusesDto(List<SimulationRunStatus> statuses) {
+        return new SimulationRunStatuses(List.copyOf(statuses));
     }
 
     /**
@@ -167,6 +210,20 @@ public final class SimulationStatusMapper {
      *                                  required on the wire, so a run is never sent without them
      */
     public static SimulationRun toRunDto(SimulationStatus status, User owner, boolean stopRequested, boolean includeInternalDetails) {
+        List<SimulationJobStatus> jobStatuses = jobStatuses(status);
+        return toRunDto(jobStatuses.isEmpty() ? null : jobStatuses.get(0).getVCSimulationIdentifier().getSimulationKey().toString(),
+                status, owner, stopRequested, includeInternalDetails);
+    }
+
+    /**
+     * Domain to wire, as {@link #toRunDto(SimulationStatus, User, boolean, boolean)}, for simulation {@code simulationId}:
+     * the run's {@code dataSimulationId} is the simulation its jobs belong to (itself, or its same-owner parent; design
+     * §2.9), its {@code simulationId} the one the caller named.
+     *
+     * @throws IllegalArgumentException if {@code owner} has no id or no name
+     */
+    public static SimulationRun toRunDto(String simulationId, SimulationStatus status, User owner, boolean stopRequested,
+                                         boolean includeInternalDetails) {
         if (owner == null || owner.getID() == null || owner.getName() == null) {
             throw new IllegalArgumentException("a run needs its owner's id and name");
         }
@@ -177,9 +234,10 @@ public final class SimulationStatusMapper {
         List<SimulationJob> jobs = new ArrayList<>();
         OffsetDateTime submittedAt = null;
         // jobStatuses is sorted by job index: the first is job 0 (or, if job 0 is missing, the lowest index)
-        int runTaskId = jobStatuses.get(0).getTaskID();
+        int run = SimulationJobMapper.runOf(jobStatuses.get(0).getTaskID());
         for (SimulationJobStatus js : jobStatuses) {
-            SimulationJob job = SimulationJobMapper.toDto(js, status.getProgressAt(js.getJobIndex()),
+            // every job reports the run's id, not its own task's counter (P5-1a); its taskId stays its own
+            SimulationJob job = SimulationJobMapper.toDto(js, run, status.getProgressAt(js.getJobIndex()),
                     status.getEstimatedTimeAt(js.getJobIndex()), includeInternalDetails);
             jobs.add(job);
             if (job.submittedAt() != null && (submittedAt == null || job.submittedAt().isBefore(submittedAt))) {
@@ -187,8 +245,9 @@ public final class SimulationStatusMapper {
             }
         }
         return new SimulationRun(
+                simulationId,
                 jobStatuses.get(0).getVCSimulationIdentifier().getSimulationKey().toString(),
-                SimulationJobMapper.runId(runTaskId),
+                Integer.toString(run),
                 owner.getID().toString(),
                 owner.getName(),
                 stateOf(status),

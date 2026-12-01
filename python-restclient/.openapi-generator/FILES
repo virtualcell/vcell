@@ -97,6 +97,8 @@ docs/SimulationQueueID.md
 docs/SimulationResourceApi.md
 docs/SimulationRun.md
 docs/SimulationRunRequest.md
+docs/SimulationRunStatus.md
+docs/SimulationRunStatuses.md
 docs/SimulationState.md
 docs/SimulationStatusPersistentRecord.md
 docs/SimulationsApi.md
@@ -149,6 +151,8 @@ test/test_simulation_job_page.py
 test/test_simulation_job_summary.py
 test/test_simulation_run.py
 test/test_simulation_run_request.py
+test/test_simulation_run_status.py
+test/test_simulation_run_statuses.py
 test/test_simulation_state.py
 test/test_simulations_api.py
 test/test_users_accounts_api.py
@@ -261,6 +265,8 @@ vcell_client/models/simulation_queue_entry_status_record.py
 vcell_client/models/simulation_queue_id.py
 vcell_client/models/simulation_run.py
 vcell_client/models/simulation_run_request.py
+vcell_client/models/simulation_run_status.py
+vcell_client/models/simulation_run_statuses.py
 vcell_client/models/simulation_state.py
 vcell_client/models/simulation_status_persistent_record.py
 vcell_client/models/source_model.py

@@ -16,8 +16,13 @@ import org.vcell.api.dto.problem.Problem;
 public record SimulationRunRequest(
         @Schema(required = true, description = "The request.", example = "401234567")
         String requestId,
-        @Schema(required = true, description = "The simulation.", example = "301234567")
+        @Schema(required = true, description = "The simulation named in the request.", example = "301234567")
         String simulationId,
+        @Schema(required = true, description = "The simulation the request was recorded on, which holds the runs: "
+                + "the named simulation (always, for a start), or the parent it was saved as equivalent to (its "
+                + "parentSimRef) when both have the same owner and the named simulation has never been started.",
+                example = "301234500")
+        String dataSimulationId,
         @Schema(required = true, description = "Start or stop.")
         RunRequestKind kind,
         @Schema(required = true, description = "Where the request stands.")
