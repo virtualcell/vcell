@@ -325,6 +325,12 @@ public class SimulationRestService {
         return tasks == null ? new SimulationJobStatusPersistent[0] : tasks;
     }
 
+    /** Every task of one job of the simulation (all runs), from the database; empty if that job never ran. */
+    public SimulationJobStatusPersistent[] readJobTasks(KeyValue simKey, int jobIndex) throws DataAccessException, SQLException {
+        SimulationJobStatusPersistent[] tasks = adminDBTopLevel.getSimulationJobStatusArray(simKey, jobIndex, true);
+        return tasks == null ? new SimulationJobStatusPersistent[0] : tasks;
+    }
+
     /** The simulation's PENDING requests, on every site, in id order. */
     public List<SimRunRequest> getPendingRunRequests(KeyValue simKey) throws DataAccessException, SQLException {
         return adminDBTopLevel.getPendingSimRunRequestsOfSimulation(simKey, true);
