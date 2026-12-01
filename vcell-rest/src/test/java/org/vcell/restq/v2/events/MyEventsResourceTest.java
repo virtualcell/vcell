@@ -360,9 +360,12 @@ public class MyEventsResourceTest {
 
     @Test
     public void badParametersAre400() throws ApiException {
-        as(Caller.NAGIOS).queryParam("after", "not-a-cursor").get(PATH).then().statusCode(400)
-                .body("type", equalTo(ProblemType.VALIDATION_FAILED.type()))
-                .body("errors[0].field", equalTo("after")).body("errors[0].code", equalTo(FieldError.INVALID_CURSOR));
+        // input without a cursor's form: another alphabet, padding, unused bits set, empty, too long
+        for (String malformed : List.of("not a cursor", "%%%", "AAAA=", "AAB", "", "A".repeat(CursorCodec.MAX_CURSOR_LENGTH + 1))) {
+            as(Caller.NAGIOS).queryParam("after", malformed).get(PATH).then().statusCode(400)
+                    .body("type", equalTo(ProblemType.VALIDATION_FAILED.type()))
+                    .body("errors[0].field", equalTo("after")).body("errors[0].code", equalTo(FieldError.INVALID_CURSOR));
+        }
         as(Caller.NAGIOS).queryParam("limit", 0).get(PATH).then().statusCode(400)
                 .body("errors[0].field", equalTo("limit")).body("errors[0].code", equalTo(FieldError.OUT_OF_RANGE));
         as(Caller.NAGIOS).queryParam("limit", 1001).get(PATH).then().statusCode(400)
@@ -385,13 +388,16 @@ public class MyEventsResourceTest {
     }
 
     /**
-     * Style §1.2: a cursor is sealed and bound to its listing, here the caller. Another user's cursor, an altered one, a
-     * forged one (the position text in plain base64url, as cursors were before they were sealed) and one sealed for
-     * another listing are 400 invalid-cursor. Negative control (recorded in the PR): with the cursor's context not bound
-     * to the caller, nagios opens bob's cursor and this test fails.
+     * Style §1.2: a cursor is sealed and bound to its listing, here the caller. A cursor of the right form that does not
+     * open for the caller is 410 cursor-expired with the caller's own head cursor (design §3.3): another user's, an
+     * altered one, a forged one (the position text in plain base64url, as cursors were before they were sealed), one
+     * sealed for another listing, and a pre-upgrade v1 cursor. The sender learns nothing and gains only their own head.
+     * Negative control (recorded in the PR): with the cursor's context not bound to the caller, nagios opens bob's
+     * cursor (200) and this test fails.
      */
     @Test
     public void aCursorOpensOnlyForTheUserItWasIssuedTo() throws Exception {
+        long head = exportEvent(NAGIOS, 8001);
         String bobsCursor = as(Caller.ADMIN).queryParam("after", cursorAt(ADMIN, 0)).get(PATH).then().statusCode(200).extract().path("nextCursor");
         assertNotEquals(null, bobsCursor);
         String nagiosCursor = as(Caller.NAGIOS).queryParam("after", cursorAt(0)).get(PATH).then().statusCode(200).extract().path("nextCursor");
@@ -400,10 +406,10 @@ public class MyEventsResourceTest {
         String forged = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
                 EventCursor.encode(0, Instant.now()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         String otherListing = cursorCodec.seal(EventCursor.encode(0, Instant.now()), "referencing-documents|GEOMETRY|" + NAGIOS);
-        for (String bad : List.of(bobsCursor, altered, forged, otherListing)) {
-            as(Caller.NAGIOS).queryParam("after", bad).get(PATH).then().statusCode(400).contentType(Problem.MEDIA_TYPE)
-                    .body("type", equalTo(ProblemType.VALIDATION_FAILED.type()))
-                    .body("errors[0].field", equalTo("after")).body("errors[0].code", equalTo(FieldError.INVALID_CURSOR));
+        String preUpgrade = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+                ("v1.0." + Instant.now().toEpochMilli()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        for (String bad : List.of(bobsCursor, altered, forged, otherListing, preUpgrade)) {
+            assertExpiredWithAHeadCursor(bad, head);
         }
         // bob's cursor still opens for bob
         as(Caller.ADMIN).queryParam("after", bobsCursor).get(PATH).then().statusCode(200);
@@ -412,9 +418,37 @@ public class MyEventsResourceTest {
         assertEquals(nagiosCursor.length(), bobsCursor.length());
     }
 
+    /**
+     * A genuine cursor this server can no longer open (the site's key changed, or a pod ran without it) is 410
+     * cursor-expired with a head cursor sealed under the current key, never 400: a client that restarted at the head on
+     * 400 would silently lose the events in between. Negative control (recorded in the PR): with an unopenable cursor
+     * answered 400 invalid-cursor, as malformed input is, this test fails.
+     */
+    @Test
+    public void aCursorSealedUnderAnotherKeyIs410WithAHeadCursor() throws Exception {
+        long head = exportEvent(NAGIOS, 8101);
+        byte[] otherKey = new byte[32];
+        java.util.Arrays.fill(otherKey, (byte) 7);
+        CursorCodec previousKey = new CursorCodec(java.util.Optional.of(java.util.Base64.getEncoder().encodeToString(otherKey)));
+        String genuineButOld = previousKey.seal(EventCursor.encode(0, Instant.now()), EventCursor.context(NAGIOS.toString()));
+        assertEquals(cursorAt(0).length(), genuineButOld.length(), "the same form as a current cursor");
+        assertExpiredWithAHeadCursor(genuineButOld, head);
+    }
+
+    /** 410 cursor-expired whose head cursor opens for nagios at {@code head} and continues the poll. */
+    void assertExpiredWithAHeadCursor(String cursor, long head) throws Exception {
+        Response gone = as(Caller.NAGIOS).queryParam("after", cursor).get(PATH);
+        gone.then().statusCode(410).contentType(Problem.MEDIA_TYPE)
+                .body("type", equalTo(ProblemType.CURSOR_EXPIRED.type()))
+                .body("cursor", notNullValue());
+        String headCursor = gone.path("cursor");
+        assertEquals(head, open(headCursor).lastId(), "the caller's own head");
+        as(Caller.NAGIOS).queryParam("after", headCursor).get(PATH).then().statusCode(200);
+    }
+
     @Test
     public void anInvalidCursorAndAnInvalidLimitAreBothNamed() throws Exception {
-        Response r = as(Caller.NAGIOS).queryParam("after", "not-a-cursor").queryParam("limit", 0).get(PATH);
+        Response r = as(Caller.NAGIOS).queryParam("after", "not a cursor").queryParam("limit", 0).get(PATH);
         r.then().statusCode(400).body("errors.field", org.hamcrest.Matchers.containsInAnyOrder("limit", "after"));
     }
 }
