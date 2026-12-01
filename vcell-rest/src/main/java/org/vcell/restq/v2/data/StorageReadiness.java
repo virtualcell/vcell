@@ -34,6 +34,11 @@ public final class StorageReadiness implements AutoCloseable {
             this.reason = reason;
         }
 
+        /** DOWN without a probe, such as when the storage root is not configured. */
+        public static Result down(String reason) {
+            return new Result(false, reason);
+        }
+
         public boolean up() {
             return up;
         }

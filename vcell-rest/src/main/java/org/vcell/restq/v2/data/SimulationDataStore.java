@@ -4,6 +4,7 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 import cbit.vcell.modeldb.SimulationRep;
@@ -12,12 +13,17 @@ import cbit.vcell.server.SimulationExecutionStatusPersistent;
 import cbit.vcell.server.SimulationJobStatusPersistent;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
+import com.google.common.util.concurrent.ExecutionError;
+import com.google.common.util.concurrent.UncheckedExecutionException;
+import io.quarkus.scheduler.Scheduled;
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.eclipse.microprofile.metrics.Metadata;
+import org.eclipse.microprofile.metrics.MetricRegistry;
 import org.vcell.access.AccessPolicy;
 import org.vcell.api.dto.data.DatasetInfo;
 import org.vcell.api.dto.problem.ProblemType;
@@ -50,15 +56,18 @@ import org.vcell.util.document.User;
  *
  * <p><b>Storage</b> ({@link #datasetInfo}, {@link #resultsVersion}, step 6) is read only on {@link DataStorageWorkers}
  * (DM-9): {@code vcell.api.data.workers} threads, each request waiting at most {@code vcell.api.data.timeout}, then
- * {@code 503} with {@code Retry-After}; when every worker is busy, {@code 503} at once. Reads go through an in-process
- * {@code DataSetControllerImpl} with a {@code Cachetable} of {@code vcell.simdataCacheSize} bytes (DM-10, DM-19).
+ * {@code 503} with {@code Retry-After}; when every worker is busy, {@code 503} at once. A dataset that is not on primary
+ * storage also takes one of {@code vcell.api.data.secondary-workers} permits before it touches secondary storage, so a
+ * secondary stall cannot take the workers primary datasets need. Reads go through an in-process
+ * {@code DataSetControllerImpl} with a {@code Cachetable} of {@code vcell.api.data.cacheBytes} (DM-10, DM-19).
  *
  * <p><b>Caches</b> (§4.1): simulation rows (10,000, 10 minutes; a deleted simulation answers 404 within 10 minutes);
- * {@code DatasetInfo} by its {@code resultsVersion} and the named simulation (2,000, least recently used), so an unchanged
- * dataset costs two {@code stat}s and no parse; access decisions are {@link AccessPolicy}'s own (60 s).
+ * {@code DatasetInfo} by the named simulation and its {@code resultsVersion}, bounded by an estimate of its size
+ * ({@code vcell.api.data.info-cache-bytes}), loaded once for concurrent misses; access decisions are
+ * {@link AccessPolicy}'s own (60 s).
  *
- * <p>The beans of the data area are {@code @ApplicationScoped}, so a pod that never serves the data area never builds
- * the {@code DataSetControllerImpl}, its {@code Cachetable} or the worker pool (§3.2).
+ * <p>The data area's storage objects (the {@code DataSetControllerImpl}, its {@code Cachetable}, the worker pool and its
+ * metrics) are built on first use, so a pod that never serves the data area never builds them (§3.2).
  */
 @ApplicationScoped
 public class SimulationDataStore {
@@ -70,7 +79,14 @@ public class SimulationDataStore {
 
     static final long SIMULATION_ROWS = 10_000;
     static final Duration SIMULATION_ROW_TTL = Duration.ofMinutes(10);
-    static final long DATASET_INFOS = 2_000;
+
+    /** The estimated size of a cached {@code DatasetInfo}: a fixed part, and per saved time and per variable. */
+    static final int INFO_OVERHEAD_BYTES = 1_024;
+    static final int INFO_BYTES_PER_TIME = 24;
+    static final int INFO_BYTES_PER_VARIABLE = 256;
+
+    /** How long a saturation {@code WARN} is not repeated. */
+    static final Duration SATURATION_WARN_EVERY = Duration.ofMinutes(5);
 
     @Inject
     AccessPolicy accessPolicy;
@@ -78,8 +94,14 @@ public class SimulationDataStore {
     @Inject
     SimulationRestService simulations;
 
+    @Inject
+    MetricRegistry metrics;
+
     @ConfigProperty(name = "vcell.api.data.workers", defaultValue = "16")
     int workerCount;
+
+    @ConfigProperty(name = "vcell.api.data.secondary-workers", defaultValue = "4")
+    int secondaryWorkerCount;
 
     @ConfigProperty(name = "vcell.api.data.timeout", defaultValue = "30s")
     Duration timeout;
@@ -87,9 +109,20 @@ public class SimulationDataStore {
     @ConfigProperty(name = "vcell.api.data.health-timeout", defaultValue = "2s")
     Duration healthTimeout;
 
-    /** Bytes the {@code Cachetable} may hold, counted at 2,000 per dataset (DM-19). */
-    @ConfigProperty(name = "vcell.simdataCacheSize", defaultValue = "500000")
+    @ConfigProperty(name = "vcell.api.data.saturation-warn", defaultValue = "60s")
+    Duration saturationWarn;
+
+    /**
+     * Bytes the {@code Cachetable} may hold, counted at 2,000 per dataset (DM-19). Its own key, not the
+     * {@code vcell.simdataCacheSize} of the data service and the other legacy services, so this pod cannot take their
+     * 10,000,000 by accident.
+     */
+    @ConfigProperty(name = "vcell.api.data.cacheBytes", defaultValue = "500000")
     long cacheBytes;
+
+    /** Estimated bytes the {@code DatasetInfo} cache may hold. */
+    @ConfigProperty(name = "vcell.api.data.info-cache-bytes", defaultValue = "16000000")
+    long infoCacheBytes;
 
     /** The simulation's owner and scan count: what resolution needs of its row. */
     private static final class SimulationRow {
@@ -105,12 +138,12 @@ public class SimulationDataStore {
     private final Cache<KeyValue, SimulationRow> simulationRows = CacheBuilder.newBuilder()
             .maximumSize(SIMULATION_ROWS).expireAfterWrite(SIMULATION_ROW_TTL.toNanos(), TimeUnit.NANOSECONDS).build();
 
-    private final Cache<String, DatasetInfo> datasetInfos = CacheBuilder.newBuilder()
-            .maximumSize(DATASET_INFOS).recordStats().build();
-
+    private volatile Cache<String, DatasetInfo> datasetInfos;
     private volatile DataStorageWorkers workers;
     private volatile DatasetStorage storage;
     private volatile StorageReadiness readiness;
+    private volatile boolean metricsRegistered;
+    private volatile long lastSaturationWarn;
 
     // ------------------------------------------------------------------ resolution (database only)
 
@@ -155,50 +188,91 @@ public class SimulationDataStore {
 
     /**
      * The dataset's metadata (§2.7 steps 6-7): from the {@code DatasetInfo} cache when its {@code resultsVersion} is
-     * unchanged, else read from storage. One worker, one timeout, for the whole read.
+     * unchanged, else read from storage, once for all concurrent requests of the same version. One worker, one timeout,
+     * for the whole read.
      *
      * @throws ProblemException {@code no-results} when storage has no results files; {@code 503} (with
      *                          {@code Retry-After}) when storage is busy or does not answer in time
      */
     public DatasetInfo datasetInfo(ResolvedDataset dataset) throws DataAccessException {
         DatasetStorage store = storage();
-        return workers().call("dataset info of " + dataset, () -> {
+        Cache<String, DatasetInfo> infos = datasetInfos();
+        return onStorage(store, dataset, "dataset info of " + dataset, () -> {
             String version = version(store, dataset);
             String cacheKey = dataset.simulationKey() + "/" + version;
-            DatasetInfo cached = datasetInfos.getIfPresent(cacheKey);
-            if (cached != null) {
-                return cached;
+            try {
+                // single flight: concurrent misses of one key wait for the one load
+                return infos.get(cacheKey, () -> {
+                    DatasetStorage.StoredMetadata stored = store.read(dataset.dataIdentifier());
+                    return DatasetInfoMapper.toDto(dataset.simulationKey().toString(), dataset.jobIndex(),
+                            dataset.dataSimulationKey().toString(), version, dataset.resultsFinal(), stored.format,
+                            stored.times, stored.identifiers, stored.functions, stored.particles,
+                            stored.nfsimMolecularConfigurations);
+                });
+            } catch (ExecutionException | UncheckedExecutionException | ExecutionError e) {
+                throw unwrap(e);
             }
-            DatasetStorage.StoredMetadata stored = store.read(dataset.dataIdentifier());
-            DatasetInfo info = DatasetInfoMapper.toDto(dataset.simulationKey().toString(), dataset.jobIndex(),
-                    dataset.dataSimulationKey().toString(), version, dataset.resultsFinal(), stored.format, stored.times,
-                    stored.identifiers, stored.functions, stored.particles, stored.nfsimMolecularConfigurations);
-            datasetInfos.put(cacheKey, info);
-            return info;
         });
     }
 
     /**
-     * The dataset's {@code resultsVersion} alone (design §4.2: a conditional request costs the database steps and one
-     * {@code stat}, without reading {@code .functions}).
+     * The dataset's {@code resultsVersion} alone (design §4.2: a conditional request costs the database steps and a few
+     * {@code stat}s, without reading {@code .functions}).
      */
     public String resultsVersion(ResolvedDataset dataset) throws DataAccessException {
         DatasetStorage store = storage();
-        return workers().call("results version of " + dataset, () -> version(store, dataset));
+        return onStorage(store, dataset, "results version of " + dataset, () -> version(store, dataset));
     }
 
-    /** The readiness of primary simulation storage (§3.4, DM-23); bounded by {@code vcell.api.data.health-timeout}. */
+    /**
+     * The readiness of primary simulation storage (§3.4, DM-23); bounded by {@code vcell.api.data.health-timeout}. DOWN,
+     * with the reason, when the primary storage root is not configured.
+     */
     public StorageReadiness.Result storageReadiness() {
         StorageReadiness r = readiness;
         if (r == null) {
             synchronized (this) {
                 if (readiness == null) {
-                    readiness = StorageReadiness.ofRoot(primaryRoot(), healthTimeout);
+                    File root;
+                    try {
+                        root = primaryRoot();
+                    } catch (IllegalStateException e) {
+                        return StorageReadiness.Result.down(e.getMessage());
+                    }
+                    readiness = StorageReadiness.ofRoot(root, healthTimeout);
                 }
                 r = readiness;
             }
         }
         return r.check();
+    }
+
+    /**
+     * Logs a {@code WARN} when every storage worker has been busy for {@code vcell.api.data.saturation-warn} (a stall
+     * holding them, or more load than they serve), at most every five minutes. Exported continuously as the gauge
+     * {@code vcell_api_data_workers_saturated_seconds}. Not a readiness check (DM-23: readiness is primary storage only).
+     */
+    @Scheduled(identity = "data-storage-saturation", every = "15s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    void checkSaturation() {
+        DataStorageWorkers w = workers;
+        if (w == null) {
+            return;   // the data area has not been used here
+        }
+        Duration saturated = w.saturatedFor();
+        long now = System.nanoTime();
+        if (saturated.compareTo(saturationWarn) >= 0
+                && (lastSaturationWarn == 0 || now - lastSaturationWarn >= SATURATION_WARN_EVERY.toNanos())) {
+            lastSaturationWarn = now;
+            lg.warn("simulation storage: all {} workers busy for {} s ({} on secondary storage); data reads answer 503",
+                    w.size(), saturated.toSeconds(), w.busyOnSecondary());
+        }
+    }
+
+    /** Runs {@code read} on a worker, holding a secondary permit when the dataset is not on primary storage. */
+    private <T> T onStorage(DatasetStorage store, ResolvedDataset dataset, String what,
+                            java.util.concurrent.Callable<T> read) throws DataAccessException {
+        DataStorageWorkers w = workers();
+        return w.call(what, () -> store.onPrimary(dataset.dataIdentifier()) ? read.call() : w.onSecondary(what, read));
     }
 
     private static String version(DatasetStorage store, ResolvedDataset dataset) throws DataAccessException {
@@ -209,6 +283,14 @@ public class SimulationDataStore {
             throw noResults(dataset.simulationKey(), dataset.jobIndex());
         }
         return dataset.resultsVersion(fingerprint);
+    }
+
+    private static Exception unwrap(Throwable e) {
+        Throwable cause = e.getCause() == null ? e : e.getCause();
+        if (cause instanceof Error err) {
+            throw err;
+        }
+        return cause instanceof Exception ex ? ex : new IllegalStateException(cause);
     }
 
     // ------------------------------------------------------------------ helpers
@@ -237,18 +319,60 @@ public class SimulationDataStore {
         return latest;
     }
 
+    /** The estimated size of a cached {@code DatasetInfo}, in bytes. */
+    static int weigh(DatasetInfo info) {
+        long bytes = INFO_OVERHEAD_BYTES + (long) INFO_BYTES_PER_TIME * info.times().size()
+                + (long) INFO_BYTES_PER_VARIABLE * info.variables().size();
+        return (int) Math.min(Integer.MAX_VALUE, bytes);
+    }
+
+    private Cache<String, DatasetInfo> datasetInfos() {
+        Cache<String, DatasetInfo> c = datasetInfos;
+        if (c == null) {
+            synchronized (this) {
+                if (datasetInfos == null) {
+                    datasetInfos = CacheBuilder.newBuilder()
+                            .maximumWeight(infoCacheBytes)
+                            .weigher((String key, DatasetInfo info) -> weigh(info))
+                            .recordStats().build();
+                }
+                c = datasetInfos;
+            }
+        }
+        return c;
+    }
+
     private DataStorageWorkers workers() {
         DataStorageWorkers w = workers;
         if (w == null) {
             synchronized (this) {
                 if (workers == null) {
-                    workers = new DataStorageWorkers(workerCount, timeout, RETRY_AFTER_SECONDS);
-                    lg.info("data area: {} storage workers, {} ms timeout", workerCount, timeout.toMillis());
+                    workers = new DataStorageWorkers(workerCount, secondaryWorkerCount, timeout, RETRY_AFTER_SECONDS);
+                    lg.info("data area: {} storage workers ({} for secondary storage), {} ms timeout", workerCount,
+                            secondaryWorkerCount, timeout.toMillis());
+                    registerMetrics();
                 }
                 w = workers;
             }
         }
         return w;
+    }
+
+    /** Gauges of the worker pool, registered with the pool, so only pods that use the data area have them. */
+    private void registerMetrics() {
+        if (metricsRegistered) {
+            return;
+        }
+        metricsRegistered = true;
+        metrics.gauge(Metadata.builder().withName("vcell_api_data_workers_busy")
+                        .withDescription("Simulation storage reads in progress (stalled ones included).").build(),
+                () -> workers == null ? 0 : workers.busy());
+        metrics.gauge(Metadata.builder().withName("vcell_api_data_workers_secondary_busy")
+                        .withDescription("Simulation storage reads in progress on secondary storage.").build(),
+                () -> workers == null ? 0 : workers.busyOnSecondary());
+        metrics.gauge(Metadata.builder().withName("vcell_api_data_workers_saturated_seconds")
+                        .withDescription("Seconds every simulation storage worker has been busy; 0 when one is free.").build(),
+                () -> workers == null ? 0 : workers.saturatedFor().toSeconds());
     }
 
     private DatasetStorage storage() {
@@ -322,14 +446,24 @@ public class SimulationDataStore {
         }
     }
 
+    /** Drops the readiness check, so the next {@link #storageReadiness()} builds it again from the configuration. */
+    public void resetReadinessForTesting() {
+        synchronized (this) {
+            if (readiness != null) {
+                readiness.close();
+            }
+            readiness = null;
+        }
+    }
+
     /** Empties the caches of this store (not the {@code Cachetable} or the access policy's). */
     public void clearCachesForTesting() {
         simulationRows.invalidateAll();
-        datasetInfos.invalidateAll();
+        datasetInfos().invalidateAll();
     }
 
     /** The {@code DatasetInfo} cache's hit count. */
     public long datasetInfoHitsForTesting() {
-        return datasetInfos.stats().hitCount();
+        return datasetInfos().stats().hitCount();
     }
 }

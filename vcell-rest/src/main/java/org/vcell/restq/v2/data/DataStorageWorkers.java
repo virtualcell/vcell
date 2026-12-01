@@ -3,14 +3,15 @@ package org.vcell.restq.v2.data;
 import java.time.Duration;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadFactory;
-import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -28,31 +29,61 @@ import org.vcell.util.DataAccessException;
  *   <li><b>each read waits at most {@code timeout}</b>, then the request answers {@code 503 service-unavailable} with
  *       {@code Retry-After}. The worker is <b>not</b> interrupted (an interrupt cannot unblock a hard mount, and it
  *       would close the NIO channels a cached {@code SimulationData} shares); it stays busy until storage answers;</li>
- *   <li><b>when every worker is busy</b>, a read answers {@code 503} at once. There is no queue: a request never waits
- *       behind a stall, and stalled reads beyond the pool's size cost no thread.</li>
+ *   <li><b>when every worker is busy</b>, a read answers {@code 503} at once. There is no waiting: a request never
+ *       waits behind a stall, and stalled reads beyond the pool's size cost no thread;</li>
+ *   <li><b>reads that fall through to secondary storage</b> also take one of a smaller number of secondary permits
+ *       ({@link #secondary}): a stalled secondary server can hold at most that many workers, and the rest keep
+ *       serving datasets on primary storage.</li>
  * </ul>
- * Threads are daemons, created on first use, and live for the process.
+ *
+ * <p><b>Bound.</b> A read first takes one of {@code workers} permits ({@link Semaphore#tryAcquire()}, never waiting),
+ * then is handed to a fixed pool of as many threads with an unbounded queue. The permit is returned only when the read
+ * has finished, so at most {@code workers} reads are ever submitted and unfinished, and a submitted read never finds
+ * the pool full: no read is refused while a worker is idle (a {@code SynchronousQueue} could refuse one in the moment
+ * between a worker finishing a task and taking the next).
+ *
+ * <p><b>Saturation.</b> The time since every worker became busy is tracked ({@link #saturatedFor()}); the data store
+ * logs a {@code WARN} and exports it as a metric when it lasts. It is not a readiness check: readiness is about primary
+ * storage only (DM-23), and a pod whose workers are all held by a secondary stall still serves primary datasets once
+ * some are released.
+ *
+ * <p>Threads are daemons, created on first use, and live for the process.
  */
 public final class DataStorageWorkers implements AutoCloseable {
 
     private static final Logger lg = LogManager.getLogger(DataStorageWorkers.class);
 
-    private final ThreadPoolExecutor pool;
+    private final int size;
+    private final Semaphore permits;
+    private final Semaphore secondary;
+    private final int secondarySize;
+    private final ExecutorService pool;
     private final Duration timeout;
     private final int retryAfterSeconds;
+    /** {@code System.nanoTime()} when the last permit was taken, while none is free; 0 otherwise. */
+    private final AtomicLong saturatedSince = new AtomicLong();
 
     /**
      * @param workers           the number of threads (at least 1); also the most reads in progress at once
+     * @param secondaryWorkers  the most reads in progress at once that fall through to secondary storage (1 to workers)
      * @param timeout           the longest a request waits for its read
      * @param retryAfterSeconds the {@code Retry-After} of the {@code 503}
      */
-    public DataStorageWorkers(int workers, Duration timeout, int retryAfterSeconds) {
+    public DataStorageWorkers(int workers, int secondaryWorkers, Duration timeout, int retryAfterSeconds) {
         if (workers < 1) {
             throw new IllegalArgumentException("vcell.api.data.workers must be at least 1: " + workers);
+        }
+        if (secondaryWorkers < 1 || secondaryWorkers > workers) {
+            throw new IllegalArgumentException("vcell.api.data.secondary-workers must be 1 to vcell.api.data.workers ("
+                    + workers + "): " + secondaryWorkers);
         }
         if (timeout.isNegative() || timeout.isZero()) {
             throw new IllegalArgumentException("vcell.api.data.timeout must be positive: " + timeout);
         }
+        this.size = workers;
+        this.permits = new Semaphore(workers);
+        this.secondarySize = secondaryWorkers;
+        this.secondary = new Semaphore(secondaryWorkers);
         this.timeout = timeout;
         this.retryAfterSeconds = retryAfterSeconds;
         AtomicInteger n = new AtomicInteger();
@@ -61,10 +92,8 @@ public final class DataStorageWorkers implements AutoCloseable {
             t.setDaemon(true);
             return t;
         };
-        // core = max and a SynchronousQueue: a task is handed to an idle worker or to a new one up to the bound, and is
-        // otherwise rejected (AbortPolicy), never queued
-        this.pool = new ThreadPoolExecutor(workers, workers, 0L, TimeUnit.MILLISECONDS, new SynchronousQueue<>(), threads,
-                new ThreadPoolExecutor.AbortPolicy());
+        // permits <= threads, so the queue only ever holds a read for the moment a finished worker needs to take it
+        this.pool = Executors.newFixedThreadPool(workers, threads);
     }
 
     /**
@@ -75,12 +104,29 @@ public final class DataStorageWorkers implements AutoCloseable {
      * @throws DataAccessException         the read failed with a checked exception (wrapped unless it is one)
      */
     public <T> T call(String what, Callable<T> read) throws DataAccessException {
+        if (!permits.tryAcquire()) {
+            saturatedSince.compareAndSet(0, System.nanoTime());
+            lg.debug("simulation storage: all {} workers busy, refusing {}", size, what);
+            throw new ServiceUnavailableException("Simulation storage is busy. Try again later.", retryAfterSeconds, null);
+        }
+        if (permits.availablePermits() == 0) {
+            saturatedSince.compareAndSet(0, System.nanoTime());
+        } else {
+            saturatedSince.set(0);   // approximate by design: a metric, not a decision
+        }
         Future<T> future;
         try {
-            future = pool.submit(read);
-        } catch (RejectedExecutionException e) {
-            lg.warn("simulation storage: all {} workers busy, refusing {}", pool.getMaximumPoolSize(), what);
-            throw new ServiceUnavailableException("Simulation storage is busy. Try again later.", retryAfterSeconds, e);
+            future = pool.submit(() -> {
+                try {
+                    return read.call();
+                } finally {
+                    permits.release();
+                    saturatedSince.set(0);
+                }
+            });
+        } catch (RuntimeException e) {
+            permits.release();   // the pool was shut down
+            throw e;
         }
         try {
             return future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
@@ -108,19 +154,43 @@ public final class DataStorageWorkers implements AutoCloseable {
         }
     }
 
+    /**
+     * Runs {@code read}, already on a worker, holding a secondary permit: called by a read that has found its dataset is
+     * not on primary storage, so falls through to secondary storage.
+     *
+     * @throws ServiceUnavailableException every secondary permit is taken (secondary storage is slow or stalled)
+     */
+    public <T> T onSecondary(String what, Callable<T> read) throws Exception {
+        if (!secondary.tryAcquire()) {
+            lg.debug("secondary simulation storage: {} reads in progress, refusing {}", secondarySize, what);
+            throw new ServiceUnavailableException("Secondary simulation storage is busy. Try again later.", retryAfterSeconds, null);
+        }
+        try {
+            return read.call();
+        } finally {
+            secondary.release();
+        }
+    }
+
     /** The number of workers. */
     public int size() {
-        return pool.getMaximumPoolSize();
+        return size;
     }
 
-    /** The number of threads created so far (never more than {@link #size()}). */
-    public int threads() {
-        return pool.getPoolSize();
-    }
-
-    /** The number of workers running a read now, a stalled one included. */
+    /** The number of reads in progress, stalled ones included. */
     public int busy() {
-        return pool.getActiveCount();
+        return size - permits.availablePermits();
+    }
+
+    /** The number of reads in progress on secondary storage, stalled ones included. */
+    public int busyOnSecondary() {
+        return secondarySize - secondary.availablePermits();
+    }
+
+    /** How long every worker has been busy without a break; zero when one is free. */
+    public Duration saturatedFor() {
+        long since = saturatedSince.get();
+        return since == 0 || permits.availablePermits() > 0 ? Duration.ZERO : Duration.ofNanos(System.nanoTime() - since);
     }
 
     public Duration timeout() {

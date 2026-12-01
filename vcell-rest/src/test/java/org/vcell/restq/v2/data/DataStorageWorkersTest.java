@@ -51,7 +51,7 @@ public class DataStorageWorkersTest {
     }
 
     private DataStorageWorkers workers(int n) {
-        DataStorageWorkers w = new DataStorageWorkers(n, TIMEOUT, SimulationDataStore.RETRY_AFTER_SECONDS);
+        DataStorageWorkers w = new DataStorageWorkers(n, Math.min(n, 2), TIMEOUT, SimulationDataStore.RETRY_AFTER_SECONDS);
         closeables.add(w);
         return w;
     }
@@ -111,19 +111,55 @@ public class DataStorageWorkersTest {
             } finally {
                 requests.shutdownNow();
             }
-            assertEquals(2, w.threads(), "the pool is bounded: no thread beyond its size");
-            assertEquals(2, w.busy());
+            assertEquals(2, w.busy(), "the pool is bounded: no read beyond its size is in progress");
+            assertTrue(w.saturatedFor().compareTo(Duration.ZERO) > 0, "saturation is tracked");
         });
 
-        // storage answers: the stalled workers come back and serve again
+        // storage answers: the stalled workers return their permits when their reads end, and serve again. busy() counts
+        // permits, so once it is 0 a read is never refused (no window between a worker finishing and taking work)
         storageAnswers.countDown();
         assertTimeoutPreemptively(GUARD, () -> {
             while (w.busy() > 0) {
-                Thread.sleep(10);
+                Thread.onSpinWait();
             }
             assertEquals("ok", w.call("normal", () -> "ok"));
+            assertEquals("ok", w.call("normal", () -> "ok"));
         });
-        assertEquals(2, w.threads());
+        assertEquals(Duration.ZERO, w.saturatedFor());
+    }
+
+    /**
+     * A read submitted right after the previous one ended always gets a worker: with one worker, many reads in a row are
+     * never refused (a {@code SynchronousQueue} pool refuses some in the moment before the worker takes the next task).
+     */
+    @Test
+    public void aReadIsNeverRefusedWhileAWorkerIsIdle() throws Exception {
+        DataStorageWorkers w = workers(1);
+        assertTimeoutPreemptively(GUARD, () -> {
+            for (int i = 0; i < 20_000; i++) {
+                assertEquals(0, w.call("quick", () -> 0));
+            }
+        });
+    }
+
+    /** A read falling through to secondary storage holds a secondary permit; when all are held, it is refused at once. */
+    @Test
+    public void secondaryReadsAreCappedAndLeaveWorkersForPrimaryReads() throws Exception {
+        DataStorageWorkers w = workers(4);   // 2 secondary permits
+        assertTimeoutPreemptively(GUARD, () -> {
+            for (int i = 0; i < 2; i++) {
+                assertThrows(ServiceUnavailableException.class,
+                        () -> w.call("secondary", () -> w.onSecondary("secondary", this::stalledRead)));
+            }
+            assertEquals(2, w.busyOnSecondary());
+            long s = System.nanoTime();
+            ServiceUnavailableException capped = assertThrows(ServiceUnavailableException.class,
+                    () -> w.call("secondary", () -> w.onSecondary("secondary", this::stalledRead)));
+            assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - s) < TIMEOUT.toMillis(), "refused at once");
+            assertEquals(30, capped.retryAfterSeconds());
+            assertEquals(2, w.busy(), "the refused read gave its worker back");
+            assertEquals("primary", w.call("primary", () -> "primary"), "primary reads still get workers");
+        });
     }
 
     @Test
@@ -146,7 +182,9 @@ public class DataStorageWorkersTest {
 
     @Test
     public void settingsAreChecked() {
-        assertThrows(IllegalArgumentException.class, () -> new DataStorageWorkers(0, TIMEOUT, 30));
-        assertThrows(IllegalArgumentException.class, () -> new DataStorageWorkers(1, Duration.ZERO, 30));
+        assertThrows(IllegalArgumentException.class, () -> new DataStorageWorkers(0, 1, TIMEOUT, 30));
+        assertThrows(IllegalArgumentException.class, () -> new DataStorageWorkers(2, 3, TIMEOUT, 30));
+        assertThrows(IllegalArgumentException.class, () -> new DataStorageWorkers(2, 0, TIMEOUT, 30));
+        assertThrows(IllegalArgumentException.class, () -> new DataStorageWorkers(1, 1, Duration.ZERO, 30));
     }
 }

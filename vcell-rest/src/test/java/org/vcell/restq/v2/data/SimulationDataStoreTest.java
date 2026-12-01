@@ -10,8 +10,12 @@ import java.io.File;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -106,15 +110,18 @@ public class SimulationDataStoreTest {
         rows = new SimulationJobRows(agroalConnectionFactory);
         store.clearCachesForTesting();
         previousStorage = store.setStorageForTesting(new UntouchableStorage());
-        testWorkers = new DataStorageWorkers(2, Duration.ofMillis(300), SimulationDataStore.RETRY_AFTER_SECONDS);
+        testWorkers = new DataStorageWorkers(2, 1, Duration.ofMillis(300), SimulationDataStore.RETRY_AFTER_SECONDS);
         previousWorkers = store.setWorkersForTesting(testWorkers);
     }
 
     @AfterEach
     public void cleanup() throws Exception {
         store.setStorageForTesting(previousStorage);
-        store.setWorkersForTesting(previousWorkers);
+        DataStorageWorkers replaced = store.setWorkersForTesting(previousWorkers);
         testWorkers.close();
+        if (replaced != testWorkers) {
+            replaced.close();
+        }
         store.clearCachesForTesting();
         TestEndpointUtils.clearAllBioModelEntries(agroalConnectionFactory);
     }
@@ -293,10 +300,99 @@ public class SimulationDataStoreTest {
                 long s = System.nanoTime();
                 assertThrows(ServiceUnavailableException.class, () -> store.datasetInfo(d));
                 assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - s) < 300, "refused without waiting");
-                assertEquals(2, testWorkers.threads());
+                assertEquals(2, testWorkers.busy(), "the pool is bounded");
             });
         } finally {
             storageAnswers.countDown();
+        }
+    }
+
+    /**
+     * A stalled secondary server holds at most vcell.api.data.secondary-workers workers: with 4 workers and 2 secondary
+     * permits, requests for a dataset on secondary storage stall two workers, the next ones are refused at once, and a
+     * dataset on primary storage is still read.
+     */
+    @Test
+    public void aSecondaryStallDoesNotBlockAPrimaryRead() throws Exception {
+        KeyValue onSecondary = simulation(NAGIOS);
+        KeyValue onPrimary = simulation(NAGIOS);
+        ranWithData(NAGIOS, onSecondary, 16);
+        ranWithData(NAGIOS, onPrimary, 16);
+        ResolvedDataset secondaryDataset = store.resolve(NAGIOS, onSecondary, 0);
+        ResolvedDataset primaryDataset = store.resolve(NAGIOS, onPrimary, 0);
+        CountDownLatch secondaryAnswers = new CountDownLatch(1);
+        DataStorageWorkers four = new DataStorageWorkers(4, 2, Duration.ofMillis(300), SimulationDataStore.RETRY_AFTER_SECONDS);
+        store.setWorkersForTesting(four);
+        store.setStorageForTesting(new SecondaryStalledStorage(onSecondary, secondaryAnswers));
+        try {
+            assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+                for (int i = 0; i < 6; i++) {
+                    assertThrows(ServiceUnavailableException.class, () -> store.datasetInfo(secondaryDataset));
+                }
+                assertEquals(2, four.busyOnSecondary());
+                assertEquals(2, four.busy(), "the stalls hold only the secondary permits' workers");
+                DatasetInfo info = store.datasetInfo(primaryDataset);
+                assertEquals(onPrimary.toString(), info.simulationId(), "a primary dataset is still read");
+            });
+        } finally {
+            secondaryAnswers.countDown();
+        }
+    }
+
+    /** Primary storage answers; the one simulation on secondary storage stalls until released. */
+    static final class SecondaryStalledStorage implements DatasetStorage {
+        private final KeyValue onSecondary;
+        private final CountDownLatch secondaryAnswers;
+
+        SecondaryStalledStorage(KeyValue onSecondary, CountDownLatch secondaryAnswers) {
+            this.onSecondary = onSecondary;
+            this.secondaryAnswers = secondaryAnswers;
+        }
+
+        @Override
+        public boolean onPrimary(VCSimulationDataIdentifier id) {
+            return !id.getSimulationKey().equals(onSecondary);
+        }
+
+        @Override
+        public String fingerprint(VCSimulationDataIdentifier id) {
+            if (onPrimary(id)) {
+                return "log:1:1|functions:1:1";
+            }
+            while (true) {
+                try {
+                    secondaryAnswers.await();
+                    return "late";
+                } catch (InterruptedException ignored) {
+                    // a hard mount cannot be interrupted
+                }
+            }
+        }
+
+        @Override
+        public StoredMetadata read(VCSimulationDataIdentifier id) {
+            return new StoredMetadata(ResultsFormat.NONSPATIAL, new double[]{0, 1}, new DataIdentifier[0],
+                    new AnnotatedFunction[0], false, false);
+        }
+    }
+
+    // ------------------------------------------------------------------ readiness
+
+    @Test
+    public void readinessWithoutThePrimaryRootSettingIsDownWithTheReason() {
+        String property = PropertyLoader.primarySimDataDirInternalProperty;
+        String previous = System.getProperty(property);
+        System.clearProperty(property);
+        store.resetReadinessForTesting();
+        try {
+            StorageReadiness.Result r = store.storageReadiness();
+            assertTrue(!r.up());
+            assertTrue(r.reason().contains(property), r.reason());
+        } finally {
+            if (previous != null) {
+                System.setProperty(property, previous);
+            }
+            store.resetReadinessForTesting();
         }
     }
 
@@ -332,6 +428,59 @@ public class SimulationDataStoreTest {
         DatasetInfo fourth = store.datasetInfo(store.resolve(NAGIOS, sim, 0));
         assertEquals(3, storage.reads.get());
         assertNotEquals(third.resultsVersion(), fourth.resultsVersion());
+    }
+
+    /** Concurrent misses of one dataset version read storage once; every request gets that one answer. */
+    @Test
+    public void concurrentMissesReadStorageOnce() throws Exception {
+        KeyValue sim = simulation(NAGIOS);
+        ranWithData(NAGIOS, sim, 16);
+        ResolvedDataset d = store.resolve(NAGIOS, sim, 0);
+        int n = 6;
+        DataStorageWorkers wide = new DataStorageWorkers(n, 1, Duration.ofSeconds(5), SimulationDataStore.RETRY_AFTER_SECONDS);
+        store.setWorkersForTesting(wide);
+        CountingStorage storage = new CountingStorage("log:1:1|functions:1:1") {
+            @Override
+            public StoredMetadata read(VCSimulationDataIdentifier id) {
+                // hold the first read until every request has asked for the version, so all of them miss together
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+                while (fingerprints.get() < n && System.nanoTime() < deadline) {
+                    Thread.onSpinWait();
+                }
+                try {
+                    Thread.sleep(200);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return super.read(id);
+            }
+        };
+        store.setStorageForTesting(storage);
+        ExecutorService requests = Executors.newFixedThreadPool(n);
+        try {
+            List<Future<DatasetInfo>> answers = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                answers.add(requests.submit(() -> store.datasetInfo(d)));
+            }
+            DatasetInfo first = answers.get(0).get(10, TimeUnit.SECONDS);
+            for (Future<DatasetInfo> a : answers) {
+                assertEquals(first, a.get(10, TimeUnit.SECONDS));
+            }
+        } finally {
+            requests.shutdownNow();
+        }
+        assertEquals(n, storage.fingerprints.get(), "every request asked for the version");
+        assertEquals(1, storage.reads.get(), "one storage read for all concurrent misses");
+    }
+
+    @Test
+    public void theCacheWeighsByTimesAndVariables() throws Exception {
+        KeyValue sim = simulation(NAGIOS);
+        ranWithData(NAGIOS, sim, 16);
+        store.setStorageForTesting(new CountingStorage("log:1:1|functions:1:1"));
+        DatasetInfo info = store.datasetInfo(store.resolve(NAGIOS, sim, 0));
+        assertEquals(SimulationDataStore.INFO_OVERHEAD_BYTES + 2 * SimulationDataStore.INFO_BYTES_PER_TIME,
+                SimulationDataStore.weigh(info));
     }
 
     @Test
@@ -378,6 +527,11 @@ public class SimulationDataStoreTest {
     /** Fails the test if touched: resolution must not read storage. */
     static final class UntouchableStorage implements DatasetStorage {
         @Override
+        public boolean onPrimary(VCSimulationDataIdentifier id) {
+            throw new AssertionError("storage touched: onPrimary of " + id);
+        }
+
+        @Override
         public String fingerprint(VCSimulationDataIdentifier id) {
             throw new AssertionError("storage touched: fingerprint of " + id);
         }
@@ -389,13 +543,18 @@ public class SimulationDataStoreTest {
     }
 
     /** Answers a fixed fingerprint (null: no files) and counts its calls. */
-    static final class CountingStorage implements DatasetStorage {
+    static class CountingStorage implements DatasetStorage {
         volatile String fingerprint;
         final AtomicInteger fingerprints = new AtomicInteger();
         final AtomicInteger reads = new AtomicInteger();
 
         CountingStorage(String fingerprint) {
             this.fingerprint = fingerprint;
+        }
+
+        @Override
+        public boolean onPrimary(VCSimulationDataIdentifier id) {
+            return true;
         }
 
         @Override
@@ -418,6 +577,11 @@ public class SimulationDataStoreTest {
 
         StalledStorage(CountDownLatch storageAnswers) {
             this.storageAnswers = storageAnswers;
+        }
+
+        @Override
+        public boolean onPrimary(VCSimulationDataIdentifier id) {
+            return true;
         }
 
         @Override

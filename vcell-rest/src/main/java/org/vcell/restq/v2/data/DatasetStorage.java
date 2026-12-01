@@ -15,9 +15,17 @@ import org.vcell.util.DataAccessException;
 public interface DatasetStorage {
 
     /**
+     * Whether the dataset's {@code .log} is on primary storage (new-style name, or job 0's old-style one). Touches primary
+     * storage only, so a read can take a secondary permit ({@link DataStorageWorkers#onSecondary}) before it touches
+     * secondary storage.
+     */
+    boolean onPrimary(VCSimulationDataIdentifier id);
+
+    /**
      * The storage part of the results' version (design §4.2): the length and modification time of the job's {@code .log}
      * and {@code .functions}, found as {@code SimulationData} finds them (primary, then secondary; new-style names, then
-     * job 0's old-style ones). One directory lookup and two {@code stat}s; no file is read.
+     * job 0's old-style ones), and for non-spatial results also of the data file the {@code .log} names, which grows
+     * while the run is live when {@code .log} and {@code .functions} were written once at its start.
      *
      * @return null when storage has no results files for the dataset
      */

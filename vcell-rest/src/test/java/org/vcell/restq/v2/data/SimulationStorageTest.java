@@ -88,6 +88,84 @@ public class SimulationStorageTest {
         assertNotEquals(afterLog, storage.fingerprint(dataset(SIM, 0)));
     }
 
+    /** A non-spatial dataset as the solver writes it: .log and .functions once at the start, the data file growing. */
+    private File nonSpatial(String logContent, String dataFile) throws IOException {
+        Files.writeString(new File(userDir, "SimID_555_0_.log").toPath(), logContent);
+        Files.writeString(new File(userDir, "SimID_555_0_.functions").toPath(), "##---------------------------------------------\n");
+        File data = new File(userDir, dataFile);
+        Files.writeString(data.toPath(), "t:A:\n0.0 1.0\n");
+        return data;
+    }
+
+    /**
+     * During a live ODE/IDA run (also Langevin batch, an IDA log) .log and .functions are written once at the start and
+     * only the data file the .log names grows: the fingerprint must follow it, or the cached DatasetInfo and its times
+     * stay stale until the run ends.
+     */
+    @Test
+    public void aGrowingNonSpatialDataFileChangesTheFingerprint() throws Exception {
+        SimulationStorage storage = new SimulationStorage(root.toFile(), null, 500_000);
+        File ida = nonSpatial("IDAData logfile\nIDAData text format version 1\nSimID_555_0_.ida\nKeepMost 1000\n", "SimID_555_0_.ida");
+        File log = new File(userDir, "SimID_555_0_.log");
+        long logLength = log.length(), logModified = log.lastModified();
+        String before = storage.fingerprint(dataset(new KeyValue("555"), 0));
+        assertNotNull(before);
+
+        Files.writeString(ida.toPath(), "0.5 1.5\n", StandardOpenOption.APPEND);
+        assertEquals(logLength, log.length());
+        assertEquals(logModified, log.lastModified(), "the .log is unchanged");
+        assertNotEquals(before, storage.fingerprint(dataset(new KeyValue("555"), 0)), "the saved times grew");
+    }
+
+    @Test
+    public void aGrowingNFSimDataFileChangesTheFingerprint() throws Exception {
+        SimulationStorage storage = new SimulationStorage(root.toFile(), null, 500_000);
+        File gdat = nonSpatial("NFSimData logfile /some/run/dir/SimID_555_0_.gdat\n", "SimID_555_0_.gdat");
+        String before = storage.fingerprint(dataset(new KeyValue("555"), 0));
+        Files.writeString(gdat.toPath(), "0.5 1.5\n", StandardOpenOption.APPEND);
+        assertNotEquals(before, storage.fingerprint(dataset(new KeyValue("555"), 0)));
+    }
+
+    @Test
+    public void theNonSpatialDataFileIsTheOneTheLogNames() throws Exception {
+        assertEquals("SimID_1_0_.ida", logNames("IDAData logfile\nIDAData text format version 1\nSimID_1_0_.ida\n"));
+        assertEquals("SimID_1_0_.ode", logNames("ODEData logfile\nODEData binary format version 1\nSimID_1_0_.ode\r\n"));
+        assertEquals("SimID_1_0_.nc", logNames("NetCDFData logfile\nNetCDF\nSimID_1_0_.nc\n"));
+        assertEquals("SimID_1_0_.gdat", logNames("NFSimData logfile /run/dir/SimID_1_0_.gdat\n"));
+        assertNull(logNames("   0 SimID_1_0_0000.sim SimID_1_0_00.zip 0\n"), "spatial: the .log lists the times itself");
+        assertNull(logNames("IDAData logfile\n"), "truncated: no data file yet");
+    }
+
+    private String logNames(String content) throws Exception {
+        File log = new File(root.toFile(), "probe.log");
+        Files.writeString(log.toPath(), content);
+        return SimulationStorage.nonSpatialDataFile(log);
+    }
+
+    /**
+     * A user whose results are only on secondary storage (no primary directory): found there, as the RPC path finds them,
+     * and nothing is created on primary storage.
+     */
+    @Test
+    public void aUserOnlyOnSecondaryStorageIsReadWithoutCreatingDirectories() throws Exception {
+        File primary = new File(root.toFile(), "primary");
+        assertTrue(primary.mkdir());
+        SimulationStorage storage = new SimulationStorage(primary, root.toFile(), 500_000);
+        assertFalse(storage.onPrimary(dataset(SIM, 0)));
+        assertNotNull(storage.fingerprint(dataset(SIM, 0)));
+        DatasetStorage.StoredMetadata m = storage.read(dataset(SIM, 0));
+        assertArrayEquals(new double[]{0, 0.5, 1, 1.5, 2}, m.times);
+        assertFalse(new File(primary, "Administrator").exists(), "no primary user directory was created");
+    }
+
+    @Test
+    public void onPrimaryLooksOnlyAtPrimary() throws Exception {
+        SimulationStorage storage = new SimulationStorage(root.toFile(), new File(root.toFile(), "secondary"), 500_000);
+        assertTrue(storage.onPrimary(dataset(SIM, 0)));
+        assertFalse(storage.onPrimary(dataset(SIM, 1)));
+        assertFalse(storage.onPrimary(dataset(new KeyValue("123"), 0)));
+    }
+
     @Test
     public void noResultsFilesIsNoFingerprint() throws Exception {
         SimulationStorage storage = new SimulationStorage(root.toFile(), null, 500_000);
