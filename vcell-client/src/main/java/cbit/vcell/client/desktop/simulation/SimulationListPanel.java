@@ -10,6 +10,7 @@
 
 package cbit.vcell.client.desktop.simulation;
 import org.vcell.documentation.HelpIds;
+import org.vcell.util.gui.VCFileChooser;
 import cbit.vcell.client.laf.VCellFonts;
 import java.awt.BorderLayout;
 import java.awt.Component;
@@ -323,7 +324,7 @@ private File parseBatchInputFile(UserPreferences userPreferences, Map<Integer, M
 	// biomodelName + application name + simulation template name, located in the username/.vcell/batchdata folder
 	try {
 		File path = userPreferences.getCurrentDialogPath();
-		JFileChooser fileChooser = new JFileChooser(path);
+		JFileChooser fileChooser = new VCFileChooser(path);
 		FileNameExtensionFilter filter = new FileNameExtensionFilter("Batch processing input data", "dat");
 		fileChooser.setFileFilter(filter);
 		fileChooser.setFileSelectionMode(JFileChooser.FILES_ONLY);

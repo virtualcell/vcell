@@ -11,6 +11,7 @@
 package cbit.vcell.mapping.gui;
 
 import cbit.image.ImageException;
+import org.vcell.util.gui.VCFileChooser;
 import cbit.image.ImageFile;
 import cbit.image.VCImageUncompressed;
 import cbit.vcell.VirtualMicroscopy.ImageDataset;
@@ -55,7 +56,7 @@ public class PointSpreadFunctionManagement {
         this.simulationContext = argSimulationContext;
 
         //Create a file chooser
-        fc = new JFileChooser();
+        fc = new VCFileChooser();
         PointSpreadFunctionDataFilter filter = new PointSpreadFunctionDataFilter();
         fc.setFileFilter(filter);
     }

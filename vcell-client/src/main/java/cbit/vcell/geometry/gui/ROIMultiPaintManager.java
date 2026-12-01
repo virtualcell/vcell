@@ -11,6 +11,7 @@
 package cbit.vcell.geometry.gui;
 
 import org.vcell.documentation.HelpButton;
+import org.vcell.util.gui.VCFileChooser;
 import org.vcell.documentation.HelpContext;
 import org.vcell.documentation.HelpIds;
 import cbit.image.*;
@@ -925,7 +926,7 @@ public static void blur( short[] ins, short[] outs, int width, int height, int r
 		JButton importJButton = new JButton("Import stl...");
 		importJButton.addActionListener(new ActionListener() {
 			public void actionPerformed(ActionEvent e) {
-				JFileChooser importJFC = new JFileChooser(ClientRequestManager.getPreferredPath(UserPreferences.getLastUserPreferences()));
+				JFileChooser importJFC = new VCFileChooser(ClientRequestManager.getPreferredPath(UserPreferences.getLastUserPreferences()));
 				importJFC.setDialogTitle("Choose .stl file(s) to import");
 				importJFC.setMultiSelectionEnabled(true);
 				int result = importJFC.showOpenDialog(overlayEditorPanelJAI);
