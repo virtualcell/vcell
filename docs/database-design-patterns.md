@@ -378,6 +378,13 @@ document, the v2 document status views list the simulations it links, with their
 (one statement: `vc_biomodelsim` / `vc_mathmodelsim` by document key joined to `vc_simulation` and `vc_userinfo`, bind
 parameters, no CLOB read); that read decides nothing about access.
 
+After access is decided on the simulation a caller names, v1 and v2 run control and status act on its **data
+simulation** with `DataSimulationDbDriver` (vcell-server; run-control design §2.9): its `parentSimRef` when the parent
+row exists and has the same `ownerRef`, else itself, one hop (the save path never chains parents). One statement,
+`vc_simulation` joined to itself by primary key, the key bound as a number, no CLOB read, the same SQL on Oracle and
+PostgreSQL; no index needed. Tests: `DataSimulationDbDriverSqlTest` (Oracle_IT, Oracle and PostgreSQL). It decides
+nothing about access either.
+
 ### Curation Status (VersionFlag)
 
 Indicates model maturity, **not** access control:
