@@ -84,7 +84,7 @@ public class ApiAreaSwitchTest {
 
     @Test
     public void healthReadinessIsTheDatabaseAndLivenessIsTheProcess() {
-        AreaSwitchSupport.assertHealth();
+        AreaSwitchSupport.assertHealth(true);
     }
 
     @Test

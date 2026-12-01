@@ -1,6 +1,7 @@
 package org.vcell.restq.v2;
 
 import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -106,13 +107,18 @@ final class AreaSwitchSupport {
         return response;
     }
 
-    /** Readiness is the database check only and UP; liveness has no check but the process and is UP (DM-23). */
-    static void assertHealth() {
+    /**
+     * Readiness is the database and primary simulation storage, both UP, storage probed only where the data area is
+     * served ({@code dataServed}); liveness has no check but the process and is UP (DM-23).
+     */
+    static void assertHealth(boolean dataServed) {
         given().get("/q/health/ready").then().statusCode(200)
                 .body("status", equalTo("UP"))
-                .body("checks.name", equalTo(List.of("database")))
-                .body("checks[0].status", equalTo("UP"))
-                .body("checks[0].data.kind", equalTo("postgres"));
+                .body("checks.name", containsInAnyOrder("database", "simulation-storage"))
+                .body("checks.find { it.name == 'database' }.status", equalTo("UP"))
+                .body("checks.find { it.name == 'database' }.data.kind", equalTo("postgres"))
+                .body("checks.find { it.name == 'simulation-storage' }.status", equalTo("UP"))
+                .body("checks.find { it.name == 'simulation-storage' }.data.served", equalTo(dataServed));
         given().get("/q/health/live").then().statusCode(200)
                 .body("status", equalTo("UP"))
                 .body("checks", equalTo(List.of()));
