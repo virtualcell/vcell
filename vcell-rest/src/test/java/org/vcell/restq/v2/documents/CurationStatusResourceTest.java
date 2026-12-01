@@ -451,6 +451,118 @@ public class CurationStatusResourceTest {
                 () -> databaseServer().curate(NAGIOS, archiveSpec(kind, viaV2)), "RPC refuses a repeated archive");
     }
 
+    // ------------------------------------------------------------------ races (DbDriver.curate's compare-and-set)
+
+    /**
+     * A curator publishes the version while the owner's archive is between its read and its update. A transaction
+     * holds the row with an uncommitted {@code versionFlag = published}; the PUT reads 'current' (the committed value),
+     * then its update waits for the row lock; the publish commits; the update re-checks its condition, matches no
+     * row, and the archive is refused. The version stays published (not turned back into archived), the cached VCML
+     * row stays (the archive's delete was rolled back with it), and the answer is 409, a step back (§2.7).
+     */
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    public void anArchiveThatLosesTheRaceToAPublishIs409AndDoesNotOverwriteIt(Kind kind) throws Exception {
+        KeyValue key = document(kind, NAGIOS);
+        Response response = putWhileAnotherTransactionSets(kind, key, VersionFlag.Published);
+        assertProblem(response, 409, ProblemType.CURATION_TRANSITION);
+        assertEquals(VersionFlag.Published.getIntValue(), versionFlag(kind, key), "the publish is not overwritten");
+        assertEquals(1, cachedVcmlRows(kind, key), "the refused archive deleted nothing");
+    }
+
+    /** The same race lost to another archive: the state asked for is stored, so 200 (the PUT is repeatable). */
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    public void anArchiveThatLosesTheRaceToAnotherArchiveIs200(Kind kind) throws Exception {
+        KeyValue key = document(kind, NAGIOS);
+        Response response = putWhileAnotherTransactionSets(kind, key, VersionFlag.Archived);
+        response.then().statusCode(200).body("state", equalTo("archived"));
+        assertEquals(VersionFlag.Archived.getIntValue(), versionFlag(kind, key));
+    }
+
+    /** Two archives of one version at once: both answer 200 (one archives, the other finds it archived), nothing breaks. */
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    public void twoArchivesAtOnceBothAnswer200(Kind kind) throws Exception {
+        KeyValue key = document(kind, NAGIOS);
+        RequestSpecification first = as(Caller.BOB);
+        RequestSpecification second = as(Caller.BOB);
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Future<Response> a = pool.submit(() -> {
+                start.await();
+                return first.contentType(ContentType.JSON).body("{\"state\":\"archived\"}").put(kind.path(key));
+            });
+            java.util.concurrent.Future<Response> b = pool.submit(() -> {
+                start.await();
+                return second.contentType(ContentType.JSON).body("{\"state\":\"archived\"}").put(kind.path(key));
+            });
+            start.countDown();
+            for (java.util.concurrent.Future<Response> f : java.util.List.of(a, b)) {
+                f.get(60, java.util.concurrent.TimeUnit.SECONDS).then().statusCode(200).body("state", equalTo("archived"));
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(VersionFlag.Archived.getIntValue(), versionFlag(kind, key));
+        assertEquals(0, cachedVcmlRows(kind, key), "the winning archive deleted the cached VCML row");
+    }
+
+    /**
+     * PUTs 'archived' as the owner while another transaction holds the version's row with an uncommitted
+     * {@code versionFlag = flag}; commits that transaction once the PUT's update is waiting for the row lock
+     * (PostgreSQL's pg_stat_activity), and returns the PUT's response.
+     */
+    private Response putWhileAnotherTransactionSets(Kind kind, KeyValue key, VersionFlag flag) throws Exception {
+        RequestSpecification owner = as(Caller.BOB);
+        Object lock = new Object();
+        Connection holder = agroalConnectionFactory.getConnection(lock);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            holder.setAutoCommit(false);
+            try (PreparedStatement ps = holder.prepareStatement("UPDATE " + kind.table + " SET versionFlag = ? WHERE id = ?")) {
+                ps.setInt(1, flag.getIntValue());
+                ps.setLong(2, Long.parseLong(key.toString()));
+                assertEquals(1, ps.executeUpdate());
+            }
+            java.util.concurrent.Future<Response> put = pool.submit(() ->
+                    owner.contentType(ContentType.JSON).body("{\"state\":\"archived\"}").put(kind.path(key)));
+            long deadline = System.currentTimeMillis() + 30_000;
+            while (!aSessionWaitsForARowLock()) {
+                if (put.isDone()) {
+                    holder.rollback();
+                    throw new AssertionError("the PUT finished without waiting for the row: " + put.get().asString());
+                }
+                if (System.currentTimeMillis() > deadline) {
+                    throw new AssertionError("the PUT's update never waited for the row lock");
+                }
+                Thread.sleep(50);
+            }
+            holder.commit();
+            return put.get(60, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+            agroalConnectionFactory.release(holder, lock);
+        }
+    }
+
+    private boolean aSessionWaitsForARowLock() throws SQLException {
+        Object lock = new Object();
+        Connection con = agroalConnectionFactory.getConnection(lock);
+        try (PreparedStatement ps = con.prepareStatement(
+                "SELECT COUNT(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE 'UPDATE%versionFlag%'")) {
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                int waiting = rs.getInt(1);
+                con.commit();
+                return waiting > 0;
+            }
+        } finally {
+            agroalConnectionFactory.release(con, lock);
+        }
+    }
+
     private CurateSpec archiveSpec(Kind kind, KeyValue key) throws Exception {
         if (kind == Kind.BIOMODEL) {
             BioModelInfo info = databaseServer().getBioModelInfo(NAGIOS, key);

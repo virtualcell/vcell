@@ -44,7 +44,10 @@ import org.vcell.util.document.VersionableType;
  *       so the archive rule lives in one place ({@code DbDriver.curate}: owner only, from {@code current} only).
  *       That method sets {@code versionFlag} and deletes the version's cached VCML row
  *       ({@code vc_biomodelxml} / {@code vc_mathmodelxml}) in one transaction ({@code DBTopLevel.curate}), as
- *       docs/database-design-patterns.md "Cached VCML" requires of an in-place edit of a saved version.</li>
+ *       docs/database-design-patterns.md "Cached VCML" requires of an in-place edit of a saved version. Its update
+ *       is a compare-and-set on the flag it read, so a lost race is refused, never applied: lost to another
+ *       archive, this answers 200 (the state asked for is stored); lost to a curator's publish, 409
+ *       {@code curation-transition}.</li>
  *   <li>{@code published} is never accepted (Q-2): a curator publishes through the publication workflow. It and any
  *       backward step answer 409 {@code curation-transition}, with a {@code detail} naming the allowed step.
  *       {@link CurateSpec#PUBLISH} is never sent from here.</li>
@@ -142,16 +145,23 @@ public class CurationStatusService {
         try {
             databaseServer.curate(caller, spec);
         } catch (DataAccessException e) {
-            // A concurrent archive of the same version wins the race: DbDriver.curate then refuses ours because the
-            // version is no longer current. The state asked for is the state now stored, so the PUT stays repeatable.
+            // DbDriver.curate refuses an archive whose version stopped being current after it was read (its update is
+            // a compare-and-set on versionFlag). Lost to a concurrent archive: the state asked for is stored, so 200
+            // and the PUT stays repeatable. Lost to a curator's publish: 'archived' is now a step back (§2.7), 409.
+            // Anything else (the version is still current) was a real failure and stays 500.
             DocumentCurationRow.Row now = readRow(type, key);
             if (now == null) {
                 throw notFound(type, id);
             }
-            if (CurationStatusMapper.stateOf(now.versionFlag()) != CurationState.ARCHIVED) {
-                throw e;
+            CurationState stored = CurationStatusMapper.stateOf(now.versionFlag());
+            if (stored == CurationState.ARCHIVED) {
+                return CurationStatusMapper.toDto(now.versionFlag());
             }
-            return CurationStatusMapper.toDto(now.versionFlag());
+            if (stored == CurationState.PUBLISHED) {
+                throw new ProblemException(ProblemType.CURATION_TRANSITION, String.format(BACKWARD_DETAIL, type.label, id,
+                        stored.value(), CurationState.ARCHIVED.value()));
+            }
+            throw e;
         }
         lg.info("curation: {} {} current -> archived by user {} ({})", type.label, id, caller.getName(), caller.getID());
         return CurationStatusMapper.toDto(requireRow(type, key).versionFlag());
