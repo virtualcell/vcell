@@ -929,10 +929,12 @@ leave open (defaults taken; the lead architect may overturn any):
 - **The cursor's issue time.** A new cursor is issued at the database clock now, except while a client is catching up
   (`hasMore`): then it keeps the old cursor's issue time, because the unread events after it are as old as that and the
   cleanup deletes them on their own age. A cursor dated more than a minute after the database clock was not made here:
-  `400 invalid-cursor`. An expired cursor (older than `vcell.eventlog.retention` (24 h) minus the settle window) is `410
-  cursor-expired`; the head cursor is the problem's new **`cursor`** member (`Problem.cursor`, additive, null on every
-  other problem; the open item of §2.2's "As built in step 4"). **`vcell.eventlog.retention` must not exceed the
-  cleanup's retention (3c)**, or a valid cursor could point past deleted events.
+  `400 invalid-cursor`. An expired cursor (older than `vcell.eventlog.retention` (23 h 59 min) minus the settle window) is
+  `410 cursor-expired`; the head cursor is the problem's new **`cursor`** member (`Problem.cursor`, additive, null on every
+  other problem; the open item of §2.2's "As built in step 4"). **`vcell.eventlog.retention` must stay at least a
+  minute under the cleanup's retention (3c, 24 h)**, or a valid cursor could point past deleted events; vcell-rest
+  refuses to start otherwise (below).
+- **The every-user branch** also requires `eventType = 'announcement'` (below).
 - **Rows the reader cannot use.** A row of an `eventType` this server does not know (a newer writer's) or with a payload
   it cannot read is left out (the latter logged at WARN at most once a minute); the cursor still moves past it.
 - **Time.** The clock is the database's `current_timestamp`, read in the JVM's zone, as `insertDate` is written and read;
@@ -971,10 +973,44 @@ leave open (defaults taken; the lead architect may overturn any):
   name pyvcell #76 checks), listed in `GET /api/v2/capabilities` from this PR on (§4.1). No desktop reads it yet (step
   8). `simulation-job` events appear only once sched writes them (3b), and `vc_eventlog` and `vc_announcement` must be
   applied before an image with this step serves #9–#11.
+- **Review of #2340 (pre-merge), changes.** No path to another user's or another site's events was found. Changed:
+  - **One clock and a retention margin.** The cleanup (3c, `EventLogCleanup`) takes its cutoff from the database clock
+    (`AdminDBTopLevel.databaseNow()`, what the reader uses), not the JVM's. vcell-rest refuses to start unless
+    `vcell.eventlog.retention` ≤ `vcell.eventlog.cleanup.retention` − 1 min (`EventLogSettingsCheck`); defaults: read
+    retention **23 h 59 min**, cleanup **24 h**. Otherwise a cursor the reader still accepts could point past deleted
+    events, and the client would miss them without a `410`.
+  - **The export writer is off the controller's lock.** `ServerExportEventController.fireExportEvent` hands the event to
+    one writer thread (a bounded queue, order kept per job and overall; a full queue drops the event as lost, never
+    blocks the export) and returns. Its failures are logged only by its own once-a-minute loss log
+    (`AdminDBTopLevel.insertEvent(..., logFailure = false)`); other callers of `insertEvent` still log each failure.
+  - **Every-user events must be announcements.** The poll's `ownerRef IS NULL` branch also requires
+    `eventType = 'announcement'`, so a future writer that inserts a null owner by mistake cannot broadcast its event.
+  - **The head query's plan** is checked like the poll's (`EventLogSqlTest.headPlanIsADescendingPrimaryKeyScan`).
+- **Daylight-saving fall-back.** `insertDate` is New York wall-clock time with no zone. In the hour after the clocks go
+  back (first Sunday of November), the wall-clock hour 01:00–02:00 happens twice and both passes store the same times.
+  Java reads such a repeated time as the *second* pass (standard time: `Timestamp.valueOf("2026-11-01 01:30:00")` in
+  New York is 06:30Z, checked on JDK 17), so events written in the first pass look up to an hour in the future. The
+  settle cut holds the page at the first of them until the database clock passes it, so **delivery can stall for up to
+  an hour once a year**. Nothing is lost: the events are delivered, in order, once the clock passes them. (In spring the clocks skip an hour; events only look an hour older, which shortens
+  their remaining retention by that hour.) The full fix is storing `insertDate` in UTC, a later decision for the lead
+  architect, since sched's job rows use the same convention.
+- **What the settle window assumes.** A writer commits within the settle window (5 s) after it takes its event's id,
+  because the id (and, with it, `insertDate`) is assigned at the insert and the reader passes ids older than the window.
+  True for every writer: sched (3b) inserts the event as the last statement of a short status transaction; the
+  announcement endpoints insert it just before their commit; the export writer commits each event alone. A writer that
+  held a transaction open longer after its insert could have its event skipped. **PostgreSQL caveat:** there
+  `current_timestamp` is the *transaction's* start time, not the statement's, so a transaction that ran a while before
+  inserting its event writes an `insertDate` that much older and eats into the window; on Oracle it is the statement's
+  time. The writers above open their transaction right before their few statements, so the difference is milliseconds.
+- **`simulations.runs` must not reach a site before 3b and the DDL.** The feature group tells a client to use v2 for
+  run control, status, jobs and events together. An image that lists it must not be deployed to a site until sched there
+  writes `simulation-job` events (3b, merged) and both `vc_eventlog` and `vc_announcement` are applied; otherwise a
+  switched client would see no job events, or `500` from the events and announcement endpoints.
 - **Tests:** `EventLogSqlTest` (Oracle_IT, Oracle and PostgreSQL: late commit and the settle window, a lower id with a
-  later date, head/limit/`hasMore`, the time zone, the announcement's transaction, the poll's plan), `EventLogPayloadsTest`,
-  `EventPollMapperTest` (Fast), `MyEventsResourceTest`, `AnnouncementResourceTest`, `ExportEventLogWriterTest`
-  (`@QuarkusTest`). Negative controls are recorded in the PR.
+  later date, head/limit/`hasMore`, the time zone, the announcement's transaction, a null-owner event that is not an announcement, the poll's and the head's plans),
+  `EventLogPayloadsTest`,
+  `EventPollMapperTest` (Fast), `MyEventsResourceTest`, `AnnouncementResourceTest`, `ExportEventLogWriterTest`,
+  `EventLogSettingsCheckTest`, `EventLogCleanupTest.theCutoffIsTheDatabaseClockMinusTheRetention` (`@QuarkusTest`). Negative controls are recorded in the PR.
 
 ---
 

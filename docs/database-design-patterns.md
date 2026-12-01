@@ -1277,6 +1277,14 @@ logon trigger. Free 23 has Enterprise features, so it cannot show an SE2-only fa
   undo dropped it.
 - A run with a PDB that doesn't exist stopped at the first statement (ORA-65011), exit 1.
 
+Re-rehearsed 2026-12-01 after review of #2340 (finding 6), on a fresh `gvenzl/oracle-free:23-slim-faststart`, with the
+script above: its index check now matches `ANNOUNCEMENT_SITE` by name **and** table (`VC_ANNOUNCEMENT`), as the
+undo's post-check does. Negative case first: with an index of that name on another `VCELL` table, the apply created the
+table and then stopped at the index with ORA-00955, exit 1, instead of reporting the index skipped; the undo dropped the
+table and reported 0 remaining. Then the full sequence above again: apply (created both, exit 0), re-apply (skipped
+both), `vcell_service` checks (ORA-00001 on a second row for one site), undo (0 remaining), undo again (`absent`),
+apply after undo, `vcell_service` again, undo, and an unknown PDB (ORA-65011, exit 1); every step as before.
+
 Run as SYSDBA inside the `oracle-database` container (rule 4):
 `sudo docker exec -it oracle-database sqlplus / as sysdba @/tmp/vc_announcement_apply_sysdba.sql ORCLPDB1`
 
@@ -1284,7 +1292,8 @@ Run as SYSDBA inside the `oracle-database` container (rule 4):
 -- vc_announcement (API v2 Phase 5 step 7) on the shared VCELL schema.
 -- Run as SYSDBA inside the oracle-database container:  sqlplus / as sysdba @/tmp/vc_announcement_apply_sysdba.sql ORCLPDB1
 -- (rehearsal: FREEPDB1). docs/database-design-patterns.md, "Shared database", rule 4; docs/api-v2-run-control-design.md §3.2.
--- Re-runnable: the table and the index are created only if absent (by name, owner VCELL); the grant is idempotent.
+-- Re-runnable: the table and the index are created only if absent (by name and owner VCELL; the index also by its
+-- table, VC_ANNOUNCEMENT); the grant is idempotent.
 -- Plain CREATE UNIQUE INDEX on a new, empty table (prod is 19c SE2: no ONLINE). No foreign key; no CLOB.
 WHENEVER SQLERROR EXIT FAILURE ROLLBACK
 SET LINESIZE 200
@@ -1301,7 +1310,7 @@ COLUMN index_name FORMAT A20
 SELECT owner, table_name FROM dba_tables
  WHERE owner = 'VCELL' AND table_name = 'VC_ANNOUNCEMENT' AND dropped = 'NO';
 SELECT index_name, table_name FROM dba_indexes
- WHERE owner = 'VCELL' AND index_name = 'ANNOUNCEMENT_SITE' AND dropped = 'NO';
+ WHERE owner = 'VCELL' AND index_name = 'ANNOUNCEMENT_SITE' AND table_name = 'VC_ANNOUNCEMENT' AND dropped = 'NO';
 
 DECLARE
   PROCEDURE create_if_absent(p_kind VARCHAR2, p_name VARCHAR2, p_ddl VARCHAR2) IS
@@ -1310,7 +1319,10 @@ DECLARE
     IF p_kind = 'TABLE' THEN
       SELECT COUNT(*) INTO n FROM dba_tables WHERE owner = 'VCELL' AND table_name = p_name AND dropped = 'NO';
     ELSE
-      SELECT COUNT(*) INTO n FROM dba_indexes WHERE owner = 'VCELL' AND index_name = p_name AND dropped = 'NO';
+      -- by name AND table: an index of that name on another table is not taken for ours (the CREATE then stops at
+      -- ORA-00955 instead of reporting it skipped)
+      SELECT COUNT(*) INTO n FROM dba_indexes
+       WHERE owner = 'VCELL' AND index_name = p_name AND table_name = 'VC_ANNOUNCEMENT' AND dropped = 'NO';
     END IF;
     IF n > 0 THEN
       DBMS_OUTPUT.PUT_LINE('skipped ' || p_name || ': it already exists');
@@ -1382,7 +1394,8 @@ END;
 /
 -- Post-check (read-only): nothing of it is left outside the recycle bin
 SELECT (SELECT COUNT(*) FROM dba_tables  WHERE owner = 'VCELL' AND table_name = 'VC_ANNOUNCEMENT' AND dropped = 'NO')
-     + (SELECT COUNT(*) FROM dba_indexes WHERE owner = 'VCELL' AND index_name = 'ANNOUNCEMENT_SITE' AND dropped = 'NO') AS remaining
+     + (SELECT COUNT(*) FROM dba_indexes WHERE owner = 'VCELL' AND index_name = 'ANNOUNCEMENT_SITE'
+                                           AND table_name = 'VC_ANNOUNCEMENT' AND dropped = 'NO') AS remaining
   FROM dual;
 EXIT
 ```
