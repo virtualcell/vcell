@@ -116,7 +116,7 @@ public class CapabilitiesResourceTest {
         as(Caller.ANONYMOUS).get(PATH).then().statusCode(200).contentType(ContentType.JSON)
                 .body("serverVersion", equalTo("8.0.0"))    // %test.vcell.softwareVersion
                 .body("areas", equalTo(List.of("core", "data")))    // vcell.api.areas default
-                .body("featureGroups", equalTo(List.of("documents.curation", "documents.geometries", "documents.references", "simulations.runs",
+                .body("featureGroups", equalTo(List.of("documents.access", "documents.curation", "documents.geometries", "documents.references", "simulations.runs",
                         "users.preferences")));
     }
 

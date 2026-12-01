@@ -19,6 +19,9 @@ public final class ApiV2 {
     /** Swagger tag of geometries: what uses them (style guide §5.1: "Geometries"). */
     public static final String TAG_GEOMETRIES = "Geometries";
 
+    /** Swagger tag of images: who may read them (style guide §5.1: "Images"). */
+    public static final String TAG_IMAGES = "Images";
+
     /** Swagger tag of field data: what uses it (style guide §5.1: "Field data"). */
     public static final String TAG_FIELD_DATA = "Field data";
 
