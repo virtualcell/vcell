@@ -99,26 +99,8 @@ final class RunTasks {
      * removed), so a listing never fails.
      */
     static int runOfTask(int jobIndex, int taskID, java.util.Date submitDate, List<SimulationJobQuery.Job0Task> job0Tasks) {
-        if (jobIndex == 0 || job0Tasks == null || submitDate == null) {
-            return runOf(taskID);
-        }
-        long submitted = Math.floorDiv(submitDate.getTime(), 1000L);
-        SimulationJobQuery.Job0Task start = null;
-        for (SimulationJobQuery.Job0Task t : job0Tasks) {
-            long s = Math.floorDiv(t.submitDate().getTime(), 1000L);
-            if (s > submitted) {
-                continue;
-            }
-            if (start == null) {
-                start = t;
-                continue;
-            }
-            long best = Math.floorDiv(start.submitDate().getTime(), 1000L);
-            if (s > best || (s == best && t.taskID() > start.taskID())) {
-                start = t;
-            }
-        }
-        return start == null ? runOf(taskID) : runOf(start.taskID());
+        // shared with sched's event writer (docs/sched-event-log-proposal.md §3.4)
+        return org.vcell.api.mapping.simulations.SimulationJobMapper.runOfTask(jobIndex, taskID, submitDate, job0Tasks);
     }
 
     /** True when every member has ended (completed, stopped or failed). */

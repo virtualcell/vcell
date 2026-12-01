@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.SerializerProvider;
 import com.fasterxml.jackson.databind.module.SimpleModule;
 import com.fasterxml.jackson.databind.ser.std.StdSerializer;
 import jakarta.ws.rs.ext.Provider;
+import org.vcell.api.mapping.events.WireJson;
 import org.vcell.util.document.KeyValue;
 
 import java.io.IOException;
@@ -16,6 +17,9 @@ public class ObjectMapperCustomizer implements io.quarkus.jackson.ObjectMapperCu
 
     @Override
     public void customize(ObjectMapper objectMapper) {
+        // the shared wire settings (Quarkus's defaults already; applied so that sched's event payloads, written with
+        // WireJson.MAPPER, and this mapper cannot drift apart: docs/sched-event-log-proposal.md §3.4)
+        WireJson.configure(objectMapper);
         SimpleModule myModule = new SimpleModule();
         myModule.addSerializer(KeyValue.class, new KeyValueSerializer());
         myModule.addSerializer(Expression.class, new ExpressionSerializer());
