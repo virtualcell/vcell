@@ -1155,12 +1155,20 @@ as 8a. Against a server without `simulations.runs` the desktop does exactly what
 - **Where events are read.** In the event poll the desktop already has (`AsynchMessageManager`, every 3 s, its failure
   count deciding reconnects), not on a thread of its own, so one loop keeps the connection's heartbeat and the order of
   delivery. A v2 session is one whose facade chose v2 (`V2EventSession.sourceOf`); guests keep the v0 path.
-- **Never two feeds for the same events** (point 4). In a v2 session v2 `simulation-job`, `export-job` and `announcement`
-  events replace v0's job events and broadcasts and v1 `/export/status`, which is no longer read. The **v0 poll keeps
-  running**, and its job events and broadcasts are dropped (`V2EventSession.withoutKindsV2Carries`): it is the
-  connection's heartbeat, and it is still the only carrier of data-job events (background time series, v2 with Phase 3)
-  and of export events from the legacy JMS export path, which has no v2 writer (§3.2). So point 4's "never both" holds
-  per kind of event, not per endpoint; nothing arrives twice.
+- **Both feeds, merged without repeats** (point 4; changed by the review of #2365, risks 2 and 5). In a v2 session the
+  v2 log replaces v1 `/export/status`, which is no longer read, and the **v0 poll keeps running and all its events
+  apply**: it is the connection's heartbeat, the only carrier of data-job events (v2 with Phase 3) and of export events
+  from the legacy JMS export path (no v2 writer, §3.2), and a second source of job events and broadcasts.
+  `V2EventSession.merge` delivers v0's events, then v2's:
+  - **job events from both feeds are applied.** A v2 session would otherwise depend wholly on sched writing events
+    (3b; its kill switch `vcell.eventlog.enabled`, or a sched without the writer), and its running simulations would
+    freeze. Applying one change twice is harmless: `SimulationStatus.updateFromJobEvent` ignores an older or superseded
+    event, and `ClientJobManager` announces each failure once;
+  - **v0 broadcasts are still shown** while operators may send them the old way, except one whose text is the last
+    broadcast shown (from either feed), so an announcement sent both ways pops up once. **Retiring the old broadcast
+    sender is a prerequisite for dropping v0 broadcasts** in v2 sessions;
+  - **an export's completion is delivered once per export job** (one download prompt), whichever feed brings it and
+    however often (the last 1,000 export jobs are remembered).
 - **Head start, cursor, settle.** The first poll asks #9 without `after` and keeps its `nextCursor`; it then reads #10 and
   shows the current announcement, since the log holds only changes (P5-19). Every later poll continues from the last
   `nextCursor`, empty pages included; the desktop never builds or edits a cursor and does not filter events by time,
@@ -1168,23 +1176,32 @@ as 8a. Against a server without `simulations.runs` the desktop does exactly what
   `hasMore` is true the poll asks again at once, up to 20 pages of 500, and then schedules the next poll at once
   instead of after 3 s.
 - **`410 cursor-expired`.** The feed re-reads #10 (an announcement missed in the gap is shown, the one already shown is
-  not shown again), continues from the problem's `cursor` (from the head on the next poll if it has none), and the
-  poll then, before delivering the events after that cursor, has `ClientJobManager.resyncSimulationStatuses` read every
-  simulation status the desktop has cached again (#4 per key, through the facade with its per-call RPC fallback), cache
-  it and announce it as a polled status (a failure missed in the gap gets its one popup). Point 4 names #5/#6 per open
-  document; the cache's keys are what the desktop follows and need no list of open documents, at one read per cached
-  simulation once per expiry (an expiry needs a day without polling). A key that cannot be read is dropped from the
-  cache and read again when next shown. **Exports are not re-read**: the desktop keeps no export list to refresh and v2
-  has no export-jobs read before Phase 3, so an export that ended during the gap shows no completion. A second `410`
-  in one poll is an error, not a loop.
-- **One cursor per user, across reconnects.** `V2EventSession` keeps the feed for the signed-in user; a reconnect
-  continues from its cursor (good on any replica and after a restart), another user's sign-in starts at the head.
-- **Polling steps back once events arrive.** After each poll of #9 the facade is told whether events arrive
-  (`setEventsDelivered`). While they do, 8a's polling follows only a start's request (#12, which has no job rows while
-  pending and none if sched rejects it) until its run is visible, shows that status once and drops it; reads and stops
-  are not followed, and what was followed before is dropped at its next poll. If #9 fails (other than `410`), the
-  failure is logged, never drops the connection (the v0 heartbeat decides that), the cursor is kept, and polling
-  resumes for what is followed from then on.
+  not shown again), continues from the problem's `cursor` (without one, it starts at the head **in the same poll**, so
+  nothing after it is skipped), and the poll then, before delivering the events after that cursor, has
+  `ClientJobManager.resyncSimulationStatuses` read every simulation status the desktop has cached again (#4 per key,
+  through the facade with its per-call RPC fallback), cache it and announce it as a polled status. **Only what changed
+  in the gap is news** (review of #2365, bug 1): a failure is announced only if the cached status did not already show
+  that job and task failed, so a simulation that failed before the gap pops up nothing, and new data only if the cached
+  status had none. Point 4 names #5/#6 per open document; the cache's keys are what the desktop follows and need no
+  list of open documents, at one read per cached simulation once per expiry (an expiry needs a day without polling). A
+  key that cannot be read is dropped from the cache and read again when next shown. **Exports are not re-read**: the
+  desktop keeps no export list to refresh and v2 has no export-jobs read before Phase 3, so an export that ended during
+  the gap shows no completion. A second `410` in one poll is an error, not a loop.
+- **A cursor refused as invalid** (`400` whose `errors[]` holds `invalid-cursor`: the database clock stepped back past
+  the cursor's date, or a cursor format the server no longer reads) is treated as expired: resync, then the head, in the
+  same poll; asking again would fail forever (review of #2365, risk 3). Any other problem from #9 is logged, the cursor
+  is kept, and v0's job events and the facade's polling carry the runs meanwhile.
+- **One cursor per user, only while the session uses v2.** `V2EventSession` keeps the feed for the signed-in user; a
+  reconnect that stays on v2 continues from its cursor (good on any replica and after a restart). Another user's
+  sign-in, or any poll of a session that does not use v2 (RPC, or a guest), drops the feed, so a session that goes v2,
+  RPC, v2 starts at the head again and replays nothing (review of #2365, risk 4).
+- **Polling steps back only while job events arrive** (review of #2365, risk 2). The facade counts on events while a
+  `simulation-job` event came from #9 in the last 90 s (`jobEventsReceived`, three times sched's 30 s progress
+  interval); a poll that succeeds with no job events proves nothing (sched may not be writing them). Then 8a's polling
+  follows only a start's request (#12, which has no job rows while pending and none if sched rejects it) until its run
+  is visible, shows that status once and drops it; reads and stops are not followed, and what was followed before is
+  dropped at its next poll. When no job event has come for 90 s, or #9 fails (`eventsStopped`), polling resumes for
+  what is followed from then on. A #9 failure never drops the connection (the v0 heartbeat decides that).
 - **Mapping.** `EventMapper.toDomain` (step 4) with the signed-in user as owner; the domain events go to the listeners v0
   fed (`ClientJobManager.simulationJobStatusChanged` → `ClientDocumentManager.updateServerSimulationStatusFromJobEvent`,
   export listeners, `VCellMessageEvent` broadcast). Unknown types, unknown job or export states and cleared
@@ -1199,14 +1216,18 @@ as 8a. Against a server without `simulations.runs` the desktop does exactly what
   (`WAITING`); the server reads it in any case (`SimulationJobQueryMapper.stateOf`, `SimulationJobsApiTest`).
 - **Status cache (review round 7).** `ClientDocumentManager.simulationStatusHash` was a `HashMap` written by the
   v2 poll thread, the event poll and the Swing thread. It is now `SimulationStatusCache` (a `ConcurrentHashMap` of
-  entries, so "never ran" stays apart from "not cached"): a cache miss reads the server outside any lock and then
-  `putIfAbsent` (an event that arrived meanwhile is newer); a job event is applied with `compute`; preloads replace keys
+  entries, so "never ran" stays apart from "not cached"): a job event is applied with `compute`; a cache miss reads the
+  server outside any lock and then `putIfAbsent`. The read is usually the newer status (events reach the desktop after
+  the settle window), but what another thread cached meanwhile rests on its own server read (a status event reads the
+  server first on a miss, then applies the event), so replacing it would only drop that event. Preloads replace keys
   cached before their read and fill the others only if still empty.
-- **Tests:** `V2EventFeedTest` (11), `V2EventSessionTest` (6), `ClientJobManagerResyncTest` (4),
-  `V2EventsAndJobsHttpTest` (2, the generated client against a stub server: query strings, polymorphic events, the
-  `410` body), 13 new cases in `SimulationControllerV2FacadeTest`, `SimulationStatusCacheTest` (4, vcell-core), and
-  `MyEventsDesktopClientTest` (2, vcell-rest `@QuarkusTest`: the generated client and the desktop's mapper over what
-  the server writes, the head start and the `410` cursor). Negative controls are recorded in the PR.
+- **Tests:** `V2EventFeedTest` (13), `V2EventSessionTest` (9), `ClientJobManagerResyncTest` (6),
+  `AsynchMessageManagerV2PollTest` (2: the resync runs before delivery, v0 job events are delivered in a v2 session,
+  `hasMore` schedules the next poll at once), `V2EventsAndJobsHttpTest` (2, the generated client against a stub server),
+  15 new cases in `SimulationControllerV2FacadeTest`, `SimulationStatusCacheTest` (4) and `SimulationStatusRaceTest` (2:
+  a cache miss racing a status event, and job events of one simulation from eight threads, through
+  `ClientDocumentManager`) in vcell-core, and `MyEventsDesktopClientTest` (2, vcell-rest `@QuarkusTest`). Negative
+  controls are recorded in the PR.
 
 **Compatibility with prod.**
 
@@ -1425,7 +1446,7 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
 | 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients. **Depends on:** #2 and #4–#6 need the reachability check of style §10.4 (`AccessPolicy.canReadResults`), which is built in its own step ahead of Phase 3 (plan §5, "AccessPolicy"; decided 2026-11-30). #1, #3 and #12 (start, stop, request) need only owner/admin checks and can be built before it | ~1,000 | 5a built (#2316): #1, #3, #12 (§2.7), their `403` for reachable callers added in #2319; 5b built (#2326): #2, #4–#6 on `AccessPolicy` (§2.8); §2.9 (#2328) |
 | 6 | Job queries | #7, #8 with keyset paging and admin check; tests | ~500 | built (#2317); indexes applied 2026-12-01 (only `simjob_submit_id` created; database-design-patterns.md DDL log) |
 | 7 | Events endpoint | #9 (cursor, settle, expiry), export pod writer, announcement #10/#11 and `vc_announcement`; tests | ~800 | built (§3.8): #9 with the poll rewritten onto `eventlog_owner_id`, #10, #11, the export writer, `simulations.runs` in capabilities; `vc_announcement` DDL applied 2026-12-01, as `vc_eventlog` (database-design-patterns.md DDL log), so step 7 may reach dev |
-| 8 | Desktop | v2 `SimulationController` facade in vcell-apiclient, capability check, document-scoped preload, v2 events with v0 fallback, `410` resync; facade tests. In two PRs: **8a**, the facade over run control and status (#1–#6, #12) with the capability check and preload; **8b**, events plus the jobs dialog (`ViewJobsPanel` → #7) | ~800 | 8a built (#2341; §4.1 "As built in step 8a"): the facade over #1–#6 and #12, the capability check on `simulations.runs` with a developer override, document-scoped preload, polling in place of events; inactive until step 7 lists the group. 8b built (§4.1 "As built in step 8b"): v2 events in the existing event poll from the head with `hasMore` and the `410` resync of the cached statuses, the v0 poll kept as heartbeat and for data-job and legacy export events, v1 export status replaced, polling reduced to pending starts while events arrive, the jobs dialog on #7 with RPC for what #7 cannot say; the status cache made safe for concurrent access (review round 7) |
+| 8 | Desktop | v2 `SimulationController` facade in vcell-apiclient, capability check, document-scoped preload, v2 events with v0 fallback, `410` resync; facade tests. In two PRs: **8a**, the facade over run control and status (#1–#6, #12) with the capability check and preload; **8b**, events plus the jobs dialog (`ViewJobsPanel` → #7) | ~800 | 8a built (#2341; §4.1 "As built in step 8a"): the facade over #1–#6 and #12, the capability check on `simulations.runs` with a developer override, document-scoped preload, polling in place of events; inactive until step 7 lists the group. 8b built (§4.1 "As built in step 8b"): v2 events in the existing event poll from the head with `hasMore` and the `410`/invalid-cursor resync of the cached statuses, merged with v0 `/events` (job events from both applied, v0 broadcasts kept and de-duplicated, one export completion per job), v1 export status replaced, polling reduced to pending starts while job events arrive, the jobs dialog on #7 with RPC for what #7 cannot say; the status cache made safe for concurrent access (review round 7) |
 | 9 | vcell-admin CLI | `showjobs` on #8 | ~100 | built (#2336): the Python CLI in `docker/swarm/vcell-admin` (`vcell_admin/showjobs.py`), replacing its v0 `/admin/jobs` call; follows `nextCursor` to `--limit`, table or `--json`; bearer token from `VCELL_API_TOKEN` (the variable `LiveVCInfoContainerRoundTripTest` uses), no login flow; the slurm merge and `--jobId` filter of the v0 command are dropped (`slurmjobs` remains) |
 | 10 | pyvcell (its own repo) | spec additions, regeneration, run-id waits, stop, fallback | ~300 | built (pyvcell #76, on pyvcell `main`; not released, §4.2) |
 
