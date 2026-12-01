@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+
 import cbit.vcell.biomodel.BioModel;
 import cbit.vcell.mongodb.VCMongoMessage;
 import cbit.vcell.resource.PropertyLoader;
@@ -25,6 +27,8 @@ import org.vcell.api.dto.simulations.RunRequestKind;
 import org.vcell.api.dto.simulations.RunRequestState;
 import org.vcell.api.dto.simulations.SimulationRun;
 import org.vcell.api.dto.simulations.SimulationRunRequest;
+import org.vcell.api.dto.simulations.SimulationRunStatus;
+import org.vcell.api.dto.simulations.SimulationRunStatuses;
 import org.vcell.api.dto.simulations.SimulationState;
 import org.vcell.restclient.ApiClient;
 import org.vcell.restclient.ApiException;
@@ -125,6 +129,47 @@ public class SimulationRunsApiTest {
         ApiResponse<SimulationRun> again = api.stopSimulationRunWithHttpInfo(simulationId, accepted.runId());
         assertEquals(200, again.getStatusCode(), "the run has ended");
         assertEquals(SimulationState.STOPPED, again.getData().state());
+    }
+
+    /**
+     * Step 5b: the status reads through the generated client (#2, #4, #5, #6): never ran, then the run sched started,
+     * read by the owner, and the public document's statuses read without signing in.
+     */
+    @Test
+    public void readARunsStatusTheRunAndTheDocumentsStatusesThroughTheClient() throws Exception {
+        SchedStandIn sched = new SchedStandIn(agroalConnectionFactory);
+        SimulationsApi api = bob();
+        BioModel saved = bioModelRestService.save(TestEndpointUtils.vcellNagiosUser,
+                XmlHelper.bioModelToXML(TestEndpointUtils.getTestBioModel()), null, null);
+        String bioModelId = saved.getVersion().getVersionKey().toString();
+        String simulationId = bioModelRestService.getBioModelRep(saved.getVersion().getVersionKey(),
+                TestEndpointUtils.vcellNagiosUser).getSimKeyList()[0].toString();
+
+        SimulationRunStatus neverRan = api.getSimulationRunStatus(simulationId);
+        assertEquals(SimulationState.NEVER_RAN, neverRan.state());
+        assertNull(neverRan.latestRun());
+
+        String requestId = api.startSimulationRun(simulationId).requestId();
+        sched.processRunRequests();
+        String runId = api.getSimulationRunRequest(simulationId, requestId).runId();
+
+        SimulationRunStatus status = api.getSimulationRunStatus(simulationId);
+        assertEquals(SimulationState.WAITING, status.state());
+        assertEquals(runId, status.latestRun().runId());
+        assertEquals(TestEndpointUtils.vcellNagiosUser.getName(), status.latestRun().ownerName());
+        SimulationRun run = api.getSimulationRun(simulationId, runId);
+        assertEquals(status.latestRun(), run);
+
+        SimulationRunStatuses statuses = api.listBioModelSimulationRunStatuses(bioModelId);
+        assertEquals(List.of(status), statuses.statuses());
+
+        new cbit.vcell.modeldb.DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory())
+                .groupSetPublic(TestEndpointUtils.vcellNagiosUser, org.vcell.util.document.VersionableType.BioModelMetaData,
+                        saved.getVersion().getVersionKey());
+        SimulationsApi anonymous = new SimulationsApi(TestEndpointUtils.createUnAuthenticatedAPIClient(testPort));
+        SimulationRunStatuses seenAnonymously = anonymous.listBioModelSimulationRunStatuses(bioModelId);
+        assertEquals(SimulationState.WAITING, seenAnonymously.statuses().get(0).state());
+        assertEquals(runId, seenAnonymously.statuses().get(0).latestRun().runId());
     }
 
     /** A refusal arrives as ApiException whose body parses into the Problem record (§9). */

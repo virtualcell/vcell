@@ -82,6 +82,8 @@ export * from './simulation-queue-entry-status-record';
 export * from './simulation-queue-id';
 export * from './simulation-run';
 export * from './simulation-run-request';
+export * from './simulation-run-status';
+export * from './simulation-run-statuses';
 export * from './simulation-state';
 export * from './simulation-status-persistent-record';
 export * from './source-model';

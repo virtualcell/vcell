@@ -229,6 +229,37 @@ public class SimulationStatusMapperTest {
         assertEquals(OWNER.getName(), SimulationStatusMapper.toRunDto(status, OWNER, false, true).ownerName());
     }
 
+    /**
+     * Step 5b: the server's status read gives the owner it read from the database, which the run carries, whoever the
+     * jobs name; a simulation that never ran is 'never-ran' with no run, and needs no owner.
+     */
+    @Test
+    public void aStatusWithTheDatabasesOwnerCarriesThatOwnerAndNeverRanNeedsNone() {
+        org.vcell.util.document.User databaseOwner = new org.vcell.util.document.User("owner-from-db", new org.vcell.util.document.KeyValue("8901"));
+        SimulationStatus status = new SimulationStatus(new SimulationJobStatus[]{job(0, SchedulerStatus.COMPLETED, "done", true)});
+        SimulationRunStatus dto = SimulationStatusMapper.toDto(SIM_KEY.toString(), status, databaseOwner, true, false);
+        assertEquals(SimulationState.COMPLETED, dto.state());
+        assertTrue(dto.hasData());
+        assertEquals("8901", dto.latestRun().ownerId());
+        assertEquals("owner-from-db", dto.latestRun().ownerName());
+        assertTrue(dto.latestRun().stopRequested());
+        assertNull(dto.latestRun().jobs().get(0).computeHost(), "owner-only fields are the caller's choice");
+        assertEquals(SimulationStatusMapper.toDto(SIM_KEY.toString(), status, false, false).detail(), dto.detail());
+
+        SimulationRunStatus neverRan = SimulationStatusMapper.toDto(SIM_KEY.toString(), null, null, false, true);
+        assertEquals(new SimulationRunStatus(SIM_KEY.toString(), SimulationState.NEVER_RAN, null, false, null), neverRan);
+        assertNull(SimulationStatusMapper.toDomain(neverRan), "the desktop reads never-ran as RPC's null");
+    }
+
+    /** #5/#6: the statuses keep the order given, and an empty document has an empty list (never null). */
+    @Test
+    public void aDocumentsStatusesKeepTheirOrderAndMayBeEmpty() {
+        SimulationRunStatus a = new SimulationRunStatus("2", SimulationState.NEVER_RAN, null, false, null);
+        SimulationRunStatus b = new SimulationRunStatus("1", SimulationState.NEVER_RAN, null, false, null);
+        assertEquals(List.of(a, b), SimulationStatusMapper.toStatusesDto(List.of(a, b)).statuses());
+        assertEquals(List.of(), SimulationStatusMapper.toStatusesDto(List.of()).statuses());
+    }
+
     @Test
     public void aJobInAStateThisClientDoesNotKnowCannotBeAggregated() {
         SimulationJob future = new SimulationJob("1", "0", 0, "0", JobState.UNKNOWN, null, null, null, null, null,

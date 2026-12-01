@@ -204,8 +204,16 @@ Class | Method | HTTP request | Description
 *SimulationResourceApi* | [**startSimulationWithHttpInfo**](docs/SimulationResourceApi.md#startSimulationWithHttpInfo) | **POST** /api/v1/Simulation/{simID}/startSimulation | Start a simulation.
 *SimulationResourceApi* | [**stopSimulation**](docs/SimulationResourceApi.md#stopSimulation) | **POST** /api/v1/Simulation/{simID}/stopSimulation | Stop a simulation.
 *SimulationResourceApi* | [**stopSimulationWithHttpInfo**](docs/SimulationResourceApi.md#stopSimulationWithHttpInfo) | **POST** /api/v1/Simulation/{simID}/stopSimulation | Stop a simulation.
+*SimulationsApi* | [**getSimulationRun**](docs/SimulationsApi.md#getSimulationRun) | **GET** /api/v2/simulations/{simulationId}/runs/{runId} | Get a run of a simulation
+*SimulationsApi* | [**getSimulationRunWithHttpInfo**](docs/SimulationsApi.md#getSimulationRunWithHttpInfo) | **GET** /api/v2/simulations/{simulationId}/runs/{runId} | Get a run of a simulation
 *SimulationsApi* | [**getSimulationRunRequest**](docs/SimulationsApi.md#getSimulationRunRequest) | **GET** /api/v2/simulations/{simulationId}/run-requests/{requestId} | Get a run request
 *SimulationsApi* | [**getSimulationRunRequestWithHttpInfo**](docs/SimulationsApi.md#getSimulationRunRequestWithHttpInfo) | **GET** /api/v2/simulations/{simulationId}/run-requests/{requestId} | Get a run request
+*SimulationsApi* | [**getSimulationRunStatus**](docs/SimulationsApi.md#getSimulationRunStatus) | **GET** /api/v2/simulations/{simulationId}/run-status | Get a simulation&#39;s run status
+*SimulationsApi* | [**getSimulationRunStatusWithHttpInfo**](docs/SimulationsApi.md#getSimulationRunStatusWithHttpInfo) | **GET** /api/v2/simulations/{simulationId}/run-status | Get a simulation&#39;s run status
+*SimulationsApi* | [**listBioModelSimulationRunStatuses**](docs/SimulationsApi.md#listBioModelSimulationRunStatuses) | **GET** /api/v2/biomodels/{bioModelId}/simulation-run-statuses | List the run status of a BioModel&#39;s simulations
+*SimulationsApi* | [**listBioModelSimulationRunStatusesWithHttpInfo**](docs/SimulationsApi.md#listBioModelSimulationRunStatusesWithHttpInfo) | **GET** /api/v2/biomodels/{bioModelId}/simulation-run-statuses | List the run status of a BioModel&#39;s simulations
+*SimulationsApi* | [**listMathModelSimulationRunStatuses**](docs/SimulationsApi.md#listMathModelSimulationRunStatuses) | **GET** /api/v2/mathmodels/{mathModelId}/simulation-run-statuses | List the run status of a MathModel&#39;s simulations
+*SimulationsApi* | [**listMathModelSimulationRunStatusesWithHttpInfo**](docs/SimulationsApi.md#listMathModelSimulationRunStatusesWithHttpInfo) | **GET** /api/v2/mathmodels/{mathModelId}/simulation-run-statuses | List the run status of a MathModel&#39;s simulations
 *SimulationsApi* | [**listMySimulationJobs**](docs/SimulationsApi.md#listMySimulationJobs) | **GET** /api/v2/users/me/simulation-jobs | List your simulation jobs
 *SimulationsApi* | [**listMySimulationJobsWithHttpInfo**](docs/SimulationsApi.md#listMySimulationJobsWithHttpInfo) | **GET** /api/v2/users/me/simulation-jobs | List your simulation jobs
 *SimulationsApi* | [**startSimulationRun**](docs/SimulationsApi.md#startSimulationRun) | **POST** /api/v2/simulations/{simulationId}/runs | Start a run of a simulation

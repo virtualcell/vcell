@@ -2637,6 +2637,69 @@ paths:
       tags:
       - Admin
       x-accepts: application/json
+  /api/v2/biomodels/{bioModelId}/simulation-run-statuses:
+    get:
+      description: "Returns the run status of every simulation this BioModel version\
+        \ links, one entry per simulation, in the shape getSimulationRunStatus returns\
+        \ for one (the latest run, or 'never-ran'); an empty list when it links none.\
+        \ Compute host and batch job id are filled only for a simulation's owner and\
+        \ administrators. Readable by whoever can read the BioModel version: its owner,\
+        \ administrators, members of the group it is shared with, and anyone, without\
+        \ signing in, when it is public. A login with no linked VCell account is treated\
+        \ as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does\
+        \ not exist. A token that is sent but invalid or expired gets 401 (not-authenticated)."
+      operationId: listBioModelSimulationRunStatuses
+      parameters:
+      - description: The BioModel version.
+        explode: false
+        in: path
+        name: bioModelId
+        required: true
+        schema:
+          example: "201234567"
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulationRunStatuses'
+          description: The run status of each simulation the BioModel version links.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: the BioModel id is not a number\
+            \ (errors[] code invalid-id)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such BioModel, or not one the caller\
+            \ can read."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+      security:
+      - openId: []
+      - {}
+      summary: List the run status of a BioModel's simulations
+      tags:
+      - Simulations
+      x-accepts: application/json
   /api/v2/capabilities:
     get:
       description: "Returns this server's VCell version, the API areas it serves (core\
@@ -2671,6 +2734,70 @@ paths:
       summary: Get the server's capabilities
       tags:
       - Server
+      x-accepts: application/json
+  /api/v2/mathmodels/{mathModelId}/simulation-run-statuses:
+    get:
+      description: "Returns the run status of every simulation this MathModel version\
+        \ links, one entry per simulation, in the shape getSimulationRunStatus returns\
+        \ for one (the latest run, or 'never-ran'); an empty list when it links none.\
+        \ Compute host and batch job id are filled only for a simulation's owner and\
+        \ administrators. Readable by whoever can read the MathModel version: its\
+        \ owner, administrators, members of the group it is shared with, and anyone,\
+        \ without signing in, when it is public. A login with no linked VCell account\
+        \ is treated as anonymous. Anyone else gets 404 (not-found), as for a MathModel\
+        \ that does not exist. A token that is sent but invalid or expired gets 401\
+        \ (not-authenticated)."
+      operationId: listMathModelSimulationRunStatuses
+      parameters:
+      - description: The MathModel version.
+        explode: false
+        in: path
+        name: mathModelId
+        required: true
+        schema:
+          example: "211234567"
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulationRunStatuses'
+          description: The run status of each simulation the MathModel version links.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: the MathModel id is not a number\
+            \ (errors[] code invalid-id)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such MathModel, or not one the caller\
+            \ can read."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+      security:
+      - openId: []
+      - {}
+      summary: List the run status of a MathModel's simulations
+      tags:
+      - Simulations
       x-accepts: application/json
   /api/v2/simulations/{simulationId}/run-requests/{requestId}:
     get:
@@ -2749,6 +2876,73 @@ paths:
       security:
       - openId: []
       summary: Get a run request
+      tags:
+      - Simulations
+      x-accepts: application/json
+  /api/v2/simulations/{simulationId}/run-status:
+    get:
+      description: "Returns the state of the simulation's latest run, aggregated over\
+        \ its jobs, with that run (latestRun), or 'never-ran' when it has none. latestRun.stopRequested\
+        \ is true while a stop of it is pending. A start that is still pending is\
+        \ not shown here (it has no run yet): after starting a run, read its request\
+        \ (getSimulationRunRequest) for the run's id and wait for that run, so an\
+        \ earlier run's 'completed' is never taken for the new one's. Compute host\
+        \ and batch job id are filled only for the simulation's owner and administrators.\
+        \ Readable by whoever can read the simulation's results: its owner, administrators,\
+        \ members of a group a document linking it is shared with, and anyone, without\
+        \ signing in, when a document version linking it is public. A login with no\
+        \ linked VCell account is treated as anonymous. Anyone else gets 404 (not-found),\
+        \ as for a simulation that does not exist. A token that is sent but invalid\
+        \ or expired gets 401 (not-authenticated)."
+      operationId: getSimulationRunStatus
+      parameters:
+      - description: The simulation.
+        explode: false
+        in: path
+        name: simulationId
+        required: true
+        schema:
+          example: "301234567"
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulationRunStatus'
+          description: The simulation's run status.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: the simulation id is not a number\
+            \ (errors[] code invalid-id)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such simulation, or not one the caller\
+            \ can read."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+      security:
+      - openId: []
+      - {}
+      summary: Get a simulation's run status
       tags:
       - Simulations
       x-accepts: application/json
@@ -2838,6 +3032,80 @@ paths:
       security:
       - openId: []
       summary: Start a run of a simulation
+      tags:
+      - Simulations
+      x-accepts: application/json
+  /api/v2/simulations/{simulationId}/runs/{runId}:
+    get:
+      description: "Returns one run of the simulation: its state, aggregated over\
+        \ its jobs, and each job (one per point of the parameter scan) with its state,\
+        \ message, progress and times. stopRequested is true while a stop of the run\
+        \ is pending. A run's id is job 0's run, and every job reports it; each job's\
+        \ taskId is its own. Compute host and batch job id are filled only for the\
+        \ simulation's owner and administrators. Readable by whoever can read the\
+        \ simulation's results: its owner, administrators, members of a group a document\
+        \ linking it is shared with, and anyone, without signing in, when a document\
+        \ version linking it is public. A login with no linked VCell account is treated\
+        \ as anonymous. Anyone else gets 404 (not-found), as for a simulation that\
+        \ does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated)."
+      operationId: getSimulationRun
+      parameters:
+      - description: The simulation.
+        explode: false
+        in: path
+        name: simulationId
+        required: true
+        schema:
+          example: "301234567"
+          type: string
+        style: simple
+      - description: "The run: a SimulationRun's runId, or an accepted start request's."
+        explode: false
+        in: path
+        name: runId
+        required: true
+        schema:
+          example: "3"
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulationRun'
+          description: The run.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: an id is not a number (errors[]\
+            \ code invalid-id)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such simulation or run, or not one the\
+            \ caller can read."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+      security:
+      - openId: []
+      - {}
+      summary: Get a run of a simulation
       tags:
       - Simulations
       x-accepts: application/json
@@ -6159,6 +6427,68 @@ components:
       - requestId
       - simulationId
       - state
+      type: object
+    SimulationRunStatus:
+      description: "The run status of one simulation: the state of its latest run,\
+        \ or 'never-ran'."
+      example:
+        latestRun: "{}"
+        hasData: true
+        state: state
+        detail: completed
+        simulationId: "301234567"
+      properties:
+        simulationId:
+          description: The simulation.
+          example: "301234567"
+          type: string
+        state:
+          allOf:
+          - $ref: '#/components/schemas/SimulationState'
+          description: "The latest run's state, or 'never-ran'."
+          type: string
+        detail:
+          description: "The status message of the job that decided the state, safe\
+            \ to show to a user; null when the simulation never ran."
+          example: completed
+          type: string
+        hasData:
+          description: True once the latest run has results that can be read.
+          type: boolean
+        latestRun:
+          allOf:
+          - $ref: '#/components/schemas/SimulationRun'
+          description: The latest run; null when the simulation never ran.
+          type: object
+      required:
+      - hasData
+      - simulationId
+      - state
+      type: object
+    SimulationRunStatuses:
+      description: "The run status of every simulation the document links, one entry\
+        \ per simulation."
+      example:
+        statuses:
+        - latestRun: "{}"
+          hasData: true
+          state: state
+          detail: completed
+          simulationId: "301234567"
+        - latestRun: "{}"
+          hasData: true
+          state: state
+          detail: completed
+          simulationId: "301234567"
+      properties:
+        statuses:
+          description: One entry per simulation; an empty list when the document links
+            none.
+          items:
+            $ref: '#/components/schemas/SimulationRunStatus'
+          type: array
+      required:
+      - statuses
       type: object
     SimulationState:
       description: "The state of a simulation's latest run, aggregated over its jobs:\
