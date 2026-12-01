@@ -307,6 +307,12 @@ at once are harmless.
 
 It is not in sched: the cleanup isn't on any job's path, and vcell-rest already hosts 2c's cleanup.
 
+_As built in 3c (#2338):_ `EventLogCleanup`, settings `vcell.eventlog.cleanup.{every,retention,batchSize}` (15m, 24h,
+10000; `every=off` disables it). The `id IN (… FETCH FIRST n ROWS ONLY)` batch does **not** work the same on both
+databases: on Oracle, whenever a batch is full, it hash-joins against a full scan of the whole table on every batch.
+Oracle's batch is `DELETE … WHERE serverID = ? AND insertDate < ? AND ROWNUM <= ?`, which finds its rows in
+`eventlog_site_insertdate` alone; PostgreSQL keeps the `IN` form (database-design-patterns.md, "Event log").
+
 ### 3.7 An event write never fails a status update (recommended)
 
 The outbox's promise is "commit together or not at all" (P5-13). I recommend keeping half of it:
