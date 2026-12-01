@@ -33,12 +33,13 @@ class SimulationRunStatus(BaseModel):
     """
     The run status of one simulation: the state of its latest run, or 'never-ran'.
     """ # noqa: E501
-    simulation_id: StrictStr = Field(description="The simulation.", alias="simulationId")
+    simulation_id: StrictStr = Field(description="The simulation, as the request names it or the document links it.", alias="simulationId")
+    data_simulation_id: StrictStr = Field(description="The simulation that holds the runs and results: the named simulation, or, while the named simulation has never been started, the parent it was saved as equivalent to (its parentSimRef) when both have the same owner. Read the results with this id.", alias="dataSimulationId")
     state: SimulationState
     detail: Optional[StrictStr] = Field(default=None, description="The status message of the job that decided the state, safe to show to a user; null when the simulation never ran.")
     has_data: StrictBool = Field(description="True once the latest run has results that can be read.", alias="hasData")
     latest_run: Optional[SimulationRun] = Field(default=None, alias="latestRun")
-    __properties: ClassVar[List[str]] = ["simulationId", "state", "detail", "hasData", "latestRun"]
+    __properties: ClassVar[List[str]] = ["simulationId", "dataSimulationId", "state", "detail", "hasData", "latestRun"]
 
     model_config = {
         "populate_by_name": True,
@@ -97,6 +98,7 @@ class SimulationRunStatus(BaseModel):
 
         _obj = cls.model_validate({
             "simulationId": obj.get("simulationId"),
+            "dataSimulationId": obj.get("dataSimulationId"),
             "state": obj.get("state"),
             "detail": obj.get("detail"),
             "hasData": obj.get("hasData"),

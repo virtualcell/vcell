@@ -486,7 +486,7 @@ Events must land before the desktop can drop v0 entirely.
 
 Design: [`api-v2-run-control-design.md`](api-v2-run-control-design.md) (proposed 2026-11-28). _Decided 2026-11-28: starts and stops go through a request table (`vc_simrunrequest`) that sched reads on each dispatch pass; sched is the only writer of job rows; v2 start answers `202` with a request to poll._
 
-_Status 2026-11-30:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied), 4, 5a (#2316: start, stop, run request), 5b (#2326: run, run status and the document status views, on `AccessPolicy`) and 6 (#2317: job queries) built, plus sched fixes A–G, the round-3 request-path fixes (#2309) and D-16's capabilities endpoint; 1, 2 and 4 on dev from 8.3.6.01. Step 3 proposed in #2300; 7–10 not started.
+_Status 2026-11-30:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied), 4, 5a (#2316: start, stop, run request), 5b (#2326: run, run status and the document status views, on `AccessPolicy`) and 6 (#2317: job queries) built; child simulations (`parentSimRef`) resolved on the server for v1 and v2 stop, status and result reads, a start always on the simulation's own key (design §2.9, `dataSimulationId` on the responses; #2328, in review), plus sched fixes A–G, the round-3 request-path fixes (#2309) and D-16's capabilities endpoint; 1, 2 and 4 on dev from 8.3.6.01. Step 3 proposed in #2300; 7–10 not started.
 
 ### Phase 6 — Desktop cut-over and release
 

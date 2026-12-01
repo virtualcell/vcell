@@ -15,13 +15,17 @@ import org.vcell.util.document.User;
  * the document-scoped run-status views of {@code /api/v2} (docs/api-v2-run-control-design.md §2.1, #5 and #6). A read of
  * link rows, not an access decision: the caller decides first, through {@code org.vcell.access.AccessPolicy}, whether
  * the document may be read at all. One statement per document, joining the link table to {@code vc_simulation} and
- * {@code vc_userinfo} for the owner; no stored text (CLOB) is read or parsed. Every value is a bind parameter; the SQL
- * is the same on Oracle and PostgreSQL.
+ * {@code vc_userinfo} for the owner, and to the parent row for each simulation's <b>data simulation</b>, by the rule of
+ * {@link DataSimulationDbDriver} (the same SQL expression), so the views need no lookup per simulation; no stored text
+ * (CLOB) is read or parsed. Every value is a bind parameter; the SQL is the same on Oracle and PostgreSQL.
  */
 public final class DocumentSimulationsDbDriver {
 
-	/** A simulation a document links, with its owner ({@code vc_simulation.ownerRef} and that user's name). */
-	public record LinkedSimulation(KeyValue simulationKey, User owner) {
+	/**
+	 * A simulation a document links, with the key that holds its runs and results (its data simulation, design §2.9) and
+	 * its owner ({@code vc_simulation.ownerRef} and that user's name).
+	 */
+	public record LinkedSimulation(KeyValue simulationKey, KeyValue dataSimulationKey, User owner) {
 	}
 
 	private static final BioModelSimulationLinkTable bmsim = BioModelSimulationLinkTable.table;
@@ -31,9 +35,9 @@ public final class DocumentSimulationsDbDriver {
 	private static final BioModelTable bm = BioModelTable.table;
 	private static final MathModelTable mm = MathModelTable.table;
 
-	private static final String BIOMODEL_SIMULATIONS = linkedSimulations(bmsim.getTableName(), bmsim.simRef.getQualifiedColName(),
+	static final String BIOMODEL_SIMULATIONS = linkedSimulations(bmsim.getTableName(), bmsim.simRef.getQualifiedColName(),
 			bmsim.bioModelRef.getQualifiedColName());
-	private static final String MATHMODEL_SIMULATIONS = linkedSimulations(mmsim.getTableName(), mmsim.simRef.getQualifiedColName(),
+	static final String MATHMODEL_SIMULATIONS = linkedSimulations(mmsim.getTableName(), mmsim.simRef.getQualifiedColName(),
 			mmsim.mathModelRef.getQualifiedColName());
 	private static final String BIOMODEL_EXISTS = "SELECT " + bm.id.getQualifiedColName() + " FROM " + bm.getTableName()
 			+ " WHERE " + bm.id.getQualifiedColName() + " = ?";
@@ -41,12 +45,14 @@ public final class DocumentSimulationsDbDriver {
 			+ " WHERE " + mm.id.getQualifiedColName() + " = ?";
 
 	private static String linkedSimulations(String linkTable, String simRef, String documentRef) {
-		return "SELECT DISTINCT " + sim.id.getQualifiedColName() + " AS simid"
-				+ ", " + sim.ownerRef.getQualifiedColName() + " AS ownerid"
+		return "SELECT DISTINCT s." + sim.id.getUnqualifiedColName() + " AS simid"
+				+ ", " + DataSimulationDbDriver.dataKeyColumn("s", "p") + " AS dataid"
+				+ ", s." + sim.ownerRef.getUnqualifiedColName() + " AS ownerid"
 				+ ", " + usr.userid.getQualifiedColName() + " AS ownername"
 				+ " FROM " + linkTable
-				+ " JOIN " + sim.getTableName() + " ON " + sim.id.getQualifiedColName() + " = " + simRef
-				+ " JOIN " + usr.getTableName() + " ON " + usr.id.getQualifiedColName() + " = " + sim.ownerRef.getQualifiedColName()
+				+ " JOIN " + sim.getTableName() + " s ON s." + sim.id.getUnqualifiedColName() + " = " + simRef
+				+ " JOIN " + usr.getTableName() + " ON " + usr.id.getQualifiedColName() + " = s." + sim.ownerRef.getUnqualifiedColName()
+				+ DataSimulationDbDriver.parentJoin("s", "p")
 				+ " WHERE " + documentRef + " = ?"
 				+ " ORDER BY simid";
 	}
@@ -81,6 +87,7 @@ public final class DocumentSimulationsDbDriver {
 			try (ResultSet rset = ps.executeQuery()) {
 				while (rset.next()) {
 					simulations.add(new LinkedSimulation(new KeyValue(rset.getBigDecimal("simid")),
+							new KeyValue(rset.getBigDecimal("dataid")),
 							new User(rset.getString("ownername"), new KeyValue(rset.getBigDecimal("ownerid")))));
 				}
 			}

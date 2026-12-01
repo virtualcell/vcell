@@ -35,14 +35,15 @@ class SimulationRunRequest(BaseModel):
     A request to start or stop a simulation run. The server carries it out within a few seconds; read it again until it is no longer 'pending'.
     """ # noqa: E501
     request_id: StrictStr = Field(description="The request.", alias="requestId")
-    simulation_id: StrictStr = Field(description="The simulation.", alias="simulationId")
+    simulation_id: StrictStr = Field(description="The simulation named in the request.", alias="simulationId")
+    data_simulation_id: StrictStr = Field(description="The simulation the request was recorded on, which holds the runs: the named simulation (always, for a start), or the parent it was saved as equivalent to (its parentSimRef) when both have the same owner and the named simulation has never been started.", alias="dataSimulationId")
     kind: RunRequestKind
     state: RunRequestState
     run_id: Optional[StrictStr] = Field(default=None, description="For an accepted start, the run it created; for a stop, the run to stop. Otherwise null.", alias="runId")
     problem: Optional[Problem] = None
     requested_at: Optional[datetime] = Field(default=None, alias="requestedAt")
     processed_at: Optional[datetime] = Field(default=None, alias="processedAt")
-    __properties: ClassVar[List[str]] = ["requestId", "simulationId", "kind", "state", "runId", "problem", "requestedAt", "processedAt"]
+    __properties: ClassVar[List[str]] = ["requestId", "simulationId", "dataSimulationId", "kind", "state", "runId", "problem", "requestedAt", "processedAt"]
 
     model_config = {
         "populate_by_name": True,
@@ -102,6 +103,7 @@ class SimulationRunRequest(BaseModel):
         _obj = cls.model_validate({
             "requestId": obj.get("requestId"),
             "simulationId": obj.get("simulationId"),
+            "dataSimulationId": obj.get("dataSimulationId"),
             "kind": obj.get("kind"),
             "state": obj.get("state"),
             "runId": obj.get("runId"),
