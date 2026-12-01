@@ -5,7 +5,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,8 +42,9 @@ import org.vcell.util.document.KeyValue;
  * application's key, {@value #NO_APPLICATION} for a MathModel row (keys are positive). After a position, the
  * comparison is written out, not as a row value, so Oracle uses it as written:
  * {@code savedAt < ? OR (savedAt = ? AND documentId < ?) OR (savedAt = ? AND documentId = ? AND applicationId < ?)}.
- * {@code savedAt} is the version row's {@code versionDate} as stored (Oracle {@code DATE}, whole seconds, compared
- * through {@code CAST(? AS DATE)}; PostgreSQL {@code timestamp}).
+ * {@code savedAt} is the version row's {@code versionDate} as stored, a wall-clock time (Oracle {@code DATE}, whole
+ * seconds, compared through {@code CAST(? AS DATE)}; PostgreSQL {@code timestamp}, through
+ * {@code CAST(? AS TIMESTAMP)} of its text), never converted through the JVM's zone ({@link #bindDate}).
  *
  * <p><b>No permission filter.</b> Every row is returned; the caller decides which rows its user may read
  * ({@code AccessPolicy}) and counts the others. No write of any kind (P4-10: the RPC field-data path's orphan sweep is
@@ -145,7 +145,7 @@ public final class ReferencingDocumentsQuery {
 				+ " JOIN " + users.getTableName() + " u ON u." + users.id.getUnqualifiedColName() + " = m." + mm.ownerRef.getUnqualifiedColName()
 				+ mathModelJoin
 				+ " WHERE " + mathModelLink + " IN (SELECT " + id + " FROM fam)";
-		String date = syntax == DatabaseSyntax.ORACLE ? "CAST(? AS DATE)" : "?";
+		String date = syntax == DatabaseSyntax.ORACLE ? "CAST(? AS DATE)" : "CAST(? AS TIMESTAMP)";
 		String keyset = after
 				? " WHERE (r.savedat < " + date
 				+ " OR (r.savedat = " + date + " AND r.docid < ?)"
@@ -180,31 +180,50 @@ public final class ReferencingDocumentsQuery {
 	// ------------------------------------------------------------------ reads
 
 	/**
-	 * Up to {@code maxRows} rows that use the object, strictly after {@code after} (from the newest when null), in key
-	 * order. A row repeated by a duplicated link row is returned once.
+	 * One read of the page query.
+	 *
+	 * @param rows     the rows, in key order, each (document, application) once
+	 * @param rawCount how many rows the database returned, duplicates included. A read that returned fewer than it
+	 *                 asked for reached the end; {@code rows.size()} can be smaller than {@code rawCount} when
+	 *                 {@code vc_biomodelsimcontext} links one application to one version twice (it has no unique
+	 *                 constraint), so it never decides whether rows remain.
 	 */
-	public static List<Row> page(Connection con, DatabaseSyntax syntax, Target target, long objectKey, Position after,
-								 int maxRows) throws SQLException {
+	public record Batch(List<Row> rows, int rawCount) {
+	}
+
+	/**
+	 * Up to {@code maxRows} database rows that use the object, strictly after {@code after} (from the newest when null),
+	 * in key order. A row repeated by a duplicated link row is returned once; a duplicate of {@code after}'s own row in
+	 * a later read is excluded by the strict comparison. See {@link Batch#rawCount()} for the end of the rows.
+	 *
+	 * <p>Dates are read as {@link LocalDateTime} ({@code getObject}) and bound by {@link #bindDate}, never through
+	 * {@code java.sql.Timestamp}, whose conversion through the JVM's zone moves a wall-clock time in a daylight-saving
+	 * gap (pods run with {@code -Duser.timezone=America/New_York}) and would repeat or skip rows.
+	 */
+	public static Batch page(Connection con, DatabaseSyntax syntax, Target target, long objectKey, Position after,
+							 int maxRows) throws SQLException {
 		if (maxRows < 1) {
 			throw new IllegalArgumentException("maxRows " + maxRows);
 		}
 		List<Row> rows = new ArrayList<>();
+		int raw = 0;
 		try (PreparedStatement ps = con.prepareStatement(pageSql(syntax, target, after != null))) {
 			int i = 1;
 			ps.setLong(i++, objectKey);
 			if (after != null) {
-				Timestamp at = Timestamp.valueOf(after.savedAt());
-				ps.setTimestamp(i++, at);
-				ps.setTimestamp(i++, at);
+				LocalDateTime at = after.savedAt();
+				bindDate(ps, i++, at, syntax);
+				bindDate(ps, i++, at, syntax);
 				ps.setLong(i++, after.documentId());
-				ps.setTimestamp(i++, at);
+				bindDate(ps, i++, at, syntax);
 				ps.setLong(i++, after.documentId());
 				ps.setLong(i++, after.applicationId());
 			}
 			ps.setInt(i, maxRows);
 			try (ResultSet rs = ps.executeQuery()) {
 				while (rs.next()) {
-					Position p = new Position(rs.getTimestamp("savedat").toLocalDateTime(), rs.getLong("docid"), rs.getLong("appid"));
+					raw++;
+					Position p = new Position(rs.getObject("savedat", LocalDateTime.class), rs.getLong("docid"), rs.getLong("appid"));
 					if (!rows.isEmpty() && rows.get(rows.size() - 1).position().equals(p)) {
 						continue; // the same (document, application) linked twice
 					}
@@ -213,8 +232,25 @@ public final class ReferencingDocumentsQuery {
 				}
 			}
 		}
-		return rows;
+		return new Batch(rows, raw);
 	}
+
+	/**
+	 * Binds a wall-clock time exactly. Oracle: {@code setObject} of the {@link LocalDateTime}. PostgreSQL: its text,
+	 * cast to {@code timestamp} in the SQL, because pgjdbc sends a {@code LocalDateTime} with an offset taken from the
+	 * JVM's zone (42.6 {@code TimestampUtils.toString(LocalDateTime)} uses {@code atZone}), which moves a time in a
+	 * daylight-saving gap by an hour.
+	 */
+	static void bindDate(PreparedStatement ps, int index, LocalDateTime value, DatabaseSyntax syntax) throws SQLException {
+		if (syntax == DatabaseSyntax.POSTGRES) {
+			ps.setString(index, value.format(PG_TIMESTAMP));
+		} else {
+			ps.setObject(index, value);
+		}
+	}
+
+	private static final java.time.format.DateTimeFormatter PG_TIMESTAMP =
+			java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss.SSSSSS");
 
 	/**
 	 * Whether anything refers to the object directly. For a geometry: a geometry branched from it, a math description

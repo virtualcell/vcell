@@ -87,6 +87,7 @@ public class ReferencingDocumentsSqlTest {
 	static final long G_ORPHAN = 6005;       // used only by an application no BioModel links
 	static final long G_NONE = 6006;         // nothing refers to it
 	static final long G_MATH_ONLY = 6007;    // used only by a math no MathModel or application uses
+	static final long G_DST = 6008;          // used by versions saved around New York's 2026 spring-forward gap
 	static final long[] GEOMETRIES = {T, T_BRANCH, T_BRANCH2, G_OTHER, G_ORPHAN, G_NONE, G_MATH_ONLY};
 	// field data
 	static final long X = 401;               // used through math 9101 and its branch 9102
@@ -141,7 +142,11 @@ public class ReferencingDocumentsSqlTest {
 		}
 	}
 
+	/** The engine the fixture helpers write to (dates are bound per engine, as the query binds them). */
+	private static DatabaseSyntax fixtureSyntax;
+
 	private static void checkAll(Connection con, DatabaseSyntax syntax) throws Exception {
+		fixtureSyntax = syntax;
 		con.setAutoCommit(true);
 		createTables(con, syntax);
 		insertFixtures(con);
@@ -166,13 +171,14 @@ public class ReferencingDocumentsSqlTest {
 						"biomodel 2001 owner app=app A",
 						"biomodel 2004 other app=other's app",
 						"biomodel 2004 other app=branch app"),
-				describe(ReferencingDocumentsQuery.page(con, syntax, Target.GEOMETRY, T, null, 100)),
+				describe(ReferencingDocumentsQuery.page(con, syntax, Target.GEOMETRY, T, null, 100).rows()),
 				syntax + ": rows for T, in key order");
 		assertEquals(List.of("biomodel 2102 other app=branched app", "mathmodel 3102 owner app=null",
 						"mathmodel 3101 owner app=null", "biomodel 2101 owner app=fd app"),
-				describe(ReferencingDocumentsQuery.page(con, syntax, Target.FIELD_DATA, X, null, 100)),
+				describe(ReferencingDocumentsQuery.page(con, syntax, Target.FIELD_DATA, X, null, 100).rows()),
 				syntax + ": rows for field data X, in key order");
 
+		duplicateLinkRow(con, syntax);
 		paging(con, syntax, Target.GEOMETRY, T);
 		paging(con, syntax, Target.GEOMETRY, G_OTHER);
 		paging(con, syntax, Target.FIELD_DATA, X);
@@ -181,6 +187,47 @@ public class ReferencingDocumentsSqlTest {
 		assertEquals(new KeyValue(String.valueOf(OTHER)), ReferencingDocumentsQuery.ownerOf(con, Target.GEOMETRY, T_BRANCH));
 		assertEquals(new KeyValue(String.valueOf(OWNER)), ReferencingDocumentsQuery.ownerOf(con, Target.FIELD_DATA, X));
 		assertEquals(null, ReferencingDocumentsQuery.ownerOf(con, Target.GEOMETRY, 99999));
+
+		daylightSavingGap(con, syntax);
+	}
+
+	/**
+	 * vc_biomodelsimcontext has no unique constraint on (biomodelRef, simContextRef): the fixture links application
+	 * 8007 to BioModel 2002 twice. The row comes back once, but the database's count includes both, so a reader that
+	 * asked for two rows does not mistake the read for the last one.
+	 */
+	private static void duplicateLinkRow(Connection con, DatabaseSyntax syntax) throws SQLException {
+		Position before2002 = new Position(D1, 2006, 8001);   // the row just before 2002's in key order
+		ReferencingDocumentsQuery.Batch batch = ReferencingDocumentsQuery.page(con, syntax, Target.GEOMETRY, T, before2002, 2);
+		assertEquals(List.of("biomodel 2002 owner app=same-time app"), describe(batch.rows()), syntax + ": the duplicate comes back once");
+		assertEquals(2, batch.rawCount(), syntax + ": the database's count includes the duplicate");
+	}
+
+	/**
+	 * Pods run with -Duser.timezone=America/New_York (#2335). A version saved at 02:30 on 2026-03-08, in New York's
+	 * spring-forward gap, keeps its stored wall-clock time: read and bound as LocalDateTime, never through
+	 * java.sql.Timestamp, which moves it to 03:30 and makes paging repeat the row saved at 03:15.
+	 */
+	private static void daylightSavingGap(Connection con, DatabaseSyntax syntax) throws SQLException {
+		java.util.TimeZone saved = java.util.TimeZone.getDefault();
+		java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"));
+		try {
+			LocalDateTime gap = LocalDateTime.of(2026, 3, 8, 2, 30, 0);
+			geometry(con, G_DST, "dst", OWNER, null);
+			math(con, 9201, G_DST, null);
+			app(con, 8201, "after", G_DST, 9201);
+			app(con, 8202, "in the gap", G_DST, 9201);
+			app(con, 8203, "before", G_DST, 9201);
+			bioModel(con, 2201, "after the gap", OWNER, PRIVATE, LocalDateTime.of(2026, 3, 8, 3, 15, 0), 8201);
+			bioModel(con, 2202, "in the gap", OWNER, PRIVATE, gap, 8202);
+			bioModel(con, 2203, "before the gap", OWNER, PRIVATE, LocalDateTime.of(2026, 3, 8, 1, 45, 0), 8203);
+			List<Row> all = ReferencingDocumentsQuery.page(con, syntax, Target.GEOMETRY, G_DST, null, 100).rows();
+			assertEquals(List.of(2201L, 2202L, 2203L), all.stream().map(r -> r.position().documentId()).toList(), syntax + ": order " + all);
+			assertEquals(gap, all.get(1).position().savedAt(), syntax + ": the wall-clock time in the gap is kept");
+			paging(con, syntax, Target.GEOMETRY, G_DST);
+		} finally {
+			java.util.TimeZone.setDefault(saved);
+		}
 	}
 
 	// ------------------------------------------------------------------------------------------------------
@@ -192,7 +239,7 @@ public class ReferencingDocumentsSqlTest {
 		List<ReferencingDocument> walkRows = new ArrayList<>(ReferencingDocumentMapper.toDto(family));
 		boolean walkUnlinked = ReferencingDocumentMapper.hasUnlinkedReferences(family, walkRows, target == Target.FIELD_DATA);
 
-		List<Row> rows = ReferencingDocumentsQuery.page(con, syntax, target, key, null, 1000);
+		List<Row> rows = ReferencingDocumentsQuery.page(con, syntax, target, key, null, 1000).rows();
 		boolean sqlUnlinked = rows.isEmpty() && ReferencingDocumentsQuery.hasDependants(con, target, key);
 
 		String what = target + " " + key;
@@ -252,22 +299,23 @@ public class ReferencingDocumentsSqlTest {
 			.thenComparingLong(Position::documentId).thenComparingLong(Position::applicationId).reversed();
 
 	private static void paging(Connection con, DatabaseSyntax syntax, Target target, long key) throws SQLException {
-		List<Row> all = ReferencingDocumentsQuery.page(con, syntax, target, key, null, 1000);
-		assertTrue(all.size() >= 4, "fixture: several rows for " + target + " " + key);
+		List<Row> all = ReferencingDocumentsQuery.page(con, syntax, target, key, null, 1000).rows();
+		assertTrue(all.size() >= 3, "fixture: several rows for " + target + " " + key);
 		for (int i = 1; i < all.size(); i++) {
 			assertTrue(KEY_ORDER.compare(all.get(i - 1).position(), all.get(i).position()) < 0,
 					syntax + ": strictly descending keys at " + i + ": " + all);
 		}
-		for (int perPage = 1; perPage <= 3; perPage++) {
+		for (int perPage = 1; perPage <= 3; perPage++) {   // the DST fixture has 3 rows
 			List<Row> read = new ArrayList<>();
 			Position after = null;
 			for (int pages = 0; pages < 100; pages++) {
-				List<Row> page = ReferencingDocumentsQuery.page(con, syntax, target, key, after, perPage);
-				read.addAll(page);
-				if (page.size() < perPage) {
+				ReferencingDocumentsQuery.Batch batch = ReferencingDocumentsQuery.page(con, syntax, target, key, after, perPage);
+				read.addAll(batch.rows());
+				// the end is the database's count: a duplicated link row is one row in rows() but two in rawCount()
+				if (batch.rawCount() < perPage) {
 					break;
 				}
-				after = page.get(page.size() - 1).position();
+				after = batch.rows().get(batch.rows().size() - 1).position();
 			}
 			assertEquals(all, read, syntax + ": " + target + " " + key + " read " + perPage + " per page: no row skipped or repeated");
 		}
@@ -447,6 +495,7 @@ public class ReferencingDocumentsSqlTest {
 
 		bioModel(con, 2001, "three apps", OWNER, PRIVATE, D1, 8001, 8002, 8003);
 		bioModel(con, 2002, "same time", OWNER, PRIVATE, D1, 8007);            // same savedAt as 2001
+		exec(con, "INSERT INTO vc_biomodelsimcontext (id, biomodelRef, simContextRef) VALUES (999001, 2002, 8007)");   // a duplicate link
 		bioModel(con, 2003, "via math", OWNER, PRIVATE, D2, 8004);
 		bioModel(con, 2004, "others", OTHER, PRIVATE, D0, 8005, 8008);
 		bioModel(con, 2005, "others public", OTHER, PUBLIC, D3, 8006);
@@ -504,7 +553,7 @@ public class ReferencingDocumentsSqlTest {
 								LocalDateTime date, String extraColumns, Object[] extraValues) throws SQLException {
 		StringBuilder sql = new StringBuilder("INSERT INTO " + table
 				+ " (id, name, ownerRef, privacy, versionPRef, versionDate, versionFlag, versionBranchID" + extraColumns
-				+ ") VALUES (?, ?, ?, ?, ?, ?, 0, ?");
+				+ ") VALUES (?, ?, ?, ?, ?, " + (fixtureSyntax == DatabaseSyntax.POSTGRES ? "CAST(? AS TIMESTAMP)" : "?") + ", 0, ?");
 		sql.append(", ?".repeat(extraValues.length)).append(")");
 		Object[] values = new Object[7 + extraValues.length];
 		values[0] = id;
@@ -512,7 +561,7 @@ public class ReferencingDocumentsSqlTest {
 		values[2] = owner;
 		values[3] = privacy;
 		values[4] = branchOf;
-		values[5] = Timestamp.valueOf(date);
+		values[5] = date;   // bound with setObject: no conversion through the JVM's zone
 		values[6] = id;
 		System.arraycopy(extraValues, 0, values, 7, extraValues.length);
 		exec(con, sql.toString(), values);
@@ -532,6 +581,8 @@ public class ReferencingDocumentsSqlTest {
 					ps.setBigDecimal(i + 1, b);
 				} else if (v instanceof Timestamp t) {
 					ps.setTimestamp(i + 1, t);
+				} else if (v instanceof LocalDateTime t) {
+					ReferencingDocumentsQuery.bindDate(ps, i + 1, t, fixtureSyntax);
 				} else {
 					ps.setString(i + 1, v.toString());
 				}
