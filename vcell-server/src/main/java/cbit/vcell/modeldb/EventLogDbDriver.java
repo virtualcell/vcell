@@ -70,15 +70,12 @@ public class EventLogDbDriver {
 		}
 		try {
 			int seconds = Integer.parseInt(value.trim());
-			if (seconds >= 0) {
-				return seconds;
-			}
+			return seconds >= 0 ? seconds : DEFAULT_INSERT_TIMEOUT_SECONDS;
 		} catch (NumberFormatException e) {
-			// fall through
+			lg.warn("unreadable " + PropertyLoader.eventLogInsertTimeoutSeconds + " '" + value + "', using "
+					+ DEFAULT_INSERT_TIMEOUT_SECONDS);
+			return DEFAULT_INSERT_TIMEOUT_SECONDS;
 		}
-		lg.warn("unreadable " + PropertyLoader.eventLogInsertTimeoutSeconds + " '" + value + "', using "
-				+ DEFAULT_INSERT_TIMEOUT_SECONDS);
-		return DEFAULT_INSERT_TIMEOUT_SECONDS;
 	}
 
 	/**
