@@ -504,6 +504,9 @@ quarkus.swagger-ui.display-operation-id=true         # the generated-client meth
 # tags-sorter is NOT set, so the declared tag order (5.1) is kept
 ```
 
+Signing in (one OAuth2 authorization-code flow with PKCE, the webapp's Auth0 client, a per-site
+audience) is described in [swagger-ui-sign-in.md](swagger-ui-sign-in.md).
+
 A second level of grouping (`x-tagGroups`, e.g. "Models" → BioModels, MathModels, Geometries,
 Images) is shown by Redoc or Scalar, which read the same spec; one of them may be published next to
 Swagger UI as the browsable reference.

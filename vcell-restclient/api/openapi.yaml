@@ -9604,6 +9604,13 @@ components:
   securitySchemes:
     openId:
       description: Authentication
-      openIdConnectUrl: https://dev-dzhx7i2db3x3kkvq.us.auth0.com/.well-known/openid-configuration
-      type: openIdConnect
+      flows:
+        authorizationCode:
+          authorizationUrl: https://dev-dzhx7i2db3x3kkvq.us.auth0.com/authorize
+          scopes:
+            openid: Sign in with OpenID Connect
+            profile: The user's name and profile
+            email: The user's email address
+          tokenUrl: https://dev-dzhx7i2db3x3kkvq.us.auth0.com/oauth/token
+      type: oauth2
 

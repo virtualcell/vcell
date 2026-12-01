@@ -47,6 +47,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         FieldDataResourceApi apiInstance = new FieldDataResourceApi(defaultClient);
         File _file = new File("/path/to/file"); // File | 
@@ -131,6 +134,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         FieldDataResourceApi apiInstance = new FieldDataResourceApi(defaultClient);
         File _file = new File("/path/to/file"); // File | 
@@ -217,6 +223,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         FieldDataResourceApi apiInstance = new FieldDataResourceApi(defaultClient);
         File _file = new File("/path/to/file"); // File | 
@@ -289,6 +298,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         FieldDataResourceApi apiInstance = new FieldDataResourceApi(defaultClient);
         File _file = new File("/path/to/file"); // File | 
@@ -363,6 +375,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         FieldDataResourceApi apiInstance = new FieldDataResourceApi(defaultClient);
         SourceModel sourceModel = new SourceModel(); // SourceModel | 
@@ -433,6 +448,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         FieldDataResourceApi apiInstance = new FieldDataResourceApi(defaultClient);
         SourceModel sourceModel = new SourceModel(); // SourceModel | 
@@ -505,6 +523,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         FieldDataResourceApi apiInstance = new FieldDataResourceApi(defaultClient);
         File _file = new File("/path/to/file"); // File | 
@@ -577,6 +598,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         FieldDataResourceApi apiInstance = new FieldDataResourceApi(defaultClient);
         File _file = new File("/path/to/file"); // File | 
@@ -651,6 +675,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         FieldDataResourceApi apiInstance = new FieldDataResourceApi(defaultClient);
         String simKeyReference = "simKeyReference_example"; // String | 
@@ -723,6 +750,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         FieldDataResourceApi apiInstance = new FieldDataResourceApi(defaultClient);
         String simKeyReference = "simKeyReference_example"; // String | 
@@ -797,6 +827,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         FieldDataResourceApi apiInstance = new FieldDataResourceApi(defaultClient);
         String fieldDataID = "fieldDataID_example"; // String | 
@@ -865,6 +898,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         FieldDataResourceApi apiInstance = new FieldDataResourceApi(defaultClient);
         String fieldDataID = "fieldDataID_example"; // String | 
@@ -935,6 +971,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         FieldDataResourceApi apiInstance = new FieldDataResourceApi(defaultClient);
         try {
@@ -1000,6 +1039,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         FieldDataResourceApi apiInstance = new FieldDataResourceApi(defaultClient);
         try {
@@ -1067,6 +1109,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         FieldDataResourceApi apiInstance = new FieldDataResourceApi(defaultClient);
         String fieldDataID = "fieldDataID_example"; // String | 
@@ -1137,6 +1182,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         FieldDataResourceApi apiInstance = new FieldDataResourceApi(defaultClient);
         String fieldDataID = "fieldDataID_example"; // String | 
@@ -1209,6 +1257,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         FieldDataResourceApi apiInstance = new FieldDataResourceApi(defaultClient);
         FieldData fieldData = new FieldData(); // FieldData | 
@@ -1279,6 +1330,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         FieldDataResourceApi apiInstance = new FieldDataResourceApi(defaultClient);
         FieldData fieldData = new FieldData(); // FieldData | 

@@ -6924,6 +6924,13 @@ components:
           $ref: '#/components/schemas/GroupAccessRep'
   securitySchemes:
     openId:
-      type: openIdConnect
+      type: oauth2
       description: Authentication
-      openIdConnectUrl: https://dev-dzhx7i2db3x3kkvq.us.auth0.com/.well-known/openid-configuration
+      flows:
+        authorizationCode:
+          authorizationUrl: https://dev-dzhx7i2db3x3kkvq.us.auth0.com/authorize
+          tokenUrl: https://dev-dzhx7i2db3x3kkvq.us.auth0.com/oauth/token
+          scopes:
+            openid: Sign in with OpenID Connect
+            profile: The user's name and profile
+            email: The user's email address

@@ -37,6 +37,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         AdminApi apiInstance = new AdminApi(defaultClient);
         try {
@@ -103,6 +106,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         AdminApi apiInstance = new AdminApi(defaultClient);
         try {
@@ -171,6 +177,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         AdminApi apiInstance = new AdminApi(defaultClient);
         String computeHost = "computeHost_example"; // String | Only jobs that ran on this compute host, ignoring case.
@@ -263,6 +272,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         AdminApi apiInstance = new AdminApi(defaultClient);
         String computeHost = "computeHost_example"; // String | Only jobs that ran on this compute host, ignoring case.
@@ -357,6 +369,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         AdminApi apiInstance = new AdminApi(defaultClient);
         org.vcell.api.dto.events.Announcement orgVcellApiDtoEventsAnnouncement = new org.vcell.api.dto.events.Announcement(); // org.vcell.api.dto.events.Announcement | 
@@ -430,6 +445,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         AdminApi apiInstance = new AdminApi(defaultClient);
         org.vcell.api.dto.events.Announcement orgVcellApiDtoEventsAnnouncement = new org.vcell.api.dto.events.Announcement(); // org.vcell.api.dto.events.Announcement | 

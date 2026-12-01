@@ -67,6 +67,8 @@ configuration = vcell_client.Configuration(
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
 
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -321,6 +323,13 @@ Authentication schemes defined for the API:
 <a id="openId"></a>
 ### openId
 
+- **Type**: OAuth
+- **Flow**: accessCode
+- **Authorization URL**: https://dev-dzhx7i2db3x3kkvq.us.auth0.com/authorize
+- **Scopes**: 
+ - **openid**: Sign in with OpenID Connect
+ - **profile**: The user's name and profile
+ - **email**: The user's email address
 
 
 ## Author
