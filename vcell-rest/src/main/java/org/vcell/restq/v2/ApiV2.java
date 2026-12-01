@@ -16,6 +16,12 @@ public final class ApiV2 {
     /** Swagger tag of MathModel documents: their sharing, curation and links (style guide §5.1: "MathModels"). */
     public static final String TAG_MATHMODELS = "MathModels";
 
+    /** Swagger tag of geometries: what uses them (style guide §5.1: "Geometries"). */
+    public static final String TAG_GEOMETRIES = "Geometries";
+
+    /** Swagger tag of field data: what uses it (style guide §5.1: "Field data"). */
+    public static final String TAG_FIELD_DATA = "Field data";
+
     /** Swagger tag of running simulations: run control, and later status and jobs (style guide §5.1: "Simulations"). */
     public static final String TAG_SIMULATIONS = "Simulations";
 

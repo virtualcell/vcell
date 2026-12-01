@@ -56,6 +56,19 @@ public record Capabilities(
      */
     public static final String FEATURE_DOCUMENTS_CURATION = "documents.curation";
 
+    /**
+     * {@code GET /api/v2/geometries/{geometryId}/referencing-documents} and
+     * {@code GET /api/v2/field-data/{fieldDataId}/referencing-documents} (docs/api-v2-database-families-design.md §2.1
+     * #13, #14, build step 5).
+     */
+    public static final String FEATURE_DOCUMENTS_REFERENCES = "documents.references";
+
+    /**
+     * {@code GET /api/v2/biomodels/{bioModelId}/geometries} and {@code GET /api/v2/mathmodels/{mathModelId}/geometries}
+     * (docs/api-v2-database-families-design.md §2.1 #15, #16, build step 5).
+     */
+    public static final String FEATURE_DOCUMENTS_GEOMETRIES = "documents.geometries";
+
     /** True if this server serves the given area. */
     public boolean servesArea(String area) {
         return areas != null && areas.contains(area);
