@@ -104,11 +104,23 @@ public final class ReferencingDocumentMapper {
     /** Domain to wire: one row for a top-level document version. */
     static ReferencingDocument toDto(VersionableTypeVersion top, String applicationName) {
         Version v = top.getVersion();
-        return new ReferencingDocument(kindOf(top.getVType()),
-                v.getVersionKey() == null ? null : v.getVersionKey().toString(),
-                v.getName(),
-                v.getOwner() == null ? null : v.getOwner().getName(),
-                v.getDate() == null ? null : v.getDate().toInstant().atOffset(ZoneOffset.UTC),
+        return toDto(kindOf(top.getVType()), v.getVersionKey(), v.getName(),
+                v.getOwner() == null ? null : v.getOwner().getName(), v.getDate(), applicationName);
+    }
+
+    /**
+     * Domain to wire: one row from its parts, as the server's flattened query reads them (design §2.8). The same
+     * conversions as for a walk's row: the key as text, the version date in UTC.
+     *
+     * @param savedAt the version date, as {@link Version#getDate()} gives it
+     */
+    public static ReferencingDocument toDto(DocumentKind kind, KeyValue documentKey, String name, String ownerName,
+                                            java.util.Date savedAt, String applicationName) {
+        return new ReferencingDocument(kind,
+                documentKey == null ? null : documentKey.toString(),
+                name,
+                ownerName,
+                savedAt == null ? null : savedAt.toInstant().atOffset(ZoneOffset.UTC),
                 applicationName);
     }
 
