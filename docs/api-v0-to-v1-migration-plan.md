@@ -247,7 +247,7 @@ Also the role source: Auth0 `roles` claim
 cost limits (mesh size, rows, points); `Cache-Control`/`ETag` for immutable results (a finished
 simulation's data does not change; a running one does); robots policy for the new public URLs.
 
-**D-21. Scope cuts.** _Decided 2026-11-28: `getSpecialUsers` is not ported (roles on `/users/me` replace it); the dead stubs are deleted; the testing framework (B5, B16, B17) is left out of the migration, and is dropped if prod telemetry shows no calls for 30 days, otherwise it gets an admin-only endpoint later._ Which RPC families are not worth a public API? Candidates to drop or keep
+**D-21. Scope cuts.** _Decided 2026-11-28: `getSpecialUsers` is not ported (roles on `/users/me` replace it); the dead stubs are deleted; the testing framework (B5, B16, B17) is left out of the migration, and is dropped if prod telemetry shows no calls for 30 days, otherwise it gets an admin-only endpoint later. Amended 2026-12-01 (Phase 4 design Q-3–Q-5): the testing framework is delayed indefinitely or discarded, with no telemetry test, and B15 goes with it; the species and reaction dictionary (B8–B10, B12, B13, B18) is deferred out of Phase 4; the RPC handlers of both stay until RPC retires, and their tables and rows are retained._ Which RPC families are not worth a public API? Candidates to drop or keep
 admin-only: testing framework (B5, B16, B17); `getSpecialUsers` (replaceable by roles on
 `/users/me`); dead stubs (inv §2.4).
 
@@ -483,10 +483,11 @@ Design of the first group (dataset metadata, and the D-22 area runtime switch): 
 
 ### Phase 4 — Database families
 
-Sharing, curation, simulation document, references, dictionary, (testing framework if kept).
-Mostly CRUD/search over `DatabaseServerImpl`, which vcell-rest already embeds.
+Sharing, curation, references, and the geometry lookup of a model (decided 2026-12-01: the dictionary and the
+testing framework, with the simulation document B15, are deferred). Mostly CRUD over `DatabaseServerImpl`, which
+vcell-rest already embeds.
 
-Design: [`api-v2-database-families-design.md`](api-v2-database-families-design.md) (proposed 2026-11-30, PR #2314).
+Design: [`api-v2-database-families-design.md`](api-v2-database-families-design.md) (proposed 2026-11-30, decided 2026-12-01, PR #2314).
 
 ### Phase 5 — Dispatch and events
 
