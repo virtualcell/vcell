@@ -542,6 +542,8 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
   ([`database-design-patterns.md`](database-design-patterns.md), "Shared database"). Each v1 endpoint gets a v2 equivalent when its area is worked on; v1 is
   retired by telemetry (§6.3), as v0 is. v1 and v2 run side by side in vcell-rest during the
   transition.
+  _Also (2026-12-01):_ the lead architect may change v1 behaviour on its own merits; the v1 publish precondition
+  (Phase 4 Q-2) is the first case.
 - The `/api/v0` RPC functionality (the migration plan) is built directly in `/api/v2`.
 
 ### 6.3 Long-lived clients
@@ -560,6 +562,16 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
   older server (prod lags master). _Built:_ `GET /api/v2/capabilities` (plan D-16) answers the server
   version, the API areas served and the feature groups offered; a group of v2 endpoints adds its identifier
   there when it is complete.
+- **Feature-group identifiers** are `<resource-family>.<feature>`, where the family is the first path segment after
+  `/api/v2/`, or, for data-area groups, the first segment after `/api/v2/data/`, prefixed `data.`
+  (`data.<resource-family>.<feature>`). _Existing names against the rule (2026-12-01):_ `users.preferences`
+  (`/api/v2/users/me/preferences`) and `simulations.runs` (`/api/v2/simulations/{simulationId}/runs`) follow it.
+  `data.dataset-info` (`/api/v2/data/simulations/…/info`) and the planned `data.field-data-info`
+  (`/api/v2/data/field-data/{fieldDataId}/info`) have no family segment (the rule gives `data.simulations.…` and
+  `data.field-data.…`). The planned `documents.access`, `documents.curation`, `documents.references` and
+  `documents.geometries` (Phase 4) use `documents`, which is not a path segment: their endpoints span `biomodels`,
+  `mathmodels`, `geometries`, `images` and `field-data`. None of these is on a server yet except
+  `users.preferences`; renaming them is the lead architect's call.
 
 ## 7. Observability
 
