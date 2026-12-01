@@ -4,7 +4,7 @@ Status: **proposed** 2026-11-28; **in progress** 2026-11-30. Built so far: step 
 and D–G (#2283–#2287, #2294–#2296; [`sched-status-guard-proposal.md`](sched-status-guard-proposal.md),
 [`sched-stop-robustness-proposal.md`](sched-stop-robustness-proposal.md)); step 2 (2a #2298, 2b #2303, 2c #2302;
 DDL applied 2026-11-30; [`sched-run-request-proposal.md`](sched-run-request-proposal.md)); step 4 (#2299; §2.2
-"As built in step 4"); step 5a (#2316), run control #1, #3, #12 (§2.7), with §2.4's 403 for callers who can reach the simulation (#2319); step 5b (#2326), status reads #2, #4–#6 (§2.8); step 6 (#2317; §2.6 "As built in step 6"); D-16's capabilities endpoint (#2297); child simulations resolved on the server (§2.9, #2328). Step 3 is decided in #2300 (2026-12-01). It designs plan Phase 5
+"As built in step 4"); step 5a (#2316), run control #1, #3, #12 (§2.7), with §2.4's 403 for callers who can reach the simulation (#2319); step 5b (#2326), status reads #2, #4–#6 (§2.8); step 6 (#2317; §2.6 "As built in step 6"); D-16's capabilities endpoint (#2297); child simulations resolved on the server (§2.9, #2328); step 8a, the desktop facade (§4.1 "As built in step 8a"), inactive until step 7. Step 3 is decided in #2300 (2026-12-01). It designs plan Phase 5
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5) under the rules of
 [`api-style-guide.md`](api-style-guide.md), and follows the pilot's patterns (`GET`/`PUT
 /api/v2/users/me/preferences`, PR #2275: `org.vcell.restq.v2`, `vcell-api-dto`, `vcell-api-mapping`, the
@@ -947,6 +947,53 @@ So:
 6. **Run ids.** Stop needs a run id. `ClientRequestManager` reads the server status before stopping
    (`:4570-4579`), and the jobs dialog has each row's task id (`ViewJobsPanel.java:320-328`), so both have it.
 
+**As built in step 8a** (`SimulationControllerV2Facade`, `SimulationRunsClient`, `PolledSimulationStatusListener` in
+vcell-apiclient's `org.vcell.api.messaging`; built by `LocalVCellConnectionMessaging.getSimulationController()` around
+the RPC `LocalSimulationControllerMessaging`). Rows #1–#6 and #12; jobs (#7) stay on RPC, and events (8b) wait for step 7.
+
+- **The capability check** is made on the facade's first call and holds for the connection: v2 only if
+  `GET /api/v2/capabilities` serves `core` and lists the Phase 5 feature group **`simulations.runs`** (named by the lead
+  architect, 2026-12-01; step 7 adds it as `Capabilities.FEATURE_SIMULATIONS_RUNS`, and pyvcell #76 checks the same
+  string). A `404` (no endpoint), a list without the group, or no answer at all means RPC for the session. Until step 7
+  the server never lists the group, so the desktop behaves exactly as before. **Developer override:**
+  `-Dvcell.api.v2.runControl=v2` forces v2 without asking the server; `=rpc` forces RPC.
+- **Start** records the request (#1) on the key the desktop names, which is already the saved, independent key
+  (`clearVersion` / `independentSims` are unchanged), and answers "start requested" at once. The server counts the jobs
+  (P5-2); the desktop's job count is used only for the statuses it shows. `409 simulation-running` is an exception
+  with RPC's text ("Can't start, simulation[..] is running already"); `409 too-many-jobs`, `404` and a request sched
+  rejects become a failed status with RPC's text, also announced as a failure, as RPC's failed status event was. A
+  transport failure or 5xx is reported ("Start simulation '..' failed") and never repeated, over v2 or RPC.
+  `SimulationController.startSimulation`/`stopSimulation` now declare `DataAccessException`, so these reach the user as
+  RPC's `RuntimeException` text did, and `ClientJobManager`'s retry (on `RemoteProxyException` only) never repeats them.
+- **Stop** reads #4 for the latest run id and stops that run (#3). While sched has not yet carried it out the desktop
+  shows "stopping..."; `403` is RPC's "You are not authorized to stop this simulation!", `404` "Can't stop, simulation
+  [..] doesn't exist", an ambiguous failure is reported and never repeated.
+- **Status** asks #4 with the key the caller gives and returns the server's answer, whose jobs carry the data simulation
+  (`dataSimulationId`); the facade does not resolve a parent itself. Never ran and not visible (`404`) are null, as RPC
+  answers for a simulation with no jobs. A transport failure, 5xx or `401` falls back to RPC for that call; other
+  problems are reported.
+- **Document-scoped preload** (§4.1 point 5): `ClientDocumentManager.getBioModel`/`getMathModel` read #5/#6 once per
+  document through two new default methods on `SimulationController` (null on RPC, which keeps the key batch). Each
+  linked simulation's status (the server's resolution) is cached under the key the desktop looks statuses up by, its
+  authoritative key; a parent's own entry wins over a child's that shares the key. Whatever the view does not cover is
+  read by key as before.
+- **Polling in place of events** (§4.2's loop for a client without events). The facade follows every simulation it
+  starts or stops and every active status it reads, every **5 s** (the design gives no desktop interval; this is
+  pyvcell's run-status interval, §1.4, and sched's dispatch pass): a pending start through #12 to its `runId`, then #4
+  until that run ends, never showing an earlier run's end as the new start's. Each change goes to `ClientJobManager`,
+  which replaces `ClientDocumentManager`'s cached status and fires the same `SimStatusEvent` a status event fires. v0
+  `/events` still runs unchanged in 8a; both update the same cache.
+- **Differences from the RPC path:** start shows "submitted..." until the first poll (RPC returned the waiting jobs);
+  stop shows "stopping..." for up to one sched pass (RPC wrote `STOPPED` before answering); a refused stop or start for
+  access is a popup (RPC's non-owner stop sent a failed status event); status of a simulation the caller cannot see is
+  never-ran (RPC answered from the database for any key); for a child the server resolves differently from the desktop
+  (a cross-owner or missing parent, or a child with runs of its own, §2.9 "Differences from the desktop") the preload
+  shows the server's status, while data reads still use the desktop's key; polling announces one change per simulation
+  per poll, not one per job event.
+- **Tests:** `SimulationControllerV2FacadeTest` (33, fake v2 client and fake RPC), `SimulationControllerV2FacadeHttpTest`
+  (4, the generated client against a stub server), `DocumentSimulationStatusPreloadTest` (9, vcell-core). Negative
+  controls: dropping the feature-group check fails 2 tests; dropping the `simulation-running` mapping fails 2.
+
 **Compatibility with prod.**
 
 - A new desktop against an older server (prod lags master) fails the capability check and uses RPC and
@@ -1164,7 +1211,7 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
 | 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients. **Depends on:** #2 and #4–#6 need the reachability check of style §10.4 (`AccessPolicy.canReadResults`), which is built in its own step ahead of Phase 3 (plan §5, "AccessPolicy"; decided 2026-11-30). #1, #3 and #12 (start, stop, request) need only owner/admin checks and can be built before it | ~1,000 | 5a built (#2316): #1, #3, #12 (§2.7), their `403` for reachable callers added in #2319; 5b built (#2326): #2, #4–#6 on `AccessPolicy` (§2.8); §2.9 (#2328) |
 | 6 | Job queries | #7, #8 with keyset paging and admin check; tests | ~500 | built (#2317); proposed indexes not applied (database-design-patterns.md DDL log) |
 | 7 | Events endpoint | #9 (cursor, settle, expiry), export pod writer, announcement #10/#11 and `vc_announcement`; tests | ~800 | not started |
-| 8 | Desktop | v2 `SimulationController` facade in vcell-apiclient, capability check, document-scoped preload, v2 events with v0 fallback, `410` resync; facade tests | ~800 | not started |
+| 8 | Desktop | v2 `SimulationController` facade in vcell-apiclient, capability check, document-scoped preload, v2 events with v0 fallback, `410` resync; facade tests | ~800 | 8a built (§4.1 "As built in step 8a"): the facade over #1–#6 and #12, the capability check on `simulations.runs` with a developer override, document-scoped preload, polling in place of events; inactive until step 7 lists the group. 8b (v2 events, v0 fallback, `410` resync) after step 7 |
 | 9 | vcell-admin CLI | `showjobs` on #8 | ~100 | not started |
 | 10 | pyvcell (its own repo) | spec additions, regeneration, run-id waits, stop, fallback | ~300 | not started |
 
