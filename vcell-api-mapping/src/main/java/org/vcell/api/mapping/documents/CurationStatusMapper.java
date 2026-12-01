@@ -1,7 +1,10 @@
 package org.vcell.api.mapping.documents;
 
+import java.util.List;
+
 import org.vcell.api.dto.documents.CurationState;
 import org.vcell.api.dto.documents.CurationStatus;
+import org.vcell.api.dto.problem.FieldError;
 import org.vcell.util.document.VersionFlag;
 
 /**
@@ -35,6 +38,21 @@ public final class CurationStatusMapper {
             return CurationState.PUBLISHED;
         }
         throw new IllegalArgumentException("unexpected version flag " + flag.getIntValue());
+    }
+
+    /**
+     * The field errors of a {@code PUT …/curation-status} body: {@code state} missing ({@code required}) or a value this
+     * server does not know ({@code invalid-value}). Empty when the body names a state; whether that state is a
+     * transition the resource makes is the service's rule.
+     */
+    public static List<FieldError> validateRequest(CurationStatus status) {
+        if (status == null || status.state() == null) {
+            return List.of(new FieldError("state", FieldError.REQUIRED, "Send the state: 'current', 'archived' or 'published'."));
+        }
+        if (status.state() == CurationState.UNKNOWN) {
+            return List.of(new FieldError("state", FieldError.INVALID_VALUE, "The state is one of 'current', 'archived' or 'published'."));
+        }
+        return List.of();
     }
 
     /** Wire to domain. */

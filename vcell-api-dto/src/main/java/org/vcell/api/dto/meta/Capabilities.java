@@ -43,6 +43,12 @@ public record Capabilities(
     /** {@code GET} and {@code PUT /api/v2/users/me/preferences} (the Phase 2 pilot). */
     public static final String FEATURE_USERS_PREFERENCES = "users.preferences";
 
+    /**
+     * {@code GET} and {@code PUT /api/v2/biomodels/{bioModelId}/curation-status} and the same for MathModels
+     * (docs/api-v2-database-families-design.md §2.1 #9-#12, build step 4a).
+     */
+    public static final String FEATURE_DOCUMENTS_CURATION = "documents.curation";
+
     /** True if this server serves the given area. */
     public boolean servesArea(String area) {
         return areas != null && areas.contains(area);
