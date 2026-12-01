@@ -296,6 +296,12 @@ public class VCellApiClient implements AutoCloseable {
 	/** /api/v2 "Users &amp; accounts": the signed-in user's own resources (preferences). */
 	public UsersAccountsApi getUsersAccountsApi(){return new UsersAccountsApi(apiClient);}
 
+	/** /api/v2 "Simulations": run control and run status (docs/api-v2-run-control-design.md §2.1). */
+	public SimulationsApi getSimulationsApi(){return new SimulationsApi(apiClient);}
+
+	/** /api/v2 "Server": what this server serves ({@code GET /api/v2/capabilities}, migration plan D-16). */
+	public ServerApi getServerApi(){return new ServerApi(apiClient);}
+
 	public String getVCellUserNameFromAuth0Mapping() throws ApiException {
 		try {
 			UsersResourceApi usersResourceApi = new UsersResourceApi(apiClient);

@@ -24,12 +24,13 @@ import cbit.vcell.server.ExportJobStatus;
 import cbit.vcell.server.SimulationStatus;
 import cbit.vcell.simdata.OutputContext;
 import cbit.vcell.solver.VCSimulationIdentifier;
+import org.vcell.api.messaging.PolledSimulationStatusListener;
 /**
  * Insert the type's description here.
  * Creation date: (6/1/2004 11:07:51 PM)
  * @author: Ion Moraru
  */
-public class ClientJobManager implements JobManager {
+public class ClientJobManager implements JobManager, PolledSimulationStatusListener {
 	private final static Logger lg = LogManager.getLogger(ClientJobManager.class);
 
 	private ClientServerManager clientServerManager = null;
@@ -141,6 +142,22 @@ public void simulationJobStatusChanged(cbit.rmi.event.SimulationJobStatusEvent s
 	try {
 		getClientServerManager().getDocumentManager().updateServerSimulationStatusFromJobEvent(simJobStatusEvent);
 		fireSimStatusEvent(new SimStatusEvent(this, simJobStatusEvent.getVCSimulationIdentifier(), simJobStatusEvent.getTimepoint() != null, simJobStatusEvent.getJobStatus().getSchedulerStatus().isFailed(), simJobStatusEvent.getJobStatus().getJobIndex()));
+	} catch (Exception e) {
+		lg.error(e.getMessage(), e);
+	}
+}
+
+
+/**
+ * A status the /api/v2 run-control facade read by polling (run-control design §4.1, step 8a): cached and announced
+ * as a status event is, so the windows update the same way.
+ */
+@Override
+public void simulationStatusPolled(VCSimulationIdentifier vcSimulationIdentifier, SimulationStatus simulationStatus,
+		boolean newData, boolean newFailure, int jobIndex) {
+	try {
+		getClientServerManager().getDocumentManager().setServerSimulationStatus(vcSimulationIdentifier, simulationStatus);
+		fireSimStatusEvent(new SimStatusEvent(this, vcSimulationIdentifier, newData, newFailure, jobIndex));
 	} catch (Exception e) {
 		lg.error(e.getMessage(), e);
 	}
