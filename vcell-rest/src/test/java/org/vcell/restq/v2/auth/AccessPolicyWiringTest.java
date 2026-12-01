@@ -22,8 +22,8 @@ import java.sql.Statement;
 
 /**
  * The shared {@link AccessPolicy} is injectable, one instance per process, and its SQL runs against the real
- * schema of {@code init.sql} (all tables and the {@code bmsim_simref}, {@code mmsim_simref},
- * {@code sim_parentsimref} indexes), including positive reach on real rows. The access matrix itself is {@code AccessPolicySqlTest} in vcell-server, on
+ * schema of {@code init.sql} (all tables and the {@code vc_biomodelsim_simref}, {@code vc_mathmodelsim_simref},
+ * {@code vc_simulation_prntsimref} indexes), including positive reach on real rows. The access matrix itself is {@code AccessPolicySqlTest} in vcell-server, on
  * Oracle and PostgreSQL.
  */
 @QuarkusTest
