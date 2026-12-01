@@ -68,6 +68,8 @@ import java.util.concurrent.TimeUnit;
  *       with no check of its own ({@code GeomDbDriver.getGeometry}).</li>
  *   <li><b>Owners along the chain don't matter</b> (style §10.4: reach is through the document version): a readable
  *       document makes the geometry it links, and that geometry's image, readable whoever owns them.</li>
+ *   <li>A geometry or image is decided in two steps: its own row first (one primary-key lookup), and only if that
+ *       does not allow the read, the reach query, so the common case (own and public objects) never runs the joins.</li>
  *   <li>Reaching a geometry or image grants <b>read</b> only; changing one is decided on the object and its owner.</li>
  *   <li>The <b>simulation's owner</b> ({@code vc_simulation.ownerRef}) can always read its results, whichever
  *       documents link it (decided 2026-11-30). So a simulation that no document links is readable by its owner
@@ -254,8 +256,10 @@ public class AccessPolicy {
 				case SIMULATION_EXISTS -> exists(con, SIMULATION_EXISTS, key.object());
 				case BIOMODEL_EXISTS -> exists(con, BIOMODEL_EXISTS, key.object());
 				case MATHMODEL_EXISTS -> exists(con, MATHMODEL_EXISTS, key.object());
-				case GEOMETRY -> queryCanReach(con, key.caller(), key.object(), GEOMETRY_REACH_ANONYMOUS, GEOMETRY_REACH, GEOMETRY_BRANCHES);
-				case IMAGE -> queryCanReach(con, key.caller(), key.object(), IMAGE_REACH_ANONYMOUS, IMAGE_REACH, IMAGE_BRANCHES);
+				case GEOMETRY -> queryCanReadInnerObject(con, key.caller(), key.object(),
+						GEOMETRY_OWN_ANONYMOUS, GEOMETRY_OWN, GEOMETRY_REACH_ANONYMOUS, GEOMETRY_REACH, GEOMETRY_REACH_BRANCHES);
+				case IMAGE -> queryCanReadInnerObject(con, key.caller(), key.object(),
+						IMAGE_OWN_ANONYMOUS, IMAGE_OWN, IMAGE_REACH_ANONYMOUS, IMAGE_REACH, IMAGE_REACH_BRANCHES);
 				case GEOMETRY_EXISTS -> exists(con, GEOMETRY_EXISTS, key.object());
 				case IMAGE_EXISTS -> exists(con, IMAGE_EXISTS, key.object());
 			};
@@ -370,15 +374,21 @@ public class AccessPolicy {
 	// ---- geometries and images (style §10.4, Phase 4 design Q-1) ------------------------------------------------
 
 	/**
-	 * Geometry G: G itself (by primary key), then the BioModel and MathModel versions that link G, as the legacy server
-	 * walks them ({@code GeometryTable.getParentsPermissionSQL}): a BioModel version through an application
-	 * ({@code vc_simcontext.geometryRef}, then {@code vc_biomodelsimcontext}), a MathModel version through its math
-	 * description ({@code vc_math.geometryRef}, then {@code vc_mathmodel.mathRef}). Each branch binds G, then the
-	 * readable clause's binds.
+	 * Object {@code t} itself, by primary key, readable by its own owner, privacy and group. Checked first, on its own:
+	 * the common case (the caller's own geometries and images, public ones) never runs the reach query.
 	 */
-	private static String geometryReach(String geomReadable, String bmReadable, String mmReadable) {
-		// the geometry's own row, by primary key
-		String own = "SELECT 1 FROM " + geom.getTableName() + " d WHERE d." + geom.id.getUnqualifiedColName() + " = ? AND " + geomReadable;
+	private static String ownRowReadable(VersionTable t, String readable) {
+		return "SELECT 1 FROM " + t.getTableName() + " d WHERE d." + t.id.getUnqualifiedColName() + " = ? AND " + readable;
+	}
+
+	/**
+	 * Reach to geometry G (run only when G's own row is not readable): the BioModel and MathModel versions that link G,
+	 * as the legacy server walks them ({@code GeometryTable.getParentsPermissionSQL}): a BioModel version through an
+	 * application ({@code vc_simcontext.geometryRef}, then {@code vc_biomodelsimcontext}), a MathModel version through
+	 * its math description ({@code vc_math.geometryRef}, then {@code vc_mathmodel.mathRef}). Each branch binds G, then
+	 * the readable clause's binds.
+	 */
+	private static String geometryReach(String bmReadable, String mmReadable) {
 		// the link branches compare G with the link column; they need no geometry row
 		String scGeom = "a." + sc.geometryRef.getUnqualifiedColName();
 		String mGeom = "m." + math.geometryRef.getUnqualifiedColName();
@@ -389,30 +399,30 @@ public class AccessPolicy {
 		String viaMathModel = "SELECT 1 FROM " + math.getTableName() + " m"
 				+ " JOIN " + mm.getTableName() + " d ON d." + mm.mathRef.getUnqualifiedColName() + " = m." + math.id.getUnqualifiedColName()
 				+ " WHERE " + mGeom + " = ? AND " + mmReadable;
-		return own + " UNION ALL " + viaBioModel + " UNION ALL " + viaMathModel;
+		return viaBioModel + " UNION ALL " + viaMathModel;
 	}
 
 	/**
-	 * Image I. No document links an image directly, so every reach goes through a geometry {@code g} with
-	 * {@code g.imageRef = I}. Branches: I itself (by primary key); such a geometry readable by its own access; a
-	 * BioModel version → {@code vc_biomodelsimcontext} → {@code vc_simcontext} → g → I; a MathModel version →
-	 * {@code vc_math} → g → I. Each branch binds I, then the readable clause's binds.
+	 * Reach to image I (run only when I's own row is not readable). No document links an image directly, so every reach
+	 * goes through a geometry {@code gm} with {@code gm.imageRef = I}. Branches: such a geometry readable by its own
+	 * access; a BioModel version → {@code vc_biomodelsimcontext} → {@code vc_simcontext} → gm → I; a MathModel version
+	 * → {@code vc_math} → gm → I. Each branch binds I, then the readable clause's binds. ({@code gm}, not {@code g}:
+	 * the readable clause's {@code EXISTS} uses {@code g} for {@code vc_group}.)
 	 */
-	private static String imageReach(String imgReadable, String geomReadable, String bmReadable, String mmReadable) {
-		String own = "SELECT 1 FROM " + img.getTableName() + " d WHERE d." + img.id.getUnqualifiedColName() + " = ? AND " + imgReadable;
-		String gImage = "g." + geom.imageRef.getUnqualifiedColName();
-		String gId = "g." + geom.id.getUnqualifiedColName();
+	private static String imageReach(String geomReadable, String bmReadable, String mmReadable) {
+		String gImage = "gm." + geom.imageRef.getUnqualifiedColName();
+		String gId = "gm." + geom.id.getUnqualifiedColName();
 		String viaGeometry = "SELECT 1 FROM " + geom.getTableName() + " d WHERE d." + geom.imageRef.getUnqualifiedColName() + " = ? AND " + geomReadable;
-		String viaBioModel = "SELECT 1 FROM " + geom.getTableName() + " g"
+		String viaBioModel = "SELECT 1 FROM " + geom.getTableName() + " gm"
 				+ " JOIN " + sc.getTableName() + " a ON a." + sc.geometryRef.getUnqualifiedColName() + " = " + gId
 				+ " JOIN " + bmsc.getTableName() + " l ON l." + bmsc.simContextRef.getUnqualifiedColName() + " = a." + sc.id.getUnqualifiedColName()
 				+ " JOIN " + bm.getTableName() + " d ON d." + bm.id.getUnqualifiedColName() + " = l." + bmsc.bioModelRef.getUnqualifiedColName()
 				+ " WHERE " + gImage + " = ? AND " + bmReadable;
-		String viaMathModel = "SELECT 1 FROM " + geom.getTableName() + " g"
+		String viaMathModel = "SELECT 1 FROM " + geom.getTableName() + " gm"
 				+ " JOIN " + math.getTableName() + " m ON m." + math.geometryRef.getUnqualifiedColName() + " = " + gId
 				+ " JOIN " + mm.getTableName() + " d ON d." + mm.mathRef.getUnqualifiedColName() + " = m." + math.id.getUnqualifiedColName()
 				+ " WHERE " + gImage + " = ? AND " + mmReadable;
-		return own + " UNION ALL " + viaGeometry + " UNION ALL " + viaBioModel + " UNION ALL " + viaMathModel;
+		return viaGeometry + " UNION ALL " + viaBioModel + " UNION ALL " + viaMathModel;
 	}
 
 	private static String readableBy(VersionTable t) {
@@ -423,14 +433,18 @@ public class AccessPolicy {
 		return readableByAnonymous(t.privacy.getUnqualifiedColName());
 	}
 
-	static final int GEOMETRY_BRANCHES = 3;
-	static final int IMAGE_BRANCHES = 4;
+	static final int GEOMETRY_REACH_BRANCHES = 2;
+	static final int IMAGE_REACH_BRANCHES = 3;
 
-	static final String GEOMETRY_REACH = geometryReach(readableBy(geom), readableBy(bm), readableBy(mm));
-	static final String GEOMETRY_REACH_ANONYMOUS = geometryReach(readableByAnonymous(geom), readableByAnonymous(bm), readableByAnonymous(mm));
-	static final String IMAGE_REACH = imageReach(readableBy(img), readableBy(geom), readableBy(bm), readableBy(mm));
-	static final String IMAGE_REACH_ANONYMOUS =
-			imageReach(readableByAnonymous(img), readableByAnonymous(geom), readableByAnonymous(bm), readableByAnonymous(mm));
+	static final String GEOMETRY_OWN = ownRowReadable(geom, readableBy(geom));
+	static final String GEOMETRY_OWN_ANONYMOUS = ownRowReadable(geom, readableByAnonymous(geom));
+	static final String IMAGE_OWN = ownRowReadable(img, readableBy(img));
+	static final String IMAGE_OWN_ANONYMOUS = ownRowReadable(img, readableByAnonymous(img));
+
+	static final String GEOMETRY_REACH = geometryReach(readableBy(bm), readableBy(mm));
+	static final String GEOMETRY_REACH_ANONYMOUS = geometryReach(readableByAnonymous(bm), readableByAnonymous(mm));
+	static final String IMAGE_REACH = imageReach(readableBy(geom), readableBy(bm), readableBy(mm));
+	static final String IMAGE_REACH_ANONYMOUS = imageReach(readableByAnonymous(geom), readableByAnonymous(bm), readableByAnonymous(mm));
 
 	private static final String GEOMETRY_EXISTS =
 			"SELECT 1 FROM " + geom.getTableName() + " WHERE " + geom.id.getUnqualifiedColName() + " = ?";
@@ -465,16 +479,19 @@ public class AccessPolicy {
 	}
 
 	/**
-	 * A union of {@code branches} branches, each binding the object key and then (logged in) the readable clause's
+	 * A geometry or image: first its own row (one primary-key lookup), and only if that does not allow the read, the
+	 * reach union of {@code branches} branches, each binding the object key and then (logged in) the readable clause's
 	 * owner and group-member keys.
 	 */
-	private static boolean queryCanReach(Connection con, KeyValue callerKey, KeyValue objectKey,
-										 String anonymousSql, String sql, int branches) throws SQLException {
+	private static boolean queryCanReadInnerObject(Connection con, KeyValue callerKey, KeyValue objectKey,
+												   String ownAnonymousSql, String ownSql,
+												   String reachAnonymousSql, String reachSql, int branches) throws SQLException {
 		long o = toLong(objectKey);
 		if (callerKey == null) {
-			return exists(con, anonymousSql, reachBinds(branches, o, null));
+			return exists(con, ownAnonymousSql, o) || exists(con, reachAnonymousSql, reachBinds(branches, o, null));
 		}
-		return exists(con, sql, reachBinds(branches, o, toLong(callerKey)));
+		long c = toLong(callerKey);
+		return exists(con, ownSql, o, c, c) || exists(con, reachSql, reachBinds(branches, o, c));
 	}
 
 	/** The binds of a reach union: per branch the object key, then (if {@code caller} is not null) the caller twice. */

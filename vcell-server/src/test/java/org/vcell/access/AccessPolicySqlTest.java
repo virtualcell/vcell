@@ -32,6 +32,7 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -217,9 +218,10 @@ public class AccessPolicySqlTest {
 	 * tables filled with 20,000 unrelated rows each and analyzed, so the plan shows which lookups an index serves.
 	 * With the indexes SQLCreateAllTables declares, three tables are read without an index condition:
 	 * {@code vc_simcontext} (no index on {@code geometryRef}), {@code vc_biomodelsimcontext} (none on
-	 * {@code simContextRef}) and {@code vc_mathmodel} (none on {@code mathRef}). With those three added as test-only
-	 * indexes (whether prod has equivalents is not known: Phase 4 design Q-1, docs/database-design-patterns.md), every
-	 * table in both queries is read through an index condition. Runs last: it adds rows.
+	 * {@code simContextRef}) and {@code vc_mathmodel} (none on {@code mathRef}); the own-row queries that run first are
+	 * primary-key lookups. With those three added as test-only indexes (whether prod has equivalents is not known:
+	 * Phase 4 design Q-1, docs/database-design-patterns.md), every table in both queries is read through an index
+	 * condition. Runs last: it adds rows.
 	 */
 	private static void postgresGeometryAndImagePlans(TestConnections db) throws Exception {
 		long c = Long.parseLong(MEMBER.getID().toString());
@@ -235,8 +237,15 @@ public class AccessPolicySqlTest {
 			stmt.execute("ANALYZE");
 			stmt.execute("SET enable_seqscan = off");
 
-			String geometryBefore = explain(con, AccessPolicy.GEOMETRY_REACH, AccessPolicy.reachBinds(AccessPolicy.GEOMETRY_BRANCHES, G_IN_SHARED_BM, c));
-			String imageBefore = explain(con, AccessPolicy.IMAGE_REACH, AccessPolicy.reachBinds(AccessPolicy.IMAGE_BRANCHES, I_IN_SHARED_BM, c));
+			// the own-row queries, run first: one primary-key lookup each
+			String geometryOwn = explain(con, AccessPolicy.GEOMETRY_OWN, new long[]{G_IN_SHARED_BM, c, c});
+			String imageOwn = explain(con, AccessPolicy.IMAGE_OWN, new long[]{I_IN_SHARED_BM, c, c});
+			assertEquals(Set.of(), readWithoutIndexCondition(geometryOwn), "geometry own row:\n" + geometryOwn);
+			assertEquals(Set.of(), readWithoutIndexCondition(imageOwn), "image own row:\n" + imageOwn);
+			assertTrue(geometryOwn.contains("vc_geometry_pkey") && imageOwn.contains("vc_image_pkey"), "own rows by primary key:\n" + geometryOwn + imageOwn);
+
+			String geometryBefore = explain(con, AccessPolicy.GEOMETRY_REACH, AccessPolicy.reachBinds(AccessPolicy.GEOMETRY_REACH_BRANCHES, G_IN_SHARED_BM, c));
+			String imageBefore = explain(con, AccessPolicy.IMAGE_REACH, AccessPolicy.reachBinds(AccessPolicy.IMAGE_REACH_BRANCHES, I_IN_SHARED_BM, c));
 			assertEquals(unindexed, readWithoutIndexCondition(geometryBefore), "geometry, declared indexes only:\n" + geometryBefore);
 			assertEquals(unindexed, readWithoutIndexCondition(imageBefore), "image, declared indexes only:\n" + imageBefore);
 			assertTrue(imageBefore.contains("geom_imageref") && geometryBefore.contains("mathdesc_geomref"),
@@ -246,8 +255,8 @@ public class AccessPolicySqlTest {
 				stmt.executeUpdate("CREATE INDEX test_bmsimcontext_scref ON vc_biomodelsimcontext(simContextRef)");
 				stmt.executeUpdate("CREATE INDEX test_mathmodel_mathref ON vc_mathmodel(mathRef)");
 				stmt.execute("ANALYZE");
-				String geometryAfter = explain(con, AccessPolicy.GEOMETRY_REACH, AccessPolicy.reachBinds(AccessPolicy.GEOMETRY_BRANCHES, G_IN_SHARED_BM, c));
-				String imageAfter = explain(con, AccessPolicy.IMAGE_REACH, AccessPolicy.reachBinds(AccessPolicy.IMAGE_BRANCHES, I_IN_SHARED_BM, c));
+				String geometryAfter = explain(con, AccessPolicy.GEOMETRY_REACH, AccessPolicy.reachBinds(AccessPolicy.GEOMETRY_REACH_BRANCHES, G_IN_SHARED_BM, c));
+				String imageAfter = explain(con, AccessPolicy.IMAGE_REACH, AccessPolicy.reachBinds(AccessPolicy.IMAGE_REACH_BRANCHES, I_IN_SHARED_BM, c));
 				assertEquals(Set.of(), readWithoutIndexCondition(geometryAfter), "geometry, with the three indexes:\n" + geometryAfter);
 				assertEquals(Set.of(), readWithoutIndexCondition(imageAfter), "image, with the three indexes:\n" + imageAfter);
 				for (String index : new String[]{"test_simcontext_geomref", "test_bmsimcontext_scref", "test_mathmodel_mathref"}) {
@@ -679,28 +688,52 @@ public class AccessPolicySqlTest {
 		assertFalse(fresh.canReadImage(ANONYMOUS, imageInShared), label + "anonymous, same image");
 	}
 
+	/**
+	 * A database failure in the query that decides is thrown, and nothing is cached. The flaky connection fails only the
+	 * reach statements (results, geometry, image), so the caller's admin decision (seeded first) and the geometry's and
+	 * image's own-row lookups succeed, and the failure comes from the reach query of each rule, after the own row said
+	 * no. The counter proves each failing statement was reached.
+	 */
 	private static void databaseFailureIsThrownAndNotCached(TestConnections db) throws Exception {
-		AtomicBoolean fail = new AtomicBoolean(true);
+		AtomicBoolean fail = new AtomicBoolean(false);
+		AtomicInteger failed = new AtomicInteger();
+		Set<String> failing = Set.of(AccessPolicy.REACH, AccessPolicy.GEOMETRY_REACH, AccessPolicy.IMAGE_REACH);
 		ConnectionFactory flaky = new TestConnections(db.url, db.user, db.password, db.syntax) {
 			@Override
 			public Connection getConnection(Object lock) throws SQLException {
-				if (fail.get()) {
-					throw new SQLException("database unavailable (test)");
-				}
-				return super.getConnection(lock);
+				Connection real = super.getConnection(lock);
+				return (Connection) java.lang.reflect.Proxy.newProxyInstance(Connection.class.getClassLoader(),
+						new Class<?>[]{Connection.class}, (proxy, method, args) -> {
+							if (fail.get() && method.getName().equals("prepareStatement") && failing.contains(args[0])) {
+								failed.incrementAndGet();
+								throw new SQLException("database unavailable (test)");
+							}
+							try {
+								return method.invoke(real, args);
+							} catch (java.lang.reflect.InvocationTargetException e) {
+								throw e.getCause();
+							}
+						});
 			}
 		};
 		AccessPolicy policy = new AccessPolicy(flaky);
 		KeyValue shared = new KeyValue(Integer.toString(S_SHARED));
-		KeyValue geometry = new KeyValue(Integer.toString(G_IN_SHARED_BM));
-		KeyValue image = new KeyValue(Integer.toString(I_IN_SHARED_BM));
-		assertThrows(DataAccessException.class, () -> policy.canReadResults(MEMBER, shared), db.syntax + ": failure is thrown, not a decision");
-		assertThrows(DataAccessException.class, () -> policy.canReadGeometry(MEMBER, geometry), db.syntax + ": geometry: failure is thrown");
-		assertThrows(DataAccessException.class, () -> policy.canReadImage(MEMBER, image), db.syntax + ": image: failure is thrown");
+		KeyValue geometry = new KeyValue(Integer.toString(G_IN_SHARED_BM)); // private itself: decided by the reach query
+		KeyValue image = new KeyValue(Integer.toString(I_IN_SHARED_BM));    // private itself: decided by the reach query
+		String label = db.syntax + ": ";
+
+		assertFalse(policy.isAdmin(MEMBER), label + "the caller's admin decision is cached before the failure");
+		fail.set(true);
+		assertThrows(DataAccessException.class, () -> policy.canReadResults(MEMBER, shared), label + "results: failure is thrown, not a decision");
+		assertEquals(1, failed.get(), label + "results: the reach query was reached");
+		assertThrows(DataAccessException.class, () -> policy.canReadGeometry(MEMBER, geometry), label + "geometry: failure is thrown");
+		assertEquals(2, failed.get(), label + "geometry: the reach query was reached (after its own row)");
+		assertThrows(DataAccessException.class, () -> policy.canReadImage(MEMBER, image), label + "image: failure is thrown");
+		assertEquals(3, failed.get(), label + "image: the reach query was reached (after its own row)");
 		fail.set(false);
-		assertTrue(policy.canReadResults(MEMBER, shared), db.syntax + ": the failure was not cached");
-		assertTrue(policy.canReadGeometry(MEMBER, geometry), db.syntax + ": geometry: the failure was not cached");
-		assertTrue(policy.canReadImage(MEMBER, image), db.syntax + ": image: the failure was not cached");
+		assertTrue(policy.canReadResults(MEMBER, shared), label + "results: the failure was not cached");
+		assertTrue(policy.canReadGeometry(MEMBER, geometry), label + "geometry: the failure was not cached");
+		assertTrue(policy.canReadImage(MEMBER, image), label + "image: the failure was not cached");
 	}
 
 	// ------------------------------------------------------------------------------------------------------
