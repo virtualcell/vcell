@@ -1,10 +1,11 @@
 # API v2 Phase 3: field values and the mesh (design)
 
-Status: **proposed 2026-12-01**, not decided. Nothing here is built. It designs the second and third groups of plan
+Status: **decided 2026-12-01** (lead architect: the §8.1 defaults FM-1 to FM-17, as recommended). Nothing here is
+built yet. It designs the second and third groups of plan
 Phase 3 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §4, §5): **Field values** (RPC D15, D13,
 D22) and **Mesh / grid** (D5, D21, and D23, which DM-5 moved here). They are designed together because neither is
 usable alone: a field is an array whose meaning is the mesh it is indexed by. It takes the binary wire format that
-D-6 leaves to "the first numeric endpoint" (plan §3.0) and proposes the mesh representation D-7 asks for.
+D-6 leaves to "the first numeric endpoint" (plan §3.0) and settles the mesh representation D-7 asks for.
 
 It reuses the decided structure of [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) ("the
 first design" below; its decisions are cited as DM-n): the `data` area and its runtime switch, the data store
@@ -86,7 +87,7 @@ delegated to DSI and the per-dataset SD.
 | **MovingBoundary** | `.h5` `Mesh` group → `CartesianMeshMovingBoundary` (dimension, size, origin, extent only; `solvers/CartesianMeshMovingBoundary.java:44-107`); the front is per saved time | full raster per time; nearest time within `max(1e-9, 1e-4·|t|)` (`MovingBoundarySimDataReader.java:135-216`) | live (2D); its VTU geometry changes every saved time |
 | **Smoldyn particles** (inside finite-volume runs) | — | per species `x y z` per molecule, one text file per saved time | live |
 | **SpringSaLaD (Langevin)** | — | its own trajectory file (D8) | Bulk results group |
-| **FEniCSx bundles** | zarr v2 group: one VTU per domain per segment, `(T, N)` float64 fields, ALE coordinates (`vcell-core/.../org/vcell/solver/fenics/FenicsBundle.java:25-42, 308-337`) | read through D9-D12 | first design Q-2 (open) |
+| **FEniCSx bundles** | zarr v2 group: one VTU per domain per segment, `(T, N)` float64 fields, ALE coordinates (`vcell-core/.../org/vcell/solver/fenics/FenicsBundle.java:25-42, 308-337`) | read through D9-D12 | first design Q-2, decided by the hosted viewer design (HV-6) |
 | **Non-spatial** (ODE, IDA, NFSim, …) | none | D6 whole table | Bulk results group |
 | **COMSOL** | VTU files already on disk | | dead: its feature set is commented out (`solver/SolverDescription.java:264-269`) |
 | **Field data** (`ExternalDataIdentifier`) | same files and paths as finite volume (SD:91-94; written by `fieldDataAdd`, DSI:1418-1493) | same | live |
@@ -336,7 +337,7 @@ Existing types:
 | **Chombo** | field values #7 (the view-level array; the sentinel is **missing**, `null`, not NaN, style §2.3 rule 3) | its mesh (D5) and VTU (D21-D23): a retired solver whose mesh structure has no other consumer than the field viewer's VTU path (FM-8) |
 | **Smoldyn particles** | #9 | — |
 | **SpringSaLaD, non-spatial** | — | Bulk results (D6-D8) |
-| **FEniCSx bundles** | — | first design Q-2: where bundle metadata and arrays live waits on the hosted viewer's option (plan §7.2). A bundle already stores Arrow-compatible `(T, N)` float64 rows, so a later `field-values` for bundles is a re-framing, not a conversion |
+| **FEniCSx bundles** | — | first design Q-2, decided 2026-12-01 with plan §7's option C: `info` describes bundles and v2 gives no raw bundle file access ([`api-v2-hosted-viewer-design.md`](api-v2-hosted-viewer-design.md) HV-6). A bundle already stores Arrow-compatible `(T, N)` float64 rows, so a later `field-values` for bundles is a re-framing, not a conversion |
 | **COMSOL** | — | dead (§1.3) |
 
 ---
@@ -541,32 +542,32 @@ blocks step 9 and is brought to the lead architect with the numbers.
 
 ## 8. Decisions
 
-### 8.1 Decisions with a recommended default
+### 8.1 Decisions (recommended defaults, decided by the lead architect 2026-12-01)
 
-| # | Decision | Default | Why |
-|---|---|---|---|
-| FM-1 | Binary format (D-6) | **Arrow IPC stream**, `application/vnd.apache.arrow.stream`, no Arrow buffer compression, HTTP `gzip` | the only candidate meeting every style §2.4 requirement without VCell conventions; spiked in Java and Python (style §2.5); gzip measured 18-25 % on smooth fields |
-| FM-2 | JSON form | same resources by `Accept`; cap **100,000 values**, then `413 too-large` naming Arrow | ≈ 2 MB of JSON; covers every 2D field and the field viewer's small runs; revisit with step 1's distribution |
-| FM-3 | Mesh representation (D-7) | VCell DTO: `Mesh` JSON (structure, regions) + per-element tables (Arrow/JSON); `meshId` per P-2 | the raw grid + region labels the settled viewer design consumes; smaller than the RPC mesh on the fixtures once gzipped (9 KB vs 27 KB for the 3D one, §1.4) and far smaller than explicit points and cells; rebuilds `CartesianMesh` exactly for the desktop |
-| FM-4 | Time addressing | `timeIndex` only | integers make cacheable URLs; doubles round-trip only by luck; the server already matches times exactly |
-| FM-5 | Values outside a variable's domain | **missing** (`null` / validity bit) in v2, per style §2.3 rule 1; the desktop mapper fills **0.0**, which is what finite volume stores for state variables | style §2.3 names "outside the variable's domain" as missing; 0.0 keeps the desktop bit-identical for state variables; functions differ only outside their domain, where the desktop viewer does not use them (to confirm in step 9) |
-| FM-6 | Element positions | `elementCenters: nodes`, `origin + i·extent/(N-1)`, as `CartesianMesh.getCoordinate` and the solver | one stated convention; the VTU's `extent/N` boxes are a display choice of that path |
-| FM-7 | Server-side reduction | none (no particle striding, no subsampling) | D-4: the client reduces cheaply; the server's cost is the read, not the bytes |
-| FM-8 | Chombo | field values in; mesh and VTU stay on RPC | retired solver (stored results only); its mesh structure serves only the VTU viewer path |
-| FM-9 | VTU (D21-D23) | **not ported in this group; RPC kept** for the field viewer's Chombo and MovingBoundary paths. Revisit with the hosted viewer's option (plan §7.2) and the MovingBoundary front as a time-segmented mesh (P-2) | the VTU read path writes into storage (incompatible with read-only data pods, DM-18 stage B) and needs Python for finite volume; its only live caller is the desktop field viewer (`VtkManager` is dead); this changes DM-5's "D23 moves with the Mesh group" to "D23 is decided here: deferred" |
-| FM-10 | Client functions (D-9) | `POST …/field-values/query` with the functions; 50 functions, 64 KB | the desktop's `OutputContext` functions are common (every viewer open, §1.2); D-9 allows unsaved expressions only in `POST` |
-| FM-11 | Partial reads | whole field or one `subdomain`; no element ranges, no HTTP `Range` | the two shapes callers use (§1.2) |
-| FM-12 | Memory back-pressure | byte reservations (`inflight-bytes`), `field-max-values` 2²⁴, `503` when none free | a field's memory, not a thread, is the scarce resource at 10⁷ values |
-| FM-13 | Field cache | a separate weighed cache (64 MB), functions included; DSI's block caching off in v2 | the shared `Cachetable` cannot hold fields over 62,500 values on v2's budget and evicts datasets for smaller ones (§1.1) |
-| FM-14 | Field `ETag` | per time's data file, not the dataset's `resultsVersion` | a live run changes `.log` at every save; earlier fields do not change |
-| FM-15 | Anonymous and guests | as DM-22 (on by default; prod off until D-20); guests gain D13 | the same results, the same rule; D-20 must weight field reads by cost |
-| FM-16 | Arrow dependency | `arrow-vector` + `arrow-memory-unsafe` (not `-netty`, which couples to Quarkus's Netty) in vcell-rest and vcell-apiclient; `--add-opens java.base/java.nio` in the rest image and the desktop launcher | Arrow Java needs it (style §2.5 rule 5); the facade falls back without it |
-| FM-17 | Feature groups | `data.mesh`, `data.field-values`, `data.particles` (area `data`) | the desktop switches each independently (DM-12) |
+| # | Decision | Default | Why | Status |
+|---|---|---|---|---|
+| FM-1 | Binary format (D-6) | **Arrow IPC stream**, `application/vnd.apache.arrow.stream`, no Arrow buffer compression, HTTP `gzip` | the only candidate meeting every style §2.4 requirement without VCell conventions; spiked in Java and Python (style §2.5); gzip measured 18-25 % on smooth fields | decided (default) |
+| FM-2 | JSON form | same resources by `Accept`; cap **100,000 values**, then `413 too-large` naming Arrow | ≈ 2 MB of JSON; covers every 2D field and the field viewer's small runs; revisit with step 1's distribution | decided (default) |
+| FM-3 | Mesh representation (D-7) | VCell DTO: `Mesh` JSON (structure, regions) + per-element tables (Arrow/JSON); `meshId` per P-2 | the raw grid + region labels the settled viewer design consumes; smaller than the RPC mesh on the fixtures once gzipped (9 KB vs 27 KB for the 3D one, §1.4) and far smaller than explicit points and cells; rebuilds `CartesianMesh` exactly for the desktop. _Extended by the hosted viewer design's HV-5 (decided with this one): an additive `unstructured` `MeshKind` for body-fitted meshes_ | decided (default) |
+| FM-4 | Time addressing | `timeIndex` only | integers make cacheable URLs; doubles round-trip only by luck; the server already matches times exactly | decided (default) |
+| FM-5 | Values outside a variable's domain | **missing** (`null` / validity bit) in v2, per style §2.3 rule 1; the desktop mapper fills **0.0**, which is what finite volume stores for state variables | style §2.3 names "outside the variable's domain" as missing; 0.0 keeps the desktop bit-identical for state variables; functions differ only outside their domain, where the desktop viewer does not use them (to confirm in step 9) | decided (default) |
+| FM-6 | Element positions | `elementCenters: nodes`, `origin + i·extent/(N-1)`, as `CartesianMesh.getCoordinate` and the solver | one stated convention; the VTU's `extent/N` boxes are a display choice of that path | decided (default) |
+| FM-7 | Server-side reduction | none (no particle striding, no subsampling) | D-4: the client reduces cheaply; the server's cost is the read, not the bytes | decided (default) |
+| FM-8 | Chombo | field values in; mesh and VTU stay on RPC | retired solver (stored results only); its mesh structure serves only the VTU viewer path | decided (default) |
+| FM-9 | VTU (D21-D23) | **not ported in this group; RPC kept** for the field viewer's Chombo and MovingBoundary paths. Revisit with the hosted viewer's option (plan §7.2) and the MovingBoundary front as a time-segmented mesh (P-2). _Extended by the hosted viewer design's HV-7 (decided with this one): the VTU families are served remotely later, built in memory, never through D21's file writes_ | the VTU read path writes into storage (incompatible with read-only data pods, DM-18 stage B) and needs Python for finite volume; its only live caller is the desktop field viewer (`VtkManager` is dead); this changes DM-5's "D23 moves with the Mesh group" to "D23 is decided here: deferred" | decided (default) |
+| FM-10 | Client functions (D-9) | `POST …/field-values/query` with the functions; 50 functions, 64 KB | the desktop's `OutputContext` functions are common (every viewer open, §1.2); D-9 allows unsaved expressions only in `POST` | decided (default) |
+| FM-11 | Partial reads | whole field or one `subdomain`; no element ranges, no HTTP `Range` | the two shapes callers use (§1.2) | decided (default) |
+| FM-12 | Memory back-pressure | byte reservations (`inflight-bytes`), `field-max-values` 2²⁴, `503` when none free | a field's memory, not a thread, is the scarce resource at 10⁷ values | decided (default) |
+| FM-13 | Field cache | a separate weighed cache (64 MB), functions included; DSI's block caching off in v2 | the shared `Cachetable` cannot hold fields over 62,500 values on v2's budget and evicts datasets for smaller ones (§1.1) | decided (default) |
+| FM-14 | Field `ETag` | per time's data file, not the dataset's `resultsVersion` | a live run changes `.log` at every save; earlier fields do not change | decided (default) |
+| FM-15 | Anonymous and guests | as DM-22 (on by default; prod off until D-20); guests gain D13 | the same results, the same rule; D-20 must weight field reads by cost | decided (default) |
+| FM-16 | Arrow dependency | `arrow-vector` + `arrow-memory-unsafe` (not `-netty`, which couples to Quarkus's Netty) in vcell-rest and vcell-apiclient; `--add-opens java.base/java.nio` in the rest image and the desktop launcher | Arrow Java needs it (style §2.5 rule 5); the facade falls back without it | decided (default) |
+| FM-17 | Feature groups | `data.mesh`, `data.field-values`, `data.particles` (area `data`) | the desktop switches each independently (DM-12) | decided (default) |
 
 ### 8.2 Open questions (no defensible default)
 
-None new. First design Q-2 (FEniCSx bundles) still waits on plan §7.2's option, and FM-9 revisits VTU at the same
-time.
+None new. First design Q-2 (FEniCSx bundles) and FM-9's VTU revisit were decided 2026-12-01 with plan §7's option C,
+in [`api-v2-hosted-viewer-design.md`](api-v2-hosted-viewer-design.md) (HV-6, HV-7; HV-5 extends FM-3).
 
 ---
 
