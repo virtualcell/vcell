@@ -60,11 +60,13 @@ Publishing is split by role (docs/api-v2-database-families-design.md §2.7, Q-2)
 The curator's publish (`PublicationService.publishDirectly()` → `DbDriver.publishDirectly()`, also reached from the
 legacy v0 publication page) is all or nothing, in one transaction. It refuses the whole request, and changes
 nothing, if any listed key is not linked to the publication (`vc_publicationmodellink`), or any listed version is not
-archived (or already published) and public; the error message names each refused version and what it lacks. Each
+archived (or already published) and public; v1 answers `409`, and the error message names each refused version and
+what it lacks (a caller without `publicationEditors` gets `403`, an unknown publication `404`). Each
 version's `UPDATE` repeats that precondition (`WHERE id = ? AND privacy = 0 AND versionFlag IN (1, 3)`), so a version
 made private or un-archived while the publish runs refuses it too. The cached VCML rows (`vc_biomodelxml`,
 `vc_mathmodelxml`) of the published versions are deleted in the same transaction. Publishing an already-published
-version is harmless.
+version is harmless. The other side of the race is closed too: an owner's sharing change refuses a version published
+while it ran (its `UPDATE` carries `AND versionFlag <> 3`), so a published version stays public.
 
 _Before API v2 step 4b_ the publish made each version public and published in one step, whatever its state; prod
 keeps that behaviour until the release that carries step 4b (R3).
