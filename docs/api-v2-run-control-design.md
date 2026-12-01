@@ -4,7 +4,7 @@ Status: **proposed** 2026-11-28; **in progress** 2026-11-30. Built so far: step 
 and D–G (#2283–#2287, #2294–#2296; [`sched-status-guard-proposal.md`](sched-status-guard-proposal.md),
 [`sched-stop-robustness-proposal.md`](sched-stop-robustness-proposal.md)); step 2 (2a #2298, 2b #2303, 2c #2302;
 DDL applied 2026-11-30; [`sched-run-request-proposal.md`](sched-run-request-proposal.md)); step 4 (#2299; §2.2
-"As built in step 4"); step 5a (#2316), run control #1, #3, #12 (§2.7), with §2.4's 403 for callers who can reach the simulation (#2319); step 5b (#2326), status reads #2, #4–#6 (§2.8); step 6 (#2317; §2.6 "As built in step 6"); D-16's capabilities endpoint (#2297); child simulations resolved on the server (§2.9, #2328). Step 3 is proposed in #2300. It designs plan Phase 5
+"As built in step 4"); step 5a (#2316), run control #1, #3, #12 (§2.7), with §2.4's 403 for callers who can reach the simulation (#2319); step 5b (#2326), status reads #2, #4–#6 (§2.8); step 6 (#2317; §2.6 "As built in step 6"); D-16's capabilities endpoint (#2297); child simulations resolved on the server (§2.9, #2328). Step 3 is decided in #2300 (2026-12-01). It designs plan Phase 5
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5) under the rules of
 [`api-style-guide.md`](api-style-guide.md), and follows the pilot's patterns (`GET`/`PUT
 /api/v2/users/me/preferences`, PR #2275: `org.vcell.restq.v2`, `vcell-api-dto`, `vcell-api-mapping`, the
@@ -782,12 +782,11 @@ CREATE INDEX eventlog_insertdate ON vc_eventlog(insertDate);
 - **No foreign key to `vc_simulation`.** `subject` is text, so deleting a simulation never waits on, or
   cascades into, the log; a row lives at most a day.
 
-> **Amendment proposed in #2300** ([`sched-event-log-proposal.md`](sched-event-log-proposal.md) §9; applies if Q1/Q2/Q5 are approved):
-> the second index is `(serverID, insertDate)`, not `(insertDate)`, because the cleanup deletes only its own
-> site's rows (§3.4); the payload is the event body (for `simulation-job`, the `SimulationJob` record), and the
-> envelope is built from the row; `EventLogTable` declares its indexes in `getCreateIndexSQL()` as
-> `SimRunRequestTable` does, so `createIndex` gets no multi-column overload; the Oracle DDL runs through the
-> SYSDBA route after a rehearsal on the Oracle test container (`database-design-patterns.md`, rule 4).
+Decided in #2300 ([`sched-event-log-proposal.md`](sched-event-log-proposal.md) §9): the second index is `(serverID, insertDate)`, not `(insertDate)`, because the cleanup deletes only its own
+site's rows (§3.4); the payload is the event body (for `simulation-job`, the `SimulationJob` record), and the
+envelope is built from the row; `EventLogTable` declares its indexes in `getCreateIndexSQL()` as
+`SimRunRequestTable` does, so `createIndex` gets no multi-column overload; the Oracle DDL runs through the
+SYSDBA route after a rehearsal on the Oracle test container (`database-design-patterns.md`, rule 4).
 
 ### 3.2 Writers
 
@@ -806,11 +805,10 @@ CREATE INDEX eventlog_insertdate ON vc_eventlog(insertDate);
 - **Ordering per job.** One sched state machine per job (`synchronized`) does the update and the insert
   in one transaction before releasing its lock. So for one job, id order is transition order.
 
-> **Amendment proposed in #2300** ([`sched-event-log-proposal.md`](sched-event-log-proposal.md) §9; applies if Q1/Q2/Q5 are approved):
-> `simulation-job` events are written inside `SimulationDatabaseDirect`'s two write methods (Q1), not at the
-> state machine's `sendToClient` call sites, so `SimulationStateMachine` does not change; each job's `waiting`
-> event commits with that job's row insert, which settles the start row above. The outbox is relaxed (Q2): an
-> event-insert failure is rolled back to a savepoint and logged, and the status update still commits.
+Decided in #2300 ([`sched-event-log-proposal.md`](sched-event-log-proposal.md) §9): `simulation-job` events are written inside `SimulationDatabaseDirect`'s two write methods (Q1), not at the
+state machine's `sendToClient` call sites, so `SimulationStateMachine` does not change; each job's `waiting`
+event commits with that job's row insert, which settles the start row above. The outbox is relaxed (Q2): an
+event-insert failure is rolled back to a savepoint and logged, and the status update still commits.
 
 ### 3.3 Reading and the cursor
 
@@ -865,9 +863,8 @@ of a public model sees its runs' status through #4-#6, not through events.
   until none remain.
 - Several replicas running it at once is harmless: the deletes are idempotent.
 
-> **Amendment proposed in #2300** ([`sched-event-log-proposal.md`](sched-event-log-proposal.md) §9; applies if Q1/Q2/Q5 are approved):
-> the job deletes only its own site's rows, `WHERE serverID = :site AND insertDate < :dbNow - 24 h`, so one
-> site's settings never delete another site's events on the shared database.
+- The job deletes only its own site's rows, `WHERE serverID = :site AND insertDate < :dbNow - 24 h`, so one
+  site's settings never delete another site's events on the shared database.
 - Retention (24 h), settle (5 s), progress interval (30 s) and batch size are runtime settings.
 
 ### 3.5 Multiple replicas and restarts
@@ -1109,7 +1106,7 @@ request, and sched carries it out. Built in step 2 (2c #2302 moved v1 and delete
 | P5-10 | No-route 404 under `/api/v2` | answer `about:blank` 404 (no catalogue type) for a path no resource matches; keep `not-found` for missing objects | makes "endpoint absent" distinguishable from "object absent" for every future client; the desktop's capability check does not depend on it: it reads `GET /api/v2/capabilities` (D-16, #2297; §4.1) |
 | P5-11 | Job-query pagination (D-11) | keyset, opaque `cursor`, `limit` 100 (max 500), `{items, nextCursor}` | rows change state while paging; offsets skip and repeat; same style as events |
 | P5-12 | Event table and keys | `vc_eventlog`, ids from `newSeq`, DB clock, `serverID` column | follows the database patterns; DB clock removes per-pod clocks |
-| P5-13 | Event write | same transaction as the status change (outbox), in sched; for starts, see the §3.2 table. *Amendment proposed in #2300 (applies if Q1/Q2 are approved): written inside `SimulationDatabaseDirect`; an event-insert failure loses the event, never the status* | no lost or phantom events, no second broker |
+| P5-13 | Event write | same transaction as the status change (outbox), in sched; for starts, see the §3.2 table. Decided in #2300: written inside `SimulationDatabaseDirect`; an event-insert failure loses the event, never the status | no lost or phantom events, no second broker |
 | P5-14 | Late-commit safety | 5 s settle window on reads | portable across Oracle and PostgreSQL; cost is ≤ 5 s latency |
 | P5-15 | Cursor expiry | judged by the cursor's issue time; `410` with a head cursor | ids have gaps, so the table cannot tell a deleted row from one that never existed |
 | P5-16 | Progress events | at most one per job per 30 s (tuned by measurement); transitions always | solver progress is every 5 s per job; scans have hundreds of jobs |
@@ -1156,7 +1153,7 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
 |---|---|---|---|---|
 | 1 | Characterize today | the two §5.2 tests (v1 stop overwritten, `All`-addressed aborts), marked expected-to-fail where they fail | ~300 | built (#2281) |
 | 2 | Sched carries out requests | `vc_simrunrequest` (start and stop) + Oracle DDL; a request processor in sched's dispatch pass that calls the existing engine; v1 start/stop moved onto requests and vcell-rest's state-machine copy deleted (revised 2026-11-30). **Behind the §4.3 review gate:** proposal in [`sched-run-request-proposal.md`](sched-run-request-proposal.md) | ~750 added, ~800 deleted, ~800 test, in three PRs | built (2a #2298, 2b #2303, 2c #2302; DDL applied 2026-11-30) |
-| 3 | Event log store | `EventLogTable`, DbDriver/TopLevel methods (insert with the status update; poll; cleanup), multi-column index helper, `init.sql` regenerated, Oracle DDL, sched writes `simulation-job` events (with JMS unchanged), cleanup job; §5.4 store tests. **Proposed in [`sched-event-log-proposal.md`](sched-event-log-proposal.md) (behind the §4.3 review gate).** | ~700 | proposed (#2300) |
+| 3 | Event log store | `EventLogTable`, DbDriver/TopLevel methods (insert with the status update; poll; cleanup), multi-column index helper, `init.sql` regenerated, Oracle DDL, sched writes `simulation-job` events (with JMS unchanged), cleanup job; §5.4 store tests. **Decided in [`sched-event-log-proposal.md`](sched-event-log-proposal.md) (#2300, 2026-12-01).** | ~700 | decided (#2300); building 3a |
 | 4 | DTOs and mappers | `org.vcell.api.dto.simulations`/`events` records, catalogue entries, mappers and round-trip tests; style guide amendments (§1.1 stop action, §9.2 `410`, D-11 rule) | ~700 | built (#2299) |
 | 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients. **Depends on:** #2 and #4–#6 need the reachability check of style §10.4 (`AccessPolicy.canReadResults`), which is built in its own step ahead of Phase 3 (plan §5, "AccessPolicy"; decided 2026-11-30). #1, #3 and #12 (start, stop, request) need only owner/admin checks and can be built before it | ~1,000 | 5a built (#2316): #1, #3, #12 (§2.7), their `403` for reachable callers added in #2319; 5b built (#2326): #2, #4–#6 on `AccessPolicy` (§2.8); §2.9 (#2328) |
 | 6 | Job queries | #7, #8 with keyset paging and admin check; tests | ~500 | built (#2317); proposed indexes not applied (database-design-patterns.md DDL log) |

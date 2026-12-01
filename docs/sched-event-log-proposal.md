@@ -1,6 +1,6 @@
 # Proposal: sched writes `simulation-job` events with the job status (API v2 Phase 5, build step 3)
 
-**Status: proposed, for review (2026-11-30).** Nothing here is built. This is the §4.3 review gate of
+**Status: decided 2026-12-01 (lead architect: Q1–Q8 decided; Q1–Q7 at the recommended defaults).** Build: 3a, 3b, 3c (§7). The §3.1 DDL is approved in design; it runs only after the lead architect's go on 3a's rehearsed script. This is the §4.3 review gate of
 [`api-v2-run-control-design.md`](api-v2-run-control-design.md) for build step 3 (§7): the event log store
 (§3). Per that gate, the proposal states which sched code changes, which behaviour changes, and which stays.
 §8 lists the questions. The Oracle DDL in §3.1 needs the lead architect's explicit OK before it runs
@@ -463,10 +463,14 @@ untouched?** Recommended: **yes**. It is the one choke point every job-row write
 and it is already one transaction per write. The alternatives either edit the state machine in six places
 (B) or put a trigger on prod's busiest table (C).
 
+_Decided:_ yes: events are written inside `SimulationDatabaseDirect`, option A; the state machine is untouched.
+
 **Q2. An event insert failure never fails the status update (§3.7)?** Recommended: **yes**. A strict
 outbox would let a broken notification table stop dispatch, stops and completions, and start duplicate
 solvers through `onDispatch`'s send-before-write. It keeps: no event without its status, order per job, one
 commit.
+
+_Decided:_ yes: an event insert failure never fails the status update (§3.7).
 
 **Q3. v0 addressing of system aborts.** v2 events reach the owner by construction (§3.3), without touching
 the state machine. The v0 JMS message stays addressed to `All` (`:618`), which v0 `/events` delivers to no
@@ -475,6 +479,8 @@ desktops start seeing sched's aborts, which changes v0. Recommended: **not in th
 unchanged). If you want it, it is its own one-line PR, with the existing
 `systemAbortIsAddressedToAllWhileWorkerEventsAreAddressedToTheOwner` test inverted.
 
+_Decided:_ not in this step: v0 addressing stays `All`.
+
 **Q4. The Langevin time estimate in events.** `SimulationJob.estimatedDurationSeconds` (added in step 4 for
 the desktop's ETA column) can't be filled from the database layer: the estimate reaches only the JMS
 message (§2.2). Carrying it means adding it to `RunningStateInfo`, which is built in the state machine
@@ -482,17 +488,25 @@ message (§2.2). Carrying it means adding it to `RunningStateInfo`, which is bui
 Recommended: **leave the gap now** (the field stays null in v2 events), and decide in step 8 when the
 desktop's v2 events are built. Only the Langevin watchdog sends an estimate.
 
+_Decided:_ leave the gap: `estimatedDurationSeconds` stays null in v2 events; decide in step 8.
+
 **Q5. The DDL in §3.1** (table, two indexes, grant) **on the shared database.** It needs your explicit OK
 before it runs, through the SYSDBA route after a rehearsal on the Oracle test container (rule 4; §3.1), before
 3b reaches dev. Also please confirm the two departures:
 `(serverID, insertDate)` instead of `insertDate`, and the body-only payload.
 
+_Decided:_ the table design and its two departures are approved: `(serverID, insertDate)` and the body-only payload. The DDL itself runs only after the lead architect's explicit go, once 3a's rehearsed script is ready.
+
 **Q6. Defaults: progress interval 30 s, kill switch on, retention 24 h.** Recommended: **yes, on dev**. The
 dev measurement (§6) sets the interval before any prod release. The switch lets prod turn writing off without
 a release.
 
+_Decided:_ yes on dev: 30 s, kill switch on, 24 h retention.
+
 **Q7. `vcell-server` depends on `vcell-api-mapping`**, so the stored payload is built by step 4's mapper
 rather than a second serializer in sched (§3.4). Recommended: **yes**.
+
+_Decided:_ yes.
 
 **Q8. Anything sched does that this gets wrong?** In particular: is any job-row write made **outside**
 `SimulationDatabaseDirect` that should have an event? I found none in `vcell-server` main code besides
@@ -500,11 +514,13 @@ rather than a second serializer in sched (§3.4). Recommended: **yes**.
 in the repository calls for writing that I could find. And is there a case where the per-job order of events
 must hold **across** jobs of a run?
 
-## 9. Design amendments (apply if Q1, Q2 and Q5 are approved)
+_Decided:_ no to both (2026-12-01). No job-row write outside `SimulationDatabaseDirect` needs an event, and no case needs per-job order across the jobs of a run.
 
-If the questions are answered as recommended, these change
-[`api-v2-run-control-design.md`](api-v2-run-control-design.md). This PR marks each in the design at its
-place, as "Amendment proposed in #2300"; they become plain text when the proposal is decided.
+## 9. Design amendments (Q1, Q2 and Q5 approved 2026-12-01)
+
+Q1, Q2 and Q5 were answered as recommended, so these change
+[`api-v2-run-control-design.md`](api-v2-run-control-design.md). This PR applied each in the design at its
+place, as plain text.
 
 - **Design §3.1, table (Q5).** The cleanup index is `(serverID, insertDate)`, not `(insertDate)`; the payload
   is the event body, not the envelope; `EventLogTable` declares its own indexes in `getCreateIndexSQL()`, so
