@@ -47,6 +47,7 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
     private SimulationJobQueryDbDriver jobQueryDB = null;
     private final SimRunRequestDbDriver runRequestDB = new SimRunRequestDbDriver();
     private final EventLogDbDriver eventLogDB;
+    private final AnnouncementDbDriver announcementDB = new AnnouncementDbDriver();
     /** lost events, logged at ERROR at most once a minute per process (docs/sched-event-log-proposal.md §3.7) */
     static final EventLossLog EVENT_LOSS_LOG = new EventLossLog(lg, 60_000L, System::currentTimeMillis);
     private static final int SQL_ERROR_CODE_BADCONNECTION = 1010; //??????????????????????????????????????
@@ -1922,6 +1923,153 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
                 handle_DataAccessException_SQLException(e);
                 return 0; // never gets here
             }
+        } finally {
+            conFactory.release(con, lock);
+        }
+    }
+
+    /**
+     * The event poll of {@code GET /api/v2/users/me/events} (docs/api-v2-run-control-design.md §3.3), on one connection:
+     * the database clock, then either the log's settled head (no cursor: {@code afterId} null) or up to {@code limit}
+     * settled events of site {@code serverID} after {@code afterId} that user {@code ownerKey} receives.
+     *
+     * <p>"Settled" means inserted at least {@code settle} before the database clock now. The rows are cut at the first
+     * one that is not settled ({@link EventLogDbDriver#settledPrefix}), so the position returned never passes an event
+     * whose transaction may still be open: ids are allocated at insert, transactions commit in their own order, and the
+     * event insert is the last statement before a commit.
+     *
+     * <p>{@code insertDate} is the writer's session wall-clock time, read back in this JVM's zone, and the clock is read
+     * in this JVM's zone too: so writer and reader must run in one time zone (America/New_York,
+     * docs/database-design-patterns.md "Event log"); {@code EventLogSqlTest} shows what happens otherwise.
+     */
+    public EventLogPoll pollEvents(KeyValue ownerKey, VCellServerID serverID, Long afterId, int limit, java.time.Duration settle,
+                                   boolean bEnableRetry) throws SQLException, DataAccessException{
+        Objects.requireNonNull(ownerKey, "ownerKey");
+        Objects.requireNonNull(settle, "settle");
+        Object lock = new Object();
+        Connection con = conFactory.getConnection(lock);
+        try {
+            java.time.Instant now = eventLogDB.databaseNow(con);
+            java.time.Instant settledBefore = now.minus(settle);
+            if(afterId == null){
+                return new EventLogPoll(now, List.of(), false, eventLogDB.getSettledHeadId(con, settledBefore));
+            }
+            List<EventLogEntry> settled = EventLogDbDriver.settledPrefix(
+                    eventLogDB.getEventsAfter(con, ownerKey, serverID, afterId, limit + 1), settledBefore);
+            boolean hasMore = settled.size() > limit;
+            List<EventLogEntry> events = hasMore ? List.copyOf(settled.subList(0, limit)) : List.copyOf(settled);
+            long lastId = events.isEmpty() ? afterId : Long.parseLong(events.get(events.size() - 1).id().toString());
+            return new EventLogPoll(now, events, hasMore, lastId);
+        } catch(Throwable e){
+            lg.error("failure in pollEvents()", e);
+            try {
+                con.rollback(); // on PostgreSQL a failed statement aborts the transaction
+            } catch(Throwable rbe){
+                lg.error("exception during rollback", rbe);
+            }
+            if(bEnableRetry && isBadConnection(con)){
+                conFactory.failed(con, lock);
+                return pollEvents(ownerKey, serverID, afterId, limit, settle, false);
+            } else {
+                handle_DataAccessException_SQLException(e);
+                return null; // never gets here
+            }
+        } finally {
+            conFactory.release(con, lock);
+        }
+    }
+
+    // ---- vc_announcement: the current announcement of a site (docs/api-v2-run-control-design.md §3.2, #10, #11) ----
+
+    /** The site's announcement, or null if it has none. */
+    public AnnouncementDbDriver.AnnouncementEntry getAnnouncement(VCellServerID serverID, boolean bEnableRetry) throws SQLException, DataAccessException{
+        Object lock = new Object();
+        Connection con = conFactory.getConnection(lock);
+        try {
+            return announcementDB.getAnnouncement(con, serverID);
+        } catch(Throwable e){
+            lg.error("failure in getAnnouncement()", e);
+            try {
+                con.rollback();
+            } catch(Throwable rbe){
+                lg.error("exception during rollback", rbe);
+            }
+            if(bEnableRetry && isBadConnection(con)){
+                conFactory.failed(con, lock);
+                return getAnnouncement(serverID, false);
+            } else {
+                handle_DataAccessException_SQLException(e);
+                return null; // never gets here
+            }
+        } finally {
+            conFactory.release(con, lock);
+        }
+    }
+
+    /**
+     * Replaces the site's announcement and writes its {@code announcement} event (every user's: {@code ownerRef} NULL),
+     * in one transaction, and returns what is now stored. Unlike a job status, an announcement is not written without its
+     * event: either both commit or neither does, and the caller gets the failure (an administrator retries). Not retried
+     * on a bad connection: a commit whose outcome is unknown may have been written.
+     *
+     * @param eventPayload the event body as JSON, at most 4,000 bytes of UTF-8
+     */
+    public AnnouncementDbDriver.AnnouncementEntry replaceAnnouncement(VCellServerID serverID, String message, String eventPayload) throws SQLException, DataAccessException{
+        Object lock = new Object();
+        Connection con = conFactory.getConnection(lock);
+        try {
+            announcementDB.replaceAnnouncement(con, conFactory.getKeyFactory(), serverID, message);
+            eventLogDB.insertEvent(con, conFactory.getKeyFactory().getNewKey(con), null, serverID,
+                    AnnouncementDbDriver.EVENT_TYPE, AnnouncementDbDriver.EVENT_SUBJECT, eventPayload);
+            AnnouncementDbDriver.AnnouncementEntry stored = announcementDB.getAnnouncement(con, serverID);
+            con.commit();
+            return stored;
+        } catch(Throwable e){
+            lg.error("failure in replaceAnnouncement()", e);
+            try {
+                con.rollback();
+            } catch(Throwable rbe){
+                lg.error("exception during rollback", rbe);
+            }
+            if(isBadConnection(con)){
+                conFactory.failed(con, lock);
+            }
+            handle_DataAccessException_SQLException(e);
+            return null; // never gets here
+        } finally {
+            conFactory.release(con, lock);
+        }
+    }
+
+    /**
+     * Deletes the site's announcement and, if there was one, writes the {@code announcement} event that clears it, in one
+     * transaction (as {@link #replaceAnnouncement}). Deleting when there is none changes nothing and writes no event.
+     *
+     * @return true if there was an announcement
+     */
+    public boolean deleteAnnouncement(VCellServerID serverID, String eventPayload) throws SQLException, DataAccessException{
+        Object lock = new Object();
+        Connection con = conFactory.getConnection(lock);
+        try {
+            boolean deleted = announcementDB.deleteAnnouncement(con, serverID);
+            if(deleted){
+                eventLogDB.insertEvent(con, conFactory.getKeyFactory().getNewKey(con), null, serverID,
+                        AnnouncementDbDriver.EVENT_TYPE, AnnouncementDbDriver.EVENT_SUBJECT, eventPayload);
+            }
+            con.commit();
+            return deleted;
+        } catch(Throwable e){
+            lg.error("failure in deleteAnnouncement()", e);
+            try {
+                con.rollback();
+            } catch(Throwable rbe){
+                lg.error("exception during rollback", rbe);
+            }
+            if(isBadConnection(con)){
+                conFactory.failed(con, lock);
+            }
+            handle_DataAccessException_SQLException(e);
+            return false; // never gets here
         } finally {
             conFactory.release(con, lock);
         }
