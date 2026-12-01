@@ -99,7 +99,7 @@ public class JobEventWriterTest {
 		w.written(running, after30);
 
 		clock.addAndGet(1_000);
-		JobEvent completed = w.eventForUpdate(status(SchedulerStatus.COMPLETED, true, null), null);
+		JobEvent completed = w.eventForUpdate(status(SchedulerStatus.COMPLETED, false, null), null); // only the status differs
 		assertNotNull(completed, "a transition 1 s after a progress event is never coalesced");
 	}
 
