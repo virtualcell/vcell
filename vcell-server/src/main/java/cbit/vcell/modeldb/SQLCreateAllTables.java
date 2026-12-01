@@ -13,6 +13,7 @@ package cbit.vcell.modeldb;
 import cbit.sql.Field;
 import cbit.sql.Table;
 import cbit.vcell.messaging.db.SimRunRequestTable;
+import cbit.vcell.messaging.db.SimulationJobTable;
 import cbit.vcell.resource.PropertyLoader;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -50,6 +51,10 @@ public class SQLCreateAllTables {
  * @param vcTable_Field cbit.sql.Field
  */
 private static void createIndex(Connection con,String indexName, Table vcTable, Field vcTable_Field, DatabaseSyntax dbSyntax) throws SQLException{
+	createIndex(con, indexName, vcTable, new Field[]{vcTable_Field}, dbSyntax);
+}
+
+private static void createIndex(Connection con,String indexName, Table vcTable, Field[] vcTable_Fields, DatabaseSyntax dbSyntax) throws SQLException{
 
 	//
 	// create indices for faster lookup
@@ -70,15 +75,20 @@ private static void createIndex(Connection con,String indexName, Table vcTable, 
 				throw e;
 			}
 		}
-		stmt.executeUpdate("CREATE INDEX "+indexName+" ON "+vcTable.getTableName()+"("+vcTable_Field.getUnqualifiedColName()+")");
+		stmt.executeUpdate(getCreateIndexSQL(indexName, vcTable, vcTable_Fields));
 	}finally{
 		if(stmt != null){
 			stmt.close();
 		}
 	}
 }
-	private static String getCreateIndexSQL(String indexName, Table vcTable, Field vcTable_Field) {
-		return "CREATE INDEX "+indexName+" ON "+vcTable.getTableName()+"("+vcTable_Field.getUnqualifiedColName()+")";
+	private static String getCreateIndexSQL(String indexName, Table vcTable, Field... vcTable_Fields) {
+		StringBuilder columns = new StringBuilder();
+		for (Field field : vcTable_Fields) {
+			if (columns.length() > 0) columns.append(",");
+			columns.append(field.getUnqualifiedColName());
+		}
+		return "CREATE INDEX "+indexName+" ON "+vcTable.getTableName()+"("+columns+")";
 	}
 
 /**
@@ -206,11 +216,23 @@ private static void destroyAndRecreateTables(ConnectionFactory conFactory, KeyFa
 					createIndex(con,"geom_imageref",cbit.vcell.modeldb.GeometryTable.table,cbit.vcell.modeldb.GeometryTable.table.imageRef, dbSyntax);
 					createIndex(con,"mathdesc_geomref",cbit.vcell.modeldb.MathDescTable.table,cbit.vcell.modeldb.MathDescTable.table.geometryRef, dbSyntax);
 					createIndex(con,"simcstat_simcref",cbit.vcell.modeldb.SimContextStatTable.table,cbit.vcell.modeldb.SimContextStatTable.table.simContextRef, dbSyntax);
+					// under prod's names (database-design-patterns.md, Shared-database DDL log, applied 2026-12-01)
 					// results reachability (org.vcell.access.AccessPolicy): link rows by simulation, children by parent
-					createIndex(con,"bmsim_simref",BioModelSimulationLinkTable.table,BioModelSimulationLinkTable.table.simRef, dbSyntax);
-					createIndex(con,"mmsim_simref",MathModelSimulationLinkTable.table,MathModelSimulationLinkTable.table.simRef, dbSyntax);
-					createIndex(con,"sim_parentsimref",SimulationTable.table,SimulationTable.table.versionParentSimRef, dbSyntax);
+					createIndex(con,"vc_biomodelsim_simref",BioModelSimulationLinkTable.table,BioModelSimulationLinkTable.table.simRef, dbSyntax);
+					createIndex(con,"vc_mathmodelsim_simref",MathModelSimulationLinkTable.table,MathModelSimulationLinkTable.table.simRef, dbSyntax);
+					createIndex(con,"vc_simulation_prntsimref",SimulationTable.table,SimulationTable.table.versionParentSimRef, dbSyntax);
+					// link rows by document (document simulation views)
+					createIndex(con,"vc_biomodelsim_biomodelref",BioModelSimulationLinkTable.table,BioModelSimulationLinkTable.table.bioModelRef, dbSyntax);
+					createIndex(con,"vc_mathmodelsim_mathmodelref",MathModelSimulationLinkTable.table,MathModelSimulationLinkTable.table.mathModelRef, dbSyntax);
+					// job queries: own jobs by owner, administrators' page by submit date
+					createIndex(con,"vc_simulation_ownerref",SimulationTable.table,SimulationTable.table.ownerRef, dbSyntax);
+					createIndex(con,"simjob_submit_id",SimulationJobTable.table,new Field[]{SimulationJobTable.table.submitDate,SimulationJobTable.table.id}, dbSyntax);
 					for (String indexSql : SimRunRequestTable.table.getCreateIndexSQL()){
+						try (Statement indexStmt = con.createStatement()){
+							indexStmt.executeUpdate(indexSql);
+						}
+					}
+					for (String indexSql : EventLogTable.table.getCreateIndexSQL()){
 						try (Statement indexStmt = con.createStatement()){
 							indexStmt.executeUpdate(indexSql);
 						}
@@ -307,6 +329,7 @@ private static void dropTables(Connection con, Table tables[], DatabaseSyntax db
 public static Table[] getVCellTables() {
 	Table tables[] = {
 		cbit.vcell.modeldb.UserTable.table,
+		cbit.vcell.modeldb.EventLogTable.table,
 		cbit.vcell.modeldb.GroupTable.table,
 		cbit.vcell.modeldb.ModelTable.table,
 		cbit.vcell.modeldb.CellTypeTable.table,
@@ -414,10 +437,17 @@ public static void writeScript(DatabaseSyntax dbSyntax, boolean bootstrapData, W
 	scriptWriter.write(getCreateIndexSQL("geom_imageref", GeometryTable.table, GeometryTable.table.imageRef) + ";\n");
 	scriptWriter.write(getCreateIndexSQL("mathdesc_geomref", MathDescTable.table, MathDescTable.table.geometryRef) + ";\n");
 	scriptWriter.write(getCreateIndexSQL("simcstat_simcref", SimContextStatTable.table, SimContextStatTable.table.simContextRef) + ";\n");
-	scriptWriter.write(getCreateIndexSQL("bmsim_simref", BioModelSimulationLinkTable.table, BioModelSimulationLinkTable.table.simRef) + ";\n");
-	scriptWriter.write(getCreateIndexSQL("mmsim_simref", MathModelSimulationLinkTable.table, MathModelSimulationLinkTable.table.simRef) + ";\n");
-	scriptWriter.write(getCreateIndexSQL("sim_parentsimref", SimulationTable.table, SimulationTable.table.versionParentSimRef) + ";\n");
+	scriptWriter.write(getCreateIndexSQL("vc_biomodelsim_simref", BioModelSimulationLinkTable.table, BioModelSimulationLinkTable.table.simRef) + ";\n");
+	scriptWriter.write(getCreateIndexSQL("vc_mathmodelsim_simref", MathModelSimulationLinkTable.table, MathModelSimulationLinkTable.table.simRef) + ";\n");
+	scriptWriter.write(getCreateIndexSQL("vc_simulation_prntsimref", SimulationTable.table, SimulationTable.table.versionParentSimRef) + ";\n");
+	scriptWriter.write(getCreateIndexSQL("vc_biomodelsim_biomodelref", BioModelSimulationLinkTable.table, BioModelSimulationLinkTable.table.bioModelRef) + ";\n");
+	scriptWriter.write(getCreateIndexSQL("vc_mathmodelsim_mathmodelref", MathModelSimulationLinkTable.table, MathModelSimulationLinkTable.table.mathModelRef) + ";\n");
+	scriptWriter.write(getCreateIndexSQL("vc_simulation_ownerref", SimulationTable.table, SimulationTable.table.ownerRef) + ";\n");
+	scriptWriter.write(getCreateIndexSQL("simjob_submit_id", SimulationJobTable.table, SimulationJobTable.table.submitDate, SimulationJobTable.table.id) + ";\n");
 	for (String indexSql : SimRunRequestTable.table.getCreateIndexSQL()) {
+		scriptWriter.write(indexSql + ";\n");
+	}
+	for (String indexSql : EventLogTable.table.getCreateIndexSQL()) {
 		scriptWriter.write(indexSql + ";\n");
 	}
 	scriptWriter.write("\n");

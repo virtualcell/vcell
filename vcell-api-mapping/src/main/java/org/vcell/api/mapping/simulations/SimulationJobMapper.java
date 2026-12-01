@@ -3,6 +3,7 @@ package org.vcell.api.mapping.simulations;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Date;
+import java.util.List;
 
 import org.vcell.api.dto.simulations.JobState;
 import org.vcell.api.dto.simulations.SimulationJob;
@@ -12,6 +13,7 @@ import org.vcell.util.document.VCellServerID;
 
 import cbit.vcell.server.HtcJobID;
 import cbit.vcell.server.SimulationExecutionStatus;
+import cbit.vcell.server.SimulationJobQuery;
 import cbit.vcell.server.SimulationJobStatus;
 import cbit.vcell.server.SimulationJobStatus.SchedulerStatus;
 import cbit.vcell.server.SimulationStatus;
@@ -74,9 +76,52 @@ public final class SimulationJobMapper {
 
     // ------------------------------------------------------------------ ids
 
-    /** The run a task belongs to: the task id's user counter (bits 4-31; bits 0-3 count retries). */
+    /**
+     * The task id's user counter (bits 4-31; bits 0-3 count retries): the run of that job's own task. A scan's run
+     * is job 0's run (design P5-1a), so this is the run's id only for job 0's task; another job's own counter can sit
+     * at a different number after a partial start.
+     */
+    public static int runOf(int taskId) {
+        return (taskId & SimulationStatus.TASKID_USERCOUNTER_MASK) >>> 4;
+    }
+
+    /** {@link #runOf} as a wire id. */
     public static String runId(int taskId) {
-        return Integer.toString((taskId & SimulationStatus.TASKID_USERCOUNTER_MASK) >>> 4);
+        return Integer.toString(runOf(taskId));
+    }
+
+    /**
+     * The run a stored task belongs to (design P5-1a): for job 0, its own run; for any other job, the run of job 0's
+     * start that precedes it: the job-0 task submitted latest at or before this task (in the same second or earlier,
+     * whole seconds as Oracle's {@code DATE} stores them), the highest task id on a tie. Falls back to the task's own
+     * run when no job-0 task precedes it (job 0's rows were removed), so a listing never fails.
+     *
+     * <p>The rule of vcell-rest's run listings, shared here so that sched's event payloads
+     * (docs/sched-event-log-proposal.md §3.4) name the same run as every v2 response.
+     *
+     * @param job0Tasks every stored task of job 0 of the simulation, any order; null is treated as none
+     */
+    public static int runOfTask(int jobIndex, int taskId, Date submitDate, List<SimulationJobQuery.Job0Task> job0Tasks) {
+        if (jobIndex == 0 || job0Tasks == null || submitDate == null) {
+            return runOf(taskId);
+        }
+        long submitted = Math.floorDiv(submitDate.getTime(), 1000L);
+        SimulationJobQuery.Job0Task start = null;
+        for (SimulationJobQuery.Job0Task t : job0Tasks) {
+            long s = Math.floorDiv(t.submitDate().getTime(), 1000L);
+            if (s > submitted) {
+                continue;
+            }
+            if (start == null) {
+                start = t;
+                continue;
+            }
+            long best = Math.floorDiv(start.submitDate().getTime(), 1000L);
+            if (s > best || (s == best && t.taskID() > start.taskID())) {
+                start = t;
+            }
+        }
+        return start == null ? runOf(taskId) : runOf(start.taskID());
     }
 
     // ------------------------------------------------------------------ jobs
@@ -85,7 +130,11 @@ public final class SimulationJobMapper {
      * Domain to wire.
      *
      * @param jobStatus                the job's latest status
-     * @param progress                 the job's progress from 0 to 1, from a worker event or the status cache; when
+     * @param run                      the run the job belongs to: job 0's run (design P5-1a), which the caller decides
+     *                                 from job 0's task. Not the job's own {@code taskID >> 4}: each job numbers its
+     *                                 tasks from its own history, so after a partial start a scan's jobs can sit at
+     *                                 different run numbers. The job's own task stays visible as {@code taskId}
+     * @param progress               the job's progress from 0 to 1, from a worker event or the status cache; when
      *                                 null, it is read from a stored numeric progress message (see
      *                                 {@link #progressOf}). Sent only for a running job
      * @param estimatedDurationSeconds the job's estimated total duration, from a worker event; null or
@@ -93,8 +142,8 @@ public final class SimulationJobMapper {
      * @param includeInternalDetails   true only for the simulation's owner and administrators: compute host and
      *                                 batch job id (design §2.4)
      */
-    public static SimulationJob toDto(SimulationJobStatus jobStatus, Double progress, Integer estimatedDurationSeconds,
-                                      boolean includeInternalDetails) {
+    public static SimulationJob toDto(SimulationJobStatus jobStatus, int run, Double progress,
+                                      Integer estimatedDurationSeconds, boolean includeInternalDetails) {
         SimulationMessage message = jobStatus.getSimulationMessage();
         SimulationExecutionStatus exe = jobStatus.getSimulationExecutionStatus();
         HtcJobID htcJobId = exe != null && exe.getHtcJobID() != null ? exe.getHtcJobID() : message.getHtcJobId();
@@ -102,7 +151,7 @@ public final class SimulationJobMapper {
         Double jobProgress = !running ? null : progress != null ? progress : progressOf(message);
         return new SimulationJob(
                 jobStatus.getVCSimulationIdentifier().getSimulationKey().toString(),
-                runId(jobStatus.getTaskID()),
+                Integer.toString(run),
                 jobStatus.getJobIndex(),
                 Integer.toString(jobStatus.getTaskID()),
                 toDto(jobStatus.getSchedulerStatus()),

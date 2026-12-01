@@ -86,7 +86,7 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-7, D-8 | open | |
 | D-9 | decided: saved functions by name; unsaved expressions only in the `POST` form | time-series plan §4 |
 | D-10 | open; JSON over a threshold gets 413 | style §2.4 |
-| D-11 | partly: every collection is paginated and bounded; the style is open | style §8.3 |
+| D-11 | decided 2026-11-30: `limit` + opaque keyset `cursor`, answering `{items, nextCursor}`; the event log polls with `after` | style §1.2, §8.3; run-control design §2.6 |
 | D-12 | partly: background work is a job resource; generic vs per-feature is open | style §1.3 |
 | D-13 | decided 2026-11-28: cursor polling over a persisted event log | §3.3 below |
 | D-14 | decided (RFC 9457) | style §9 |
@@ -117,6 +117,10 @@ is stored (`parentSimRef`, owner directory), and access follows the reachability
 (comparison) datasets are not a URL resource: clients read each dataset; a server-side comparison, if
 ever needed, is a `POST` query naming several datasets. Results carry an `ETag` from the version of the
 results that answered (re-running a simulation replaces its results under the same id).
+_Amended 2026-11-29 (Q-1 of the dataset-metadata design, answer A):_ a data URL may also name the
+simulation that **holds** the results (the parent), not only the requested one. Its results are readable
+when the caller can read a document version that links it or any simulation whose `parentSimRef` is it and
+that has the same owner (refined 2026-11-30) (style guide §10.4; [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) DM-3).
 _Original question:_ a simulation dataset is identified today by sim key + owner + job index
 (`VCSimulationDataIdentifier`), and field data / merged data by other identifier types. Options:
 (a) `/simulations/{simKey}/jobs/{jobIndex}/…` with owner always resolved server-side; (b) an opaque
@@ -172,7 +176,7 @@ a prefix, telling the caller to ask again. Options: (a) adopt that pattern gener
 continuation token or "rows answered" field); (b) server-side streaming (chunked responses); (c) hard
 4xx above a limit plus pagination. Also the max request body (20 MB today).
 
-**D-11. Pagination, filtering, sorting.** No v1 endpoint paginates. Options: offset/limit, cursor,
+**D-11. Pagination, filtering, sorting.** _Decided 2026-11-30 (style §1.2): collections page with `limit` and an opaque keyset `cursor` and answer `{items, nextCursor}`; the event log polls with `after` (D-13)._ No v1 endpoint paginates. Options: offset/limit, cursor,
 or none for bounded collections. Needed for job lists (S4), dictionary searches (B9, B10, B18),
 event history.
 
@@ -461,12 +465,21 @@ Phase 3 decision sheet. Phase 5's status reads (run-control design #2, #4–#6) 
 Any indexes it needs on shared tables go through rule 4 of `database-design-patterns.md`: rehearsed, then applied
 with the lead architect's OK.
 
+_Built 2026-11-30 (#2315):_ `org.vcell.access.AccessPolicy` (`canReadResults`, `canReadBioModel`, `canReadMathModel`,
+`isAdmin`). _Indexes applied 2026-12-01_ (lead architect, on prod; database-design-patterns.md DDL log): prod already
+had equivalents of the policy's three (`VC_BIOMODELSIM_SIMREF`, `VC_MATHMODELSIM_SIMREF`, `VC_SIMULATION_PRNTSIMREF`)
+and of step 6's `sim_ownerref` (`VC_SIMULATION_OWNERREF`), so only `SIMJOB_SUBMIT_ID` was created; the Java
+declarations now use prod's names. The hold taken 2026-11-30 (no dev release with an endpoint that calls
+`AccessPolicy` for non-admins or the job queries until the indexes are applied) is **lifted**.
+
 ### Phase 3 — Simulation data reads
 
 Depends on D-6, D-7, D-9, D-10, D-22. Order inside the phase: metadata → field values → mesh → time
 series and derived data → bulk results. Measure payload size and latency against the RPC baseline
 for the desktop's data viewer and the field viewer before switching the desktop. This phase also
 delivers what the hosted field viewer needs (§7).
+
+Design of the first group (dataset metadata, and the D-22 area runtime switch): [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) (proposed 2026-11-28).
 
 ### Phase 4 — Database families
 
@@ -483,7 +496,7 @@ Events must land before the desktop can drop v0 entirely.
 
 Design: [`api-v2-run-control-design.md`](api-v2-run-control-design.md) (proposed 2026-11-28). _Decided 2026-11-28: starts and stops go through a request table (`vc_simrunrequest`) that sched reads on each dispatch pass; sched is the only writer of job rows; v2 start answers `202` with a request to poll._
 
-_Status 2026-11-30:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied; v1 start/stop go through sched; vcell-rest's state-machine copy deleted) and 4 built, plus sched fixes A–G and D-16's capabilities endpoint; on dev from 8.3.6.01. Step 3 proposed in #2300.
+_Status 2026-12-01:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied), 4, 5a (#2316: start, stop, run request), 5b (#2326: run, run status and the document status views, on `AccessPolicy`) and 6 (#2317: job queries) built; child simulations (`parentSimRef`) resolved on the server for v1 and v2 stop, status and result reads, a start always on the simulation's own key (design §2.9, `dataSimulationId` on the responses; #2328; pyvcell #74 saves the simulation to run as independent), plus sched fixes A–G, the round-3 request-path fixes (#2309) and D-16's capabilities endpoint; 1, 2 and 4 on dev from 8.3.6.01. The AccessPolicy and job-query indexes are applied (2026-12-01; database-design-patterns DDL log), so the hold on dev releases is lifted: everything merged since 8.3.6.02 (5a, 5b, 6, #2319, #2328, #2330) can go to dev. Step 3 decided (#2300): 3a built (#2334, the `vc_eventlog` store), 3b built (#2339: sched writes `simulation-job` events with each job-row write, inside `SimulationDatabaseDirect`; state machine and engine unchanged; PR pending its pre-merge correctness review), 3c (cleanup job) not started; 7–10 not started.
 
 ### Phase 6 — Desktop cut-over and release
 
@@ -650,10 +663,12 @@ included); rounds run on the triggers below.
 |---|---|---|---|---|
 | 1 | 2026-11-28 | request (plan review) | the work up to the plan review | plan corrections #2265; follow-ups issue #2266; security findings handled privately |
 | 2 | 2026-11-30 | request; catch-up (18 PRs incl. sched fixes) | since 2026-11-28 15:16Z (#2263–#2287; pyvcell #70, #72; vcell-fluxcd #71), plus proposals #2279 and #2288 | 5 correctness findings confirmed (2 bugs in sched: a stop regression from A, a dispatch race), 1 possible (preference byte length), 1 harmless; 13 conformance findings confirmed. Sched proposal #2290; docs corrections #2291; preference fix #2292; pyvcell release guard pyvcell #73; fixes folded into #2279 and #2288; this manifest; `api-contract` made a required check; deferred items in issue #2293. 0 refuted. Not covered: pyvcell #72 and vcell-fluxcd #71 by the correctness reviewer (its `gh` was blocked) |
-| 3 | 2026-11-30 | catch-up; phase 5 milestone (8.3.6.01 on dev) | #2289–#2305, proposals #2279, #2300 | in progress; tracking issue #2307 |
+| 3 | 2026-11-30 | catch-up; phase 5 milestone (8.3.6.01 on dev) | #2289–#2305, proposals #2279, #2300 | docs corrections #2308; request-path fixes #2309; decisions #2312 (AccessPolicy as its own step, P5-1a); deferred items in #2307; 0 refuted |
+| 4 | 2026-11-30 | catch-up (#2308–#2318) and pre-merge review of #2319 | #2308, #2309, #2311–#2313, #2315–#2318; open #2319; proposals #2279, #2300, #2314 | 1 correctness bug in the DDL runbook (a merge interleaved two scripts; the job-query undo would have dropped the AccessPolicy indexes), repaired in #2320 before any index was applied; 2 code findings (per-job `runId` ignored P5-1a; stop 500 on a mid-request delete) fixed in #2324; #2319 reviewed, no defects, merged; 13 conformance findings, docs corrected in #2322, proposals #2279, #2300 and #2314 updated; the lead architect confirmed #2309's sched changes after the fact and kept the same-owner rule (#2323); deferred items in #2321; 0 refuted |
+| 5 | 2026-12-01 | catch-up (#2319–#2328) | #2319, #2320, #2322–#2328, pyvcell #74; proposals #2279, #2300, #2314 | correctness: 0 bugs; the risks fixed in #2330 (a start refused while the run its status shows is active) and recorded. The pyvcell finding refuted: pyvcell sends no `<Version>` the server reads, so every `save_and_start` saves a new model (the lead architect keeps that for now; pyvcell #75 closed). Conformance: 12 findings, docs corrected in #2329, proposals #2279 and #2300 updated. Decisions: dataset-metadata Q-3, keep the access rule (lead architect, 2026-12-01); AccessPolicy and job-query indexes applied 2026-12-01 (only `SIMJOB_SUBMIT_ID` created; Java declarations renamed to prod's names). 1 refuted |
 
 Pre-merge correctness reviews of risky-area PRs are not rounds and are not logged here; each is listed in
-its PR's body or comments. #2294, #2295, #2296, #2298, #2302 and #2303 had one.
+its PR's body or comments. #2294, #2295, #2296, #2298, #2302, #2303, #2309, #2315, #2316, #2317, #2319, #2326, #2328 and #2330 had one.
 
 ---
 

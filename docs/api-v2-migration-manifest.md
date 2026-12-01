@@ -37,11 +37,11 @@ Status:
 | `docs/database-design-patterns.md` | rules | authoritative | how tables, drivers, keys and DDL are done; updated with any DB change |
 | `docs/SECURITY-FIXES.md` | rules | open PR #2239 | how a security fix lands without disclosing it; cited by the plan and inventory |
 | `docs/RELEASING.md` | rules | authoritative | release mechanics behind plan §5.1 |
-| `docs/api-v2-dataset-metadata-design.md` | proposal | open PR #2279 | Phase 3 dataset metadata design; waits on the decision sheet |
+| `docs/api-v2-dataset-metadata-design.md` | design | authoritative | Phase 3 dataset metadata and area switch; decided 2026-12-01 (DM-1 to DM-23; Q-2 open, FEniCSx bundles only) |
 | `docs/api-v2-database-families-design.md` | proposal | open PR #2314 | Phase 4 database families: sharing, curation, references, document geometries, dictionary; P4-1..P4-26 (P4-12..P4-14 moved to Q-3..Q-5), Q-1..Q-5 |
 | `docs/sched-run-request-proposal.md` | decisions | authoritative | Phase 5 step 2: request table, sched processor, v1 cut-over, shared-database rule §3.5 |
 | `docs/sched-stop-robustness-proposal.md` | decisions | authoritative | round-2 sched findings: stop regression from A, dispatch race, B1 limits, cross-site kill; D/E/F/G (decided and merged: #2294, #2295, #2296) |
-| `docs/sched-event-log-proposal.md` | proposal | open PR #2300 | Phase 5 step 3: `vc_eventlog`, sched writing events; Q1–Q8 for the lead architect |
+| `docs/sched-event-log-proposal.md` | decisions | authoritative | Phase 5 step 3: `vc_eventlog`, sched writing events; Q1–Q8 decided 2026-12-01 |
 | `docs/api-v2-migration-manifest.md` | plan | authoritative | this file (added by #2289) |
 | `tools/openapi.yaml` | contract | authoritative | the generated OpenAPI spec; its diff is reviewed as the contract |
 | `tools/spectral/vcell-api.spectral.yaml` | contract | authoritative | Spectral rules for the style guide; `baseline.txt` records legacy violations |
@@ -56,6 +56,7 @@ Status:
 | `docs/3d-renderer-design.md` | context | authoritative | the hosted field viewer (plan §7) and its authorization notes |
 | Issue #2293: https://github.com/virtualcell/vcell/issues/2293 | context | external | review round 2 follow-ups (plan §5.2 item 3) |
 | Issue #2307: https://github.com/virtualcell/vcell/issues/2307 | context | external | review round 3 tracking issue (plan §5.2 log) |
+| Issue #2321: https://github.com/virtualcell/vcell/issues/2321 | context | external | review round 4 tracking issue (plan §5.2 log) |
 | Decision sheet: https://claude.ai/artifact/FVzVpR2N1PHsfUndR3YY8D | decisions | external | decisions taken autonomously and awaiting the lead architect's ruling; #2279's defaults |
 
 ## Decisions not yet in a merged document
@@ -65,5 +66,3 @@ deleted. Reviewers treat these rows as binding.
 
 | Date | Decision | Will be recorded in |
 |---|---|---|
-| 2026-11-29 | Dataset-metadata Q-1, answer A: a data URL may name the simulation that holds the results (its `parentSimRef` target); results are readable when the caller can read a document version that links it or any of its children | #2279 (plan D-2, style §10.4, DM-3) |
-| 2026-11-30 | D-16 (in the plan since #2291): #2279's desktop capability check uses `GET /api/v2/capabilities` (#2297) instead of its `VCell-Api-Areas` header | #2279 (DM-12) |

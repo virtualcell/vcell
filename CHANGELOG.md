@@ -16,6 +16,131 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 _(Release-manager scratchpad. Populated at release-cut time.)_
 
+## [8.3.7.02] - 2026-12-01
+
+**Highlights.** vcell-rest now runs in America/New_York, like every other VCell pod. Before this release the vcell-rest
+pods ran in UTC while the scheduler ran in New York time. The database stores dates as wall-clock time with no zone,
+so times that the scheduler wrote and vcell-rest read, such as the submit and start times of simulation jobs, were
+shown and filtered five hours off. A login linked to more than one VCell account now gets a clear `403` from
+`/api/v2` instead of a server error. The event log store for `/api/v2` events is in place but not used yet. Desktop
+users should see no change.
+
+### Fixed
+- vcell-rest: run in America/New_York (`-Duser.timezone` and `TZ` in the image), so job and run times read from the
+  database agree with the scheduler that wrote them. In `/api/v2`, `submittedAt` and the `submittedFrom`/`submittedTo`
+  filters were five hours off. (#2335)
+- `/api/v2`: a login linked to more than one VCell account gets `403 forbidden` with a message asking to unlink all
+  but one, instead of a `500`, on every endpoint including the public status reads. (#2333)
+- `/api/v2` stop: a stop that races another caller's stop now finds and stops the newer run it should stop. (#2333)
+
+### Added
+- Event log store (`vc_eventlog`) for the `/api/v2` events endpoint: table, store methods and the transaction that
+  writes a job-status row and its event together. Nothing writes or reads events yet; the scheduler starts writing
+  them in a later release. The table was created on the shared database on 2026-12-01 (`payload VARCHAR2(4000)`).
+  (#2334)
+- vcell-admin CLI: `showjobs` lists simulation jobs through `/api/v2/admin/simulation-jobs`, with filters, paging and
+  `--json`; it takes an admin bearer token from `VCELL_API_TOKEN`. (#2336)
+
+### Changed (build and CI)
+- Docs: the event log DDL recorded as applied; the time-zone requirement recorded as met. (this release)
+
+### Notes for API consumers
+- Times in `/api/v2` job and run responses, and in the date filters, are now correct on dev; they were five hours off
+  in 8.3.7.01.
+- `403 forbidden` can now be returned by the public `/api/v2` status reads, for a login linked to several accounts.
+
+## [8.3.7.01] - 2026-12-01
+
+**Highlights.** v1 now treats a child simulation the way the desktop does. A child is a simulation saved as
+mathematically equivalent to an earlier one (its `parentSimRef`) and never started itself. If the parent has the same
+owner, v1 status, stop and export of the child now act on the parent's runs and results. A start always runs under
+the simulation's own key, and it is refused with 409 while the run the simulation's status shows is active or a start
+is pending. The rest of the release is new `/api/v2` endpoints, built and on dev but not yet listed in
+`GET /api/v2/capabilities`: start and stop a run and follow the request; read a run, a simulation's run status and the
+run status of a BioModel's or MathModel's simulations; and list your own simulation jobs, or every user's for
+administrators. `/api/v0` routes now write one log line per request, and python-restclient identifies itself to the
+server. Desktop users should see no change.
+
+### Added
+- `/api/v2` run control (tag `Simulations`): `POST /api/v2/simulations/{simulationId}/runs` (`startSimulationRun`)
+  records a start request and answers 202 with it; `POST …/runs/{runId}/stop` (`stopSimulationRun`) stops a run,
+  answering 202 while it is still active and 200 if it had already ended; `GET …/run-requests/{requestId}`
+  (`getSimulationRunRequest`) reads a request until it is `accepted` (with the new run's `runId`), `rejected` (with
+  the reason) or `cancelled`. Starts and stops go through the same code as v1 `startSimulation` and `stopSimulation`,
+  with the same 409 refusals (`simulation-running`, `too-many-jobs`), and a run on another site is 409 `wrong-site`.
+  Only the owner may start; the owner or an administrator may stop or read a request. A caller who can read the
+  simulation's results but may not act gets 403, anyone else 404. A run's id is job 0's run, and every job of the run
+  carries it. (#2316, #2319, #2324)
+- `/api/v2` status reads, which anyone who can read the results may use, signed in or not:
+  `GET /api/v2/simulations/{simulationId}/runs/{runId}` (`getSimulationRun`),
+  `GET …/run-status` (`getSimulationRunStatus`), and the document views
+  `GET /api/v2/biomodels/{bioModelId}/simulation-run-statuses` and `GET /api/v2/mathmodels/{mathModelId}/simulation-run-statuses`
+  (one entry per simulation the version links, including those that never ran). A caller who may not read gets 404,
+  the same answer as for an id that does not exist. The compute host and batch job id are filled only for the
+  simulation's owner and administrators. (#2326)
+- `/api/v2` job queries: `GET /api/v2/users/me/simulation-jobs` (`listMySimulationJobs`, tag `Simulations`) lists the
+  signed-in user's simulation jobs, and `GET /api/v2/admin/simulation-jobs` (`listSimulationJobs`, tag `Admin`) every
+  user's, for administrators. Both are newest first, paged with `limit` (default 100, at most 500) and an opaque
+  `cursor`, and filter by simulation, state, submit dates and `hasData`; the admin list also filters by user, site,
+  compute host and task id. Each item names the latest document version that links the simulation. (#2317)
+- `AccessPolicy` (vcell-server): one shared check, read from the database, of who may read a simulation's results, a
+  BioModel or a MathModel, and of who is an administrator. All `/api/v2` endpoints above use it. A simulation's
+  results are readable through any document version the caller can read that links it, or links a never-started
+  child of it with the same owner; the simulation's owner can always read them. Decisions are cached for 60 seconds.
+  (#2315)
+- Telemetry: every `/api/v0` request other than the RPC endpoint writes one `http request` log line, with the route
+  template and the same fields as vcell-rest. The desktop polls `/api/v0/events` every 3 seconds, so those polls are
+  written as one line per user, client, client version and status per window, with a count, the longest duration and
+  the total bytes. The window is `vcell.api.v0.events.logWindowSeconds` (default 300; 0 writes one line per poll).
+  (#2313)
+- python-restclient sends `VCell-Client: python-restclient` and `VCell-Client-Version` (its package version) on every
+  request. A client that wraps it, such as pyvcell, can set its own values. `tools/python-fix.sh` adds the hook again
+  after each regeneration. (#2313)
+
+### Changed
+- v1 `simulationStatus`, `stopSimulation` and export, and field data copied from a simulation, follow a never-started
+  child simulation to its parent, as the desktop does. A child is a simulation whose `parentSimRef` names a parent with
+  the same owner, and which has no runs or run requests of its own; it shows the parent's runs and reads the
+  parent's results, and a stop of it stops the parent's latest run. A cross-owner parent is not followed. Once a
+  child has been started it uses its own key. (#2328)
+- v1 `startSimulation` and v2 start always record the start on the named simulation's own key, never on its
+  parent's, so starting a child makes it independent, as the desktop does. (#2328)
+- v1 `startSimulation` and v2 start of a never-started child are refused with 409 `simulation-running` while the
+  parent's latest run is active or a start of the parent is pending, as they already were for the simulation's own
+  runs. A stop pending on the parent does not refuse. (#2330)
+- v1's per-scan administrator exemption uses the same administrator check as `/api/v2`. (#2316)
+- Database: the indexes the new code reads were recorded as applied to the shared database on 2026-12-01. Prod
+  already had equivalents of all but one, and only `SIMJOB_SUBMIT_ID` on `vc_simulationjob(submitDate, id)`, used by
+  the job queries, was created. The index declarations in `SQLCreateAllTables` and `init.sql` use prod's names. No
+  schema change ships in this release. (#2315, #2317, #2332)
+
+### Changed (build and CI)
+- Spectral: `run-requests` and `run-status` are nouns, not verbs, and the named action `…/runs/{runId}/stop` is
+  allowed. (#2316, #2326)
+- Docs: review rounds 4 and 5 of the API v2 migration (corrections, decisions and closing records) across the
+  migration plan, run-control design, style guide, manifest, RPC inventory and `database-design-patterns.md`,
+  including the decisions on `AccessPolicy` as its own step, run identity, cached VCML, immutable saved versions and
+  child simulations, and a repaired DDL runbook. (#2312, #2318, #2320, #2322, #2323, #2325, #2327, #2329, #2332)
+
+### Notes for API consumers
+- No `/api/v1/` schema changes in this build. v1 behaviour changes for child simulations: status, stop and export of a
+  never-started child follow its same-owner parent, starts stay on the simulation's own key, and a start is refused
+  with 409 `simulation-running` while the run its status shows is active or a start is pending (#2328, #2330). Only
+  the descriptions of the start's 409 changed in the spec.
+- New `/api/v2` endpoints: `startSimulationRun`, `stopSimulationRun`, `getSimulationRunRequest`, `getSimulationRun`,
+  `getSimulationRunStatus`, `listBioModelSimulationRunStatuses`, `listMathModelSimulationRunStatuses`,
+  `listMySimulationJobs` and `listSimulationJobs` (tag `Admin`). They are on dev but **not listed in
+  `GET /api/v2/capabilities`** until the run-control work is complete, so they may still change; clients should not
+  depend on them yet. The generated Java, Python and Angular clients include them.
+- The status reads (`getSimulationRun`, `getSimulationRunStatus` and the two document views) take an optional
+  sign-in: the spec declares `security: [{openId: []}, {}]`, so generated clients send a token when they have one.
+  An invalid token is still 401.
+- `SimulationRun`, `SimulationRunStatus` and `SimulationRunRequest` carry `dataSimulationId` (required), the
+  simulation that holds the runs and results. It equals `simulationId` unless the simulation is a never-started child
+  that shows its parent's runs. Read results with it.
+- New `FieldError` codes on `/api/v2` 400 answers: `invalid-id`, `invalid-value`, `out-of-range` and
+  `invalid-cursor`. `FieldError.field` can now also name a path or query parameter.
+
 ## [8.3.6.02] - 2026-11-30
 
 **Highlights.** Fixes to the v1 start/stop path introduced in 8.3.6.01. A parameter scan whose jobs had drifted

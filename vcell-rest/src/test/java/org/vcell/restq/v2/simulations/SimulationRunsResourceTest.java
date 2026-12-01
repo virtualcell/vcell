@@ -228,31 +228,32 @@ public class SimulationRunsResourceTest {
     // ------------------------------------------------------------------ the access matrix (design §2.4 rows 1, 3, 12)
 
     /**
-     * Rows 1 (start), 3 (stop) and 12 (read a request). Group members and other users who can reach the simulation
-     * get 404 here, where the design has 403: telling them apart needs AccessPolicy.canReadResults (style §10.4),
-     * built in its own step. Until then they are answered like users who cannot see the simulation.
+     * Rows 1 (start), 3 (stop) and 12 (read a request). Group members of a document linking the simulation and
+     * other users of a public one can read its results (AccessPolicy.canReadResults, style §10.4), so they get 403
+     * forbidden; a user who cannot see it gets 404, as for a simulation that does not exist. An admin may read any
+     * request (§2.7).
      */
     static Stream<Arguments> accessMatrix() {
         return Stream.of(
                 Arguments.of("start", Caller.ANONYMOUS, 401, ProblemType.NOT_AUTHENTICATED),
                 Arguments.of("start", Caller.UNLINKED_LOGIN, 403, ProblemType.ACCOUNT_NOT_LINKED),
                 Arguments.of("start", Caller.OWNER, 202, null),
-                Arguments.of("start", Caller.GROUP_MEMBER, 404, ProblemType.NOT_FOUND),
-                Arguments.of("start", Caller.OTHER_USER_PUBLIC, 404, ProblemType.NOT_FOUND),
+                Arguments.of("start", Caller.GROUP_MEMBER, 403, ProblemType.FORBIDDEN),
+                Arguments.of("start", Caller.OTHER_USER_PUBLIC, 403, ProblemType.FORBIDDEN),
                 Arguments.of("start", Caller.OTHER_USER_PRIVATE, 404, ProblemType.NOT_FOUND),
                 Arguments.of("start", Caller.ADMIN, 403, ProblemType.FORBIDDEN),
                 Arguments.of("stop", Caller.ANONYMOUS, 401, ProblemType.NOT_AUTHENTICATED),
                 Arguments.of("stop", Caller.UNLINKED_LOGIN, 403, ProblemType.ACCOUNT_NOT_LINKED),
                 Arguments.of("stop", Caller.OWNER, 202, null),
-                Arguments.of("stop", Caller.GROUP_MEMBER, 404, ProblemType.NOT_FOUND),
-                Arguments.of("stop", Caller.OTHER_USER_PUBLIC, 404, ProblemType.NOT_FOUND),
+                Arguments.of("stop", Caller.GROUP_MEMBER, 403, ProblemType.FORBIDDEN),
+                Arguments.of("stop", Caller.OTHER_USER_PUBLIC, 403, ProblemType.FORBIDDEN),
                 Arguments.of("stop", Caller.OTHER_USER_PRIVATE, 404, ProblemType.NOT_FOUND),
                 Arguments.of("stop", Caller.ADMIN, 202, null),
                 Arguments.of("request", Caller.ANONYMOUS, 401, ProblemType.NOT_AUTHENTICATED),
                 Arguments.of("request", Caller.UNLINKED_LOGIN, 403, ProblemType.ACCOUNT_NOT_LINKED),
                 Arguments.of("request", Caller.OWNER, 200, null),
-                Arguments.of("request", Caller.GROUP_MEMBER, 404, ProblemType.NOT_FOUND),
-                Arguments.of("request", Caller.OTHER_USER_PUBLIC, 404, ProblemType.NOT_FOUND),
+                Arguments.of("request", Caller.GROUP_MEMBER, 403, ProblemType.FORBIDDEN),
+                Arguments.of("request", Caller.OTHER_USER_PUBLIC, 403, ProblemType.FORBIDDEN),
                 Arguments.of("request", Caller.OTHER_USER_PRIVATE, 404, ProblemType.NOT_FOUND),
                 Arguments.of("request", Caller.ADMIN, 200, null));
     }
@@ -520,6 +521,44 @@ public class SimulationRunsResourceTest {
     }
 
     /**
+     * #2321 (review round 4): as above, but another caller's stop of the new run is recorded, and decided by sched,
+     * between sched's accept and the stop's re-read, so the accepted start is no longer the simulation's newest request.
+     * The stop must still see that the new run was made by a start it could not cancel, and record a stop of it; it
+     * answered 200 for the named run and recorded nothing when it looked only at the newest request.
+     */
+    @Test
+    public void aStartAcceptedJustBeforeTheCancelIsStoppedEvenAfterAnotherStopWasRecorded() throws Exception {
+        KeyValue simKey = save(NAGIOS).getSimKeyList()[0];
+        int named = completedRun(simKey, NAGIOS);
+        String requestId = bob().post(runs(simKey)).then().statusCode(202).extract().path("requestId");
+        RequestSpecification bob = bob();
+        simulationRestService.setRaceHookForTesting(point -> {
+            if (point == SimulationRestService.RacePoint.STOP_BEFORE_CANCEL) {
+                try {
+                    assertEquals(1, sched.processRunRequests(), "sched accepts the start before the cancel");
+                    int newer = adminDb.getSimRunRequest(new KeyValue(requestId), true).runID();
+                    simulationRestService.recordStopRequest(simKey, TestEndpointUtils.administratorUser, newer);
+                    assertEquals(1, sched.processRunRequests(), "sched decides the other caller's stop");
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            }
+        });
+
+        bob.post(stop(simKey, named)).then().statusCode(200).body("runId", equalTo(Integer.toString(named)));
+        simulationRestService.setRaceHookForTesting(null);
+        SimRunRequest start = adminDb.getSimRunRequest(new KeyValue(requestId), true);
+        assertEquals(SimRunRequest.State.ACCEPTED, start.state(), "the cancel lost");
+        int newer = start.runID();
+        assertTrue(newer > named);
+        List<SimRunRequest> pending = adminDb.getPendingSimRunRequestsOfSimulation(simKey, true);
+        assertEquals(1, pending.size(), "this stop recorded a stop of the new run: " + pending);
+        assertEquals(SimRunRequest.Kind.STOP, pending.get(0).kind());
+        assertEquals(newer, pending.get(0).runID(), "the stop targets the run the start made");
+        assertEquals(NAGIOS.getID(), pending.get(0).requesterKey());
+    }
+
+    /**
      * Review of #2316, finding 2: a pending stop recorded for another site (which that site's sched rejects as
      * wrong-site) must not suppress this site's stop.
      */
@@ -551,6 +590,53 @@ public class SimulationRunsResourceTest {
         }
         assertProblem(bob().post(stop(simKey, run)), 409, ProblemType.WRONG_SITE);
         bob().get(request(simKey, requestId)).then().statusCode(200).body("state", equalTo("cancelled"));
+        assertTrue(adminDb.getPendingSimRunRequestsOfSimulation(simKey, true).isEmpty(), "no stop recorded");
+    }
+
+    /**
+     * Review round 4, finding 2: the simulation is deleted after the first read and before the re-read that follows
+     * the cancel (its job rows cascade with it). The re-read finds no run: 404, not a 500 from unboxing a null run.
+     */
+    @Test
+    public void aStopWhoseSimulationIsDeletedMidRequestIs404() throws Exception {
+        KeyValue simKey = save(NAGIOS).getSimKeyList()[0];
+        int run = startedRun(simKey, NAGIOS).runID();
+        RequestSpecification bob = bob();
+        simulationRestService.setRaceHookForTesting(point -> {
+            if (point == SimulationRestService.RacePoint.STOP_BEFORE_CANCEL) {
+                try {
+                    TestEndpointUtils.clearAllBioModelEntries(agroalConnectionFactory);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            }
+        });
+        assertProblem(bob.post(stop(simKey, run)), 404, ProblemType.NOT_FOUND);
+    }
+
+    /**
+     * Review round 4, finding 2: only the named run's rows disappear mid-request (an older run is left), so the re-read
+     * finds the run's members empty: 404, not a 500 from taking the first of no members.
+     */
+    @Test
+    public void aStopWhoseRunsRowsAreRemovedMidRequestIs404() throws Exception {
+        KeyValue simKey = save(NAGIOS).getSimKeyList()[0];
+        int older = completedRun(simKey, NAGIOS);
+        int run = startedRun(simKey, NAGIOS).runID();
+        assertTrue(run > older);
+        RequestSpecification bob = bob();
+        simulationRestService.setRaceHookForTesting(point -> {
+            if (point == SimulationRestService.RacePoint.STOP_BEFORE_CANCEL) {
+                try (Connection con = agroalConnectionFactory.getConnection(new Object())) {
+                    con.prepareStatement("DELETE FROM vc_simulationjob WHERE simRef = " + simKey
+                            + " AND taskID >= " + (run << 4)).executeUpdate();
+                    con.commit();
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            }
+        });
+        assertProblem(bob.post(stop(simKey, run)), 404, ProblemType.NOT_FOUND);
         assertTrue(adminDb.getPendingSimRunRequestsOfSimulation(simKey, true).isEmpty(), "no stop recorded");
     }
 

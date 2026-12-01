@@ -251,10 +251,10 @@ Stubs: `vcell-core/.../bootstrap/client/RpcSimServerProxy.java`; impl
 
 | # | Method (stub / impl) | Args → return | Purpose | Callers | G | v1 | Diff |
 |---|---|---|---|---|---|---|---|
-| S1 | `startSimulation` (69 / 141) | `User`, `VCSimulationIdentifier`, `int` scan jobs → `SimulationStatus` | Run on the cluster | `ClientJobManager`, `ClientRequestManager` | no | `POST /api/v1/Simulation/{simID}/startSimulation` — takes the scan count from the DB, returns `StatusMessage[]`, uses a copied state machine (#2184) | M |
-| S2 | `stopSimulation` (83 / 114) | `User`, `VCSimulationIdentifier` → `SimulationStatus` | Stop; also kills batch jobs (`:128-135`) | `ClientJobManager`, `ViewJobsPanel` | no | `POST .../stopSimulation` — does not kill batch jobs itself (unverified whether sched does it on its next pass) | M |
-| S3 | `getSimulationStatus` ×2 (94,105 / 170,187) | `User`, `KeyValue[]` or `KeyValue` → `SimulationStatus` | Status of a model's sims (on open, polling) | `ClientDocumentManager.java:1154,1690`, `ClientSimManager` | yes | partial: `GET /api/v1/Simulation/{simID}/simulationStatus?bioModelID=` — one sim, needs a BioModel id, `@RolesAllowed("user")`, ignores `mathModelID` (`SimulationResource.java:56-72`, `SimulationRestService.java:112-117`). **Never reaches the dispatcher** (2.2 item 6) | L |
-| S4 | `getSimpleJobStatus` (115 / 205) | `User`, `SimpleJobStatusQuerySpec` → `SimpleJobStatus[]` | "Simulation jobs" dialog | `ViewJobsPanel` (`DocumentWindow.java:1993`) | no | none (v0 REST `/simtask` and `/admin/jobs` exist) | M |
+| S1 | `startSimulation` (69 / 141) | `User`, `VCSimulationIdentifier`, `int` scan jobs → `SimulationStatus` | Run on the cluster | `ClientJobManager`, `ClientRequestManager` | no | `POST /api/v1/Simulation/{simID}/startSimulation` — takes the scan count from the DB, returns `StatusMessage[]`; v1 start/stop record a request that sched carries out (#2302). v2: `startSimulationRun` (#2316), built; desktop not switched (run-control step 8) | M |
+| S2 | `stopSimulation` (83 / 114) | `User`, `VCSimulationIdentifier` → `SimulationStatus` | Stop; also kills batch jobs (`:128-135`) | `ClientJobManager`, `ViewJobsPanel` | no | `POST .../stopSimulation` — v1 start/stop record a request that sched carries out (#2302). v2: `stopSimulationRun` (#2316), built; desktop not switched (run-control step 8) | M |
+| S3 | `getSimulationStatus` ×2 (94,105 / 170,187) | `User`, `KeyValue[]` or `KeyValue` → `SimulationStatus` | Status of a model's sims (on open, polling) | `ClientDocumentManager.java:1154,1690`, `ClientSimManager` | yes | partial: `GET /api/v1/Simulation/{simID}/simulationStatus?bioModelID=` — one sim, needs a BioModel id, `@RolesAllowed("user")`, ignores `mathModelID` (`SimulationResource.java:56-72`, `SimulationRestService.java:112-117`). **Never reaches the dispatcher** (2.2 item 6). v2: `getSimulationRunStatus` / `listBioModelSimulationRunStatuses` / `listMathModelSimulationRunStatuses` (#2326), built; desktop not switched (run-control step 8) | L |
+| S4 | `getSimpleJobStatus` (115 / 205) | `User`, `SimpleJobStatusQuerySpec` → `SimpleJobStatus[]` | "Simulation jobs" dialog | `ViewJobsPanel` (`DocumentWindow.java:1993`) | no | none (v0 REST `/simtask` and `/admin/jobs` exist). v2: `listMySimulationJobs` (#2317), built; desktop not switched (run-control step 8) | M |
 
 ### 3.4 Totals
 
@@ -297,7 +297,7 @@ Routed in `vcell-api/.../rest/VCellApiApplication.java:280-331`, under prefix `/
 | `/publication`, `/publication/{id}` | `Publication(s)ServerResource` | optional | public web, vcell.org links | `GET /api/v1/publications`, `/publications/{id}` |
 | `/health?check=sim\|all` | `HealthRestlet`, `HealthService` | none | Nagios / Better Stack canary (`docs/sim-monitor-warning-2026-06-01.md`); `HealthService` saves and runs a canary model through `DatabaseServerImpl` and the dispatcher | none |
 | `/admin/stats` | `AdminStatsRestlet` | required, admin claim | admins | `GET /api/v1/admin/usage` (PDF, different report; `@RolesAllowed("user")`) |
-| `/admin/jobs` | `AdminJobsRestlet` | — | `docker/swarm/vcell-admin` CLI (`cli.py:184-189`), `docker/README.md:98` | none |
+| `/admin/jobs` | `AdminJobsRestlet` | — | `docker/README.md:98` (the `docker/swarm/vcell-admin` CLI's `showjobs` moved to v2 in run-control step 9) | `GET /api/v2/admin/simulation-jobs` (`listSimulationJobs`, #2317) |
 | `/n5data/{simid}/export`, `/n5data/{simid}/info` | `N5ExportRestlet`, `N5GetInfoRestlet` | optional | none found; `N5Service.exportToN5` body is commented out | `POST /api/v1/export/N5` |
 | `/scripts`, `/webapp` | static directories | none | old AngularJS UI (`vcell-api/webapp/`) | webapp-ng |
 

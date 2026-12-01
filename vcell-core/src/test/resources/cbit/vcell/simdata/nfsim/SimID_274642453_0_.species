@@ -1,0 +1,5 @@
+# nfsim generated species list for system: 'nameless'
+# warning! this feature is not yet fully tested! 
+Cargo(AAA~cyt,AAB~0,carrier!1).Carrier(AAA~cyt,AAB~0,cargo!1)  306
+Cargo(AAA~cyt,AAB~0,carrier)  296
+Carrier(AAA~cyt,AAB~0,cargo)  296

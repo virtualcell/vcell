@@ -1,0 +1,20 @@
+##---------------------------------------------
+##  /simdata/schaff/SimID_274642453_0_.functions
+##---------------------------------------------
+
+Compartment::cargo_cyt; (0.001660538783162726 * cargo_cyt_Count); ; Nonspatial_VariableType; false
+Compartment::cargo_cyt_Count_initCount; 602.214179; ; Nonspatial_VariableType; false
+Compartment::cargo_ex; (0.001660538783162726 * cargo_ex_Count); ; Nonspatial_VariableType; false
+Compartment::cargo_ex_Count_initCount; 0.0; ; Nonspatial_VariableType; false
+Compartment::carrier_cyt; (0.001660538783162726 * carrier_cyt_Count); ; Nonspatial_VariableType; false
+Compartment::carrier_cyt_Count_initCount; 602.214179; ; Nonspatial_VariableType; false
+Compartment::carrier_ex; (0.001660538783162726 * carrier_ex_Count); ; Nonspatial_VariableType; false
+Compartment::carrier_ex_Count_initCount; 0.0; ; Nonspatial_VariableType; false
+Compartment::complex_cyt; (0.001660538783162726 * complex_cyt_Count); ; Nonspatial_VariableType; false
+Compartment::complex_cyt_Count_initCount; 0.0; ; Nonspatial_VariableType; false
+Compartment::complex_ex; (0.001660538783162726 * complex_ex_Count); ; Nonspatial_VariableType; false
+Compartment::complex_ex_Count_initCount; 0.0; ; Nonspatial_VariableType; false
+Compartment::O0_Cargo_tot; (3.3333333333333335 * O0_Cargo_tot_Count); ; Nonspatial_VariableType; false
+Compartment::O0_Carrier_tot; (0.001660538783162726 * O0_Carrier_tot_Count); ; Nonspatial_VariableType; false
+Compartment::P_cyt_binding_probabilityRate; 0.001660538783162726; ; Nonspatial_VariableType; false
+

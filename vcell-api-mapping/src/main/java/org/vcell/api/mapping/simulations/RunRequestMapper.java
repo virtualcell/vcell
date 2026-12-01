@@ -35,7 +35,9 @@ public final class RunRequestMapper {
      * Domain to wire.
      *
      * @param requestId    the request
-     * @param simulationId the simulation
+     * @param simulationId the simulation the caller named
+     * @param dataSimulationId the simulation the request was recorded on: {@code simulationId}, or its same-owner parent
+     *                     (design §2.9)
      * @param storedKind   {@code START} or {@code STOP}
      * @param storedState  {@code PENDING}, {@code ACCEPTED} or {@code REJECTED}
      * @param runId        for a STOP the run to stop; for an accepted START the run it created; otherwise null
@@ -49,7 +51,7 @@ public final class RunRequestMapper {
      * A kind or state this server does not know (a row from a newer writer, read as {@code UNKNOWN}) is answered as
      * {@code unknown}, not refused (style §2.2 rule 1): one such row must not make the request unreadable.
      */
-    public static SimulationRunRequest toDto(String requestId, String simulationId, String storedKind,
+    public static SimulationRunRequest toDto(String requestId, String simulationId, String dataSimulationId, String storedKind,
                                              String storedState, Integer runId, String problemSlug, String detail,
                                              Instant requestedAt, Instant processedAt, String instance) {
         RunRequestKind kind = switch (String.valueOf(storedKind)) {
@@ -72,7 +74,7 @@ public final class RunRequestMapper {
             }
             default -> state = RunRequestState.UNKNOWN;
         }
-        return new SimulationRunRequest(requestId, simulationId, kind, state,
+        return new SimulationRunRequest(requestId, simulationId, dataSimulationId, kind, state,
                 runId == null ? null : Integer.toString(runId), problem, toDto(requestedAt), toDto(processedAt));
     }
 

@@ -11,6 +11,7 @@ import jakarta.inject.Inject;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jboss.resteasy.reactive.RestResponse;
+import org.vcell.access.AccessPolicy;
 import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.api.dto.simulations.SimulationRun;
@@ -41,11 +42,22 @@ import org.vcell.util.document.VCellServerID;
  *   <li>start: the owner; an admin who is not the owner gets 403 {@code forbidden} (a start runs as the owner);</li>
  *   <li>stop: the owner or an admin;</li>
  *   <li>read a request: the owner or an admin;</li>
- *   <li>anyone else gets 404 {@code not-found}, whether or not they can read the simulation's documents. The design
- *       answers 403 to a caller who can reach the simulation (a group member, or anyone for a public model); that
- *       needs the reachability check of style §10.4 ({@code AccessPolicy.canReadResults}), built in its own step.
- *       Until then every caller who may not act is answered as one who cannot see, which reveals nothing.</li>
+ *   <li>anyone else who can read the simulation's results ({@link AccessPolicy#canReadResults}, style §10.4: a group
+ *       member of a document linking it, or anyone for a public one) gets 403 {@code forbidden}: they can see it, but
+ *       may not act on it;</li>
+ *   <li>a caller who cannot see the simulation gets 404 {@code not-found}, as for one that does not exist, so its
+ *       existence is not revealed.</li>
  * </ul>
+ * The order is: no such simulation (or request) → 404; owner or admin → proceed; can read its results → 403; else
+ * 404. Reachability is asked only of a caller who may not act, so an owner's or admin's call makes no extra query.
+ *
+ * <p><b>Child simulations</b> (design §2.9). Access is decided on the simulation the caller names, as above. A start is
+ * always recorded on the named simulation's own key: running a child makes it independent, as the desktop does, so a run
+ * never writes into its parent's key. A stop acts on the <b>data simulation</b>
+ * ({@link SimulationRestService#dataSimulationKey}: the same-owner parent of a child never started, else the simulation
+ * itself): it cancels that key's pending starts and stops that key's run. A run request of the named simulation is one
+ * recorded on either key. Responses carry both ids: {@code simulationId} as named, {@code dataSimulationId} the key that
+ * holds the runs.
  */
 @ApplicationScoped
 public class SimulationRunsService {
@@ -58,6 +70,9 @@ public class SimulationRunsService {
     @Inject
     Callers callers;
 
+    @Inject
+    AccessPolicy accessPolicy;
+
     private enum Role { OWNER, ADMIN, NONE }
 
     /** #1: records a start request of the caller's simulation and answers it, pending, with its location. */
@@ -67,13 +82,15 @@ public class SimulationRunsService {
         SimulationRep simRep = requireSimulation(simKey);
         Role role = roleOf(caller, simRep.getOwner().getID());
         if (role == Role.NONE) {
-            throw notFound(simulationId);
+            throw mayNotAct(caller, simKey, "Only the simulation's owner can start a run of it.");
         }
         if (role == Role.ADMIN) {
             throw new ProblemException(ProblemType.FORBIDDEN, "Only the simulation's owner can start a run of it.");
         }
         SimRunRequest request;
         try {
+            // Always on the simulation's own key, never its parent's: running a child makes it independent, as the
+            // desktop does (design §2.9). Its own request then keeps every later read and stop on its own key.
             request = writer.recordStartRequest(simRep, caller, callers::isAdmin);
         } catch (RunRequestRefusedException e) {
             throw new ProblemException(problemType(e.problem()), e.detail());
@@ -82,7 +99,7 @@ public class SimulationRunsService {
             throw notFound(simulationId);
         }
         String location = requestPath(simulationId, request.id().toString());
-        return RestResponse.ResponseBuilder.accepted(toDto(request, location)).header("Location", location).build();
+        return RestResponse.ResponseBuilder.accepted(toDto(request, simulationId, location)).header("Location", location).build();
     }
 
     /**
@@ -108,80 +125,103 @@ public class SimulationRunsService {
         SimulationRep simRep = requireSimulation(simKey);
         User owner = simRep.getOwner();
         if (roleOf(caller, owner.getID()) == Role.NONE) {
-            throw notFound(simulationId);
+            throw mayNotAct(caller, simKey, "Only the simulation's owner and administrators can stop its runs.");
         }
+        // The runs are the data simulation's (design §2.9); access was decided on the simulation named. A same-owner
+        // parent has the same owner, so the owner above is the runs' owner too.
+        KeyValue dataKey = writer.dataSimulationKey(simKey);
         // Which run is named: read first only to answer 404 and to tell an older run from the latest.
-        SimulationJobStatusPersistent[] tasks = writer.readAllJobTasks(simKey);
+        SimulationJobStatusPersistent[] tasks = writer.readAllJobTasks(dataKey);
         Integer latestRun = RunTasks.latestRun(tasks);
         List<SimulationJobStatusPersistent> members = latestRun == null || run > latestRun ? List.of() : RunTasks.membersOfRun(tasks, run);
         if (members.isEmpty()) {
-            throw new ProblemException(ProblemType.NOT_FOUND, "Simulation " + simulationId + " has no run " + runId + ".");
+            throw noSuchRun(simulationId, runId);
         }
         if (run < latestRun) {
             // an older run has ended; stopping it must not touch the newer one, so nothing is recorded
-            return RestResponse.ResponseBuilder.ok(toDto(members, owner, false)).build();
+            return RestResponse.ResponseBuilder.ok(toDto(simulationId, members, owner, false)).build();
         }
         try {
             // v1's order: cancel the pending starts, then read the runs and decide
-            writer.cancelPendingStarts(simKey, caller);
-            tasks = writer.readAllJobTasks(simKey);
+            writer.cancelPendingStarts(dataKey, caller);
+            tasks = writer.readAllJobTasks(dataKey);
             latestRun = RunTasks.latestRun(tasks);
             members = RunTasks.membersOfRun(tasks, run);
+            if (latestRun == null || members.isEmpty()) {
+                // the simulation was deleted meanwhile (its job rows cascade with it), or the run's rows were removed:
+                // the run is gone, as for a run that never existed (review round 4, finding 2)
+                throw noSuchRun(simulationId, runId);
+            }
             int target = run;
             if (latestRun > run) {
-                // Made by a start request sched accepted before it could be cancelled? No stop is recorded yet, so that
-                // start is the simulation's newest request (the cancel found it no longer pending).
+                // Made by a start request sched accepted before it could be cancelled? Looked for among all the
+                // simulation's requests, not only the newest: a request recorded since (another caller's stop of the new
+                // run) would hide it, and this stop would then leave the new run alone (#2321).
                 int newer = latestRun;
-                SimRunRequest newest = writer.getNewestRunRequest(simKey);
-                boolean madeByAStartThatWasNotCancelled = newest != null && newest.kind() == SimRunRequest.Kind.START
-                        && newest.state() == SimRunRequest.State.ACCEPTED && newest.runID() != null && newest.runID() == newer;
+                boolean madeByAStartThatWasNotCancelled = writer.getAcceptedStartOfRun(dataKey, newer) != null;
                 if (!madeByAStartThatWasNotCancelled) {
                     // a run started meanwhile by another path (RPC): the named run is now an older one
-                    return RestResponse.ResponseBuilder.ok(toDto(members, owner, false)).build();
+                    return RestResponse.ResponseBuilder.ok(toDto(simulationId, members, owner, false)).build();
                 }
                 lg.info("stop of run {} of simulation {} by {}: a pending start was accepted before it could be cancelled; "
-                        + "stopping the run it made, {}", run, simKey, caller.getName(), newer);
+                        + "stopping the run it made, {}", run, dataKey, caller.getName(), newer);
                 target = newer;
             }
             List<SimulationJobStatusPersistent> targetMembers = target == run ? members : RunTasks.membersOfRun(tasks, target);
+            if (targetMembers.isEmpty()) {
+                // cannot happen while target is the latest run of the same read, but a 500 is the wrong answer if it does
+                throw noSuchRun(simulationId, runId);
+            }
             VCellServerID site = targetMembers.get(0).getServerID();
             if (!VCellServerID.getSystemServerID().equals(site)) {
                 throw new ProblemException(ProblemType.WRONG_SITE, "Run " + target + " of simulation " + simulationId
                         + " belongs to VCell site " + site + "; stop it there.");
             }
             int stopRun = target;
-            boolean stopPending = writer.getPendingRunRequests(simKey).stream().anyMatch(r ->
+            boolean stopPending = writer.getPendingRunRequests(dataKey).stream().anyMatch(r ->
                     r.kind() == SimRunRequest.Kind.STOP && r.runID() != null && r.runID() == stopRun
                             && VCellServerID.getSystemServerID().equals(r.serverID()));
             if (!stopPending) {
-                writer.recordStopRequest(simKey, caller, stopRun);
+                writer.recordStopRequest(dataKey, caller, stopRun);
             } else {
-                lg.info("stop of run {} of simulation {} by {}: a stop of it is already pending", stopRun, simKey, caller.getName());
+                lg.info("stop of run {} of simulation {} by {}: a stop of it is already pending", stopRun, dataKey, caller.getName());
             }
             if (target != run) {
-                return RestResponse.ResponseBuilder.ok(toDto(members, owner, false)).build();
+                return RestResponse.ResponseBuilder.ok(toDto(simulationId, members, owner, false)).build();
             }
         } catch (ObjectNotFoundException e) {
             throw notFound(simulationId);
         }
-        SimulationRun body = toDto(members, owner, true);
+        SimulationRun body = toDto(simulationId, members, owner, true);
         return RunTasks.ended(members)
                 ? RestResponse.ResponseBuilder.ok(body).build()
                 : RestResponse.ResponseBuilder.accepted(body).build();
     }
 
-    /** #12: a run request of the simulation, for its owner or an admin. */
+    /**
+     * #12: a run request of the simulation, for its owner or an admin (design §2.4 row 12; an admin may read any
+     * request, §2.7). Another caller who can read the simulation's results gets 403, anyone else 404.
+     */
     public SimulationRunRequest getRunRequest(User caller, String simulationId, String requestId) throws DataAccessException, SQLException {
         validate("simulationId", simulationId, "requestId", requestId);
+        KeyValue simKey = new KeyValue(simulationId);
         SimRunRequest request = writer.getRunRequest(new KeyValue(requestId));
-        if (request == null || !request.simKey().equals(new KeyValue(simulationId))) {
+        // A request of the named simulation is one recorded on it, or on its data simulation (design §2.9): a never-started
+        // child shows its parent's runs, and a stop through it is recorded on the parent, so those requests are its too.
+        // The resolver is asked only for a request recorded on another key.
+        if (request == null || !(request.simKey().equals(simKey) || request.simKey().equals(writer.dataSimulationKey(simKey)))) {
             throw new ProblemException(ProblemType.NOT_FOUND, "Simulation " + simulationId + " has no run request " + requestId + ".");
         }
-        // the owner recorded with the request was read from the database by the writer
+        // The owner recorded with the request was read from the database by the writer; a same-owner parent's owner is
+        // the named simulation's. Reachability is asked of the simulation named, not of the key the request is on.
         if (roleOf(caller, request.ownerKey()) == Role.NONE) {
+            if (accessPolicy.canReadResults(caller, simKey)) {
+                throw new ProblemException(ProblemType.FORBIDDEN,
+                        "Only the simulation's owner and administrators can read its run requests.");
+            }
             throw new ProblemException(ProblemType.NOT_FOUND, "Simulation " + simulationId + " has no run request " + requestId + ".");
         }
-        return toDto(request, requestPath(simulationId, requestId));
+        return toDto(request, simulationId, requestPath(simulationId, requestId));
     }
 
     // ------------------------------------------------------------------ helpers
@@ -208,8 +248,23 @@ public class SimulationRunsService {
         }
     }
 
+    /**
+     * The refusal of a caller who is neither the owner nor an admin: 403 {@code forbidden} with {@code detail} if they
+     * can read the simulation's results (style §10.4), else 404 {@code not-found}, as if it did not exist.
+     */
+    private ProblemException mayNotAct(User caller, KeyValue simKey, String detail) throws DataAccessException {
+        if (accessPolicy.canReadResults(caller, simKey)) {
+            return new ProblemException(ProblemType.FORBIDDEN, detail);
+        }
+        return notFound(simKey.toString());
+    }
+
     private static ProblemException notFound(String simulationId) {
         return new ProblemException(ProblemType.NOT_FOUND, "No simulation " + simulationId + " that you can run or stop.");
+    }
+
+    private static ProblemException noSuchRun(String simulationId, String runId) {
+        return new ProblemException(ProblemType.NOT_FOUND, "Simulation " + simulationId + " has no run " + runId + ".");
     }
 
     /** The catalogued type of a writer's refusal; the writer refuses only with these two. */
@@ -225,16 +280,18 @@ public class SimulationRunsService {
         return ApiV2.PATH + "/simulations/" + simulationId + "/run-requests/" + requestId;
     }
 
-    private static SimulationRunRequest toDto(SimRunRequest r, String path) {
-        return RunRequestMapper.toDto(r.id().toString(), r.simKey().toString(), r.kind().name(), r.state().name(),
+    /** The request on the wire: {@code simulationId} as the caller named it, {@code dataSimulationId} the key it is on. */
+    private static SimulationRunRequest toDto(SimRunRequest r, String simulationId, String path) {
+        return RunRequestMapper.toDto(r.id().toString(), simulationId, r.simKey().toString(), r.kind().name(), r.state().name(),
                 r.runID(), r.problem(), r.detail(), r.createDate(), r.processDate(), path);
     }
 
     /**
      * The run on the wire, with the owner read from the database; compute host and batch job id are filled, as only
-     * the owner and admins get here.
+     * the owner and admins get here. {@code simulationId} is the simulation named; the run's {@code dataSimulationId} is
+     * the key its jobs are under.
      */
-    private static SimulationRun toDto(List<SimulationJobStatusPersistent> members, User owner, boolean stopRequested) {
-        return SimulationStatusMapper.toRunDto(RunTasks.toDomain(members), owner, stopRequested, true);
+    private static SimulationRun toDto(String simulationId, List<SimulationJobStatusPersistent> members, User owner, boolean stopRequested) {
+        return SimulationStatusMapper.toRunDto(simulationId, RunTasks.toDomain(members), owner, stopRequested, true);
     }
 }
