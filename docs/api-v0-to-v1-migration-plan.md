@@ -117,6 +117,10 @@ is stored (`parentSimRef`, owner directory), and access follows the reachability
 (comparison) datasets are not a URL resource: clients read each dataset; a server-side comparison, if
 ever needed, is a `POST` query naming several datasets. Results carry an `ETag` from the version of the
 results that answered (re-running a simulation replaces its results under the same id).
+_Amended 2026-11-29 (Q-1 of the dataset-metadata design, answer A):_ a data URL may also name the
+simulation that **holds** the results (the parent), not only the requested one. Its results are readable
+when the caller can read a document version that links it or any simulation whose `parentSimRef` is it and
+that has the same owner (refined 2026-11-30) (style guide §10.4; [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) DM-3).
 _Original question:_ a simulation dataset is identified today by sim key + owner + job index
 (`VCSimulationDataIdentifier`), and field data / merged data by other identifier types. Options:
 (a) `/simulations/{simKey}/jobs/{jobIndex}/…` with owner always resolved server-side; (b) an opaque
@@ -474,6 +478,8 @@ Depends on D-6, D-7, D-9, D-10, D-22. Order inside the phase: metadata → field
 series and derived data → bulk results. Measure payload size and latency against the RPC baseline
 for the desktop's data viewer and the field viewer before switching the desktop. This phase also
 delivers what the hosted field viewer needs (§7).
+
+Design of the first group (dataset metadata, and the D-22 area runtime switch): [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) (proposed 2026-11-28).
 
 ### Phase 4 — Database families
 
