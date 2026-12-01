@@ -526,11 +526,14 @@ public abstract class DbDriver {
         }
 
         VersionTable vTable = VersionTable.getVersionTable(vType);
-        String set = vTable.versionFlag.getUnqualifiedColName() + " = " + updatedVersionFlag.getIntValue();
-        String cond = vTable.id.getQualifiedColName() + " = " + vKey;
-        String sql = DatabasePolicySQL.enforceOwnershipUpdate(user, vTable, set, cond);
-        if(lg.isTraceEnabled()) lg.trace(sql);
-        int changed = updateCleanSQL(con, sql);
+        int changed = updateVersionFlagIfUnchanged(con, user, vTable, vKey, dbVersion.getFlag(), updatedVersionFlag);
+        if(changed != 1){
+            // The flag changed after it was read above (e.g. a curator published the version meanwhile): refuse
+            // rather than overwrite it. Nothing has been written; the caller's transaction is rolled back.
+            throw new DataAccessException("Cannot curate " + vType.getTypeName() + " \"" + dbVersion.getName() + "\" (" + vKey
+                    + "): its curation state changed concurrently, try again");
+        }
+        String sql;
 
         //Clear XML
         if(vType.equals(VersionableType.BioModelMetaData)){
@@ -545,6 +548,35 @@ public abstract class DbDriver {
         VCDocumentInfo dbVCDocumentInfo = (VCDocumentInfo) getVersionableInfos(con, user, vType, false, vKey, false, dbSyntax).elementAt(0);
         return dbVCDocumentInfo;
     }
+
+    /**
+     * Sets a document version's {@code versionFlag} to {@code updated}, only if it is still {@code expected} (the flag
+     * the caller read) and the version is {@code user}'s: a compare-and-set, so a curation step never overwrites a
+     * concurrent one (an archive must not turn a curator's concurrent publish back into archived;
+     * docs/database-design-patterns.md, "Cached VCML"). Values are bind parameters.
+     *
+     * @return the number of rows changed: 1, or 0 if the flag (or the owner) no longer matches
+     */
+    static int updateVersionFlagIfUnchanged(Connection con, User user, VersionTable vTable, KeyValue vKey,
+                                            VersionFlag expected, VersionFlag updated) throws SQLException{
+        String set = vTable.versionFlag.getUnqualifiedColName() + " = ?";
+        long key = new BigDecimal(vKey.toString()).longValueExact();
+        if(expected.isCurrent()){
+            // VersionFlag.fromInt reads the retired value 2 (UNREACHABLE) as Current, so a row holding 2 matches too,
+            // as it did before this condition existed
+            String cond = vTable.id.getQualifiedColName() + " = ? AND " + vTable.versionFlag.getQualifiedColName() + " IN (?, ?)";
+            String sql = DatabasePolicySQL.enforceOwnershipUpdate(user, vTable, set, cond);
+            return updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_POSSIBLE,
+                    updated.getIntValue(), key, VersionFlag.Current.getIntValue(), UNREACHABLE_VERSION_FLAG);
+        }
+        String cond = vTable.id.getQualifiedColName() + " = ? AND " + vTable.versionFlag.getQualifiedColName() + " = ?";
+        String sql = DatabasePolicySQL.enforceOwnershipUpdate(user, vTable, set, cond);
+        return updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_POSSIBLE,
+                updated.getIntValue(), key, expected.getIntValue());
+    }
+
+    /** The retired {@code versionFlag} value 2, which {@link VersionFlag#fromInt} reads as {@link VersionFlag#Current}. */
+    static final int UNREACHABLE_VERSION_FLAG = 2;
 
     public static ExternalDataIdentifier saveFieldDataEDI(Connection con, KeyFactory keyFactory, User user,
                                                                FieldDataExternalDataIDEntry entry) throws SQLException, DataAccessException {
