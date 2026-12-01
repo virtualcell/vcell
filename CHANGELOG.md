@@ -16,6 +16,39 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 _(Release-manager scratchpad. Populated at release-cut time.)_
 
+## [8.3.7.02] - 2026-12-01
+
+**Highlights.** vcell-rest now runs in America/New_York, like every other VCell pod. Before this release the vcell-rest
+pods ran in UTC while the scheduler ran in New York time. The database stores dates as wall-clock time with no zone,
+so times that the scheduler wrote and vcell-rest read, such as the submit and start times of simulation jobs, were
+shown and filtered five hours off. A login linked to more than one VCell account now gets a clear `403` from
+`/api/v2` instead of a server error. The event log store for `/api/v2` events is in place but not used yet. Desktop
+users should see no change.
+
+### Fixed
+- vcell-rest: run in America/New_York (`-Duser.timezone` and `TZ` in the image), so job and run times read from the
+  database agree with the scheduler that wrote them. `submittedAt`, `startedAt` and the `submittedFrom`/`submittedTo`
+  filters of `/api/v2` were five hours off; v1 responses that carry these times are corrected too. (#2335)
+- `/api/v2`: a login linked to more than one VCell account gets `403 forbidden` with a message asking to unlink all
+  but one, instead of a `500`, on every endpoint including the public status reads. (#2333)
+- `/api/v2` stop: a stop that races another caller's stop now finds and stops the newer run it should stop. (#2333)
+
+### Added
+- Event log store (`vc_eventlog`) for the `/api/v2` events endpoint: table, store methods and the transaction that
+  writes a job-status row and its event together. Nothing writes or reads events yet; the scheduler starts writing
+  them in a later release. The table was created on the shared database on 2026-12-01 (`payload VARCHAR2(4000)`).
+  (#2334)
+- vcell-admin CLI: `showjobs` lists simulation jobs through `/api/v2/admin/simulation-jobs`, with filters, paging and
+  `--json`; it takes an admin bearer token from `VCELL_API_TOKEN`. (#2336)
+
+### Changed (build and CI)
+- Docs: the event log DDL recorded as applied; the time-zone requirement recorded as met. (this release)
+
+### Notes for API consumers
+- Times in `/api/v2` job and run responses, and in the date filters, are now correct on dev; they were five hours off
+  in 8.3.7.01.
+- `403 forbidden` can now be returned by the public `/api/v2` status reads, for a login linked to several accounts.
+
 ## [8.3.7.01] - 2026-12-01
 
 **Highlights.** v1 now treats a child simulation the way the desktop does. A child is a simulation saved as
