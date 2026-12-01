@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -69,6 +70,7 @@ import cbit.vcell.modeldb.ReferencingDocumentsQuery.Target;
  * {@code -DreferencingDocumentsTest.only=postgres} to skip the Oracle half locally.
  */
 @Tag("Oracle_IT")
+@ResourceLock("jvmDefaultTimeZone") // daylightSavingGap sets the JVM's default zone; tests that do take this lock
 public class ReferencingDocumentsSqlTest {
 
 	private static final String ORACLE_IMAGE = "gvenzl/oracle-free:23-slim-faststart";

@@ -530,13 +530,18 @@ owner-publish for released clients until RPC retires (Phases 7–8).
     (`AccessPolicy.canReadBioModel` / `canReadMathModel`, cached).
   - **A bounded scan.** One request examines at most 4 × max(`limit`, 100) rows (400 to 2,000; `SCAN_FACTOR`,
     `MIN_SCAN`). A page ends when it holds `limit` items or the budget is spent, so it can hold fewer items than asked
-    for, even none, and still carry a `nextCursor`.
+    for, even none, and still carry a `nextCursor`. Each read of the query asks for the rest of the budget plus one row,
+    and rows past a full page are not examined, so a request usually reads the query once (twice at most when a read
+    ends exactly at the budget), however many rows are hidden (`ReferencingDocumentsResourceTest` counts the reads).
   - **The cursor** is the last *examined* row's key. It leaves the server
     sealed (`org.vcell.restq.v2.CursorCodec`: AES-256-GCM, a fresh nonce, bound to the listing, i.e. the object kind
     and key): opaque and integrity-protected, so a cursor that this deployment did not issue for this listing is `400
     invalid-cursor`. The key is `vcell.api.cursor.key` (deployment `VCELL_API_CURSOR_KEY`, base64 of at least 32 bytes,
     the same on every replica); unset, the server logs an ERROR and uses a per-process random key, so a cursor then
-    opens only on the pod that issued it.
+    opens only on the pod that issued it. The text sealed is fixed-width
+    (`r1|uuuu-MM-dd'T'HH:mm:ss.SSSSSS|<documentId, 19 digits>|<applicationId, 19 digits>`), so every cursor has the
+    same length, and only that form opens. _Known limit:_ a position dated before 1970 or after 9999 is refused as a
+    cursor; no saved version predates VCell's database, so this is not expected to occur.
   - **`unreadableCount`** counts the rows left out among those the request examined; with the cursor above, the pages'
     counts add up to the total.
   - **`hasUnlinkedReferences`** is true only when no row at all uses the object, readable or not, and something still
@@ -552,7 +557,10 @@ owner-publish for released clients until RPC retires (Phases 7–8).
     with `setObject` (Oracle) or as text cast to `timestamp` (PostgreSQL: pgjdbc 42.6 sends a `LocalDateTime` with an
     offset from the JVM's zone), never through `java.sql.Timestamp`. Pods run with
     `-Duser.timezone=America/New_York` (#2335); a version saved in the spring-forward gap would otherwise move by an
-    hour and repeat or skip rows (`ReferencingDocumentsSqlTest.daylightSavingGap`).
+    hour and repeat or skip rows (`ReferencingDocumentsSqlTest.daylightSavingGap`, under `@ResourceLock
+    ("jvmDefaultTimeZone")`, which `EventLogSqlTest` takes too). The response's `savedAt` is that wall-clock time in the
+    server's zone (`atZone(ZoneId.systemDefault())`), as the API converts database times elsewhere, still without
+    `java.sql.Timestamp`.
 - **No orphan sweep on `GET`** (P4-10). #14 reports such rows through `hasUnlinkedReferences`; the sweep stays in the
   RPC handler for released clients and in the daily cleanup.
 
