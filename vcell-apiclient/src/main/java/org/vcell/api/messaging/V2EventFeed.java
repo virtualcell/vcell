@@ -8,6 +8,7 @@ import org.vcell.api.dto.events.Announcement;
 import org.vcell.api.dto.events.AnnouncementEvent;
 import org.vcell.api.dto.events.Event;
 import org.vcell.api.dto.events.EventPage;
+import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.Problem;
 import org.vcell.api.mapping.events.EventMapper;
 import org.vcell.restclient.ApiException;
@@ -33,7 +34,8 @@ import cbit.rmi.event.MessageEvent;
  *   <li><b>{@code 410 cursor-expired}</b>: events after the old cursor may be gone. The feed asks the listener to
  *   {@linkplain Listener#resync() re-read} what the desktop follows (the run statuses it has cached) and the
  *   announcement, then continues from the problem's head cursor ({@code Problem.cursor}). Without one it starts
- *   at the head again on the next poll.</li>
+ *   again at the head in the same poll. A cursor refused as malformed ({@code 400}, field error
+ *   {@code invalid-cursor}) is treated the same way, from the head, so it is not asked again forever.</li>
  * </ul>
  *
  * <p>The cursor belongs to the feed, not to a connection: the desktop keeps one feed per signed-in user across
@@ -93,20 +95,26 @@ public final class V2EventFeed {
             try {
                 page = v2.listMyEvents(cursor, PAGE_LIMIT);
             } catch (ApiException e) {
-                if (e.getCode() != 410 || resynced) {
+                boolean expired = e.getCode() == 410;
+                boolean invalid = isInvalidCursor(e);
+                if (!(expired || invalid) || resynced) {
                     throw e;
                 }
                 Problem problem = SimulationControllerV2Facade.problemOf(e);
-                String head = problem == null ? null : problem.cursor();
-                lg.warn("events: the event cursor expired; reading the followed statuses again and continuing from "
+                String head = expired && problem != null ? problem.cursor() : null;
+                lg.warn("events: the event cursor " + (expired ? "expired" : "was refused as invalid")
+                        + "; reading the followed statuses again and continuing from "
                         + (head == null ? "the head" : "the server's head cursor"));
                 resynced = true;
-                cursor = head;
                 listener.resync();
-                readAnnouncement(v2, listener);
                 if (head == null) {
-                    return false;   // the next poll starts at the head
+                    // no cursor to continue from: start at the head now, so nothing after it is skipped
+                    cursor = null;
+                    startAtHead(v2, caller, listener);
+                    return false;
                 }
+                cursor = head;
+                readAnnouncement(v2, listener);
                 continue;
             }
             deliver(page, caller, listener);
@@ -118,6 +126,20 @@ public final class V2EventFeed {
             }
         }
         return true;
+    }
+
+    /**
+     * A cursor the server refuses as malformed ({@code 400} with an {@code invalid-cursor} field error): after the
+     * database clock stepped back (a cursor dated ahead of it), or a cursor format this server no longer reads. Asking
+     * again with it would fail forever, so the feed starts again at the head, as for an expired cursor.
+     */
+    static boolean isInvalidCursor(ApiException e) {
+        if (e.getCode() != 400) {
+            return false;
+        }
+        Problem problem = SimulationControllerV2Facade.problemOf(e);
+        return problem != null && problem.errors() != null
+                && problem.errors().stream().anyMatch(error -> FieldError.INVALID_CURSOR.equals(error.code()));
     }
 
     private void startAtHead(SimulationRunsClient v2, User caller, Listener listener) throws ApiException {

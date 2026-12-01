@@ -141,18 +141,51 @@ public class V2EventFeedTest {
         assertEquals("h2", feed.cursor());
     }
 
+    /** Review of #2365, nit 6: without a head cursor the feed starts at the head in the same poll. */
     @Test
-    public void anExpiredCursorWithoutAHeadCursorStartsAgainAtTheHead() throws Exception {
+    public void anExpiredCursorWithoutAHeadCursorStartsAgainAtTheHeadInTheSamePoll() throws Exception {
         v2.eventPages.add(page("c1", false));
         poll();
-        v2.eventPages.add(expired(null));
-        poll();
-        assertEquals(List.of("resync"), received);
-        assertNull(feed.cursor());
         v2.calls.clear();
-        v2.eventPages.add(page("head", false));
+        v2.eventPages.add(expired(null));
+        v2.eventPages.add(page("head2", false));
+        assertFalse(poll());
+        assertEquals(List.of("events after=c1", "events after=null", "announcement"), v2.calls);
+        assertEquals(List.of("resync"), received);
+        assertEquals("head2", feed.cursor());
+    }
+
+    static ApiException invalidCursor() {
+        String body = "{\"type\":\"/api/problems/validation-failed\",\"title\":\"t\",\"status\":400,"
+                + "\"errors\":[{\"field\":\"after\",\"code\":\"invalid-cursor\",\"message\":\"not a cursor of this server\"}]}";
+        return new ApiException(400, "HTTP 400", null, body);
+    }
+
+    /**
+     * Review of #2365, risk 3: a cursor the server refuses as malformed (the database clock stepped back, a new cursor
+     * format) would be refused forever; the feed resyncs and starts at the head, as for an expired cursor.
+     */
+    @Test
+    public void aCursorRefusedAsInvalidStartsAgainAtTheHeadWithAResync() throws Exception {
+        v2.eventPages.add(page("c1", false));
         poll();
-        assertEquals("events after=null", v2.calls.get(0));
+        v2.calls.clear();
+        v2.eventPages.add(invalidCursor());
+        v2.eventPages.add(page("head2", false));
+        assertFalse(poll());
+        assertEquals(List.of("events after=c1", "events after=null", "announcement"), v2.calls);
+        assertEquals(List.of("resync"), received);
+        assertEquals("head2", feed.cursor());
+    }
+
+    @Test
+    public void anotherValidationProblemIsAnErrorAndKeepsTheCursor() throws Exception {
+        v2.eventPages.add(page("c1", false));
+        poll();
+        v2.eventPages.add(SimulationControllerV2FacadeTest.problem(400, "validation-failed", "limit out of range"));
+        assertThrows(ApiException.class, this::poll);
+        assertEquals("c1", feed.cursor());
+        assertEquals(List.of(), received);
     }
 
     @Test
