@@ -178,6 +178,50 @@ public class V2EventFeedTest {
         assertEquals("head2", feed.cursor());
     }
 
+    /**
+     * Second-pass review of #2365, 6: when the start at the head after a resync fails, events between that resync and
+     * the next head are unread, so the next successful start at the head resyncs once more.
+     */
+    @Test
+    public void aFailedStartAtTheHeadAfterAResyncResyncsAgainAtTheNextHead() throws Exception {
+        v2.eventPages.add(page("c1", false));
+        poll();
+        v2.eventPages.add(expired(null));
+        v2.eventPages.add(SimulationControllerV2FacadeTest.problem(503, "internal-error", null));
+        assertThrows(ApiException.class, this::poll);
+        assertEquals(List.of("resync"), received);
+        v2.eventPages.add(page("head2", false));
+        poll();
+        assertEquals(List.of("resync", "resync"), received, "once more, after the head");
+        v2.eventPages.add(page("c3", false));
+        poll();
+        assertEquals(2, received.size(), "and only once");
+    }
+
+    @Test
+    public void aClearedAnnouncementIsSignalled() throws Exception {
+        List<String> cleared = new ArrayList<>();
+        V2EventFeed.Listener l = new V2EventFeed.Listener() {
+            @Override
+            public void eventReceived(MessageEvent event) {
+            }
+
+            @Override
+            public void resync() {
+            }
+
+            @Override
+            public void announcementCleared() {
+                cleared.add("cleared");
+            }
+        };
+        v2.eventPages.add(page("c1", false));
+        feed.poll(v2, OWNER, l);   // head; #10 answers 404: none now
+        v2.eventPages.add(page("c2", false, new AnnouncementEvent("401", T, "a"), new AnnouncementEvent("402", T, null)));
+        feed.poll(v2, OWNER, l);
+        assertEquals(List.of("cleared", "cleared"), cleared);
+    }
+
     @Test
     public void anotherValidationProblemIsAnErrorAndKeepsTheCursor() throws Exception {
         v2.eventPages.add(page("c1", false));

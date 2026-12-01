@@ -63,10 +63,16 @@ public final class V2EventFeed {
          * run statuses). Called before the events after the new cursor are delivered.
          */
         void resync();
+
+        /** The announcement was cleared (an event, or none current at a read of #10): a later same text is news. */
+        default void announcementCleared() {
+        }
     }
 
     private String cursor = null;
     private String shownAnnouncement = null;
+    /** A resync was asked, but the start at the head after it failed: resync again after the next one. */
+    private boolean resyncOwed = false;
     private boolean unreadableLogged = false;
 
     /** The cursor the next poll continues from; null before the first poll (tests and logging). */
@@ -87,6 +93,11 @@ public final class V2EventFeed {
     public synchronized boolean poll(SimulationRunsClient v2, User caller, Listener listener) throws ApiException {
         if (cursor == null) {
             startAtHead(v2, caller, listener);
+            if (resyncOwed) {
+                // a resync whose start at the head failed: events between that resync and this head were not read
+                resyncOwed = false;
+                listener.resync();
+            }
             return false;
         }
         boolean resynced = false;
@@ -108,9 +119,12 @@ public final class V2EventFeed {
                 resynced = true;
                 listener.resync();
                 if (head == null) {
-                    // no cursor to continue from: start at the head now, so nothing after it is skipped
+                    // no cursor to continue from: start at the head now, so nothing after it is skipped; if that
+                    // fails, the next successful start at the head resyncs once more
                     cursor = null;
+                    resyncOwed = true;
                     startAtHead(v2, caller, listener);
+                    resyncOwed = false;
                     return false;
                 }
                 cursor = head;
@@ -167,6 +181,9 @@ public final class V2EventFeed {
             }
             if (event instanceof AnnouncementEvent a) {
                 shownAnnouncement = a.message();   // null: cleared
+                if (a.message() == null) {
+                    listener.announcementCleared();
+                }
             }
             if (domain != null) {
                 listener.eventReceived(domain);
@@ -192,6 +209,7 @@ public final class V2EventFeed {
         } catch (ApiException e) {
             if (e.getCode() == 404) {
                 shownAnnouncement = null;   // none now: the same text announced again later is shown again
+                listener.announcementCleared();
             } else {
                 lg.warn("events: reading the current announcement failed (HTTP " + e.getCode() + ")", e);
             }
