@@ -4,7 +4,7 @@ Status: **proposed** 2026-11-28; **in progress** 2026-11-30. Built so far: step 
 and D–G (#2283–#2287, #2294–#2296; [`sched-status-guard-proposal.md`](sched-status-guard-proposal.md),
 [`sched-stop-robustness-proposal.md`](sched-stop-robustness-proposal.md)); step 2 (2a #2298, 2b #2303, 2c #2302;
 DDL applied 2026-11-30; [`sched-run-request-proposal.md`](sched-run-request-proposal.md)); step 4 (#2299; §2.2
-"As built in step 4"); step 5a (#2316), run control #1, #3, #12 (§2.7), with §2.4's 403 for callers who can reach the simulation (#2319); step 5b (#2326), status reads #2, #4–#6 (§2.8); step 6 (#2317; §2.6 "As built in step 6"); D-16's capabilities endpoint (#2297); child simulations resolved on the server (§2.9, #2328). Step 3 is decided in #2300 (2026-12-01). It designs plan Phase 5
+"As built in step 4"); step 5a (#2316), run control #1, #3, #12 (§2.7), with §2.4's 403 for callers who can reach the simulation (#2319); step 5b (#2326), status reads #2, #4–#6 (§2.8); step 6 (#2317; §2.6 "As built in step 6"); D-16's capabilities endpoint (#2297); child simulations resolved on the server (§2.9, #2328); step 3a (#2334); step 7, events and announcements (§3.8). Step 3 is decided in #2300 (2026-12-01). It designs plan Phase 5
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5) under the rules of
 [`api-style-guide.md`](api-style-guide.md), and follows the pilot's patterns (`GET`/`PUT
 /api/v2/users/me/preferences`, PR #2275: `org.vcell.restq.v2`, `vcell-api-dto`, `vcell-api-mapping`, the
@@ -301,7 +301,7 @@ the desktop's mapper rebuild what it shows today:
 - `SimulationRunStatus.detail` is informational: the desktop's mapper rebuilds `SimulationStatus` from the
   jobs, which gives the same details.
 - Not yet carried: the head cursor that `410 cursor-expired` returns as an extension member `cursor` (§3.3)
-  needs a field on `Problem`; it is added with the events endpoint (step 7).
+  needs a field on `Problem`; it is added with the events endpoint (step 7). Added in step 7: `Problem.cursor` (§3.8).
 
 ### 2.3 Status codes and problem types
 
@@ -901,6 +901,81 @@ of a public model sees its runs' status through #4-#6, not through events.
 A `text/event-stream` representation of #9 (same envelope; `id:` = cursor, so `Last-Event-ID` resumes),
 fed by polling the same table on the server. It is not part of Phase 5.
 
+### 3.8 As built in step 7 (#9, #10, #11, the export writer, `vc_announcement`)
+
+`MyEventsResource` and `EventsService` (#9), `AnnouncementResource` (#10), `AdminAnnouncementResource` (#11) and
+`AnnouncementService` in vcell-rest (`org.vcell.restq.v2.events`, `.admin`); the export writer `ExportEventLogWriter`
+beside `ServerExportEventController`; `AdminDBTopLevel.pollEvents`, `replaceAnnouncement`, `deleteAnnouncement`,
+`EventLogDbDriver`'s new poll, `AnnouncementTable` and `AnnouncementDbDriver` in vcell-server; `EventCursor`,
+`EventLogPayloads`, `EventPollMapper` and `AnnouncementMapper` in `vcell-api-mapping`. Where it settles what §3.1–§3.6
+leave open (defaults taken; the lead architect may overturn any):
+
+- **The poll is two index ranges, not one `OR`.** §3.3's `(ownerRef = :caller OR ownerRef IS NULL)` got a primary-key
+  range on `id > :afterId` with owner and site as filters in 3a's rehearsal, which reads every user's events after
+  the cursor. The poll is now a `UNION ALL` of `ownerRef = ? AND id > ?` and `ownerRef IS NULL AND id > ?`, each
+  `ORDER BY id FETCH FIRST n`, merged and cut to `n`. Same SQL on Oracle and PostgreSQL. Oracle Free 23, 50,500 rows,
+  500 users, 20 every-user rows, cursor at the oldest event: both branches are `INDEX RANGE SCAN` of
+  `EVENTLOG_OWNER_ID` (`access("OWNERREF"=:1 AND "ID">:2)`, `access("OWNERREF" IS NULL AND "ID">:5)`); PostgreSQL 15:
+  `Bitmap Index Scan on eventlog_owner_id` for both (`EventLogSqlTest.pollPlanUsesTheOwnerIndex`). With one user owning
+  40% of the rows, the `OR` form read 10,201 rows (503 buffers) for a page of 101, the two-range form 111 (29 buffers).
+  The owner is bound as a `long`: a `BigDecimal` made PostgreSQL compare `ownerref::numeric`, which uses no index.
+- **The settle window cuts, it does not filter.** The poll reads up to `limit + 1` rows with no date condition and
+  returns them up to (not including) the first one inserted less than `vcell.eventlog.settle` (5 s) ago by the database
+  clock. A row-by-row date filter could return a higher id with an earlier `insertDate` (two inserts around a second's
+  boundary, stored as whole seconds) and move the cursor past the lower one. `hasMore` is true when more than `limit`
+  settled rows were read.
+- **The head** (no `after`) is the highest id, of any owner and site, inserted at least the settle window ago; 0 for an
+  empty log.
+- **The cursor's issue time.** A new cursor is issued at the database clock now, except while a client is catching up
+  (`hasMore`): then it keeps the old cursor's issue time, because the unread events after it are as old as that and the
+  cleanup deletes them on their own age. A cursor dated more than a minute after the database clock was not made here:
+  `400 invalid-cursor`. An expired cursor (older than `vcell.eventlog.retention` (24 h) minus the settle window) is `410
+  cursor-expired`; the head cursor is the problem's new **`cursor`** member (`Problem.cursor`, additive, null on every
+  other problem; the open item of §2.2's "As built in step 4"). **`vcell.eventlog.retention` must not exceed the
+  cleanup's retention (3c)**, or a valid cursor could point past deleted events.
+- **Rows the reader cannot use.** A row of an `eventType` this server does not know (a newer writer's) or with a payload
+  it cannot read is left out (the latter logged at WARN at most once a minute); the cursor still moves past it.
+- **Time.** The clock is the database's `current_timestamp`, read in the JVM's zone, as `insertDate` is written and read;
+  writer, reader and cleaner must run in one zone, America/New_York (#2335; `database-design-patterns.md`, "Event
+  log"). `EventLogSqlTest.settleNeedsWriterAndReaderInOneTimeZone` shows the window bypassed for a UTC reader of a New
+  York writer.
+- **Audience.** The caller's key from the database and `ownerRef IS NULL`, this site only. An administrator receives
+  only their own events here (§2.4 row 9). Tag: **Users & accounts**.
+- **Payloads are bodies** (proposal §3.4): `export-job` stores `ExportJobEvent`'s members after `occurredAt`,
+  `announcement` stores `{"message": ...}` (`{}` when cleared); `EventLogPayloads` writes and reads them with `WireJson`
+  (moved from test to main in `vcell-api-mapping`, which now has Jackson at compile scope, as proposal Q7 planned for 3b).
+- **Export writer** (§3.2's `export-job` row). `ServerExportEventController.fireExportEvent`, the one method every
+  export event passes, also calls `ExportEventLogWriter.write` after the AMQP `client-status` send, which is unchanged.
+  Owner: the export's **requester** (`ExportEvent.getUser()`, the caller resolved when the request was accepted), never
+  the simulation's owner; an event with no requester key is never written (it would go to every user). Site: the pod's.
+  Start, assembling, completion and failure always; progress at most once per 10 s per export job (in memory per pod).
+  4,000 bytes: `location` is the free text (a URL when completed, the error message when failed), so it gives way: cut
+  to 1,000 characters (never splitting a surrogate pair), then left out, then `dataId` too. Each event is its own
+  transaction; a failure is logged at ERROR at most once a minute and never reaches the export. The legacy JMS export
+  path (`SimDataServer`) gets no writer (§3.2). `humanReadableData`, open since step 4, is still not carried.
+- **`vc_announcement`** (§3.2's `announcement` row): `id`, `serverID` (unique index `announcement_site`: one row per
+  site, so dev's announcement never shows on prod), `message VARCHAR2(4000)`, `updateDate`; no foreign key, no author
+  column (the request log records who). DDL: `database-design-patterns.md`, "Shared-database DDL log", **not applied**.
+- **Announcement text:** required, not blank, at most **1,000 characters**, no control characters except tab, line
+  feed and carriage return, no unpaired surrogate (`400 validation-failed`: `required`, `too-long`, `invalid-value` on
+  `message`). Each character is then at most 3 bytes of UTF-8, also JSON-escaped, so the text always fits its column and
+  its event (`EventLogPayloadsTest.theLongestAllowedAnnouncementFitsItsEvent`).
+- **#11 writes the row and its event in one transaction, strictly:** unlike a job status (§3.2), an announcement is
+  never changed without its event; a failure is `500` and nothing changes. `PUT` takes the record `GET` returns
+  (style §1.3) and ignores `updatedAt`; `DELETE` answers `204` also when there is none, and then writes no event.
+  Administrators only, through `Callers.requireAdmin` (`AccessPolicy.isAdmin`, 60 s cache). Tag: **Admin**.
+- **#10** is `@PermitAll` with sign-in declared optional, and resolves the caller with `Callers.optionalLinkedUser`
+  only so that a login linked to several users is `403` as everywhere in v2; the answer does not depend on the caller.
+  `404 not-found` when there is none. Tag: **Server**.
+- **Capabilities.** Phase 5's feature group is **`simulations.runs`** (`Capabilities.FEATURE_SIMULATIONS_RUNS`; the
+  name pyvcell #76 checks), listed in `GET /api/v2/capabilities` from this PR on (§4.1). No desktop reads it yet (step
+  8). `simulation-job` events appear only once sched writes them (3b), and `vc_eventlog` and `vc_announcement` must be
+  applied before an image with this step serves #9–#11.
+- **Tests:** `EventLogSqlTest` (Oracle_IT, Oracle and PostgreSQL: late commit and the settle window, a lower id with a
+  later date, head/limit/`hasMore`, the time zone, the announcement's transaction, the poll's plan), `EventLogPayloadsTest`,
+  `EventPollMapperTest` (Fast), `MyEventsResourceTest`, `AnnouncementResourceTest`, `ExportEventLogWriterTest`
+  (`@QuarkusTest`). Negative controls are recorded in the PR.
+
 ---
 
 ## 4. Migration
@@ -924,8 +999,9 @@ into domain `SimulationStatus` / `SimulationJobStatus` / `SimpleJobStatus`, so c
 So:
 
 1. **Once per session, a capability check** decides v2 or RPC for run control, status, jobs and events
-   together. The desktop reads `GET /api/v2/capabilities` (D-16, #2297). Phase 5 adds its feature group
-   there in the PR that completes step 7, because Phase 5's endpoints ship in one server release (§7). A
+   together. The desktop reads `GET /api/v2/capabilities` (D-16, #2297). Phase 5 adds its feature group,
+   **`simulations.runs`**, there in the PR that completes step 7 (done: §3.8), because Phase 5's endpoints ship in one
+   server release (§7). A
    server that lacks the endpoint, or lists it without Phase 5's group, means RPC and v0 `/events` for the
    session.
 2. **Start and stop never fall back per call.** A timeout or `5xx` may have taken effect, and repeating it
@@ -1163,7 +1239,7 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
 | 4 | DTOs and mappers | `org.vcell.api.dto.simulations`/`events` records, catalogue entries, mappers and round-trip tests; style guide amendments (§1.1 stop action, §9.2 `410`, D-11 rule) | ~700 | built (#2299) |
 | 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients. **Depends on:** #2 and #4–#6 need the reachability check of style §10.4 (`AccessPolicy.canReadResults`), which is built in its own step ahead of Phase 3 (plan §5, "AccessPolicy"; decided 2026-11-30). #1, #3 and #12 (start, stop, request) need only owner/admin checks and can be built before it | ~1,000 | 5a built (#2316): #1, #3, #12 (§2.7), their `403` for reachable callers added in #2319; 5b built (#2326): #2, #4–#6 on `AccessPolicy` (§2.8); §2.9 (#2328) |
 | 6 | Job queries | #7, #8 with keyset paging and admin check; tests | ~500 | built (#2317); proposed indexes not applied (database-design-patterns.md DDL log) |
-| 7 | Events endpoint | #9 (cursor, settle, expiry), export pod writer, announcement #10/#11 and `vc_announcement`; tests | ~800 | not started |
+| 7 | Events endpoint | #9 (cursor, settle, expiry), export pod writer, announcement #10/#11 and `vc_announcement`; tests | ~800 | built (§3.8): #9 with the poll rewritten onto `eventlog_owner_id`, #10, #11, the export writer, `simulations.runs` in capabilities; `vc_announcement` DDL rehearsed, not applied (database-design-patterns.md DDL log) |
 | 8 | Desktop | v2 `SimulationController` facade in vcell-apiclient, capability check, document-scoped preload, v2 events with v0 fallback, `410` resync; facade tests | ~800 | not started |
 | 9 | vcell-admin CLI | `showjobs` on #8 | ~100 | not started |
 | 10 | pyvcell (its own repo) | spec additions, regeneration, run-id waits, stop, fallback | ~300 | not started |
