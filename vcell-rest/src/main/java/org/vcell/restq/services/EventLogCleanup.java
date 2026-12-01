@@ -22,8 +22,9 @@ import java.time.Instant;
  * §3.4). Only this site's rows ({@link VCellServerID#getSystemServerID()}): dev and prod share one database, and one
  * site's retention never deletes another site's events.
  *
- * <p>The cutoff is a wall-clock time in this JVM's time zone, as sched writes {@code insertDate} in its own; both run in
- * America/New_York (docs/database-design-patterns.md, "Event log").
+ * <p>The cutoff is the database clock minus the retention ({@link #cutoff}), bound as a wall-clock time in this JVM's
+ * time zone, as sched writes {@code insertDate} in its own; both run in America/New_York (docs/database-design-patterns.md,
+ * "Event log").
  *
  * <p>Safe with several replicas: each runs the same conditional deletes, so a second run in the same interval deletes
  * nothing more.
@@ -73,7 +74,16 @@ public class EventLogCleanup {
         if (retention.isNegative() || retention.isZero()) {
             throw new IllegalArgumentException("retention must be positive, was " + retention);
         }
-        Instant cutoff = Instant.now().minus(retention);
-        return adminDBTopLevel.deleteEventsBefore(VCellServerID.getSystemServerID(), cutoff, batchSize, true);
+        return adminDBTopLevel.deleteEventsBefore(VCellServerID.getSystemServerID(), cutoff(retention), batchSize, true);
+    }
+
+    /**
+     * The cutoff: the database clock minus {@code retention}. The database clock is what {@code insertDate} is written
+     * with and what the events endpoint measures cursors and its settle window on, so the reader's retention (kept at
+     * least a minute shorter by {@code EventLogSettingsCheck}) and this cutoff cannot drift apart with the pods' own
+     * clocks (review of #2340, finding 1).
+     */
+    public Instant cutoff(Duration retention) throws DataAccessException, SQLException {
+        return adminDBTopLevel.databaseNow(true).minus(retention);
     }
 }

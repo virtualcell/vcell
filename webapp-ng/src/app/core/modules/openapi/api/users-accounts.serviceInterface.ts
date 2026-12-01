@@ -13,6 +13,7 @@ import { HttpHeaders }                                       from '@angular/comm
 
 import { Observable }                                        from 'rxjs';
 
+import { EventPage } from '../model/models';
 import { Preferences } from '../model/models';
 import { Problem } from '../model/models';
 
@@ -30,6 +31,14 @@ export interface UsersAccountsServiceInterface {
      * Returns all preferences stored for the signed-in user, sorted by key; an empty list if there are none. Requires a signed-in user with a linked VCell account, and acts on that user\&#39;s own preferences only. Anonymous callers get 401 (not-authenticated): anonymous desktop users keep preferences locally. A login with no linked VCell account gets 403 (account-not-linked).
      */
     getMyPreferences(extraHttpRequestParams?: any): Observable<Preferences>;
+
+    /**
+     * Poll your events
+     * Returns the signed-in user\&#39;s events after a cursor, oldest first: changes of their simulation jobs and export jobs, and announcements to all users. Events are notifications; the resources they name are the truth. Start without \&#39;after\&#39;: the answer has no events and a cursor at the head of the log. Then poll with \&#39;after\&#39; set to the last answer\&#39;s nextCursor, which every answer carries, even an empty one; when hasMore is true, poll again at once. Events appear a few seconds after they happen (the server holds the newest back until they are settled). A cursor older than the log\&#39;s retention (about a day) is refused with 410 (cursor-expired): re-read the resources you follow (simulation run statuses, export jobs) and continue from the cursor the problem carries. Requires a signed-in user with a linked VCell account, and returns only that user\&#39;s events and announcements; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
+     * @param after The cursor to continue from: nextCursor of the previous answer, exactly as received. Omit it to start at the head of the log.
+     * @param limit At most this many events, from 1 to 1000; default 500.
+     */
+    listMyEvents(after?: string, limit?: number, extraHttpRequestParams?: any): Observable<EventPage>;
 
     /**
      * Replace your preferences

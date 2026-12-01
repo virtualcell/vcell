@@ -4,8 +4,77 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 
 Method | HTTP request | Description
 ------------- | ------------- | -------------
+[**delete_announcement**](AdminApi.md#delete_announcement) | **DELETE** /api/v2/admin/announcement | Clear the announcement
 [**list_simulation_jobs**](AdminApi.md#list_simulation_jobs) | **GET** /api/v2/admin/simulation-jobs | List all users&#39; simulation jobs
+[**replace_announcement**](AdminApi.md#replace_announcement) | **PUT** /api/v2/admin/announcement | Replace the announcement
 
+
+# **delete_announcement**
+> delete_announcement()
+
+Clear the announcement
+
+Removes the announcement this server shows to all users. Every user receives an 'announcement' event with no message. Clearing when there is none changes nothing and also answers 204. VCell administrators only (listed in VCell's database; a role in the token is not consulted). Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked); any other user 403 (forbidden).
+
+### Example
+
+```python
+import time
+import os
+import vcell_client
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.AdminApi(api_client)
+
+    try:
+        # Clear the announcement
+        api_instance.delete_announcement()
+    except Exception as e:
+        print("Exception when calling AdminApi->delete_announcement: %s\n" % e)
+```
+
+
+
+### Parameters
+This endpoint does not need any parameter.
+
+### Return type
+
+void (empty response body)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**204** | There is no announcement now. |  -  |
+**401** | Problem not-authenticated: no valid sign-in. |  -  |
+**403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the user is not an administrator, or the login is linked to more than one VCell account. |  -  |
+**500** | Problem internal-error: unexpected server error. |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
 # **list_simulation_jobs**
 > SimulationJobPage list_simulation_jobs(compute_host=compute_host, cursor=cursor, has_data=has_data, limit=limit, simulation_id=simulation_id, site=site, state=state, submitted_from=submitted_from, submitted_to=submitted_to, task_id=task_id, user_id=user_id)
@@ -99,6 +168,82 @@ Name | Type | Description  | Notes
 **400** | Problem validation-failed, with errors[] naming each invalid parameter: invalid-value (state, a date, an id, hasData, an empty site or computeHost), out-of-range (limit, or a date outside the years 1970 to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor (cursor). |  -  |
 **401** | Problem not-authenticated: no valid sign-in. |  -  |
 **403** | Problem account-not-linked (the login has no linked VCell account) or forbidden (the user is not a VCell administrator, or the login is linked to more than one VCell account). |  -  |
+**500** | Problem internal-error: unexpected server error. |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **replace_announcement**
+> Announcement replace_announcement(announcement)
+
+Replace the announcement
+
+Sets the announcement this server shows to all users, replacing any earlier one, and returns what is now stored. Every user receives an 'announcement' event. The message is required, not blank, at most 1000 characters, and has no control characters other than tab and line breaks; updatedAt is set by the server and ignored if sent. VCell administrators only (listed in VCell's database; a role in the token is not consulted). Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked); any other user 403 (forbidden).
+
+### Example
+
+```python
+import time
+import os
+import vcell_client
+from vcell_client.models.announcement import Announcement
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.AdminApi(api_client)
+    announcement = vcell_client.Announcement() # Announcement | 
+
+    try:
+        # Replace the announcement
+        api_response = api_instance.replace_announcement(announcement)
+        print("The response of AdminApi->replace_announcement:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling AdminApi->replace_announcement: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **announcement** | [**Announcement**](Announcement.md)|  | 
+
+### Return type
+
+[**Announcement**](Announcement.md)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: application/json
+ - **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The announcement now stored. |  -  |
+**400** | Problem validation-failed (errors[] on &#39;message&#39;: required, too-long, invalid-value) or bad-request (unreadable body). |  -  |
+**401** | Problem not-authenticated: no valid sign-in. |  -  |
+**403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the user is not an administrator, or the login is linked to more than one VCell account. |  -  |
+**415** | Problem about:blank: the request body is not application/json. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
