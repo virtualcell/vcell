@@ -554,6 +554,53 @@ public class SimulationRunsResourceTest {
         assertTrue(adminDb.getPendingSimRunRequestsOfSimulation(simKey, true).isEmpty(), "no stop recorded");
     }
 
+    /**
+     * Review round 4, finding 2: the simulation is deleted after the first read and before the re-read that follows
+     * the cancel (its job rows cascade with it). The re-read finds no run: 404, not a 500 from unboxing a null run.
+     */
+    @Test
+    public void aStopWhoseSimulationIsDeletedMidRequestIs404() throws Exception {
+        KeyValue simKey = save(NAGIOS).getSimKeyList()[0];
+        int run = startedRun(simKey, NAGIOS).runID();
+        RequestSpecification bob = bob();
+        simulationRestService.setRaceHookForTesting(point -> {
+            if (point == SimulationRestService.RacePoint.STOP_BEFORE_CANCEL) {
+                try {
+                    TestEndpointUtils.clearAllBioModelEntries(agroalConnectionFactory);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            }
+        });
+        assertProblem(bob.post(stop(simKey, run)), 404, ProblemType.NOT_FOUND);
+    }
+
+    /**
+     * Review round 4, finding 2: only the named run's rows disappear mid-request (an older run is left), so the re-read
+     * finds the run's members empty: 404, not a 500 from taking the first of no members.
+     */
+    @Test
+    public void aStopWhoseRunsRowsAreRemovedMidRequestIs404() throws Exception {
+        KeyValue simKey = save(NAGIOS).getSimKeyList()[0];
+        int older = completedRun(simKey, NAGIOS);
+        int run = startedRun(simKey, NAGIOS).runID();
+        assertTrue(run > older);
+        RequestSpecification bob = bob();
+        simulationRestService.setRaceHookForTesting(point -> {
+            if (point == SimulationRestService.RacePoint.STOP_BEFORE_CANCEL) {
+                try (Connection con = agroalConnectionFactory.getConnection(new Object())) {
+                    con.prepareStatement("DELETE FROM vc_simulationjob WHERE simRef = " + simKey
+                            + " AND taskID >= " + (run << 4)).executeUpdate();
+                    con.commit();
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            }
+        });
+        assertProblem(bob.post(stop(simKey, run)), 404, ProblemType.NOT_FOUND);
+        assertTrue(adminDb.getPendingSimRunRequestsOfSimulation(simKey, true).isEmpty(), "no stop recorded");
+    }
+
     // ------------------------------------------------------------------ run requests
 
     @Test
