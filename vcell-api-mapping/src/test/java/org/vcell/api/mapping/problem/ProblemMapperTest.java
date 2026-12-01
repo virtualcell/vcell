@@ -53,6 +53,18 @@ public class ProblemMapperTest {
     }
 
     @Test
+    public void aboutBlankIsAboutBlankEvenForAStatusWithACataloguedType() {
+        // a refused API area (DM-11): a plain no-route 404, not the catalogue's not-found
+        Problem p = ProblemMapper.aboutBlank(404, "Not Found", "/api/v2/data/x", "req-12345678");
+        assertEquals(ProblemType.ABOUT_BLANK, p.type());
+        assertEquals("Not Found", p.title());
+        assertEquals(404, p.status());
+        assertEquals("/api/v2/data/x", p.instance());
+        assertEquals("req-12345678", p.requestId());
+        assertEquals("HTTP 404", ProblemMapper.aboutBlank(404, null, null, null).title());
+    }
+
+    @Test
     public void domainExceptionsMapToTheirTypes() {
         assertEquals(ProblemType.NOT_FOUND, ProblemMapper.typeOf(new ObjectNotFoundException("x")));
         assertEquals(ProblemType.FORBIDDEN, ProblemMapper.typeOf(new PermissionException("x")));

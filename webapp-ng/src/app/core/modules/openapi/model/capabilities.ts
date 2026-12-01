@@ -20,7 +20,7 @@ export interface Capabilities {
      */
     serverVersion: string | null;
     /**
-     * API areas this server serves (migration plan D-22), sorted: core (/api/v2/...) and, later, data (/api/v2/data/...). Paths of an area not listed are not served here.
+     * API areas this server serves (migration plan D-22), sorted: core (/api/v2/...) and data (/api/v2/data/...). Paths of an area not listed are not served here.
      */
     areas: Array<string>;
     /**

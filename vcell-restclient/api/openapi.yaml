@@ -2712,8 +2712,8 @@ paths:
       x-accepts: application/json
   /api/v2/capabilities:
     get:
-      description: "Returns this server's VCell version, the API areas it serves (core\
-        \ today) and the feature groups it offers, each a set of /api/v2 endpoints\
+      description: "Returns this server's VCell version, the API areas it serves (core,\
+        \ data) and the feature groups it offers, each a set of /api/v2 endpoints\
         \ a client switches to together (users.preferences today). Read it once per\
         \ session: use /api/v2 for a feature group only if it is listed, and the older\
         \ path otherwise, or when this endpoint answers 404 (an older server). Both\
@@ -3916,6 +3916,7 @@ components:
         - users.preferences
         areas:
         - core
+        - data
       properties:
         serverVersion:
           description: "VCell software version of this server, as configured on it\
@@ -3926,10 +3927,11 @@ components:
           type: string
         areas:
           description: "API areas this server serves (migration plan D-22), sorted:\
-            \ core (/api/v2/...) and, later, data (/api/v2/data/...). Paths of an\
-            \ area not listed are not served here."
+            \ core (/api/v2/...) and data (/api/v2/data/...). Paths of an area not\
+            \ listed are not served here."
           example:
           - core
+          - data
           items:
             type: string
           type: array
