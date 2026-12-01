@@ -118,6 +118,7 @@ class SimulationsApi:
             '200': "SimulationRun",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -194,6 +195,7 @@ class SimulationsApi:
             '200': "SimulationRun",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -270,6 +272,7 @@ class SimulationsApi:
             '200': "SimulationRun",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -697,6 +700,7 @@ class SimulationsApi:
             '200': "SimulationRunStatus",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -769,6 +773,7 @@ class SimulationsApi:
             '200': "SimulationRunStatus",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -841,6 +846,7 @@ class SimulationsApi:
             '200': "SimulationRunStatus",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -972,6 +978,7 @@ class SimulationsApi:
             '200': "SimulationRunStatuses",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -1044,6 +1051,7 @@ class SimulationsApi:
             '200': "SimulationRunStatuses",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -1116,6 +1124,7 @@ class SimulationsApi:
             '200': "SimulationRunStatuses",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -1247,6 +1256,7 @@ class SimulationsApi:
             '200': "SimulationRunStatuses",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -1319,6 +1329,7 @@ class SimulationsApi:
             '200': "SimulationRunStatuses",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -1391,6 +1402,7 @@ class SimulationsApi:
             '200': "SimulationRunStatuses",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             

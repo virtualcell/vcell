@@ -150,6 +150,30 @@ public class SimRunRequestDbDriver {
 		}
 	}
 
+	/**
+	 * The ACCEPTED START request of simulation {@code simKey} that made run {@code runID}, on any site, or null if there
+	 * is none (the run was made without a request, by an RPC start, or its request was deleted). vcell-rest's v2 stop reads
+	 * it to tell whether a run newer than the one named was made by a start it could not cancel; another request recorded
+	 * since then does not hide it, as it would from {@link #getNewestSimRunRequestOfSimulation} (#2321). Uses the
+	 * {@code simRef} index.
+	 */
+	public SimRunRequest getAcceptedStartOfRun(Connection con, KeyValue simKey, int runID) throws SQLException {
+		String sql = "SELECT * FROM " + reqTable.getTableName()
+				+ " WHERE " + reqTable.simRef + " = ? AND " + reqTable.kind + " = ? AND " + reqTable.state + " = ?"
+				+ " AND " + reqTable.runID + " = ?"
+				+ " ORDER BY " + reqTable.id + " DESC";
+		try (PreparedStatement ps = con.prepareStatement(sql)) {
+			ps.setMaxRows(1);
+			ps.setBigDecimal(1, toBigDecimal(simKey));
+			ps.setString(2, SimRunRequest.Kind.START.name());
+			ps.setString(3, SimRunRequest.State.ACCEPTED.name());
+			ps.setInt(4, runID);
+			try (ResultSet rset = ps.executeQuery()) {
+				return rset.next() ? reqTable.getSimRunRequest(rset) : null;
+			}
+		}
+	}
+
 	/** The request with id {@code key}, or null if there is none. */
 	public SimRunRequest getSimRunRequest(Connection con, KeyValue key) throws SQLException {
 		String sql = "SELECT * FROM " + reqTable.getTableName() + " WHERE " + reqTable.id + " = ?";

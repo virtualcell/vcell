@@ -154,12 +154,11 @@ public class SimulationRunsService {
             }
             int target = run;
             if (latestRun > run) {
-                // Made by a start request sched accepted before it could be cancelled? No stop is recorded yet, so that
-                // start is the simulation's newest request (the cancel found it no longer pending).
+                // Made by a start request sched accepted before it could be cancelled? Looked for among all the
+                // simulation's requests, not only the newest: a request recorded since (another caller's stop of the new
+                // run) would hide it, and this stop would then leave the new run alone (#2321).
                 int newer = latestRun;
-                SimRunRequest newest = writer.getNewestRunRequest(dataKey);
-                boolean madeByAStartThatWasNotCancelled = newest != null && newest.kind() == SimRunRequest.Kind.START
-                        && newest.state() == SimRunRequest.State.ACCEPTED && newest.runID() != null && newest.runID() == newer;
+                boolean madeByAStartThatWasNotCancelled = writer.getAcceptedStartOfRun(dataKey, newer) != null;
                 if (!madeByAStartThatWasNotCancelled) {
                     // a run started meanwhile by another path (RPC): the named run is now an older one
                     return RestResponse.ResponseBuilder.ok(toDto(simulationId, members, owner, false)).build();

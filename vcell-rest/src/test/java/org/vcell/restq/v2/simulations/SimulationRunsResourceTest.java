@@ -521,6 +521,44 @@ public class SimulationRunsResourceTest {
     }
 
     /**
+     * #2321 (review round 4): as above, but another caller's stop of the new run is recorded, and decided by sched,
+     * between sched's accept and the stop's re-read, so the accepted start is no longer the simulation's newest request.
+     * The stop must still see that the new run was made by a start it could not cancel, and record a stop of it; it
+     * answered 200 for the named run and recorded nothing when it looked only at the newest request.
+     */
+    @Test
+    public void aStartAcceptedJustBeforeTheCancelIsStoppedEvenAfterAnotherStopWasRecorded() throws Exception {
+        KeyValue simKey = save(NAGIOS).getSimKeyList()[0];
+        int named = completedRun(simKey, NAGIOS);
+        String requestId = bob().post(runs(simKey)).then().statusCode(202).extract().path("requestId");
+        RequestSpecification bob = bob();
+        simulationRestService.setRaceHookForTesting(point -> {
+            if (point == SimulationRestService.RacePoint.STOP_BEFORE_CANCEL) {
+                try {
+                    assertEquals(1, sched.processRunRequests(), "sched accepts the start before the cancel");
+                    int newer = adminDb.getSimRunRequest(new KeyValue(requestId), true).runID();
+                    simulationRestService.recordStopRequest(simKey, TestEndpointUtils.administratorUser, newer);
+                    assertEquals(1, sched.processRunRequests(), "sched decides the other caller's stop");
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            }
+        });
+
+        bob.post(stop(simKey, named)).then().statusCode(200).body("runId", equalTo(Integer.toString(named)));
+        simulationRestService.setRaceHookForTesting(null);
+        SimRunRequest start = adminDb.getSimRunRequest(new KeyValue(requestId), true);
+        assertEquals(SimRunRequest.State.ACCEPTED, start.state(), "the cancel lost");
+        int newer = start.runID();
+        assertTrue(newer > named);
+        List<SimRunRequest> pending = adminDb.getPendingSimRunRequestsOfSimulation(simKey, true);
+        assertEquals(1, pending.size(), "this stop recorded a stop of the new run: " + pending);
+        assertEquals(SimRunRequest.Kind.STOP, pending.get(0).kind());
+        assertEquals(newer, pending.get(0).runID(), "the stop targets the run the start made");
+        assertEquals(NAGIOS.getID(), pending.get(0).requesterKey());
+    }
+
+    /**
      * Review of #2316, finding 2: a pending stop recorded for another site (which that site's sched rejects as
      * wrong-site) must not suppress this site's stop.
      */

@@ -93,6 +93,7 @@ public class Example {
 | **200** | The run. |  -  |
 | **400** | Problem validation-failed: an id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
 | **404** | Problem not-found: no such simulation or run, or not one the caller can read. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
@@ -169,6 +170,7 @@ ApiResponse<[**org.vcell.api.dto.simulations.SimulationRun**](org.vcell.api.dto.
 | **200** | The run. |  -  |
 | **400** | Problem validation-failed: an id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
 | **404** | Problem not-found: no such simulation or run, or not one the caller can read. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
@@ -243,7 +245,7 @@ public class Example {
 | **200** | The request. |  -  |
 | **400** | Problem validation-failed: an id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
-| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: a user who can read the simulation&#39;s results but is neither its owner nor an administrator. |  -  |
+| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: a user who can read the simulation&#39;s results but is neither its owner nor an administrator, or a login linked to more than one VCell account. |  -  |
 | **404** | Problem not-found: no such request of this simulation, or not one the caller can see. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
@@ -320,7 +322,7 @@ ApiResponse<[**org.vcell.api.dto.simulations.SimulationRunRequest**](org.vcell.a
 | **200** | The request. |  -  |
 | **400** | Problem validation-failed: an id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
-| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: a user who can read the simulation&#39;s results but is neither its owner nor an administrator. |  -  |
+| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: a user who can read the simulation&#39;s results but is neither its owner nor an administrator, or a login linked to more than one VCell account. |  -  |
 | **404** | Problem not-found: no such request of this simulation, or not one the caller can see. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
@@ -393,6 +395,7 @@ public class Example {
 | **200** | The simulation&#39;s run status. |  -  |
 | **400** | Problem validation-failed: the simulation id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
 | **404** | Problem not-found: no such simulation, or not one the caller can read. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
@@ -467,6 +470,7 @@ ApiResponse<[**org.vcell.api.dto.simulations.SimulationRunStatus**](org.vcell.ap
 | **200** | The simulation&#39;s run status. |  -  |
 | **400** | Problem validation-failed: the simulation id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
 | **404** | Problem not-found: no such simulation, or not one the caller can read. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
@@ -539,6 +543,7 @@ public class Example {
 | **200** | The run status of each simulation the BioModel version links. |  -  |
 | **400** | Problem validation-failed: the BioModel id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
 | **404** | Problem not-found: no such BioModel, or not one the caller can read. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
@@ -613,6 +618,7 @@ ApiResponse<[**org.vcell.api.dto.simulations.SimulationRunStatuses**](org.vcell.
 | **200** | The run status of each simulation the BioModel version links. |  -  |
 | **400** | Problem validation-failed: the BioModel id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
 | **404** | Problem not-found: no such BioModel, or not one the caller can read. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
@@ -685,6 +691,7 @@ public class Example {
 | **200** | The run status of each simulation the MathModel version links. |  -  |
 | **400** | Problem validation-failed: the MathModel id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
 | **404** | Problem not-found: no such MathModel, or not one the caller can read. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
@@ -759,6 +766,7 @@ ApiResponse<[**org.vcell.api.dto.simulations.SimulationRunStatuses**](org.vcell.
 | **200** | The run status of each simulation the MathModel version links. |  -  |
 | **400** | Problem validation-failed: the MathModel id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
 | **404** | Problem not-found: no such MathModel, or not one the caller can read. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
@@ -843,7 +851,7 @@ public class Example {
 | **200** | One page of the user&#39;s jobs, newest first. |  -  |
 | **400** | Problem validation-failed, with errors[] naming each invalid parameter: invalid-value (state, a date, an id, hasData, an empty site or computeHost), out-of-range (limit, or a date outside the years 1970 to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor (cursor). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
-| **403** | Problem account-not-linked: the login has no linked VCell account. |  -  |
+| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
 ## listMySimulationJobsWithHttpInfo
@@ -929,7 +937,7 @@ ApiResponse<[**org.vcell.api.dto.simulations.SimulationJobPage**](org.vcell.api.
 | **200** | One page of the user&#39;s jobs, newest first. |  -  |
 | **400** | Problem validation-failed, with errors[] naming each invalid parameter: invalid-value (state, a date, an id, hasData, an empty site or computeHost), out-of-range (limit, or a date outside the years 1970 to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor (cursor). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
-| **403** | Problem account-not-linked: the login has no linked VCell account. |  -  |
+| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
 
@@ -1001,7 +1009,7 @@ public class Example {
 | **202** | The start request, pending. |  * Location - The request&#39;s path, to read it until it is decided. <br>  |
 | **400** | Problem validation-failed: the simulation id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
-| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: an administrator who is not the owner, or another user who can read the simulation&#39;s results. |  -  |
+| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: an administrator who is not the owner, or another user who can read the simulation&#39;s results, or a login linked to more than one VCell account. |  -  |
 | **404** | Problem not-found: no such simulation, or not one the caller can see. |  -  |
 | **409** | Problem simulation-running (the simulation&#39;s latest run, or the run its status shows, is active, or a start is pending) or too-many-jobs (the scan is over the per-scan limit). |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
@@ -1077,7 +1085,7 @@ ApiResponse<[**org.vcell.api.dto.simulations.SimulationRunRequest**](org.vcell.a
 | **202** | The start request, pending. |  * Location - The request&#39;s path, to read it until it is decided. <br>  |
 | **400** | Problem validation-failed: the simulation id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
-| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: an administrator who is not the owner, or another user who can read the simulation&#39;s results. |  -  |
+| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: an administrator who is not the owner, or another user who can read the simulation&#39;s results, or a login linked to more than one VCell account. |  -  |
 | **404** | Problem not-found: no such simulation, or not one the caller can see. |  -  |
 | **409** | Problem simulation-running (the simulation&#39;s latest run, or the run its status shows, is active, or a start is pending) or too-many-jobs (the scan is over the per-scan limit). |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
@@ -1154,7 +1162,7 @@ public class Example {
 | **202** | The run, with its stop requested. |  -  |
 | **400** | Problem validation-failed: an id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
-| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: a user who can read the simulation&#39;s results but is neither its owner nor an administrator. |  -  |
+| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: a user who can read the simulation&#39;s results but is neither its owner nor an administrator, or a login linked to more than one VCell account. |  -  |
 | **404** | Problem not-found: no such simulation or run, or not one the caller can see. |  -  |
 | **409** | Problem wrong-site: the run belongs to another VCell site. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
@@ -1233,7 +1241,7 @@ ApiResponse<[**org.vcell.api.dto.simulations.SimulationRun**](org.vcell.api.dto.
 | **202** | The run, with its stop requested. |  -  |
 | **400** | Problem validation-failed: an id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
-| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: a user who can read the simulation&#39;s results but is neither its owner nor an administrator. |  -  |
+| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: a user who can read the simulation&#39;s results but is neither its owner nor an administrator, or a login linked to more than one VCell account. |  -  |
 | **404** | Problem not-found: no such simulation or run, or not one the caller can see. |  -  |
 | **409** | Problem wrong-site: the run belongs to another VCell site. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |

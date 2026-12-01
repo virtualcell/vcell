@@ -960,7 +960,9 @@ up in VCell's database: anonymous → `401 not-authenticated`, a login with no l
 `403 account-not-linked`.
 
 Endpoints that admit anonymous callers are `@PermitAll` and resolve the caller with
-`Callers.optionalLinkedUser`; an unlinked login is anonymous. Their spec declares sign-in optional
+`Callers.optionalLinkedUser`; an unlinked login is anonymous. A login linked to more than one VCell user is
+`403 forbidden` on both paths, with a detail saying so (#2321): the server cannot tell which user to act as, and
+the caller can unlink one. Their spec declares sign-in optional
 (`security: [{openId: []}, {}]`) so generated clients send a token when they have one. A class that mixes
 anonymous and signed-in methods declares access per method, because SmallRye OpenAPI documents a `@PermitAll`
 method of an `@Authenticated` class as secured.
