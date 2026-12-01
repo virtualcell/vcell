@@ -683,12 +683,17 @@ _Built (step 2b, branch `api-v2/p4-accesspolicy-inner-objects`):_ `AccessPolicy.
   - **the reaction rule:** the dictionary is deferred (§2.9), so no endpoint would use it;
   - **the `publicationEditors` check:** step 4b's row does not route it through `AccessPolicy`, and v2 curation no
     longer uses it. Step 4b adds it to `AccessPolicy` if it wants it there.
-- **Indexes (open; "No DDL" above holds only if prod already has them).** Three lookups have no index declared in
-  `SQLCreateAllTables`: `vc_simcontext(geometryRef)`, `vc_biomodelsimcontext(simContextRef)` and
-  `vc_mathmodel(mathRef)`. Without them the PostgreSQL plan reads those three tables in full. Whether prod has
-  equivalents is not known. The read-only check is in `docs/database-design-patterns.md` (DDL log, "AccessPolicy
-  geometry and image lookups"). Endpoints #5–#8 and #13 wait for its result, and for the lead architect's OK on any
-  index it shows missing.
+- **Order of checks:** the object's own row first (a primary-key lookup). The reach query runs only if that says
+  no, so own and public objects never run the joins.
+- **Indexes (open; "No DDL" above holds only if prod already has them).** Three reach lookups have no index declared
+  in `SQLCreateAllTables`: `vc_simcontext(geometryRef)`, `vc_biomodelsimcontext(simContextRef)` and
+  `vc_mathmodel(mathRef)`.
+  - Without them, PostgreSQL and Oracle both read those three tables in full.
+  - Oracle runs every branch of the reach union even after one returns a row.
+  - Whether prod has equivalents is not known.
+- **Hard precondition for steps 3 and 5:** endpoints #5–#8 and #13 may not use `canReadGeometry` or `canReadImage`
+  until the read-only check in `docs/database-design-patterns.md` (DDL log, "AccessPolicy geometry and image
+  lookups") has run on prod. Every lookup it reports missing then needs an index, with the lead architect's OK.
 
 **Q-2. Should the owner keep a "Publish" action at all?** Two rules set the same flag today (§1.2): owner-publish
 (owner with the `publicationEditors` claim, archived and public first) and curator-publish through v1 publications
