@@ -124,10 +124,18 @@ Class | Method | HTTP request | Description
 *BioModelResourceApi* | [**getBioModelVCMLWithHttpInfo**](docs/BioModelResourceApi.md#getBioModelVCMLWithHttpInfo) | **GET** /api/v1/bioModel/{bioModelID}/vcml_download | Get the BioModel in VCML format.
 *BioModelResourceApi* | [**saveBioModel**](docs/BioModelResourceApi.md#saveBioModel) | **POST** /api/v1/bioModel | Save&#39;s the given BioModel. Optional parameters of name and simulations to update due to math changes. Returns saved BioModel as VCML.
 *BioModelResourceApi* | [**saveBioModelWithHttpInfo**](docs/BioModelResourceApi.md#saveBioModelWithHttpInfo) | **POST** /api/v1/bioModel | Save&#39;s the given BioModel. Optional parameters of name and simulations to update due to math changes. Returns saved BioModel as VCML.
+*BioModelsApi* | [**getBioModelCurationStatus**](docs/BioModelsApi.md#getBioModelCurationStatus) | **GET** /api/v2/biomodels/{bioModelId}/curation-status | Get a BioModel&#39;s curation state
+*BioModelsApi* | [**getBioModelCurationStatusWithHttpInfo**](docs/BioModelsApi.md#getBioModelCurationStatusWithHttpInfo) | **GET** /api/v2/biomodels/{bioModelId}/curation-status | Get a BioModel&#39;s curation state
+*BioModelsApi* | [**listBioModelGeometries**](docs/BioModelsApi.md#listBioModelGeometries) | **GET** /api/v2/biomodels/{bioModelId}/geometries | List a BioModel&#39;s geometries
+*BioModelsApi* | [**listBioModelGeometriesWithHttpInfo**](docs/BioModelsApi.md#listBioModelGeometriesWithHttpInfo) | **GET** /api/v2/biomodels/{bioModelId}/geometries | List a BioModel&#39;s geometries
+*BioModelsApi* | [**replaceBioModelCurationStatus**](docs/BioModelsApi.md#replaceBioModelCurationStatus) | **PUT** /api/v2/biomodels/{bioModelId}/curation-status | Set a BioModel&#39;s curation state
+*BioModelsApi* | [**replaceBioModelCurationStatusWithHttpInfo**](docs/BioModelsApi.md#replaceBioModelCurationStatusWithHttpInfo) | **PUT** /api/v2/biomodels/{bioModelId}/curation-status | Set a BioModel&#39;s curation state
 *ExportResourceApi* | [**exportN5**](docs/ExportResourceApi.md#exportN5) | **POST** /api/v1/export/N5 | 
 *ExportResourceApi* | [**exportN5WithHttpInfo**](docs/ExportResourceApi.md#exportN5WithHttpInfo) | **POST** /api/v1/export/N5 | 
 *ExportResourceApi* | [**exportStatus**](docs/ExportResourceApi.md#exportStatus) | **GET** /api/v1/export/status | 
 *ExportResourceApi* | [**exportStatusWithHttpInfo**](docs/ExportResourceApi.md#exportStatusWithHttpInfo) | **GET** /api/v1/export/status | 
+*FieldDataApi* | [**listFieldDataReferencingDocuments**](docs/FieldDataApi.md#listFieldDataReferencingDocuments) | **GET** /api/v2/field-data/{fieldDataId}/referencing-documents | List documents that use field data
+*FieldDataApi* | [**listFieldDataReferencingDocumentsWithHttpInfo**](docs/FieldDataApi.md#listFieldDataReferencingDocumentsWithHttpInfo) | **GET** /api/v2/field-data/{fieldDataId}/referencing-documents | List documents that use field data
 *FieldDataResourceApi* | [**advancedCreate**](docs/FieldDataResourceApi.md#advancedCreate) | **POST** /api/v1/fieldData/advancedCreate | Create Field Data with granular detail in one request.The following files are accepted: .tif and .zip.
 *FieldDataResourceApi* | [**advancedCreateWithHttpInfo**](docs/FieldDataResourceApi.md#advancedCreateWithHttpInfo) | **POST** /api/v1/fieldData/advancedCreate | Create Field Data with granular detail in one request.The following files are accepted: .tif and .zip.
 *FieldDataResourceApi* | [**analyzeFile**](docs/FieldDataResourceApi.md#analyzeFile) | **POST** /api/v1/fieldData/analyzeFile | Analyze uploaded image file (Tiff, Zip, and Non-GPL BioFormats) and return field data. Color mapped images not supported (the colors in those images will be interpreted as separate channels). Filenames must be lowercase alphanumeric, and can contain underscores.
@@ -146,6 +154,8 @@ Class | Method | HTTP request | Description
 *FieldDataResourceApi* | [**getShapeFromIDWithHttpInfo**](docs/FieldDataResourceApi.md#getShapeFromIDWithHttpInfo) | **GET** /api/v1/fieldData/shape/{fieldDataID} | Get the shape of the field data. That is it&#39;s size, origin, extent, times, and data identifiers.
 *FieldDataResourceApi* | [**save**](docs/FieldDataResourceApi.md#save) | **POST** /api/v1/fieldData/save | Take the generated field data, and save it to the server. User may adjust the analyzed file before uploading to edit defaults.
 *FieldDataResourceApi* | [**saveWithHttpInfo**](docs/FieldDataResourceApi.md#saveWithHttpInfo) | **POST** /api/v1/fieldData/save | Take the generated field data, and save it to the server. User may adjust the analyzed file before uploading to edit defaults.
+*GeometriesApi* | [**listGeometryReferencingDocuments**](docs/GeometriesApi.md#listGeometryReferencingDocuments) | **GET** /api/v2/geometries/{geometryId}/referencing-documents | List documents that use a geometry
+*GeometriesApi* | [**listGeometryReferencingDocumentsWithHttpInfo**](docs/GeometriesApi.md#listGeometryReferencingDocumentsWithHttpInfo) | **GET** /api/v2/geometries/{geometryId}/referencing-documents | List documents that use a geometry
 *GeometryResourceApi* | [**deleteGeometry**](docs/GeometryResourceApi.md#deleteGeometry) | **DELETE** /api/v1/geometry/{id} | 
 *GeometryResourceApi* | [**deleteGeometryWithHttpInfo**](docs/GeometryResourceApi.md#deleteGeometryWithHttpInfo) | **DELETE** /api/v1/geometry/{id} | 
 *GeometryResourceApi* | [**getGeometrySummaries**](docs/GeometryResourceApi.md#getGeometrySummaries) | **GET** /api/v1/geometry/summaries | 
@@ -168,6 +178,12 @@ Class | Method | HTTP request | Description
 *MathModelResourceApi* | [**getVCMLWithHttpInfo**](docs/MathModelResourceApi.md#getVCMLWithHttpInfo) | **GET** /api/v1/mathModel/{id} | 
 *MathModelResourceApi* | [**saveMathModel**](docs/MathModelResourceApi.md#saveMathModel) | **POST** /api/v1/mathModel | 
 *MathModelResourceApi* | [**saveMathModelWithHttpInfo**](docs/MathModelResourceApi.md#saveMathModelWithHttpInfo) | **POST** /api/v1/mathModel | 
+*MathModelsApi* | [**getMathModelCurationStatus**](docs/MathModelsApi.md#getMathModelCurationStatus) | **GET** /api/v2/mathmodels/{mathModelId}/curation-status | Get a MathModel&#39;s curation state
+*MathModelsApi* | [**getMathModelCurationStatusWithHttpInfo**](docs/MathModelsApi.md#getMathModelCurationStatusWithHttpInfo) | **GET** /api/v2/mathmodels/{mathModelId}/curation-status | Get a MathModel&#39;s curation state
+*MathModelsApi* | [**listMathModelGeometries**](docs/MathModelsApi.md#listMathModelGeometries) | **GET** /api/v2/mathmodels/{mathModelId}/geometries | List a MathModel&#39;s geometries
+*MathModelsApi* | [**listMathModelGeometriesWithHttpInfo**](docs/MathModelsApi.md#listMathModelGeometriesWithHttpInfo) | **GET** /api/v2/mathmodels/{mathModelId}/geometries | List a MathModel&#39;s geometries
+*MathModelsApi* | [**replaceMathModelCurationStatus**](docs/MathModelsApi.md#replaceMathModelCurationStatus) | **PUT** /api/v2/mathmodels/{mathModelId}/curation-status | Set a MathModel&#39;s curation state
+*MathModelsApi* | [**replaceMathModelCurationStatusWithHttpInfo**](docs/MathModelsApi.md#replaceMathModelCurationStatusWithHttpInfo) | **PUT** /api/v2/mathmodels/{mathModelId}/curation-status | Set a MathModel&#39;s curation state
 *OptimizationResourceApi* | [**getOptimizationStatus**](docs/OptimizationResourceApi.md#getOptimizationStatus) | **GET** /api/v1/optimization/{optId} | Get status, progress, or results of an optimization job
 *OptimizationResourceApi* | [**getOptimizationStatusWithHttpInfo**](docs/OptimizationResourceApi.md#getOptimizationStatusWithHttpInfo) | **GET** /api/v1/optimization/{optId} | Get status, progress, or results of an optimization job
 *OptimizationResourceApi* | [**listOptimizationJobs**](docs/OptimizationResourceApi.md#listOptimizationJobs) | **GET** /api/v1/optimization | List optimization jobs for the authenticated user

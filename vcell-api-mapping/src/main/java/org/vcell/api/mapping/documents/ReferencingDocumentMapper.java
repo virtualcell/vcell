@@ -60,6 +60,17 @@ public final class ReferencingDocumentMapper {
         return new ReferencingDocumentPage(rows, null, hasUnlinkedReferences(family, rows, fieldData), null);
     }
 
+    /**
+     * Domain to wire: one page of the server's reference list (design §2.8).
+     *
+     * @param hasUnlinkedReferences null when the caller is not given it (not the owner or an administrator)
+     * @param unreadableCount       null when the caller is not given it
+     */
+    public static ReferencingDocumentPage page(List<ReferencingDocument> items, String nextCursor,
+                                               Boolean hasUnlinkedReferences, Integer unreadableCount) {
+        return new ReferencingDocumentPage(List.copyOf(items), nextCursor, hasUnlinkedReferences, unreadableCount);
+    }
+
     /** Domain to wire: the rows of a reference graph, unique, newest first. Null or no dependants is no row. */
     public static List<ReferencingDocument> toDto(VersionableFamily family) {
         if (family == null || !family.bDependants()) {
@@ -104,11 +115,23 @@ public final class ReferencingDocumentMapper {
     /** Domain to wire: one row for a top-level document version. */
     static ReferencingDocument toDto(VersionableTypeVersion top, String applicationName) {
         Version v = top.getVersion();
-        return new ReferencingDocument(kindOf(top.getVType()),
-                v.getVersionKey() == null ? null : v.getVersionKey().toString(),
-                v.getName(),
-                v.getOwner() == null ? null : v.getOwner().getName(),
-                v.getDate() == null ? null : v.getDate().toInstant().atOffset(ZoneOffset.UTC),
+        return toDto(kindOf(top.getVType()), v.getVersionKey(), v.getName(),
+                v.getOwner() == null ? null : v.getOwner().getName(), v.getDate(), applicationName);
+    }
+
+    /**
+     * Domain to wire: one row from its parts, as the server's flattened query reads them (design §2.8). The same
+     * conversions as for a walk's row: the key as text, the version date in UTC.
+     *
+     * @param savedAt the version date, as {@link Version#getDate()} gives it
+     */
+    public static ReferencingDocument toDto(DocumentKind kind, KeyValue documentKey, String name, String ownerName,
+                                            java.util.Date savedAt, String applicationName) {
+        return new ReferencingDocument(kind,
+                documentKey == null ? null : documentKey.toString(),
+                name,
+                ownerName,
+                savedAt == null ? null : savedAt.toInstant().atOffset(ZoneOffset.UTC),
                 applicationName);
     }
 

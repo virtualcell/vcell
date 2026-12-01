@@ -296,10 +296,12 @@ public class PropertyLoader {
 	public static final String maxOdeJobsPerUser	= record("vcell.server.maxOdeJobsPerUser",ValueType.GEN);
 	public static final String maxPdeJobsPerUser	= record("vcell.server.maxPdeJobsPerUser",ValueType.GEN);
 	public static final String maxJobsPerScan		= record("vcell.server.maxJobsPerScan",ValueType.GEN);
-	// sched's simulation-job events (docs/sched-event-log-proposal.md §3.5, §3.8): the kill switch (default true) and
-	// the progress coalescing interval (default 30); VCELL_EVENTLOG_ENABLED, VCELL_EVENTLOG_PROGRESSINTERVALSECONDS
+	// sched's simulation-job events (docs/sched-event-log-proposal.md §3.5, §3.7, §3.8): the kill switch (default true),
+	// the progress coalescing interval (default 30) and the event insert's query timeout in seconds (default 2);
+	// VCELL_EVENTLOG_ENABLED, VCELL_EVENTLOG_PROGRESSINTERVALSECONDS, VCELL_EVENTLOG_INSERTTIMEOUTSECONDS
 	public static final String eventLogEnabled		= record("vcell.eventlog.enabled",ValueType.GEN);
 	public static final String eventLogProgressIntervalSeconds = record("vcell.eventlog.progressIntervalSeconds",ValueType.GEN);
+	public static final String eventLogInsertTimeoutSeconds = record("vcell.eventlog.insertTimeoutSeconds",ValueType.GEN);
 	//public static final String maxJobsPerSite		= record("vcell.server.maxJobsPerSite",ValueType.GEN);
 //	public static final String limitJobMemoryMB		= record("vcell.limit.jobMemoryMB",ValueType.GEN);
 

@@ -2100,12 +2100,21 @@ public BioModelRep[] getBioModelReps(User user, String conditions, OrderBy order
 	}
 }
 
-public void publishDirectly(KeyValue[] publishTheseBiomodels,KeyValue[] publishTheseMathmodels, User user, boolean bEnableRetry) throws SQLException, DataAccessException {
+public void publishDirectly(KeyValue publicationKey, KeyValue[] publishTheseBiomodels,KeyValue[] publishTheseMathmodels, User user, boolean bEnableRetry) throws SQLException, DataAccessException {
 	Object lock = new Object();
 	Connection con = conFactory.getConnection(lock);
 	try {
-		DbDriver.publishDirectly(con,publishTheseBiomodels,publishTheseMathmodels,user,conFactory.getDatabaseSyntax());
+		DbDriver.publishDirectly(con,publicationKey,publishTheseBiomodels,publishTheseMathmodels,user,conFactory.getDatabaseSyntax());
 		con.commit();
+	}catch (PublishRefusedException e) {
+		// an expected outcome (the precondition refused it), not a fault: roll back everything, no stack trace
+		lg.info("publish refused: " + e.getMessage());
+		try {
+			con.rollback();
+		}catch (Throwable rbe){
+			lg.error("exception during rollback of a refused publish", rbe);
+		}
+		throw e;
 	}catch (Throwable e) {
 		lg.error(e.getMessage(),e);
 		try {
@@ -2115,7 +2124,7 @@ public void publishDirectly(KeyValue[] publishTheseBiomodels,KeyValue[] publishT
 		}
 		if (bEnableRetry && isBadConnection(con)) {
 			conFactory.failed(con,lock);
-			publishDirectly(publishTheseBiomodels,publishTheseMathmodels,user, false);
+			publishDirectly(publicationKey,publishTheseBiomodels,publishTheseMathmodels,user, false);
 		}else{
 			handle_DataAccessException_SQLException(e);
 		}

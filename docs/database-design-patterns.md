@@ -364,6 +364,13 @@ Controls who can read/modify a record:
 - `GroupAccess.GROUPACCESS_NONE` (groupid=1) — private, owner only
 - Other groupid values — shared with a specific group
 
+A group is a set of `vc_group` rows `(groupid, userRef, isHiddenFromOwner, groupMemberHash)`, shared between
+documents and never edited. A sharing change (`DbDriver.groupAddUser`, `groupRemoveUser`) reuses a group only when
+its member rows match the new member set exactly, hidden flags included (`DbDriver.findGroupWithExactMembers`, bind
+parameters); otherwise it inserts a new group. `groupMemberHash` (a CRC32 of the members) only narrows the search.
+`vc_group` has no declared index on `groupMemberHash` (only `grp_grpid` on `groupid`), so the lookup scans the table.
+Tests: `GroupExactMembersSqlTest` (Oracle_IT, Oracle and PostgreSQL), `SharingGroupReuseTest` (vcell-rest).
+
 Enforced in SELECT queries via `DatabasePolicySQL.enforceOwnershipSelect()`.
 
 `/api/v2` decides reads with `org.vcell.access.AccessPolicy` (vcell-server; style guide §10.2-§10.4, §10.7)
@@ -387,10 +394,10 @@ parameters:
 1. the object's own row, a primary-key lookup;
 2. only if that says no, one `UNION ALL` reach statement.
 
-The reach statement uses the declared `geom_imageref` and `mathdesc_geomref` indexes. Three of its lookups have **no
-declared index**: `vc_simcontext(geometryRef)`, `vc_biomodelsimcontext(simContextRef)` and `vc_mathmodel(mathRef)`.
-Whether prod has equivalents is unknown. Oracle runs every branch of the union, and scans those tables when they are
-unindexed. **No endpoint may use these rules before the read-only check in the DDL log below has run on prod.** Tests: `AccessPolicySqlTest`
+The reach statement uses the declared `geom_imageref`, `mathdesc_geomref`, `vc_simcontext_geometryref`,
+`vc_bmsimcont_simcontextref` and `vc_mathmodel_mathref` indexes (the last three under prod's names). Oracle runs every
+branch of the union, and would scan a table whose lookup is unindexed. The read-only check in the DDL log below ran on
+prod on 2026-12-01: prod has all five, so no DDL was needed and endpoints may use these rules. Tests: `AccessPolicySqlTest`
 (Oracle_IT, Oracle and PostgreSQL; with PostgreSQL plans and a comparison with the legacy geometry check),
 `AccessPolicyWiringTest` (vcell-rest, `init.sql`). After the policy allows a
 document, the v2 document status views list the simulations it links, with their owners, with `DocumentSimulationsDbDriver`
@@ -638,6 +645,29 @@ against the version tables (`getVersionableInfos`).
   new version. An exception needs a very good reason and the lead architect's agreement first, and the edit must
   clear or rewrite the matching XML row in the same transaction. Precedent: `DbDriver.curate` deletes the XML row
   after changing the version flag, inside `DBTopLevel.curate`'s transaction.
+- **An in-place edit is a compare-and-set on the value it read.** Between reading a row and updating it, another
+  writer can change it (a curator publishing while the owner archives). The `UPDATE` must carry the value read as a
+  condition and check the row count; 0 rows means a concurrent change, and the edit is refused (thrown, so the
+  transaction, including the XML delete, rolls back), never applied over the other writer's value. `DbDriver.curate`
+  does this with `updateVersionFlagIfUnchanged` (`AND versionFlag = <the flag read>`; the retired value 2 counts as
+  current), added in #2351; RPC `curate` and v2's `PUT …/curation-status` share it, and v2 answers a lost race by the
+  state now stored (`archived`: 200; `published`: 409 `curation-transition`). Tests: `DocumentCurationRowSqlTest`
+  (`Oracle_IT`, Oracle and PostgreSQL) and the race tests of `CurationStatusResourceTest` (PostgreSQL).
+- **The curator's publish follows both rules** (`DbDriver.publishDirectly`, v1 `PUT /api/v1/publications/{id}/publish`
+  and the legacy v0 publication resource; API v2 step 4b). Its precondition, not a single value read, is the
+  condition: per version, `UPDATE … SET versionFlag = Published WHERE id = ? AND privacy = 0 AND versionFlag IN
+  (Archived, Published)`, one row expected, then the version's XML row is deleted; a version made private or
+  un-archived after the check matches no row, and the whole publish (every version's update and delete) rolls back
+  in `DBTopLevel.publishDirectly`'s transaction. It writes `versionFlag` only, never `privacy`. Tests:
+  `PublishDirectlySqlTest` (`Oracle_IT`, Oracle and PostgreSQL) and `PublishModelsTest` (PostgreSQL, with the race).
+- **A check done at read time is repeated in the `UPDATE`.** The RPC sharing calls (`DbDriver.groupSetPrivate`,
+  `groupSetPublic`, `groupAddUser`, `groupRemoveUser`) refuse a published version in `permissionInit`; their final
+  `UPDATE … SET privacy` also carries `AND versionFlag <> Published` (`updatePrivacyUnlessPublished`, bind
+  parameters) and checks the row count, so an owner's sharing change that loses the race to a curator's publish is
+  refused ("Cannot change permission of PUBLISHED documents") instead of leaving the version published and not
+  public. Tests: `SharingPublishRaceTest` (PostgreSQL) and `PublishDirectlySqlTest` (`Oracle_IT`).
+- **`privacy` is a group id from the key sequence**: read it as a long (or `BigDecimal`), never an int, which can
+  wrap a group id to 0 (public).
 
 ### Event log (vc_eventlog)
 
@@ -653,6 +683,16 @@ step 3a (#2334); the cleanup job in step 3c; nothing writes it until 3b (sched).
   most once a minute (`EventLossLog`), and the status commits without it. The savepoint is what makes this work on
   PostgreSQL, where a failed statement aborts the transaction (without it the commit silently rolls the status back).
   A refused (done-row) update writes no event.
+- **A slow event insert fails too.** The job-event insert, and no other statement of the status write, has a query
+  timeout (`vcell.eventlog.insertTimeoutSeconds`, default 2 s; proposal §3.7, approved 2026-12-01), so a lock wait on
+  `vc_eventlog` or on the owner's `vc_userinfo` row (DDL, a cascading user delete) cannot hold the job row's lock and
+  sched's per-job monitor. A timeout is a lost event like any other. It surfaces as `ORA-01013`
+  (`SQLTimeoutException`) on Oracle, which undoes the statement alone, and as SQLState `57014` on PostgreSQL, which
+  aborts the transaction until the rollback to the savepoint (`SchedEventLogSqlTest` shows both). **On Oracle a
+  cancel interrupts a lock wait only as an out-of-band break**: with `DISABLE_OOB=ON` (server `sqlnet.ora`), the
+  client's `oracle.net.disableOob`, or a network path that drops TCP urgent data, the timeout never fires and the
+  insert waits as before (proposal §3.7). A late or stray cancel never fails the status write: with breaks off and
+  in 300-write races around the timeout on both databases, every status committed (proposal §3.7, R1 and R2).
 - **The owner comes from the database.** The job-event insert is one `INSERT ... SELECT` from `vc_simulation`, so the
   event reaches `vc_simulation.ownerRef` whatever user the status names, and a simulation deleted meanwhile inserts
   nothing (no foreign key to `vc_simulation`, so never ORA-02291). Other writers pass an explicit owner, or `NULL`
@@ -1261,7 +1301,14 @@ SELECT (SELECT COUNT(*) FROM dba_tables  WHERE owner = 'VCELL' AND table_name = 
 EXIT
 ```
 
-### `vc_announcement` (API v2 Phase 5 step 7): **NOT APPLIED — needs the lead architect's go**
+### `vc_announcement` (API v2 Phase 5 step 7): **APPLIED 2026-12-01**
+
+Applied by the lead architect on 2026-12-01 (13:33 EST) through the SYSDBA route (`ORCLPDB1`, Oracle 19c SE2):
+created `VC_ANNOUNCEMENT` (`ID NUMBER NOT NULL`, `SERVERID VARCHAR2(20) NOT NULL`, `MESSAGE VARCHAR2(4000) NOT NULL`,
+`UPDATEDATE DATE NOT NULL`), its primary key `SYS_C0020102` and the unique index `ANNOUNCEMENT_SITE (SERVERID)`, all
+`VALID` in `USERS`; `SELECT, INSERT, UPDATE, DELETE` granted to `VCELL_ROLE`. The output matched the rehearsal. With
+`vc_eventlog` also applied, an image with step 7 may reach dev (run-control design §3.8). To undo (only before an image
+with step 7 reaches a site): the undo script below.
 
 The announcement's table, its unique index and the grant (design §3.2's `announcement` row, §3.8). Java definition:
 `cbit.vcell.modeldb.AnnouncementTable`, registered in `SQLCreateAllTables` after `EventLogTable`; SQL:
@@ -1277,7 +1324,7 @@ A new table, so additive (rule 1); prod's release never reads or writes it, and 
 extra tables. It has no foreign key, so it can neither block nor be blocked by a delete prod makes (rule 3). The index
 is built on an empty table, so a plain build (prod is 19c SE2: no `ONLINE`). **Apply before any image with step 7 serves #9–#11
 on a site** (`vc_eventlog` above is already applied); without it `GET /api/v2/announcement` and the admin
-endpoints answer `500`.
+endpoints answer `500`. (Applied 2026-12-01, above.)
 
 Rehearsed 2026-12-01 on `gvenzl/oracle-free:23-slim-faststart` (banner: Oracle AI Database 26ai Free Release
 23.26.4.0.0) as SYSDBA with `FREEPDB1`: `vcell_role` and a `vcell_service` holding only that role, with the README's
@@ -1419,7 +1466,30 @@ SELECT (SELECT COUNT(*) FROM dba_tables  WHERE owner = 'VCELL' AND table_name = 
 EXIT
 ```
 
-### AccessPolicy geometry and image lookups: **index check PENDING — no DDL proposed yet**
+### AccessPolicy geometry and image lookups: **CHECKED 2026-12-01: prod has all five; no DDL**
+
+Run by the lead architect on 2026-12-01 (13:32 EST), as SYSDBA inside the `oracle-database` container, on prod
+(Oracle 19c SE2, `ORCLPDB1`), with the read-only script below unchanged. Prod has one `VALID`, `VISIBLE`, nonunique
+index leading with each of the five lookup columns, so every lookup counted `1`:
+
+| Prod's index (`VCELL`) | Table (column) |
+|---|---|
+| `VC_BMSIMCONT_SIMCONTEXTREF` | `VC_BIOMODELSIMCONTEXT(SIMCONTEXTREF)` |
+| `GEOM_IMAGEREF` | `VC_GEOMETRY(IMAGEREF)` |
+| `MATHDESC_GEOMREF` | `VC_MATH(GEOMETRYREF)` |
+| `VC_MATHMODEL_MATHREF` | `VC_MATHMODEL(MATHREF)` |
+| `VC_SIMCONTEXT_GEOMETRYREF` | `VC_SIMCONTEXT(GEOMETRYREF)` |
+
+**No DDL is needed**, and none is proposed. Table sizes at the check (rows / MB): `VC_BIOMODELSIMCONTEXT` 203,775 / 6;
+`VC_GEOMETRY` 103,738 / 26; `VC_IMAGE` 21,978 / 5; `VC_MATH` 186,579 / 248; `VC_MATHMODEL` 24,097 / 29;
+`VC_SIMCONTEXT` 175,994 / 167.
+
+**The hard precondition for Phase 4 steps 3 and 5 is met:** endpoints #5–#8 and #13 may use `canReadGeometry` and
+`canReadImage`. `SQLCreateAllTables` now declares the three indexes it lacked, under prod's names
+(`vc_bmsimcont_simcontextref`, `vc_simcontext_geometryref`, `vc_mathmodel_mathref`), so new and test databases
+(`init.sql`) match prod; `geom_imageref` and `mathdesc_geomref` were already declared. `AccessPolicySqlTest`'s
+PostgreSQL plans now use the declared indexes (no test-only ones), with a control that drops the three. The record of
+the check follows unchanged; where it says three lookups have no declared index, that was before this entry.
 
 `AccessPolicy.canReadGeometry` / `canReadImage` (Phase 4 design Q-1, step 2b) decide in two steps:
 1. **The object's own row.** One primary-key lookup on `vc_geometry` or `vc_image`, readable by its own owner, privacy

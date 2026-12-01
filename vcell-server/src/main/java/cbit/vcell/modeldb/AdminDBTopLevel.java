@@ -47,6 +47,8 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
     private SimulationJobQueryDbDriver jobQueryDB = null;
     private final SimRunRequestDbDriver runRequestDB = new SimRunRequestDbDriver();
     private final EventLogDbDriver eventLogDB;
+    /** the job-event insert's query timeout, {@code vcell.eventlog.insertTimeoutSeconds} (default 2; proposal §3.7) */
+    private final int jobEventInsertTimeoutSeconds;
     private final AnnouncementDbDriver announcementDB = new AnnouncementDbDriver();
     /** lost events, logged at ERROR at most once a minute per process (docs/sched-event-log-proposal.md §3.7) */
     static final EventLossLog EVENT_LOSS_LOG = new EventLossLog(lg, 60_000L, System::currentTimeMillis);
@@ -69,6 +71,7 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
         jobDB = new SimulationJobDbDriver(aConFactory.getDatabaseSyntax());
         jobQueryDB = new SimulationJobQueryDbDriver(aConFactory.getDatabaseSyntax());
         eventLogDB = new EventLogDbDriver(aConFactory.getDatabaseSyntax());
+        jobEventInsertTimeoutSeconds = EventLogDbDriver.insertTimeoutSecondsFromProperties();
     }
 
 
@@ -1818,6 +1821,13 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
      * statement by itself, and the same code runs on both. {@code releaseSavepoint} is not called (Oracle's driver does
      * not support it); the commit releases it. No event, no savepoint.
      *
+     * <p>The insert has a query timeout ({@code vcell.eventlog.insertTimeoutSeconds}, default 2 s): a slow insert (a
+     * lock wait on {@code vc_eventlog} or on the owner's {@code vc_userinfo} row, DDL on the table, a slow tablespace)
+     * would otherwise hold the job row's lock, and sched's per-job monitor, for as long as it takes. A timeout is a
+     * failure like any other: rolled back to the savepoint, counted, and the status commits. On Oracle it is
+     * {@code ORA-01013} ({@code SQLTimeoutException}) and undoes the statement; on PostgreSQL it is SQLState
+     * {@code 57014} and aborts the transaction until the rollback to the savepoint.
+     *
      * <p>Only a failure of the rollback to the savepoint itself (a broken connection) propagates, and then the caller
      * rolls back the whole transaction as for any other failure.
      */
@@ -1828,7 +1838,8 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
         KeyValue simKey = status.getVCSimulationIdentifier().getSimulationKey();
         Savepoint savepoint = con.setSavepoint();
         try {
-            int rows = eventLogDB.insertJobEvent(con, conFactory.getKeyFactory(), simKey, status.getServerID(), event);
+            int rows = eventLogDB.insertJobEvent(con, conFactory.getKeyFactory(), simKey, status.getServerID(), event,
+                    jobEventInsertTimeoutSeconds);
             if(rows == 0 && lg.isDebugEnabled()){
                 lg.debug("no event for " + event.subject() + ": simulation " + simKey + " no longer exists");
             }

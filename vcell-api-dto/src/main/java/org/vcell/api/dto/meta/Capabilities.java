@@ -51,6 +51,25 @@ public record Capabilities(
     public static final String FEATURE_SIMULATIONS_RUNS = "simulations.runs";
 
     /**
+     * {@code GET} and {@code PUT /api/v2/biomodels/{bioModelId}/curation-status} and the same for MathModels
+     * (docs/api-v2-database-families-design.md §2.1 #9-#12, build step 4a).
+     */
+    public static final String FEATURE_DOCUMENTS_CURATION = "documents.curation";
+
+    /**
+     * {@code GET /api/v2/geometries/{geometryId}/referencing-documents} and
+     * {@code GET /api/v2/field-data/{fieldDataId}/referencing-documents} (docs/api-v2-database-families-design.md §2.1
+     * #13, #14, build step 5).
+     */
+    public static final String FEATURE_DOCUMENTS_REFERENCES = "documents.references";
+
+    /**
+     * {@code GET /api/v2/biomodels/{bioModelId}/geometries} and {@code GET /api/v2/mathmodels/{mathModelId}/geometries}
+     * (docs/api-v2-database-families-design.md §2.1 #15, #16, build step 5).
+     */
+    public static final String FEATURE_DOCUMENTS_GEOMETRIES = "documents.geometries";
+
+    /**
      * {@code GET /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info}: a dataset's metadata (area
      * {@code data}; docs/api-v2-dataset-metadata-design.md §5.1, §8 step 6).
      */

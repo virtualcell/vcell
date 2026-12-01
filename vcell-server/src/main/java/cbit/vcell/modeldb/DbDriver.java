@@ -75,33 +75,181 @@ public abstract class DbDriver {
         this.keyFactory = keyFactory;
     }
 
-    public static void publishDirectly(Connection con, KeyValue[] publishTheseBiomodels, KeyValue[] publishTheseMathmodels, User user, DatabaseSyntax databaseSyntax) throws SQLException, DataAccessException{
+    /**
+     * A curator's publish of a publication's BioModel and MathModel versions: v1 {@code PUT /api/v1/publications/{id}/publish}
+     * and the legacy v0 publication resource (docs/api-v2-database-families-design.md §2.7, "The curator path", Q-2).
+     * The caller must hold {@code publicationEditors} in the database; {@link #publishVersions} then publishes. The
+     * caller's transaction ({@code DBTopLevel.publishDirectly}) commits it all or rolls it all back.
+     */
+    public static void publishDirectly(Connection con, KeyValue publicationKey, KeyValue[] publishTheseBiomodels, KeyValue[] publishTheseMathmodels, User user, DatabaseSyntax databaseSyntax) throws SQLException, DataAccessException{
         TreeMap<SpecialUser.SPECIAL_CLAIM, TreeMap<User, String>> specialUsers = getSpecialUsers(user, con, databaseSyntax);
         TreeMap<User, String> usersAllowedToModifyPublications = specialUsers.get(SpecialUser.SPECIAL_CLAIM.publicationEditors);
         if(usersAllowedToModifyPublications == null || !usersAllowedToModifyPublications.containsKey(user)){
-            throw new DataAccessException("User " + user.getName() + " does not have permission to publish directly");
+            throw new PermissionException("User " + user.getName() + " does not have permission to publish directly");
         }
-        if(publishTheseBiomodels != null && publishTheseBiomodels.length > 0){
-            String sql = "UPDATE " + BioModelTable.table.getTableName() +
-                    " SET " + BioModelTable.table.privacy.getUnqualifiedColName() + "=" + GroupAccess.GROUPACCESS_ALL.toString() +
-                    " WHERE " + BioModelTable.table.id.getUnqualifiedColName() + " IN (" + StringUtils.join(publishTheseBiomodels, ',') + ")";
-            if(lg.isTraceEnabled()) lg.trace(sql);
-            updateCleanSQL(con, sql);
-            sql = "UPDATE " + BioModelTable.table.getTableName() + " SET " + BioModelTable.table.versionFlag.getUnqualifiedColName() + "=" + VersionFlag.Published.getIntValue() +
-                    " WHERE " + BioModelTable.table.id.getUnqualifiedColName() + " IN (" + StringUtils.join(publishTheseBiomodels, ',') + ")";
-            if(lg.isTraceEnabled()) lg.trace(sql);
-            updateCleanSQL(con, sql);
+        publishVersions(con, publicationKey, publishTheseBiomodels, publishTheseMathmodels);
+    }
+
+    /**
+     * Publishes the listed versions of a publication, all or nothing (design §2.7, steps 2-5):
+     * <ol>
+     * <li>every key must be linked to the publication ({@code vc_publicationmodellink}); any other key refuses the
+     * whole request;</li>
+     * <li>every version must be archived (or already published) and public; any that is not refuses the whole
+     * request, with a message naming each version and what it lacks;</li>
+     * <li>each version's {@code UPDATE} carries the same precondition ({@code privacy = 0 AND versionFlag IN
+     * (Archived, Published)}) and must change exactly one row: a version made private or un-archived after the check
+     * refuses the request (thrown, so the caller rolls everything back);</li>
+     * <li>each version's cached VCML row is deleted (docs/database-design-patterns.md, "Cached VCML").</li>
+     * </ol>
+     * Only {@code versionFlag} is written: {@code privacy} already has to be public. Nothing is committed here; on a
+     * {@link DataAccessException} the caller rolls back. Values are bind parameters, and versions are updated in key
+     * order, so two publishes lock rows in the same order.
+     *
+     * @throws ObjectNotFoundException if there is no such publication
+     * @throws PublishRefusedException if any version is refused (the caller must then commit nothing)
+     */
+    static void publishVersions(Connection con, KeyValue publicationKey, KeyValue[] publishTheseBiomodels, KeyValue[] publishTheseMathmodels) throws SQLException, DataAccessException{
+        if(publicationKey == null){
+            throw new IllegalArgumentException("publication key is required");
         }
-        if(publishTheseMathmodels != null && publishTheseMathmodels.length > 0){
-            String sql = "UPDATE " + MathModelTable.table.getTableName() +
-                    " SET " + MathModelTable.table.privacy.getUnqualifiedColName() + "=" + GroupAccess.GROUPACCESS_ALL.toString() +
-                    " WHERE " + MathModelTable.table.id.getUnqualifiedColName() + " IN (" + StringUtils.join(publishTheseMathmodels, ',') + ")";
-            if(lg.isTraceEnabled()) lg.trace(sql);
-            updateCleanSQL(con, sql);
-            sql = "UPDATE " + MathModelTable.table.getTableName() + " SET " + MathModelTable.table.versionFlag.getUnqualifiedColName() + "=" + VersionFlag.Published.getIntValue() +
-                    " WHERE " + MathModelTable.table.id.getUnqualifiedColName() + " IN (" + StringUtils.join(publishTheseMathmodels, ',') + ")";
-            if(lg.isTraceEnabled()) lg.trace(sql);
-            updateCleanSQL(con, sql);
+        long pubKey = new BigDecimal(publicationKey.toString()).longValueExact();
+        TreeSet<Long> linkedBioModels = new TreeSet<>();
+        TreeSet<Long> linkedMathModels = new TreeSet<>();
+        readPublicationModelLinks(con, pubKey, linkedBioModels, linkedMathModels);
+
+        List<String> refusals = new ArrayList<>();
+        TreeSet<Long> bioModels = keysLinkedToPublication("BioModel", publishTheseBiomodels, linkedBioModels, pubKey, refusals);
+        TreeSet<Long> mathModels = keysLinkedToPublication("MathModel", publishTheseMathmodels, linkedMathModels, pubKey, refusals);
+        refuseIfAny(pubKey, refusals);
+
+        for(long key : bioModels){
+            checkPublishable(con, BioModelTable.table, "BioModel", key, refusals);
+        }
+        for(long key : mathModels){
+            checkPublishable(con, MathModelTable.table, "MathModel", key, refusals);
+        }
+        refuseIfAny(pubKey, refusals);
+
+        for(long key : bioModels){
+            publishVersion(con, BioModelTable.table, "BioModel", key,
+                    BioModelXMLTable.table.getTableName(), BioModelXMLTable.table.bioModelRef.getUnqualifiedColName());
+        }
+        for(long key : mathModels){
+            publishVersion(con, MathModelTable.table, "MathModel", key,
+                    MathModelXMLTable.table.getTableName(), MathModelXMLTable.table.mathModelRef.getUnqualifiedColName());
+        }
+    }
+
+    /** The BioModel and MathModel keys linked to a publication; {@link ObjectNotFoundException} if there is no such publication. */
+    private static void readPublicationModelLinks(Connection con, long pubKey, Set<Long> bioModels, Set<Long> mathModels) throws SQLException, ObjectNotFoundException{
+        String pubSql = "SELECT COUNT(*) FROM " + PublicationTable.table.getTableName()
+                + " WHERE " + PublicationTable.table.id.getUnqualifiedColName() + " = ?";
+        try(PreparedStatement ps = con.prepareStatement(pubSql)){
+            ps.setLong(1, pubKey);
+            try(ResultSet rs = ps.executeQuery()){
+                if(!rs.next() || rs.getInt(1) == 0){
+                    throw new ObjectNotFoundException("publication " + pubKey + " not found");
+                }
+            }
+        }
+        PublicationModelLinkTable link = PublicationModelLinkTable.table;
+        String linkSql = "SELECT " + link.bioModelRef.getUnqualifiedColName() + ", " + link.mathModelRef.getUnqualifiedColName()
+                + " FROM " + link.getTableName() + " WHERE " + link.pubRef.getUnqualifiedColName() + " = ?";
+        try(PreparedStatement ps = con.prepareStatement(linkSql)){
+            ps.setLong(1, pubKey);
+            try(ResultSet rs = ps.executeQuery()){
+                while(rs.next()){
+                    long bm = rs.getLong(1);
+                    if(!rs.wasNull()) bioModels.add(bm);
+                    long mm = rs.getLong(2);
+                    if(!rs.wasNull()) mathModels.add(mm);
+                }
+            }
+        }
+    }
+
+    /** The requested keys, without duplicates and in key order; a key not linked to the publication adds a refusal. */
+    private static TreeSet<Long> keysLinkedToPublication(String typeName, KeyValue[] requested, Set<Long> linked, long pubKey, List<String> refusals){
+        TreeSet<Long> keys = new TreeSet<>();
+        if(requested == null){
+            return keys;
+        }
+        for(KeyValue key : requested){
+            Long value = null;
+            try {
+                value = (key == null) ? null : new BigDecimal(key.toString()).longValueExact();
+            } catch(ArithmeticException e){
+                // beyond any stored key, so never linked
+            }
+            if(value == null || !linked.contains(value)){
+                refusals.add(typeName + " " + key + " is not linked to publication " + pubKey);
+            } else {
+                keys.add(value);
+            }
+        }
+        return keys;
+    }
+
+    /** Adds a refusal unless the version exists, is public, and is archived or already published. */
+    private static void checkPublishable(Connection con, VersionTable vTable, String typeName, long key, List<String> refusals) throws SQLException{
+        String sql = "SELECT " + vTable.name.getUnqualifiedColName() + ", " + vTable.privacy.getUnqualifiedColName() + ", "
+                + vTable.versionFlag.getUnqualifiedColName() + " FROM " + vTable.getTableName()
+                + " WHERE " + vTable.id.getUnqualifiedColName() + " = ?";
+        try(PreparedStatement ps = con.prepareStatement(sql)){
+            ps.setLong(1, key);
+            try(ResultSet rs = ps.executeQuery()){
+                if(!rs.next()){
+                    refusals.add(typeName + " " + key + " does not exist");
+                    return;
+                }
+                String name = rs.getString(1);
+                long privacy = rs.getLong(2);   // a group id comes from the key sequence: beyond int range
+                int flag = rs.getInt(3);
+                List<String> lacks = new ArrayList<>();
+                if(flag != VersionFlag.Archived.getIntValue() && flag != VersionFlag.Published.getIntValue()){
+                    lacks.add("is not archived (its owner archives it)");
+                }
+                if(privacy != GroupAccess.GROUPACCESS_ALL.longValue()){
+                    lacks.add("is not public (its owner shares it with everyone)");
+                }
+                if(!lacks.isEmpty()){
+                    refusals.add(typeName + " \"" + name + "\" (" + key + ") " + String.join(" and ", lacks));
+                }
+            }
+        }
+    }
+
+    /**
+     * Sets one version's flag to published, only while it is still public and archived or published (the
+     * precondition is in the {@code UPDATE} itself), and deletes its cached VCML row. Any row count but one means the
+     * version changed after {@link #checkPublishable} read it: thrown, so the caller rolls the whole publish back.
+     */
+    private static void publishVersion(Connection con, VersionTable vTable, String typeName, long key, String xmlTableName, String xmlRefColName) throws SQLException, DataAccessException{
+        int changed = updateBoundSQL(con, publishVersionSql(vTable), UpdateExpectation.ROW_UPDATE_IS_POSSIBLE,
+                VersionFlag.Published.getIntValue(), key, GroupAccess.GROUPACCESS_ALL.intValue(),
+                VersionFlag.Archived.getIntValue(), VersionFlag.Published.getIntValue());
+        if(changed != 1){
+            throw new PublishRefusedException("Cannot publish: " + typeName + " " + key + " was changed (made private, un-archived"
+                    + " or deleted) while it was being published; nothing was published, try again");
+        }
+        String sql = "DELETE FROM " + xmlTableName + " WHERE " + xmlRefColName + " = ?";
+        updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_POSSIBLE, key);
+    }
+
+    /** {@code UPDATE <table> SET versionFlag = ? WHERE id = ? AND privacy = ? AND versionFlag IN (?, ?)}. */
+    static String publishVersionSql(VersionTable vTable){
+        return "UPDATE " + vTable.getTableName() + " SET " + vTable.versionFlag.getUnqualifiedColName() + " = ?"
+                + " WHERE " + vTable.id.getUnqualifiedColName() + " = ?"
+                + " AND " + vTable.privacy.getUnqualifiedColName() + " = ?"
+                + " AND " + vTable.versionFlag.getUnqualifiedColName() + " IN (?, ?)";
+    }
+
+    private static void refuseIfAny(long pubKey, List<String> refusals) throws PublishRefusedException{
+        if(!refusals.isEmpty()){
+            throw new PublishRefusedException("Cannot publish the models of publication " + pubKey + "; nothing was published."
+                    + " A curator publishes only versions linked to the publication (saved with it) that their owners have"
+                    + " archived and made public: " + String.join("; ", refusals));
         }
     }
     
@@ -526,11 +674,14 @@ public abstract class DbDriver {
         }
 
         VersionTable vTable = VersionTable.getVersionTable(vType);
-        String set = vTable.versionFlag.getUnqualifiedColName() + " = " + updatedVersionFlag.getIntValue();
-        String cond = vTable.id.getQualifiedColName() + " = " + vKey;
-        String sql = DatabasePolicySQL.enforceOwnershipUpdate(user, vTable, set, cond);
-        if(lg.isTraceEnabled()) lg.trace(sql);
-        int changed = updateCleanSQL(con, sql);
+        int changed = updateVersionFlagIfUnchanged(con, user, vTable, vKey, dbVersion.getFlag(), updatedVersionFlag);
+        if(changed != 1){
+            // The flag changed after it was read above (e.g. a curator published the version meanwhile): refuse
+            // rather than overwrite it. Nothing has been written; the caller's transaction is rolled back.
+            throw new DataAccessException("Cannot curate " + vType.getTypeName() + " \"" + dbVersion.getName() + "\" (" + vKey
+                    + "): its curation state changed concurrently, try again");
+        }
+        String sql;
 
         //Clear XML
         if(vType.equals(VersionableType.BioModelMetaData)){
@@ -545,6 +696,35 @@ public abstract class DbDriver {
         VCDocumentInfo dbVCDocumentInfo = (VCDocumentInfo) getVersionableInfos(con, user, vType, false, vKey, false, dbSyntax).elementAt(0);
         return dbVCDocumentInfo;
     }
+
+    /**
+     * Sets a document version's {@code versionFlag} to {@code updated}, only if it is still {@code expected} (the flag
+     * the caller read) and the version is {@code user}'s: a compare-and-set, so a curation step never overwrites a
+     * concurrent one (an archive must not turn a curator's concurrent publish back into archived;
+     * docs/database-design-patterns.md, "Cached VCML"). Values are bind parameters.
+     *
+     * @return the number of rows changed: 1, or 0 if the flag (or the owner) no longer matches
+     */
+    static int updateVersionFlagIfUnchanged(Connection con, User user, VersionTable vTable, KeyValue vKey,
+                                            VersionFlag expected, VersionFlag updated) throws SQLException{
+        String set = vTable.versionFlag.getUnqualifiedColName() + " = ?";
+        long key = new BigDecimal(vKey.toString()).longValueExact();
+        if(expected.isCurrent()){
+            // VersionFlag.fromInt reads the retired value 2 (UNREACHABLE) as Current, so a row holding 2 matches too,
+            // as it did before this condition existed
+            String cond = vTable.id.getQualifiedColName() + " = ? AND " + vTable.versionFlag.getQualifiedColName() + " IN (?, ?)";
+            String sql = DatabasePolicySQL.enforceOwnershipUpdate(user, vTable, set, cond);
+            return updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_POSSIBLE,
+                    updated.getIntValue(), key, VersionFlag.Current.getIntValue(), UNREACHABLE_VERSION_FLAG);
+        }
+        String cond = vTable.id.getQualifiedColName() + " = ? AND " + vTable.versionFlag.getQualifiedColName() + " = ?";
+        String sql = DatabasePolicySQL.enforceOwnershipUpdate(user, vTable, set, cond);
+        return updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_POSSIBLE,
+                updated.getIntValue(), key, expected.getIntValue());
+    }
+
+    /** The retired {@code versionFlag} value 2, which {@link VersionFlag#fromInt} reads as {@link VersionFlag#Current}. */
+    static final int UNREACHABLE_VERSION_FLAG = 2;
 
     public static ExternalDataIdentifier saveFieldDataEDI(Connection con, KeyFactory keyFactory, User user,
                                                                FieldDataExternalDataIDEntry entry) throws SQLException, DataAccessException {
@@ -1953,24 +2133,27 @@ public abstract class DbDriver {
             newHash = GroupAccess.calculateHash(kvArr, hiddenArr);
         }
         //
-        BigDecimal updatedGroupID = null;
-        //
-        // See if the newly calculated hash is present in the database GroupTable
-        // indicating a group we can reuse by reference
-        //
-        String sql = "SELECT groupid FROM " + GroupTable.table.getTableName() + " WHERE groupMemberHash = " + newHash.toString();
-        java.sql.Statement stmt = con.createStatement();
-        try {
-            java.sql.ResultSet rset = stmt.executeQuery(sql);
-            if(rset.next()){ //There may be more than one, just get the first, all have the same groupid and hash
-                //Group already exists,Re-Use the groupid, we don't have to make a new group
-                updatedGroupID = rset.getBigDecimal(GroupTable.table.groupid.toString());
+        // the new member set: userAddToGroup plus the current members (the rows inserted below for a new group)
+        Set<GroupMember> newMembers = new HashSet<>();
+        newMembers.add(GroupMember.of(userAddToGroup, isHiddenFromOwner));
+        if(currentVersion.getGroupAccess() instanceof GroupAccessSome){
+            GroupAccessSome currentGroup = (GroupAccessSome) currentVersion.getGroupAccess();
+            User[] normalUsers = currentGroup.getNormalGroupMembers();
+            for(int i = 0; normalUsers != null && i < normalUsers.length; i += 1){
+                newMembers.add(GroupMember.of(normalUsers[i], false));
             }
-        } finally {
-            stmt.close();
+            User[] hiddenUsers = currentGroup.getHiddenGroupMembers();
+            for(int i = 0; hiddenUsers != null && i < hiddenUsers.length; i += 1){
+                newMembers.add(GroupMember.of(hiddenUsers[i], true));
+            }
         }
         //
-        // If hash wasn't found in db, make a new group, leave the old group alone
+        // Reuse an existing group only if its members match the new member set exactly
+        //
+        BigDecimal updatedGroupID = findGroupWithExactMembers(con, newHash, newMembers);
+        String sql = null;
+        //
+        // If no group has exactly these members, make a new group, leave the old group alone
         //
         if(updatedGroupID == null){
             // Create new Group id
@@ -2023,14 +2206,12 @@ public abstract class DbDriver {
             }
         }
         //Update the vTable to point to the new Group
-        String set = vTable.privacy.getUnqualifiedColName() + " = " + updatedGroupID;
-        String cond = vTable.id.getQualifiedColName() + " = " + vKey;
-        //" AND " + vTable.ownerRef.getQualifiedColName() + " = " + owner.getID();
-        sql = DatabasePolicySQL.enforceOwnershipUpdate(owner, vTable, set, cond);
-//lg.info(sql);
-        int numRowsProcessed = updateCleanSQL(con, sql);
+        // the flag condition: a version published since permissionInit read it is not changed (a curator's publish
+        // between the read and this update); docs/database-design-patterns.md, "Cached VCML"
+        int numRowsProcessed = updatePrivacyUnlessPublished(con, owner, vTable, vKey, updatedGroupID);
 
         if(numRowsProcessed != 1){
+            refuseIfPublished(con, vTable, vKey);
             //
             // check if update failed
             //
@@ -2089,20 +2270,25 @@ public abstract class DbDriver {
         BigDecimal updatedGroupID = null;
         String sql = null;
         //
-        // lookup the pre-existing group using the hash calculated above.
+        // look up a pre-existing group with exactly the remaining members (the hash above narrows the search).
         //
         if(newHash != null){
-            sql = "SELECT groupid FROM " + GroupTable.table.getTableName() + " WHERE groupMemberHash = " + newHash.toString();
-            java.sql.Statement stmt = con.createStatement();
-            try {
-                java.sql.ResultSet rset = stmt.executeQuery(sql);
-                if(rset.next()){
-                    //Group already exists,Re-Use
-                    updatedGroupID = rset.getBigDecimal(GroupTable.table.groupid.toString());
+            // the remaining member set (the rows re-added below for a new group); reuse a group only if its
+            // members match it exactly
+            Set<GroupMember> newMembers = new HashSet<>();
+            User[] normalUsers = currentGroup.getNormalGroupMembers();
+            for(int i = 0; normalUsers != null && i < normalUsers.length; i += 1){
+                if(!(normalUsers[i].compareEqual(userRemoveFromGroup)) || isHiddenFromOwner){
+                    newMembers.add(GroupMember.of(normalUsers[i], false));
                 }
-            } finally {
-                stmt.close();
             }
+            User[] hiddenUsers = currentGroup.getHiddenGroupMembers();
+            for(int i = 0; hiddenUsers != null && i < hiddenUsers.length; i += 1){
+                if(!(hiddenUsers[i].compareEqual(userRemoveFromGroup)) || !isHiddenFromOwner){
+                    newMembers.add(GroupMember.of(hiddenUsers[i], true));
+                }
+            }
+            updatedGroupID = findGroupWithExactMembers(con, newHash, newMembers);
         } else {
             //
             // user was last user in group, new group is the Private Group (AccessNone), groupID is predefined.
@@ -2152,14 +2338,12 @@ public abstract class DbDriver {
             }
         }
         //
-        String set = vTable.privacy.getUnqualifiedColName() + " = " + updatedGroupID;
-        String cond = vTable.id.getQualifiedColName() + " = " + vKey;
-        //" AND " + vTable.ownerRef.getQualifiedColName() + " = " + owner.getID();
-        sql = DatabasePolicySQL.enforceOwnershipUpdate(owner, vTable, set, cond);
-//lg.info(sql);
-        int numRowsProcessed = updateCleanSQL(con, sql);
+        // the flag condition: a version published since permissionInit read it is not changed (a curator's publish
+        // between the read and this update); docs/database-design-patterns.md, "Cached VCML"
+        int numRowsProcessed = updatePrivacyUnlessPublished(con, owner, vTable, vKey, updatedGroupID);
 
         if(numRowsProcessed != 1){
+            refuseIfPublished(con, vTable, vKey);
             //
             // check if update failed, or just already updated
             //
@@ -2190,12 +2374,11 @@ public abstract class DbDriver {
 
         BigDecimal updatedGroupID = GroupAccess.GROUPACCESS_NONE;
         VersionTable vTable = VersionTable.getVersionTable(vType);
-        String set = vTable.privacy.getUnqualifiedColName() + " = " + updatedGroupID;
-        String cond = vTable.id.getQualifiedColName() + " = " + vKey;
-        String sql = DatabasePolicySQL.enforceOwnershipUpdate(owner, vTable, set, cond);
-//lg.info(sql);
-        int numRowsProcessed = updateCleanSQL(con, sql);
+        // the flag condition: a version published since permissionInit read it is not changed (a curator's publish
+        // between the read and this update); docs/database-design-patterns.md, "Cached VCML"
+        int numRowsProcessed = updatePrivacyUnlessPublished(con, owner, vTable, vKey, updatedGroupID);
         if(numRowsProcessed != 1){
+            refuseIfPublished(con, vTable, vKey);
             //
             // check if update failed, or just already updated
             //
@@ -2226,13 +2409,11 @@ public abstract class DbDriver {
 
         BigDecimal updatedGroupID = GroupAccess.GROUPACCESS_ALL;
         VersionTable vTable = VersionTable.getVersionTable(vType);
-        String set = vTable.privacy.getUnqualifiedColName() + " = " + updatedGroupID;
-        String cond = vTable.id.getQualifiedColName() + " = " + vKey;
-        //" AND " + vTable.ownerRef.getQualifiedColName() + " = " + owner.getID();
-        String sql = DatabasePolicySQL.enforceOwnershipUpdate(owner, vTable, set, cond);
-//lg.info(sql);
-        int numRowsProcessed = updateCleanSQL(con, sql);
+        // the flag condition: a version published since permissionInit read it is not changed (a curator's publish
+        // between the read and this update); docs/database-design-patterns.md, "Cached VCML"
+        int numRowsProcessed = updatePrivacyUnlessPublished(con, owner, vTable, vKey, updatedGroupID);
         if(numRowsProcessed != 1){
+            refuseIfPublished(con, vTable, vKey);
             //
             // check if update failed, or just already updated
             //
@@ -2434,6 +2615,76 @@ public abstract class DbDriver {
         return bNameUsed;
     }
 
+
+    /**
+     * The sharing calls' final write ({@code groupSetPrivate}, {@code groupSetPublic}, {@code groupAddUser},
+     * {@code groupRemoveUser}): sets the version's {@code privacy} unless it is published by now. {@code permissionInit}
+     * refuses a published version at read time; this condition closes the race with a curator's publish between that
+     * read and this update, so a version never ends up published and not public. Bind parameters.
+     *
+     * @return the number of rows changed: 1, or 0 if the version is published (or not the owner's, or gone)
+     */
+    static int updatePrivacyUnlessPublished(Connection con, User owner, VersionTable vTable, KeyValue vKey, BigDecimal privacy) throws SQLException{
+        String set = vTable.privacy.getUnqualifiedColName() + " = ?";
+        String cond = vTable.id.getQualifiedColName() + " = ? AND " + vTable.versionFlag.getQualifiedColName() + " <> ?";
+        String sql = DatabasePolicySQL.enforceOwnershipUpdate(owner, vTable, set, cond);
+        return updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_EXPECTED,
+                privacy, new BigDecimal(vKey.toString()).longValueExact(), VersionFlag.Published.getIntValue());
+    }
+
+    /** After a sharing update changed no row: if the version is published by now, the refusal {@code permissionInit} gives. */
+    private static void refuseIfPublished(Connection con, VersionTable vTable, KeyValue vKey) throws SQLException, DataAccessException{
+        String sql = "SELECT " + vTable.versionFlag.getUnqualifiedColName() + " FROM " + vTable.getTableName()
+                + " WHERE " + vTable.id.getUnqualifiedColName() + " = ?";
+        try(PreparedStatement ps = con.prepareStatement(sql)){
+            ps.setLong(1, new BigDecimal(vKey.toString()).longValueExact());
+            try(ResultSet rs = ps.executeQuery()){
+                if(rs.next() && rs.getInt(1) == VersionFlag.Published.getIntValue()){
+                    throw new DataAccessException("Cannot change permission of PUBLISHED documents");
+                }
+            }
+        }
+    }
+
+    /** One {@code vc_group} member row: {@code (userRef, isHiddenFromOwner)}. */
+    record GroupMember(long userRef, boolean hiddenFromOwner){
+        static GroupMember of(User user, boolean hiddenFromOwner){
+            return new GroupMember(new BigDecimal(user.getID().toString()).longValueExact(), hiddenFromOwner);
+        }
+    }
+
+    /**
+     * A sharing group is reused only when its members match exactly. Returns the id of a {@code vc_group} group
+     * whose member rows are exactly {@code members}, or null if there is none (the caller then creates a new group).
+     * The member hash only narrows the search: every group with that hash is read, its full set of
+     * {@code (userRef, isHiddenFromOwner)} rows is compared with {@code members}, and the lowest matching group id is
+     * returned. Bind parameters.
+     */
+    static BigDecimal findGroupWithExactMembers(Connection con, BigDecimal memberHash, Set<GroupMember> members) throws SQLException{
+        GroupTable t = GroupTable.table;
+        String sql = "SELECT " + t.groupid.getUnqualifiedColName() + "," + t.userRef.getUnqualifiedColName() + ","
+                + t.isHiddenFromOwner.getUnqualifiedColName() + " FROM " + t.getTableName()
+                + " WHERE " + t.groupMemberHash.getUnqualifiedColName() + " = ?"
+                + " ORDER BY " + t.groupid.getUnqualifiedColName();
+        Map<Long, List<GroupMember>> candidates = new LinkedHashMap<>();
+        try(PreparedStatement ps = con.prepareStatement(sql)){
+            ps.setBigDecimal(1, memberHash);
+            try(ResultSet rs = ps.executeQuery()){
+                while(rs.next()){
+                    long groupId = rs.getLong(1);
+                    candidates.computeIfAbsent(groupId, id -> new ArrayList<>())
+                            .add(new GroupMember(rs.getLong(2), rs.getInt(3) == 1));
+                }
+            }
+        }
+        for(Map.Entry<Long, List<GroupMember>> candidate : candidates.entrySet()){
+            List<GroupMember> rows = candidate.getValue();
+            if(rows.size() == members.size() && new HashSet<>(rows).equals(members)){
+                return BigDecimal.valueOf(candidate.getKey());
+            }
+        }
+        return null;
+    }
 
     private static Version permissionInit(Connection con, DatabaseSyntax dbSyntax, VersionableType vType, KeyValue vKey, User user) throws DataAccessException, SQLException{
 

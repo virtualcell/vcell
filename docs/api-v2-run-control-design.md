@@ -957,7 +957,8 @@ leave open (defaults taken; the lead architect may overturn any):
   path (`SimDataServer`) gets no writer (§3.2). `humanReadableData`, open since step 4, is still not carried.
 - **`vc_announcement`** (§3.2's `announcement` row): `id`, `serverID` (unique index `announcement_site`: one row per
   site, so dev's announcement never shows on prod), `message VARCHAR2(4000)`, `updateDate`; no foreign key, no author
-  column (the request log records who). DDL: `database-design-patterns.md`, "Shared-database DDL log", **not applied**.
+  column (the request log records who). DDL: `database-design-patterns.md`, "Shared-database DDL log", **applied
+  2026-12-01**.
 - **Announcement text:** required, not blank, at most **1,000 characters**, no control characters except tab, line
   feed and carriage return, no unpaired surrogate (`400 validation-failed`: `required`, `too-long`, `invalid-value` on
   `message`). Each character is then at most 3 bytes of UTF-8, also JSON-escaped, so the text always fits its column and
@@ -972,8 +973,8 @@ leave open (defaults taken; the lead architect may overturn any):
 - **Capabilities.** Phase 5's feature group is **`simulations.runs`** (`Capabilities.FEATURE_SIMULATIONS_RUNS`; the
   name pyvcell #76 checks), listed in `GET /api/v2/capabilities` from this PR on (§4.1). The desktop's step 8a facade
   turns itself on when it sees the group (`Capabilities.FEATURE_SIMULATIONS_RUNS`). `simulation-job` events come from
-  sched (3b); `vc_eventlog` is applied (2026-12-01), and `vc_announcement` must be applied before an image with this
-  step serves #9–#11.
+  sched (3b); `vc_eventlog` and `vc_announcement` are both applied (2026-12-01), so an image with this step may reach
+  dev.
 - **Review of #2340 (pre-merge), changes.** No path to another user's or another site's events was found. Changed:
   - **One clock and a retention margin.** The cleanup (3c, `EventLogCleanup`) takes its cutoff from the database clock
     (`AdminDBTopLevel.databaseNow()`, what the reader uses), not the JVM's. vcell-rest refuses to start unless
@@ -1007,7 +1008,8 @@ leave open (defaults taken; the lead architect may overturn any):
   run control, status, jobs and events together. An image that lists it must not be deployed to a site until sched there
   writes `simulation-job` events (3b, merged) and `vc_announcement` is applied (`vc_eventlog` already is); otherwise a
   switched client, now including the desktop's step 8a facade, would see no job events, or `500` from the announcement
-  endpoints.
+  endpoints. Both DDL entries are applied (2026-12-01), so step 7 may reach dev; prod still waits for steps 5–7's
+  server release (R3) and the lead architect's permission.
 - **Tests:** `EventLogSqlTest` (Oracle_IT, Oracle and PostgreSQL: late commit and the settle window, a lower id with a
   later date, head/limit/`hasMore`, the time zone, the announcement's transaction, a null-owner event that is not an announcement, the poll's and the head's plans),
   `EventLogPayloadsTest`,
@@ -1360,7 +1362,7 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
 | 4 | DTOs and mappers | `org.vcell.api.dto.simulations`/`events` records, catalogue entries, mappers and round-trip tests; style guide amendments (§1.1 stop action, §9.2 `410`, D-11 rule) | ~700 | built (#2299) |
 | 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients. **Depends on:** #2 and #4–#6 need the reachability check of style §10.4 (`AccessPolicy.canReadResults`), which is built in its own step ahead of Phase 3 (plan §5, "AccessPolicy"; decided 2026-11-30). #1, #3 and #12 (start, stop, request) need only owner/admin checks and can be built before it | ~1,000 | 5a built (#2316): #1, #3, #12 (§2.7), their `403` for reachable callers added in #2319; 5b built (#2326): #2, #4–#6 on `AccessPolicy` (§2.8); §2.9 (#2328) |
 | 6 | Job queries | #7, #8 with keyset paging and admin check; tests | ~500 | built (#2317); indexes applied 2026-12-01 (only `simjob_submit_id` created; database-design-patterns.md DDL log) |
-| 7 | Events endpoint | #9 (cursor, settle, expiry), export pod writer, announcement #10/#11 and `vc_announcement`; tests | ~800 | built (§3.8): #9 with the poll rewritten onto `eventlog_owner_id`, #10, #11, the export writer, `simulations.runs` in capabilities; `vc_announcement` DDL rehearsed, NOT APPLIED (`vc_eventlog` applied 2026-12-01; database-design-patterns.md DDL log) |
+| 7 | Events endpoint | #9 (cursor, settle, expiry), export pod writer, announcement #10/#11 and `vc_announcement`; tests | ~800 | built (§3.8): #9 with the poll rewritten onto `eventlog_owner_id`, #10, #11, the export writer, `simulations.runs` in capabilities; `vc_announcement` DDL applied 2026-12-01, as `vc_eventlog` (database-design-patterns.md DDL log), so step 7 may reach dev |
 | 8 | Desktop | v2 `SimulationController` facade in vcell-apiclient, capability check, document-scoped preload, v2 events with v0 fallback, `410` resync; facade tests. In two PRs: **8a**, the facade over run control and status (#1–#6, #12) with the capability check and preload; **8b**, events plus the jobs dialog (`ViewJobsPanel` → #7) | ~800 | 8a built (#2341; §4.1 "As built in step 8a"): the facade over #1–#6 and #12, the capability check on `simulations.runs` with a developer override, document-scoped preload, polling in place of events; inactive until step 7 lists the group. 8b (v2 events, the jobs dialog, v0 fallback, `410` resync) after step 7 |
 | 9 | vcell-admin CLI | `showjobs` on #8 | ~100 | built (#2336): the Python CLI in `docker/swarm/vcell-admin` (`vcell_admin/showjobs.py`), replacing its v0 `/admin/jobs` call; follows `nextCursor` to `--limit`, table or `--json`; bearer token from `VCELL_API_TOKEN` (the variable `LiveVCInfoContainerRoundTripTest` uses), no login flow; the slurm merge and `--jobId` filter of the v0 command are dropped (`slurmjobs` remains) |
 | 10 | pyvcell (its own repo) | spec additions, regeneration, run-id waits, stop, fallback | ~300 | built (pyvcell #76, on pyvcell `main`; not released, §4.2) |

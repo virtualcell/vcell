@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -86,6 +87,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * because it needs the Oracle image, like {@code SimRunRequestSqlTest}.
  */
 @Tag("Oracle_IT")
+@ResourceLock("jvmDefaultTimeZone") // sets the JVM's default zone; tests that do take this lock
 public class EventLogSqlTest {
 
 	private static final String ORACLE_IMAGE = "gvenzl/oracle-free:23-slim-faststart";
@@ -233,7 +235,8 @@ public class EventLogSqlTest {
 
 		// a simulation that no longer exists: nothing inserted, nothing raised
 		assertEquals(0, driver.insertJobEvent(con, conFactory.getKeyFactory(), key(99), SITE_A,
-				new JobEvent(JobEvent.subjectOf(key(99), 0), "{}")), syntax + ": no simulation, no row");
+				new JobEvent(JobEvent.subjectOf(key(99), 0), "{}"), EventLogDbDriver.DEFAULT_INSERT_TIMEOUT_SECONDS),
+				syntax + ": no simulation, no row");
 		assertEquals(0, eventsOfSubject(con, JobEvent.subjectOf(key(99), 0)).size(), syntax.toString());
 
 		update(con, "DELETE FROM vc_eventlog");

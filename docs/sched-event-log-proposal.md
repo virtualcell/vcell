@@ -341,13 +341,80 @@ event insert needs a savepoint to be undone alone. Oracle undoes a failed statem
 code runs on both. `releaseSavepoint` is not called (Oracle's driver doesn't support it); the commit
 releases it. A write without an event sets no savepoint.
 
+**A slow insert fails too: a 2 s query timeout** (approved by the lead architect 2026-12-01). The savepoint
+covers an insert that fails, not one that is slow: a lock wait (DDL on `vc_eventlog`, a cascading delete of the
+owner's `vc_userinfo` row, which the foreign key check waits for, another session's table lock) or a slow tablespace
+would block while sched holds the job row's lock and the job's state-machine monitor. So the job-event insert, and
+only it, runs with `Statement.setQueryTimeout` of `vcell.eventlog.insertTimeoutSeconds` (`PropertyLoader`, supplied
+as `VCELL_EVENTLOG_INSERTTIMEOUTSECONDS`; default 2; 0 is no timeout; a negative or unreadable value is the
+default). A timeout is handled exactly as any other failure of the insert: rolled back to the savepoint, counted in
+the rate-limited loss log, and the status commits. The job-row SQL keeps no timeout, as before. How it surfaces:
+
+- **Oracle:** `java.sql.SQLTimeoutException`, `ORA-01013: User requested cancel of current operation.` (error
+  code 1013, SQLState `72000`), measured at 2.3-3.0 s. Oracle undoes the cancelled statement alone; the rollback to
+  the savepoint is then a no-op, and the connection stays usable for the commit and for the next write. **The cancel
+  reaches a server that waits for a lock only as an out-of-band break** (TCP urgent data). Measured 2026-12-01 with
+  ojdbc11 23.3 and 23.6: with out-of-band breaks off (the server's `sqlnet.ora` `DISABLE_OOB=ON`, as the
+  `gvenzl/oracle-free` test image ships it, or the client's `oracle.net.disableOob=true`), or through a port forwarder
+  that drops urgent data (Docker Desktop's), neither the timeout nor an explicit `Statement.cancel()` interrupts a
+  lock wait; the insert waits as it did before this change, no worse. Oracle's default is out-of-band breaks on, and
+  a direct or NATed TCP path carries them, but **sched's path to the shared database has not been measured**: a
+  rehearsal on dev (a held `LOCK TABLE vc_eventlog IN EXCLUSIVE MODE` from a DBA session, one status write) would
+  settle it.
+- **PostgreSQL:** a plain `PSQLException`, SQLState `57014`, "canceling statement due to user request" (pgjdbc
+  sends a cancel request when the timer fires and waits for it to be delivered before the statement returns, so it
+  cannot hit the next statement). The transaction is aborted until the rollback to the savepoint, after which the
+  status commits as usual.
+
+`SchedEventLogSqlTest` shows it on both databases: another session holds `LOCK TABLE vc_eventlog IN EXCLUSIVE MODE`
+uncommitted; a start and a dispatch each commit their status in about 2 s (seen from another connection while the
+lock is still held), with no event and two losses counted; the next write after the lock is gone has its event.
+Without the timeout the start blocks until the lock goes away (the negative control, a 10 s guard). For Oracle the
+test turns the image's out-of-band breaks on and connects to the container's own address; where that address is
+unreachable (a macOS host, behind Docker Desktop's forwarder) it skips only this check and says so, and on Linux (CI)
+it fails instead of skipping.
+
+**A late or stray cancel never fails the status write** (pre-merge review of #2358, measured 2026-12-01). The one
+outcome to rule out is an ORA-01013 that misses the insert and lands on the next call (the rollback to the savepoint,
+the commit, or the next transaction's first statement), which would roll back the status. Two ways it could happen,
+both tested in `SchedEventLogSqlTest`:
+
+- **R1, out-of-band breaks off** (the server's `DISABLE_OOB=ON`, the client's `oracle.net.disableOob=true`, or a
+  forwarded route): the cancel goes in band, and the server could act on it only after the lock is gone. With a lock
+  held 5 s, in each of the three modes, the start's status committed at about 5 s with its event, the next two writes
+  on the same pooled connection committed with theirs, and no status write reached `AdminDBTopLevel`'s failure path.
+- **R2, a timeout racing the insert's completion:** with the timeout at 1 s and the lock released after a random
+  0.7-2.6 s (0.8-1.3 s on PostgreSQL), 300 status writes per mode, each followed by a lock-free write on the same
+  connection. Every status committed in every mode; the lost events (all with ORA-01013, or 57014, on the insert
+  itself) show the cancel landed on both sides of the release, the closest within 1 ms of it:
+
+  | Mode (300 writes each) | start events lost / written |
+  |---|---|
+  | Oracle, out-of-band breaks on | 173 / 127 |
+  | Oracle, client `oracle.net.disableOob=true` | 1 / 299 |
+  | Oracle, server `DISABLE_OOB=ON` | 4 / 296 |
+  | PostgreSQL | 191 / 109 |
+
+  The driver explains why: ojdbc 23.3's `OracleStatement.doCancel` sends a break only when
+  `CancelLock.enterCanceling()` finds the statement still executing, and `CancelLock.exitExecuting()` waits while a
+  cancel is in progress, so a break is never sent after the insert has returned and the insert never returns while
+  one is being sent (read from the driver's bytecode; it has no published source). pgjdbc does the same
+  (`PgStatement.killTimerTask` waits for a cancel in progress).
+
+One more effect, harmless: ojdbc's timeout thread measures with `System.currentTimeMillis`, so a forward step of the
+wall clock (an NTP correction) can fire the timeout early. Observed once in a test whose Docker VM clock jumped about
+10 minutes: an event lost at 0.8 s, the status committed.
+
+The suite runs 30 writes per mode; `-DschedEventLogSqlTest.raceWrites=300` repeats the measurement above.
+
 **Option (fail together), not recommended:** a strict outbox, where a failed event insert rolls back the
 status. It is simpler to state, but it brings the three failures above.
 
 ### 3.8 Settings and time
 
-- Sched reads its two settings through `PropertyLoader`. They are supplied as `VCELL_EVENTLOG_ENABLED` and
-  `VCELL_EVENTLOG_PROGRESSINTERVALSECONDS`, in the UPPER_SNAKE environment form the config uses.
+- Sched reads its three settings through `PropertyLoader`. They are supplied as `VCELL_EVENTLOG_ENABLED`,
+  `VCELL_EVENTLOG_PROGRESSINTERVALSECONDS` and `VCELL_EVENTLOG_INSERTTIMEOUTSECONDS` (§3.7), in the UPPER_SNAKE
+  environment form the config uses.
 - `insertDate` uses `current_timestamp`, as 2a does, and the reader (step 7) and the cleanup compare with the
   same expression. Oracle's JDBC driver sets the session time zone from the JVM's, so writer and reader agree
   only if sched and vcell-rest run in the same zone. **Observed on dev, 2026-12-01: they did not** (the `rest` pod

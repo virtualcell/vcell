@@ -19,6 +19,7 @@ final class EventLossLog {
 	private long lastLogMillis;
 	private boolean logged = false;
 	private long lostSinceLastLog = 0;
+	private long lostTotal = 0;
 
 	EventLossLog(Logger lg, long intervalMillis, LongSupplier clockMillis) {
 		this.lg = lg;
@@ -34,6 +35,7 @@ final class EventLossLog {
 	 */
 	synchronized boolean lost(String subject, Throwable cause) {
 		lostSinceLastLog++;
+		lostTotal++;
 		long now = clockMillis.getAsLong();
 		if (!logged || now - lastLogMillis >= intervalMillis) {
 			lg.error("event log: " + lostSinceLastLog + " event(s) lost since the last report (latest: " + subject
@@ -47,6 +49,11 @@ final class EventLossLog {
 			lg.debug("event log: event lost (" + subject + "): " + cause);
 		}
 		return false;
+	}
+
+	/** Every event lost in this process (tests). */
+	synchronized long lostTotal() {
+		return lostTotal;
 	}
 
 	/** Forgets the last report, so the next loss logs at once (tests). */

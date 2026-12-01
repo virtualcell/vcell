@@ -32,6 +32,8 @@ from vcell_client.models.copasi_optimization_method_optimization_method_type imp
 from vcell_client.models.copasi_optimization_parameter import CopasiOptimizationParameter
 from vcell_client.models.copasi_optimization_parameter_data_type import CopasiOptimizationParameterDataType
 from vcell_client.models.copasi_optimization_parameter_param_type import CopasiOptimizationParameterParamType
+from vcell_client.models.curation_state import CurationState
+from vcell_client.models.curation_status import CurationStatus
 from vcell_client.models.curve import Curve
 from vcell_client.models.curve_selection_info import CurveSelectionInfo
 from vcell_client.models.data_identifier import DataIdentifier
@@ -39,6 +41,9 @@ from vcell_client.models.dataset_info import DatasetInfo
 from vcell_client.models.dataset_outputs import DatasetOutputs
 from vcell_client.models.dataset_variable import DatasetVariable
 from vcell_client.models.detailed_state import DetailedState
+from vcell_client.models.document_geometries import DocumentGeometries
+from vcell_client.models.document_geometry import DocumentGeometry
+from vcell_client.models.document_kind import DocumentKind
 from vcell_client.models.document_link import DocumentLink
 from vcell_client.models.domain import Domain
 from vcell_client.models.event import Event
@@ -91,6 +96,8 @@ from vcell_client.models.publication_info_rep import PublicationInfoRep
 from vcell_client.models.publish_models_request import PublishModelsRequest
 from vcell_client.models.reference_variable import ReferenceVariable
 from vcell_client.models.reference_variable_reference_variable_type import ReferenceVariableReferenceVariableType
+from vcell_client.models.referencing_document import ReferencingDocument
+from vcell_client.models.referencing_document_page import ReferencingDocumentPage
 from vcell_client.models.results_format import ResultsFormat
 from vcell_client.models.run_request_kind import RunRequestKind
 from vcell_client.models.run_request_state import RunRequestState

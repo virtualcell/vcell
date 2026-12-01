@@ -139,6 +139,9 @@ public class AccessPolicySqlTest {
 	static final int I_IN_OTHERS_PUBLIC_MM = 7013;  // via G_IN_OTHERS_PUBLIC_MM
 	static final int I_IN_PRIVATE_MM = 7014;      // via G_IN_PRIVATE_MM
 
+	// field data (vc_externaldata), owned by OWNER
+	static final int FD_OWNERS = 7501;
+
 	private static GenericContainer<?> oracle;
 	private static PostgreSQLContainer<?> postgres;
 
@@ -216,16 +219,15 @@ public class AccessPolicySqlTest {
 	/**
 	 * The geometry and image reach queries on PostgreSQL, with long binds, sequential scans disabled and the stand-in
 	 * tables filled with 20,000 unrelated rows each and analyzed, so the plan shows which lookups an index serves.
-	 * With the indexes SQLCreateAllTables declares, three tables are read without an index condition:
-	 * {@code vc_simcontext} (no index on {@code geometryRef}), {@code vc_biomodelsimcontext} (none on
-	 * {@code simContextRef}) and {@code vc_mathmodel} (none on {@code mathRef}); the own-row queries that run first are
-	 * primary-key lookups. With those three added as test-only indexes (whether prod has equivalents is not known:
-	 * Phase 4 design Q-1, docs/database-design-patterns.md), every table in both queries is read through an index
-	 * condition. Runs last: it adds rows.
+	 * With the five indexes SQLCreateAllTables declares for them ({@code geom_imageref}, {@code mathdesc_geomref}, and
+	 * under prod's names {@code vc_simcontext_geometryref}, {@code vc_bmsimcont_simcontextref} and
+	 * {@code vc_mathmodel_mathref}; prod has all five, checked 2026-12-01, docs/database-design-patterns.md DDL log),
+	 * every table in both queries is read through an index condition; the own-row queries that run first are
+	 * primary-key lookups. The control drops the last three: {@code vc_simcontext}, {@code vc_biomodelsimcontext} and
+	 * {@code vc_mathmodel} are then read without one. Runs last: it adds rows and drops indexes.
 	 */
 	private static void postgresGeometryAndImagePlans(TestConnections db) throws Exception {
 		long c = Long.parseLong(MEMBER.getID().toString());
-		Set<String> unindexed = Set.of("vc_simcontext", "vc_biomodelsimcontext", "vc_mathmodel");
 		try (Connection con = db.open(); Statement stmt = con.createStatement()) {
 			// unrelated rows: 20,000 geometries, each with an application linked by BioModel 2001 and a math used by a MathModel
 			stmt.executeUpdate("INSERT INTO vc_geometry SELECT 100000 + i, 101, 1, NULL FROM generate_series(1, 20000) i");
@@ -244,30 +246,27 @@ public class AccessPolicySqlTest {
 			assertEquals(Set.of(), readWithoutIndexCondition(imageOwn), "image own row:\n" + imageOwn);
 			assertTrue(geometryOwn.contains("vc_geometry_pkey") && imageOwn.contains("vc_image_pkey"), "own rows by primary key:\n" + geometryOwn + imageOwn);
 
-			String geometryBefore = explain(con, AccessPolicy.GEOMETRY_REACH, AccessPolicy.reachBinds(AccessPolicy.GEOMETRY_REACH_BRANCHES, G_IN_SHARED_BM, c));
-			String imageBefore = explain(con, AccessPolicy.IMAGE_REACH, AccessPolicy.reachBinds(AccessPolicy.IMAGE_REACH_BRANCHES, I_IN_SHARED_BM, c));
-			assertEquals(unindexed, readWithoutIndexCondition(geometryBefore), "geometry, declared indexes only:\n" + geometryBefore);
-			assertEquals(unindexed, readWithoutIndexCondition(imageBefore), "image, declared indexes only:\n" + imageBefore);
-			assertTrue(imageBefore.contains("geom_imageref") && geometryBefore.contains("mathdesc_geomref"),
-					"the declared geom_imageref and mathdesc_geomref are used:\n" + geometryBefore + imageBefore);
-			try {
-				stmt.executeUpdate("CREATE INDEX test_simcontext_geomref ON vc_simcontext(geometryRef)");
-				stmt.executeUpdate("CREATE INDEX test_bmsimcontext_scref ON vc_biomodelsimcontext(simContextRef)");
-				stmt.executeUpdate("CREATE INDEX test_mathmodel_mathref ON vc_mathmodel(mathRef)");
-				stmt.execute("ANALYZE");
-				String geometryAfter = explain(con, AccessPolicy.GEOMETRY_REACH, AccessPolicy.reachBinds(AccessPolicy.GEOMETRY_REACH_BRANCHES, G_IN_SHARED_BM, c));
-				String imageAfter = explain(con, AccessPolicy.IMAGE_REACH, AccessPolicy.reachBinds(AccessPolicy.IMAGE_REACH_BRANCHES, I_IN_SHARED_BM, c));
-				assertEquals(Set.of(), readWithoutIndexCondition(geometryAfter), "geometry, with the three indexes:\n" + geometryAfter);
-				assertEquals(Set.of(), readWithoutIndexCondition(imageAfter), "image, with the three indexes:\n" + imageAfter);
-				for (String index : new String[]{"test_simcontext_geomref", "test_bmsimcontext_scref", "test_mathmodel_mathref"}) {
-					assertTrue(geometryAfter.contains(index) && imageAfter.contains(index), index + " used:\n" + geometryAfter + imageAfter);
-				}
-				assertFalse((geometryAfter + imageAfter).contains("::numeric"), "no cast:\n" + geometryAfter + imageAfter);
-			} finally {
-				stmt.executeUpdate("DROP INDEX IF EXISTS test_simcontext_geomref");
-				stmt.executeUpdate("DROP INDEX IF EXISTS test_bmsimcontext_scref");
-				stmt.executeUpdate("DROP INDEX IF EXISTS test_mathmodel_mathref");
+			// the declared indexes: every table read through an index condition
+			String geometry = explain(con, AccessPolicy.GEOMETRY_REACH, AccessPolicy.reachBinds(AccessPolicy.GEOMETRY_REACH_BRANCHES, G_IN_SHARED_BM, c));
+			String image = explain(con, AccessPolicy.IMAGE_REACH, AccessPolicy.reachBinds(AccessPolicy.IMAGE_REACH_BRANCHES, I_IN_SHARED_BM, c));
+			assertEquals(Set.of(), readWithoutIndexCondition(geometry), "geometry, declared indexes:\n" + geometry);
+			assertEquals(Set.of(), readWithoutIndexCondition(image), "image, declared indexes:\n" + image);
+			for (String index : new String[]{"mathdesc_geomref", "vc_simcontext_geometryref", "vc_bmsimcont_simcontextref", "vc_mathmodel_mathref"}) {
+				assertTrue(geometry.contains(index) && image.contains(index), index + " used:\n" + geometry + image);
 			}
+			assertTrue(image.contains("geom_imageref"), "geom_imageref used by the image reach:\n" + image);
+			assertFalse((geometry + image).contains("::numeric"), "no cast:\n" + geometry + image);
+
+			// control: without the three link lookups' indexes, exactly those three tables are read without an index condition
+			stmt.executeUpdate("DROP INDEX vc_simcontext_geometryref");
+			stmt.executeUpdate("DROP INDEX vc_bmsimcont_simcontextref");
+			stmt.executeUpdate("DROP INDEX vc_mathmodel_mathref");
+			stmt.execute("ANALYZE");
+			Set<String> unindexed = Set.of("vc_simcontext", "vc_biomodelsimcontext", "vc_mathmodel");
+			String geometryControl = explain(con, AccessPolicy.GEOMETRY_REACH, AccessPolicy.reachBinds(AccessPolicy.GEOMETRY_REACH_BRANCHES, G_IN_SHARED_BM, c));
+			String imageControl = explain(con, AccessPolicy.IMAGE_REACH, AccessPolicy.reachBinds(AccessPolicy.IMAGE_REACH_BRANCHES, I_IN_SHARED_BM, c));
+			assertEquals(unindexed, readWithoutIndexCondition(geometryControl), "control, geometry without the three:\n" + geometryControl);
+			assertEquals(unindexed, readWithoutIndexCondition(imageControl), "control, image without the three:\n" + imageControl);
 		}
 	}
 
@@ -331,6 +330,7 @@ public class AccessPolicySqlTest {
 		checkGeometryMatrix(policy, failures);
 		checkImageMatrix(policy, failures);
 		checkGeometryMatchesLegacy(db, policy, failures);
+		checkFieldData(policy, failures);
 		checkAdmin(policy, failures);
 		assertTrue(failures.isEmpty(), label + ": " + failures.size() + " rows wrong:\n  " + String.join("\n  ", failures));
 
@@ -589,6 +589,22 @@ public class AccessPolicySqlTest {
 		}
 	}
 
+	/** Field data: owner and admins only (style §10.3, DM-17); no sharing, no anonymous read. */
+	private static void checkFieldData(AccessPolicy p, List<String> f) throws DataAccessException {
+		fieldData(p, f, "owner, own field data", OWNER, FD_OWNERS, true);
+		fieldData(p, f, "group member of the owner's shared documents", MEMBER, FD_OWNERS, false);
+		fieldData(p, f, "other user", OTHER, FD_OWNERS, false);
+		fieldData(p, f, "anonymous", ANONYMOUS, FD_OWNERS, false);
+		fieldData(p, f, "admin, another user's field data", ADMIN, FD_OWNERS, true);
+		fieldData(p, f, "admin (old 'special0' value)", LEGACY_ADMIN, FD_OWNERS, true);
+		fieldData(p, f, "admin, field data that does not exist", ADMIN, 9999, false);
+		fieldData(p, f, "owner, field data that does not exist", OWNER, 9999, false);
+	}
+
+	private static void fieldData(AccessPolicy p, List<String> f, String row, User caller, int fieldData, boolean expected) throws DataAccessException {
+		check(f, "field data: " + row, p.canReadFieldData(caller, new KeyValue(Integer.toString(fieldData))), expected);
+	}
+
 	private static void checkAdmin(AccessPolicy p, List<String> f) throws DataAccessException {
 		check(f, "isAdmin: admins claim", p.isAdmin(ADMIN), true);
 		check(f, "isAdmin: old 'special0' value", p.isAdmin(LEGACY_ADMIN), true);
@@ -758,6 +774,7 @@ public class AccessPolicySqlTest {
 			stmt.executeUpdate("CREATE TABLE vc_mathmodel (id " + n + " PRIMARY KEY, ownerRef " + n + " NOT NULL REFERENCES vc_userinfo(id), privacy " + n + " NOT NULL, name " + v + " DEFAULT 'd' NOT NULL, mathRef " + n + " REFERENCES vc_math(id))");
 			stmt.executeUpdate("CREATE TABLE vc_biomodelsimcontext (id " + n + " PRIMARY KEY, biomodelRef " + n + " NOT NULL REFERENCES vc_biomodel(id) ON DELETE CASCADE, simContextRef " + n + " NOT NULL REFERENCES vc_simcontext(id))");
 			stmt.executeUpdate("CREATE TABLE vc_biomodelsim (id " + n + " PRIMARY KEY, biomodelRef " + n + " NOT NULL REFERENCES vc_biomodel(id) ON DELETE CASCADE, simRef " + n + " NOT NULL REFERENCES vc_simulation(id))");
+			stmt.executeUpdate("CREATE TABLE vc_externaldata (id " + n + " PRIMARY KEY, ownerRef " + n + " NOT NULL REFERENCES vc_userinfo(id))");
 			stmt.executeUpdate("CREATE TABLE vc_mathmodelsim (id " + n + " PRIMARY KEY, mathmodelRef " + n + " NOT NULL REFERENCES vc_mathmodel(id) ON DELETE CASCADE, simRef " + n + " NOT NULL REFERENCES vc_simulation(id))");
 			// as SQLCreateAllTables creates them
 			stmt.executeUpdate("CREATE INDEX grp_grpid ON vc_group(groupid)");
@@ -766,8 +783,9 @@ public class AccessPolicySqlTest {
 			stmt.executeUpdate("CREATE INDEX vc_simulation_prntsimref ON vc_simulation(parentSimRef)");
 			stmt.executeUpdate("CREATE INDEX geom_imageref ON vc_geometry(imageRef)");
 			stmt.executeUpdate("CREATE INDEX mathdesc_geomref ON vc_math(geometryRef)");
-			// vc_simcontext(geometryRef), vc_biomodelsimcontext(simContextRef) and vc_mathmodel(mathRef) are not declared
-			// in SQLCreateAllTables; postgresGeometryAndImagePlans shows what that costs
+			stmt.executeUpdate("CREATE INDEX vc_bmsimcont_simcontextref ON vc_biomodelsimcontext(simContextRef)");
+			stmt.executeUpdate("CREATE INDEX vc_simcontext_geometryref ON vc_simcontext(geometryRef)");
+			stmt.executeUpdate("CREATE INDEX vc_mathmodel_mathref ON vc_mathmodel(mathRef)");
 		}
 	}
 
@@ -781,6 +799,7 @@ public class AccessPolicySqlTest {
 			s.executeUpdate("INSERT INTO vc_group VALUES (53, 500, 102)"); // group 500 = {MEMBER}
 			s.executeUpdate("INSERT INTO vc_group VALUES (54, 1, 106)");   // a stray row for the private group
 			s.executeUpdate("INSERT INTO vc_specialusers VALUES (60, 'admins', 104)");
+			s.executeUpdate("INSERT INTO vc_externaldata VALUES (" + FD_OWNERS + ", 101)");   // field data owned by OWNER
 			s.executeUpdate("INSERT INTO vc_specialusers VALUES (61, 'special0', 105)");
 			s.executeUpdate("INSERT INTO vc_specialusers VALUES (62, 'publicationEditors', 103)");
 			s.executeUpdate("INSERT INTO vc_specialusers VALUES (63, 'someFutureClaim', 103)");
