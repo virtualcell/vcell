@@ -580,7 +580,9 @@ users. Two constraints shape it:
 
 **Stage is not syncing (recorded 2026-12-01).** Stage's Flux sync has been failing since 2026-09-27. vcell-fluxcd
 #71 (the `/api/v2/` ingress route) and #72 (the paging-cursor key `VCELL_API_CURSOR_KEY`) are merged but **not
-applied** on stage. R1 cannot be rehearsed on stage (rule 2) until the sync is repaired.
+applied** on stage. R1 cannot be rehearsed on stage (rule 2) until the sync is repaired. Diagnosed 2026-12-01: the
+`vcell-stage` Kustomization was suspended with the `flux` CLI on 2026-09-27, and the SealedSecret failure it
+shows is stale. No reseal is needed. The proposed fix and the R1 plan are in [`release-plan-r1.md`](release-plan-r1.md).
 
 **Before the first prod release that serves `/api/v2`**, the prod configuration and checks listed in
 [`RELEASING.md`](RELEASING.md) ("Before the first prod release that serves `/api/v2`") are done.
