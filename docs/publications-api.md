@@ -50,12 +50,24 @@ Model references are lightweight pointers to BioModels or MathModels that are as
 
 ## Curation Workflow
 
-When a curator publishes models linked to a publication, two things happen atomically for each model:
+Publishing is split by role (docs/api-v2-database-families-design.md §2.7, Q-2):
 
-1. **Access is set to public**: `GroupAccess` is changed to `GroupAccessAll` (groupid = 0)
-2. **Status is set to published**: `VersionFlag` is changed to `Published` (value = 3)
+1. **The owner prepares** each version: shares it with everyone (`GroupAccessAll`, groupid = 0) and **archives** it
+   (`VersionFlag` `Archived`, value 1; irreversible).
+2. **The curator publishes** the publication's models: `VersionFlag` becomes `Published` (value 3). Publishing does
+   not change access.
 
-This is performed by `PublicationService.publishDirectly()`, which delegates to `DbDriver.publishDirectly()` to update the `vc_biomodel` and `vc_mathmodel` database tables.
+The curator's publish (`PublicationService.publishDirectly()` → `DbDriver.publishDirectly()`, also reached from the
+legacy v0 publication page) is all or nothing, in one transaction. It refuses the whole request, and changes
+nothing, if any listed key is not linked to the publication (`vc_publicationmodellink`), or any listed version is not
+archived (or already published) and public; the error message names each refused version and what it lacks. Each
+version's `UPDATE` repeats that precondition (`WHERE id = ? AND privacy = 0 AND versionFlag IN (1, 3)`), so a version
+made private or un-archived while the publish runs refuses it too. The cached VCML rows (`vc_biomodelxml`,
+`vc_mathmodelxml`) of the published versions are deleted in the same transaction. Publishing an already-published
+version is harmless.
+
+_Before API v2 step 4b_ the publish made each version public and published in one step, whatever its state; prod
+keeps that behaviour until the release that carries step 4b (R3).
 
 ### Selective Publishing
 

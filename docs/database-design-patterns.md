@@ -646,6 +646,13 @@ against the version tables (`getVersionableInfos`).
   current), added in #2351; RPC `curate` and v2's `PUT …/curation-status` share it, and v2 answers a lost race by the
   state now stored (`archived`: 200; `published`: 409 `curation-transition`). Tests: `DocumentCurationRowSqlTest`
   (`Oracle_IT`, Oracle and PostgreSQL) and the race tests of `CurationStatusResourceTest` (PostgreSQL).
+- **The curator's publish follows both rules** (`DbDriver.publishDirectly`, v1 `PUT /api/v1/publications/{id}/publish`
+  and the legacy v0 publication resource; API v2 step 4b). Its precondition, not a single value read, is the
+  condition: per version, `UPDATE … SET versionFlag = Published WHERE id = ? AND privacy = 0 AND versionFlag IN
+  (Archived, Published)`, one row expected, then the version's XML row is deleted; a version made private or
+  un-archived after the check matches no row, and the whole publish (every version's update and delete) rolls back
+  in `DBTopLevel.publishDirectly`'s transaction. It writes `versionFlag` only, never `privacy`. Tests:
+  `PublishDirectlySqlTest` (`Oracle_IT`, Oracle and PostgreSQL) and `PublishModelsTest` (PostgreSQL, with the race).
 
 ### Event log (vc_eventlog)
 
