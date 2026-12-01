@@ -792,8 +792,8 @@ SYSDBA route after a rehearsal on the Oracle test container (`database-design-pa
 
 | Event type | Written by | When | Notes |
 |---|---|---|---|
-| `simulation-job` | **sched**, in `SimulationStateMachine` wherever it calls `StatusMessage.sendToClient` today (start `:415`, worker events `:369-390`, dispatch `:514-536`, stop `:586-588`, system abort `:615-619`) | every state change; progress at most once per **30 s** per job | Written **in the same transaction as the `vc_simulationjob` update** (a new `AdminDBTopLevel` method that does both on one connection): a status change and its event commit together or not at all (transactional outbox). System aborts are addressed to the owner, not `All` (fixes §1.5). The JMS publish continues unchanged for v0 |
-| `simulation-job` (start) | sched's request processor (§4.3), when the engine inserts the new rows | on insert | the engine inserts rows in its own transactions, unchanged; how the start event commits together with them is decided in build step 3's proposal |
+| `simulation-job` | **sched**, inside `SimulationDatabaseDirect`'s two job-row write methods (insert and update), which every job-row write passes through; `SimulationStateMachine` does not change (#2300 Q1) | every state change; progress at most once per **30 s** per job | Written **in the same transaction as the `vc_simulationjob` write** (an `AdminDBTopLevel` method that does both on one connection). An event-insert failure is rolled back to a savepoint and logged; the status write still commits (#2300 Q2, §3.7). The owner comes from the database (`vc_simulation.ownerRef`), so v2 events, system aborts included, reach the owner. The v0 JMS publish is unchanged, so v0 system aborts stay addressed to `All` (#2300 Q3) |
+| `simulation-job` (start) | the same writer: each job's `waiting` event commits with that job's row insert | on insert | settled by #2300 (Q1) |
 | `export-job` | the **export pod** (`ServerExportEventController`, where it publishes to AMQP `client-status` today, `:67-68,112`) | start, progress (at most every 10 s), completion, failure | The legacy JMS export path in the data service (`SimDataServer.java:143-146`) gets a writer only if the pilot's open question (is `ExportRequestListenerMQ` still used?) says it is |
 | `announcement` | `PUT`/`DELETE /api/v2/admin/announcement` | on change | `ownerRef` NULL. The current text is also kept as a single row in a small `vc_announcement` table, so a client starting later reads it from #10 instead of the 24 h log |
 | `data-job` | the data service, with the Phase 3 port of background time series (D16) | | not in Phase 5 |
@@ -802,13 +802,11 @@ SYSDBA route after a rehearsal on the Oracle test container (`database-design-pa
   parameter scan has hundreds of jobs. The 30 s interval is a starting value to tune on dev against
   measured rows per minute (§5.4). The latest progress is also in `vc_simulationjob.statusMsg` (stored as
   `WORKEREVENT_PROGRESS|<value>`, `SimulationMessage.java:197-199,378-380`), which is where #4 reads it.
-- **Ordering per job.** One sched state machine per job (`synchronized`) does the update and the insert
-  in one transaction before releasing its lock. So for one job, id order is transition order.
+- **Ordering per job.** Each job's row write and its event commit in one transaction, under that job's state
+  machine lock, so for one job, id order is transition order. No order is promised across the jobs of a run
+  (#2300 Q8: none is needed).
 
-Decided in #2300 ([`sched-event-log-proposal.md`](sched-event-log-proposal.md) §9): `simulation-job` events are written inside `SimulationDatabaseDirect`'s two write methods (Q1), not at the
-state machine's `sendToClient` call sites, so `SimulationStateMachine` does not change; each job's `waiting`
-event commits with that job's row insert, which settles the start row above. The outbox is relaxed (Q2): an
-event-insert failure is rolled back to a savepoint and logged, and the status update still commits.
+_Decided in #2300 (2026-12-01); the table above states the result._
 
 ### 3.3 Reading and the cursor
 
@@ -1106,7 +1104,7 @@ request, and sched carries it out. Built in step 2 (2c #2302 moved v1 and delete
 | P5-10 | No-route 404 under `/api/v2` | answer `about:blank` 404 (no catalogue type) for a path no resource matches; keep `not-found` for missing objects | makes "endpoint absent" distinguishable from "object absent" for every future client; the desktop's capability check does not depend on it: it reads `GET /api/v2/capabilities` (D-16, #2297; §4.1) |
 | P5-11 | Job-query pagination (D-11) | keyset, opaque `cursor`, `limit` 100 (max 500), `{items, nextCursor}` | rows change state while paging; offsets skip and repeat; same style as events |
 | P5-12 | Event table and keys | `vc_eventlog`, ids from `newSeq`, DB clock, `serverID` column | follows the database patterns; DB clock removes per-pod clocks |
-| P5-13 | Event write | same transaction as the status change (outbox), in sched; for starts, see the §3.2 table. Decided in #2300: written inside `SimulationDatabaseDirect`; an event-insert failure loses the event, never the status | no lost or phantom events, no second broker |
+| P5-13 | Event write | same transaction as the status change, inside `SimulationDatabaseDirect`; an event-insert failure loses the event, never the status (#2300 Q1, Q2) | no lost or phantom events, no second broker |
 | P5-14 | Late-commit safety | 5 s settle window on reads | portable across Oracle and PostgreSQL; cost is ≤ 5 s latency |
 | P5-15 | Cursor expiry | judged by the cursor's issue time; `410` with a head cursor | ids have gaps, so the table cannot tell a deleted row from one that never existed |
 | P5-16 | Progress events | at most one per job per 30 s (tuned by measurement); transitions always | solver progress is every 5 s per job; scans have hundreds of jobs |
