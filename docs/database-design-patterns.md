@@ -784,6 +784,9 @@ SELECT i.owner, i.index_name, i.table_name, c.column_name, i.status, i.tablespac
 EXIT
 ```
 
+Run the undo only for indexes the apply printed as **created**. An index of the same name that already existed
+(printed **skipped**) is not this change's to drop.
+
 Undo (`access_policy_indexes_undo.sql`, same route):
 
 ```sql
@@ -923,6 +926,9 @@ SELECT i.owner, i.index_name, i.table_name, c.column_name, c.column_position, i.
  ORDER BY i.index_name, c.column_position;
 EXIT
 ```
+
+Run the undo only for indexes the apply printed as **created**. An index of the same name that already existed
+(printed **skipped**) is not this change's to drop.
 
 Undo (`job_query_indexes_undo.sql`, same route):
 
