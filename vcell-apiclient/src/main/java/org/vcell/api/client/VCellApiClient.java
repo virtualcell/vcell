@@ -296,11 +296,31 @@ public class VCellApiClient implements AutoCloseable {
 	/** /api/v2 "Users &amp; accounts": the signed-in user's own resources (preferences). */
 	public UsersAccountsApi getUsersAccountsApi(){return new UsersAccountsApi(apiClient);}
 
-	/** /api/v2 "Simulations": run control and run status (docs/api-v2-run-control-design.md §2.1). */
-	public SimulationsApi getSimulationsApi(){return new SimulationsApi(apiClient);}
+	/**
+	 * /api/v2 "Simulations": run control and run status (docs/api-v2-run-control-design.md §2.1), with a read timeout
+	 * for these calls only: every other caller keeps the shared client's settings.
+	 */
+	public SimulationsApi getSimulationsApi(java.time.Duration readTimeout){return new SimulationsApi(withReadTimeout(apiClient, readTimeout));}
 
-	/** /api/v2 "Server": what this server serves ({@code GET /api/v2/capabilities}, migration plan D-16). */
-	public ServerApi getServerApi(){return new ServerApi(apiClient);}
+	/** /api/v2 "Server": what this server serves ({@code GET /api/v2/capabilities}, migration plan D-16), with a read timeout. */
+	public ServerApi getServerApi(java.time.Duration readTimeout){return new ServerApi(withReadTimeout(apiClient, readTimeout));}
+
+	/**
+	 * The shared client as a generated API class sees it (HTTP client, mapper, base URI, interceptors, so the same
+	 * sign-in and identification headers), but with its own read timeout. A generated API copies these when it is
+	 * built, so the shared client itself is never changed.
+	 */
+	static ApiClient withReadTimeout(ApiClient base, java.time.Duration readTimeout) {
+		return new ApiClient() {
+			@Override public java.net.http.HttpClient getHttpClient() { return base.getHttpClient(); }
+			@Override public com.fasterxml.jackson.databind.ObjectMapper getObjectMapper() { return base.getObjectMapper(); }
+			@Override public String getBaseUri() { return base.getBaseUri(); }
+			@Override public java.util.function.Consumer<java.net.http.HttpRequest.Builder> getRequestInterceptor() { return base.getRequestInterceptor(); }
+			@Override public java.util.function.Consumer<java.net.http.HttpResponse<java.io.InputStream>> getResponseInterceptor() { return base.getResponseInterceptor(); }
+			@Override public java.util.function.Consumer<java.net.http.HttpResponse<String>> getAsyncResponseInterceptor() { return base.getAsyncResponseInterceptor(); }
+			@Override public java.time.Duration getReadTimeout() { return readTimeout; }
+		};
+	}
 
 	public String getVCellUserNameFromAuth0Mapping() throws ApiException {
 		try {

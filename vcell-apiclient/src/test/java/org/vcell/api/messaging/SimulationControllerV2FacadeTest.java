@@ -16,6 +16,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -36,6 +37,7 @@ import org.vcell.util.ObjectNotFoundException;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
 
+import cbit.vcell.server.DocumentSimulationStatus;
 import cbit.vcell.server.SimpleJobStatus;
 import cbit.vcell.server.SimpleJobStatusQuerySpec;
 import cbit.vcell.server.SimulationController;
@@ -58,7 +60,7 @@ public class SimulationControllerV2FacadeTest {
     // ------------------------------------------------------------------ fakes
 
     /** A v2 client whose answers the test queues; every call is recorded. */
-    static final class FakeV2 implements SimulationRunsClient {
+    static class FakeV2 implements SimulationRunsClient {
         final List<String> calls = new ArrayList<>();
         Capabilities capabilities = offering(SimulationControllerV2Facade.FEATURE_GROUP);
         ApiException capabilitiesFailure;
@@ -198,7 +200,7 @@ public class SimulationControllerV2FacadeTest {
     private final Polled polled = new Polled();
 
     private SimulationControllerV2Facade facade(String override) {
-        SimulationControllerV2Facade f = new SimulationControllerV2Facade(rpc, v2, () -> override, null);
+        SimulationControllerV2Facade f = new SimulationControllerV2Facade(rpc, v2, () -> override, 0);
         f.setPolledStatusListener(polled);
         return f;
     }
@@ -594,13 +596,14 @@ public class SimulationControllerV2FacadeTest {
                 runStatus(child, PARENT, 1, SimulationState.COMPLETED, false, job(PARENT, 1, 0, JobState.COMPLETED, true)),
                 runStatus(running, running, 1, SimulationState.RUNNING, false, job(running, 1, 0, JobState.RUNNING, false))));
         SimulationControllerV2Facade f = facade();
-        Map<KeyValue, SimulationStatus> statuses = f.getBioModelSimulationStatuses(new KeyValue("5"));
+        List<DocumentSimulationStatus> statuses = f.getBioModelSimulationStatuses(new KeyValue("5"));
         assertEquals(List.of("biomodel 5"), v2.v2Calls(), "one request for the document");
         assertEquals(3, statuses.size());
-        assertTrue(statuses.containsKey(new KeyValue(SIM)));
-        assertNull(statuses.get(new KeyValue(SIM)), "never ran");
-        assertEquals(new KeyValue(PARENT), statuses.get(new KeyValue(child)).getVCSimulationIdentifier().getSimulationKey());
-        assertTrue(statuses.get(new KeyValue(running)).isRunning());
+        assertEquals(new DocumentSimulationStatus(new KeyValue(SIM), new KeyValue(SIM), null), statuses.get(0), "never ran");
+        assertEquals(new KeyValue(child), statuses.get(1).simulationKey());
+        assertEquals(new KeyValue(PARENT), statuses.get(1).dataSimulationKey(), "the key the server answered for");
+        assertEquals(new KeyValue(PARENT), statuses.get(1).status().getVCSimulationIdentifier().getSimulationKey());
+        assertTrue(statuses.get(2).status().isRunning());
         assertEquals(List.of(new KeyValue(running)), List.copyOf(f.watched().keySet()), "the active run is followed");
 
         v2.calls.clear();
@@ -615,5 +618,135 @@ public class SimulationControllerV2FacadeTest {
         v2.documentAnswer = problem(404, "not-found", null);
         assertInstanceOf(DataAccessException.class,
                 assertThrows(DataAccessException.class, () -> facade().getBioModelSimulationStatuses(new KeyValue("5"))));
+    }
+
+    // ------------------------------------------------------------------ the poller's lifetime and failures
+
+    @Test
+    public void aClosedFacadeStopsPolling() throws Exception {
+        AtomicInteger polls = new AtomicInteger();
+        SimulationRunsClient counting = new FakeV2() {
+            @Override
+            public SimulationRunStatus getSimulationRunStatus(String simulationId) {
+                polls.incrementAndGet();
+                return runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false));
+            }
+        };
+        SimulationControllerV2Facade f = new SimulationControllerV2Facade(rpc, counting, () -> "v2", 20);
+        f.getSimulationStatus(new KeyValue(SIM));   // active: followed, which starts the poll thread
+        long deadline = System.currentTimeMillis() + 5000;
+        while (polls.get() < 3 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10);
+        }
+        assertTrue(polls.get() >= 3, "the poll runs on its own");
+
+        f.close();   // the connection is replaced
+        Thread.sleep(50);
+        int afterClose = polls.get();
+        Thread.sleep(200);
+        assertEquals(afterClose, polls.get(), "no poll after close");
+        assertTrue(f.watched().isEmpty());
+        f.getSimulationStatus(new KeyValue(SIM));
+        assertTrue(f.watched().isEmpty(), "a closed facade follows nothing new");
+    }
+
+    @Test
+    public void aSimulationThatIsGoneIsDroppedAtOnce() throws Exception {
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)));
+        SimulationControllerV2Facade f = facade();
+        f.getSimulationStatus(new KeyValue(SIM));
+        v2.status(SIM, problem(404, "not-found", null));
+        f.pollOnce();
+        assertTrue(f.watched().isEmpty(), "404: not asked again");
+
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)));
+        f.getSimulationStatus(new KeyValue(SIM));
+        v2.status(SIM, problem(403, "forbidden", null));
+        f.pollOnce();
+        assertTrue(f.watched().isEmpty(), "403: not asked again");
+    }
+
+    @Test
+    public void aSimulationThatKeepsFailingIsDroppedAfterABoundedNumberOfPolls() throws Exception {
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)));
+        SimulationControllerV2Facade f = facade();
+        f.getSimulationStatus(new KeyValue(SIM));
+        v2.status(SIM, problem(502, "internal-error", null));
+        for (int i = 1; i < SimulationControllerV2Facade.MAX_CONSECUTIVE_FAILURES; i++) {
+            f.pollOnce();
+            assertTrue(f.watched().containsKey(new KeyValue(SIM)), "still followed after " + i + " failures");
+        }
+        f.pollOnce();
+        assertTrue(f.watched().isEmpty());
+    }
+
+    @Test
+    public void anUnknownJobStateDoesNotStopThePoll() throws Exception {
+        SimulationRunStatus unknown = runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.UNKNOWN, false));
+        SimulationRunStatus other = runStatus("1009", "1009", 1, SimulationState.RUNNING, false, job("1009", 1, 0, JobState.RUNNING, false));
+        v2.status(SIM, unknown);
+        v2.status("1009", other, runStatus("1009", "1009", 1, SimulationState.COMPLETED, false, job("1009", 1, 0, JobState.COMPLETED, true)));
+        SimulationControllerV2Facade f = facade();
+
+        assertNull(f.getSimulationStatus(new KeyValue(SIM)), "unreadable: no status, and no exception");
+        assertTrue(f.watched().containsKey(new KeyValue(SIM)), "not terminal: followed");
+        f.getSimulationStatus(new KeyValue("1009"));
+
+        f.pollOnce();
+        assertEquals(1, polled.notices.size(), "the other simulation is still polled");
+        assertTrue(polled.notices.get(0).status().isCompleted());
+        assertTrue(f.watched().containsKey(new KeyValue(SIM)));
+
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.COMPLETED, false, job(SIM, 2, 0, JobState.COMPLETED, true)));
+        f.pollOnce();
+        assertEquals(2, polled.notices.size(), "readable again: shown");
+        assertTrue(f.watched().isEmpty());
+    }
+
+    @Test
+    public void anUnknownStateIsFollowedOnlyABoundedNumberOfTimes() throws Exception {
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.UNKNOWN, false)));
+        SimulationControllerV2Facade f = facade();
+        f.getSimulationStatus(new KeyValue(SIM));
+        for (int i = 0; i < SimulationControllerV2Facade.MAX_CONSECUTIVE_FAILURES; i++) {
+            f.pollOnce();
+        }
+        assertTrue(f.watched().isEmpty());
+    }
+
+    @Test
+    public void anErrorInAPollDoesNotEndPolling() throws Exception {
+        AtomicInteger statusCalls = new AtomicInteger();
+        SimulationRunsClient throwing = new FakeV2() {
+            @Override
+            public SimulationRunStatus getSimulationRunStatus(String simulationId) {
+                if (statusCalls.incrementAndGet() == 2) {
+                    throw new OutOfMemoryError("simulated");
+                }
+                return runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false));
+            }
+        };
+        SimulationControllerV2Facade f = new SimulationControllerV2Facade(rpc, throwing, () -> "v2", 0);
+        f.getSimulationStatus(new KeyValue(SIM));
+        f.pollOnce();   // the Error is caught and counted
+        f.pollOnce();
+        assertEquals(3, statusCalls.get());
+        assertTrue(f.watched().containsKey(new KeyValue(SIM)));
+    }
+
+    @Test
+    public void aRefusalWithoutAProblemBodyNamesTheHttpStatus() {
+        v2.startAnswers.add(new ApiException(400, "HTTP 400", null, "<html>bad request</html>"));
+        DataAccessException e = assertThrows(DataAccessException.class, () -> facade().startSimulation(SIM_ID, 1));
+        assertEquals("HTTP 400", e.getMessage());
+
+        v2.status(SIM, runStatus(SIM, SIM, 3, SimulationState.RUNNING, false, job(SIM, 3, 0, JobState.RUNNING, false)));
+        v2.stopAnswers.add(new ApiException(409, "HTTP 409", null, null));
+        e = assertThrows(DataAccessException.class, () -> facade().stopSimulation(SIM_ID));
+        assertEquals("HTTP 409", e.getMessage());
+
+        v2.startAnswers.add(new ApiException(502, "HTTP 502", null, "<html>bad gateway</html>"));
+        e = assertThrows(DataAccessException.class, () -> facade().startSimulation(SIM_ID, 1));
+        assertTrue(e.getMessage().endsWith("HTTP 502"), e.getMessage());
     }
 }

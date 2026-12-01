@@ -20,6 +20,7 @@ import org.vcell.util.DataAccessException;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
 
+import cbit.vcell.server.DocumentSimulationStatus;
 import cbit.vcell.server.SimulationStatus;
 import cbit.vcell.solver.VCSimulationIdentifier;
 
@@ -56,7 +57,7 @@ public class SimulationControllerV2FacadeHttpTest {
         server.start();
         VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
         apiClient.createDefaultQuarkusClient(true);
-        return new SimulationControllerV2Facade(rpc, SimulationRunsClient.of(apiClient), () -> null, null);
+        return new SimulationControllerV2Facade(rpc, SimulationRunsClient.of(apiClient), () -> null, 0);
     }
 
     @AfterEach
@@ -97,8 +98,37 @@ public class SimulationControllerV2FacadeHttpTest {
                 "GET /api/v2/capabilities", new Object[]{200, CAPABILITIES},
                 "GET /api/v2/mathmodels/6/simulation-run-statuses", new Object[]{200,
                         "{\"statuses\":[{\"simulationId\":\"1001\",\"dataSimulationId\":\"1001\",\"state\":\"never-ran\",\"hasData\":false}]}"}));
-        Map<KeyValue, SimulationStatus> statuses = f.getMathModelSimulationStatuses(new KeyValue("6"));
-        assertTrue(statuses.containsKey(new KeyValue("1001")));
+        List<DocumentSimulationStatus> statuses = f.getMathModelSimulationStatuses(new KeyValue("6"));
+        assertEquals(List.of(new DocumentSimulationStatus(new KeyValue("1001"), new KeyValue("1001"), null)), statuses);
+    }
+
+    @Test
+    public void aHungServerTimesOutInsteadOfHoldingThePoll() throws Exception {
+        // a server that never answers the status read: the read gives up after its timeout (shortened here)
+        server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool(r -> {
+            Thread t = new Thread(r);
+            t.setDaemon(true);
+            return t;
+        }));
+        server.createContext("/", exchange -> {
+            try {
+                Thread.sleep(3_000);
+            } catch (InterruptedException ignored) {
+                // stopped with the server
+            }
+            exchange.close();
+        });
+        server.start();
+        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
+        apiClient.createDefaultQuarkusClient(true);
+        long start = System.currentTimeMillis();
+        org.vcell.restclient.ApiException e = assertThrows(org.vcell.restclient.ApiException.class,
+                () -> apiClient.getSimulationsApi(java.time.Duration.ofMillis(300)).getSimulationRunStatus("1001"));
+        assertTrue(System.currentTimeMillis() - start < 5000, "timed out, did not wait for the server");
+        assertEquals(0, e.getCode());
+        assertTrue(e.getCause() instanceof java.net.http.HttpTimeoutException, String.valueOf(e.getCause()));
+        assertEquals(java.time.Duration.ofSeconds(15), SimulationRunsClient.READ_TIMEOUT);
     }
 
     @Test

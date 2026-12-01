@@ -38,6 +38,7 @@ import cbit.vcell.numericstest.TestSuiteOP;
 import cbit.vcell.numericstest.TestSuiteOPResults;
 import cbit.vcell.parser.ExpressionException;
 import cbit.vcell.publish.ITextWriter;
+import cbit.vcell.server.DocumentSimulationStatus;
 import cbit.vcell.server.SessionManager;
 import cbit.vcell.server.SimulationController;
 import cbit.vcell.server.SimulationStatus;
@@ -1675,10 +1676,12 @@ private boolean isChangedVersion(Version v) {
  * controller has one (/api/v2, docs/api-v2-run-control-design.md §4.1 point 5: one request per document), and
  * by key otherwise (RPC), as {@link #preloadSimulationStatus(KeyValue[])} always did.
  * <p>
- * The view lists each simulation under its own key and answers the server's status for it: for a
- * never-started child simulation, its parent's (§2.9). That status is cached under the key the desktop looks
- * statuses up by, the simulation's authoritative key ({@code simKeys[i]}); the parent is not resolved again on
- * the client. Where two linked simulations share that key (a parent and its child), the parent's own entry wins.
+ * The view lists each simulation under its own key and answers the server's status for it, with the key whose runs
+ * it describes ({@code dataSimulationId}, §2.9): for a never-started child, its parent's. Each status is cached under
+ * that key, the one the server answered for, and never under any other: the parent is not resolved again on the
+ * client, and a child's own status never overwrites its parent's. Where the server's key and the desktop's
+ * authoritative key ({@code simKeys[i]}) agree, as they do except in §2.9's "Differences from the desktop", the
+ * desktop finds the status there. Where they disagree, the desktop's key is read by key, as RPC reads it.
  *
  * @param bBioModel  true for a BioModel, false for a MathModel
  * @param documentKey the document version's key
@@ -1696,30 +1699,36 @@ void preloadDocumentSimulationStatus(boolean bBioModel, KeyValue documentKey, Si
 		preloadSimulationStatus(simKeys);
 		return;
 	}
-	Map<KeyValue, SimulationStatus> statusOfLinkedSimulation = null;
+	List<DocumentSimulationStatus> view = null;
 	try {
 		SimulationController simulationController = sessionManager.getSimulationController();
-		statusOfLinkedSimulation = bBioModel ? simulationController.getBioModelSimulationStatuses(documentKey)
+		view = bBioModel ? simulationController.getBioModelSimulationStatuses(documentKey)
 				: simulationController.getMathModelSimulationStatuses(documentKey);
 	} catch (Exception e){
 		lg.warn("reading the run status of document " + documentKey + " failed; reading by simulation", e);
 	}
-	if (statusOfLinkedSimulation != null){
-		Set<KeyValue> cachedFromOwnEntry = new HashSet<>();
-		for (int i = 0; i < simInfos.length; i++){
-			SimulationInfo simInfo = simInfos[i];
-			KeyValue linkedKey = simInfo == null || simInfo.getSimulationVersion() == null ? null : simInfo.getSimulationVersion().getVersionKey();
-			if (linkedKey == null || !statusOfLinkedSimulation.containsKey(linkedKey) || cachedFromOwnEntry.contains(simKeys[i])){
-				continue;
-			}
-			simulationStatusHash.put(simKeys[i], statusOfLinkedSimulation.get(linkedKey));
-			if (linkedKey.equals(simKeys[i])){
-				cachedFromOwnEntry.add(simKeys[i]);
-			}
+	if (view == null){
+		// no view (RPC) or a failed read: by key, exactly as before
+		preloadSimulationStatus(simKeys);
+		return;
+	}
+	for (DocumentSimulationStatus entry : view){
+		KeyValue answeredFor = entry.dataSimulationKey() != null ? entry.dataSimulationKey() : entry.simulationKey();
+		if (answeredFor != null){
+			simulationStatusHash.put(answeredFor, entry.status());
 		}
 	}
-	// whatever the view did not cover (no view, a failed read, a simulation it did not list) is read by key
-	preloadSimulationStatus(simKeys);
+	// what the view did not cover (a desktop key the server did not answer for, a simulation it did not list) is
+	// read by key; the statuses the view gave are not read again
+	List<KeyValue> missing = new ArrayList<>();
+	for (KeyValue simKey : simKeys){
+		if (!simulationStatusHash.containsKey(simKey) && !missing.contains(simKey)){
+			missing.add(simKey);
+		}
+	}
+	if (!missing.isEmpty()){
+		preloadSimulationStatus(missing.toArray(new KeyValue[0]));
+	}
 }
 
 private static SimulationInfo[] simulationInfos(Simulation[] simulations) {

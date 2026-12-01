@@ -13,7 +13,7 @@ import cbit.vcell.message.server.bootstrap.client.RemoteProxyException;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.KeyValue;
 
-import java.util.Map;
+import java.util.List;
 
 import cbit.vcell.solver.VCSimulationIdentifier;
 /**
@@ -47,18 +47,17 @@ public SimpleJobStatus[] getSimpleJobStatus(SimpleJobStatusQuerySpec simStatusQu
 
 /**
  * The run status of every simulation a saved BioModel version links, read in one request
- * (docs/api-v2-run-control-design.md §2.1 #5, §4.1 point 5). The map's keys are the simulations' own keys, as
- * the document links them; a value is null for a simulation that never ran. The status is the server's: for a
- * never-started child simulation it is its parent's (§2.9, {@code dataSimulationId}), so a caller does not
- * resolve the parent again. Null when this controller has no document view (the RPC path): the caller then
- * reads the statuses by key.
+ * (docs/api-v2-run-control-design.md §2.1 #5, §4.1 point 5): one entry per linked simulation, with the key whose
+ * runs the status describes as the server resolved it (§2.9, {@code dataSimulationId}), so a caller does not
+ * resolve the parent again. Null when this controller has no document view (the RPC path): the caller then reads
+ * the statuses by key.
  */
-default Map<KeyValue, SimulationStatus> getBioModelSimulationStatuses(KeyValue bioModelKey) throws DataAccessException, RemoteProxyException {
+default List<DocumentSimulationStatus> getBioModelSimulationStatuses(KeyValue bioModelKey) throws DataAccessException, RemoteProxyException {
 	return null;
 }
 
 /** As {@link #getBioModelSimulationStatuses}, for a saved MathModel version (§2.1 #6). */
-default Map<KeyValue, SimulationStatus> getMathModelSimulationStatuses(KeyValue mathModelKey) throws DataAccessException, RemoteProxyException {
+default List<DocumentSimulationStatus> getMathModelSimulationStatuses(KeyValue mathModelKey) throws DataAccessException, RemoteProxyException {
 	return null;
 }
 }

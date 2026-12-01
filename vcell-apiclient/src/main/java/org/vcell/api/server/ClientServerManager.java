@@ -866,6 +866,10 @@ private void setConnectionStatus(ClientConnectionStatus connectionStatus) {
  * @throws DataAccessException
  */
 private void setVcellConnection(VCellConnection newVcellConnection) {
+	if (newVcellConnection != vcellConnection && simulationController instanceof SimulationControllerV2Facade oldFacade) {
+		// the old connection's run-status poll stops with it (reconnect, logout, another user's login)
+		oldFacade.close();
+	}
 	vcellConnection = newVcellConnection;
 	user = null;
 	simulationController = null;

@@ -1,11 +1,15 @@
 package org.vcell.api.messaging;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
@@ -28,6 +32,7 @@ import org.vcell.util.ObjectNotFoundException;
 import org.vcell.util.document.KeyValue;
 
 import cbit.vcell.message.server.bootstrap.client.RemoteProxyException;
+import cbit.vcell.server.DocumentSimulationStatus;
 import cbit.vcell.server.SimpleJobStatus;
 import cbit.vcell.server.SimpleJobStatusQuerySpec;
 import cbit.vcell.server.SimulationController;
@@ -43,9 +48,9 @@ import cbit.vcell.solver.VCSimulationIdentifier;
  * <p><b>v2 or RPC, once per session</b> (§4.1 point 1). The first call decides, and the decision holds for this
  * connection: v2 only if {@code GET /api/v2/capabilities} lists the Phase 5 feature group {@value #FEATURE_GROUP}
  * in the {@code core} area. A server without the endpoint (an older server), one that does not list the group, or
- * no answer at all (the request failed) means RPC for the session. The system property {@value #OVERRIDE_PROPERTY}
- * overrides the check for testing: {@code v2} (or {@code true}) forces v2, {@code rpc} (or {@code false}) forces
- * RPC.
+ * no answer at all (the request failed or timed out) means RPC for the session. The system property
+ * {@value #OVERRIDE_PROPERTY} overrides the check for testing: {@code v2} (or {@code true}) forces v2, {@code rpc}
+ * (or {@code false}) forces RPC.
  *
  * <p><b>Start and stop never fall back per call</b> (§4.1 point 2, §2.5): a timeout or a 5xx may have taken
  * effect, so the error is reported and neither v2 nor RPC repeats the call. Problems map to the messages RPC
@@ -57,10 +62,13 @@ import cbit.vcell.solver.VCSimulationIdentifier;
  *
  * <p><b>Polling, until the desktop reads v2 events</b> (step 8b). A v2 start answers with a request, not a run
  * (§2.1 #1), and stops are carried out by sched in its next pass. So the facade follows each simulation it starts or
- * stops, and each active one it reads, every {@value #POLL_INTERVAL_SECONDS} s: a pending start through its
- * request (#12) to its run id, then that run through the run status (#4) until it ends (§4.2's loop for a client
- * without events). Each change goes to the {@link PolledSimulationStatusListener} (the job manager), which caches it
- * and notifies the windows as a status event does. v0 {@code /events} keeps running unchanged in 8a.
+ * stops, and each active one it reads, every {@value #POLL_INTERVAL_MILLIS} ms on its own thread: a pending start
+ * through its request (#12) to its run id, then that run through the run status (#4) until it ends (§4.2's loop for
+ * a client without events). Each change goes to the {@link PolledSimulationStatusListener} (the job manager), which
+ * caches it and notifies the windows as a status event does. v0 {@code /events} keeps running unchanged in 8a. A
+ * followed simulation is dropped when it ends, at once on {@code 404} or {@code 403}, and after
+ * {@value #MAX_CONSECUTIVE_FAILURES} failed polls in a row. {@link #close()} stops all of it when the connection is
+ * replaced.
  */
 public class SimulationControllerV2Facade implements SimulationController {
 
@@ -76,42 +84,48 @@ public class SimulationControllerV2Facade implements SimulationController {
     public static final String OVERRIDE_PROPERTY = "vcell.api.v2.runControl";
 
     /**
-     * Seconds between polls of a followed simulation. The design gives no interval for the desktop; this is the
+     * Milliseconds between polls of a followed simulation. The design gives no interval for the desktop; this is the
      * one pyvcell polls run status at (§1.4), and sched carries a request out within its 5 s dispatch pass (§4.3).
      */
-    public static final long POLL_INTERVAL_SECONDS = 5;
+    public static final long POLL_INTERVAL_MILLIS = 5000;
+
+    /** Failed polls in a row after which a simulation is no longer followed (one minute at the default interval). */
+    public static final int MAX_CONSECUTIVE_FAILURES = 12;
 
     private final SimulationController rpc;
     private final SimulationRunsClient v2;
     private final Supplier<String> override;
-    private final ScheduledExecutorService scheduler;
+    private final long pollIntervalMillis;
     private final Object decisionLock = new Object();
     private volatile Boolean useV2 = null;
     private volatile PolledSimulationStatusListener listener = null;
     private final Map<KeyValue, Watch> watched = new ConcurrentHashMap<>();
-    private final AtomicBoolean pollerStarted = new AtomicBoolean(false);
+    private final Object pollerLock = new Object();
+    private ScheduledExecutorService scheduler = null;
+    private ScheduledFuture<?> pollTask = null;
+    private volatile boolean closed = false;
     private final AtomicBoolean pollFailureLogged = new AtomicBoolean(false);
     private final AtomicBoolean statusFallbackLogged = new AtomicBoolean(false);
+    private final AtomicBoolean unreadableLogged = new AtomicBoolean(false);
 
     /**
-     * @param rpc       the RPC controller, used when this server has no v2 run control and as the per-call fallback
-     *                  of status reads
-     * @param v2        the v2 calls
-     * @param override  the developer override's value (normally the system property), read once
-     * @param scheduler runs the poll every {@value #POLL_INTERVAL_SECONDS} s; null to poll only through
-     *                  {@link #pollOnce()} (tests)
+     * @param rpc                the RPC controller, used when this server has no v2 run control and as the per-call
+     *                           fallback of status reads
+     * @param v2                 the v2 calls (with their timeouts, {@link SimulationRunsClient#of})
+     * @param override           the developer override's value (normally the system property), read once
+     * @param pollIntervalMillis the poll interval; {@code <= 0} to poll only through {@link #pollOnce()} (tests)
      */
     public SimulationControllerV2Facade(SimulationController rpc, SimulationRunsClient v2, Supplier<String> override,
-                                        ScheduledExecutorService scheduler) {
+                                        long pollIntervalMillis) {
         this.rpc = rpc;
         this.v2 = v2;
         this.override = override;
-        this.scheduler = scheduler;
+        this.pollIntervalMillis = pollIntervalMillis;
     }
 
-    /** Production wiring: the override is the system property {@value #OVERRIDE_PROPERTY}. */
-    public SimulationControllerV2Facade(SimulationController rpc, SimulationRunsClient v2, ScheduledExecutorService scheduler) {
-        this(rpc, v2, () -> System.getProperty(OVERRIDE_PROPERTY), scheduler);
+    /** Production wiring: the override is the system property {@value #OVERRIDE_PROPERTY}; polls every 5 s. */
+    public SimulationControllerV2Facade(SimulationController rpc, SimulationRunsClient v2) {
+        this(rpc, v2, () -> System.getProperty(OVERRIDE_PROPERTY), POLL_INTERVAL_MILLIS);
     }
 
     /** Where polled statuses go (the job manager). */
@@ -119,9 +133,38 @@ public class SimulationControllerV2Facade implements SimulationController {
         this.listener = listener;
     }
 
+    /**
+     * Stops following simulations: cancels the poll, ends its thread and forgets every followed simulation. Called
+     * when the connection this facade belongs to is replaced or dropped (reconnect, logout, another user's login).
+     * The facade still answers calls afterwards, but follows nothing.
+     */
+    public void close() {
+        closed = true;
+        synchronized (pollerLock) {
+            if (pollTask != null) {
+                pollTask.cancel(false);
+                pollTask = null;
+            }
+            if (scheduler != null) {
+                scheduler.shutdownNow();
+                scheduler = null;
+            }
+        }
+        watched.clear();
+    }
+
+    /** True once {@link #close()} ran. */
+    public boolean isClosed() {
+        return closed;
+    }
+
     // ------------------------------------------------------------------ the decision
 
-    /** True if this session uses /api/v2 for run control and status; decided on the first call (§4.1 point 1). */
+    /**
+     * True if this session uses /api/v2 for run control and status; decided on the first call (§4.1 point 1). The
+     * capabilities read has a read timeout ({@link SimulationRunsClient#READ_TIMEOUT}), so a hung server cannot hold
+     * the decision lock indefinitely.
+     */
     public boolean usesV2() {
         Boolean decided = useV2;
         if (decided == null) {
@@ -158,9 +201,8 @@ public class SimulationControllerV2Facade implements SimulationController {
                     + (offered ? "offers " : "does not offer ") + FEATURE_GROUP + ")");
             return offered;
         } catch (ApiException e) {
-            // no capabilities endpoint (an older server: 404) or no answer: the older path, for the whole session
-            lg.info("run control: RPC for this session (GET /api/v2/capabilities failed: "
-                    + (e.getCode() == 0 ? String.valueOf(e.getCause()) : "HTTP " + e.getCode()) + ")");
+            // no capabilities endpoint (an older server: 404), no answer or a timeout: the older path, for the session
+            lg.info("run control: RPC for this session (GET /api/v2/capabilities failed: " + problemText(e, problemOf(e)) + ")");
             return false;
         } catch (RuntimeException e) {
             lg.warn("run control: RPC for this session (GET /api/v2/capabilities unreadable)", e);
@@ -182,8 +224,9 @@ public class SimulationControllerV2Facade implements SimulationController {
      *   <li>{@code 409 too-many-jobs}, {@code 404}, and a request that sched rejects: a failed status with RPC's
      *       message ("Too many simulations (n) for parameter scan.", "Can't start, simulation [..] doesn't exist"),
      *       which the windows also report as a failure;</li>
-     *   <li>a transport failure or 5xx: an exception ("Start simulation '..' failed"); never repeated;</li>
-     *   <li>other problems ({@code 401}, {@code 403}, {@code 400}): an exception with the problem's text.</li>
+     *   <li>a transport failure, timeout or 5xx: an exception ("Start simulation '..' failed"); never repeated;</li>
+     *   <li>other problems ({@code 401}, {@code 403}, {@code 400}): an exception with the problem's text, or the HTTP
+     *       status when the answer has no problem body.</li>
      * </ul>
      */
     @Override
@@ -197,18 +240,17 @@ public class SimulationControllerV2Facade implements SimulationController {
             request = v2.startSimulationRun(key.toString());
         } catch (ApiException e) {
             Problem problem = problemOf(e);
-            ProblemType type = typeOf(problem);
             if (isAmbiguous(e)) {
-                throw new DataAccessException("Start simulation '" + vcSimID + "' failed\n" + failureText(e, problem), e);
+                throw new DataAccessException("Start simulation '" + vcSimID + "' failed\n" + problemText(e, problem), e);
             }
-            switch (type) {
+            switch (typeOf(problem)) {
                 case SIMULATION_RUNNING:
                     throw new DataAccessException(runningAlreadyMessage(vcSimID, problem), e);
                 case TOO_MANY_JOBS:
                 case NOT_FOUND:
                     return startFailed(vcSimID, numSimulationJobs, startRefusedMessage(vcSimID, numSimulationJobs, problem));
                 default:
-                    throw new DataAccessException(ProblemMapper.toDomainException(problem).getMessage(), e);
+                    throw new DataAccessException(problemText(e, problem), e);
             }
         }
         Watch watch = new Watch(key, key, numSimulationJobs, START_REQUESTED_SIGNATURE);
@@ -229,7 +271,8 @@ public class SimulationControllerV2Facade implements SimulationController {
             case TOO_MANY_JOBS -> "Too many simulations (" + numSimulationJobs + ") for parameter scan.";
             case NOT_FOUND -> "Can't start, simulation [" + vcSimID + "] doesn't exist";
             case SIMULATION_RUNNING -> runningAlreadyMessage(vcSimID, problem);
-            default -> "Failed to dispatch simulation: " + ProblemMapper.toDomainException(problem).getMessage();
+            default -> "Failed to dispatch simulation: "
+                    + (problem == null ? "the request was rejected" : ProblemMapper.toDomainException(problem).getMessage());
         };
     }
 
@@ -246,8 +289,8 @@ public class SimulationControllerV2Facade implements SimulationController {
      * server stops the run its status shows, the parent's for a never-started child (§2.9). Answers the run, as
      * "stopping..." while sched has not yet carried the stop out; polling then shows it stopped. A simulation that
      * never ran has nothing to stop: null, as RPC answers. Refusals: {@code 403}: RPC's "You are not authorized to
-     * stop this simulation!"; {@code 404}: "Can't stop, simulation [..] doesn't exist"; a transport failure or 5xx:
-     * "Stop simulation '..' failed" (never repeated); others: the problem's text.
+     * stop this simulation!"; {@code 404}: "Can't stop, simulation [..] doesn't exist"; a transport failure, timeout
+     * or 5xx: "Stop simulation '..' failed" (never repeated); others: the problem's text, or the HTTP status.
      */
     @Override
     public SimulationStatus stopSimulation(VCSimulationIdentifier vcSimID) throws DataAccessException, RemoteProxyException {
@@ -265,8 +308,13 @@ public class SimulationControllerV2Facade implements SimulationController {
         } catch (ApiException e) {
             throw stopRefused(vcSimID, e);
         }
-        SimulationStatus status = toDomain(new SimulationRunStatus(run.simulationId(), run.dataSimulationId(), run.state(),
-                null, run.hasData(), run));
+        Mapped mapped = map(new SimulationRunStatus(run.simulationId(), run.dataSimulationId(), run.state(), null,
+                run.hasData(), run));
+        if (!mapped.readable()) {
+            follow(new Watch(key, key, run.jobCount(), UNREADABLE_SIGNATURE));
+            return SimulationStatus.newUnknown(run.jobCount());
+        }
+        SimulationStatus status = mapped.status();
         if (status != null && status.isActive()) {
             follow(new Watch(key, key, run.jobCount(), signature(status)));
             if (run.stopRequested()) {
@@ -279,12 +327,12 @@ public class SimulationControllerV2Facade implements SimulationController {
     static DataAccessException stopRefused(VCSimulationIdentifier vcSimID, ApiException e) {
         Problem problem = problemOf(e);
         if (isAmbiguous(e)) {
-            return new DataAccessException("Stop simulation '" + vcSimID + "' failed\n" + failureText(e, problem), e);
+            return new DataAccessException("Stop simulation '" + vcSimID + "' failed\n" + problemText(e, problem), e);
         }
         return switch (typeOf(problem)) {
             case FORBIDDEN -> new DataAccessException("You are not authorized to stop this simulation!", e);
             case NOT_FOUND -> new ObjectNotFoundException("Can't stop, simulation [" + vcSimID + "] doesn't exist", e);
-            default -> new DataAccessException(ProblemMapper.toDomainException(problem).getMessage(), e);
+            default -> new DataAccessException(problemText(e, problem), e);
         };
     }
 
@@ -292,7 +340,8 @@ public class SimulationControllerV2Facade implements SimulationController {
 
     /**
      * The simulation's status from #4, as the server resolves it ({@code dataSimulationId}, §2.9): the caller's key
-     * is asked as is, never resolved to a parent here. Null if it never ran, or if the caller cannot see it (404).
+     * is asked as is, never resolved to a parent here. Null if it never ran, if the caller cannot see it (404), or if
+     * it holds a job state this client does not know (then it is followed until it can be read).
      */
     @Override
     public SimulationStatus getSimulationStatus(KeyValue simulationKey) throws DataAccessException, RemoteProxyException {
@@ -312,9 +361,7 @@ public class SimulationControllerV2Facade implements SimulationController {
             }
             throw statusRefused(e);
         }
-        SimulationStatus status = toDomain(runStatus);
-        followIfActive(dataKey(runStatus, simulationKey), simulationKey, status);
-        return status;
+        return followRead(dataKey(runStatus, simulationKey), simulationKey, runStatus);
     }
 
     /** One #4 read per key, in order; an entry is null for a simulation that never ran or cannot be seen. */
@@ -331,20 +378,20 @@ public class SimulationControllerV2Facade implements SimulationController {
     }
 
     @Override
-    public Map<KeyValue, SimulationStatus> getBioModelSimulationStatuses(KeyValue bioModelKey) throws DataAccessException {
+    public List<DocumentSimulationStatus> getBioModelSimulationStatuses(KeyValue bioModelKey) throws DataAccessException {
         return documentStatuses(true, bioModelKey);
     }
 
     @Override
-    public Map<KeyValue, SimulationStatus> getMathModelSimulationStatuses(KeyValue mathModelKey) throws DataAccessException {
+    public List<DocumentSimulationStatus> getMathModelSimulationStatuses(KeyValue mathModelKey) throws DataAccessException {
         return documentStatuses(false, mathModelKey);
     }
 
     /**
-     * #5/#6: every linked simulation's status by its own key, resolved on the server. Null (read by key) on the RPC
-     * path, and when the view could not be read for a reason a status read falls back on.
+     * #5/#6: every linked simulation's status with the key the server answered for ({@code dataSimulationId}). Null
+     * (read by key) on the RPC path, and when the view could not be read for a reason a status read falls back on.
      */
-    private Map<KeyValue, SimulationStatus> documentStatuses(boolean bioModel, KeyValue documentKey) throws DataAccessException {
+    private List<DocumentSimulationStatus> documentStatuses(boolean bioModel, KeyValue documentKey) throws DataAccessException {
         if (!usesV2()) {
             return null;
         }
@@ -359,17 +406,16 @@ public class SimulationControllerV2Facade implements SimulationController {
             }
             throw statusRefused(e);
         }
-        Map<KeyValue, SimulationStatus> byLinkedKey = new LinkedHashMap<>();
+        List<DocumentSimulationStatus> statuses = new ArrayList<>();
         if (view == null || view.statuses() == null) {
-            return byLinkedKey;
+            return statuses;
         }
         for (SimulationRunStatus runStatus : view.statuses()) {
             KeyValue linked = new KeyValue(runStatus.simulationId());
-            SimulationStatus status = toDomain(runStatus);
-            byLinkedKey.put(linked, status);
-            followIfActive(dataKey(runStatus, linked), linked, status);
+            KeyValue data = dataKey(runStatus, linked);
+            statuses.add(new DocumentSimulationStatus(linked, data, followRead(data, linked, runStatus)));
         }
-        return byLinkedKey;
+        return statuses;
     }
 
     /** Job queries (#7) are not part of step 8a: always RPC. */
@@ -378,20 +424,45 @@ public class SimulationControllerV2Facade implements SimulationController {
         return rpc.getSimpleJobStatus(simStatusQuerySpec);
     }
 
+    /** The status a read answers; an active or unreadable one is followed. */
+    private SimulationStatus followRead(KeyValue deliverKey, KeyValue queryKey, SimulationRunStatus runStatus) {
+        Mapped mapped = map(runStatus);
+        if (!mapped.readable()) {
+            if (!watched.containsKey(deliverKey)) {
+                follow(new Watch(deliverKey, queryKey, 0, UNREADABLE_SIGNATURE));
+            }
+            return null;
+        }
+        SimulationStatus status = mapped.status();
+        if (status != null && status.isActive() && !watched.containsKey(deliverKey)) {
+            Watch w = new Watch(deliverKey, queryKey, 0, signature(status));
+            w.lastJobSignatures = jobSignatures(status);
+            follow(w);
+        }
+        return status;
+    }
+
     private static DataAccessException statusRefused(ApiException e) {
-        return new DataAccessException(ProblemMapper.toDomainException(problemOf(e)).getMessage(), e);
+        return new DataAccessException(problemText(e, problemOf(e)), e);
     }
 
     private static KeyValue dataKey(SimulationRunStatus runStatus, KeyValue named) {
         return runStatus == null || runStatus.dataSimulationId() == null ? named : new KeyValue(runStatus.dataSimulationId());
     }
 
-    private static SimulationStatus toDomain(SimulationRunStatus runStatus) throws DataAccessException {
+    /** A wire status mapped to the domain, or not readable (a job state this client does not know). */
+    record Mapped(SimulationStatus status, boolean readable) {
+    }
+
+    private Mapped map(SimulationRunStatus runStatus) {
         try {
-            return SimulationStatusMapper.toDomain(runStatus);
+            return new Mapped(SimulationStatusMapper.toDomain(runStatus), true);
         } catch (RuntimeException e) {
-            // a job state this client does not know (UNKNOWN) or a malformed record
-            throw new DataAccessException("unreadable simulation status: " + e.getMessage(), e);
+            // a job state this client does not know (UNKNOWN) or a malformed record: not terminal, keep following
+            if (unreadableLogged.compareAndSet(false, true)) {
+                lg.warn("run control: a simulation status this client cannot read (" + e.getMessage() + "); following it");
+            }
+            return new Mapped(null, false);
         }
     }
 
@@ -409,6 +480,7 @@ public class SimulationControllerV2Facade implements SimulationController {
         volatile String lastSignature;
         volatile Map<Integer, String> lastJobSignatures = new HashMap<>();
         volatile boolean lastFailed;
+        volatile int consecutiveFailures;
 
         Watch(KeyValue deliverKey, KeyValue queryKey, int jobCount, String lastSignature) {
             this.deliverKey = deliverKey;
@@ -419,49 +491,88 @@ public class SimulationControllerV2Facade implements SimulationController {
     }
 
     private static final String START_REQUESTED_SIGNATURE = "start-requested";
+    private static final String UNREADABLE_SIGNATURE = "unreadable";
 
     /** The simulations followed now, by the key their status is cached under (tests). */
     Map<KeyValue, Watch> watched() {
         return watched;
     }
 
-    private void followIfActive(KeyValue deliverKey, KeyValue queryKey, SimulationStatus status) {
-        if (status != null && status.isActive() && !watched.containsKey(deliverKey)) {
-            Watch w = new Watch(deliverKey, queryKey, 0, signature(status));
-            w.lastJobSignatures = jobSignatures(status);
-            follow(w);
-        }
-    }
-
     private void follow(Watch watch) {
+        if (closed) {
+            return;
+        }
         watched.put(watch.deliverKey, watch);
-        if (scheduler != null && pollerStarted.compareAndSet(false, true)) {
-            scheduler.scheduleWithFixedDelay(this::pollOnce, POLL_INTERVAL_SECONDS, POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
+        if (pollIntervalMillis <= 0) {
+            return;
+        }
+        synchronized (pollerLock) {
+            if (closed || scheduler != null) {
+                return;
+            }
+            // its own thread, so a slow poll never delays v0 event polling or the reconnect countdown on the shared
+            // VCellExecutorService
+            scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "vcell-v2-run-status-poll");
+                t.setDaemon(true);
+                return t;
+            });
+            pollTask = scheduler.scheduleWithFixedDelay(this::pollOnce, pollIntervalMillis, pollIntervalMillis,
+                    TimeUnit.MILLISECONDS);
         }
     }
 
-    /** One poll of every followed simulation. Failures are logged and the simulation is asked again next time. */
+    /**
+     * One poll of every followed simulation. Nothing escapes it, not even an {@link Error}: an exception would end the
+     * scheduled poll for the rest of the session.
+     */
     public void pollOnce() {
-        for (Watch watch : watched.values()) {
-            try {
-                poll(watch);
-            } catch (Exception e) {
-                if (pollFailureLogged.compareAndSet(false, true)) {
-                    lg.warn("run control: polling simulation " + watch.queryKey + " failed; trying again in "
-                            + POLL_INTERVAL_SECONDS + " s", e);
-                } else if (lg.isDebugEnabled()) {
-                    lg.debug("run control: polling simulation " + watch.queryKey + " failed", e);
+        try {
+            for (Watch watch : watched.values()) {
+                if (closed) {
+                    return;
+                }
+                try {
+                    poll(watch);
+                } catch (Throwable t) {
+                    pollFailed(watch, t);
                 }
             }
+        } catch (Throwable t) {
+            lg.error("run control: polling failed", t);
         }
     }
 
-    private void poll(Watch watch) throws ApiException, DataAccessException {
+    private void pollFailed(Watch watch, Throwable t) {
+        if (t instanceof ApiException e && (e.getCode() == 404 || e.getCode() == 403)) {
+            // the simulation is gone or no longer readable: asking again will not change that
+            watched.remove(watch.deliverKey, watch);
+            lg.info("run control: no longer following simulation " + watch.queryKey + " (HTTP " + e.getCode() + ")");
+            return;
+        }
+        countFailure(watch, t);
+    }
+
+    private void countFailure(Watch watch, Throwable t) {
+        int failures = ++watch.consecutiveFailures;
+        if (failures >= MAX_CONSECUTIVE_FAILURES) {
+            watched.remove(watch.deliverKey, watch);
+            lg.warn("run control: no longer following simulation " + watch.queryKey + " after " + failures
+                    + " failed polls in a row", t);
+        } else if (pollFailureLogged.compareAndSet(false, true)) {
+            lg.warn("run control: polling simulation " + watch.queryKey + " failed; trying again", t);
+        } else if (lg.isDebugEnabled()) {
+            lg.debug("run control: polling simulation " + watch.queryKey + " failed", t);
+        }
+    }
+
+    private void poll(Watch watch) throws ApiException {
         String requestId = watch.requestId;
         if (requestId != null) {
             SimulationRunRequest request = v2.getSimulationRunRequest(watch.queryKey.toString(), requestId);
             switch (request.state()) {
                 case PENDING:
+                    watch.consecutiveFailures = 0;
                     return;
                 case ACCEPTED:
                     watch.minRunId = parseRunId(request.runId());
@@ -485,10 +596,18 @@ public class SimulationControllerV2Facade implements SimulationController {
         if (minRunId != null) {
             Integer latest = runStatus == null || runStatus.latestRun() == null ? null : parseRunId(runStatus.latestRun().runId());
             if (latest == null || latest < minRunId) {
+                watch.consecutiveFailures = 0;
                 return; // the started run is not visible yet: never show an earlier run's end as this start's (§4.2)
             }
         }
-        SimulationStatus status = toDomain(runStatus);
+        Mapped mapped = map(runStatus);
+        if (!mapped.readable()) {
+            // not terminal as far as this client knows: keep following, a bounded number of times
+            countFailure(watch, null);
+            return;
+        }
+        watch.consecutiveFailures = 0;
+        SimulationStatus status = mapped.status();
         String signature = signature(status);
         if (!signature.equals(watch.lastSignature)) {
             Map<Integer, String> jobs = jobSignatures(status);
@@ -523,7 +642,7 @@ public class SimulationControllerV2Facade implements SimulationController {
 
     private void deliver(KeyValue deliverKey, SimulationStatus status, boolean newData, boolean newFailure, int jobIndex) {
         PolledSimulationStatusListener l = listener;
-        if (l == null) {
+        if (l == null || closed) {
             return;
         }
         // a status made here (start requested or refused) has no jobs, and so no identifier
@@ -566,7 +685,7 @@ public class SimulationControllerV2Facade implements SimulationController {
 
     // ------------------------------------------------------------------ problems
 
-    /** A transport failure or a server error: the call may or may not have taken effect. */
+    /** A transport failure, a timeout or a server error: the call may or may not have taken effect. */
     private static boolean isAmbiguous(ApiException e) {
         return e.getCode() == 0 || e.getCode() >= 500 || e.getCause() instanceof IOException;
     }
@@ -576,12 +695,20 @@ public class SimulationControllerV2Facade implements SimulationController {
         return isAmbiguous(e) || e.getCode() == 401;
     }
 
-    private static String failureText(ApiException e, Problem problem) {
+    /**
+     * The text a user sees for a failed call: the problem's title, detail and request id; without an RFC 9457 body,
+     * the HTTP status (or, with no answer at all, what went wrong on the way).
+     */
+    static String problemText(ApiException e, Problem problem) {
         if (problem != null) {
             return ProblemMapper.toDomainException(problem).getMessage();
         }
-        return e.getCode() == 0 ? String.valueOf(e.getCause() == null ? e.getMessage() : e.getCause().getMessage())
-                : "HTTP " + e.getCode();
+        if (e.getCode() == 0) {
+            Throwable cause = e.getCause() == null ? e : e.getCause();
+            return "no answer from the server (" + cause.getClass().getSimpleName()
+                    + (cause.getMessage() == null ? "" : ": " + cause.getMessage()) + ")";
+        }
+        return "HTTP " + e.getCode();
     }
 
     private static ProblemType typeOf(Problem problem) {
@@ -591,16 +718,16 @@ public class SimulationControllerV2Facade implements SimulationController {
     /** The RFC 9457 problem in an /api/v2 error response, or null if the body is not one. */
     static Problem problemOf(ApiException e) {
         try {
-            return e.getResponseBody() == null || e.getResponseBody().isBlank() ? null
+            Problem p = e.getResponseBody() == null || e.getResponseBody().isBlank() ? null
                     : new CustomObjectMapper().readValue(e.getResponseBody(), Problem.class);
+            return p == null || p.type() == null ? null : p;
         } catch (IOException | RuntimeException parseFailure) {
             return null;
         }
     }
 
     private void logStatusFallback(String call, ApiException e) {
-        String message = "run control: " + call + " failed (" + (e.getCode() == 0 ? "no answer" : "HTTP " + e.getCode())
-                + "); reading this status over RPC";
+        String message = "run control: " + call + " failed (" + problemText(e, problemOf(e)) + "); reading this status over RPC";
         if (statusFallbackLogged.compareAndSet(false, true)) {
             lg.warn(message, e);
         } else if (lg.isDebugEnabled()) {

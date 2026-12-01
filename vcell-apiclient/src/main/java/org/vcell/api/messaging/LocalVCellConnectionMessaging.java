@@ -16,7 +16,6 @@ import cbit.vcell.message.server.bootstrap.client.RemoteProxyException;
 import cbit.vcell.message.server.bootstrap.client.RpcSender;
 import cbit.vcell.mongodb.VCMongoMessage;
 import cbit.vcell.resource.ErrorUtils;
-import cbit.vcell.resource.VCellExecutorService;
 import cbit.vcell.server.DataSetController;
 import cbit.vcell.server.SimulationController;
 import cbit.vcell.server.UserMetaDbServer;
@@ -68,7 +67,7 @@ public SimulationController getSimulationController() {
 		// /api/v2 run control and status when the server offers them, RPC otherwise (run-control design §4.1, step 8a)
 		simulationControllerMessaging = new SimulationControllerV2Facade(
 				new LocalSimulationControllerMessaging(getUserLoginInfo(), rpcSender),
-				SimulationRunsClient.of(vCellApiClient), VCellExecutorService.get());
+				SimulationRunsClient.of(vCellApiClient));
 	}
 	return simulationControllerMessaging;
 }
