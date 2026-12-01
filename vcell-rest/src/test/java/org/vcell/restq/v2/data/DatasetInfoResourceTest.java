@@ -299,6 +299,21 @@ public class DatasetInfoResourceTest {
                 .body("variables.name", hasItem("A"));
     }
 
+    /**
+     * DM-22 as decided 2026-12-01: with the default configuration (this class overrides nothing), anonymous callers read
+     * public datasets and still get 404 for private ones.
+     */
+    @Test
+    public void byDefaultAnonymousCallersReadPublicDatasetsAndNotPrivateOnes() throws Exception {
+        assertTrue(org.eclipse.microprofile.config.ConfigProvider.getConfig()
+                .getValue(DatasetInfoResource.ANONYMOUS_SETTING, Boolean.class), "on by default");
+        KeyValue publicSim = simulation(Reach.OTHER_PUBLIC);
+        KeyValue privateSim = simulation(Reach.OTHER_PRIVATE);
+        as(Caller.ANONYMOUS).get(info(publicSim, 0)).then().statusCode(200)
+                .body("simulationId", equalTo(publicSim.toString()));
+        assertProblem(as(Caller.ANONYMOUS).get(info(privateSim, 0)), 404, ProblemType.NOT_FOUND);
+    }
+
     // ------------------------------------------------------------------ resolution (§2.7 step 5)
 
     @Test

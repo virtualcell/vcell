@@ -37,8 +37,8 @@ import org.vcell.util.document.User;
 import org.vcell.util.document.VersionableType;
 
 /**
- * The anonymous switch of the data area, off (docs/api-v2-dataset-metadata-design.md §2.5, DM-22): production's
- * configuration until D-20's limits exist, {@code vcell.api.data.anonymous=false}. An anonymous caller, and a login
+ * The anonymous switch of the data area, turned off (docs/api-v2-dataset-metadata-design.md §2.5, DM-22):
+ * {@code vcell.api.data.anonymous=false}, which a deployment may set (it is on by default). An anonymous caller, and a login
  * with no linked VCell account (which reads as anonymous, DM-15), get {@code 401 not-authenticated} even for a public
  * dataset; a linked user reads it as with the switch on. The rows with the switch on are
  * {@code DatasetInfoResourceTest}'s access matrix.
@@ -50,8 +50,7 @@ public class DatasetInfoAnonymousOffTest {
     public static class AnonymousDataReadsOff implements QuarkusTestProfile {
         @Override
         public Map<String, String> getConfigOverrides() {
-            // both keys: the test profile's %test. value would otherwise win
-            return Map.of("vcell.api.data.anonymous", "false", "%test.vcell.api.data.anonymous", "false");
+            return Map.of("vcell.api.data.anonymous", "false");
         }
     }
 

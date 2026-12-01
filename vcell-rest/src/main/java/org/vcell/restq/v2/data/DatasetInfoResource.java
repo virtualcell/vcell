@@ -55,9 +55,10 @@ import org.vcell.util.document.User;
  * linking document is shared with, and anyone, anonymous included, when a public document links it or a same-owner
  * child of it. Anyone else gets 404 {@code not-found}, as for a simulation that does not exist. A login with no linked
  * VCell account reads as anonymous (DM-15). Anonymous reads are switched by {@code vcell.api.data.anonymous} (DM-22),
- * which <b>fails closed</b>: off unless a deployment sets {@code VCELL_API_DATA_ANONYMOUS=true} (the test profile turns it
- * on). While it is off, an anonymous caller and an unlinked login get {@code 401 not-authenticated} with
- * {@code WWW-Authenticate: Bearer}, before the path is validated or anything is read. Its value is logged once at startup.
+ * <b>on by default</b> (the lead architect, 2026-12-01: anonymous reads of public datasets are allowed). A deployment can
+ * turn it off ({@code VCELL_API_DATA_ANONYMOUS=false}); an anonymous caller and an unlinked login then get
+ * {@code 401 not-authenticated} with {@code WWW-Authenticate: Bearer}, before the path is validated or anything is read.
+ * Its value is logged once at startup.
  *
  * <p>Caching (§4.2, DM-13): the strong {@code ETag} is the {@code resultsVersion}; every answer carries
  * {@code Cache-Control: private, no-cache}, so a cache must revalidate, and revalidation runs the access check again:
@@ -89,8 +90,8 @@ public class DatasetInfoResource {
     /** The setting that lets anonymous callers read public datasets (DM-22). */
     static final String ANONYMOUS_SETTING = "vcell.api.data.anonymous";
 
-    /** Whether anonymous callers may read public datasets (DM-22): off unless a deployment turns it on. */
-    @ConfigProperty(name = ANONYMOUS_SETTING, defaultValue = "false")
+    /** Whether anonymous callers may read public datasets (DM-22): on unless a deployment turns it off. */
+    @ConfigProperty(name = ANONYMOUS_SETTING, defaultValue = "true")
     boolean anonymousReads;
 
     /** Logs the anonymous switch once, at startup, so a deployment's setting is visible in its log. */
