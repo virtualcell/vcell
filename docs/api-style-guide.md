@@ -569,16 +569,16 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
   older server (prod lags master). _Built:_ `GET /api/v2/capabilities` (plan D-16) answers the server
   version, the API areas served and the feature groups offered; a group of v2 endpoints adds its identifier
   there when it is complete.
-- **Feature-group identifiers** are `<resource-family>.<feature>`, where the family is the first path segment after
-  `/api/v2/`, or, for data-area groups, the first segment after `/api/v2/data/`, prefixed `data.`
-  (`data.<resource-family>.<feature>`). _Existing names against the rule (2026-12-01):_ `users.preferences`
-  (`/api/v2/users/me/preferences`) and `simulations.runs` (`/api/v2/simulations/{simulationId}/runs`) follow it.
-  `data.dataset-info` (`/api/v2/data/simulations/…/info`) and the planned `data.field-data-info`
-  (`/api/v2/data/field-data/{fieldDataId}/info`) have no family segment (the rule gives `data.simulations.…` and
-  `data.field-data.…`). The planned `documents.access`, `documents.curation`, `documents.references` and
-  `documents.geometries` (Phase 4) use `documents`, which is not a path segment: their endpoints span `biomodels`,
-  `mathmodels`, `geometries`, `images` and `field-data`. None of these is on a server yet except
-  `users.preferences`; renaming them is the lead architect's call.
+- **Feature-group identifiers** are `<domain>.<feature>`, lower case, words joined by hyphens. `<domain>` names the
+  part of the API the group belongs to: the resource family (the first path segment after `/api/v2/`) when all the
+  group's endpoints are under one family (`users.preferences`: `/api/v2/users/me/preferences`; `simulations.runs`:
+  `/api/v2/simulations/{simulationId}/runs`), or `documents` when they span the document families (`biomodels`,
+  `mathmodels`, `geometries`, `images`, `field-data`). Groups of the `data` area are `data.<feature>`, where the feature
+  names what the group serves (`data.dataset-info`: `/api/v2/data/simulations/…/info`). The names stay as served
+  (lead architect, 2026-12-01). _Listed by `/api/v2/capabilities` on master (2026-12-01):_ `users.preferences`,
+  `simulations.runs`, `documents.curation`, `documents.references`, `documents.geometries` and `data.dataset-info`
+  (8.3.7.03 on dev lists the first three; 8.3.7.04 carries the other three). The planned `documents.access` (database-families step 3) and `data.field-data-info` (dataset-metadata step 8)
+  follow the same pattern.
 
 ## 7. Observability
 
@@ -925,6 +925,7 @@ which case their own `GroupAccess` is maintained. So:
 |---|---|
 | Simulation (and its results) | the caller can read a document version that links it |
 | **Geometry, image** | the caller can read **the object itself** (owner, its own `GroupAccess`, public) **or** a document version that links it |
+| **Image**, also | the caller can read a geometry that uses it (`vc_geometry.imageRef`) by that geometry's own access (owner, its `GroupAccess`, public): the legacy server's rule, confirmed by the lead architect 2026-12-01 (#2350) |
 | Any other inner object exposed later (math description, application) | the caller can read a document version that links it |
 
 Changing an object (save, delete, share) is decided on the object itself and its owner only; reaching

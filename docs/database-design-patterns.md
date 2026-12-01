@@ -187,12 +187,8 @@ public SimulationJobStatus getSimulationJobStatus(ResultSet rset) throws SQLExce
 - Convert BigDecimal → KeyValue for foreign keys
 - Convert int → enum via `fromDatabaseNumber()` static method
 - Nullable fields checked with `rset.wasNull()` or null reference check
-- A date that is compared again later (a keyset position, a date bound) is read with
-  `rset.getObject(col, LocalDateTime.class)` and bound with `ReferencingDocumentsQuery.bindDate` (`setObject` with
-  `CAST(? AS DATE)` on Oracle, its text with `CAST(? AS TIMESTAMP)` on PostgreSQL), never through
-  `java.sql.Timestamp`: its conversion through the JVM's zone (pods run with `-Duser.timezone=America/New_York`) moves
-  a wall-clock time in a daylight-saving gap by an hour, and paging then repeats or skips rows. The reference listing
-  (#2357) and the v2 job query (`SimulationJobQueryDbDriver`, round 7) do this; both have a gap test.
+- A date that is compared again later (a keyset position, a date bound) is read and bound as `LocalDateTime`, never
+  through `java.sql.Timestamp` ("Wall-clock dates" under "Cross-database SQL patterns" below)
 
 ## DbDriver Layer
 
@@ -275,6 +271,29 @@ concatenation:
 
 Table, column and keyword text comes only from `Table`/`Field` definitions, never from a request. Each of these rules
 has a Fast test with a hostile value next to the code it protects (`UserSqlBindingTest`, `SearchQueryLiteralTest`).
+
+### Cross-database SQL patterns (Oracle and PostgreSQL)
+
+Introduced by `ReferencingDocumentsQuery` (#2357, API v2 Phase 4 step 5) and tested on both databases by
+`ReferencingDocumentsSqlTest` (`Oracle_IT`). The SQL text is chosen by `DatabaseSyntax`; the values are bound.
+
+- **Recursive common table expressions.** PostgreSQL needs `WITH RECURSIVE`; Oracle takes a plain `WITH` whose
+  name carries a column list: `WITH fam (id) AS (… UNION ALL …)`. Write the column list on both, and only the
+  keyword differs.
+- **Keyset comparisons written out in full.** Page with `a < ? OR (a = ? AND b < ?) OR (a = ? AND b = ? AND c < ?)`,
+  not a row-value comparison `(a, b, c) < (?, ?, ?)`, which Oracle does not accept; the written-out form runs as
+  written on both. Each value is bound once per use (six binds for three columns).
+- **Wall-clock dates as `LocalDateTime`, not `java.sql.Timestamp`.** A `versionDate` is a wall-clock time (Oracle
+  `DATE`, PostgreSQL `timestamp`). `Timestamp` converts through the JVM's zone (pods run with
+  `-Duser.timezone=America/New_York`), which moves a time inside a daylight-saving gap by an hour, so a keyset page
+  could repeat or skip rows. Read with `rs.getObject(column, LocalDateTime.class)`. Bind on Oracle with
+  `ps.setObject(i, localDateTime)` against `CAST(? AS DATE)`; on PostgreSQL bind the value's text with `setString`
+  against `CAST(? AS TIMESTAMP)`, because pgjdbc sends a `LocalDateTime` with an offset taken from the JVM's zone
+  (`ReferencingDocumentsQuery.bindDate`).
+
+The v2 job query (`SimulationJobQueryDbDriver`) follows the same pattern since round 7 (#2367): its keyset position
+and its `submittedFrom`/`submittedTo` bounds are read as `LocalDateTime` and bound with `bindDate`.
+`SimulationJobQuerySqlTest` and `ReferencingDocumentsSqlTest` each have a daylight-saving-gap case.
 
 ## Connection & Transaction Management
 
@@ -995,7 +1014,7 @@ lookup uses `bmsim_simref` and `mmsim_simref`, which the AccessPolicy entry (#23
 
 - `simjob_submit_id (submitDate, id)`: the administrators' query, and any filter on state, site, host or date, walks
   the newest-first order and stops after `limit + 1` rows. The keyset predicate binds dates as `CAST(? AS DATE)` on
-  Oracle, so the column is not converted.
+  Oracle, so the column is not converted; the values are bound as `LocalDateTime` ("Cross-database SQL patterns").
 - `sim_ownerref (ownerRef)`: the own-jobs query reads the caller's simulations, then their jobs through the existing
   `sim_job_task_unique (simRef, jobIndex, taskID)`, and sorts only that user's jobs. It also indexes
   `vc_simulation`'s foreign key to `vc_userinfo` (rule 3).

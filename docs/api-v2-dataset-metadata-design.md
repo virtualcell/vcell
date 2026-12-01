@@ -2,7 +2,7 @@
 
 Status: **decided 2026-12-01** (lead architect: the §7.1 defaults DM-1 to DM-23; Q-1 and Q-3 decided; Q-2 open, it
 concerns FEniCSx bundles only and waits on the hosted field viewer's option). Built so far (§8): steps 1
-(characterization, #2343), 2 (the area switch, #2344), 3 (#2315), 4 (DTOs and mappers, #2342), 5 (data store, #2345) and 6 (the dataset-info endpoint, step 6 PR; its §6.4 counts were recorded); the rest is not. It designs the first group of plan Phase 3
+(characterization, #2343), 2 (the area switch, #2344), 3 (#2315), 4 (DTOs and mappers, #2342), 5 (data store, #2345) and 6 (the dataset-info endpoint, #2352; its §6.4 counts were recorded); the rest is not. It designs the first group of plan Phase 3
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5), **Dataset metadata** (RPC D1, D2,
 D3, D14, D19, D23, D24, and the metadata part of D25), and the **area runtime switch** that D-22 decided
 ("API areas, one image configured at run time"), which every Phase 3 group depends on. It follows
@@ -264,7 +264,9 @@ Existing types used:
 - `validation-failed` 400: `jobIndex` negative or not an integer, `simulationId` / `fieldDataId` not a key
   (code `invalid-id`).
 - `not-authenticated` 401: an **invalid or expired** token, refused before routing
-  (`AuthenticationFailureProblems`), even though the endpoint admits anonymous callers.
+  (`AuthenticationFailureProblems`), even though the endpoint admits anonymous callers; and, when anonymous reads
+  are switched off (`vcell.api.data.anonymous=false`), an anonymous caller or a login with no linked VCell account,
+  with `WWW-Authenticate: Bearer` (§2.5).
 - `not-found` 404: no such simulation or field data, not readable by the caller (style §10.3: not visible is
   404), or `jobIndex` ≥ the simulation's scan count.
 - `service-unavailable` 503 with `Retry-After`: simulation storage did not answer in time, or the data area's
@@ -393,7 +395,7 @@ process.
 |---|---|
 | **Area gate** (one `@PreMatching` JAX-RS filter in `org.vcell.restq.v2`) | maps `/api/v2/data/…` to `data` and every other `/api/v2/…` path to `core`. A request for an area the pod does not serve gets `404` with `type: about:blank` (the same answer Phase 5's P5-10 specifies for a path no resource matches, built with step 6, §8), a `WARN` log line with the area, and a counter, so a misrouted request fails loudly and is visible. `/api/v1` and `/api/v0` paths are not gated |
 | **`VCell-Api-Areas` response header** | the gate adds the areas the pod serves (`core,data`) to **every** `/api/v2` response, problems included, so operations can see which pod answered. It is for operations only: clients decide by `GET /api/v2/capabilities` (D-16, #2297; §5.1), whose `areas` `CapabilitiesService` reports from the same `vcell.api.areas` |
-| **Data-area beans** | `@ApplicationScoped`, so Quarkus creates them on first use: a core-only pod never builds the `DataSetControllerImpl`, its `Cachetable` or the worker pool. At startup, when `data` is enabled, required settings (the simulation-storage roots) are checked and a missing one fails startup with a clear message |
+| **Data-area beans** | `@ApplicationScoped`, so Quarkus creates them on first use: a core-only pod never builds the `DataSetControllerImpl`, its `Cachetable` or the worker pool. At startup, when `data` is enabled, required settings (the simulation-storage roots) are checked and a missing one fails startup with a clear message (startup check not built; deferred to stage B, §8 step 5) |
 | **Background work** | each consumer and scheduler checks its own runtime setting. Data-only pods turn off rest's AMQP consumer `subscriber-opt-status` (`mp.messaging.incoming.subscriber-opt-status.enabled=false`; the `enabled` attribute of SmallRye Reactive Messaging, verified on Quarkus 3.5.2 in §8 step 2) |
 | **Build-time switch** | not used. The exporter's `@IfBuildProperty(vcell.exporter)` stays until the exporter moves to this model (plan §3.5, after this group) |
 
@@ -436,8 +438,10 @@ are unaffected. Secondary storage is not probed (its stalls affect only old data
 | `vcell.api.areas` (`VCELL_API_AREAS`) | `core,data` | `core` | `data` |
 | `vcell.primarySimdatadir.internal` (`VCELL_PRIMARYSIMDATADIR_INTERNAL`) | required when `data` is served | — | `/simdata` |
 | `vcell.secondarySimdatadir.internal` (`VCELL_SECONDARYSIMDATADIR_INTERNAL`) | the primary | — | `/simdata_secondary` |
-| `vcell.simdataCacheSize` (`VCELL_SIMDATACACHESIZE`) | 10,000,000 (5,000 datasets, §1.1) | — | sized to the pod's memory (DM-19) |
-| `vcell.api.data.workers` / `.timeout` / `.health-timeout` | 16 / 30 s / 2 s | — | tuned on dev |
+| `vcell.api.data.cacheBytes` (`VCELL_API_DATA_CACHEBYTES`; not `vcell.simdataCacheSize`, §8 step 5) | 500,000 (250 datasets at the `Cachetable`'s 2,000 B each) | — | sized to the pod's memory (DM-19) |
+| `vcell.api.data.info-cache-bytes` (the `DatasetInfo` cache, §4.1) | 16,000,000 | — | tuned on dev |
+| `vcell.api.data.workers` / `.secondary-workers` / `.timeout` / `.health-timeout` | 16 / 4 / 30 s / 2 s | — | tuned on dev |
+| `vcell.api.data.saturation-warn` (`WARN` when every worker has been busy this long) | 60 s | — | tuned on dev |
 | `vcell.api.data.anonymous` (`VCELL_API_DATA_ANONYMOUS`) | `true` (dev, stage) | — | prod: `false` until D-20's rate limits exist, set in vcell-fluxcd's prod config before any prod release carries the endpoint (DM-22) |
 | `mp.messaging.incoming.subscriber-opt-status.enabled` | `true` | `true` | `false` |
 
@@ -472,8 +476,8 @@ are unaffected. Secondary storage is not probed (its stalls affect only old data
 
 | Cache | Key | Bound | Invalidation |
 |---|---|---|---|
-| `SimulationData` (the existing `Cachetable`) | data identifier | `vcell.simdataCacheSize`, 20-minute expiry, as the data service | `.log` change re-read (SD:1433-1438) |
-| `DatasetInfo` | `resultsVersion` | 2,000 entries, LRU | the key changes when the results do |
+| `SimulationData` (the existing `Cachetable`) | data identifier | `vcell.api.data.cacheBytes` (§3.5), 20-minute expiry, as the data service | `.log` change re-read (SD:1433-1438) |
+| `DatasetInfo` | named simulation and `resultsVersion` | 16 MB by weight (`vcell.api.data.info-cache-bytes`; §8 step 5) | the key changes when the results do |
 | simulation row (key → owner, scan count) | simulation key | 10,000 entries, 10 minutes | rows are immutable except deletion; a deleted simulation answers 404 within 10 minutes |
 | access decision | (caller, simulation) | 10,000 entries, 60 s | time only |
 
@@ -645,6 +649,8 @@ compared with `info` mapped back by the desktop's mapper:
       `SimulationStatus.getHasData()` ORs the jobs' `hasData`, and `SimulationListPanel` / `ClientSimManager` enable
       viewing results only when it is true. So DM-7's `no-results` for them is what desktop users see today, not a
       regression. **The DM-7 gate is satisfied.**
+    - **Sample accepted.** Count 2's storage side sampled the 23 most recently active user directories, not all of
+      `/simdata`; the lead architect accepted the sample as sufficient for the DM-7 gate (2026-12-01).
     - **Known data-quality item, out of scope for step 6:** the 21 job rows still `running` / `dispatched` since 2024.
     Its three categories do not weigh the same (lead architect, 2026-12-01):
     - **"no vc_simulation row": orphaned data, reported for information only, not a gate.** Results files whose
@@ -675,7 +681,7 @@ compared with `info` mapped back by the desktop's mapper:
 | DM-4 | Functions | stored functions only; no `OutputContext` on `GET`; the desktop appends its own | D-9; one `.functions` file per job is the only per-dataset truth (§2.6) |
 | DM-5 | D23 VTU variable lists | moved to the Mesh group (D-7); RPC kept | computed from the mesh; its extra fields belong to the VTU representation |
 | DM-6 | D25 | existence in `info`; content in Bulk results | content is result data |
-| DM-7 | Before storage | job row with `hasData`, else `404 no-results` | #1967: 904 of 907 crawled simulations had no data. Datasets with files but no row are counted first, and the counts recorded before step 6 exposes the endpoint (§6.4). 2026-12-01: both counts recorded (§6.4). Count 1: no cross-owner parents. Count 2 (23 most recently active user directories): of 631,117 datasets with files, 605,681 are orphaned (no `vc_simulation` row: correctly `404`, removed by `vcell-admin result-set-crawler`, informational); of the indexed ones, 1 has no job row and 334 a latest row without `hasData` (failed 260, stopped 53, stale running/dispatched from 2024 21; none completed), which the desktop already hides (it gates results on `hasData` too). **Gate satisfied**; the 21 stale rows are a known data-quality item outside step 6 |
+| DM-7 | Before storage | job row with `hasData`, else `404 no-results` | #1967: 904 of 907 crawled simulations had no data. Datasets with files but no row are counted first, and the counts recorded before step 6 exposes the endpoint (§6.4). 2026-12-01: both counts recorded (§6.4). Count 1: no cross-owner parents. Count 2 (23 most recently active user directories): of 631,117 datasets with files, 605,681 are orphaned (no `vc_simulation` row: correctly `404`, removed by `vcell-admin result-set-crawler`, informational); of the indexed ones, 1 has no job row and 334 a latest row without `hasData` (failed 260, stopped 53, stale running/dispatched from 2024 21; none completed), which the desktop already hides (it gates results on `hasData` too). The 23-directory sample was accepted as sufficient by the lead architect (2026-12-01). **Gate satisfied**; the 21 stale rows are a known data-quality item outside step 6 |
 | DM-8 | "Not run yet" | new problem type `no-results` (404) | lets clients tell it from `not-found` |
 | DM-9 | Storage stall | bounded worker pool + timeout → `503` + `Retry-After` | a hard-mounted NFS stall cannot be interrupted (`c74bd5d23f`); it is transient by construction |
 | DM-10 | How data is reached | in-process `DataSetControllerImpl` in pods serving the data area | already done by the exporter and `FieldDataService`; no JMS from vcell-rest |
@@ -737,12 +743,12 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
 | # | PR | Contents | Size |
 |---|---|---|---|
 | 1 | Characterize today | **Built in #2343.** An equivalence harness recording `DataServerImpl` answers for the fixtures (§6.2), new fixtures (NFSim `.species`, a scan with `.log`s, a FEniCSx bundle's D1/D2 answer); the two dev-database counts of §6.4 as a gated test | ~300 |
-| 2 | Area switch | `vcell.api.areas`, the gate and `VCell-Api-Areas` header (operations only); `CapabilitiesService` reports the areas from `vcell.api.areas` (replacing its fixed `servedAreas()`); `quarkus-smallrye-health` with the database check, startup tests per configuration, the `enabled` setting for the AMQP consumer verified; no endpoint. **Built 2026-12-01** (step 2 PR): `ApiAreas`, `ApiAreaGate` (counter `vcell_api_area_refused`, tag `area`), `ApiAreaHeader` (a Vert.x filter ahead of authentication, so the header is also on the 401 refused before JAX-RS), `DatabaseReadinessCheck` (the data source the application uses; Quarkus's data-source and messaging health checks are off, see below); tests `ApiAreasTest`, `ApiAreaSwitchTest`, `CoreAreaOnlyTest`, `DataAreaOnlyTest`. Default `core,data`: no vcell-fluxcd change | ~400 |
+| 2 | Area switch | `vcell.api.areas`, the gate and `VCell-Api-Areas` header (operations only); `CapabilitiesService` reports the areas from `vcell.api.areas` (replacing its fixed `servedAreas()`); `quarkus-smallrye-health` with the database check, startup tests per configuration, the `enabled` setting for the AMQP consumer verified; no endpoint. **Built 2026-12-01** (#2344): `ApiAreas`, `ApiAreaGate` (counter `vcell_api_area_refused`, tag `area`), `ApiAreaHeader` (a Vert.x filter ahead of authentication, so the header is also on the 401 refused before JAX-RS), `DatabaseReadinessCheck` (the data source the application uses; Quarkus's data-source and messaging health checks are off, see below); tests `ApiAreasTest`, `ApiAreaSwitchTest`, `CoreAreaOnlyTest`, `DataAreaOnlyTest`. Default `core,data`: no vcell-fluxcd change | ~400 |
 | 3 | Access policy (results) | **Done in #2315**: this design uses `AccessPolicy.canReadResults` as merged. Its indexes were checked on 2026-12-01: prod already had equivalents (`VC_BIOMODELSIM_SIMREF`, `VC_MATHMODELSIM_SIMREF`, `VC_SIMULATION_PRNTSIMREF`), so nothing was created (`docs/database-design-patterns.md` DDL log; #2332) | done |
 | 4 | DTOs and mappers | **Built in #2342**: `org.vcell.api.dto.data`, `no-results` in the catalogue (and `ProblemMapper`: a plain `DataAccessException`, §5.1), `org.vcell.api.mapping.data` (`DatasetInfoMapper`, `DatasetVariableMapper`) with round trips; style guide amendments (§10.3 field data, DM-17; §10.4 for Q-1 (A) with the same-owner condition of §2.8, which #2279 already carried, plus Q-3). No endpoint, so the spec changes only in the `Problem` description. Shape defaults taken: below | ~500 |
-| 5 | Data store | the data-area bean (`DataSetControllerImpl` + `Cachetable`), worker pool, timeout → 503, storage readiness, resolution (§2.7 steps 2-5), the `DatasetInfo` cache. **Built (step 5 PR)**: `org.vcell.restq.v2.data` (`SimulationDataStore`, `SimulationStorage`, `DataStorageWorkers`, `StorageReadiness`, `ResolvedDataset`) and `ServiceUnavailableException` (`Retry-After` on the problem response). No endpoint. Defaults taken, and what was left as is: below | ~600 |
-| 6 | Dataset info endpoint | #1 with access-matrix, error, 304 and equivalence tests; regenerated spec and clients; add the feature group `data.dataset-info` (area `data`) to `/api/v2/capabilities`; the `/api/v2` no-route answer (Phase 5 P5-10: `about:blank` 404 for a path no resource matches, `not-found` kept for missing objects), not built before this step. **Built (step 6 PR)**: `DatasetInfoResource`, P5-10 in `ProblemResponses`; defaults taken: below | ~700 |
-| 7 | Desktop | facade switch for D1, D2, D3, D14, D24; capability via D-16's `GET /api/v2/capabilities` (#2297: the `data` area and `data.dataset-info`); 404 final; ETag revalidation; facade tests | ~500 |
+| 5 | Data store | the data-area bean (`DataSetControllerImpl` + `Cachetable`), worker pool, timeout → 503, storage readiness, resolution (§2.7 steps 2-5), the `DatasetInfo` cache. **Built (#2345)**: `org.vcell.restq.v2.data` (`SimulationDataStore`, `SimulationStorage`, `DataStorageWorkers`, `StorageReadiness`, `ResolvedDataset`) and `ServiceUnavailableException` (`Retry-After` on the problem response). No endpoint. Defaults taken, and what was left as is: below | ~600 |
+| 6 | Dataset info endpoint | #1 with access-matrix, error, 304 and equivalence tests; regenerated spec and clients; add the feature group `data.dataset-info` (area `data`) to `/api/v2/capabilities`; the `/api/v2` no-route answer (Phase 5 P5-10: `about:blank` 404 for a path no resource matches, `not-found` kept for missing objects), not built before this step. **Built (#2352)**: `DatasetInfoResource`, P5-10 in `ProblemResponses`; defaults taken: below | ~700 |
+| 7 | Desktop | facade switch for D1, D2, D3, D14, D24; capability via D-16's `GET /api/v2/capabilities` (#2297: the `data` area and `data.dataset-info`); 404 final; ETag revalidation; facade tests; the dev-gated live test of §6.4 (`info` equals RPC; the largest `times` and `variables` counts, DM-21), deferred to this step from step 6 | ~500 |
 | 8 | Field-data info | #2 and its tests; `FieldDataWindowManager` through the facade; add the feature group `data.field-data-info` (area `data`) to `/api/v2/capabilities` | ~300 |
 | 9 | pyvcell (its repository) | spec, `get_dataset_info`, `export_n5` with real times, variables and job index | ~200 |
 
@@ -846,7 +852,7 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
       not read both answer `404 not-found` with identical bodies, but the second also runs the access query, so it is
       slower. Existence is not revealed by the body; the timing difference is a database round trip and is accepted
       (as in Phase 5's reads).
-- **Step 6's defaults** (step 6 PR; the §6.4 dev counts it waited for were recorded 2026-12-01):
+- **Step 6's defaults** (#2352; the §6.4 dev counts it waited for were recorded 2026-12-01):
   - **The anonymous switch is on by default** (lead architect, 2026-12-01; the review's fail-closed default was
     reverted): `vcell.api.data.anonymous` is `true` in the resource and in `application.properties`, so the test suite
     runs with it on (`DatasetInfoAnonymousOffTest` turns it off). The value is logged once at startup ("anonymous
@@ -876,7 +882,7 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
 - **Step 2 can ship before any data endpoint; step 3 is done** (#2315). Phase 5 step 5's endpoints #2 and #4–#6
   use the same `AccessPolicy.canReadResults` ([`api-v2-run-control-design.md`](api-v2-run-control-design.md)
   §7 row 5).
-- **Steps 5-7 reach a server release together**, and step 7 ships to prod only with that server release (plan
+- **Steps 5-7 reach a server release (the prod release) together**, and step 7 ships to prod only with that server release (plan
   §5.1, rule 3); production runs with `vcell.api.data.anonymous=false` until D-20's rate limits exist, set in
   vcell-fluxcd's prod config before that release (DM-22).
 - **vcell-fluxcd** changes nothing for stage A on dev and stage (§3.5); prod's `/api/v2/` route and the stage B
