@@ -29,8 +29,12 @@
 ###
 FROM eclipse-temurin:17-jre
 
+# America/New_York, like every other VCell pod (docker/build/Dockerfile-*-dev link /etc/localtime to it).
+# Oracle DATE columns hold wall-clock time with no zone, so the pods that write and read them must agree:
+# sched writes job rows in New York time, and vcell-rest reads and filters them.
 ENV LANG=C.utf8 \
-    LANGUAGE='en_US:en'
+    LANGUAGE='en_US:en' \
+    TZ=America/New_York
 
 RUN useradd --uid 185 --gid 0 --home-dir /home/jboss --create-home \
             --shell /usr/sbin/nologin --comment "JBoss user" jboss \
@@ -57,6 +61,7 @@ ENV JAVA_OPTS="\
 -XX:+HeapDumpOnOutOfMemoryError \
 -XX:HeapDumpPath=/dump"
 ENV JAVA_DEFAULT_OPTS="\
+-Duser.timezone=America/New_York \
 -XX:MaxRAMPercentage=50.0 \
 -XX:+UseParallelGC \
 -XX:MinHeapFreeRatio=10 \
