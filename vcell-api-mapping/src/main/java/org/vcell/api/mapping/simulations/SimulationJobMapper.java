@@ -3,6 +3,7 @@ package org.vcell.api.mapping.simulations;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Date;
+import java.util.List;
 
 import org.vcell.api.dto.simulations.JobState;
 import org.vcell.api.dto.simulations.SimulationJob;
@@ -12,6 +13,7 @@ import org.vcell.util.document.VCellServerID;
 
 import cbit.vcell.server.HtcJobID;
 import cbit.vcell.server.SimulationExecutionStatus;
+import cbit.vcell.server.SimulationJobQuery;
 import cbit.vcell.server.SimulationJobStatus;
 import cbit.vcell.server.SimulationJobStatus.SchedulerStatus;
 import cbit.vcell.server.SimulationStatus;
@@ -86,6 +88,40 @@ public final class SimulationJobMapper {
     /** {@link #runOf} as a wire id. */
     public static String runId(int taskId) {
         return Integer.toString(runOf(taskId));
+    }
+
+    /**
+     * The run a stored task belongs to (design P5-1a): for job 0, its own run; for any other job, the run of job 0's
+     * start that precedes it: the job-0 task submitted latest at or before this task (in the same second or earlier,
+     * whole seconds as Oracle's {@code DATE} stores them), the highest task id on a tie. Falls back to the task's own
+     * run when no job-0 task precedes it (job 0's rows were removed), so a listing never fails.
+     *
+     * <p>The rule of vcell-rest's run listings, shared here so that sched's event payloads
+     * (docs/sched-event-log-proposal.md §3.4) name the same run as every v2 response.
+     *
+     * @param job0Tasks every stored task of job 0 of the simulation, any order; null is treated as none
+     */
+    public static int runOfTask(int jobIndex, int taskId, Date submitDate, List<SimulationJobQuery.Job0Task> job0Tasks) {
+        if (jobIndex == 0 || job0Tasks == null || submitDate == null) {
+            return runOf(taskId);
+        }
+        long submitted = Math.floorDiv(submitDate.getTime(), 1000L);
+        SimulationJobQuery.Job0Task start = null;
+        for (SimulationJobQuery.Job0Task t : job0Tasks) {
+            long s = Math.floorDiv(t.submitDate().getTime(), 1000L);
+            if (s > submitted) {
+                continue;
+            }
+            if (start == null) {
+                start = t;
+                continue;
+            }
+            long best = Math.floorDiv(start.submitDate().getTime(), 1000L);
+            if (s > best || (s == best && t.taskID() > start.taskID())) {
+                start = t;
+            }
+        }
+        return start == null ? runOf(taskId) : runOf(start.taskID());
     }
 
     // ------------------------------------------------------------------ jobs

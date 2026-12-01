@@ -49,6 +49,14 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
     private final EventLogDbDriver eventLogDB;
     /** lost events, logged at ERROR at most once a minute per process (docs/sched-event-log-proposal.md §3.7) */
     static final EventLossLog EVENT_LOSS_LOG = new EventLossLog(lg, 60_000L, System::currentTimeMillis);
+
+    /**
+     * Reports an event lost before it reached the store (its payload could not be built), in the same rate-limited
+     * ERROR log as a failed event insert (docs/sched-event-log-proposal.md §3.7). Never throws.
+     */
+    public static void reportLostEvent(String subject, Throwable cause) {
+        EVENT_LOSS_LOG.lost(subject, cause);
+    }
     private static final int SQL_ERROR_CODE_BADCONNECTION = 1010; //??????????????????????????????????????
 
     /**
