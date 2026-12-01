@@ -29,7 +29,12 @@ import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
 import org.vcell.util.document.VCellServerID;
 
+import org.vcell.util.DataAccessException;
+
 import java.io.StringWriter;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -41,7 +46,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.TimeZone;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -60,8 +67,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   <li>the poll returns the caller's events and everyone's ({@code ownerRef IS NULL}) of its site, in id order, after
  *   the given id, at most {@code limit};</li>
  *   <li>cleanup deletes only this site's rows older than the cutoff, in batches;</li>
- *   <li>a failing event insert (a null payload; the table missing) leaves the status written and committed, the event
- *   absent, no exception, and one rate-limited ERROR;</li>
+ *   <li>a payload of exactly 4,000 bytes of UTF-8 (ASCII, and multi-byte) round-trips;</li>
+ *   <li>a failing event insert (a null payload; a payload over 4,000 bytes; the table missing) leaves the status written
+ *   and committed, the event absent, no exception, and one rate-limited ERROR;</li>
+ *   <li>a row update and its event commit together (seen from a second connection at the commit);</li>
+ *   <li>retention is right only when the writer and the cleaner share a time zone (a documented requirement);</li>
  *   <li>deleting a user removes their events and leaves everyone else's.</li>
  * </ul>
  *
@@ -78,6 +88,7 @@ public class EventLogSqlTest {
 
 	private static final VCellServerID SITE_A = VCellServerID.getServerID("SITEA");
 	private static final VCellServerID SITE_B = VCellServerID.getServerID("SITEB");
+	private static final VCellServerID SITE_C = VCellServerID.getServerID("SITEC");
 
 	private static GenericContainer<?> oracle;
 	private static PostgreSQLContainer<?> postgres;
@@ -125,6 +136,8 @@ public class EventLogSqlTest {
 			cleanupDeletesOnlyThisSitesOldRows(con, adminDb, syntax);
 			failedEventInsertNeverFailsTheStatusWrite(con, adminDb, syntax);
 			deletingAUserCascades(con, adminDb, syntax);
+			rowUpdateAndEventCommitTogether(con, conFactory, adminDb, syntax);
+			retentionNeedsWriterAndCleanerInOneTimeZone(con, adminDb, syntax);
 		}
 	}
 
@@ -164,15 +177,25 @@ public class EventLogSqlTest {
 		assertNotNull(event.insertDate(), syntax.toString());
 		assertEquals(1, count(con, "SELECT COUNT(*) FROM vc_simulationjob WHERE simRef = 10"), syntax + ": the row");
 
-		// an update with its event; and a payload over 4,000 bytes (the CLOB) round-trips, as does one over 32 KB
-		String bigPayload = "{\"message\":\"" + "x".repeat(40_000) + "\"}";
-		JobEvent running = new JobEvent(waiting.subject(), bigPayload);
+		// an update with its event; a payload of exactly 4,000 bytes (the VARCHAR2(4000) limit) round-trips
+		String fullPayload = payloadOfBytes(4000, "x");
+		assertEquals(4000, fullPayload.getBytes(StandardCharsets.UTF_8).length);
+		JobEvent running = new JobEvent(waiting.subject(), fullPayload);
 		adminDb.updateSimulationJobStatus(status(key(10), notTheOwner, 0, 16, SchedulerStatus.RUNNING, SITE_A), running, true);
 		events = eventsOfSubject(con, waiting.subject());
 		assertEquals(2, events.size(), syntax + ": a second event with the update");
-		assertEquals(bigPayload, events.get(1).payload(), syntax + ": large payload round-trips");
+		assertEquals(fullPayload, events.get(1).payload(), syntax + ": 4,000-byte payload round-trips");
 		assertEquals(key(1), events.get(1).ownerKey(), syntax.toString());
 		assertTrue(Long.parseLong(events.get(0).id().toString()) < Long.parseLong(events.get(1).id().toString()), syntax + ": ids grow");
+		// multi-byte UTF-8 at the limit: 1,996 two-byte characters, 4,000 bytes in all, 2,004 characters
+		String multiBytePayload = payloadOfBytes(4000, "é");
+		assertEquals(4000, multiBytePayload.getBytes(StandardCharsets.UTF_8).length);
+		adminDb.updateSimulationJobStatus(status(key(10), notTheOwner, 0, 16, SchedulerStatus.RUNNING, SITE_A),
+				new JobEvent(waiting.subject(), multiBytePayload), true);
+		events = eventsOfSubject(con, waiting.subject());
+		assertEquals(3, events.size(), syntax.toString());
+		assertEquals(multiBytePayload, events.get(2).payload(), syntax + ": 4,000-byte multi-byte payload round-trips");
+		update(con, "DELETE FROM vc_eventlog WHERE id = " + id(events.get(2).id()));
 
 		// a refused update (the row is done) throws and writes no event
 		adminDb.updateSimulationJobStatus(status(key(10), notTheOwner, 0, 16, SchedulerStatus.COMPLETED, SITE_A),
@@ -281,6 +304,23 @@ public class EventLogSqlTest {
 			assertEquals(SchedulerStatus.DISPATCHED, storedStatus(con, 51, 0), syntax + ": the update is committed");
 			assertEquals(0, count(con, "SELECT COUNT(*) FROM vc_eventlog"), syntax + ": no event");
 
+			// a payload over 4,000 bytes is refused before the database (a lost event), and the status commits:
+			// 4,001 ASCII bytes on the insert path; 4,001 bytes of multi-byte UTF-8 (2,001 characters) on the update path
+			adminDb.insertSimulationJobStatus(status(key(51), owner, 2, 0, SchedulerStatus.WAITING, SITE_A),
+					new JobEvent(JobEvent.subjectOf(key(51), 2), payloadOfBytes(4001, "x")), true);
+			assertEquals(SchedulerStatus.WAITING, storedStatus(con, 51, 2), syntax + ": committed despite a 4,001-byte payload");
+			String multiByteOver = payloadOfBytes(4001, "é");
+			assertTrue(multiByteOver.length() < 4000, "under 4,000 characters, over 4,000 bytes");
+			adminDb.updateSimulationJobStatus(status(key(51), owner, 2, 0, SchedulerStatus.DISPATCHED, SITE_A),
+					new JobEvent(JobEvent.subjectOf(key(51), 2), multiByteOver), true);
+			assertEquals(SchedulerStatus.DISPATCHED, storedStatus(con, 51, 2), syntax + ": committed despite 4,001 multi-byte bytes");
+			assertEquals(0, count(con, "SELECT COUNT(*) FROM vc_eventlog"), syntax + ": no oversized event");
+			// the explicit-owner insert refuses it too (no status to protect, so the caller gets the error)
+			DataAccessException refused = assertThrows(DataAccessException.class,
+					() -> adminDb.insertEvent(key(50), SITE_A, "export-job", "exports/big", payloadOfBytes(4001, "é")), syntax.toString());
+			assertTrue(refused.getCause() instanceof EventPayloadTooLargeException, syntax + ": " + refused.getCause());
+			assertEquals(0, count(con, "SELECT COUNT(*) FROM vc_eventlog"), syntax + ": nothing inserted");
+
 			// the table missing (DDL not applied, or a missing grant)
 			update(con, "ALTER TABLE vc_eventlog RENAME TO vc_eventlog_away");
 			try {
@@ -296,7 +336,7 @@ public class EventLogSqlTest {
 		}
 		assertEquals(0, count(con, "SELECT COUNT(*) FROM vc_eventlog"), syntax + ": no event");
 		long errorLines = log.toString().lines().filter(l -> l.startsWith("ERROR") && l.contains("lost")).count();
-		assertEquals(1, errorLines, syntax + ": four losses, one ERROR line within the minute:\n" + log);
+		assertEquals(1, errorLines, syntax + ": six losses, one ERROR line within the minute:\n" + log);
 		assertTrue(log.toString().contains("simulations/51/jobs/0"), syntax + ": names the event:\n" + log);
 
 		// the next event, once the table is back, is written
@@ -322,7 +362,78 @@ public class EventLogSqlTest {
 		assertEquals(List.of(neighbour, everyone), ids(adminDb.getEventsAfter(key(61), SITE_A, 0, 100, true)), syntax + ": neighbours untouched");
 	}
 
+	/**
+	 * Proposal §5: the row update and its event commit together. Observed from a second connection at the moment of the
+	 * commit: before it neither the new status nor the event is visible, after it both are.
+	 */
+	private static void rowUpdateAndEventCommitTogether(Connection con, TestConnectionFactory conFactory, AdminDBTopLevel adminDb,
+														DatabaseSyntax syntax) throws Exception {
+		user(con, 70);
+		sim(con, 71, 70);
+		User owner = new User("owner70", key(70));
+		String subject = JobEvent.subjectOf(key(71), 0);
+		adminDb.insertSimulationJobStatus(status(key(71), owner, 0, 0, SchedulerStatus.WAITING, SITE_A), null, true);
+
+		List<String> observed = new ArrayList<>();
+		conFactory.commitObserver = phase -> observed.add(phase + ": " + storedStatus(con, 71, 0) + ", events=" + eventsOfSubject(con, subject).size());
+		try {
+			adminDb.updateSimulationJobStatus(status(key(71), owner, 0, 0, SchedulerStatus.DISPATCHED, SITE_A),
+					new JobEvent(subject, "{\"state\":\"dispatched\"}"), true);
+		} finally {
+			conFactory.commitObserver = null;
+		}
+		assertEquals(List.of("before commit: WAITING, events=0", "after commit: DISPATCHED, events=1"), observed,
+				syntax + ": one commit; neither visible before it, both after it");
+		update(con, "DELETE FROM vc_eventlog");
+	}
+
+	/**
+	 * Documents a deployment requirement (proposal §3.8): {@code insertDate} is the database's {@code current_timestamp}
+	 * in the <em>writer's</em> session time zone, stored as a zone-less wall-clock time, and the cleanup cutoff is bound
+	 * as a wall-clock time in the <em>cleaner's</em> JVM zone. Both JDBC drivers take the session zone from the JVM's
+	 * default. So the writer and the cleaner must run in one time zone; otherwise retention is off by the offset. Observed
+	 * on dev on 2026-12-01: {@code rest} runs UTC and {@code sched} runs America/New_York, with no {@code TZ} set.
+	 */
+	private static void retentionNeedsWriterAndCleanerInOneTimeZone(Connection con, AdminDBTopLevel adminDb, DatabaseSyntax syntax) throws Exception {
+		user(con, 80);
+		TimeZone original = TimeZone.getDefault();
+		try {
+			// writer (sched) in New York; every AdminDBTopLevel call opens a new connection, which takes the JVM's zone
+			TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
+			adminDb.insertEvent(key(80), SITE_C, "export-job", "tz/1", "{}");
+
+			// cleaner in the same zone: an event seconds old is not older than an hour
+			assertEquals(0, adminDb.deleteEventsBefore(SITE_C, Instant.now().minus(1, ChronoUnit.HOURS), 100, true),
+					syntax + ": same zone, retention right");
+
+			// cleaner in UTC (5 h ahead of New York in December): the same event looks 5 h old and is deleted
+			TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+			assertEquals(1, adminDb.deleteEventsBefore(SITE_C, Instant.now().minus(1, ChronoUnit.HOURS), 100, true),
+					syntax + ": cleaner in another zone deletes a fresh event: retention too short by the offset");
+
+			// writer in UTC, cleaner in New York: an event that should go (cutoff an hour from now) stays
+			adminDb.insertEvent(key(80), SITE_C, "export-job", "tz/2", "{}");
+			TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
+			assertEquals(0, adminDb.deleteEventsBefore(SITE_C, Instant.now().plus(1, ChronoUnit.HOURS), 100, true),
+					syntax + ": cleaner behind the writer's zone keeps events too long by the offset");
+		} finally {
+			TimeZone.setDefault(original);
+		}
+		update(con, "DELETE FROM vc_eventlog");
+	}
+
 	// ---- helpers ----
+
+	/** A JSON payload of exactly {@code bytes} bytes of UTF-8, filled with {@code fill} (1 or 2 bytes) plus ASCII padding. */
+	private static String payloadOfBytes(int bytes, String fill) {
+		String head = "{\"m\":\"";
+		String tail = "\"}";
+		int room = bytes - head.length() - tail.length();
+		int fillBytes = fill.getBytes(StandardCharsets.UTF_8).length;
+		StringBuilder body = new StringBuilder(fill.repeat(room / fillBytes));
+		body.append("x".repeat(room % fillBytes));
+		return head + body + tail;
+	}
 
 	private static SimulationJobStatusPersistent status(KeyValue simKey, User user, int jobIndex, int taskID,
 														SchedulerStatus schedulerStatus, VCellServerID site) {
@@ -416,6 +527,10 @@ public class EventLogSqlTest {
 		}
 	}
 
+	interface CommitObserver {
+		void observe(String phase) throws Exception;
+	}
+
 	/** One fresh JDBC connection per call, with a real key factory (the job insert uses {@code newSeq}). */
 	private static final class TestConnectionFactory implements ConnectionFactory {
 		private final String url;
@@ -430,6 +545,9 @@ public class EventLogSqlTest {
 			this.keyFactory = keyFactory;
 		}
 
+		/** when set, called just before and just after every commit of a connection this factory hands out */
+		volatile CommitObserver commitObserver;
+
 		Connection open() throws SQLException {
 			return DriverManager.getConnection(url, dbUser, PASSWORD);
 		}
@@ -437,7 +555,19 @@ public class EventLogSqlTest {
 		@Override public Connection getConnection(Object lock) throws SQLException {
 			Connection con = open();
 			con.setAutoCommit(false);
-			return con;
+			return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[]{Connection.class},
+					(proxy, method, args) -> {
+						CommitObserver observer = commitObserver;
+						boolean commit = method.getName().equals("commit") && method.getParameterCount() == 0;
+						if (commit && observer != null) observer.observe("before commit");
+						try {
+							Object result = method.invoke(con, args);
+							if (commit && observer != null) observer.observe("after commit");
+							return result;
+						} catch (InvocationTargetException e) {
+							throw e.getCause();
+						}
+					});
 		}
 		@Override public void failed(Connection con, Object lock) throws SQLException { release(con, lock); }
 		@Override public void release(Connection con, Object lock) throws SQLException { if (!con.isClosed()) con.close(); }

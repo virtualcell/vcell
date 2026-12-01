@@ -5,7 +5,6 @@ import org.vcell.db.KeyFactory;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.VCellServerID;
 
-import java.io.StringReader;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -25,8 +24,10 @@ import java.util.Objects;
  *
  * <p>Plain SQL that runs unchanged on Oracle and PostgreSQL, except that a bound date is compared through
  * {@code CAST(? AS DATE)} on Oracle (as {@code SimulationJobQueryDbDriver} does), so the {@code DATE} column is not
- * converted and its index stays usable, and the payload is bound as a CLOB on Oracle ({@link #setPayload}). Covered by
- * {@code EventLogSqlTest} on both databases.
+ * converted and its index stays usable. Covered by {@code EventLogSqlTest} on both databases.
+ *
+ * <p>The payload is {@code VARCHAR2(4000)}: every insert first refuses a payload over
+ * {@link EventLogTable#PAYLOAD_MAX_BYTES} bytes of UTF-8 ({@link EventPayloadTooLargeException}), before any SQL runs.
  */
 public class EventLogDbDriver {
 
@@ -53,8 +54,10 @@ public class EventLogDbDriver {
 	 * @return the number of rows inserted: 1, or 0 if the simulation does not exist
 	 * @throws SQLException if the insert fails (for example a null payload, or the table missing); the caller decides
 	 *                      what that means for its transaction
+	 * @throws EventPayloadTooLargeException if the payload is over 4,000 bytes of UTF-8; nothing is sent to the database
 	 */
 	public int insertJobEvent(Connection con, KeyFactory keyFactory, KeyValue simKey, VCellServerID serverID, JobEvent event) throws SQLException {
+		checkPayload(event.payload());
 		checkLength(event.subject(), EventLogTable.SUBJECT_MAX_BYTES, "subject");
 		String sql = "INSERT INTO " + eventTable.getTableName() + " " + eventTable.getSQLColumnList()
 				+ " SELECT " + keyFactory.nextSEQ() + ", s." + simTable.ownerRef.getUnqualifiedColName() + ", ?, ?, ?, ?, current_timestamp"
@@ -76,9 +79,11 @@ public class EventLogDbDriver {
 	 *
 	 * @param key      the new row's id ({@code keyFactory.getNewKey(con)})
 	 * @param ownerKey the receiver, or null for every user
+	 * @throws EventPayloadTooLargeException if the payload is over 4,000 bytes of UTF-8; nothing is sent to the database
 	 */
 	public void insertEvent(Connection con, KeyValue key, KeyValue ownerKey, VCellServerID serverID, String eventType,
 							String subject, String payload) throws SQLException {
+		checkPayload(payload);
 		checkLength(eventType, EventLogTable.EVENT_TYPE_MAX_BYTES, "eventType");
 		checkLength(subject, EventLogTable.SUBJECT_MAX_BYTES, "subject");
 		String sql = "INSERT INTO " + eventTable.getTableName() + " " + eventTable.getSQLColumnList()
@@ -105,8 +110,11 @@ public class EventLogDbDriver {
 	 * SELECT * FROM vc_eventlog WHERE (ownerRef = ? OR ownerRef IS NULL) AND serverID = ? AND id > ?
 	 *  ORDER BY id FETCH FIRST ? ROWS ONLY
 	 * </pre>
-	 * Both branches of the owner filter are range scans of {@code eventlog_owner_id (ownerRef, id)}. The settle window
-	 * and the cursor (design §3.3) belong to the reader (step 7), not to this query.
+	 * Measured on Oracle Free 23 (50,500 rows with statistics, the 3a DDL rehearsal): the plan is an {@code INDEX RANGE
+	 * SCAN} of the primary key on {@code id > :afterId} under {@code COUNT STOPKEY}, with the owner and the site applied
+	 * as filters; it does <em>not</em> use {@code eventlog_owner_id}. That is cheap for a cursor near the head and
+	 * costly for one far back. Step 7's reader has to revisit the plan. The settle window and the cursor (design §3.3)
+	 * belong to that reader too, not to this query.
 	 *
 	 * @param ownerKey the caller; never null (there is no "all users" poll)
 	 * @param limit    at most this many rows, at least 1
@@ -172,19 +180,22 @@ public class EventLogDbDriver {
 		return dbSyntax == DatabaseSyntax.ORACLE ? "CAST(? AS DATE)" : "?";
 	}
 
-	/**
-	 * Binds the payload. On Oracle it is bound as a CLOB ({@code setClob}): in the job insert the value sits in the
-	 * select list of {@code INSERT ... SELECT}, where a character bind is a {@code VARCHAR2} limited to 32,767 bytes
-	 * (ORA-01461 above it). PostgreSQL's {@code text} takes a plain string. A null payload is passed through, so the
-	 * NOT NULL constraint refuses it.
-	 */
-	private void setPayload(PreparedStatement ps, int index, String payload) throws SQLException {
+	/** Binds the payload (at most 4,000 bytes, checked first). A null payload is passed through, so NOT NULL refuses it. */
+	private static void setPayload(PreparedStatement ps, int index, String payload) throws SQLException {
 		if (payload == null) {
-			ps.setNull(index, dbSyntax == DatabaseSyntax.ORACLE ? Types.CLOB : Types.VARCHAR);
-		} else if (dbSyntax == DatabaseSyntax.ORACLE) {
-			ps.setClob(index, new StringReader(payload), payload.length());
+			ps.setNull(index, Types.VARCHAR);
 		} else {
 			ps.setString(index, payload);
+		}
+	}
+
+	/** Refuses a payload over {@link EventLogTable#PAYLOAD_MAX_BYTES} bytes of UTF-8 (bytes, not characters). */
+	static void checkPayload(String payload) {
+		if (payload != null) {
+			int bytes = payload.getBytes(StandardCharsets.UTF_8).length;
+			if (bytes > EventLogTable.PAYLOAD_MAX_BYTES) {
+				throw new EventPayloadTooLargeException(bytes);
+			}
 		}
 	}
 

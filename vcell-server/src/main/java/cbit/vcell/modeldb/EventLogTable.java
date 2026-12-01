@@ -33,8 +33,12 @@ public class EventLogTable extends Table {
 	public final Field eventType  = new Field("eventType",  SQLDataType.varchar2_64,  "NOT NULL");
 	/** for example {@code simulations/<simKey>/jobs/<jobIndex>} */
 	public final Field subject    = new Field("subject",    SQLDataType.varchar2_255, "NOT NULL");
-	/** the event body as JSON (proposal §3.4); a CLOB, because a long failure message can exceed 4,000 bytes */
-	public final Field payload    = new Field("payload",    SQLDataType.clob_text,    "NOT NULL");
+	/**
+	 * the event body as JSON (proposal §3.4), at most {@link #PAYLOAD_MAX_BYTES} bytes of UTF-8. {@code VARCHAR2(4000)},
+	 * not a CLOB, by the lead architect's decision (2026-12-01): events are bounded by their writer, which truncates
+	 * the message to fit
+	 */
+	public final Field payload    = new Field("payload",    SQLDataType.varchar_4000, "NOT NULL");
 	/** the database clock ({@code current_timestamp}) at insert */
 	public final Field insertDate = new Field("insertDate", SQLDataType.date,         "NOT NULL");
 
@@ -42,6 +46,11 @@ public class EventLogTable extends Table {
 	public static final int EVENT_TYPE_MAX_BYTES = 64;
 	/** Maximum length of {@link #subject}, in bytes of UTF-8. */
 	public static final int SUBJECT_MAX_BYTES = 255;
+	/**
+	 * Maximum length of {@link #payload}, in bytes of UTF-8. Oracle counts {@code VARCHAR2(4000)} in bytes; PostgreSQL's
+	 * {@code varchar(4000)} counts characters, so the writer checks bytes and both databases agree.
+	 */
+	public static final int PAYLOAD_MAX_BYTES = 4000;
 
 	private final Field[] fields = {ownerRef, serverID, eventType, subject, payload, insertDate};
 
@@ -55,9 +64,11 @@ public class EventLogTable extends Table {
 	/**
 	 * The indexes this table needs, as {@code CREATE INDEX} statements valid on Oracle and PostgreSQL:
 	 * <ul>
-	 *   <li>{@code eventlog_owner_id (ownerRef, id)}: the poll by owner after an id, and the foreign key. Oracle indexes
-	 *   a row with a {@code NULL} {@code ownerRef} in it because {@code id} is never null, so the {@code ownerRef IS NULL}
-	 *   branch of the poll uses it too;</li>
+	 *   <li>{@code eventlog_owner_id (ownerRef, id)}: indexes the foreign key (a user delete never scans or locks this
+	 *   table), and is meant for the poll by owner after an id (Oracle indexes a {@code NULL} {@code ownerRef} too,
+	 *   because {@code id} is never null). As measured in the 3a rehearsal, Oracle's plan for the current poll does not
+	 *   use it: it range-scans the primary key on {@code id > :afterId} and filters owner and site. Step 7's reader has
+	 *   to revisit that;</li>
 	 *   <li>{@code eventlog_site_insertdate (serverID, insertDate)}: the cleanup, which deletes only its own site's rows.</li>
 	 * </ul>
 	 */

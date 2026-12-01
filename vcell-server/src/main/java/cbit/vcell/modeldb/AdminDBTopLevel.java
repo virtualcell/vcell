@@ -1725,8 +1725,8 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
      * counted in the rate-limited {@code ERROR} log, and the job row still commits (§3.7). An event never fails a
      * status write. {@code event} null writes the row alone, exactly as {@link #insertSimulationJobStatus(SimulationJobStatusPersistent, boolean)}.
      *
-     * <p>On a bad connection this behaves as the event-less insert: the connection is reported failed and the insert is
-     * not repeated.
+     * <p>On a bad connection this behaves exactly as the event-less insert: the connection is reported failed, the insert
+     * is not repeated, and the failure is not rethrown.
      */
     public void insertSimulationJobStatus(SimulationJobStatusPersistent simulationJobStatus, JobEvent event, boolean bEnableRetry) throws SQLException, DataAccessException, UpdateSynchronizationException{
 
@@ -1744,6 +1744,9 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
                 lg.error("exception during rollback, bEnableRetry = " + bEnableRetry, rbe);
             }
             if(bEnableRetry && isBadConnection(con)){
+                // Deliberately the same as insertSimulationJobStatus(status, bEnableRetry)'s existing behaviour: report the
+                // connection failed, do not retry, do not rethrow. Changing it changes sched's failure semantics, so it is
+                // tracked for the lead architect's sched review (#2334 pre-merge review), not changed here.
                 conFactory.failed(con, lock);
             } else {
                 handle_DataAccessException_SQLException(e);
@@ -1758,8 +1761,11 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
      * (proposal §3.2). A refused update (the row is already done) throws {@link UpdateSynchronizationException} and
      * writes no event. The event insert is behind a savepoint, as in
      * {@link #insertSimulationJobStatus(SimulationJobStatusPersistent, JobEvent, boolean)}: its failure never fails the
-     * status write (§3.7). The retry on a bad connection repeats the whole unit, row and event, on a new connection;
-     * the first attempt was rolled back, so it never writes two events. {@code event} null writes the row alone,
+     * status write (§3.7). The retry on a bad connection repeats the whole unit, row and event, on a new connection.
+     * When the first attempt was rolled back, the retry writes one row change and one event. When the first commit's
+     * outcome is unknown (the connection broke during it) and it did commit, the retry can write a second, duplicate
+     * event (harmless: events are notifications), or, for a done status, throw {@link UpdateSynchronizationException}
+     * although the status was written, as the event-less method does. {@code event} null writes the row alone,
      * exactly as {@link #updateSimulationJobStatus(SimulationJobStatusPersistent, boolean)}.
      */
     public void updateSimulationJobStatus(SimulationJobStatusPersistent newSimulationJobStatus, JobEvent event, boolean bEnableRetry) throws SQLException, DataAccessException{
