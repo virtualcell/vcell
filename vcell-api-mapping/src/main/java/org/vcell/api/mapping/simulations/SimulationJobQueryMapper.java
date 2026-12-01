@@ -1,18 +1,19 @@
 package org.vcell.api.mapping.simulations;
 
-import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.format.ResolverStyle;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.vcell.api.dto.problem.FieldError;
@@ -32,19 +33,24 @@ import cbit.vcell.server.SimulationJobStatus.SchedulerStatus;
  * that a malformed value is a {@code 400 validation-failed} naming the parameter (docs/api-style-guide.md §9), not a
  * framework error.
  *
- * <p><b>The cursor</b> encodes the last row's {@code (submitDate, id)}: the submit date as the database's local
- * wall-clock time and the job row's key. It is base64url text; clients never build or parse one (style §1.2). The
- * version prefix lets the encoding change later while old cursors are still refused cleanly.
+ * <p><b>The cursor's position</b> is the last read row's {@code (submitDate, id)}: the submit date as the database's
+ * local wall-clock time and the job row's key, as fixed-width text with a version prefix ({@link #encodeCursor}). The
+ * server seals that text before it leaves (vcell-rest's {@code CursorCodec}: opaque and integrity-protected), bound to
+ * the listing ({@link #cursorContext}: the endpoint, the owner and the filters), so clients never see, build or parse
+ * it, and a cursor of another listing does not open. A position is not a permission: the owner comes from the caller.
  */
 public final class SimulationJobQueryMapper {
 
-    /** The request's parameters, as received. Admin-only ones are null on the own-jobs query. */
+    /**
+     * The request's parameters, as received. Admin-only ones are null on the own-jobs query. The cursor is not among
+     * them: the server opens it ({@link #decodeCursor} of the sealed text) and passes its position to {@link #toDomain}.
+     */
     public record Parameters(List<String> state, String submittedFrom, String submittedTo, String simulationId,
                              String hasData, String userId, String site, String computeHost, String taskId,
-                             String limit, String cursor) {
+                             String limit) {
     }
 
-    static final String CURSOR_VERSION = "j1";
+    static final String CURSOR_VERSION = "j2";
     private static final Pattern KEY = Pattern.compile("[1-9][0-9]{0,17}");
     private static final Pattern NON_NEGATIVE_INT = Pattern.compile("0|[1-9][0-9]{0,8}");
 
@@ -95,15 +101,14 @@ public final class SimulationJobQueryMapper {
                         "The limit is from 1 to " + SimulationJobQuery.MAX_LIMIT + "."));
             }
         }
-        if (p.cursor() != null) {
-            try {
-                decodeCursor(p.cursor());
-            } catch (IllegalArgumentException e) {
-                errors.add(new FieldError("cursor", FieldError.INVALID_CURSOR,
-                        "Not a cursor from this endpoint. Pass back nextCursor exactly as received, or omit it."));
-            }
-        }
         return errors;
+    }
+
+    /** The error for a cursor this server did not issue for this listing (checked where it is opened). */
+    public static FieldError invalidCursor() {
+        return new FieldError("cursor", FieldError.INVALID_CURSOR,
+                "Not a cursor from this endpoint with these filters. Pass back nextCursor exactly as received, with the "
+                        + "same filters, or omit it.");
     }
 
     /**
@@ -112,9 +117,10 @@ public final class SimulationJobQueryMapper {
      *
      * @param owner the caller, for the own-jobs query (which has no {@code userId}); null for the administrators'
      *              query, which filters on {@code userId} if given
+     * @param after the opened cursor's position; null for the first page
      * @throws IllegalArgumentException if the parameters are not valid (call {@link #validate} first)
      */
-    public static SimulationJobQuery toDomain(Parameters p, KeyValue owner, ZoneId databaseZone) {
+    public static SimulationJobQuery toDomain(Parameters p, KeyValue owner, ZoneId databaseZone, SimulationJobQuery.Position after) {
         if (!validate(p, databaseZone).isEmpty()) {
             throw new IllegalArgumentException("invalid job query parameters");
         }
@@ -135,21 +141,26 @@ public final class SimulationJobQueryMapper {
                 p.site(),
                 p.computeHost(),
                 p.taskId() == null ? null : Integer.valueOf(p.taskId()),
-                p.cursor() == null ? null : decodeCursor(p.cursor()),
+                after,
                 p.limit() == null ? SimulationJobQuery.DEFAULT_LIMIT : Integer.parseInt(p.limit()));
     }
 
-    /** {@link #toDomain(Parameters, KeyValue, ZoneId)} in this JVM's zone, which the database's dates are read in. */
-    public static SimulationJobQuery toDomain(Parameters p, KeyValue owner) {
-        return toDomain(p, owner, ZoneId.systemDefault());
+    /** {@link #toDomain(Parameters, KeyValue, ZoneId, SimulationJobQuery.Position)} in this JVM's zone, which the database's dates are read in. */
+    public static SimulationJobQuery toDomain(Parameters p, KeyValue owner, SimulationJobQuery.Position after) {
+        return toDomain(p, owner, ZoneId.systemDefault(), after);
     }
 
     /**
      * A page to the wire.
      *
      * @param includeOwnerName true for the administrators' query only (design §2.2)
+     * @param nextCursor       the sealed cursor of {@code page.next()} ({@link #encodeCursor}, sealed by the server);
+     *                         null exactly when {@code page.next()} is null
      */
-    public static SimulationJobPage toDto(SimulationJobQuery.Page page, boolean includeOwnerName) {
+    public static SimulationJobPage toDto(SimulationJobQuery.Page page, boolean includeOwnerName, String nextCursor) {
+        if ((page.next() == null) != (nextCursor == null)) {
+            throw new IllegalArgumentException("a next cursor exactly when the page has a next position");
+        }
         List<SimulationJobSummary> items = new ArrayList<>(page.rows().size());
         for (SimulationJobQuery.Row row : page.rows()) {
             if (row.run() == null) {
@@ -157,42 +168,95 @@ public final class SimulationJobQueryMapper {
             }
             items.add(SimulationJobSummaryMapper.toDto(row.status(), row.run(), includeOwnerName));
         }
-        SimulationJobQuery.Position next = page.next();
-        return new SimulationJobPage(items, next == null ? null : encodeCursor(next));
+        return new SimulationJobPage(items, nextCursor);
     }
 
     // ------------------------------------------------------------------ the cursor
 
-    /** The opaque cursor of a position. */
-    static String encodeCursor(SimulationJobQuery.Position position) {
-        String text = CURSOR_VERSION + "|" + position.submitDate() + "|" + position.jobKey();
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(text.getBytes(StandardCharsets.UTF_8));
+    private static final DateTimeFormatter DATE =
+            DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSSSSS", Locale.ROOT).withResolverStyle(ResolverStyle.STRICT);
+    /** The only form {@link #decodeCursor} accepts. */
+    private static final Pattern FORM = Pattern.compile("j2\\|(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6})\\|(\\d{19})");
+    private static final int MAX_CURSOR_TEXT = 100;
+
+    /**
+     * The text of a position, which the server seals into the cursor. Fixed width, so every sealed cursor has the same
+     * length: {@code j2|uuuu-MM-dd'T'HH:mm:ss.SSSSSS|<19 digits>}. Microseconds are the finest the databases keep.
+     *
+     * @throws IllegalArgumentException for a date outside the years {@value #MIN_YEAR}–{@value #MAX_YEAR} or finer
+     *                                  than a microsecond, or a key that is not positive
+     */
+    public static String encodeCursor(SimulationJobQuery.Position position) {
+        LocalDateTime t = position.submitDate();
+        boolean holdable;
+        try {
+            holdable = t.getNano() % 1000 == 0 && inRange(t);
+        } catch (DateTimeException e) {
+            holdable = false;   // at the ends of LocalDateTime's range (PostgreSQL's ±infinity reads as MIN/MAX)
+        }
+        if (!holdable) {
+            throw new IllegalArgumentException("a cursor date is whole microseconds in the years " + MIN_YEAR + " to "
+                    + MAX_YEAR + ": " + t);
+        }
+        String key = position.jobKey().toString();
+        if (!KEY.matcher(key).matches()) {
+            throw new IllegalArgumentException("a cursor key is positive: " + key);
+        }
+        return CURSOR_VERSION + "|" + t.format(DATE) + "|" + String.format(Locale.ROOT, "%019d", Long.parseLong(key));
     }
 
     /**
-     * The position a cursor encodes.
+     * The position in a cursor's opened text.
      *
-     * @throws IllegalArgumentException if it is not a cursor this mapper made
+     * @throws IllegalArgumentException if it is not a position this mapper wrote
      */
-    static SimulationJobQuery.Position decodeCursor(String cursor) {
-        if (cursor.isEmpty() || cursor.length() > 200) {
+    public static SimulationJobQuery.Position decodeCursor(String text) {
+        if (text == null || text.isEmpty() || text.length() > MAX_CURSOR_TEXT) {
             throw new IllegalArgumentException("bad cursor length");
         }
-        String text = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8);
-        String[] parts = text.split("\\|", -1);
-        if (parts.length != 3 || !parts[0].equals(CURSOR_VERSION) || !KEY.matcher(parts[2]).matches()) {
+        Matcher m = FORM.matcher(text);
+        if (!m.matches()) {
             throw new IllegalArgumentException("not a job cursor");
         }
         LocalDateTime submitDate;
+        long key;
         try {
-            submitDate = LocalDateTime.parse(parts[1]);
-        } catch (DateTimeException e) {
-            throw new IllegalArgumentException("bad cursor date", e);
+            submitDate = LocalDateTime.parse(m.group(1), DATE);
+            key = Long.parseLong(m.group(2));
+        } catch (DateTimeException | NumberFormatException e) {
+            throw new IllegalArgumentException("bad cursor value", e);
         }
-        if (!inRange(submitDate)) {
-            throw new IllegalArgumentException("cursor date out of range");
+        if (!inRange(submitDate) || key < 1) {
+            throw new IllegalArgumentException("cursor value out of range");
         }
-        return new SimulationJobQuery.Position(submitDate, new KeyValue(parts[2]));
+        return new SimulationJobQuery.Position(submitDate, new KeyValue(Long.toString(key)));
+    }
+
+    /**
+     * The listing a cursor is bound to: the endpoint (own jobs or every user's), the owner and every filter of
+     * {@code query}; not its {@code limit} (a client may change the page size between pages) nor its position. Text
+     * values are length-prefixed, and site and compute host are case-folded, as the query compares them.
+     */
+    public static String cursorContext(SimulationJobQuery query, boolean administratorsListing) {
+        return "simulation-jobs|" + (administratorsListing ? "admin" : "own")
+                + "|owner=" + orDash(query.ownerKey())
+                + "|states=" + String.join(",", query.states().stream()
+                .map(s -> Integer.toString(s.getDatabaseNumber())).sorted().toList())
+                + "|from=" + orDash(query.submittedFrom())
+                + "|to=" + orDash(query.submittedTo())
+                + "|simulation=" + orDash(query.simulationKey())
+                + "|hasData=" + orDash(query.hasData())
+                + "|site=" + lengthPrefixed(query.site() == null ? null : query.site().toUpperCase(Locale.ROOT))
+                + "|host=" + lengthPrefixed(query.computeHost() == null ? null : query.computeHost().toLowerCase(Locale.ROOT))
+                + "|task=" + orDash(query.taskId());
+    }
+
+    private static String orDash(Object value) {
+        return value == null ? "-" : value.toString();
+    }
+
+    private static String lengthPrefixed(String value) {
+        return value == null ? "-" : value.length() + ":" + value;
     }
 
     // ------------------------------------------------------------------ helpers

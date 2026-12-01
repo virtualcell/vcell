@@ -38,6 +38,24 @@ public class ReferencingDocumentQueryMapperTest {
         assertEquals(a.length(), b.length(), "every cursor seals to the same length");
     }
 
+    /**
+     * Only positions the decoder opens again are encoded: a version saved before 1970 (or ±infinity on PostgreSQL) or
+     * finer than a microsecond is refused, so the service ends the page instead of issuing a cursor that answers 400.
+     * The edges of the range encode and round-trip.
+     */
+    @Test
+    public void aDateNoCursorCanHoldIsRefusedWhenEncoding() {
+        for (LocalDateTime t : List.of(LocalDateTime.of(1969, 12, 31, 23, 59, 59), LocalDateTime.of(1960, 1, 1, 0, 0),
+                LocalDateTime.of(2026, 11, 30, 14, 5, 6, 123_456_789), LocalDateTime.MIN, LocalDateTime.MAX)) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> ReferencingDocumentQueryMapper.encodeCursor(new Position(t, 5, 6)), t.toString());
+        }
+        for (LocalDateTime t : List.of(LocalDateTime.of(1970, 1, 1, 0, 0), LocalDateTime.of(9999, 12, 31, 23, 59, 59, 999_999_000))) {
+            Position p = new Position(t, 5, 6);
+            assertEquals(p, ReferencingDocumentQueryMapper.decodeCursor(ReferencingDocumentQueryMapper.encodeCursor(p)), t.toString());
+        }
+    }
+
     @Test
     public void textThatIsNotAPositionIsRefused() {
         String good = "r1|2026-01-01T00:00:00.000000|0000000000000000005|0000000000000000006";

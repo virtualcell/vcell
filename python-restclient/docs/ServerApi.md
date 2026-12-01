@@ -17,6 +17,7 @@ Returns the announcement this server shows to all users, with when it last chang
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -35,6 +36,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:

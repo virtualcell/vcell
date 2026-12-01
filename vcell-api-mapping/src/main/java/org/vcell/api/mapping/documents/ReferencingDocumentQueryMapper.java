@@ -4,6 +4,7 @@ import java.time.DateTimeException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
@@ -73,18 +74,28 @@ public final class ReferencingDocumentQueryMapper {
 
     /**
      * The text of a position, which the server seals into the cursor. Fixed width, so every sealed cursor has the
-     * same length: {@code r1|uuuu-MM-dd'T'HH:mm:ss.SSSSSS|<19 digits>|<19 digits>}.
+     * same length: {@code r1|uuuu-MM-dd'T'HH:mm:ss.SSSSSS|<19 digits>|<19 digits>}. Only positions that
+     * {@link #decodeCursor} opens again are written: a date it would refuse is refused here, so the server never issues
+     * a cursor that answers 400.
+     *
+     * @throws IllegalArgumentException for a date outside the years {@value #MIN_YEAR}–{@value #MAX_YEAR} or finer
+     *                                  than a microsecond, or a key that is not positive (application 0 for a MathModel)
      */
     public static String encodeCursor(Position position) {
         if (position.documentId() < 1 || position.applicationId() < 0) {
             throw new IllegalArgumentException("keys are positive (application 0 for a MathModel)");
         }
-        return CURSOR_VERSION + "|" + position.savedAt().format(DATE) + "|" + String.format("%019d", position.documentId())
-                + "|" + String.format("%019d", position.applicationId());
+        LocalDateTime t = position.savedAt();
+        if (t.getNano() % 1000 != 0 || t.getYear() < MIN_YEAR || t.getYear() > MAX_YEAR) {
+            throw new IllegalArgumentException("a cursor date is whole microseconds in the years " + MIN_YEAR + " to "
+                    + MAX_YEAR + ": " + t);
+        }
+        return CURSOR_VERSION + "|" + position.savedAt().format(DATE) + "|" + String.format(Locale.ROOT, "%019d", position.documentId())
+                + "|" + String.format(Locale.ROOT, "%019d", position.applicationId());
     }
 
     private static final java.time.format.DateTimeFormatter DATE =
-            java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSSSSS")
+            java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSSSSS", Locale.ROOT)
                     .withResolverStyle(java.time.format.ResolverStyle.STRICT);
     /** The only form {@link #decodeCursor} accepts. */
     private static final Pattern FORM = Pattern.compile(

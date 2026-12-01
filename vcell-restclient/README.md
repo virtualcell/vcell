@@ -403,6 +403,14 @@ Authentication schemes defined for the API:
 ### openId
 
 
+- **Type**: OAuth
+- **Flow**: accessCode
+- **Authorization URL**: https://dev-dzhx7i2db3x3kkvq.us.auth0.com/authorize
+- **Scopes**: 
+  - openid: Sign in with OpenID Connect
+  - profile: The user&#39;s name and profile
+  - email: The user&#39;s email address
+
 
 ## Recommendation
 

@@ -2622,18 +2622,22 @@ public abstract class DbDriver {
      * refuses a published version at read time; this condition closes the race with a curator's publish between that
      * read and this update, so a version never ends up published and not public. Bind parameters.
      *
+     * <p>0 rows is a possible outcome, not an error, so {@code updateBoundSQL} does not log it at ERROR: the callers
+     * check the count and refuse (a published version: {@code refuseIfPublished}; otherwise a not-found or failure
+     * message), and only an unexpected outcome reaches their log.
+     *
      * @return the number of rows changed: 1, or 0 if the version is published (or not the owner's, or gone)
      */
     static int updatePrivacyUnlessPublished(Connection con, User owner, VersionTable vTable, KeyValue vKey, BigDecimal privacy) throws SQLException{
         String set = vTable.privacy.getUnqualifiedColName() + " = ?";
         String cond = vTable.id.getQualifiedColName() + " = ? AND " + vTable.versionFlag.getQualifiedColName() + " <> ?";
         String sql = DatabasePolicySQL.enforceOwnershipUpdate(owner, vTable, set, cond);
-        return updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_EXPECTED,
+        return updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_POSSIBLE,
                 privacy, new BigDecimal(vKey.toString()).longValueExact(), VersionFlag.Published.getIntValue());
     }
 
     /** After a sharing update changed no row: if the version is published by now, the refusal {@code permissionInit} gives. */
-    private static void refuseIfPublished(Connection con, VersionTable vTable, KeyValue vKey) throws SQLException, DataAccessException{
+    static void refuseIfPublished(Connection con, VersionTable vTable, KeyValue vKey) throws SQLException, DataAccessException{
         String sql = "SELECT " + vTable.versionFlag.getUnqualifiedColName() + " FROM " + vTable.getTableName()
                 + " WHERE " + vTable.id.getUnqualifiedColName() + " = ?";
         try(PreparedStatement ps = con.prepareStatement(sql)){

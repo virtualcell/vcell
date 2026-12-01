@@ -96,6 +96,7 @@ Returns the curation state of this BioModel version: 'current', 'archived' or 'p
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -114,6 +115,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -172,6 +175,7 @@ Returns the spatial geometry of each application of this BioModel version, in th
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -190,6 +194,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -333,6 +339,7 @@ Sets the curation state of this BioModel version. The owner may move it from 'cu
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -351,6 +358,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:

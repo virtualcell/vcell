@@ -89,6 +89,11 @@ export class Configuration {
 
         // init default openId credential
         if (!this.credentials['openId']) {
+            this.credentials['openId'] = () => {
+                return typeof this.accessToken === 'function'
+                    ? this.accessToken()
+                    : this.accessToken;
+            };
         }
     }
 

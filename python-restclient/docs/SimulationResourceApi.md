@@ -16,6 +16,7 @@ Get the status of simulation running
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -34,6 +35,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -95,6 +98,7 @@ Records a start request and returns an empty list; the scheduler starts the jobs
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -113,6 +117,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -171,6 +177,7 @@ Cancels a pending start and records a stop request for the latest run; returns a
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -189,6 +196,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:

@@ -18,6 +18,7 @@ Removes the announcement this server shows to all users. Every user receives an 
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -35,6 +36,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -85,6 +88,7 @@ Returns the simulation jobs of every user, for administrators: one item per job,
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -105,12 +109,14 @@ configuration = vcell_client.Configuration(
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
 
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
     # Create an instance of the API class
     api_instance = vcell_client.AdminApi(api_client)
     compute_host = 'compute_host_example' # str | Only jobs that ran on this compute host, ignoring case. (optional)
-    cursor = 'cursor_example' # str | Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page. (optional)
+    cursor = 'cursor_example' # str | Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page. (optional)
     has_data = True # bool | Only jobs that have (true) or have not (false) written results that can be read. (optional)
     limit = 100 # int | The most jobs on one page, from 1 to 500. (optional) (default to 100)
     simulation_id = 'simulation_id_example' # str | Only jobs of this simulation. (optional)
@@ -137,7 +143,7 @@ with vcell_client.ApiClient(configuration) as api_client:
 Name | Type | Description  | Notes
 ------------- | ------------- | ------------- | -------------
  **compute_host** | **str**| Only jobs that ran on this compute host, ignoring case. | [optional] 
- **cursor** | **str**| Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page. | [optional] 
+ **cursor** | **str**| Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page. | [optional] 
  **has_data** | **bool**| Only jobs that have (true) or have not (false) written results that can be read. | [optional] 
  **limit** | **int**| The most jobs on one page, from 1 to 500. | [optional] [default to 100]
  **simulation_id** | **str**| Only jobs of this simulation. | [optional] 
@@ -165,7 +171,7 @@ Name | Type | Description  | Notes
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 **200** | One page of jobs, newest first. |  -  |
-**400** | Problem validation-failed, with errors[] naming each invalid parameter: invalid-value (state, a date, an id, hasData, an empty site or computeHost), out-of-range (limit, or a date outside the years 1970 to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor (cursor). |  -  |
+**400** | Problem validation-failed, with errors[] naming each invalid parameter: invalid-value (state, a date, an id, hasData, an empty site or computeHost), out-of-range (limit, or a date outside the years 1970 to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor (cursor: not a cursor this endpoint issued for these filters). |  -  |
 **401** | Problem not-authenticated: no valid sign-in. |  -  |
 **403** | Problem account-not-linked (the login has no linked VCell account) or forbidden (the user is not a VCell administrator, or the login is linked to more than one VCell account). |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |
@@ -181,6 +187,7 @@ Sets the announcement this server shows to all users, replacing any earlier one,
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -199,6 +206,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:

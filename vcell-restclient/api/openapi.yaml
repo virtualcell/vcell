@@ -2631,7 +2631,7 @@ paths:
           type: string
         style: form
       - description: "Where the page starts: the nextCursor of the previous page,\
-          \ exactly as received. Omit for the first page."
+          \ exactly as received, with the same filters. Omit for the first page."
         explode: true
         in: query
         name: cursor
@@ -2742,7 +2742,7 @@ paths:
             \ parameter: invalid-value (state, a date, an id, hasData, an empty site\
             \ or computeHost), out-of-range (limit, or a date outside the years 1970\
             \ to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor\
-            \ (cursor)."
+            \ (cursor: not a cursor this endpoint issued for these filters)."
         "401":
           content:
             application/problem+json:
@@ -5141,7 +5141,8 @@ paths:
         \ which every answer carries, even an empty one; when hasMore is true, poll\
         \ again at once. Events appear a few seconds after they happen (the server\
         \ holds the newest back until they are settled). A cursor older than the log's\
-        \ retention (about a day) is refused with 410 (cursor-expired): re-read the\
+        \ retention (about a day), or one the server can no longer read (for example\
+        \ after a server change), is refused with 410 (cursor-expired): re-read the\
         \ resources you follow (simulation run statuses, export jobs) and continue\
         \ from the cursor the problem carries. Requires a signed-in user with a linked\
         \ VCell account, and returns only that user's events and announcements; there\
@@ -5183,8 +5184,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem validation-failed, with errors[] naming each invalid\
-            \ parameter: 'after' (invalid-cursor: not a cursor from this endpoint),\
-            \ 'limit' (invalid-value, out-of-range)."
+            \ parameter: 'after' (invalid-cursor: not in a cursor's form, or dated\
+            \ in the future), 'limit' (invalid-value, out-of-range)."
         "401":
           content:
             application/problem+json:
@@ -5204,8 +5205,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem cursor-expired: the cursor is older than the log's\
-            \ retention. Its 'cursor' member is a head cursor: re-read the resources\
-            \ you follow, then poll with it."
+            \ retention, or this server can no longer read it (it was issued before\
+            \ a server change, or not issued to you). Its 'cursor' member is a head\
+            \ cursor: re-read the resources you follow, then poll with it."
         "500":
           content:
             application/problem+json:
@@ -5346,7 +5348,7 @@ paths:
       operationId: listMySimulationJobs
       parameters:
       - description: "Where the page starts: the nextCursor of the previous page,\
-          \ exactly as received. Omit for the first page."
+          \ exactly as received, with the same filters. Omit for the first page."
         explode: true
         in: query
         name: cursor
@@ -5430,7 +5432,7 @@ paths:
             \ parameter: invalid-value (state, a date, an id, hasData, an empty site\
             \ or computeHost), out-of-range (limit, or a date outside the years 1970\
             \ to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor\
-            \ (cursor)."
+            \ (cursor: not a cursor this endpoint issued for these filters)."
         "401":
           content:
             application/problem+json:
@@ -10570,6 +10572,13 @@ components:
   securitySchemes:
     openId:
       description: Authentication
-      openIdConnectUrl: https://dev-dzhx7i2db3x3kkvq.us.auth0.com/.well-known/openid-configuration
-      type: openIdConnect
+      flows:
+        authorizationCode:
+          authorizationUrl: https://dev-dzhx7i2db3x3kkvq.us.auth0.com/authorize
+          scopes:
+            openid: Sign in with OpenID Connect
+            profile: The user's name and profile
+            email: The user's email address
+          tokenUrl: https://dev-dzhx7i2db3x3kkvq.us.auth0.com/oauth/token
+      type: oauth2
 

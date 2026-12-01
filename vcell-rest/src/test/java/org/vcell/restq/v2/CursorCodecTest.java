@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Base64;
 import java.util.Optional;
@@ -37,6 +38,21 @@ public class CursorCodecTest {
         for (String bad : new String[]{"", "x", "!!!", cursor.substring(0, 20), "A".repeat(CursorCodec.MAX_CURSOR_LENGTH + 1),
                 Base64.getUrlEncoder().withoutPadding().encodeToString(plain.getBytes())}) {
             assertThrows(IllegalArgumentException.class, () -> codec.open(bad, "list|GEOMETRY|5"), bad);
+        }
+    }
+
+    /** The form check the event poll uses to tell malformed input (400) from a cursor that does not open (410). */
+    @Test
+    public void wellFormedIsTheFormNotWhetherItOpens() {
+        CursorCodec codec = new CursorCodec(Optional.of(KEY));
+        String cursor = codec.seal("p", "c");
+        assertTrue(CursorCodec.wellFormed(cursor));
+        assertTrue(CursorCodec.wellFormed(new CursorCodec(Optional.of(OTHER_KEY)).seal("p", "c")), "another key's");
+        assertTrue(CursorCodec.wellFormed(Base64.getUrlEncoder().withoutPadding().encodeToString("v1.0.1".getBytes())),
+                "a pre-upgrade cursor, too short to open");
+        assertTrue(CursorCodec.wellFormed("A".repeat(CursorCodec.MAX_CURSOR_LENGTH)));
+        for (String bad : new String[]{null, "", "not a cursor", "!!!", "AAAA=", "AAB", "a+b/", "A".repeat(CursorCodec.MAX_CURSOR_LENGTH + 1)}) {
+            assertFalse(CursorCodec.wellFormed(bad), String.valueOf(bad));
         }
     }
 

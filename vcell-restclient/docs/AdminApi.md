@@ -37,6 +37,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         AdminApi apiInstance = new AdminApi(defaultClient);
         try {
@@ -103,6 +106,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         AdminApi apiInstance = new AdminApi(defaultClient);
         try {
@@ -171,10 +177,13 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         AdminApi apiInstance = new AdminApi(defaultClient);
         String computeHost = "computeHost_example"; // String | Only jobs that ran on this compute host, ignoring case.
-        String cursor = "cursor_example"; // String | Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.
+        String cursor = "cursor_example"; // String | Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page.
         Boolean hasData = true; // Boolean | Only jobs that have (true) or have not (false) written results that can be read.
         Integer limit = 100; // Integer | The most jobs on one page, from 1 to 500.
         String simulationId = "simulationId_example"; // String | Only jobs of this simulation.
@@ -204,7 +213,7 @@ public class Example {
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
 | **computeHost** | **String**| Only jobs that ran on this compute host, ignoring case. | [optional] |
-| **cursor** | **String**| Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page. | [optional] |
+| **cursor** | **String**| Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page. | [optional] |
 | **hasData** | **Boolean**| Only jobs that have (true) or have not (false) written results that can be read. | [optional] |
 | **limit** | **Integer**| The most jobs on one page, from 1 to 500. | [optional] [default to 100] |
 | **simulationId** | **String**| Only jobs of this simulation. | [optional] |
@@ -233,7 +242,7 @@ public class Example {
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | One page of jobs, newest first. |  -  |
-| **400** | Problem validation-failed, with errors[] naming each invalid parameter: invalid-value (state, a date, an id, hasData, an empty site or computeHost), out-of-range (limit, or a date outside the years 1970 to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor (cursor). |  -  |
+| **400** | Problem validation-failed, with errors[] naming each invalid parameter: invalid-value (state, a date, an id, hasData, an empty site or computeHost), out-of-range (limit, or a date outside the years 1970 to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor (cursor: not a cursor this endpoint issued for these filters). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem account-not-linked (the login has no linked VCell account) or forbidden (the user is not a VCell administrator, or the login is linked to more than one VCell account). |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
@@ -263,10 +272,13 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         AdminApi apiInstance = new AdminApi(defaultClient);
         String computeHost = "computeHost_example"; // String | Only jobs that ran on this compute host, ignoring case.
-        String cursor = "cursor_example"; // String | Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.
+        String cursor = "cursor_example"; // String | Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page.
         Boolean hasData = true; // Boolean | Only jobs that have (true) or have not (false) written results that can be read.
         Integer limit = 100; // Integer | The most jobs on one page, from 1 to 500.
         String simulationId = "simulationId_example"; // String | Only jobs of this simulation.
@@ -298,7 +310,7 @@ public class Example {
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
 | **computeHost** | **String**| Only jobs that ran on this compute host, ignoring case. | [optional] |
-| **cursor** | **String**| Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page. | [optional] |
+| **cursor** | **String**| Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page. | [optional] |
 | **hasData** | **Boolean**| Only jobs that have (true) or have not (false) written results that can be read. | [optional] |
 | **limit** | **Integer**| The most jobs on one page, from 1 to 500. | [optional] [default to 100] |
 | **simulationId** | **String**| Only jobs of this simulation. | [optional] |
@@ -327,7 +339,7 @@ ApiResponse<[**org.vcell.api.dto.simulations.SimulationJobPage**](org.vcell.api.
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | One page of jobs, newest first. |  -  |
-| **400** | Problem validation-failed, with errors[] naming each invalid parameter: invalid-value (state, a date, an id, hasData, an empty site or computeHost), out-of-range (limit, or a date outside the years 1970 to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor (cursor). |  -  |
+| **400** | Problem validation-failed, with errors[] naming each invalid parameter: invalid-value (state, a date, an id, hasData, an empty site or computeHost), out-of-range (limit, or a date outside the years 1970 to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor (cursor: not a cursor this endpoint issued for these filters). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem account-not-linked (the login has no linked VCell account) or forbidden (the user is not a VCell administrator, or the login is linked to more than one VCell account). |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
@@ -357,6 +369,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         AdminApi apiInstance = new AdminApi(defaultClient);
         org.vcell.api.dto.events.Announcement orgVcellApiDtoEventsAnnouncement = new org.vcell.api.dto.events.Announcement(); // org.vcell.api.dto.events.Announcement | 
@@ -430,6 +445,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         AdminApi apiInstance = new AdminApi(defaultClient);
         org.vcell.api.dto.events.Announcement orgVcellApiDtoEventsAnnouncement = new org.vcell.api.dto.events.Announcement(); // org.vcell.api.dto.events.Announcement | 

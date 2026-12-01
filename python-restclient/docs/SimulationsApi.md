@@ -23,6 +23,7 @@ Returns one run of the simulation: its state, aggregated over its jobs, and each
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -41,6 +42,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -101,6 +104,7 @@ Returns a start or stop request of the simulation and where it stands: 'pending'
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -119,6 +123,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -179,6 +185,7 @@ Returns the state of the simulation's latest run, aggregated over its jobs, with
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -197,6 +204,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -255,6 +264,7 @@ Returns the run status of every simulation this BioModel version links, one entr
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -273,6 +283,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -331,6 +343,7 @@ Returns the run status of every simulation this MathModel version links, one ent
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -349,6 +362,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -407,6 +422,7 @@ Returns the signed-in user's simulation jobs: one item per job (one point of a p
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -427,11 +443,13 @@ configuration = vcell_client.Configuration(
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
 
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
     # Create an instance of the API class
     api_instance = vcell_client.SimulationsApi(api_client)
-    cursor = 'cursor_example' # str | Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page. (optional)
+    cursor = 'cursor_example' # str | Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page. (optional)
     has_data = True # bool | Only jobs that have (true) or have not (false) written results that can be read. (optional)
     limit = 100 # int | The most jobs on one page, from 1 to 500. (optional) (default to 100)
     simulation_id = 'simulation_id_example' # str | Only jobs of this simulation. (optional)
@@ -454,7 +472,7 @@ with vcell_client.ApiClient(configuration) as api_client:
 
 Name | Type | Description  | Notes
 ------------- | ------------- | ------------- | -------------
- **cursor** | **str**| Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page. | [optional] 
+ **cursor** | **str**| Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page. | [optional] 
  **has_data** | **bool**| Only jobs that have (true) or have not (false) written results that can be read. | [optional] 
  **limit** | **int**| The most jobs on one page, from 1 to 500. | [optional] [default to 100]
  **simulation_id** | **str**| Only jobs of this simulation. | [optional] 
@@ -479,7 +497,7 @@ Name | Type | Description  | Notes
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 **200** | One page of the user&#39;s jobs, newest first. |  -  |
-**400** | Problem validation-failed, with errors[] naming each invalid parameter: invalid-value (state, a date, an id, hasData, an empty site or computeHost), out-of-range (limit, or a date outside the years 1970 to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor (cursor). |  -  |
+**400** | Problem validation-failed, with errors[] naming each invalid parameter: invalid-value (state, a date, an id, hasData, an empty site or computeHost), out-of-range (limit, or a date outside the years 1970 to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor (cursor: not a cursor this endpoint issued for these filters). |  -  |
 **401** | Problem not-authenticated: no valid sign-in. |  -  |
 **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |
@@ -495,6 +513,7 @@ Asks the server to start a new run of the simulation: one job per point of its p
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -513,6 +532,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -572,6 +593,7 @@ Asks the server to stop the run: its jobs are stopped and their batch jobs kille
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -590,6 +612,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:

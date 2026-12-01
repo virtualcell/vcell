@@ -20,12 +20,17 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.vcell.api.dto.events.Announcement;
+import org.vcell.api.dto.events.EventPage;
 import org.vcell.api.dto.meta.Capabilities;
 import org.vcell.api.dto.problem.Problem;
 import org.vcell.api.dto.simulations.JobState;
 import org.vcell.api.dto.simulations.RunRequestKind;
 import org.vcell.api.dto.simulations.RunRequestState;
+import org.vcell.api.dto.simulations.DocumentLink;
 import org.vcell.api.dto.simulations.SimulationJob;
+import org.vcell.api.dto.simulations.SimulationJobSummary;
+import org.vcell.api.dto.simulations.SimulationJobPage;
 import org.vcell.api.dto.simulations.SimulationRun;
 import org.vcell.api.dto.simulations.SimulationRunRequest;
 import org.vcell.api.dto.simulations.SimulationRunStatus;
@@ -69,6 +74,9 @@ public class SimulationControllerV2FacadeTest {
         final Deque<Object> stopAnswers = new ArrayDeque<>();
         final Map<String, Deque<Object>> statusAnswers = new HashMap<>();
         Object documentAnswer;
+        final Deque<Object> jobPages = new ArrayDeque<>();
+        final Deque<Object> eventPages = new ArrayDeque<>();
+        Object announcement = problem(404, "not-found", "no announcement");
 
         @Override
         public Capabilities getCapabilities() throws ApiException {
@@ -118,6 +126,27 @@ public class SimulationControllerV2FacadeTest {
         public SimulationRunStatuses listMathModelSimulationRunStatuses(String mathModelId) throws ApiException {
             calls.add("mathmodel " + mathModelId);
             return answerKeep(documentAnswer);
+        }
+
+        @Override
+        public SimulationJobPage listMySimulationJobs(String cursor, Boolean hasData, Integer limit, String simulationId,
+                                                      List<JobState> states, OffsetDateTime submittedFrom,
+                                                      OffsetDateTime submittedTo) throws ApiException {
+            calls.add("jobs cursor=" + cursor + " limit=" + limit + " states=" + states + " sim=" + simulationId
+                    + " hasData=" + hasData + " from=" + (submittedFrom != null) + " to=" + (submittedTo != null));
+            return answer(jobPages);
+        }
+
+        @Override
+        public EventPage listMyEvents(String after, Integer limit) throws ApiException {
+            calls.add("events after=" + after);
+            return answer(eventPages);
+        }
+
+        @Override
+        public Announcement getAnnouncement() throws ApiException {
+            calls.add("announcement");
+            return answerKeep(announcement);
         }
 
         void status(String simulationId, Object... answers) {
@@ -327,10 +356,254 @@ public class SimulationControllerV2FacadeTest {
         assertEquals(List.of("capabilities"), v2.calls);
     }
 
+    // ------------------------------------------------------------------ the jobs dialog (#7, step 8b)
+
+    private SimulationControllerV2Facade facadeWithCaller() {
+        SimulationControllerV2Facade f = new SimulationControllerV2Facade(rpc, v2, () -> OWNER, () -> null, 0);
+        f.setPolledStatusListener(polled);
+        return f;
+    }
+
+    /** The dialog's query: the caller's jobs of the past day in the states checked. */
+    static SimpleJobStatusQuerySpec dialogQuery(int maxRows) {
+        SimpleJobStatusQuerySpec spec = new SimpleJobStatusQuerySpec();
+        spec.userid = OWNER.getName();
+        spec.maxRows = maxRows;
+        spec.completed = false;
+        spec.stopped = false;
+        spec.failed = false;
+        spec.submitLowMS = 1_000_000L;
+        spec.submitHighMS = 2_000_000L;
+        return spec;
+    }
+
+    static SimulationJobSummary jobRow(String simulationId, int jobIndex, JobState state) {
+        return new SimulationJobSummary(simulationId, "sim" + simulationId, "2", jobIndex, "32", state, state.value(),
+                "Combined Stiff Solver (IDA/CVODE)", OffsetDateTime.parse("2026-12-01T10:00:00-05:00"), false, "REL",
+                new DocumentLink("5", "model", "app", null, null), null);
+    }
+
     @Test
-    public void jobQueriesStayOnRpc() throws Exception {
-        facade().getSimpleJobStatus(null);
+    public void theJobsDialogReadsTheCallersJobsOverV2PageByPage() throws Exception {
+        v2.jobPages.add(new SimulationJobPage(List.of(jobRow(SIM, 0, JobState.RUNNING), jobRow(SIM, 1, JobState.QUEUED)), "c2"));
+        v2.jobPages.add(new SimulationJobPage(List.of(jobRow("1002", 0, JobState.WAITING)), null));
+        SimpleJobStatus[] rows = facadeWithCaller().getSimpleJobStatus(dialogQuery(200));
+        assertEquals(3, rows.length);
+        assertEquals(List.of(
+                "jobs cursor=null limit=200 states=[WAITING, QUEUED, DISPATCHED, RUNNING] sim=null hasData=null from=true to=true",
+                "jobs cursor=c2 limit=198 states=[WAITING, QUEUED, DISPATCHED, RUNNING] sim=null hasData=null from=true to=true"),
+                v2.v2Calls());
+        assertEquals(List.of(), rpc.calls);
+        SimpleJobStatus first = rows[0];
+        assertEquals(new KeyValue(SIM), first.simulationMetadata.vcSimID.getSimulationKey());
+        assertEquals(OWNER, first.simulationMetadata.vcSimID.getOwner(), "the caller owns the jobs");
+        assertEquals("sim1001", first.simulationMetadata.simname);
+        assertTrue(first.jobStatus.getSchedulerStatus().isRunning());
+        assertEquals(32, first.jobStatus.getTaskID());
+        assertEquals("REL", first.jobStatus.getServerID().toString());
+    }
+
+    @Test
+    public void theJobsDialogStopsAtItsRowLimit() throws Exception {
+        v2.jobPages.add(new SimulationJobPage(List.of(jobRow(SIM, 0, JobState.RUNNING), jobRow(SIM, 1, JobState.RUNNING)), "c2"));
+        v2.jobPages.add(new SimulationJobPage(List.of(jobRow(SIM, 2, JobState.RUNNING), jobRow(SIM, 3, JobState.RUNNING)), "c3"));
+        assertEquals(3, facadeWithCaller().getSimpleJobStatus(dialogQuery(3)).length);
+        assertEquals(2, v2.v2Calls().size(), "no page after the limit is reached");
+        assertTrue(v2.v2Calls().get(1).contains("limit=1"));
+    }
+
+    @Test
+    public void allStatesOrNoneAskForEveryState() {
+        SimpleJobStatusQuerySpec all = new SimpleJobStatusQuerySpec();
+        assertNull(SimulationControllerV2Facade.statesOf(all));
+        SimpleJobStatusQuerySpec none = new SimpleJobStatusQuerySpec();
+        none.waiting = none.queued = none.dispatched = none.running = none.completed = none.stopped = none.failed = false;
+        assertNull(SimulationControllerV2Facade.statesOf(none), "RPC adds no state condition when none is checked");
+    }
+
+    @Test
+    public void aJobQueryV2CannotSayGoesOverRpc() throws Exception {
+        SimulationControllerV2Facade f = facadeWithCaller();
+        SimpleJobStatusQuerySpec otherUser = dialogQuery(200);
+        otherUser.userid = "someoneelse";
+        SimpleJobStatusQuerySpec host = dialogQuery(200);
+        host.computeHost = "node1";
+        SimpleJobStatusQuerySpec started = dialogQuery(200);
+        started.startLowMS = 1L;
+        SimpleJobStatusQuerySpec secondPage = dialogQuery(200);
+        secondPage.startRow = 201;
+        for (SimpleJobStatusQuerySpec spec : List.of(otherUser, host, started, secondPage)) {
+            f.getSimpleJobStatus(spec);
+        }
+        f.getSimpleJobStatus(null);
+        assertEquals(List.of(), v2.v2Calls());
+        assertEquals(List.of("jobs", "jobs", "jobs", "jobs", "jobs"), rpc.calls);
+    }
+
+    @Test
+    public void withoutThePhase5FeatureGroupJobsGoOverRpc() throws Exception {
+        v2.capabilities = offering(Capabilities.FEATURE_USERS_PREFERENCES);
+        facadeWithCaller().getSimpleJobStatus(dialogQuery(200));
+        assertEquals(List.of(), v2.v2Calls());
         assertEquals(List.of("jobs"), rpc.calls);
+    }
+
+    @Test
+    public void withoutACallerJobsGoOverRpc() throws Exception {
+        facade().getSimpleJobStatus(dialogQuery(200));
+        assertEquals(List.of(), v2.v2Calls());
+        assertEquals(List.of("jobs"), rpc.calls);
+    }
+
+    @Test
+    public void aJobQueryFallsBackToRpcForOneCallOnATransportFailure() throws Exception {
+        v2.jobPages.add(transportFailure());
+        v2.jobPages.add(new SimulationJobPage(List.of(), null));
+        SimulationControllerV2Facade f = facadeWithCaller();
+        f.getSimpleJobStatus(dialogQuery(200));
+        assertEquals(List.of("jobs"), rpc.calls);
+        f.getSimpleJobStatus(dialogQuery(200));
+        assertEquals(List.of("jobs"), rpc.calls, "the next query is over v2 again");
+    }
+
+    @Test
+    public void aRefusedJobQueryIsReportedNotRetriedOverRpc() {
+        v2.jobPages.add(problem(400, "validation-failed", "bad submittedFrom"));
+        DataAccessException e = assertThrows(DataAccessException.class,
+                () -> facadeWithCaller().getSimpleJobStatus(dialogQuery(200)));
+        assertTrue(e.getMessage().contains("bad submittedFrom"), e.getMessage());
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    @Test
+    public void aJobRowInAStateThisClientDoesNotKnowIsLeftOut() throws Exception {
+        v2.jobPages.add(new SimulationJobPage(List.of(jobRow(SIM, 0, JobState.UNKNOWN), jobRow(SIM, 1, JobState.RUNNING)), null));
+        SimpleJobStatus[] rows = facadeWithCaller().getSimpleJobStatus(dialogQuery(200));
+        assertEquals(1, rows.length);
+        assertEquals(1, rows[0].jobStatus.getJobIndex());
+    }
+
+    // ------------------------------------------------------------------ polling once v2 events arrive (step 8b)
+
+    @Test
+    public void withEventsReadsAndStopsAreNotFollowed() throws Exception {
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)));
+        v2.stopAnswers.add(runStatus(SIM, SIM, 2, SimulationState.RUNNING, true, job(SIM, 2, 0, JobState.RUNNING, false)).latestRun());
+        SimulationControllerV2Facade f = facade();
+        f.jobEventsReceived();
+        assertTrue(f.getSimulationStatus(new KeyValue(SIM)).isRunning());
+        f.stopSimulation(SIM_ID);
+        assertTrue(f.watched().isEmpty(), "events carry the run's changes");
+    }
+
+    @Test
+    public void withEventsAStartIsFollowedOnlyUntilItsRunIsVisible() throws Exception {
+        v2.startAnswers.add(request("41", RunRequestState.PENDING, null, null));
+        v2.requestAnswers.add(request("41", RunRequestState.ACCEPTED, "2", null));
+        v2.status(SIM,
+                runStatus(SIM, SIM, 1, SimulationState.COMPLETED, false, job(SIM, 1, 0, JobState.COMPLETED, true)),
+                runStatus(SIM, SIM, 2, SimulationState.WAITING, false, job(SIM, 2, 0, JobState.WAITING, false)));
+        SimulationControllerV2Facade f = facade();
+        f.jobEventsReceived();
+        f.startSimulation(SIM_ID, 1);
+        assertTrue(f.watched().containsKey(new KeyValue(SIM)), "a pending request has no job rows, so no events");
+        f.pollOnce();   // accepted; run 2 not visible yet
+        assertTrue(f.watched().containsKey(new KeyValue(SIM)));
+        assertEquals(0, polled.notices.size());
+        f.pollOnce();   // run 2 visible: shown once, then left to events
+        assertEquals(1, polled.notices.size());
+        assertTrue(polled.notices.get(0).status().isActive());
+        assertTrue(f.watched().isEmpty());
+    }
+
+    @Test
+    public void whatWasFollowedBeforeEventsArrivedIsLeftToEvents() throws Exception {
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)));
+        SimulationControllerV2Facade f = facade();
+        f.getSimulationStatus(new KeyValue(SIM));
+        assertTrue(f.watched().containsKey(new KeyValue(SIM)));
+        f.jobEventsReceived();
+        v2.calls.clear();
+        f.pollOnce();
+        assertTrue(f.watched().isEmpty());
+        assertEquals(List.of(), v2.calls, "dropped without another read");
+    }
+
+    @Test
+    public void whenEventsStopArrivingPollingResumes() throws Exception {
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)));
+        SimulationControllerV2Facade f = facade();
+        f.jobEventsReceived();
+        f.eventsStopped();
+        f.getSimulationStatus(new KeyValue(SIM));
+        assertTrue(f.watched().containsKey(new KeyValue(SIM)));
+    }
+
+    /**
+     * Review of #2365, risk 2: "events delivered" means job events were received recently, not that a poll of the log
+     * succeeded. With sched's event writer off, no job event arrives, and the facade keeps following runs by polling.
+     */
+    @Test
+    public void jobEventsCountOnlyWhileTheyAreRecent() throws Exception {
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)));
+        java.util.concurrent.atomic.AtomicLong nanos = new java.util.concurrent.atomic.AtomicLong(Long.MIN_VALUE / 2 + 1_000);   // nanoTime may take any value: 'none yet' is not a time
+        SimulationControllerV2Facade f = facade();
+        f.setNanoClock(nanos::get);
+        assertFalse(f.isEventsDelivered(), "no job event yet");
+        f.jobEventsReceived();
+        assertTrue(f.isEventsDelivered());
+        nanos.addAndGet(java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(SimulationControllerV2Facade.JOB_EVENTS_FRESH_MILLIS) + 1);
+        assertFalse(f.isEventsDelivered(), "none for a while: the writer may be off");
+        f.getSimulationStatus(new KeyValue(SIM));
+        assertTrue(f.watched().containsKey(new KeyValue(SIM)), "so a running simulation is followed by polling again");
+    }
+
+    /**
+     * Second-pass review of #2365, 3: runs left to events while they arrived are followed by polling again when they go
+     * stale, and at once when the feed fails.
+     */
+    @Test
+    public void runsLeftToEventsArePolledAgainWhenEventsGoStale() throws Exception {
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)),
+                runStatus(SIM, SIM, 2, SimulationState.COMPLETED, false, job(SIM, 2, 0, JobState.COMPLETED, true)));
+        java.util.concurrent.atomic.AtomicLong nanos = new java.util.concurrent.atomic.AtomicLong(0);
+        SimulationControllerV2Facade f = facade();
+        f.setNanoClock(nanos::get);
+        f.jobEventsReceived();
+        assertTrue(f.getSimulationStatus(new KeyValue(SIM)).isRunning());
+        assertTrue(f.watched().isEmpty());
+        assertTrue(f.leftToEvents().containsKey(new KeyValue(SIM)), "kept aside while events arrive");
+        f.pollOnce();
+        assertTrue(f.watched().isEmpty(), "still fresh: not polled");
+
+        nanos.addAndGet(java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(SimulationControllerV2Facade.JOB_EVENTS_FRESH_MILLIS) + 1);
+        f.pollOnce();   // stale: followed again, read, and its end shown
+        assertTrue(f.leftToEvents().isEmpty());
+        assertEquals(1, polled.notices.size());
+        assertTrue(polled.notices.get(0).status().isCompleted());
+        assertTrue(f.watched().isEmpty(), "dropped once it ended");
+    }
+
+    @Test
+    public void runsLeftToEventsArePolledAgainAtOnceWhenTheFeedFails() throws Exception {
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)));
+        SimulationControllerV2Facade f = facade();
+        f.jobEventsReceived();
+        f.getSimulationStatus(new KeyValue(SIM));
+        assertTrue(f.leftToEvents().containsKey(new KeyValue(SIM)));
+        f.eventsStopped();
+        assertTrue(f.watched().containsKey(new KeyValue(SIM)));
+        assertTrue(f.leftToEvents().isEmpty());
+    }
+
+    @Test
+    public void aJobQueryThatFailsOnALaterPageFallsBackToRpcAndDropsThePartialRows() throws Exception {
+        v2.jobPages.add(new SimulationJobPage(List.of(jobRow(SIM, 0, JobState.RUNNING), jobRow(SIM, 1, JobState.RUNNING)), "c2"));
+        v2.jobPages.add(transportFailure());
+        SimpleJobStatus[] rows = facadeWithCaller().getSimpleJobStatus(dialogQuery(200));
+        assertEquals(0, rows.length, "RPC's answer, not page 1 of v2's");
+        assertEquals(List.of("jobs"), rpc.calls);
+        assertEquals(2, v2.v2Calls().size());
     }
 
     // ------------------------------------------------------------------ start
