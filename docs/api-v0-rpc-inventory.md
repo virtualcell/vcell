@@ -24,12 +24,12 @@ in the style guide §10).
   over JMS (ActiveMQ Classic, `activemqint`) to one of three backend services, and the backend
   invokes the method by reflection and returns a Java-serialized result.
 - The desktop's client stubs name **53 distinct methods** (25 data, 24 database, 4 dispatch; 55 with
-  overloads). **46 are live** in the current desktop (23 data, 19 database, 4 dispatch); the other 7
-  are dead stubs or only used by test harnesses.
-- **v1 coverage of the 46 live methods:** 2 have usable `/api/v1` equivalents today
+  overloads). **44 are live** in the current desktop (23 data, 17 database, 4 dispatch); the other 9
+  are dead stubs, uncalled, or only used by test harnesses.
+- **v1 coverage of the 44 live methods:** 2 have usable `/api/v1` equivalents today
   (`startSimulation`, `stopSimulation`, both with semantic differences, issue #2184), 3 have partial
   ones (`getSimulationStatus`, `makeRemoteFile` for N5 only, `getSpecialUsers` via token roles),
-  and **41 have none**. All 23 live data methods except N5 export have no v1 equivalent.
+  and **39 have none**. All 23 live data methods except N5 export have no v1 equivalent.
 - The other big consumer was model CRUD, already moved to v1 in 2025 (7.7.0.26–7.7.0.36) and
   `getVCInfoContainer` in 2026-07 (8.0.2.01). The server still answers those methods over RPC for
   older installed clients.
@@ -207,23 +207,23 @@ Stub lines: `vcell-core/.../bootstrap/client/RpcDbServerProxy.java`; impl lines:
 | # | Method (stub / impl) | Args → return | Purpose | Callers | G | v1 | Diff |
 |---|---|---|---|---|---|---|---|
 | B1 | `getSpecialUsers` (32 / 99) | — → `TreeMap<SPECIAL_CLAIM, TreeMap<User,String>>` | Who has admin/powerUser/publicationEditor/support claims; gates UI features | `SimulationWorkspace:817`, `SolverTaskDescriptionAdvancedPanel:1129` (via LUMDSM:65); **answered inside RpcRestlet** | no | partial: Auth0 roles claim (`CustomSecurityIdentityAugmentor.java:39-66`), `GET /users/me` | L |
-| B2 | `curate` (36 / 121) | `CurateSpec` → `VCDocumentInfo` (domain) | Archive / publish a model | `ClientRequestManager`, `ClientDocumentManager` (LUMDSM:77) | no | none (publications `PUT /publications/{id}/publish` is a different, curator-only operation) | M |
+| B2 | `curate` (36 / 121) | `CurateSpec` → `VCDocumentInfo` (domain) | Archive / publish a model | `ClientRequestManager`, `ClientDocumentManager` (LUMDSM:77) | no | none (publications `PUT /publications/{id}/publish` is a different, curator-only operation). **v2 (Phase 4 design §2.7, Q-2):** `PUT …/curation-status` archives only; publishing is tied to v1 publish (`PUT /api/v1/publications/{id}/publish`), tightened to require archived and public versions (step 4b); RPC owner-publish kept until RPC retires | M |
 | B3 | `deleteGeometry` (41 / 242) | key → void | — | **dead stub**; client uses `DELETE /api/v1/geometry/{id}` | no | yes | — |
 | B4 | `deleteResultSetExport` (45 / —) | key → void | — | **no caller** | no | none | — |
-| B5 | `doTestSuiteOP` (50 / 270) | `TestSuiteOP` → `TestSuiteOPResults` | Numerics testing framework (admin) | `TestingFrameworkWindowManager`, `DatabaseWindowManager` | no | none | H, or drop |
-| B6 | `findReferences` (54 / 290) | `ReferenceQuerySpec` → `ReferenceQueryResult` | "What uses this" before deleting a geometry / field data / reaction | `DatabaseWindowManager`, `FieldDataWindowManager`, `ReactionCartoonTool` | no | none | M |
+| B5 | `doTestSuiteOP` (50 / 270) | `TestSuiteOP` → `TestSuiteOPResults` | Numerics testing framework (admin); also carries the user-facing geometry lookup `ModelGeometryOP` | `TestingFrameworkWindowManager`; `ClientRequestManager.getGeometryFromDocumentSelection` (`ModelGeometryOP` only; the `DatabaseWindowManager` call is commented out) | no | none. **v2:** deferred 2026-12-01 (testing framework, Phase 4 design §1.6); RPC handler kept until RPC retires; tables retained; except `ModelGeometryOP`, ported as Phase 4 #15/#16 | H, or drop |
+| B6 | `findReferences` (54 / 290) | `ReferenceQuerySpec` → `ReferenceQueryResult` | "What uses this" before deleting a geometry / field data | `DatabaseWindowManager`, `FieldDataWindowManager` (`ReactionCartoonTool:1099` calls `BioModel.findReferences`, a local symbol search, not B6; Phase 4 design §1.3) | no | none. **v2:** Phase 4 #13/#14 (design §2.8) | M |
 | B7 | `getAllReferences` (58 / 314) | `VersionableType`, key → `VersionableFamily` | — | only `DependencyTest` (a dev tool in vcell-server main) | no | none | — |
-| B8 | `getBoundSpecies` (62 / 479) | `DBFormalSpecies` → `DBSpecies` | Species dictionary | `ClientDocumentManager` | no | none | M |
-| B9 | `getDatabaseSpecies` (66 / 497) | like-string, flags, type, limits → `DBFormalSpecies[]` | Species search | `DatabaseSearchPanel`, `SpeciesQueryPanel` | no | none | M |
-| B10 | `getDictionaryReactions` (70 / 525) | `ReactionQuerySpec` → `ReactionDescription[]` | Reaction dictionary search | `DBReactionWizardPanel` | no | none | M |
+| B8 | `getBoundSpecies` (62 / 479) | `DBFormalSpecies` → `DBSpecies` | Species dictionary | **none** in the current desktop (CDM:804 has no caller; Phase 4 design §1.4) | no | none. **v2:** deferred 2026-12-01 (Phase 4 design §2.9); RPC handler kept until RPC retires; tables retained | M |
+| B9 | `getDatabaseSpecies` (66 / 497) | like-string, flags, type, limits → `DBFormalSpecies[]` | Species search | `DatabaseSearchPanel`, `SpeciesQueryPanel` | no | none. **v2:** deferred 2026-12-01 (Phase 4 design §2.9); RPC handler kept until RPC retires; tables retained | M |
+| B10 | `getDictionaryReactions` (70 / 525) | `ReactionQuerySpec` → `ReactionDescription[]` | Reaction dictionary search | **none** in the current desktop (the only call, `DBReactionWizardPanel:2841`, is commented out; Phase 4 design §1.4) | no | none. **v2:** deferred 2026-12-01 (Phase 4 design §2.9); RPC handler kept until RPC retires; tables retained | M |
 | B11 | `getPreferences` (74 / 677) | — → `Preference[]` | User preferences at login | `ClientServerManager`, `ClientDocumentManager` | yes | **v2:** `GET /api/v2/users/me/preferences` (Phase 2 pilot, 2026-11-28); LUMDSM calls it first and falls back to this RPC method; stub and handler kept | L |
-| B12 | `getReactionStepAsModel` (78 / 691) | key → `String` (VCML) | Import a reaction from the DB | `DBReactionWizardPanel` | no | none | L |
-| B13 | `getReactionStepInfos` (82 / 711) | `KeyValue[]` → `ReactionStepInfo[]` | Reaction metadata | `ClientDocumentManager` | no | none | M |
+| B12 | `getReactionStepAsModel` (78 / 691) | key → `String` (VCML) | Import a reaction from the DB | `DBReactionWizardPanel` | no | none. **v2:** deferred 2026-12-01 (Phase 4 design §2.9); RPC handler kept until RPC retires; tables retained | L |
+| B13 | `getReactionStepInfos` (82 / 711) | `KeyValue[]` → `ReactionStepInfo[]` | Reaction metadata | `ClientDocumentManager` | no | none. **v2:** deferred 2026-12-01 (Phase 4 design §2.9); RPC handler kept until RPC retires; tables retained | M |
 | B14 | `getSimulationStatus` ×2 (86, 90 / 738, 775) | `KeyValue[]` / `KeyValue` → `SimulationStatusPersistent` | — | only `HybridSolverTester`; broken through RpcRestlet (2.2 item 6) | no | — | — |
-| B15 | `getSimulationXML` (94 / 790) | key → `BigString` (VCML) | Load one simulation (e.g. from the job list) | `ClientDocumentManager.java:1186-1191` | no | none | L |
-| B16 | `getTestSuite` (98 / 812) | `BigDecimal` → `TestSuiteNew` (domain) | Testing framework | testing-framework UI | no | none | H, or drop |
-| B17 | `getTestSuiteInfos` (103 / 835) | — → `TestSuiteInfoNew[]` | Testing framework | testing-framework UI | no | none | M, or drop |
-| B18 | `getUserReactionDescriptions` (107 / 854) | `ReactionQuerySpec` → `ReactionDescription[]` | User's reactions search | `DBReactionWizardPanel` | no | none | M |
+| B15 | `getSimulationXML` (94 / 790) | key → `BigString` (VCML) | Load one simulation, for the testing framework only (Phase 4 design §1.5) | `ClientDocumentManager.java:1186-1191`, called only from `TestingFrameworkWindowManager` | no | none. **v2:** deferred 2026-12-01 (testing framework, Phase 4 design §1.6); RPC handler kept until RPC retires; tables retained | L |
+| B16 | `getTestSuite` (98 / 812) | `BigDecimal` → `TestSuiteNew` (domain) | Testing framework | testing-framework UI | no | none. **v2:** deferred 2026-12-01 (testing framework, Phase 4 design §1.6); RPC handler kept until RPC retires; tables retained | H, or drop |
+| B17 | `getTestSuiteInfos` (103 / 835) | — → `TestSuiteInfoNew[]` | Testing framework | testing-framework UI | no | none. **v2:** deferred 2026-12-01 (testing framework, Phase 4 design §1.6); RPC handler kept until RPC retires; tables retained | M, or drop |
+| B18 | `getUserReactionDescriptions` (107 / 854) | `ReactionQuerySpec` → `ReactionDescription[]` | User's reactions search | `DBReactionWizardPanel` | no | none. **v2:** deferred 2026-12-01 (Phase 4 design §2.9); RPC handler kept until RPC retires; tables retained | M |
 | B19 | `groupAddUser` (111 / 989) | `VersionableType`, key, user name, hidden → `VersionInfo` (domain) | Share a document with a user | `ClientDocumentManager` (permissions dialog) | no | none | M |
 | B20 | `groupRemoveUser` (115 / 1015) | same → `VersionInfo` | Unshare | same | no | none | M |
 | B21 | `groupSetPrivate` (119 / 1042) | `VersionableType`, key → `VersionInfo` | Make private | same | no | none | M |
@@ -231,9 +231,10 @@ Stub lines: `vcell-core/.../bootstrap/client/RpcDbServerProxy.java`; impl lines:
 | B23 | `replacePreferences` (127 / 1130) | `Preference[]` → void | Save preferences | `UserPreferences`, `ClientDocumentManager` | no | **v2:** `PUT /api/v2/users/me/preferences` (Phase 2 pilot, 2026-11-28); LUMDSM calls it first and falls back to this RPC method; stub and handler kept | L |
 | B24 | `saveSimulation` (156 / 1298) | `BigString`, boolean → `BigString` | — | **no desktop caller** (v0 `/biomodel/../simulation/../save` uses the DB directly) | no | none | — |
 
-Live: 19 (B1, B2, B5, B6, B8–B13, B15–B23). B19–B22 together are the document-sharing model;
+Live: 17 (B1, B2, B5, B6, B9, B11–B13, B15–B23; corrected 2026-12-01: B8 and B10 have no caller in the current
+desktop, Phase 4 design §1.4). B19–B22 together are the document-sharing model;
 B8–B10, B12, B13, B18 are the species/reaction dictionary; B5, B16, B17 are the admin testing
-framework.
+framework, and B15 is used only by it.
 
 **Retired from the desktop but still answered by the server** (for clients older than the versions
 shown): `getBioModelXML`, `getBioModelInfo(s)`, `saveBioModel(As)`, `deleteBioModel` (v1 since
@@ -261,9 +262,9 @@ Stubs: `vcell-core/.../bootstrap/client/RpcSimServerProxy.java`; impl
 | Destination | Stub methods | Live from desktop | Usable v1 | Partial v1 | No v1 |
 |---|---|---|---|---|---|
 | Data | 25 | 23 | 0 | 1 (D17, N5 only) | 22 |
-| Database | 24 | 19 | 0 (B3 has one but is dead) | 1 (B1) | 18 |
+| Database | 24 | 17 | 0 (B3 has one but is dead) | 1 (B1) | 16 |
 | Dispatch | 4 | 4 | 2 (S1, S2) | 1 (S3) | 1 |
-| **Total** | **53** | **46** | **2** | **3** | **41** |
+| **Total** | **53** | **44** | **2** | **3** | **39** |
 
 Prod (`vc8.1-prod`) has the same set minus D9–D12 (FEniCSx); verified with `git grep` on the
 branch's `LocalDataSetControllerMessaging` / `LocalUserMetaDbServerMessaging`.
