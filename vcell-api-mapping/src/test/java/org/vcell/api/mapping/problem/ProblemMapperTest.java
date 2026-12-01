@@ -145,4 +145,29 @@ public class ProblemMapperTest {
         // a framework 404 (no route) is still not-found, never no-results
         assertEquals(ProblemType.NOT_FOUND.type(), ProblemMapper.forStatus(404, "Not Found", null, null).type());
     }
+
+    @Test
+    public void documentProblemsAreDataAccessExceptionsCarryingTheDetail() {
+        // database families design §4.1: the sharing and curation dialogs show the detail, as RPC's text today
+        Problem p = ProblemMapper.problem(ProblemType.CURATION_TRANSITION,
+                "A curator publishes this version through the publication workflow.",
+                "/api/v2/biomodels/201234567/curation-status", "req-12345678", null);
+        assertEquals("/api/problems/curation-transition", p.type());
+        assertEquals(409, p.status());
+        Exception e = ProblemMapper.toDomainException(p);
+        assertEquals(DataAccessException.class, e.getClass());
+        assertTrue(e.getMessage().contains("publication workflow"), e.getMessage());
+        for (ProblemType type : new ProblemType[]{ProblemType.DOCUMENT_PUBLISHED, ProblemType.PRECONDITION_FAILED}) {
+            Exception back = back(type);
+            assertEquals(DataAccessException.class, back.getClass(), type.slug());
+            assertTrue(back.getMessage().contains(": d"), back.getMessage());
+        }
+    }
+
+    @Test
+    public void aFramework412IsPreconditionFailed() {
+        // the only catalogued 412: a conditional request the framework evaluated
+        assertEquals(ProblemType.PRECONDITION_FAILED.type(),
+                ProblemMapper.forStatus(412, "Precondition Failed", null, null).type());
+    }
 }

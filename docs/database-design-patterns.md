@@ -613,8 +613,9 @@ against the version tables (`getVersionableInfos`).
 - **The cached VCML is not authoritative for permissions or curation.** The VCML holds a `<Version>` element with
   the document's GroupAccess and version flag, as they were when it was saved. Access (owner, `privacy`, `vc_group`)
   and curation status come only from the relational rows. Sharing changes (`DbDriver.groupSetPublic`,
-  `groupSetPrivate`, `groupAddUser`, `groupRemoveUser`) do not clear the cache, and that is acceptable. `/api/v2`
-  never decides or reports access or curation status from cached VCML.
+  `groupSetPrivate`, `groupAddUser`, `groupRemoveUser`) do not clear the cache, and that is acceptable. Every
+  reader is then served the access of the save until something deletes the row (`SharingCharacterizationTest`,
+  vcell-rest). `/api/v2` never decides or reports access or curation status from cached VCML.
 - **Saved document versions are immutable.** A saved version's model content is not edited in place; a change is a
   new version. An exception needs a very good reason and the lead architect's agreement first, and the edit must
   clear or rewrite the matching XML row in the same transaction. Precedent: `DbDriver.curate` deletes the XML row
@@ -1256,8 +1257,8 @@ The announcement's table, its unique index and the grant (design §3.2's `announ
 
 A new table, so additive (rule 1); prod's release never reads or writes it, and `db-compare-schema` does not report
 extra tables. It has no foreign key, so it can neither block nor be blocked by a delete prod makes (rule 3). The index
-is built on an empty table, so a plain build (prod is 19c SE2: no `ONLINE`). **Apply, together with `vc_eventlog`
-above, before any image with step 7 serves #9–#11 on a site**; without it `GET /api/v2/announcement` and the admin
+is built on an empty table, so a plain build (prod is 19c SE2: no `ONLINE`). **Apply before any image with step 7 serves #9–#11
+on a site** (`vc_eventlog` above is already applied); without it `GET /api/v2/announcement` and the admin
 endpoints answer `500`.
 
 Rehearsed 2026-12-01 on `gvenzl/oracle-free:23-slim-faststart` (banner: Oracle AI Database 26ai Free Release

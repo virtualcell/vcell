@@ -335,6 +335,13 @@ public Model getReactionStepAsModel(KeyValue reactionStepKey) throws DataAccessE
  */
 public SimulationStatus getServerSimulationStatus(VCSimulationIdentifier vcSimulationIdentifier) throws DataAccessException;
 
+/**
+ * Replaces the cached server status of a simulation with one read from the server (the /api/v2 run-status
+ * polling that stands in for status events until the desktop reads v2 events,
+ * docs/api-v2-run-control-design.md §4.1). A null status means the simulation never ran.
+ */
+public void setServerSimulationStatus(VCSimulationIdentifier vcSimulationIdentifier, SimulationStatus simulationStatus);
+
 
 	public SessionManager getSessionManager();
 

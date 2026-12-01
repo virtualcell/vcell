@@ -2,7 +2,7 @@
 
 Status: **decided 2026-12-01** (lead architect: the §7.1 defaults DM-1 to DM-23; Q-1 and Q-3 decided; Q-2 open, it
 concerns FEniCSx bundles only and waits on the hosted field viewer's option). Built so far (§8): steps 1
-(characterization, #2343), 2 (the area switch), 3 (#2315) and 4 (DTOs and mappers, #2342); the rest is not. It designs the first group of plan Phase 3
+(characterization, #2343), 2 (the area switch, #2344), 3 (#2315) and 4 (DTOs and mappers, #2342); the rest is not. It designs the first group of plan Phase 3
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5), **Dataset metadata** (RPC D1, D2,
 D3, D14, D19, D23, D24, and the metadata part of D25), and the **area runtime switch** that D-22 decided
 ("API areas, one image configured at run time"), which every Phase 3 group depends on. It follows
@@ -141,8 +141,8 @@ data service's cache settings, and serialized the replies the way RPC does
   either.
 - **`AccessPolicy` exists** (style §10.2; #2315, `vcell-server/src/main/java/org/vcell/access/AccessPolicy.java`).
   This design uses `AccessPolicy.canReadResults` (§2.8). Its indexes on `vc_biomodelsim(simRef)`,
-  `vc_mathmodelsim(simRef)` and `vc_simulation(parentSimRef)` are in `database-design-patterns.md`'s shared-database
-  DDL log ("AccessPolicy indexes"), **not applied yet**: they need the lead architect's OK.
+  `vc_mathmodelsim(simRef)` and `vc_simulation(parentSimRef)` were checked 2026-12-01: prod already had equivalents,
+  nothing created (`database-design-patterns.md` DDL log, "AccessPolicy indexes"; #2332).
 - **Ingress** routes `/api/v1/export` → `export`, `/api/v1/` → `rest`, `/api/v0/` → `api`
   (`kustomize/overlays/{dev,stage,prod}/vcell-ingress.yaml`), and `/api/v2/` → `rest` on dev and stage
   (vcell-fluxcd #71).
@@ -355,8 +355,8 @@ FETCH FIRST 1 ROWS ONLY
   joins the parent row to check it). Without DM-3, `l.simRef = :simKey`.
 - **A simulation linked by no document**: owner and admins only (style §10.4).
 - **Indexes.** `vc_biomodelsim(simRef)`, `vc_mathmodelsim(simRef)` and `vc_simulation(parentSimRef)`, per
-  `docs/database-design-patterns.md`'s shared-database DDL log ("AccessPolicy indexes"): plain `CREATE INDEX`
-  (prod is Oracle 19c SE2, rule 4), **not applied yet**, applied only with the lead architect's OK.
+  `docs/database-design-patterns.md`'s shared-database DDL log ("AccessPolicy indexes"): checked 2026-12-01: prod
+  already had equivalents, nothing created (DDL log; #2332).
 - Decisions are cached per (caller, simulation) for 60 s (§4.1), so revoking a share takes effect within a
   minute.
 
@@ -384,7 +384,7 @@ process.
 
 | Mechanism | What it does |
 |---|---|
-| **Area gate** (one `@PreMatching` JAX-RS filter in `org.vcell.restq.v2`) | maps `/api/v2/data/…` to `data` and every other `/api/v2/…` path to `core`. A request for an area the pod does not serve gets `404` with `type: about:blank` (the no-route answer, Phase 5 P5-10), a `WARN` log line with the area, and a counter, so a misrouted request fails loudly and is visible. `/api/v1` and `/api/v0` paths are not gated |
+| **Area gate** (one `@PreMatching` JAX-RS filter in `org.vcell.restq.v2`) | maps `/api/v2/data/…` to `data` and every other `/api/v2/…` path to `core`. A request for an area the pod does not serve gets `404` with `type: about:blank` (the same answer Phase 5's P5-10 specifies for a path no resource matches; that general no-route answer is not built yet and comes with step 6, §8), a `WARN` log line with the area, and a counter, so a misrouted request fails loudly and is visible. `/api/v1` and `/api/v0` paths are not gated |
 | **`VCell-Api-Areas` response header** | the gate adds the areas the pod serves (`core,data`) to **every** `/api/v2` response, problems included, so operations can see which pod answered. It is for operations only: clients decide by `GET /api/v2/capabilities` (D-16, #2297; §5.1), whose `areas` `CapabilitiesService` reports from the same `vcell.api.areas` |
 | **Data-area beans** | `@ApplicationScoped`, so Quarkus creates them on first use: a core-only pod never builds the `DataSetControllerImpl`, its `Cachetable` or the worker pool. At startup, when `data` is enabled, required settings (the simulation-storage roots) are checked and a missing one fails startup with a clear message |
 | **Background work** | each consumer and scheduler checks its own runtime setting. Data-only pods turn off rest's AMQP consumer `subscriber-opt-status` (`mp.messaging.incoming.subscriber-opt-status.enabled=false`; the `enabled` attribute of SmallRye Reactive Messaging, verified on Quarkus 3.5.2 in §8 step 2) |
@@ -612,8 +612,11 @@ compared with `info` mapped back by the desktop's mapper:
   `info`, measured from the desktop with the stage timing the field viewer logs. §1.4 is the fixture baseline.
 - **Live, gated test** against dev (pattern: `LiveVCInfoContainerRoundTripTest`): for a sample of public
   simulations with data, `info` equals RPC; records the largest `times` and `variables` counts seen (DM-21).
-- **Dev-database counts** (§8 step 1): simulations whose parent belongs to another user; simulations with
-  results files but no `vc_simulationjob` row (DM-7).
+- **Dev-database counts** (§8 step 1): (1) simulations whose parent belongs to another user, and how many of those
+  never started on their own key: no `vc_simulationjob` row **and no `vc_simrunrequest` row**, matching run-control
+  §2.9 rule 3 (built in #2343 checking `vc_simulationjob` only; the `vc_simrunrequest` check is still to add);
+  (2) simulations with results files but no `vc_simulationjob` row (DM-7). **The counts must be run and recorded
+  here before step 6 exposes the endpoint.**
 - Java, Python and TypeScript clients regenerated; `mvn compile test-compile -pl vcell-rest -am`; webapp-ng
   builds; pyvcell `make check`.
 - Facade tests mirroring `LocalUserMetaDbServerMessagingPreferencesTest`: v2 path, capability from
@@ -635,7 +638,7 @@ compared with `info` mapped back by the desktop's mapper:
 | DM-4 | Functions | stored functions only; no `OutputContext` on `GET`; the desktop appends its own | D-9; one `.functions` file per job is the only per-dataset truth (§2.6) |
 | DM-5 | D23 VTU variable lists | moved to the Mesh group (D-7); RPC kept | computed from the mesh; its extra fields belong to the VTU representation |
 | DM-6 | D25 | existence in `info`; content in Bulk results | content is result data |
-| DM-7 | Before storage | job row with `hasData`, else `404 no-results` | #1967: 904 of 907 crawled simulations had no data. Datasets with files but no row are counted first (§6.4) |
+| DM-7 | Before storage | job row with `hasData`, else `404 no-results` | #1967: 904 of 907 crawled simulations had no data. Datasets with files but no row are counted first, and the counts recorded before step 6 exposes the endpoint (§6.4) |
 | DM-8 | "Not run yet" | new problem type `no-results` (404) | lets clients tell it from `not-found` |
 | DM-9 | Storage stall | bounded worker pool + timeout → `503` + `Retry-After` | a hard-mounted NFS stall cannot be interrupted (`c74bd5d23f`); it is transient by construction |
 | DM-10 | How data is reached | in-process `DataSetControllerImpl` in pods serving the data area | already done by the exporter and `FieldDataService`; no JMS from vcell-rest |
@@ -701,7 +704,7 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
 | 3 | Access policy (results) | **Done in #2315**: this design uses `AccessPolicy.canReadResults` as merged. Its indexes were checked on 2026-12-01: prod already had equivalents (`VC_BIOMODELSIM_SIMREF`, `VC_MATHMODELSIM_SIMREF`, `VC_SIMULATION_PRNTSIMREF`), so nothing was created (`docs/database-design-patterns.md` DDL log; #2332) | done |
 | 4 | DTOs and mappers | **Built in #2342**: `org.vcell.api.dto.data`, `no-results` in the catalogue (and `ProblemMapper`: a plain `DataAccessException`, §5.1), `org.vcell.api.mapping.data` (`DatasetInfoMapper`, `DatasetVariableMapper`) with round trips; style guide amendments (§10.3 field data, DM-17; §10.4 for Q-1 (A) with the same-owner condition of §2.8, which #2279 already carried, plus Q-3). No endpoint, so the spec changes only in the `Problem` description. Shape defaults taken: below | ~500 |
 | 5 | Data store | the data-area bean (`DataSetControllerImpl` + `Cachetable`), worker pool, timeout → 503, storage readiness, resolution (§2.7 steps 2-5), the `DatasetInfo` cache | ~600 |
-| 6 | Dataset info endpoint | #1 with access-matrix, error, 304 and equivalence tests; regenerated spec and clients; add the feature group `data.dataset-info` (area `data`) to `/api/v2/capabilities` | ~700 |
+| 6 | Dataset info endpoint | #1 with access-matrix, error, 304 and equivalence tests; regenerated spec and clients; add the feature group `data.dataset-info` (area `data`) to `/api/v2/capabilities`; the `/api/v2` no-route answer (Phase 5 P5-10: `about:blank` 404 for a path no resource matches, `not-found` kept for missing objects), not built before this step | ~700 |
 | 7 | Desktop | facade switch for D1, D2, D3, D14, D24; capability via D-16's `GET /api/v2/capabilities` (#2297: the `data` area and `data.dataset-info`); 404 final; ETag revalidation; facade tests | ~500 |
 | 8 | Field-data info | #2 and its tests; `FieldDataWindowManager` through the facade; add the feature group `data.field-data-info` (area `data`) to `/api/v2/capabilities` | ~300 |
 | 9 | pyvcell (its repository) | spec, `get_dataset_info`, `export_n5` with real times, variables and job index | ~200 |

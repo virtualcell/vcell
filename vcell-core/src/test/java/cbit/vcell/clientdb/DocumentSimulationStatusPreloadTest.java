@@ -1,0 +1,287 @@
+package cbit.vcell.clientdb;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.vcell.util.DataAccessException;
+import org.vcell.util.document.GroupAccessNone;
+import org.vcell.util.document.KeyValue;
+import org.vcell.util.document.SimulationVersion;
+import org.vcell.util.document.User;
+import org.vcell.util.document.VersionFlag;
+
+import cbit.vcell.client.server.AsyncMessageManagerInterface;
+import cbit.vcell.server.DocumentSimulationStatus;
+import cbit.vcell.server.SessionManager;
+import cbit.vcell.server.SimpleJobStatus;
+import cbit.vcell.server.SimpleJobStatusQuerySpec;
+import cbit.vcell.server.SimulationController;
+import cbit.vcell.server.SimulationStatus;
+import cbit.vcell.server.UserMetaDbServer;
+import cbit.vcell.simdata.VCDataManager;
+import cbit.vcell.solver.SimulationInfo;
+import cbit.vcell.solver.VCSimulationIdentifier;
+
+/**
+ * The document-scoped preload of simulation statuses (docs/api-v2-run-control-design.md §4.1 point 5, step 8a): one
+ * read of the document's run-status view when the controller has one (/api/v2), by key otherwise (RPC). Each status
+ * is cached under the key the server answered for ({@code dataSimulationId}), never under another, so a child's own
+ * status never overwrites its parent's.
+ */
+@Tag("Fast")
+public class DocumentSimulationStatusPreloadTest {
+
+    private static final User OWNER = new User("owner", new KeyValue("17"));
+    private static final KeyValue DOC = new KeyValue("5");
+
+    /** A controller whose document view answers {@link #view} (null: none, as RPC). */
+    static final class FakeController implements SimulationController {
+        final List<String> calls = new ArrayList<>();
+        List<DocumentSimulationStatus> view;
+        RuntimeException viewFailure;
+        final Map<KeyValue, SimulationStatus> byKey = new HashMap<>();
+
+        @Override
+        public List<DocumentSimulationStatus> getBioModelSimulationStatuses(KeyValue bioModelKey) {
+            calls.add("biomodel " + bioModelKey);
+            if (viewFailure != null) {
+                throw viewFailure;
+            }
+            return view;
+        }
+
+        @Override
+        public List<DocumentSimulationStatus> getMathModelSimulationStatuses(KeyValue mathModelKey) {
+            calls.add("mathmodel " + mathModelKey);
+            return view;
+        }
+
+        @Override
+        public SimulationStatus[] getSimulationStatus(KeyValue[] simKeys) {
+            List<String> keys = new ArrayList<>();
+            SimulationStatus[] statuses = new SimulationStatus[simKeys.length];
+            for (int i = 0; i < simKeys.length; i++) {
+                keys.add(simKeys[i].toString());
+                statuses[i] = byKey.get(simKeys[i]);
+            }
+            calls.add("by key " + keys);
+            return statuses;
+        }
+
+        @Override
+        public SimulationStatus getSimulationStatus(KeyValue simulationKey) {
+            calls.add("one " + simulationKey);
+            return byKey.get(simulationKey);
+        }
+
+        @Override
+        public SimulationStatus startSimulation(VCSimulationIdentifier id, int n) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public SimulationStatus stopSimulation(VCSimulationIdentifier id) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public SimpleJobStatus[] getSimpleJobStatus(SimpleJobStatusQuerySpec spec) {
+            throw new UnsupportedOperationException();
+        }
+    }
+
+    private final FakeController controller = new FakeController();
+
+    private ClientDocumentManager documentManager() {
+        return new ClientDocumentManager(new SessionManager() {
+            @Override
+            public VCDataManager getVCDataManager() {
+                return null;
+            }
+
+            @Override
+            public User getUser() {
+                return OWNER;
+            }
+
+            @Override
+            public UserMetaDbServer getUserMetaDbServer() {
+                return null;
+            }
+
+            @Override
+            public SimulationController getSimulationController() {
+                return controller;
+            }
+
+            @Override
+            public AsyncMessageManagerInterface getAsynchMessageManager() {
+                return null;
+            }
+        }, 0L);
+    }
+
+    private static SimulationInfo sim(String key, String parentKey) {
+        SimulationVersion version = new SimulationVersion(new KeyValue(key), "sim" + key, OWNER, new GroupAccessNone(), null,
+                null, new Date(), VersionFlag.Current, "", parentKey == null ? null : new KeyValue(parentKey));
+        return new SimulationInfo(new KeyValue("77"), version, null);
+    }
+
+    private static KeyValue[] authoritativeKeys(SimulationInfo... sims) {
+        KeyValue[] keys = new KeyValue[sims.length];
+        for (int i = 0; i < sims.length; i++) {
+            keys[i] = sims[i].getAuthoritativeVCSimulationIdentifier().getSimulationKey();
+        }
+        return keys;
+    }
+
+    private static DocumentSimulationStatus entry(String linked, String data, SimulationStatus status) {
+        return new DocumentSimulationStatus(new KeyValue(linked), new KeyValue(data), status);
+    }
+
+    private static SimulationStatus status() {
+        return SimulationStatus.newStartRequestFailure("a status", 1);   // any distinct instance
+    }
+
+    private static SimulationStatus cached(ClientDocumentManager dm, SimulationInfo sim) throws DataAccessException {
+        return dm.getServerSimulationStatus(sim.getAuthoritativeVCSimulationIdentifier());
+    }
+
+    private static SimulationStatus cached(ClientDocumentManager dm, String key) throws DataAccessException {
+        return dm.getServerSimulationStatus(new VCSimulationIdentifier(new KeyValue(key), OWNER));
+    }
+
+    @Test
+    public void oneReadOfTheDocumentViewFillsTheCache() throws Exception {
+        SimulationInfo a = sim("101", null);
+        SimulationInfo b = sim("102", null);
+        SimulationStatus sa = status();
+        controller.view = List.of(entry("101", "101", sa), entry("102", "102", null));
+        ClientDocumentManager dm = documentManager();
+
+        dm.preloadDocumentSimulationStatus(true, DOC, new SimulationInfo[]{a, b}, authoritativeKeys(a, b));
+
+        assertEquals(List.of("biomodel 5"), controller.calls, "one request for the document, none per simulation");
+        assertSame(sa, cached(dm, a));
+        assertNull(cached(dm, b), "never ran");
+        assertEquals(List.of("biomodel 5"), controller.calls, "both answered from the cache");
+    }
+
+    @Test
+    public void aMathModelUsesItsOwnView() {
+        SimulationInfo a = sim("101", null);
+        controller.view = List.of(entry("101", "101", status()));
+        documentManager().preloadDocumentSimulationStatus(false, new KeyValue("6"), new SimulationInfo[]{a}, authoritativeKeys(a));
+        assertEquals(List.of("mathmodel 6"), controller.calls);
+    }
+
+    @Test
+    public void aNeverStartedChildsStatusIsTheParentsAndIsFoundUnderTheParentsKey() throws Exception {
+        // the server and the desktop agree: the child's data simulation is its parent, the desktop's key too
+        SimulationInfo child = sim("103", "90");
+        SimulationStatus parentRun = status();
+        controller.view = List.of(entry("103", "90", parentRun));
+        ClientDocumentManager dm = documentManager();
+
+        dm.preloadDocumentSimulationStatus(true, DOC, new SimulationInfo[]{child}, authoritativeKeys(child));
+
+        assertSame(parentRun, cached(dm, child));
+        assertEquals(List.of("biomodel 5"), controller.calls, "not asked again");
+    }
+
+    @Test
+    public void aChildsOwnStatusNeverOverwritesItsParents() throws Exception {
+        // a child with runs of its own: the server answers for the child's key, the desktop looks up the parent's.
+        // The child's status goes under the child's key; the parent's key is read by key, as RPC reads it.
+        SimulationInfo child = sim("103", "90");
+        SimulationStatus childOwn = status();
+        controller.byKey.put(new KeyValue("90"), null);
+        controller.view = List.of(entry("103", "103", childOwn));
+        ClientDocumentManager dm = documentManager();
+
+        dm.preloadDocumentSimulationStatus(true, DOC, new SimulationInfo[]{child}, authoritativeKeys(child));
+
+        assertSame(childOwn, cached(dm, "103"));
+        assertEquals(List.of("biomodel 5", "by key [90]"), controller.calls, "only the key the view did not answer for");
+        assertNull(cached(dm, child), "the parent's key holds what a read of it gave, not the child's status");
+    }
+
+    @Test
+    public void aCachedParentStatusIsNotOverwrittenByAChild() throws Exception {
+        SimulationInfo parent = sim("90", null);
+        SimulationInfo child = sim("103", "90");
+        SimulationStatus parentOwn = status();
+        SimulationStatus childOwn = status();
+        for (List<DocumentSimulationStatus> view : List.of(
+                List.of(entry("90", "90", parentOwn), entry("103", "103", childOwn)),
+                List.of(entry("103", "103", childOwn), entry("90", "90", parentOwn)))) {
+            controller.view = view;
+            ClientDocumentManager dm = documentManager();
+            dm.preloadDocumentSimulationStatus(true, DOC, new SimulationInfo[]{child, parent}, authoritativeKeys(child, parent));
+            assertSame(parentOwn, cached(dm, parent));
+            assertSame(parentOwn, cached(dm, child), "the desktop's key for the child is the parent's");
+            assertSame(childOwn, cached(dm, "103"));
+        }
+    }
+
+    @Test
+    public void withoutADocumentViewTheStatusesAreReadByKeyAsBefore() throws Exception {
+        SimulationInfo a = sim("101", null);
+        SimulationInfo child = sim("103", "90");
+        controller.view = null;   // the RPC path
+        ClientDocumentManager dm = documentManager();
+
+        dm.preloadDocumentSimulationStatus(true, DOC, new SimulationInfo[]{a, child}, authoritativeKeys(a, child));
+
+        assertEquals(List.of("biomodel 5", "by key [101, 90]"), controller.calls, "the authoritative keys, as before");
+    }
+
+    @Test
+    public void aFailedViewFallsBackToReadingByKey() {
+        SimulationInfo a = sim("101", null);
+        controller.viewFailure = new IllegalStateException("boom");
+        documentManager().preloadDocumentSimulationStatus(true, DOC, new SimulationInfo[]{a}, authoritativeKeys(a));
+        assertEquals(List.of("biomodel 5", "by key [101]"), controller.calls);
+    }
+
+    @Test
+    public void aSimulationTheViewDoesNotListIsReadByKey() {
+        SimulationInfo a = sim("101", null);
+        SimulationInfo b = sim("102", null);
+        controller.view = List.of(entry("101", "101", status()));
+        documentManager().preloadDocumentSimulationStatus(true, DOC, new SimulationInfo[]{a, b}, authoritativeKeys(a, b));
+        assertEquals(List.of("biomodel 5", "by key [102]"), controller.calls, "only the one the view missed");
+    }
+
+    @Test
+    public void nothingIsReadWhenEveryStatusIsCached() throws Exception {
+        SimulationInfo a = sim("101", null);
+        controller.view = List.of(entry("101", "101", status()));
+        ClientDocumentManager dm = documentManager();
+        dm.preloadDocumentSimulationStatus(true, DOC, new SimulationInfo[]{a}, authoritativeKeys(a));
+        dm.preloadDocumentSimulationStatus(true, DOC, new SimulationInfo[]{a}, authoritativeKeys(a));
+        assertEquals(List.of("biomodel 5"), controller.calls);
+    }
+
+    @Test
+    public void aPolledStatusReplacesTheCachedOne() throws Exception {
+        SimulationInfo a = sim("101", null);
+        controller.view = List.of(entry("101", "101", status()));
+        ClientDocumentManager dm = documentManager();
+        dm.preloadDocumentSimulationStatus(true, DOC, new SimulationInfo[]{a}, authoritativeKeys(a));
+        SimulationStatus polled = status();
+        dm.setServerSimulationStatus(a.getAuthoritativeVCSimulationIdentifier(), polled);
+        assertSame(polled, cached(dm, a));
+        assertTrue(controller.calls.stream().noneMatch(c -> c.startsWith("one")));
+    }
+}
