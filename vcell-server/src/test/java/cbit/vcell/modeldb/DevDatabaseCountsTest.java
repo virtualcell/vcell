@@ -92,7 +92,7 @@ public class DevDatabaseCountsTest {
 		return user.trim();
 	}
 
-	private static String setting(String name) {
+	static String setting(String name) {
 		String value = System.getProperty("vcell.devdb." + name);
 		if (value == null || value.isBlank()) {
 			value = System.getenv("VCELL_DEVDB_" + name.replaceAll("([a-z])([A-Z])", "$1_$2").toUpperCase());
