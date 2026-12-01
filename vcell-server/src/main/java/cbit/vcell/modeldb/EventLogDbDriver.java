@@ -1,5 +1,8 @@
 package cbit.vcell.modeldb;
 
+import cbit.vcell.resource.PropertyLoader;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.vcell.db.DatabaseSyntax;
 import org.vcell.db.KeyFactory;
 import org.vcell.util.document.KeyValue;
@@ -11,6 +14,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
@@ -33,6 +37,8 @@ import java.util.Objects;
  */
 public class EventLogDbDriver {
 
+	private static final Logger lg = LogManager.getLogger(EventLogDbDriver.class);
+
 	private static final EventLogTable eventTable = EventLogTable.table;
 	private static final SimulationTable simTable = SimulationTable.table;
 
@@ -40,6 +46,39 @@ public class EventLogDbDriver {
 
 	public EventLogDbDriver(DatabaseSyntax dbSyntax) {
 		this.dbSyntax = Objects.requireNonNull(dbSyntax, "dbSyntax");
+	}
+
+	/** The job-event insert's query timeout when {@code vcell.eventlog.insertTimeoutSeconds} is not set (§3.7). */
+	public static final int DEFAULT_INSERT_TIMEOUT_SECONDS = 2;
+
+	/**
+	 * The job-event insert's query timeout, {@code vcell.eventlog.insertTimeoutSeconds}
+	 * ({@code VCELL_EVENTLOG_INSERTTIMEOUTSECONDS}) read through {@code PropertyLoader}; see
+	 * {@link #parseInsertTimeoutSeconds}.
+	 */
+	public static int insertTimeoutSecondsFromProperties() {
+		return parseInsertTimeoutSeconds(PropertyLoader.getProperty(PropertyLoader.eventLogInsertTimeoutSeconds, null));
+	}
+
+	/**
+	 * Blank, absent, negative or unreadable: {@value #DEFAULT_INSERT_TIMEOUT_SECONDS}. 0 means no timeout (the JDBC
+	 * meaning), which lets a slow insert hold sched's job-row lock: only for a test or an emergency.
+	 */
+	static int parseInsertTimeoutSeconds(String value) {
+		if (value == null || value.isBlank()) {
+			return DEFAULT_INSERT_TIMEOUT_SECONDS;
+		}
+		try {
+			int seconds = Integer.parseInt(value.trim());
+			if (seconds >= 0) {
+				return seconds;
+			}
+		} catch (NumberFormatException e) {
+			// fall through
+		}
+		lg.warn("unreadable " + PropertyLoader.eventLogInsertTimeoutSeconds + " '" + value + "', using "
+				+ DEFAULT_INSERT_TIMEOUT_SECONDS);
+		return DEFAULT_INSERT_TIMEOUT_SECONDS;
 	}
 
 	/**
@@ -53,12 +92,23 @@ public class EventLogDbDriver {
 	 * A simulation that no longer exists (deleted by prod's cleanup sweep) inserts nothing and raises nothing: there is
 	 * no foreign key to fail, so never an ORA-02291 ("Shared database" rule 5).
 	 *
+	 * <p>The statement runs with a query timeout of {@code timeoutSeconds} ({@link Statement#setQueryTimeout}; 0: none),
+	 * so a slow insert (a lock wait, DDL on the table, a slow tablespace) fails instead of holding the caller's
+	 * transaction, and with it sched's job-row lock, for as long as it takes (proposal §3.7). The timeout cancels the
+	 * statement: on Oracle {@code ORA-01013} ({@link java.sql.SQLTimeoutException}), which undoes the statement only; on
+	 * PostgreSQL SQLState {@code 57014} (a plain {@code PSQLException}), which aborts the transaction until the caller
+	 * rolls back to its savepoint. Either way it is an {@link SQLException} like any other insert failure. On Oracle the
+	 * cancel interrupts a lock wait only as an out-of-band break: with out-of-band breaks off, or a network path that
+	 * drops them, the statement waits as if there were no timeout (proposal §3.7).
+	 *
+	 * @param timeoutSeconds the statement's query timeout in seconds; 0 for none
 	 * @return the number of rows inserted: 1, or 0 if the simulation does not exist
-	 * @throws SQLException if the insert fails (for example a null payload, or the table missing); the caller decides
-	 *                      what that means for its transaction
+	 * @throws SQLException if the insert fails or times out (for example a null payload, the table missing, or a lock
+	 *                      wait longer than the timeout); the caller decides what that means for its transaction
 	 * @throws EventPayloadTooLargeException if the payload is over 4,000 bytes of UTF-8; nothing is sent to the database
 	 */
-	public int insertJobEvent(Connection con, KeyFactory keyFactory, KeyValue simKey, VCellServerID serverID, JobEvent event) throws SQLException {
+	public int insertJobEvent(Connection con, KeyFactory keyFactory, KeyValue simKey, VCellServerID serverID, JobEvent event,
+							  int timeoutSeconds) throws SQLException {
 		checkPayload(event.payload());
 		checkLength(event.subject(), EventLogTable.SUBJECT_MAX_BYTES, "subject");
 		String sql = "INSERT INTO " + eventTable.getTableName() + " " + eventTable.getSQLColumnList()
@@ -66,6 +116,7 @@ public class EventLogDbDriver {
 				+ " FROM " + simTable.getTableName() + " s"
 				+ " WHERE s." + simTable.id.getUnqualifiedColName() + " = ?";
 		try (PreparedStatement ps = con.prepareStatement(sql)) {
+			ps.setQueryTimeout(timeoutSeconds);
 			ps.setString(1, serverID.toString());
 			ps.setString(2, JobEvent.EVENT_TYPE);
 			ps.setString(3, event.subject());
