@@ -684,6 +684,31 @@ public class DocumentAccessResourceTest {
         put(Caller.BOB, kind, viaV2, body("shared", member)).then().statusCode(200);
         assertSameAccess(kind, viaRpc, viaV2, "shared again");
         assertEquals(firstRpcGroup, privacy(kind, viaV2), "an existing group is reused");
+
+        // v2 first: a member set no group has yet (P is a fixture user, and every group holding it is deleted after
+        // each test). RPC then reaches the same set one user at a time and must reuse the group v2 wrote, and RPC's
+        // reader (the one prod's release uses for every document it loads) must build that group without error.
+        insertFixtureUsers();
+        assertEquals(0, count("SELECT COUNT(*) FROM vc_group WHERE userRef = ?", key(P)), "fixture: no group holds P");
+        put(Caller.BOB, kind, viaV2, body("shared", P.getName(), admin)).then().statusCode(200);
+        long v2Group = privacy(kind, viaV2);
+        assertEquals(Set.of(member(P, false), member(ADMIN, false)), members(v2Group));
+        rpc.groupSetPrivate(NAGIOS, t, viaRpc);
+        rpc.groupAddUser(NAGIOS, t, viaRpc, admin, false);
+        rpc.groupAddUser(NAGIOS, t, viaRpc, P.getName(), false);
+        assertEquals(v2Group, privacy(kind, viaRpc), "RPC reuses the group v2 created");
+        Object lock = new Object();
+        Connection con = agroalConnectionFactory.getConnection(lock);
+        try {
+            GroupAccessSome built = assertInstanceOf(GroupAccessSome.class,
+                    cbit.vcell.modeldb.DbDriver.getGroupAccessFromGroupID(con, BigDecimal.valueOf(v2Group)),
+                    "RPC's reader builds the group v2 wrote (its stored hash matches its rows)");
+            assertTrue(built.isNormalMember(P) && built.isNormalMember(ADMIN));
+            assertEquals(null, built.getHiddenGroupMembers(), "no hidden members");
+            con.commit();
+        } finally {
+            agroalConnectionFactory.release(con, lock);
+        }
     }
 
     private void assertSameAccess(Kind kind, KeyValue viaRpc, KeyValue viaV2, String step) throws SQLException {
@@ -740,12 +765,14 @@ public class DocumentAccessResourceTest {
     @EnumSource(value = Kind.class, names = {"BIOMODEL", "GEOMETRY"})
     public void aChangeBetweenTheReadAndTheWriteIsPreconditionFailedWithIfMatch(Kind kind) throws Exception {
         KeyValue key = document(kind, NAGIOS);
+        insertFixtureUsers();   // no group holds P yet, so the attempt inserts a new group before its UPDATE
         String etag = as(Caller.BOB).get(kind.path(key)).getHeader("ETag");
         int groupRows = count("SELECT COUNT(*) FROM vc_group", null);
-        Response response = putWhileAnotherTransactionSets(kind, key, "privacy", PUBLIC, etag, body("shared", SUPPORT.getName()));
+        Response response = putWhileAnotherTransactionSets(kind, key, "privacy", PUBLIC, etag, body("shared", P.getName()));
         assertProblem(response, 412, ProblemType.PRECONDITION_FAILED);
         assertEquals(PUBLIC, privacy(kind, key), "the other change stands");
-        assertTrue(count("SELECT COUNT(*) FROM vc_group", null) <= groupRows + 1, "at most an unused group left (none, when rolled back)");
+        assertEquals(groupRows, count("SELECT COUNT(*) FROM vc_group", null),
+                "the refused attempt was rolled back: no group row of it is left");
         if (kind.hasCachedVcml()) {
             assertEquals(1, cachedVcmlRows(kind, key), "the refused PUT deleted no cached VCML");
         }
@@ -782,12 +809,94 @@ public class DocumentAccessResourceTest {
     }
 
     /**
+     * A replace that changes nothing still confirms the row under a lock: the version is deleted between the PUT's read
+     * and that confirmation (another transaction holds the row, deleted, and commits once the PUT waits for it), and
+     * the PUT answers 404, not a server error.
+     */
+    @Test
+    public void aNoOpReplaceOfAVersionDeletedMeanwhileIsNotFound() throws Exception {
+        KeyValue key = document(Kind.GEOMETRY, NAGIOS);
+        Response response = putWhileAnotherTransactionHolds(Kind.GEOMETRY, key, "DELETE FROM vc_geometry WHERE id = ?", null, null,
+                body("private"), true);
+        assertProblem(response, 404, ProblemType.NOT_FOUND);
+    }
+
+    /**
+     * A replace that changes nothing, sent with If-Match, while another writer changes the version between the PUT's
+     * read and its locked confirmation: 412, not a 200 whose body shows the other writer's setting.
+     */
+    @Test
+    public void aNoOpReplaceWithIfMatchOfAVersionChangedMeanwhileIsPreconditionFailed() throws Exception {
+        KeyValue key = document(Kind.BIOMODEL, NAGIOS);
+        String etag = as(Caller.BOB).get(Kind.BIOMODEL.path(key)).getHeader("ETag");
+        Response response = putWhileAnotherTransactionSets(Kind.BIOMODEL, key, "privacy", PUBLIC, etag, body("private"));
+        assertProblem(response, 412, ProblemType.PRECONDITION_FAILED);
+        assertEquals(PUBLIC, privacy(Kind.BIOMODEL, key), "the other writer's change stands");
+        assertEquals(1, cachedVcmlRows(Kind.BIOMODEL, key));
+    }
+
+    /**
+     * Another transaction holds the version's row lock past {@code vcell.api.sharing.lock-timeout-seconds} (3 s in
+     * tests): the replace's locking read gives up, for a change and for no change alike, and the PUT answers
+     * 503 service-unavailable with Retry-After; nothing is written.
+     */
+    @Test
+    public void aRowLockHeldPastTheTimeoutIsServiceUnavailable() throws Exception {
+        KeyValue key = document(Kind.BIOMODEL, NAGIOS);
+        String lockOnly = "UPDATE vc_biomodel SET versionFlag = versionFlag WHERE id = ?";
+        for (String body : List.of(body("public"), body("private"))) {
+            long started = System.currentTimeMillis();
+            Response response = putWhileAnotherTransactionHolds(Kind.BIOMODEL, key, lockOnly, null, null, body, false);
+            assertProblem(response, 503, ProblemType.SERVICE_UNAVAILABLE);
+            response.then().header("Retry-After", notNullValue());
+            assertTrue(System.currentTimeMillis() - started >= 2_500, "it waited for the configured timeout first");
+            assertEquals(PRIVATE, privacy(Kind.BIOMODEL, key), "nothing written: " + body);
+            assertEquals(1, cachedVcmlRows(Kind.BIOMODEL, key));
+        }
+        put(Caller.BOB, Kind.BIOMODEL, key, body("public")).then().statusCode(200);
+    }
+
+    /**
+     * Readers other than the owner and administrators get an ETag made from what they are shown (key, visibility,
+     * curation state): a change of the members alone does not move it, while the full ETag of an administrator does;
+     * a change of visibility moves both.
+     */
+    @Test
+    public void aReadersEtagDoesNotFollowTheMemberList() throws Exception {
+        KeyValue key = document(Kind.BIOMODEL, Sharing.OTHER_SHARED_WITH_BOB);
+        String member = as(Caller.BOB).get(Kind.BIOMODEL.path(key)).getHeader("ETag");
+        String admin = as(Caller.ALICE).get(Kind.BIOMODEL.path(key)).getHeader("ETag");
+        assertNotEquals(member, admin, "a reader's ETag is not the full one");
+
+        databaseServer().groupAddUser(OTHER_OWNER, VersionableType.BioModelMetaData, key, SUPPORT.getName(), false);
+        assertEquals(member, as(Caller.BOB).get(Kind.BIOMODEL.path(key)).getHeader("ETag"), "the members changed, not what bob is shown");
+        String adminAfter = as(Caller.ALICE).get(Kind.BIOMODEL.path(key)).getHeader("ETag");
+        assertNotEquals(admin, adminAfter, "the full ETag follows the members");
+
+        databaseServer().groupSetPublic(OTHER_OWNER, VersionableType.BioModelMetaData, key);
+        assertNotEquals(member, as(Caller.BOB).get(Kind.BIOMODEL.path(key)).getHeader("ETag"), "the visibility changed");
+        assertNotEquals(adminAfter, as(Caller.ALICE).get(Kind.BIOMODEL.path(key)).getHeader("ETag"));
+    }
+
+    /**
      * PUTs {@code body} as the owner while another transaction holds the version's row with an uncommitted
      * {@code column = value}; commits that transaction once the PUT's update is waiting for the row lock (PostgreSQL's
      * pg_stat_activity), and returns the PUT's response.
      */
     private Response putWhileAnotherTransactionSets(Kind kind, KeyValue key, String column, long value, String ifMatch, String body)
             throws Exception {
+        return putWhileAnotherTransactionHolds(kind, key, "UPDATE " + kind.table + " SET " + column + " = ? WHERE id = ?",
+                value, ifMatch, body, true);
+    }
+
+    /**
+     * PUTs {@code body} as the owner while another transaction holds the version's row lock, taken by
+     * {@code holderSql} (its last parameter is the version's key; {@code value}, if not null, the first), uncommitted.
+     * Once the PUT waits for that lock, the other transaction commits ({@code commit}), or, without {@code commit},
+     * keeps the lock until the PUT has answered and then rolls back. Returns the PUT's response.
+     */
+    private Response putWhileAnotherTransactionHolds(Kind kind, KeyValue key, String holderSql, Long value, String ifMatch,
+                                                     String body, boolean commit) throws Exception {
         RequestSpecification owner = as(Caller.BOB);
         if (ifMatch != null) {
             owner = owner.header("If-Match", ifMatch);
@@ -798,33 +907,65 @@ public class DocumentAccessResourceTest {
         ExecutorService pool = Executors.newSingleThreadExecutor();
         try {
             holder.setAutoCommit(false);
-            try (PreparedStatement ps = holder.prepareStatement("UPDATE " + kind.table + " SET " + column + " = ? WHERE id = ?")) {
-                ps.setLong(1, value);
-                ps.setLong(2, Long.parseLong(key.toString()));
+            int holderPid;
+            try (PreparedStatement ps = holder.prepareStatement("SELECT pg_backend_pid()"); ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                holderPid = rs.getInt(1);
+            }
+            try (PreparedStatement ps = holder.prepareStatement(holderSql)) {
+                int i = 1;
+                if (value != null) {
+                    ps.setLong(i++, value);
+                }
+                ps.setLong(i, Long.parseLong(key.toString()));
                 assertEquals(1, ps.executeUpdate());
             }
             Future<Response> put = pool.submit(() -> request.put(kind.path(key)));
             long deadline = System.currentTimeMillis() + 30_000;
-            while (!aSessionWaitsForARowLock()) {
+            while (!aSessionWaitsForTheLockOf(holderPid, kind)) {
                 if (put.isDone()) {
                     holder.rollback();
                     throw new AssertionError("the PUT finished without waiting for the row: " + put.get().asString());
                 }
                 if (System.currentTimeMillis() > deadline) {
-                    throw new AssertionError("the PUT's update never waited for the row lock");
+                    throw new AssertionError("the PUT never waited for the row lock");
                 }
                 Thread.sleep(50);
             }
-            holder.commit();
-            return put.get(60, TimeUnit.SECONDS);
+            if (commit) {
+                holder.commit();
+                return put.get(60, TimeUnit.SECONDS);
+            }
+            Response response = put.get(60, TimeUnit.SECONDS);
+            holder.rollback();
+            return response;
         } finally {
             pool.shutdownNow();
             agroalConnectionFactory.release(holder, lock);
         }
     }
 
-    private boolean aSessionWaitsForARowLock() throws SQLException {
-        return count("SELECT COUNT(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE 'UPDATE%SET privacy%'", null) > 0;
+    /**
+     * True while a session waits for a lock that this test's holder transaction ({@code holderPid}) holds, on a statement
+     * against {@code kind}'s table. The holder locks only the one version's row, so this matches only a wait for that
+     * key (the statements' values are bind parameters, so the key is not in their text).
+     */
+    private boolean aSessionWaitsForTheLockOf(int holderPid, Kind kind) throws SQLException {
+        Object lock = new Object();
+        Connection con = agroalConnectionFactory.getConnection(lock);
+        try (PreparedStatement ps = con.prepareStatement("SELECT COUNT(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
+                + " AND ? = ANY(pg_blocking_pids(pid)) AND query ILIKE ?")) {
+            ps.setInt(1, holderPid);
+            ps.setString(2, "%" + kind.table + " %");
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                int waiting = rs.getInt(1);
+                con.commit();
+                return waiting > 0;
+            }
+        } finally {
+            agroalConnectionFactory.release(con, lock);
+        }
     }
 
     // ------------------------------------------------------------------ database helpers

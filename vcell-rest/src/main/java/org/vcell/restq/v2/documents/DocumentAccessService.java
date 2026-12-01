@@ -27,7 +27,9 @@ import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.api.mapping.documents.DocumentAccessMapper;
 import org.vcell.api.mapping.simulations.SimulationIds;
 import org.vcell.restq.db.AgroalConnectionFactory;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.vcell.restq.v2.problems.ProblemException;
+import org.vcell.restq.v2.problems.ServiceUnavailableException;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.GroupAccess;
 import org.vcell.util.document.KeyValue;
@@ -55,11 +57,14 @@ import org.vcell.util.document.VersionableType;
  *   <li><b>One transaction</b> ({@link DbDriver#groupReplace}): find or create the group (reused only for an exact
  *       member match), a conditional {@code UPDATE} of {@code privacy} (not published, and still the {@code privacy}
  *       read), and the delete of the version's cached VCML row. Hidden members of a shared version stay (P4-3).</li>
- *   <li><b>Concurrency</b> (P4-5): the {@code ETag} stands for (key, {@code privacy}, {@code versionFlag}). With an
- *       {@code If-Match} that does not match, or a version whose {@code privacy} changes between the read and the
- *       write, 412 {@code precondition-failed} and nothing changes. Without {@code If-Match}, a write that loses the
- *       race to another change is read again and retried (the last writer wins, and hidden members are never lost).
- *       A version published or deleted in between: 409 or 404.</li>
+ *   <li><b>Concurrency</b> (P4-5): the owner's and administrators' {@code ETag} stands for (key, {@code privacy},
+ *       {@code versionFlag}); other readers get one made from what they are shown (key, visibility, curation state).
+ *       With an {@code If-Match} that does not match the full tag, or a version that changes between the read and the
+ *       write (a replace that changes nothing confirms the row under a lock), 412 {@code precondition-failed} and
+ *       nothing changes. Without {@code If-Match}, a write that loses the race to another change is read again and
+ *       retried (the last writer wins, and hidden members are never lost). A version published or deleted in
+ *       between: 409 or 404. A row lock held by another writer past {@code vcell.api.sharing.lock-timeout-seconds}
+ *       (default 10): 503 with {@code Retry-After}, nothing changed.</li>
  * </ul>
  *
  * <p>No pooled connection is held while {@link AccessPolicy} runs.
@@ -90,10 +95,20 @@ public class DocumentAccessService {
         }
     }
 
+    /** {@code Retry-After} of a {@code 503} for a row lock held past {@link #lockTimeoutSeconds}. */
+    static final int RETRY_AFTER_SECONDS = 2;
+
     private final AgroalConnectionFactory connectionFactory;
 
     @Inject
     AccessPolicy accessPolicy;
+
+    /**
+     * How long a replace waits for the version's row lock, held by another writer, before it is answered {@code 503}
+     * with {@code Retry-After} (nothing changed). Enforced by the database ({@link DocumentAccessRow#readForUpdate}).
+     */
+    @ConfigProperty(name = "vcell.api.sharing.lock-timeout-seconds", defaultValue = "10")
+    int lockTimeoutSeconds;
 
     public DocumentAccessService(AgroalConnectionFactory connectionFactory) {
         this.connectionFactory = connectionFactory;
@@ -129,7 +144,7 @@ public class DocumentAccessService {
             throw notFound(type, id); // deleted since the access check
         }
         boolean withMembers = isOwner(caller, stored.row()) || accessPolicy.isAdmin(caller);
-        return respond(DocumentAccessMapper.toDto(stored.access(), withMembers), key, stored.row());
+        return respond(DocumentAccessMapper.toDto(stored.access(), withMembers), key, stored.row(), withMembers);
     }
 
     // ------------------------------------------------------------------ replace
@@ -171,7 +186,7 @@ public class DocumentAccessService {
                     lg.info("sharing: {} {} {} -> {} by user {} ({})", type.label, id, describe(row.privacy()),
                             describe(write.after().row().privacy()), caller.getName(), caller.getID());
                 }
-                return respond(DocumentAccessMapper.toDto(write.after().access(), true), key, write.after().row());
+                return respond(DocumentAccessMapper.toDto(write.after().access(), true), key, write.after().row(), true);
             }
             // The conditional UPDATE matched no row: the version changed after it was read. Tell why from the row now.
             DocumentAccessRow.Row now = readRow(type, key);
@@ -219,6 +234,19 @@ public class DocumentAccessService {
         try {
             con = connectionFactory.getConnection(lock);
             con.setAutoCommit(false);
+            // First take the version's row lock (waiting a bounded time for any other writer of it) and confirm the row
+            // is still what was read. So a replace that changes nothing is confirmed under the lock too: a version
+            // deleted meanwhile is 404, one changed meanwhile a lost compare-and-set (409 if published, 412 with
+            // If-Match, else read again and retried), never a 200 showing another writer's setting.
+            DocumentAccessRow.Row locked = DocumentAccessRow.readForUpdate(con, connectionFactory.getDatabaseSyntax(),
+                    type.versionableType, key, lockTimeoutSeconds);
+            if (locked == null) {
+                throw notFound(type, key.toString()); // deleted since it was read
+            }
+            if (!sameState(row, locked)) {
+                con.rollback();
+                return new Write(new SharingResult(SharingOutcome.CONFLICT, locked.privacy()), null);
+            }
             List<String> names = DocumentAccessMapper.memberNames(requested);
             Map<String, User> users = DocumentAccessRow.usersByName(con, names);
             List<FieldError> errors = DocumentAccessMapper.validateMembers(requested, users, row.ownerKey());
@@ -238,13 +266,22 @@ public class DocumentAccessService {
                 con.rollback();
                 return new Write(result, null);
             }
-            // read back in the same transaction: the row is the one this transaction wrote (or read), locked until commit
+            // read back in the same transaction: the row this transaction holds locked
             DocumentAccessRow.Row after = DocumentAccessRow.read(con, type.versionableType, key);
+            if (after == null) {
+                throw notFound(type, key.toString());
+            }
             GroupAccess access = DocumentAccessRow.access(con, after.privacy());
             con.commit();
             committed = true;
             return new Write(result, new Stored(after, access));
         } catch (SQLException e) {
+            if (DbDriver.isLockTimeout(e)) {
+                lg.info("sharing: {} {} was locked by another writer for more than {} s; refused with 503",
+                        type.label, key, lockTimeoutSeconds);
+                throw new ServiceUnavailableException(type.label + " " + key + " is being changed by another request; "
+                        + "nothing was changed. Try again shortly.", RETRY_AFTER_SECONDS, e);
+            }
             throw new DataAccessException("replacing the access of " + type.label + " " + key + " failed: " + e.getMessage(), e);
         } finally {
             if (con != null) {
@@ -267,11 +304,36 @@ public class DocumentAccessService {
     // ------------------------------------------------------------------ ETag
 
     /**
-     * The version's {@code ETag}: an opaque, strong tag of (version key, {@code privacy}, {@code versionFlag}), which
-     * changes whenever the access setting or the curation state does (P4-5).
+     * The version's full {@code ETag}, for its owner and administrators: an opaque, strong tag of (version key,
+     * {@code privacy}, {@code versionFlag}), which changes whenever the access setting (members included) or the
+     * curation state does (P4-5). {@code If-Match} on a replace is compared with this one.
      */
     static String etag(KeyValue key, DocumentAccessRow.Row row) {
-        String text = key + "|" + row.privacy().toPlainString() + "|" + row.versionFlag().getIntValue();
+        return tag("f|" + key + "|" + row.privacy().toPlainString() + "|" + row.versionFlag().getIntValue());
+    }
+
+    /**
+     * The {@code ETag} for any other reader, made only from what that reader is shown: the version key, the
+     * visibility (private, public or shared, not the group) and the curation state. A change of the members of a
+     * shared version does not change it.
+     */
+    static String readerEtag(KeyValue key, DocumentAccessRow.Row row) {
+        return tag("r|" + key + "|" + describeKind(row.privacy()) + "|" + row.versionFlag().getIntValue());
+    }
+
+    /** Same {@code privacy} and curation state. */
+    private static boolean sameState(DocumentAccessRow.Row read, DocumentAccessRow.Row now) {
+        return read.privacy().compareTo(now.privacy()) == 0 && read.versionFlag().getIntValue() == now.versionFlag().getIntValue();
+    }
+
+    private static String describeKind(BigDecimal privacy) {
+        if (GroupAccess.GROUPACCESS_ALL.compareTo(privacy) == 0) {
+            return "public";
+        }
+        return GroupAccess.GROUPACCESS_NONE.compareTo(privacy) == 0 ? "private" : "shared";
+    }
+
+    private static String tag(String text) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
             return "\"" + HexFormat.of().formatHex(digest, 0, 16) + "\"";
@@ -295,8 +357,8 @@ public class DocumentAccessService {
         return false;
     }
 
-    private static RestResponse<DocumentAccess> respond(DocumentAccess body, KeyValue key, DocumentAccessRow.Row row) {
-        return RestResponse.ResponseBuilder.ok(body).header("ETag", etag(key, row)).build();
+    private static RestResponse<DocumentAccess> respond(DocumentAccess body, KeyValue key, DocumentAccessRow.Row row, boolean full) {
+        return RestResponse.ResponseBuilder.ok(body).header("ETag", full ? etag(key, row) : readerEtag(key, row)).build();
     }
 
     // ------------------------------------------------------------------ helpers

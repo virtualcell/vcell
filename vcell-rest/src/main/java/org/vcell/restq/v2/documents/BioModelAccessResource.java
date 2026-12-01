@@ -66,7 +66,9 @@ public class BioModelAccessResource {
             description = "Returns who may read this BioModel version: only its owner ('private'), everyone ('public'), "
                     + "or its owner and the users it is shared with ('shared'). The owner and administrators also get "
                     + "the users, in 'sharedWith'; any other reader gets the visibility only ('sharedWith' absent). "
-                    + "The ETag header identifies the setting; send it back in If-Match when replacing it. "
+                    + "The ETag header identifies the setting; the owner sends it back in If-Match when replacing it. Readers "
+                    + "other than the owner and administrators get an ETag made from what they are shown, which does not "
+                    + "change when only the users the version is shared with change. "
                     + "Readable by whoever can read the version: its owner, administrators, members of the group it is "
                     + "shared with, and anyone, without signing in, when it is public. A login with no linked VCell "
                     + "account is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does "
@@ -142,6 +144,11 @@ public class BioModelAccessResource {
     @APIResponse(responseCode = "413", description = "Problem request-too-large: more than 100 users in 'sharedWith'.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "415", description = "Problem about:blank: the request body is not application/json.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "503", description = "Problem service-unavailable: another request held the version for longer "
+            + "than the server waits; nothing was changed. Retry after the Retry-After delay.",
+            headers = @Header(name = "Retry-After", description = "Seconds to wait before retrying.",
+                    schema = @Schema(type = SchemaType.INTEGER)),
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
