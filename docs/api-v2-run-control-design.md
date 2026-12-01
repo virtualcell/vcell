@@ -972,27 +972,63 @@ the RPC `LocalSimulationControllerMessaging`). Rows #1–#6 and #12; jobs (#7) s
   (`dataSimulationId`); the facade does not resolve a parent itself. Never ran and not visible (`404`) are null, as RPC
   answers for a simulation with no jobs. A transport failure, 5xx or `401` falls back to RPC for that call; other
   problems are reported.
+- **Problems without an RFC 9457 body** (a proxy's page, an empty answer) name the HTTP status in the user's message
+  ("HTTP 502"); no answer at all names what went wrong ("no answer from the server (HttpTimeoutException ...)").
 - **Document-scoped preload** (§4.1 point 5): `ClientDocumentManager.getBioModel`/`getMathModel` read #5/#6 once per
-  document through two new default methods on `SimulationController` (null on RPC, which keeps the key batch). Each
-  linked simulation's status (the server's resolution) is cached under the key the desktop looks statuses up by, its
-  authoritative key; a parent's own entry wins over a child's that shares the key. Whatever the view does not cover is
-  read by key as before.
+  document through two new default methods on `SimulationController` (null on RPC, which keeps the key batch exactly as
+  before). Each entry carries the key the server answered for (`dataSimulationId`, `DocumentSimulationStatus`), and the
+  status is cached under that key and no other, so a child's own status never overwrites its parent's. Where the
+  server's key and the desktop's authoritative key agree (always, except in §2.9's "Differences from the desktop") the
+  desktop finds the status there. Where they disagree, the desktop's key is read by key (#4 on the parent's key), as RPC
+  reads it; only keys the view did not answer for are read again.
 - **Polling in place of events** (§4.2's loop for a client without events). The facade follows every simulation it
   starts or stops and every active status it reads, every **5 s** (the design gives no desktop interval; this is
   pyvcell's run-status interval, §1.4, and sched's dispatch pass): a pending start through #12 to its `runId`, then #4
   until that run ends, never showing an earlier run's end as the new start's. Each change goes to `ClientJobManager`,
   which replaces `ClientDocumentManager`'s cached status and fires the same `SimStatusEvent` a status event fires. v0
   `/events` still runs unchanged in 8a; both update the same cache.
+  - **Its own thread.** The poll runs on a single daemon thread of its own (`vcell-v2-run-status-poll`), started on the
+    first followed simulation, not on the shared `VCellExecutorService`, so a slow poll cannot delay v0 event polling or
+    the reconnect countdown. Nothing escapes a poll, not even an `Error`.
+  - **Its lifetime.** `ClientServerManager.setVcellConnection` (reconnect, logout, another user's login) closes the old
+    connection's facade: its poll is cancelled, its thread ends and its followed simulations are forgotten.
+  - **Giving up.** A followed simulation is dropped at once on `404` or `403`, and after 12 failed polls in a row (one
+    minute), logged once. A status with a job state this client does not know (`unknown`) is not terminal: a read
+    answers null for it (no exception), and the poll keeps following it, counting each unreadable read as a failure.
+  - **Timeouts.** The facade's calls have a read timeout of their own: 15 s for every read (capabilities, run status,
+    run requests, document views), 30 s for start and stop. `VCellApiClient.getSimulationsApi(Duration)` and
+    `getServerApi(Duration)` build the generated API over a delegating `ApiClient` that answers the shared client's HTTP
+    client, mapper, base URI and interceptors (so the same sign-in headers) with its own read timeout; the shared
+    client and every other caller are unchanged. The capability check holds the decision lock for at most that 15 s.
+    A timed-out start or stop is an ambiguous failure: reported, never repeated.
+  - **One failure, one popup.** sched still sends v0 events for runs v2 started, including its v0 refusal of a start
+    (`SimulationDispatcherEngine.onStartRequest`) and every job failure, so a failure can arrive both as a v0 event and as
+    a polled status. `ClientJobManager` announces each failure once, whichever path brings it first: a job's failure by
+    simulation, job and task; a refused start (sched's job index -1, or a refused or rejected v2 start) by simulation,
+    once within two minutes. This also drops a repeated v0 event for the same failed task on the RPC path, which showed
+    a second popup before.
 - **Differences from the RPC path:** start shows "submitted..." until the first poll (RPC returned the waiting jobs);
   stop shows "stopping..." for up to one sched pass (RPC wrote `STOPPED` before answering); a refused stop or start for
   access is a popup (RPC's non-owner stop sent a failed status event); status of a simulation the caller cannot see is
   never-ran (RPC answered from the database for any key); for a child the server resolves differently from the desktop
-  (a cross-owner or missing parent, or a child with runs of its own, §2.9 "Differences from the desktop") the preload
-  shows the server's status, while data reads still use the desktop's key; polling announces one change per simulation
-  per poll, not one per job event.
-- **Tests:** `SimulationControllerV2FacadeTest` (33, fake v2 client and fake RPC), `SimulationControllerV2FacadeHttpTest`
-  (4, the generated client against a stub server), `DocumentSimulationStatusPreloadTest` (9, vcell-core). Negative
-  controls: dropping the feature-group check fails 2 tests; dropping the `simulation-running` mapping fails 2.
+  (§2.9 "Differences from the desktop") the view's status goes under the server's key and the desktop's own key is read
+  by key, as over RPC; polling announces one change per simulation per poll, not one per job event.
+- **Accepted (review of #2341):**
+  - **Stop during a pending start.** A stop pressed while the start of a never-run simulation is still pending finds no
+    run to name, so it stops nothing, and the start goes ahead (§2.7: such a start cannot be cancelled through v2). Once
+    sched accepts it, the run can be stopped.
+  - **A stale decision after a rest-only rollback.** The decision is made once per connection. If vcell-rest is rolled
+    back to a build without the endpoints while the desktop is connected, the desktop keeps calling them (and gets errors)
+    until it reconnects.
+  - **Stop briefly shows the older run's end.** The status a stop reads to find its run is the latest run sched has
+    made. While a newer start is pending, or was accepted after that read, it is an earlier, ended run; the stop answers
+    that run's end, and the desktop shows it until the next poll shows the newer run.
+- **Tests:** `SimulationControllerV2FacadeTest` (40, fake v2 client and fake RPC), `SimulationControllerV2FacadeHttpTest`
+  (5, the generated client against a stub server, including a read that times out),
+  `ClientJobManagerFailureAnnouncementTest` (5), `DocumentSimulationStatusPreloadTest` (10, vcell-core). Negative
+  controls: dropping the feature-group check fails 2 tests; dropping the `simulation-running` mapping fails 2; removing
+  the failure dedupe fails 3; a `close()` that does nothing fails 1; not dropping a `404`/`403` watch fails 1; keying the
+  preload by the linked key instead of the server's fails 1.
 
 **Compatibility with prod.**
 
