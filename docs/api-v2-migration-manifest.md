@@ -66,3 +66,6 @@ deleted. Reviewers treat these rows as binding.
 
 | Date | Decision | Will be recorded in |
 |---|---|---|
+| 2026-12-01 | Phase 5's feature group is `simulations.runs` | run-control §4.1 (#2340) |
+| 2026-12-01 | Step 7 reaches a site only after 3b and the `vc_announcement` DDL; steps 5–7 reach prod together, with the lead architect's permission | run-control §7 (#2340) |
+| 2026-12-01 | Known, accepted gaps are tracked by reference to issue #2321 | issue #2321, then the design each one belongs to |
