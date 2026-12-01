@@ -59,7 +59,7 @@ import org.vcell.util.document.User;
  *
  * <p><b>Child simulations</b> (design §2.9). Access is decided on the simulation the caller names (#2, #4) or the document
  * (#5, #6), as above. The runs, pending requests and status are then read from its <b>data simulation</b>
- * ({@link SimulationRestService#dataSimulationKey}: its same-owner parent, if it has one), where they are. Responses name
+ * ({@link SimulationRestService#dataSimulationKey}; for #5/#6 from the document query), where they are. Responses name
  * the simulation as asked ({@code simulationId}) and the key that holds its runs and results ({@code dataSimulationId}).
  * A caller who may read the child may read the parent's results (style §10.4, DM-3), so nothing is revealed.
  */
@@ -103,7 +103,7 @@ public class SimulationRunStatusService {
         validate("simulationId", simulationId);
         KeyValue simKey = new KeyValue(simulationId);
         SimulationRep simRep = requireReadableSimulation(caller, simKey);
-        return statusOf(simKey, simRep.getOwner(), includeInternalDetails(caller, simRep.getOwner()));
+        return statusOf(simKey, store.dataSimulationKey(simKey), simRep.getOwner(), includeInternalDetails(caller, simRep.getOwner()));
     }
 
     /** #5: the run status of every simulation BioModel version {@code bioModelId} links. */
@@ -176,7 +176,8 @@ public class SimulationRunStatusService {
             User owner = simulation.owner();
             boolean internal = caller != null && (caller.getID().equals(owner.getID()) || admin);
             try {
-                statuses.add(statusOf(simulation.simulationKey(), owner, internal));
+                // the data simulation comes with the document query (design §2.9): no lookup per simulation
+                statuses.add(statusOf(simulation.simulationKey(), simulation.dataSimulationKey(), owner, internal));
             } catch (DataAccessException e) {
                 if (!(e.getCause() instanceof RuntimeException)) {
                     throw e;   // the database, not one simulation's rows: fail the request
@@ -193,8 +194,7 @@ public class SimulationRunStatusService {
      * The run status of one simulation, read from its data simulation (design §2.9): pending requests first, then the
      * job rows (see the class comment).
      */
-    private SimulationRunStatus statusOf(KeyValue simKey, User owner, boolean includeInternalDetails) throws DataAccessException, SQLException {
-        KeyValue dataKey = store.dataSimulationKey(simKey);
+    private SimulationRunStatus statusOf(KeyValue simKey, KeyValue dataKey, User owner, boolean includeInternalDetails) throws DataAccessException, SQLException {
         List<SimRunRequest> pending = store.getPendingRunRequests(dataKey);
         SimulationJobStatusPersistent[] tasks = store.readAllJobTasks(dataKey);
         Integer latestRun = RunTasks.latestRun(tasks);

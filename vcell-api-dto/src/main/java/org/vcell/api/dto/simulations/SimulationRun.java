@@ -17,8 +17,9 @@ public record SimulationRun(
         @Schema(required = true, description = "The simulation, as the request names it or the document links it.", example = "301234567")
         String simulationId,
         @Schema(required = true, description = "The simulation that holds the runs and results: the named "
-                + "simulation, or the parent it was saved as equivalent to (its parentSimRef) when both have the same "
-                + "owner. Read the results with this id.", example = "301234500")
+                + "simulation, or, while the named simulation has never been started, the parent it was saved as "
+                + "equivalent to (its parentSimRef) when both have the same owner. Read the results with this id.",
+                example = "301234500")
         String dataSimulationId,
         @Schema(required = true, description = "The run, unique within the simulation.", example = "3")
         String runId,

@@ -51,11 +51,13 @@ import org.vcell.util.document.VCellServerID;
  * The order is: no such simulation (or request) → 404; owner or admin → proceed; can read its results → 403; else
  * 404. Reachability is asked only of a caller who may not act, so an owner's or admin's call makes no extra query.
  *
- * <p><b>Child simulations</b> (design §2.9). Access is decided on the simulation the caller names, as above. Every effect
- * then acts on its <b>data simulation</b> ({@link SimulationRestService#dataSimulationKey}: its same-owner parent, if it
- * has one), where its runs and results are: a start is recorded on that key, a stop cancels that key's pending starts
- * and stops that key's run, and a run request of the named simulation is one recorded on either key. Responses carry
- * both ids: {@code simulationId} as named, {@code dataSimulationId} the key that holds the runs.
+ * <p><b>Child simulations</b> (design §2.9). Access is decided on the simulation the caller names, as above. A start is
+ * always recorded on the named simulation's own key: running a child makes it independent, as the desktop does, so a run
+ * never writes into its parent's key. A stop acts on the <b>data simulation</b>
+ * ({@link SimulationRestService#dataSimulationKey}: the same-owner parent of a child never started, else the simulation
+ * itself): it cancels that key's pending starts and stops that key's run. A run request of the named simulation is one
+ * recorded on either key. Responses carry both ids: {@code simulationId} as named, {@code dataSimulationId} the key that
+ * holds the runs.
  */
 @ApplicationScoped
 public class SimulationRunsService {
@@ -87,8 +89,9 @@ public class SimulationRunsService {
         }
         SimRunRequest request;
         try {
-            // recorded on the data simulation, where the run and its results will be (design §2.9)
-            request = writer.recordStartRequest(writer.dataSimulationRep(simRep), caller, callers::isAdmin);
+            // Always on the simulation's own key, never its parent's: running a child makes it independent, as the
+            // desktop does (design §2.9). Its own request then keeps every later read and stop on its own key.
+            request = writer.recordStartRequest(simRep, caller, callers::isAdmin);
         } catch (RunRequestRefusedException e) {
             throw new ProblemException(problemType(e.problem()), e.detail());
         } catch (ObjectNotFoundException e) {
@@ -204,9 +207,9 @@ public class SimulationRunsService {
         validate("simulationId", simulationId, "requestId", requestId);
         KeyValue simKey = new KeyValue(simulationId);
         SimRunRequest request = writer.getRunRequest(new KeyValue(requestId));
-        // A request of the named simulation is one recorded on it, or on its data simulation (design §2.9): a start of
-        // a child is recorded on its same-owner parent, so the parent's requests are the child's too. The resolver is
-        // asked only for a request recorded on another key.
+        // A request of the named simulation is one recorded on it, or on its data simulation (design §2.9): a never-started
+        // child shows its parent's runs, and a stop through it is recorded on the parent, so those requests are its too.
+        // The resolver is asked only for a request recorded on another key.
         if (request == null || !(request.simKey().equals(simKey) || request.simKey().equals(writer.dataSimulationKey(simKey)))) {
             throw new ProblemException(ProblemType.NOT_FOUND, "Simulation " + simulationId + " has no run request " + requestId + ".");
         }

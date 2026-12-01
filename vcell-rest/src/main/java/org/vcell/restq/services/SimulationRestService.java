@@ -37,11 +37,12 @@ import java.util.concurrent.ConcurrentHashMap;
  * {@code vc_simrunrequest}, and this site's sched carries it out on its next dispatch pass, with its own state
  * machine. While a request is pending, the v1 status reports it (docs/sched-run-request-proposal.md §3.8).
  *
- * <p><b>Child simulations</b> (docs/api-v2-run-control-design.md §2.9). A simulation whose {@code parentSimRef} names a
- * parent with the same owner runs, and keeps its results, under the parent's key ({@link #dataSimulationKey}). v1's
- * start, stop and status check the caller against the simulation it names, then act on and read that key, as the
- * desktop does on the client ({@code SimulationInfo.getAuthoritativeVCSimulationIdentifier()}). v2 uses the same
- * resolver.
+ * <p><b>Child simulations</b> (docs/api-v2-run-control-design.md §2.9). A child (a {@code parentSimRef} to a parent with
+ * the same owner) that was never started shows its parent's runs and results; once it has a request or a job row of its
+ * own it is independent and uses its own key ({@link #dataSimulationKey}). v1's stop, status and export check the caller
+ * against the simulation it names, then act on and read that key, as the desktop does on the client
+ * ({@code SimulationInfo.getAuthoritativeVCSimulationIdentifier()}). A start is always recorded on the simulation's own
+ * key: the desktop makes a child independent before running it. v2 uses the same resolver.
  */
 @ApplicationScoped
 public class SimulationRestService {
@@ -156,8 +157,8 @@ public class SimulationRestService {
 
     /**
      * Records a START request for this site's sched and returns an empty list; the job rows appear when sched
-     * accepts the request (proposal §3.8). The request is recorded on the simulation's data simulation (its same-owner
-     * parent, if it has one; design §2.9), the key its runs and results belong to.
+     * accepts the request (proposal §3.8). The request is recorded on the simulation's own key, never on its parent's:
+     * running a child makes it independent, as the desktop does (design §2.9).
      *
      * @throws ObjectNotFoundException if the simulation does not exist, or is deleted before the request is recorded
      * @throws ConflictWebException    {@value #PROBLEM_SIMULATION_RUNNING} when a run is active (on any site) or a
@@ -165,7 +166,8 @@ public class SimulationRestService {
      *                                 scan count is above {@code vcell.server.maxJobsPerScan}
      */
     public ArrayList<StatusMessage> startSimulation(String simId, User vcellUser) throws PermissionException, ObjectNotFoundException, DataAccessException, SQLException, ConflictWebException {
-        SimulationRep simRep = dataSimulationRep(getAndCheckSimRep(simId, vcellUser));
+        // on the simulation's own key, never its parent's: running a child makes it independent (design §2.9)
+        SimulationRep simRep = getAndCheckSimRep(simId, vcellUser);
         try {
             recordStartRequest(simRep, vcellUser, accessPolicy::isAdmin);
         } catch (RunRequestRefusedException e) {
@@ -277,10 +279,11 @@ public class SimulationRestService {
 
     /**
      * The key that holds the simulation's runs and results (docs/api-v2-run-control-design.md §2.9): its
-     * {@code parentSimRef} when that parent exists and has the same owner, else the simulation's own key (also when the
-     * simulation does not exist). The one resolver of v1 and v2 run control and status: access is decided on the
-     * simulation the caller named, and every effect and read then uses this key. One statement, by primary key; not
-     * cached (simulation rows never change, and a lookup costs what the cache would).
+     * {@code parentSimRef} when that parent exists, has the same owner, and the simulation's own key holds no job rows
+     * and no run requests (it was never started); else the simulation's own key (also when the simulation does not
+     * exist). The one resolver of v1 and v2 stop, status, run requests and result reads ({@link DataSimulationDbDriver}):
+     * access is decided on the simulation the caller named, and every effect and read then uses this key. Starts do not
+     * use it. One statement; not cached (the answer changes when the child is started).
      */
     public KeyValue dataSimulationKey(KeyValue simKey) throws SQLException {
         Object lock = new Object();
@@ -290,24 +293,6 @@ public class SimulationRestService {
         } finally {
             connectionFactory.release(con, lock);
         }
-    }
-
-    /**
-     * The data simulation of {@code simRep} ({@link #dataSimulationKey}), read from the database: {@code simRep} itself
-     * when it has none.
-     *
-     * @throws ObjectNotFoundException if the data simulation was deleted meanwhile
-     */
-    public SimulationRep dataSimulationRep(SimulationRep simRep) throws DataAccessException, SQLException {
-        KeyValue dataKey = dataSimulationKey(simRep.getKey());
-        if (dataKey.equals(simRep.getKey())) {
-            return simRep;
-        }
-        SimulationRep dataRep = databaseServerImpl.getSimulationRep(dataKey);
-        if (dataRep == null) {
-            throw new ObjectNotFoundException("Simulation with key " + dataKey + " not found");
-        }
-        return dataRep;
     }
 
     /** Every task of every job of the simulation (all runs), from the database; empty if it never ran. */
@@ -343,7 +328,7 @@ public class SimulationRestService {
      * been started between this start's check and its request, so the request's base already is that run): the
      * status is then the stored one, that run's, so a client follows it instead of failing.
      * A simulation that never ran is {@code NEVER_RAN}, not an empty body. Everything is read from the simulation's data
-     * simulation (its same-owner parent, if it has one; design §2.9).
+     * simulation ({@link #dataSimulationKey}; design §2.9).
      *
      * @throws ObjectNotFoundException if the simulation is not one of the BioModel version's simulations
      */
@@ -361,7 +346,7 @@ public class SimulationRestService {
         if (bioModelSims == null || Arrays.stream(bioModelSims).noneMatch(simKey::equals)) {
             throw new ObjectNotFoundException("Simulation with key " + simKey + " not found");
         }
-        // The runs and results are the data simulation's (design §2.9): its same-owner parent, if it has one. Access
+        // The runs and results are the data simulation's (design §2.9; dataSimulationKey). Access
         // was decided above on the BioModel and the simulation named.
         simKey = dataSimulationKey(simKey);
         // Pending requests first, job rows second. Sched commits a new run's rows before it marks the START
