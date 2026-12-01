@@ -1,9 +1,7 @@
 package org.vcell.restq.v2.data;
 
 import java.sql.SQLException;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
 
 import io.quarkus.security.identity.SecurityIdentity;
 import jakarta.annotation.security.PermitAll;
@@ -69,12 +67,6 @@ public class DatasetInfoResource {
     /** The {@code Cache-Control} of every answer (DM-13): any cache may keep it, but must revalidate first. */
     static final String CACHE_CONTROL = "private, no-cache";
 
-    /** The path parameter of the job index. */
-    static final String JOB_INDEX = "jobIndex";
-
-    /** A job index: 0, or up to 9 decimal digits with no leading zero (so it fits an {@code int}). */
-    private static final Pattern JOB = Pattern.compile("0|[1-9][0-9]{0,8}");
-
     @Inject
     SecurityIdentity securityIdentity;
 
@@ -108,7 +100,7 @@ public class DatasetInfoResource {
                     + "results have not changed (a running simulation's results change with every saved time).")
     @Parameter(name = "simulationId", description = "The simulation.",
             schema = @Schema(type = SchemaType.STRING, example = "301234567"))
-    @Parameter(name = JOB_INDEX, description = "The job's index, from 0: its parameter scan point.",
+    @Parameter(name = SimulationIds.JOB_INDEX, description = "The job's index, from 0: its parameter scan point.",
             schema = @Schema(type = SchemaType.STRING, example = "0"))
     @APIResponse(responseCode = "200", description = "The dataset's metadata.",
             headers = {
@@ -144,7 +136,7 @@ public class DatasetInfoResource {
                     schema = @Schema(type = SchemaType.INTEGER)),
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     public RestResponse<DatasetInfo> getDatasetInfo(@PathParam("simulationId") String simulationId,
-                                                    @PathParam(JOB_INDEX) String jobIndex,
+                                                    @PathParam(SimulationIds.JOB_INDEX) String jobIndex,
                                                     @Parameter(description = "The ETag of a copy the caller already "
                                                             + "has; 304 if the results have not changed since.",
                                                             example = "\"4f9c2a17e0b3d685\"")
@@ -172,11 +164,7 @@ public class DatasetInfoResource {
 
     /** §2.4: a simulation id is a database key, a job index a non-negative {@code int}; else {@code 400 invalid-id}. */
     static void validate(String simulationId, String jobIndex) {
-        List<FieldError> errors = new ArrayList<>(SimulationIds.validate("simulationId", simulationId));
-        if (jobIndex == null || !JOB.matcher(jobIndex).matches()) {
-            errors.add(new FieldError(JOB_INDEX, FieldError.INVALID_ID,
-                    "A job index is a non-negative whole number, such as 0 or 3."));
-        }
+        List<FieldError> errors = SimulationIds.validate("simulationId", simulationId, SimulationIds.JOB_INDEX, jobIndex);
         if (!errors.isEmpty()) {
             throw new ProblemException(ProblemType.VALIDATION_FAILED, "An id in the path is not valid.", errors);
         }
