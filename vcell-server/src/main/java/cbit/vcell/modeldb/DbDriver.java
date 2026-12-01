@@ -107,7 +107,7 @@ public abstract class DbDriver {
      * order, so two publishes lock rows in the same order.
      *
      * @throws ObjectNotFoundException if there is no such publication
-     * @throws DataAccessException     if any version is refused (the caller must then commit nothing)
+     * @throws PublishRefusedException if any version is refused (the caller must then commit nothing)
      */
     static void publishVersions(Connection con, KeyValue publicationKey, KeyValue[] publishTheseBiomodels, KeyValue[] publishTheseMathmodels) throws SQLException, DataAccessException{
         if(publicationKey == null){
@@ -230,7 +230,7 @@ public abstract class DbDriver {
                 VersionFlag.Published.getIntValue(), key, GroupAccess.GROUPACCESS_ALL.intValue(),
                 VersionFlag.Archived.getIntValue(), VersionFlag.Published.getIntValue());
         if(changed != 1){
-            throw new DataAccessException("Cannot publish: " + typeName + " " + key + " was changed (made private, un-archived"
+            throw new PublishRefusedException("Cannot publish: " + typeName + " " + key + " was changed (made private, un-archived"
                     + " or deleted) while it was being published; nothing was published, try again");
         }
         String sql = "DELETE FROM " + xmlTableName + " WHERE " + xmlRefColName + " = ?";
@@ -245,9 +245,9 @@ public abstract class DbDriver {
                 + " AND " + vTable.versionFlag.getUnqualifiedColName() + " IN (?, ?)";
     }
 
-    private static void refuseIfAny(long pubKey, List<String> refusals) throws DataAccessException{
+    private static void refuseIfAny(long pubKey, List<String> refusals) throws PublishRefusedException{
         if(!refusals.isEmpty()){
-            throw new DataAccessException("Cannot publish the models of publication " + pubKey + "; nothing was published."
+            throw new PublishRefusedException("Cannot publish the models of publication " + pubKey + "; nothing was published."
                     + " A curator publishes only versions linked to the publication (saved with it) that their owners have"
                     + " archived and made public: " + String.join("; ", refusals));
         }

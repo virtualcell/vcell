@@ -1,6 +1,7 @@
 package org.vcell.restq.handlers;
 
 import cbit.vcell.modeldb.DatabaseServerImpl;
+import cbit.vcell.modeldb.PublishRefusedException;
 import io.quarkus.logging.Log;
 import io.quarkus.security.identity.SecurityIdentity;
 import jakarta.annotation.security.RolesAllowed;
@@ -125,9 +126,10 @@ public class PublicationResource {
                     + " of that type linked to the publication is published. Every listed key must be a version linked to"
                     + " this publication, and every version must already be archived and public: its owner shares it with"
                     + " everyone and archives it first. Publishing does not change a version's access. If any version is"
-                    + " refused, nothing is published, and the error message names each refused version and what it lacks."
+                    + " refused, nothing is published, and the answer is 409 with a message naming each refused version and"
+                    + " what it lacks (also when a version is made private or un-archived while the publish runs)."
                     + " Publishing a version that is already published is harmless.")
-    public void publish(@PathParam("id") Long publicationID, PublishModelsRequest request) throws PermissionWebException, NotAuthenticatedWebException, NotFoundWebException, DataAccessWebException {
+    public void publish(@PathParam("id") Long publicationID, PublishModelsRequest request) throws PermissionWebException, NotAuthenticatedWebException, NotFoundWebException, ConflictWebException, DataAccessWebException {
         try {
             User vcellUser = userRestService.getUserFromIdentity(securityIdentity);
             Publication publication = publicationService.getPublication(new KeyValue(publicationID.toString()), vcellUser);
@@ -154,6 +156,9 @@ public class PublicationResource {
             publicationService.publishDirectly(new KeyValue(publicationID.toString()), biomodelKeys, mathmodelKeys, vcellUser);
         } catch (ObjectNotFoundException e){
             throw new NotFoundWebException(e.getMessage(), e);
+        } catch (PublishRefusedException e){
+            // a version not linked, not archived or not public: nothing was published; the message names each one
+            throw new ConflictWebException(e.getMessage(), e);
         } catch (PermissionException e){
             throw new PermissionWebException(e.getMessage(), e);
         } catch (DataAccessException e){
