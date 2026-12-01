@@ -598,6 +598,8 @@ tables, simulations and models included, are shared outright.
 5. **Inserts that reference shared rows can lose a race with prod's cleanup.** Prod's sweep may delete a
    simulation between a lookup and an insert that references it, the ORA-02291 pattern. Map that
    foreign-key failure to "not found", never to an internal error.
+6. **Retired features keep their tables and rows** (dictionary, testing framework; lead architect 2026-12-01);
+   retiring code never drops data.
 
 ### Cached VCML (vc_biomodelxml, vc_mathmodelxml)
 
