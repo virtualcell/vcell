@@ -467,7 +467,9 @@ path and its checks. Where it differs from §2.1–§2.5, or settles what they l
 - **Stop of the latest run**, in v1's order: first the simulation's pending starts are cancelled (a cancelled start
   reads `cancelled` on #12), **then** the runs are read and the stop decided. If sched accepted a pending start
   before it could be cancelled, that start made a newer run, and **that run is stopped**, as a v1 stop would (it
-  targets the latest run read after the cancel); the answer is the named run, ended, `200`. A newer run made with no
+  targets the latest run read after the cancel). The start is found among all the simulation's requests (an ACCEPTED
+  START whose run is the newer run), not as the newest one, which a request recorded meanwhile, such as another
+  caller's stop, would hide (#2321); the answer is the named run, ended, `200`. A newer run made with no
   request (an RPC start) leaves the named run an older one. Otherwise a stop of the named run is recorded, unless one
   of it is already pending **for this site**. A stop is recorded **even when the run has ended**, so sched clears
   stray solver processes as RPC and v1 stops do ([`sched-run-request-proposal.md`](sched-run-request-proposal.md)
@@ -512,8 +514,12 @@ architect may overturn any):
 
 - **Access.** #2 and #4 ask `AccessPolicy.canReadResults`, #5 and #6 `canReadBioModel` / `canReadMathModel` once for
   the document and then list every simulation it links without asking per simulation (§2.4). No new access SQL. A
-  caller who may not read gets `404 not-found`, the same answer as for an id that does not exist; there is no `403` on
-  these reads, because every caller who can see the object may read its status (the §2.4 rows have none). Admins read
+  caller who may not read gets `404 not-found`, the same answer as for an id that does not exist; there is no `403` for
+  access on these reads, because every caller who can see the object may read its status (the §2.4 rows have none).
+  Their one `403` is not about access: a login linked to more than one VCell user is `403 forbidden` on every v2
+  endpoint, these reads included (`Callers`; #2321). It is not read as anonymous, which would silently hide the
+  caller's own private objects, and not a `500`, because the caller can unlink an account (v1 lets an already
+  linked login register a second user). Admins read
   every existing simulation and document (`AccessPolicy`'s admin branch). The access-matrix test
   (`SimulationRunStatusResourceTest`) covers anonymous and unlinked callers on public and private models, the owner, a
   group member, another user on public and private models, and an admin who is not the owner, for each endpoint.
