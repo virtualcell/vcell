@@ -2,7 +2,7 @@
 
 Status: **decided 2026-12-01** (lead architect: the §7.1 defaults DM-1 to DM-23; Q-1 and Q-3 decided; Q-2 open, it
 concerns FEniCSx bundles only and waits on the hosted field viewer's option). Built so far (§8): steps 1
-(characterization, #2343), 2 (the area switch, #2344), 3 (#2315), 4 (DTOs and mappers, #2342), 5 (data store, #2345) and 6 (the dataset-info endpoint, step 6 PR, not merged until the §6.4 counts are recorded); the rest is not. It designs the first group of plan Phase 3
+(characterization, #2343), 2 (the area switch, #2344), 3 (#2315), 4 (DTOs and mappers, #2342), 5 (data store, #2345) and 6 (the dataset-info endpoint, step 6 PR; its §6.4 counts were recorded); the rest is not. It designs the first group of plan Phase 3
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5), **Dataset metadata** (RPC D1, D2,
 D3, D14, D19, D23, D24, and the metadata part of D25), and the **area runtime switch** that D-22 decided
 ("API areas, one image configured at run time"), which every Phase 3 group depends on. It follows
@@ -630,10 +630,21 @@ compared with `info` mapped back by the desktop's mapper:
     parent row **46,733**; parent owned by another user **0**; of those, never run on their own key **0**; of those,
     also no `vc_simrunrequest` row **0**. **There are no cross-owner parents at all**, so the cross-owner rule (§2.7
     step 5, §2.8, DM-3) has no live cases today; it guards future data only.
-  - **Count 2: not yet run.** It needs a simulation storage root, which the workstation does not mount; run it from a
-    host that mounts `/simdata` (for example a data or rest pod's node) with `VCELL_DEVDB_COUNTS=1`
-    `VCELL_DEVDB_SIMDATA=/simdata` (class javadoc of `DevDatabaseCountsTest`). It is DM-7's own count, so step 6 still
-    waits for it. Its three categories do not weigh the same (lead architect, 2026-12-01):
+  - **Count 2, recorded 2026-12-01** (run by the lead architect as `vcell_dev`, master `07c1a0f69f` with step 6's count
+    2b breakdown; the storage side is a read-only file-name listing of the **23 most recently active user directories**
+    of dev's `/simdata`, taken from the `data` pod and mirrored as empty files; `VCELL_DEVDB_SIMDATA` points at the
+    mirror, or at `/simdata` on a host that mounts it). Datasets with results files **631,117**; no `vc_simulation` row
+    **605,681** (96%); no `vc_simulationjob` row **1**; latest job row without `hasData` **334**.
+    - **Count 2b** (the 334, by the latest job row): by state failed **260**, stopped **53**, running **20**, dispatched
+      **1**, none completed; last updated between 2004 and 2026, and the 21 running/dispatched rows date from 2024, so
+      they are stale rows, not live runs. (Per user directory: totals only here; the test prints them on its console.)
+    - **Reading.** The orphans are informational (below). Of the indexed datasets, 1 has no job row and 334 have a latest
+      row without `hasData`, none of them a completed run. **The desktop already gates results on the same flag**:
+      `SimulationStatus.getHasData()` ORs the jobs' `hasData`, and `SimulationListPanel` / `ClientSimManager` enable
+      viewing results only when it is true. So DM-7's `no-results` for them is what desktop users see today, not a
+      regression. **The DM-7 gate is satisfied.**
+    - **Known data-quality item, out of scope for step 6:** the 21 job rows still `running` / `dispatched` since 2024.
+    Its three categories do not weigh the same (lead architect, 2026-12-01):
     - **"no vc_simulation row": orphaned data, reported for information only, not a gate.** Results files whose
       simulation the database no longer indexes are to be **removed, not made accessible**: `404` is the correct
       answer, and the cleanup belongs to `vcell-admin result-set-crawler` (`org.vcell.admin.cli.sim.ResultSetCrawler`,
@@ -662,7 +673,7 @@ compared with `info` mapped back by the desktop's mapper:
 | DM-4 | Functions | stored functions only; no `OutputContext` on `GET`; the desktop appends its own | D-9; one `.functions` file per job is the only per-dataset truth (§2.6) |
 | DM-5 | D23 VTU variable lists | moved to the Mesh group (D-7); RPC kept | computed from the mesh; its extra fields belong to the VTU representation |
 | DM-6 | D25 | existence in `info`; content in Bulk results | content is result data |
-| DM-7 | Before storage | job row with `hasData`, else `404 no-results` | #1967: 904 of 907 crawled simulations had no data. Datasets with files but no row are counted first, and the counts recorded before step 6 exposes the endpoint (§6.4). 2026-12-01: count 1 recorded (no cross-owner parents); count 2, the one DM-7 rests on, not yet run (needs `/simdata`). Of count 2's categories, only a `vc_simulation` row with no job row, or with a latest job row lacking `hasData`, bears on DM-7; files with no `vc_simulation` row are orphaned data, correctly `404`, removed by `vcell-admin result-set-crawler` (lead architect, 2026-12-01), reported for information only |
+| DM-7 | Before storage | job row with `hasData`, else `404 no-results` | #1967: 904 of 907 crawled simulations had no data. Datasets with files but no row are counted first, and the counts recorded before step 6 exposes the endpoint (§6.4). 2026-12-01: both counts recorded (§6.4). Count 1: no cross-owner parents. Count 2 (23 most recently active user directories): of 631,117 datasets with files, 605,681 are orphaned (no `vc_simulation` row: correctly `404`, removed by `vcell-admin result-set-crawler`, informational); of the indexed ones, 1 has no job row and 334 a latest row without `hasData` (failed 260, stopped 53, stale running/dispatched from 2024 21; none completed), which the desktop already hides (it gates results on `hasData` too). **Gate satisfied**; the 21 stale rows are a known data-quality item outside step 6 |
 | DM-8 | "Not run yet" | new problem type `no-results` (404) | lets clients tell it from `not-found` |
 | DM-9 | Storage stall | bounded worker pool + timeout → `503` + `Retry-After` | a hard-mounted NFS stall cannot be interrupted (`c74bd5d23f`); it is transient by construction |
 | DM-10 | How data is reached | in-process `DataSetControllerImpl` in pods serving the data area | already done by the exporter and `FieldDataService`; no JMS from vcell-rest |
@@ -833,7 +844,7 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
       not read both answer `404 not-found` with identical bodies, but the second also runs the access query, so it is
       slower. Existence is not revealed by the body; the timing difference is a database round trip and is accepted
       (as in Phase 5's reads).
-- **Step 6's defaults** (step 6 PR; **not to merge until the §6.4 dev counts are recorded**):
+- **Step 6's defaults** (step 6 PR; the §6.4 dev counts it waited for were recorded 2026-12-01):
   - **The anonymous switch is on by default** (lead architect, 2026-12-01; the review's fail-closed default was
     reverted): `vcell.api.data.anonymous` is `true` in the resource and in `application.properties`, so the test suite
     runs with it on (`DatasetInfoAnonymousOffTest` turns it off). The value is logged once at startup ("anonymous
