@@ -37,6 +37,7 @@ Status:
 | `docs/database-design-patterns.md` | rules | authoritative | how tables, drivers, keys and DDL are done; updated with any DB change |
 | `docs/SECURITY-FIXES.md` | rules | open PR #2239 | how a security fix lands without disclosing it; cited by the plan and inventory |
 | `docs/RELEASING.md` | rules | authoritative | release mechanics behind plan §5.1 |
+| `docs/release-plan-r1.md` | proposal | open PR | R1 (8.1.10.01) release plan, stage rehearsal, rollback; appendix: stage Flux repair |
 | `docs/api-v2-dataset-metadata-design.md` | design | authoritative | Phase 3 dataset metadata and area switch; decided 2026-12-01 (DM-1 to DM-23; Q-2 open, FEniCSx bundles only) |
 | `docs/api-v2-database-families-design.md` | design | authoritative | Phase 4 database families: sharing, curation, references, document geometries; decided 2026-12-01 (P4 defaults, Q-1 to Q-5; dictionary and testing framework deferred, data retained; v1 publish tightened) |
 | `docs/sched-run-request-proposal.md` | decisions | authoritative | Phase 5 step 2: request table, sched processor, v1 cut-over, shared-database rule §3.5 |
