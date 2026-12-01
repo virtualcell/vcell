@@ -14,6 +14,7 @@ import org.vcell.restq.errors.exceptions.*;
 import org.vcell.restq.models.Publication;
 import org.vcell.restq.models.PublishModelsRequest;
 import org.vcell.util.DataAccessException;
+import org.vcell.util.ObjectNotFoundException;
 import org.vcell.util.PermissionException;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
@@ -118,7 +119,14 @@ public class PublicationResource {
     @Path("{id}/publish")
     @Consumes(MediaType.APPLICATION_JSON)
     @RolesAllowed("user")
-    @Operation(operationId = "publishBioModels", summary = "Publish selected BioModels and MathModels associated with a publication")
+    @Operation(operationId = "publishBioModels", summary = "Publish selected BioModels and MathModels associated with a publication",
+            description = "Sets the listed BioModel and MathModel versions of the publication to Published (curators only:"
+                    + " the caller needs the publicationEditors claim). With no request body, or a null list, every version"
+                    + " of that type linked to the publication is published. Every listed key must be a version linked to"
+                    + " this publication, and every version must already be archived and public: its owner shares it with"
+                    + " everyone and archives it first. Publishing does not change a version's access. If any version is"
+                    + " refused, nothing is published, and the error message names each refused version and what it lacks."
+                    + " Publishing a version that is already published is harmless.")
     public void publish(@PathParam("id") Long publicationID, PublishModelsRequest request) throws PermissionWebException, NotAuthenticatedWebException, NotFoundWebException, DataAccessWebException {
         try {
             User vcellUser = userRestService.getUserFromIdentity(securityIdentity);
@@ -143,7 +151,9 @@ public class PublicationResource {
                 mathmodelKeys = new KeyValue[0];
             }
 
-            publicationService.publishDirectly(biomodelKeys, mathmodelKeys, vcellUser);
+            publicationService.publishDirectly(new KeyValue(publicationID.toString()), biomodelKeys, mathmodelKeys, vcellUser);
+        } catch (ObjectNotFoundException e){
+            throw new NotFoundWebException(e.getMessage(), e);
         } catch (PermissionException e){
             throw new PermissionWebException(e.getMessage(), e);
         } catch (DataAccessException e){
