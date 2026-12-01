@@ -499,6 +499,29 @@ public class ReferencingDocumentsResourceTest {
         }
     }
 
+    /**
+     * A page whose last examined row was saved before 1970 (a date no cursor holds) is served with nextCursor null and a
+     * WARN, instead of carrying a cursor that the next request refuses with 400 (as the job listing does since #2367).
+     * Negative control (recorded in the PR): without the encoder's range check, page 1 carries a cursor and this test
+     * fails.
+     */
+    @Test
+    public void aLastRowNoCursorCanHoldEndsThePage() throws Exception {
+        long g = geometry(BOB, PRIVATE, "old versions", 3);
+        long math = math(BOB, g);
+        long newApp = app(BOB, "new", g, math), oldApp = app(BOB, "old", g, math), olderApp = app(BOB, "older", g, math);
+        clock = LocalDateTime.of(2026, 9, 1, 10, 0, 0);
+        long recent = bioModel(BOB, PRIVATE, newApp);
+        clock = LocalDateTime.of(1960, 1, 1, 0, 0, 0);
+        long old = bioModel(BOB, PRIVATE, oldApp);
+        clock = LocalDateTime.of(1950, 1, 1, 0, 0, 0);
+        bioModel(BOB, PRIVATE, olderApp);
+        // two rows fit, a third follows: the page ends at the 1960 version, whose date cannot be a cursor
+        ReferencingDocumentPage p = page(as(Caller.BOB).queryParam("limit", 2).get(geometryPath(g)));
+        assertEquals(List.of(Long.toString(recent), Long.toString(old)), ids(p));
+        assertNull(p.nextCursor(), "no cursor that would answer 400");
+    }
+
     @Test
     public void forgedCursorsAndLimitsAreRefused() throws Exception {
         long g = geometry(BOB, PRIVATE, "limits", 3);

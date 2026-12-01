@@ -199,10 +199,19 @@ public class ReferencingDocumentsService {
                     .rows().isEmpty());
             hasUnlinked = !anyRow && read(con -> ReferencingDocumentsQuery.hasDependants(con, target, key));
         }
-        String nextCursor = more
-                ? cursorCodec.seal(ReferencingDocumentQueryMapper.encodeCursor(new ReferencingDocumentQueryMapper.Position(
-                after.savedAt(), after.documentId(), after.applicationId())), context(target, key))
-                : null;
+        String nextCursor = null;
+        if (more) {
+            try {
+                nextCursor = cursorCodec.seal(ReferencingDocumentQueryMapper.encodeCursor(new ReferencingDocumentQueryMapper.Position(
+                        after.savedAt(), after.documentId(), after.applicationId())), context(target, key));
+            } catch (IllegalArgumentException e) {
+                // a stored version date no cursor can hold (before 1970, or ±infinity on PostgreSQL): the page is served
+                // as the last one rather than issuing a cursor that answers 400; older rows are not reachable by paging
+                lg.warn("referencing-documents page for " + target + " " + key + " ends at document " + after.documentId()
+                        + " application " + after.applicationId() + " whose version date " + after.savedAt()
+                        + " cannot be a cursor; nextCursor left null: " + e.getMessage());
+            }
+        }
         return ReferencingDocumentMapper.page(items, nextCursor, hasUnlinked, entitled ? unreadable : null);
     }
 
