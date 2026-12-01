@@ -35,7 +35,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * The two dev-database counts of docs/api-v2-dataset-metadata-design.md §6.4 (§8 step 1):
  * <ol>
  *   <li><b>cross-owner parents</b>: simulations whose {@code parentSimRef} belongs to another user (DM-3, §2.7: such a
- *   parent is not followed), and how many of those children never ran on their own key;</li>
+ *   parent is not followed), how many of those children never ran on their own key (no {@code vc_simulationjob} row),
+ *   and how many of those also have no {@code vc_simrunrequest} row (run-control design §2.9 rule 3);</li>
  *   <li><b>results without a job row</b>: datasets (simulation key, job index) with results files in simulation storage
  *   ({@code SimID_<key>_<job>_.log}, old-style {@code SimID_<key>.log}, FEniCSx {@code SimID_<key>_<job>_.fenics}) but no
  *   {@code vc_simulationjob} row, or whose latest row has no {@code hasData} (DM-7 would answer {@code no-results}).</li>
@@ -158,13 +159,17 @@ public class DevDatabaseCountsTest {
 		String sql = "SELECT COUNT(*),"
 				+ " SUM(CASE WHEN ch.ownerRef <> p.ownerRef THEN 1 ELSE 0 END),"
 				+ " SUM(CASE WHEN ch.ownerRef <> p.ownerRef AND NOT EXISTS (SELECT 1 FROM " + t.apply("vc_simulationjob")
-				+ " j WHERE j.simRef = ch.id) THEN 1 ELSE 0 END)"
+				+ " j WHERE j.simRef = ch.id) THEN 1 ELSE 0 END),"
+				+ " SUM(CASE WHEN ch.ownerRef <> p.ownerRef AND NOT EXISTS (SELECT 1 FROM " + t.apply("vc_simulationjob")
+				+ " j WHERE j.simRef = ch.id) AND NOT EXISTS (SELECT 1 FROM " + t.apply("vc_simrunrequest")
+				+ " r WHERE r.simRef = ch.id) THEN 1 ELSE 0 END)"
 				+ " FROM " + t.apply("vc_simulation") + " ch JOIN " + t.apply("vc_simulation") + " p ON p.id = ch.parentSimRef";
 		try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery(sql)) {
 			rs.next();
 			System.out.println("count 1: simulations with a parent row: " + rs.getLong(1)
 					+ "; parent owned by another user: " + rs.getLong(2)
-					+ "; of those, never run on their own key: " + rs.getLong(3));
+					+ "; of those, never run on their own key: " + rs.getLong(3)
+					+ "; of those, also no vc_simrunrequest row: " + rs.getLong(4));
 		}
 	}
 
