@@ -28,6 +28,7 @@ from vcell_client.api.field_data_api import FieldDataApi
 from vcell_client.api.geometries_api import GeometriesApi
 from vcell_client.api.geometry_resource_api import GeometryResourceApi
 from vcell_client.api.hello_world_api import HelloWorldApi
+from vcell_client.api.images_api import ImagesApi
 from vcell_client.api.math_models_api import MathModelsApi
 from vcell_client.api.math_model_resource_api import MathModelResourceApi
 from vcell_client.api.optimization_resource_api import OptimizationResourceApi
@@ -54,6 +55,7 @@ from vcell_client.exceptions import ApiException
 
 # import models into sdk package
 from vcell_client.models.acces_token_representation_record import AccesTokenRepresentationRecord
+from vcell_client.models.access_visibility import AccessVisibility
 from vcell_client.models.analytic_curve import AnalyticCurve
 from vcell_client.models.annotated_function_dto import AnnotatedFunctionDTO
 from vcell_client.models.announcement import Announcement
@@ -79,6 +81,7 @@ from vcell_client.models.curve import Curve
 from vcell_client.models.curve_selection_info import CurveSelectionInfo
 from vcell_client.models.data_identifier import DataIdentifier
 from vcell_client.models.detailed_state import DetailedState
+from vcell_client.models.document_access import DocumentAccess
 from vcell_client.models.document_geometries import DocumentGeometries
 from vcell_client.models.document_geometry import DocumentGeometry
 from vcell_client.models.document_kind import DocumentKind
@@ -140,6 +143,7 @@ from vcell_client.models.run_request_state import RunRequestState
 from vcell_client.models.specialclaim import SPECIALCLAIM
 from vcell_client.models.sampled_curve import SampledCurve
 from vcell_client.models.scheduler_status import SchedulerStatus
+from vcell_client.models.shared_user import SharedUser
 from vcell_client.models.simulation_execution_status_record import SimulationExecutionStatusRecord
 from vcell_client.models.simulation_job import SimulationJob
 from vcell_client.models.simulation_job_event import SimulationJobEvent

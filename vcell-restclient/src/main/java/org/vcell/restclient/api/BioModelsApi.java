@@ -81,6 +81,78 @@ public class BioModelsApi {
   }
 
   /**
+   * Get who may read a BioModel
+   * Returns who may read this BioModel version: only its owner (&#39;private&#39;), everyone (&#39;public&#39;), or its owner and the users it is shared with (&#39;shared&#39;). The owner and administrators also get the users, in &#39;sharedWith&#39;; any other reader gets the visibility only (&#39;sharedWith&#39; absent). The ETag header identifies the setting; send it back in If-Match when replacing it. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+   * @param bioModelId The BioModel version. (required)
+   * @return org.vcell.api.dto.documents.DocumentAccess
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.documents.DocumentAccess getBioModelAccess(String bioModelId) throws ApiException {
+    ApiResponse<org.vcell.api.dto.documents.DocumentAccess> localVarResponse = getBioModelAccessWithHttpInfo(bioModelId);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get who may read a BioModel
+   * Returns who may read this BioModel version: only its owner (&#39;private&#39;), everyone (&#39;public&#39;), or its owner and the users it is shared with (&#39;shared&#39;). The owner and administrators also get the users, in &#39;sharedWith&#39;; any other reader gets the visibility only (&#39;sharedWith&#39; absent). The ETag header identifies the setting; send it back in If-Match when replacing it. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+   * @param bioModelId The BioModel version. (required)
+   * @return ApiResponse&lt;org.vcell.api.dto.documents.DocumentAccess&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.documents.DocumentAccess> getBioModelAccessWithHttpInfo(String bioModelId) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getBioModelAccessRequestBuilder(bioModelId);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("getBioModelAccess", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.documents.DocumentAccess>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.documents.DocumentAccess>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder getBioModelAccessRequestBuilder(String bioModelId) throws ApiException {
+    // verify the required parameter 'bioModelId' is set
+    if (bioModelId == null) {
+      throw new ApiException(400, "Missing the required parameter 'bioModelId' when calling getBioModelAccess");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/biomodels/{bioModelId}/access"
+        .replace("{bioModelId}", ApiClient.urlEncode(bioModelId.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Accept", "application/json, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
    * Get a BioModel&#39;s curation state
    * Returns the curation state of this BioModel version: &#39;current&#39;, &#39;archived&#39; or &#39;published&#39;. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
    * @param bioModelId The BioModel version. (required)
@@ -216,6 +288,95 @@ public class BioModelsApi {
     localVarRequestBuilder.header("Accept", "application/json, application/problem+json");
 
     localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Set who may read a BioModel
+   * Replaces who may read this BioModel version with the setting sent: &#39;private&#39;, &#39;public&#39;, or &#39;shared&#39; with the users listed by user name in &#39;sharedWith&#39; (1 to 100; more is 413, request-too-large). The whole setting is applied at once, or nothing is: a user name with no VCell account, the owner, a user listed twice or a &#39;userId&#39; that is not the named user&#39;s id refuses the request with 400 (validation-failed, errors[] codes unknown-user, owner-in-list, duplicate-user, user-id-mismatch). Only this version changes; other versions of the document keep their own setting. A published version stays public: changing it is refused with 409 (document-published). Send the ETag of the setting you read in If-Match: if the setting changed since, the request is refused with 412 (precondition-failed) and nothing changes. Sending the setting the version already has changes nothing and answers 200. Only the owner may call this: a caller who can read the version but does not own it, administrators included, gets 403 (forbidden); one who cannot read it gets 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
+   * @param bioModelId The BioModel version. (required)
+   * @param orgVcellApiDtoDocumentsDocumentAccess  (required)
+   * @param ifMatch The ETag of the access setting as read (GET). If the setting changed since, the request is refused with 412. (optional)
+   * @return org.vcell.api.dto.documents.DocumentAccess
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.documents.DocumentAccess replaceBioModelAccess(String bioModelId, org.vcell.api.dto.documents.DocumentAccess orgVcellApiDtoDocumentsDocumentAccess, String ifMatch) throws ApiException {
+    ApiResponse<org.vcell.api.dto.documents.DocumentAccess> localVarResponse = replaceBioModelAccessWithHttpInfo(bioModelId, orgVcellApiDtoDocumentsDocumentAccess, ifMatch);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Set who may read a BioModel
+   * Replaces who may read this BioModel version with the setting sent: &#39;private&#39;, &#39;public&#39;, or &#39;shared&#39; with the users listed by user name in &#39;sharedWith&#39; (1 to 100; more is 413, request-too-large). The whole setting is applied at once, or nothing is: a user name with no VCell account, the owner, a user listed twice or a &#39;userId&#39; that is not the named user&#39;s id refuses the request with 400 (validation-failed, errors[] codes unknown-user, owner-in-list, duplicate-user, user-id-mismatch). Only this version changes; other versions of the document keep their own setting. A published version stays public: changing it is refused with 409 (document-published). Send the ETag of the setting you read in If-Match: if the setting changed since, the request is refused with 412 (precondition-failed) and nothing changes. Sending the setting the version already has changes nothing and answers 200. Only the owner may call this: a caller who can read the version but does not own it, administrators included, gets 403 (forbidden); one who cannot read it gets 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
+   * @param bioModelId The BioModel version. (required)
+   * @param orgVcellApiDtoDocumentsDocumentAccess  (required)
+   * @param ifMatch The ETag of the access setting as read (GET). If the setting changed since, the request is refused with 412. (optional)
+   * @return ApiResponse&lt;org.vcell.api.dto.documents.DocumentAccess&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.documents.DocumentAccess> replaceBioModelAccessWithHttpInfo(String bioModelId, org.vcell.api.dto.documents.DocumentAccess orgVcellApiDtoDocumentsDocumentAccess, String ifMatch) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = replaceBioModelAccessRequestBuilder(bioModelId, orgVcellApiDtoDocumentsDocumentAccess, ifMatch);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("replaceBioModelAccess", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.documents.DocumentAccess>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.documents.DocumentAccess>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder replaceBioModelAccessRequestBuilder(String bioModelId, org.vcell.api.dto.documents.DocumentAccess orgVcellApiDtoDocumentsDocumentAccess, String ifMatch) throws ApiException {
+    // verify the required parameter 'bioModelId' is set
+    if (bioModelId == null) {
+      throw new ApiException(400, "Missing the required parameter 'bioModelId' when calling replaceBioModelAccess");
+    }
+    // verify the required parameter 'orgVcellApiDtoDocumentsDocumentAccess' is set
+    if (orgVcellApiDtoDocumentsDocumentAccess == null) {
+      throw new ApiException(400, "Missing the required parameter 'orgVcellApiDtoDocumentsDocumentAccess' when calling replaceBioModelAccess");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/biomodels/{bioModelId}/access"
+        .replace("{bioModelId}", ApiClient.urlEncode(bioModelId.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    if (ifMatch != null) {
+      localVarRequestBuilder.header("If-Match", ifMatch.toString());
+    }
+    localVarRequestBuilder.header("Content-Type", "application/json");
+    localVarRequestBuilder.header("Accept", "application/json, application/problem+json");
+
+    try {
+      byte[] localVarPostBody = memberVarObjectMapper.writeValueAsBytes(orgVcellApiDtoDocumentsDocumentAccess);
+      localVarRequestBuilder.method("PUT", HttpRequest.BodyPublishers.ofByteArray(localVarPostBody));
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
     if (memberVarReadTimeout != null) {
       localVarRequestBuilder.timeout(memberVarReadTimeout);
     }

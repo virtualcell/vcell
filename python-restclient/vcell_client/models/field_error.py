@@ -32,7 +32,7 @@ class FieldError(BaseModel):
     One invalid field of a request that failed validation.
     """ # noqa: E501
     field: StrictStr = Field(description="Path of the field in the request body, for example 'preferences[2].value', or the name of a path or query parameter, for example 'simulationId' or 'limit'.")
-    code: StrictStr = Field(description="Stable machine-readable reason: 'required', 'too-long', 'duplicate', 'invalid-id' (a path id not of the id's form), 'invalid-value', 'out-of-range' or 'invalid-cursor'. Clients branch on this, not on the message; more codes may be added.")
+    code: StrictStr = Field(description="Stable machine-readable reason: 'required', 'too-long', 'duplicate', 'invalid-id' (a path id not of the id's form), 'invalid-value', 'out-of-range', 'invalid-cursor', and for a document's access: 'unknown-user', 'owner-in-list', 'duplicate-user', 'user-id-mismatch', 'members-not-allowed' or 'members-required'. Clients branch on this, not on the message; more codes may be added.")
     message: Optional[StrictStr] = Field(default=None, description="Human-readable explanation, safe to show to a user.")
     __properties: ClassVar[List[str]] = ["field", "code", "message"]
 
