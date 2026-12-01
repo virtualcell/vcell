@@ -9,6 +9,7 @@ import cbit.vcell.messaging.db.SimRunRequest;
 import cbit.vcell.messaging.db.SimRunRequestTable;
 import cbit.vcell.messaging.db.SimulationJobTable;
 import cbit.vcell.modeldb.AdminDBTopLevel;
+import cbit.vcell.modeldb.EventLogDbDriver;
 import cbit.vcell.modeldb.EventLogTable;
 import cbit.vcell.modeldb.EventLossLogs;
 import cbit.vcell.modeldb.JobEvent;
@@ -63,11 +64,17 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Sched writes {@code simulation-job} events with its job-row writes (docs/sched-event-log-proposal.md §3.2-§3.5,
@@ -87,7 +94,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   <li>after a restart (a new {@link SimulationDatabaseDirect}) the first progress write gets an event;</li>
  *   <li>a long message, ASCII or multi-byte, is cut in the event, never in the job row;</li>
  *   <li>with the event table missing, start, dispatch, worker events and stop all write their statuses, nothing
- *   throws, and the losses are reported in one ERROR line.</li>
+ *   throws, and the losses are reported in one ERROR line;</li>
+ *   <li>a slow event insert (another session holds the table's lock) times out after 2 s: the status commits, the
+ *   event is lost and counted.</li>
  * </ul>
  *
  * <p>{@code vc_userinfo} and {@code vc_simulation} are stand-ins with the columns the SQL reads. Tagged Oracle_IT
@@ -105,11 +114,16 @@ public class SchedEventLogSqlTest {
 	private static final long T0 = 1_780_000_000_000L;
 	private static final HtcJobID HTC = new HtcJobID("4242", HtcJobID.BatchSystemType.SLURM);
 
+	/** a status write that is still blocked after this long fails the slow-insert check (the negative control) */
+	private static final long GUARD_MILLIS = 10_000;
+	/** the slow-insert check's margin over the 2 s timeout */
+	private static final long MARGIN_MILLIS = 3_000;
+
 	private static GenericContainer<?> oracle;
 	private static PostgreSQLContainer<?> postgres;
 
 	@BeforeAll
-	public static void startDatabases() {
+	public static void startDatabases() throws Exception {
 		Assumptions.assumeTrue(DockerClientFactory.instance().isDockerAvailable(), "needs Docker");
 		DispatcherTestUtils.setRequiredProperties(); // this site is "test"
 		oracle = new GenericContainer<>(ORACLE_IMAGE)
@@ -118,9 +132,26 @@ public class SchedEventLogSqlTest {
 				.waitingFor(Wait.forLogMessage(".*DATABASE IS READY TO USE!.*\\n", 1)
 						.withStartupTimeout(Duration.ofMinutes(10)));
 		oracle.start();
-		postgres = new PostgreSQLContainer<>(POSTGRES_IMAGE)
+		enableOutOfBandBreaks(oracle);
+		postgres =new PostgreSQLContainer<>(POSTGRES_IMAGE)
 				.withUsername("vcell").withPassword(PASSWORD).withDatabaseName("vcelltest");
 		postgres.start();
+	}
+
+	/**
+	 * The image's {@code sqlnet.ora} has {@code DISABLE_OOB=ON} and {@code BREAK_POLL_SKIP=1000}
+	 * (gvenzl/oci-oracle-xe#43): with them the server never sees a JDBC cancel while it waits for a lock, so a query
+	 * timeout cannot fire. An Oracle server's default is out-of-band breaks on, as here after this. The server process
+	 * of each new connection reads the file, so this applies to every connection the checks open.
+	 */
+	private static void enableOutOfBandBreaks(GenericContainer<?> oracle) throws Exception {
+		var result = oracle.execInContainer("bash", "-c",
+				"for f in $(find / -name sqlnet.ora 2>/dev/null); do"
+						+ " sed -i -e 's/^DISABLE_OOB=ON/DISABLE_OOB=OFF/' -e '/^BREAK_POLL_SKIP/d' \"$f\"; done;"
+						+ " cat $(find / -name sqlnet.ora 2>/dev/null)");
+		assertEquals(0, result.getExitCode(), result.getStderr());
+		assertTrue(result.getStdout().contains("DISABLE_OOB=OFF") && !result.getStdout().contains("DISABLE_OOB=ON"),
+				"out-of-band breaks enabled:\n" + result.getStdout());
 	}
 
 	@AfterAll
@@ -132,13 +163,39 @@ public class SchedEventLogSqlTest {
 
 	@Test
 	public void oracle() throws Exception {
-		String url = "jdbc:oracle:thin:@//" + oracle.getHost() + ":" + oracle.getMappedPort(1521) + "/FREEPDB1";
-		new Checks(new TestConnectionFactory(url, "system", DatabaseSyntax.ORACLE, new OracleKeyFactory())).all();
+		String direct = directOracleUrl();
+		String url = direct != null ? direct
+				: "jdbc:oracle:thin:@//" + oracle.getHost() + ":" + oracle.getMappedPort(1521) + "/FREEPDB1";
+		new Checks(new TestConnectionFactory(url, "system", DatabaseSyntax.ORACLE, new OracleKeyFactory()), direct != null).all();
 	}
 
 	@Test
 	public void postgres() throws Exception {
-		new Checks(new TestConnectionFactory(postgres.getJdbcUrl(), "vcell", DatabaseSyntax.POSTGRES, new PostgresKeyFactory())).all();
+		new Checks(new TestConnectionFactory(postgres.getJdbcUrl(), "vcell", DatabaseSyntax.POSTGRES, new PostgresKeyFactory()), true).all();
+	}
+
+	/**
+	 * The Oracle container at its own address, port 1521, when this JVM can reach it (a Linux host such as CI, or a
+	 * JVM in a container); otherwise null. A JDBC cancel reaches an Oracle server that waits for a lock only as an
+	 * out-of-band break (TCP urgent data), and a userland port forwarder drops urgent data: Docker Desktop's does (as
+	 * measured 2026-12-01, the cancel is never seen and the insert waits for the lock). So the slow-insert check needs
+	 * the direct route; the other checks run either way.
+	 */
+	private static String directOracleUrl() {
+		String ip = oracle.getContainerInfo().getNetworkSettings().getIpAddress();
+		if (ip == null || ip.isBlank()) {
+			ip = oracle.getContainerInfo().getNetworkSettings().getNetworks().values().stream()
+					.map(n -> n.getIpAddress()).filter(a -> a != null && !a.isBlank()).findFirst().orElse(null);
+		}
+		if (ip == null) {
+			return null;
+		}
+		try (java.net.Socket socket = new java.net.Socket()) {
+			socket.connect(new java.net.InetSocketAddress(ip, 1521), 2_000);
+			return "jdbc:oracle:thin:@//" + ip + ":1521/FREEPDB1";
+		} catch (java.io.IOException e) {
+			return null;
+		}
 	}
 
 	/** One database's checks. */
@@ -147,9 +204,12 @@ public class SchedEventLogSqlTest {
 		private final DatabaseSyntax syntax;
 		private final AtomicLong clock = new AtomicLong(T0);
 		private final Simulation simulation;
+		/** false: Oracle through a port forwarder that drops out-of-band breaks (see {@link #directOracleUrl}) */
+		private final boolean cancelReachesServer;
 
-		Checks(TestConnectionFactory conFactory) throws Exception {
+		Checks(TestConnectionFactory conFactory, boolean cancelReachesServer) throws Exception {
 			this.conFactory = conFactory;
+			this.cancelReachesServer = cancelReachesServer;
 			this.syntax = conFactory.getDatabaseSyntax();
 			this.simulation = DispatcherTestUtils.createMockSimulation(10, 10, 10, OWNER);
 		}
@@ -165,6 +225,7 @@ public class SchedEventLogSqlTest {
 			afterARestartTheFirstProgressWriteGetsAnEvent();
 			aLongMessageIsCutInTheEventNotInTheRow();
 			withTheEventTableMissingSchedKeepsWritingStatuses();
+			aSlowEventInsertTimesOutAndTheStatusStillCommits();
 		}
 
 		// ------------------------------------------------------------------ checks
@@ -440,6 +501,90 @@ public class SchedEventLogSqlTest {
 			assertEquals(1, events(simKey3).size(), syntax.toString());
 		}
 
+		/**
+		 * A slow event insert (§3.7): another session holds an uncommitted {@code LOCK TABLE vc_eventlog IN EXCLUSIVE
+		 * MODE}, so the event insert waits for its lock while sched holds the job row's. The insert's query timeout
+		 * (default 2 s) cancels it; it is rolled back to its savepoint and counted as lost, and the status commits, both
+		 * on the insert path (start) and on the update path (dispatch). The commit is seen from another connection
+		 * while the lock is still held, so it does not depend on the lock going away. On PostgreSQL that the status is
+		 * stored at all shows the transaction was usable after the rollback to the savepoint (a commit of an aborted
+		 * transaction rolls back). Afterwards the next write, on the same pooled connection, has its event again.
+		 *
+		 * <p>Negative control: without the timeout the start blocks until the lock is released, and the guard
+		 * ({@value #GUARD_MILLIS} ms) fails the test.
+		 */
+		private void aSlowEventInsertTimesOutAndTheStatusStillCommits() throws Exception {
+			if (!cancelReachesServer) {
+				// never skipped on Linux (CI): there the container's address is always reachable
+				assertTrue(!System.getProperty("os.name").toLowerCase().contains("linux"),
+						syntax + ": the Oracle container's own address is unreachable from a Linux host");
+				System.out.println(syntax + ": slow-insert check SKIPPED: the container is reached only through a port"
+						+ " forwarder that drops out-of-band breaks (Docker Desktop); run on Linux or from a container");
+				return;
+			}
+			assertEquals(2, EventLogDbDriver.insertTimeoutSecondsFromProperties(), "the default timeout, 2 s");
+			KeyValue simKey = simulation(2091);
+			VCSimulationIdentifier vcSimID = new VCSimulationIdentifier(simKey, OWNER);
+			SchedDB db = schedDB(true);
+			MockVCMessageSession session = new MockVCMessageSession();
+			SimulationStateMachine sm = new SimulationStateMachine(simKey, 0);
+			StringWriter log = new StringWriter();
+			EventLossLogs.reset();
+			long lostBefore = EventLossLogs.lostTotal();
+			ExecutorService schedThread = Executors.newSingleThreadExecutor();
+			Connection locker = conFactory.open();
+			long startMillis;
+			long dispatchMillis;
+			try (LogCapture ignored = new LogCapture(log, syntax)) {
+				locker.setAutoCommit(false);
+				try (Statement stmt = locker.createStatement()) {
+					stmt.execute("LOCK TABLE vc_eventlog IN EXCLUSIVE MODE");
+				}
+				startMillis = timed(schedThread, "start", () -> {
+					sm.onStartRequest(OWNER, vcSimID, db, session);
+					return null;
+				});
+				assertEquals(SchedulerStatus.WAITING, storedStatus(simKey, 0), syntax + ": the start committed, the lock still held");
+				dispatchMillis = timed(schedThread, "dispatch", () -> {
+					sm.onDispatch(simulation, db.getLatestSimulationJobStatus(simKey, 0), db, session);
+					return null;
+				});
+				assertEquals(SchedulerStatus.DISPATCHED, storedStatus(simKey, 0), syntax + ": the dispatch committed, the lock still held");
+				assertEquals(0, events(simKey).size(), syntax + ": no event while the lock is held");
+			} finally {
+				locker.rollback();
+				locker.close();
+				schedThread.shutdown();
+			}
+			System.out.println(syntax + ": a slow event insert: start " + startMillis + " ms, dispatch " + dispatchMillis + " ms; "
+					+ log.toString().lines().filter(l -> l.startsWith("ERROR") || l.contains("Exception")).limit(3).toList());
+			for (long millis : new long[]{startMillis, dispatchMillis}) {
+				assertTrue(millis >= 1_500, syntax + ": the insert waited for the lock (" + millis + " ms)");
+				assertTrue(millis <= 2_000 + MARGIN_MILLIS, syntax + ": the status write took the timeout, not the lock (" + millis + " ms)");
+			}
+			assertEquals(0, events(simKey).size(), syntax + ": both events lost, none written later");
+			assertEquals(2, EventLossLogs.lostTotal() - lostBefore, syntax + ": both losses counted");
+			String expected = syntax == DatabaseSyntax.ORACLE ? "ORA-01013" : "canceling statement due to user request";
+			assertTrue(log.toString().contains(expected), syntax + ": the loss's cause is the timeout (" + expected + "):\n" + log);
+
+			// the lock gone, the next write (on the same pooled connection) has its event
+			sm.onWorkerEvent(worker(WorkerEvent.JOB_STARTING, simKey, null, null, SimulationMessage.MESSAGE_SOLVEREVENT_STARTING), db, session);
+			assertEquals(SchedulerStatus.RUNNING, storedStatus(simKey, 0), syntax.toString());
+			assertEquals(List.of("running"), events(simKey).stream().map(e -> e.job.state().value()).toList(), syntax.toString());
+		}
+
+		/** Runs a status write on sched's thread and returns how long it took; fails after {@value #GUARD_MILLIS} ms. */
+		private long timed(ExecutorService schedThread, String what, java.util.concurrent.Callable<?> write) throws Exception {
+			long t0 = System.nanoTime();
+			Future<?> done = schedThread.submit(write);
+			try {
+				done.get(GUARD_MILLIS, TimeUnit.MILLISECONDS);
+			} catch (TimeoutException e) {
+				fail(syntax + ": the " + what + " was still blocked after " + GUARD_MILLIS + " ms: the event insert has no timeout");
+			}
+			return (System.nanoTime() - t0) / 1_000_000;
+		}
+
 		// ------------------------------------------------------------------ the lifecycle
 
 		/** start, dispatch, starting (running), alive naming the batch job: 4 events, the clock at +2 s */
@@ -665,6 +810,11 @@ public class SchedEventLogSqlTest {
 			this.dbUser = dbUser;
 			this.syntax = syntax;
 			this.keyFactory = keyFactory;
+		}
+
+		/** a new connection, outside the pool, closed by the caller */
+		Connection open() throws SQLException {
+			return DriverManager.getConnection(url, dbUser, PASSWORD);
 		}
 
 		/** a connection for the test's own SQL, committed by the caller and returned on close */
