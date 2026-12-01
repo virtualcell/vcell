@@ -23,7 +23,8 @@ rules:
         # a path segment that is a verb, or a verb followed by a capitalised noun (startSimulation). A segment in
         # the noun list (a compound resource noun whose first word is also a verb) is not one:
         #   run-requests: requests to start or stop a run (run-control design #12), not "run" + "-requests"
-        notMatch: "/\\/(?!(run-requests)(\\/|$))(get|create|delete|remove|update|save|start|stop|submit|list|find|do|add|set|copy|analyze|process|publish|request|forgot|map|unmap|recover|retrieve|fetch|upload|download|run|cancel|send|register|login|logout)([A-Z_-][A-Za-z0-9_-]*)?(\\/|$)/"
+        #   run-status: the run status of a simulation (run-control design #4), not "run" + "-status"
+        notMatch: "/\\/(?!(run-requests|run-status)(\\/|$))(get|create|delete|remove|update|save|start|stop|submit|list|find|do|add|set|copy|analyze|process|publish|request|forgot|map|unmap|recover|retrieve|fetch|upload|download|run|cancel|send|register|login|logout)([A-Z_-][A-Za-z0-9_-]*)?(\\/|$)/"
 
   # ---------------------------------------------------------------- §1.2 queries use GET
   vcell-get-no-request-body:
