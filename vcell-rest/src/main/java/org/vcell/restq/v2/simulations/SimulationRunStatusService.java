@@ -56,6 +56,12 @@ import org.vcell.util.document.User;
  * ({@code getSimulationRunRequest}) to the run id and then that run (design §4.2). Pending requests are read before the
  * job rows, as v1's status does, so a stop carried out between the two reads shows as ended with
  * {@code stopRequested}, never as active without it.
+ *
+ * <p><b>Child simulations</b> (design §2.9). Access is decided on the simulation the caller names (#2, #4) or the document
+ * (#5, #6), as above. The runs, pending requests and status are then read from its <b>data simulation</b>
+ * ({@link SimulationRestService#dataSimulationKey}: its same-owner parent, if it has one), where they are. Responses name
+ * the simulation as asked ({@code simulationId}) and the key that holds its runs and results ({@code dataSimulationId}).
+ * A caller who may read the child may read the parent's results (style §10.4, DM-3), so nothing is revealed.
  */
 @ApplicationScoped
 public class SimulationRunStatusService {
@@ -80,13 +86,15 @@ public class SimulationRunStatusService {
         KeyValue simKey = new KeyValue(simulationId);
         int run = Integer.parseInt(runId);
         SimulationRep simRep = requireReadableSimulation(caller, simKey);
-        List<SimRunRequest> pending = store.getPendingRunRequests(simKey);
-        List<SimulationJobStatusPersistent> members = RunTasks.membersOfRun(store.readAllJobTasks(simKey), run);
+        KeyValue dataKey = store.dataSimulationKey(simKey);
+        List<SimRunRequest> pending = store.getPendingRunRequests(dataKey);
+        List<SimulationJobStatusPersistent> members = RunTasks.membersOfRun(store.readAllJobTasks(dataKey), run);
         if (members.isEmpty()) {
             throw new ProblemException(ProblemType.NOT_FOUND, "Simulation " + simulationId + " has no run " + runId + ".");
         }
+        // a same-owner parent's owner is the named simulation's
         User owner = simRep.getOwner();
-        return SimulationStatusMapper.toRunDto(RunTasks.toDomain(members), owner, stopPending(pending, run),
+        return SimulationStatusMapper.toRunDto(simulationId, RunTasks.toDomain(members), owner, stopPending(pending, run),
                 includeInternalDetails(caller, owner));
     }
 
@@ -181,16 +189,20 @@ public class SimulationRunStatusService {
         return SimulationStatusMapper.toStatusesDto(statuses);
     }
 
-    /** The run status of one simulation: pending requests first, then the job rows (see the class comment). */
+    /**
+     * The run status of one simulation, read from its data simulation (design §2.9): pending requests first, then the
+     * job rows (see the class comment).
+     */
     private SimulationRunStatus statusOf(KeyValue simKey, User owner, boolean includeInternalDetails) throws DataAccessException, SQLException {
-        List<SimRunRequest> pending = store.getPendingRunRequests(simKey);
-        SimulationJobStatusPersistent[] tasks = store.readAllJobTasks(simKey);
+        KeyValue dataKey = store.dataSimulationKey(simKey);
+        List<SimRunRequest> pending = store.getPendingRunRequests(dataKey);
+        SimulationJobStatusPersistent[] tasks = store.readAllJobTasks(dataKey);
         Integer latestRun = RunTasks.latestRun(tasks);
         if (latestRun == null) {
-            return SimulationStatusMapper.toDto(simKey.toString(), null, owner, false, includeInternalDetails);
+            return SimulationStatusMapper.toDto(simKey.toString(), dataKey.toString(), null, owner, false, includeInternalDetails);
         }
         List<SimulationJobStatusPersistent> members = RunTasks.membersOfRun(tasks, latestRun);
-        return SimulationStatusMapper.toDto(simKey.toString(), RunTasks.toDomain(members), owner,
+        return SimulationStatusMapper.toDto(simKey.toString(), dataKey.toString(), RunTasks.toDomain(members), owner,
                 stopPending(pending, latestRun), includeInternalDetails);
     }
 

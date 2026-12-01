@@ -21,6 +21,7 @@ import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
 import org.vcell.util.document.VCellServerID;
 
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
@@ -35,6 +36,12 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>vcell-rest never writes job rows ({@code vc_simulationjob}). A v1 start or stop records a request in
  * {@code vc_simrunrequest}, and this site's sched carries it out on its next dispatch pass, with its own state
  * machine. While a request is pending, the v1 status reports it (docs/sched-run-request-proposal.md §3.8).
+ *
+ * <p><b>Child simulations</b> (docs/api-v2-run-control-design.md §2.9). A simulation whose {@code parentSimRef} names a
+ * parent with the same owner runs, and keeps its results, under the parent's key ({@link #dataSimulationKey}). v1's
+ * start, stop and status check the caller against the simulation it names, then act on and read that key, as the
+ * desktop does on the client ({@code SimulationInfo.getAuthoritativeVCSimulationIdentifier()}). v2 uses the same
+ * resolver.
  */
 @ApplicationScoped
 public class SimulationRestService {
@@ -48,6 +55,7 @@ public class SimulationRestService {
     /** The task id's low bits are a retry counter; a run is {@code taskID >> 4} (SimulationStatus task-id layout). */
     private static final int RUN_SHIFT = 4;
 
+    private final AgroalConnectionFactory connectionFactory;
     private final DatabaseServerImpl databaseServerImpl;
     private final AdminDBTopLevel adminDBTopLevel;
     /** The single admin check (AccessPolicy.isAdmin), shared with v2. */
@@ -78,6 +86,7 @@ public class SimulationRestService {
     @Inject
     public SimulationRestService(AgroalConnectionFactory agroalConnectionFactory, AccessPolicy accessPolicy) throws DataAccessException, SQLException {
         this.accessPolicy = accessPolicy;
+        this.connectionFactory = agroalConnectionFactory;
         databaseServerImpl = new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory());
         adminDBTopLevel = new AdminDBTopLevel(agroalConnectionFactory);
         bioModelRestService = new BioModelRestService(this, databaseServerImpl);
@@ -147,7 +156,8 @@ public class SimulationRestService {
 
     /**
      * Records a START request for this site's sched and returns an empty list; the job rows appear when sched
-     * accepts the request (proposal §3.8).
+     * accepts the request (proposal §3.8). The request is recorded on the simulation's data simulation (its same-owner
+     * parent, if it has one; design §2.9), the key its runs and results belong to.
      *
      * @throws ObjectNotFoundException if the simulation does not exist, or is deleted before the request is recorded
      * @throws ConflictWebException    {@value #PROBLEM_SIMULATION_RUNNING} when a run is active (on any site) or a
@@ -155,7 +165,7 @@ public class SimulationRestService {
      *                                 scan count is above {@code vcell.server.maxJobsPerScan}
      */
     public ArrayList<StatusMessage> startSimulation(String simId, User vcellUser) throws PermissionException, ObjectNotFoundException, DataAccessException, SQLException, ConflictWebException {
-        SimulationRep simRep = getAndCheckSimRep(simId, vcellUser);
+        SimulationRep simRep = dataSimulationRep(getAndCheckSimRep(simId, vcellUser));
         try {
             recordStartRequest(simRep, vcellUser, accessPolicy::isAdmin);
         } catch (RunRequestRefusedException e) {
@@ -205,13 +215,15 @@ public class SimulationRestService {
 
     /**
      * Cancels a pending start and records a STOP request for the simulation's latest run, whether or not it is
-     * active, so that sched also clears stray solver processes (proposal §3.8). Returns an empty list.
+     * active, so that sched also clears stray solver processes (proposal §3.8). Returns an empty list. Both act on the
+     * simulation's data simulation (design §2.9).
      *
      * @throws ObjectNotFoundException if the simulation does not exist, or is deleted before the request is recorded
      */
     public ArrayList<StatusMessage> stopSimulation(String simId, User vcellUser) throws PermissionException, ObjectNotFoundException, DataAccessException, SQLException {
         SimulationRep simRep = getAndCheckSimRep(simId, vcellUser);
-        KeyValue simKey = simRep.getKey();
+        // the runs are the data simulation's (design §2.9); the owner was checked on the simulation named
+        KeyValue simKey = dataSimulationKey(simRep.getKey());
 
         cancelPendingStarts(simKey, vcellUser);
         Integer latestRun = getLatestRun(databaseServerImpl.getSimulationStatus(simKey));
@@ -263,6 +275,41 @@ public class SimulationRestService {
         return databaseServerImpl.getSimulationRep(simKey);
     }
 
+    /**
+     * The key that holds the simulation's runs and results (docs/api-v2-run-control-design.md §2.9): its
+     * {@code parentSimRef} when that parent exists and has the same owner, else the simulation's own key (also when the
+     * simulation does not exist). The one resolver of v1 and v2 run control and status: access is decided on the
+     * simulation the caller named, and every effect and read then uses this key. One statement, by primary key; not
+     * cached (simulation rows never change, and a lookup costs what the cache would).
+     */
+    public KeyValue dataSimulationKey(KeyValue simKey) throws SQLException {
+        Object lock = new Object();
+        Connection con = connectionFactory.getConnection(lock);
+        try {
+            return DataSimulationDbDriver.dataSimulationKey(con, simKey);
+        } finally {
+            connectionFactory.release(con, lock);
+        }
+    }
+
+    /**
+     * The data simulation of {@code simRep} ({@link #dataSimulationKey}), read from the database: {@code simRep} itself
+     * when it has none.
+     *
+     * @throws ObjectNotFoundException if the data simulation was deleted meanwhile
+     */
+    public SimulationRep dataSimulationRep(SimulationRep simRep) throws DataAccessException, SQLException {
+        KeyValue dataKey = dataSimulationKey(simRep.getKey());
+        if (dataKey.equals(simRep.getKey())) {
+            return simRep;
+        }
+        SimulationRep dataRep = databaseServerImpl.getSimulationRep(dataKey);
+        if (dataRep == null) {
+            throw new ObjectNotFoundException("Simulation with key " + dataKey + " not found");
+        }
+        return dataRep;
+    }
+
     /** Every task of every job of the simulation (all runs), from the database; empty if it never ran. */
     public SimulationJobStatusPersistent[] readAllJobTasks(KeyValue simKey) throws DataAccessException, SQLException {
         SimulationJobStatusPersistent[] tasks = adminDBTopLevel.getSimulationJobStatusArray(simKey, true);
@@ -295,7 +342,8 @@ public class SimulationRestService {
      * or a newer run supersedes it. A {@code simulation-running} rejection means another run is going (it can have
      * been started between this start's check and its request, so the request's base already is that run): the
      * status is then the stored one, that run's, so a client follows it instead of failing.
-     * A simulation that never ran is {@code NEVER_RAN}, not an empty body.
+     * A simulation that never ran is {@code NEVER_RAN}, not an empty body. Everything is read from the simulation's data
+     * simulation (its same-owner parent, if it has one; design §2.9).
      *
      * @throws ObjectNotFoundException if the simulation is not one of the BioModel version's simulations
      */
@@ -313,6 +361,9 @@ public class SimulationRestService {
         if (bioModelSims == null || Arrays.stream(bioModelSims).noneMatch(simKey::equals)) {
             throw new ObjectNotFoundException("Simulation with key " + simKey + " not found");
         }
+        // The runs and results are the data simulation's (design §2.9): its same-owner parent, if it has one. Access
+        // was decided above on the BioModel and the simulation named.
+        simKey = dataSimulationKey(simKey);
         // Pending requests first, job rows second. Sched commits a new run's rows before it marks the START
         // ACCEPTED, so when no START is pending here, any run accepted since is visible to the read below. In
         // the other order a poll could read the previous run's COMPLETED, then miss a START accepted in between,

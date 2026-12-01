@@ -104,7 +104,7 @@ public class SimulationStatusMapperTest {
     public void noJobsNeverRan() {
         assertEquals(SimulationState.NEVER_RAN, SimulationStatusMapper.aggregate(List.of()).state());
         SimulationRunStatus dto = SimulationStatusMapper.toDto("301234567", null, false, true);
-        assertEquals(new SimulationRunStatus("301234567", SimulationState.NEVER_RAN, null, false, null), dto);
+        assertEquals(new SimulationRunStatus("301234567", "301234567", SimulationState.NEVER_RAN, null, false, null), dto);
         assertNull(SimulationStatusMapper.toDomain(dto), "RPC answers null for a simulation that never ran");
     }
 
@@ -170,8 +170,8 @@ public class SimulationStatusMapperTest {
                 new SimulationJob("301234567", "3", 2, "48", JobState.WAITING, "waiting to be dispatched", null, null,
                         null, t, null, null, null, false, "REL", null, null));
         // running while any job is active; the detail is the highest job's (completed), as SimulationStatus has it
-        SimulationRunStatus dto = new SimulationRunStatus("301234567", SimulationState.RUNNING, "completed", true,
-                new SimulationRun("301234567", "3", "4567", "jdoe", SimulationState.RUNNING, 3, false, t, true, jobs));
+        SimulationRunStatus dto = new SimulationRunStatus("301234567", "301234567", SimulationState.RUNNING, "completed", true,
+                new SimulationRun("301234567", "301234567", "3", "4567", "jdoe", SimulationState.RUNNING, 3, false, t, true, jobs));
         SimulationStatus domain = SimulationStatusMapper.toDomain(dto);
         assertEquals(dto, SimulationStatusMapper.toDto("301234567", domain, false, true));
         assertEquals(new SimulationStatusMapper.Aggregate(dto.state(), dto.detail(), dto.hasData()),
@@ -247,17 +247,41 @@ public class SimulationStatusMapperTest {
         assertEquals(SimulationStatusMapper.toDto(SIM_KEY.toString(), status, false, false).detail(), dto.detail());
 
         SimulationRunStatus neverRan = SimulationStatusMapper.toDto(SIM_KEY.toString(), null, null, false, true);
-        assertEquals(new SimulationRunStatus(SIM_KEY.toString(), SimulationState.NEVER_RAN, null, false, null), neverRan);
+        assertEquals(new SimulationRunStatus(SIM_KEY.toString(), SIM_KEY.toString(), SimulationState.NEVER_RAN, null, false, null), neverRan);
         assertNull(SimulationStatusMapper.toDomain(neverRan), "the desktop reads never-ran as RPC's null");
     }
 
     /** #5/#6: the statuses keep the order given, and an empty document has an empty list (never null). */
     @Test
     public void aDocumentsStatusesKeepTheirOrderAndMayBeEmpty() {
-        SimulationRunStatus a = new SimulationRunStatus("2", SimulationState.NEVER_RAN, null, false, null);
-        SimulationRunStatus b = new SimulationRunStatus("1", SimulationState.NEVER_RAN, null, false, null);
+        SimulationRunStatus a = new SimulationRunStatus("2", "2", SimulationState.NEVER_RAN, null, false, null);
+        SimulationRunStatus b = new SimulationRunStatus("1", "1", SimulationState.NEVER_RAN, null, false, null);
         assertEquals(List.of(a, b), SimulationStatusMapper.toStatusesDto(List.of(a, b)).statuses());
         assertEquals(List.of(), SimulationStatusMapper.toStatusesDto(List.of()).statuses());
+    }
+
+    /**
+     * Design §2.9: a child simulation's status names the child as {@code simulationId} (status and run) and the
+     * simulation whose jobs these are, its same-owner parent, as {@code dataSimulationId}; each job keeps the parent's
+     * key, where it ran. A never-ran status carries the data simulation the server resolved.
+     */
+    @Test
+    public void aChildsStatusNamesTheChildAndTheParentThatHoldsItsRuns() {
+        String child = "301234999";
+        SimulationStatus status = new SimulationStatus(new SimulationJobStatus[]{job(0, SchedulerStatus.COMPLETED, "done", true)});
+        SimulationRunStatus dto = SimulationStatusMapper.toDto(child, SIM_KEY.toString(), status, OWNER, false, true);
+        assertEquals(child, dto.simulationId());
+        assertEquals(SIM_KEY.toString(), dto.dataSimulationId());
+        assertEquals(child, dto.latestRun().simulationId());
+        assertEquals(SIM_KEY.toString(), dto.latestRun().dataSimulationId());
+        assertEquals(SIM_KEY.toString(), dto.latestRun().jobs().get(0).simulationId());
+
+        SimulationRunStatus neverRan = SimulationStatusMapper.toDto(child, SIM_KEY.toString(), null, OWNER, false, true);
+        assertEquals(new SimulationRunStatus(child, SIM_KEY.toString(), SimulationState.NEVER_RAN, null, false, null), neverRan);
+
+        SimulationRunStatus own = SimulationStatusMapper.toDto(SIM_KEY.toString(), status, OWNER, false, true);
+        assertEquals(own.simulationId(), own.dataSimulationId(), "a simulation with no parent holds its own runs");
+        assertEquals(own.simulationId(), own.latestRun().dataSimulationId());
     }
 
     @Test

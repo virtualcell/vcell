@@ -67,11 +67,11 @@ public class SimulationsJsonTest {
     public void runStatusRunsAndPagesRoundTrip() throws Exception {
         SimulationJob job = new SimulationJob("301234567", "3", 0, "48", JobState.RUNNING, "solving", "solving", 0.5,
                 null, T, T, T, null, true, "REL", null, null);
-        SimulationRunStatus status = new SimulationRunStatus("301234567", SimulationState.RUNNING, "solving", true,
-                new SimulationRun("301234567", "3", "4567", "jdoe", SimulationState.RUNNING, 1, false, T, true, List.of(job)));
+        SimulationRunStatus status = new SimulationRunStatus("301234567", "301234567", SimulationState.RUNNING, "solving", true,
+                new SimulationRun("301234567", "301234567", "3", "4567", "jdoe", SimulationState.RUNNING, 1, false, T, true, List.of(job)));
         assertEquals(status, roundTrip(status, SimulationRunStatus.class));
         SimulationRunStatuses statuses = new SimulationRunStatuses(List.of(status,
-                new SimulationRunStatus("301234568", SimulationState.NEVER_RAN, null, false, null)));
+                new SimulationRunStatus("301234568", "301234568", SimulationState.NEVER_RAN, null, false, null)));
         assertEquals(statuses, roundTrip(statuses, SimulationRunStatuses.class));
         SimulationJobPage page = new SimulationJobPage(List.of(new SimulationJobSummary("301234567", "Sim", "3", 0, "48",
                 JobState.COMPLETED, "completed", "Combined Stiff Solver (IDA/CVODE)", T, true, "REL",
@@ -84,19 +84,19 @@ public class SimulationsJsonTest {
 
     @Test
     public void runRequestsCarryTheirOutcome() throws Exception {
-        SimulationRunRequest pending = new SimulationRunRequest("401", "301234567", RunRequestKind.START,
+        SimulationRunRequest pending = new SimulationRunRequest("401", "301234567", "301234567", RunRequestKind.START,
                 RunRequestState.PENDING, null, null, T, null);
         assertEquals(pending, roundTrip(pending, SimulationRunRequest.class));
-        SimulationRunRequest accepted = new SimulationRunRequest("401", "301234567", RunRequestKind.START,
+        SimulationRunRequest accepted = new SimulationRunRequest("401", "301234567", "301234567", RunRequestKind.START,
                 RunRequestState.ACCEPTED, "4", null, T, T.plusSeconds(3));
         assertEquals(accepted, roundTrip(accepted, SimulationRunRequest.class));
-        SimulationRunRequest rejected = new SimulationRunRequest("402", "301234567", RunRequestKind.STOP,
+        SimulationRunRequest rejected = new SimulationRunRequest("402", "301234567", "301234567", RunRequestKind.STOP,
                 RunRequestState.REJECTED, "3", ProblemMapper.problem(ProblemType.WRONG_SITE,
                 "The run is on another VCell site.", null, null, null), T, T.plusSeconds(4));
         SimulationRunRequest read = roundTrip(rejected, SimulationRunRequest.class);
         assertEquals(rejected, read);
         assertEquals(ProblemType.WRONG_SITE, ProblemType.fromType(read.problem().type()));
-        SimulationRunRequest cancelled = new SimulationRunRequest("403", "301234567", RunRequestKind.START,
+        SimulationRunRequest cancelled = new SimulationRunRequest("403", "301234567", "301234567", RunRequestKind.START,
                 RunRequestState.CANCELLED, null, null, T, T.plusSeconds(1));
         assertEquals(cancelled, roundTrip(cancelled, SimulationRunRequest.class));
         assertNull(roundTrip(cancelled, SimulationRunRequest.class).problem(), "a cancelled start is not a failure");
