@@ -112,8 +112,9 @@ so times that the scheduler wrote and vcell-rest read, such as the submit and st
 shown and filtered five hours off. A login linked to more than one VCell account now gets a clear `403` from
 `/api/v2` instead of a server error. The event log store for `/api/v2` events is in place. The scheduler now also writes each simulation job's status change into the `/api/v2` event log, in the
 same transaction as the job row, and vcell-rest deletes events older than a day; nothing reads them until a later
-release adds the events endpoint. Desktop
-users should see no change.
+release adds the events endpoint. The desktop client can now start, stop and follow simulations through
+`/api/v2`, but only against a server that lists the `simulations.runs` feature group in `GET /api/v2/capabilities`,
+which no server does in this release, so it keeps using the RPC calls. Desktop users should see no change.
 
 ### Fixed
 - vcell-rest: run in America/New_York (`-Duser.timezone` and `TZ` in the image), so job and run times read from the
@@ -135,16 +136,46 @@ users should see no change.
   job every 30 s; transitions are never dropped. `vcell.eventlog.enabled` turns it off. (#2339)
 - vcell-rest: a cleanup job deletes this site's events older than 24 h every 15 minutes
   (`vcell.eventlog.cleanup.*`). (#2338)
+- Desktop client: a `/api/v2` run-control path behind `SimulationController` (step 8a). It is used only when
+  `GET /api/v2/capabilities` serves `core` and lists `simulations.runs`, decided once per connection; otherwise,
+  and against older servers, the desktop uses the RPC calls as before. With it on, start records a run request and
+  follows it to its run, stop stops the latest run, status reads use the v2 run status (including a child
+  simulation's `dataSimulationId`), and opening a BioModel or MathModel reads its simulations' run statuses in one
+  call. Updates are polled every 5 s until v2 events reach the desktop. Refusals keep RPC's messages; a start or
+  stop that fails without a clear answer is reported and not repeated. `-Dvcell.api.v2.runControl=v2` or `=rpc`
+  overrides the check, for developers. (#2341)
+- vcell-rest: the API area switch. `vcell.api.areas` (`VCELL_API_AREAS`, default `core,data`) names the `/api/v2`
+  areas a pod serves: `data` is `/api/v2/data/...`, `core` every other `/api/v2` path; `/api/v1` and `/api/v0` are
+  not gated. A request for an area the pod does not serve gets `404` (`about:blank`), a `WARN` line and the counter
+  `vcell_api_area_refused`. Every `/api/v2` response carries a `VCell-Api-Areas` header, for operations. No
+  deployment sets the switch yet, so every pod still serves both areas. (#2344)
+- vcell-rest health checks: `/q/health/ready` checks the application's database, and `/q/health/live` only the
+  process; the built-in data-source and messaging checks are off. (#2344)
+
+### Changed
+- `GET /api/v2/capabilities` lists the areas from `vcell.api.areas`, so it now answers `areas: ["core","data"]`
+  instead of `["core"]`. (#2344)
 
 ### Changed (build and CI)
 - API v2 Phase 3 groundwork, not used by any endpoint yet: dataset DTOs and mappers (#2342) and a characterization
   harness for the data service's answers (#2343). Docs: the Phase 4 database-families design decided (#2314).
+- API v2 Phase 4 groundwork, not used by any endpoint yet: document DTOs and mappers (access, curation state,
+  referencing documents, document geometries) and three problem types, `document-published` (409),
+  `curation-transition` (409) and `precondition-failed` (412) (#2348); characterization tests of today's RPC
+  document behaviour, a read-only count tool for the dev database that runs only when an operator enables it, and
+  the log queries for Phase 4's RPC methods, documented in the design (#2347).
 - Docs: the event log DDL recorded as applied; the time-zone requirement recorded as met. (this release)
 
 ### Notes for API consumers
 - Times in `/api/v2` job and run responses, and in the date filters, are now correct on dev; they were five hours off
   in 8.3.7.01.
 - `403 forbidden` can now be returned by the public `/api/v2` status reads, for a login linked to several accounts.
+- `GET /api/v2/capabilities` now lists `areas: ["core","data"]`; check for the area you need rather than
+  expecting `core` alone. Every `/api/v2` response has a `VCell-Api-Areas` header, which is for operations; clients
+  should use `/api/v2/capabilities`. (#2344)
+- The `Problem` schema's description lists three new problem types, `document-published`, `curation-transition` and
+  `precondition-failed`; no endpoint returns them yet. These descriptions are the only spec changes in this build;
+  the generated Java, Python and Angular clients were regenerated. (#2344, #2348)
 
 ## [8.3.7.01] - 2026-12-01
 

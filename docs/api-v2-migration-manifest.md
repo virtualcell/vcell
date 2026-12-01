@@ -69,3 +69,4 @@ deleted. Reviewers treat these rows as binding.
 | 2026-12-01 | Phase 5's feature group is `simulations.runs` | run-control §4.1 (#2340) |
 | 2026-12-01 | Step 7 reaches a site only after 3b and the `vc_announcement` DDL; steps 5–7 reach prod together, with the lead architect's permission | run-control §7 (#2340) |
 | 2026-12-01 | Known, accepted gaps are tracked by reference to issue #2321 | issue #2321, then the design each one belongs to |
+| 2026-12-01 | `VCELL_API_CURSOR_KEY` (the `/api/v2` paging-cursor key, #2357) is set per site from a sealed secret. Dev is done (vcell-fluxcd #72). Stage's key is committed but not applied, because stage's Flux kustomization has been failing since 2026-09-27. Prod gets its own key when #2357 reaches a prod release | database-families §2.8 (the cursor) or `RELEASING.md`, when #2357 reaches prod |
