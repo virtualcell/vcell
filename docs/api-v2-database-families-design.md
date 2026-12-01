@@ -739,3 +739,49 @@ Step 6 (dictionary and reactions) and step 8 (B8/B10 stubs) of the proposal are 
   B12, B13, B18) and the testing framework's (B5, B15–B17) stay until RPC retires (Phases 7–8), and then go without a
   v2 replacement, except `ModelGeometryOP` (#15/#16); the field-data orphan sweep goes with the B6 handler. Their
   tables and rows stay (§3).
+
+### 7.1 Step 1 results and how to repeat them
+
+_Built in step 1 (tests only, no production code). The test classes say what each check does._
+
+- **§5.3 tests** (`vcell-rest/.../v2/documents/SharingCharacterizationTest.java`, `@QuarkusTest` on PostgreSQL,
+  through `DatabaseServerImpl` as the RPC `db` handler calls it):
+  - **Partly applied list: confirmed.** The dialog's loop with one unknown name adds the other names, and a later
+    edit still runs its removals after an add failed. Step 3 adds the v2 side (nothing changes).
+  - **Cached VCML after a sharing change: stale.** After B19 and after B22 the `vc_biomodelxml` row stays, and every
+    reader, the new member included, is served the access of the save (private). `curate` deletes the row and the
+    next read regenerates it with the current access and flag. So §2.6 step 5 is a fix for VCML readers, not only a
+    precaution (access decisions never read the cached VCML: `docs/database-design-patterns.md`, "Cached VCML").
+- **Read-only counts on dev** (`vcell-server/.../modeldb/DatabaseFamiliesDevCountsTest.java`): hidden group members
+  and the versions that use them; versions shared with the support account (as a normal or a hidden member); cached
+  VCML older than a sharing change ((a) a lower bound from key order, always; (b) each cached row's own `<Version>`
+  compared with the version row, only with `VCELL_DEVDB_XMLCHECK=1`, because the database scans every cached CLOB);
+  the curators' backlog. Gated exactly as `DevDatabaseCountsTest` (#2343): never in CI, `vcell_dev` only, one
+  connection attempt, read-only transaction, `SELECT` only. Not yet run against dev: that waits for the lead
+  architect's go-ahead and password.
+
+  ```
+  VCELL_DEVDB_COUNTS=1 VCELL_DEVDB_URL=jdbc:oracle:thin:@//<host>:1521/<service> \
+  VCELL_DEVDB_USER=vcell_dev VCELL_DEVDB_PASSWORD='<from the lead architect>' [VCELL_DEVDB_XMLCHECK=1] \
+  mvn test -pl vcell-server -am -Dtest=DatabaseFamiliesDevCountsTest -Dsurefire.failIfNoSpecifiedTests=false
+  ```
+- **Telemetry: no new code.** The RPC line (`rpc call`, #2254; style §7.1) already carries `rpc.method`,
+  `user.name` and `user_agent.name`/`.version`. Those fields are in the JSON body, while `message` is Loki
+  structured metadata: select with `| message="rpc call"` (a line filter on the body misses lines) and parse with
+  `| json` (dots become underscores). Phase 4's RPC methods by method and client version on dev (the `loki-query`
+  skill sets up `logcli`; a query covers at most 30 days):
+
+  ```
+  logcli instant-query --now=<RFC3339Z> 'sum by (rpc_method, user_agent_name, user_agent_version)
+    (count_over_time({namespace="dev", container="api"} | message="rpc call" | json
+     | rpc_method=~"groupAddUser|groupRemoveUser|groupSetPrivate|groupSetPublic|curate|findReferences|doTestSuiteOP"
+     [30d]))'
+  ```
+
+  Add `user_name` to the `by` list to tell the test account and admins from ordinary users on `doTestSuiteOP`; the
+  line has no operation type, so `ModelGeometryOP` cannot be separated from the rest of B5. The curator path is the
+  vcell-rest line: `{namespace="dev"} | message="http request" | json | http_route=~".*/publications/.*"`.
+  **Read 2026-12-01:** dev has written the RPC line since 2026-11-28, 33 calls in all (`getPreferences`,
+  `getSimulationStatus`, `getSpecialUsers`, from developers' 8.3.5–8.3.7 desktops). **None of the Phase 4 methods
+  was called**, and no publication route was. Prod's release does not write the line yet, so the numbers that
+  decide retiring the RPC handlers (Phases 7–8) start when it does.
