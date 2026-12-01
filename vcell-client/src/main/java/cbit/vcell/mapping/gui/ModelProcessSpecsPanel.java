@@ -296,7 +296,7 @@ private void initConnections() throws java.lang.Exception {
 				if(spss == null) {
 					continue;
 				}
-				spss.paintSelf(g);
+				spss.paintCentered(g, this);
 			}
 		}
 	};
