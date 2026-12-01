@@ -125,6 +125,7 @@ export class SimulationDataService implements SimulationDataServiceInterface {
         // authentication (openId) required
         localVarCredential = this.configuration.lookupCredential('openId');
         if (localVarCredential) {
+            localVarHeaders = localVarHeaders.set('Authorization', 'Bearer ' + localVarCredential);
         }
 
         let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;

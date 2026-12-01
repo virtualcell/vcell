@@ -18,6 +18,7 @@ Returns the curation state of this MathModel version: 'current', 'archived' or '
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -36,6 +37,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -94,6 +97,7 @@ Returns the geometry of this MathModel version when it is spatial: its id, name 
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -112,6 +116,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -170,6 +176,7 @@ Sets the curation state of this MathModel version. The owner may move it from 'c
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -188,6 +195,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:

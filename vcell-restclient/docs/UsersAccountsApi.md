@@ -37,6 +37,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         UsersAccountsApi apiInstance = new UsersAccountsApi(defaultClient);
         try {
@@ -104,6 +107,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         UsersAccountsApi apiInstance = new UsersAccountsApi(defaultClient);
         try {
@@ -173,6 +179,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         UsersAccountsApi apiInstance = new UsersAccountsApi(defaultClient);
         String after = "after_example"; // String | The cursor to continue from: nextCursor of the previous answer, exactly as received. Omit it to start at the head of the log.
@@ -248,6 +257,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         UsersAccountsApi apiInstance = new UsersAccountsApi(defaultClient);
         String after = "after_example"; // String | The cursor to continue from: nextCursor of the previous answer, exactly as received. Omit it to start at the head of the log.
@@ -325,6 +337,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         UsersAccountsApi apiInstance = new UsersAccountsApi(defaultClient);
         org.vcell.api.dto.users.Preferences orgVcellApiDtoUsersPreferences = new org.vcell.api.dto.users.Preferences(); // org.vcell.api.dto.users.Preferences | 
@@ -399,6 +414,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         UsersAccountsApi apiInstance = new UsersAccountsApi(defaultClient);
         org.vcell.api.dto.users.Preferences orgVcellApiDtoUsersPreferences = new org.vcell.api.dto.users.Preferences(); // org.vcell.api.dto.users.Preferences | 
