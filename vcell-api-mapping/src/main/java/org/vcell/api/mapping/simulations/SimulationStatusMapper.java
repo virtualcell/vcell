@@ -9,6 +9,7 @@ import org.vcell.api.dto.simulations.JobState;
 import org.vcell.api.dto.simulations.SimulationJob;
 import org.vcell.api.dto.simulations.SimulationRun;
 import org.vcell.api.dto.simulations.SimulationRunStatus;
+import org.vcell.api.dto.simulations.SimulationRunStatuses;
 import org.vcell.api.dto.simulations.SimulationState;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
@@ -140,6 +141,30 @@ public final class SimulationStatusMapper {
             return new SimulationRunStatus(simulationId, SimulationState.NEVER_RAN, null, false, null);
         }
         return new SimulationRunStatus(simulationId, run.state(), status.getDetails(), status.getHasData(), run);
+    }
+
+    /**
+     * Domain to wire: a simulation's run status, as {@link #toDto(String, SimulationStatus, boolean, boolean)}, with the
+     * owner given by the caller (the server reads it from the database, never from the request).
+     *
+     * @param simulationId           the simulation
+     * @param status                 the aggregate of its latest run's jobs (P5-1a); null when it never ran
+     * @param owner                  the simulation's owner, with id and name (unused when it never ran)
+     * @param stopRequested          true while a stop of the latest run is pending
+     * @param includeInternalDetails true only for the owner and administrators (compute host, batch job id)
+     */
+    public static SimulationRunStatus toDto(String simulationId, SimulationStatus status, User owner, boolean stopRequested,
+                                            boolean includeInternalDetails) {
+        if (jobStatuses(status).isEmpty()) {
+            return new SimulationRunStatus(simulationId, SimulationState.NEVER_RAN, null, false, null);
+        }
+        SimulationRun run = toRunDto(status, owner, stopRequested, includeInternalDetails);
+        return new SimulationRunStatus(simulationId, run.state(), status.getDetails(), status.getHasData(), run);
+    }
+
+    /** Domain to wire: the run statuses of a document's simulations (#5, #6), in the order given. */
+    public static SimulationRunStatuses toStatusesDto(List<SimulationRunStatus> statuses) {
+        return new SimulationRunStatuses(List.copyOf(statuses));
     }
 
     /**
