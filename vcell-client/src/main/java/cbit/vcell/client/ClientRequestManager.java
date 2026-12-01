@@ -3967,12 +3967,15 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 	}
 
 	public void openDocument(VCDocumentType documentType, DocumentWindowManager requester) {
-		/* trying to open from database; called by DocumentWindow */
+		/* called by DocumentWindow: File > Open > BioModel / MathModel from the database, or Local / Import from a file */
 		// get an info first
 		VCDocumentInfo documentInfo = null;
 		try {
-			documentInfo = getMdiManager().getDatabaseWindowManager().selectDocument(documentType, requester,
-					"Open " + ModelPickerDialog.typeName(documentType), "Open");
+			DatabaseWindowManager databaseWindowManager = this.getMdiManager().getDatabaseWindowManager();
+			// a local file is chosen in the file dialog; the database picker can't list one
+			documentInfo = VCDocumentType.EXTERNALFILE_DOC == documentType
+					? databaseWindowManager.selectDocument(documentType, requester)
+					: databaseWindowManager.selectDocument(documentType, requester, "Open " + ModelPickerDialog.typeName(documentType), "Open");
 			// check whether request comes from a blank, unchanged document window; if so,
 			// open in same window, otherwise in a new window
 			boolean inNewWindow = isDifferentFromBlank(documentType, requester.getVCDocument());
