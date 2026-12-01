@@ -750,7 +750,7 @@ public final Field ownerRef   = new Field("ownerRef",   SQLDataType.integer,    
 public final Field serverID   = new Field("serverID",   SQLDataType.varchar2_20,   "NOT NULL");        // site, as vc_simulationjob
 public final Field eventType  = new Field("eventType",  SQLDataType.varchar2_64,   "NOT NULL");
 public final Field subject    = new Field("subject",    SQLDataType.varchar2_255,  "NOT NULL");        // "simulations/123/jobs/0"
-public final Field payload    = new Field("payload",    SQLDataType.clob_text,     "NOT NULL");        // the event DTO as JSON
+public final Field payload    = new Field("payload",    SQLDataType.varchar_4000,  "NOT NULL");        // the event body as JSON, <= 4,000 bytes
 public final Field insertDate = new Field("insertDate", SQLDataType.date,          "NOT NULL");        // database clock
 ```
 
@@ -760,14 +760,14 @@ Generated DDL (via `AdminCli db-create-script`; Oracle by hand for production):
 -- PostgreSQL (init.sql, generated section)
 CREATE TABLE vc_eventlog(id bigint PRIMARY KEY, ownerRef bigint REFERENCES vc_userinfo(id) ON DELETE CASCADE,
     serverID varchar(20) NOT NULL, eventType varchar(64) NOT NULL, subject varchar(255) NOT NULL,
-    payload text NOT NULL, insertDate timestamp NOT NULL);
+    payload varchar(4000) NOT NULL, insertDate timestamp NOT NULL);
 CREATE INDEX eventlog_owner_id ON vc_eventlog(ownerRef, id);
 CREATE INDEX eventlog_insertdate ON vc_eventlog(insertDate);
 
 -- Oracle (production migration)
 CREATE TABLE vc_eventlog(id NUMBER PRIMARY KEY, ownerRef NUMBER REFERENCES vc_userinfo(id) ON DELETE CASCADE,
     serverID VARCHAR2(20) NOT NULL, eventType VARCHAR2(64) NOT NULL, subject VARCHAR2(255) NOT NULL,
-    payload CLOB NOT NULL, insertDate DATE NOT NULL);
+    payload VARCHAR2(4000) NOT NULL, insertDate DATE NOT NULL);
 CREATE INDEX eventlog_owner_id ON vc_eventlog(ownerRef, id);
 CREATE INDEX eventlog_insertdate ON vc_eventlog(insertDate);
 ```
@@ -782,8 +782,10 @@ CREATE INDEX eventlog_insertdate ON vc_eventlog(insertDate);
 - **Composite index.** `SQLCreateAllTables.createIndex` (`:51-80`) takes one column; it gets a
   multi-column overload. Oracle indexes rows with a `NULL` `ownerRef` in `(ownerRef, id)` because `id` is
   never null, so announcements (`ownerRef IS NULL`) are found through the same index.
-- **Payload.** JSON, written with the DTO module's own Jackson mapper. Payloads are below 4,000 bytes in
-  practice, so Oracle keeps them in the row.
+- **Payload.** JSON, written with the DTO module's own Jackson mapper. **`VARCHAR2(4000)`, bounded by the writer**
+  (lead architect, 2026-12-01, #2334; not a CLOB): the store refuses a payload over 4,000 bytes of UTF-8 as a lost
+  event, and sched (3b) truncates the event's message (about 2,000 characters, then a final byte-length check) so the
+  serialized event fits. The job row keeps its own 4,000-character `statusMsg`.
 - **`serverID`** keeps sites apart, as the site-scoped JMS topics do today.
 - **No foreign key to `vc_simulation`.** `subject` is text, so deleting a simulation never waits on, or
   cascades into, the log; a row lives at most a day.
@@ -1072,7 +1074,7 @@ request, and sched carries it out. Built in step 2 (2c #2302 moved v1 and delete
   invisible.
 - **Cleanup** deletes only rows past retention, in batches.
 - **Oracle.** The DDL and the poll and cleanup queries run against Oracle in the existing `Oracle_IT`
-  group, so `DATE` precision, CLOB payloads and the `NULL`-in-composite-index plan are tested where
+  group, so `DATE` precision, the 4,000-byte payload limit and the `NULL`-in-composite-index plan are tested where
   production runs. `db-compare-schema` passes on dev.
 - **Volume measurement** before the release: on dev, rows per minute of `simulation-job` events under a
   real parameter scan, at progress intervals of 5 s and 30 s. Recorded in this document; it decides the

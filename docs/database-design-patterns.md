@@ -636,10 +636,21 @@ step 3a (#2334); nothing writes or reads it until 3b (sched) and 3c (cleanup)._
   event reaches `vc_simulation.ownerRef` whatever user the status names, and a simulation deleted meanwhile inserts
   nothing (no foreign key to `vc_simulation`, so never ORA-02291). Other writers pass an explicit owner, or `NULL`
   for every user.
-- **The payload is a CLOB, bound as one on Oracle.** In the select list of `INSERT ... SELECT` a character bind is a
-  `VARCHAR2` capped at 32,767 bytes (ORA-01461), so `EventLogDbDriver` binds it with `setClob` on Oracle.
+- **The payload is `VARCHAR2(4000)`, bounded by the writer** (the lead architect's decision, 2026-12-01: CLOBs are
+  expensive when not needed). `EventLogDbDriver` refuses a payload over 4,000 **bytes** of UTF-8 before any SQL runs
+  (`EventPayloadTooLargeException`); in a status write that is a lost event like any other. Bytes, not characters:
+  Oracle's `VARCHAR2(4000)` counts bytes, PostgreSQL's `varchar(4000)` counts characters, so without the check a
+  multi-byte payload would be accepted by PostgreSQL and refused by Oracle (ORA-12899). The writer (3b) truncates the
+  event's message so the serialized event fits.
 - **Sites stay apart.** The poll filters on `serverID`, and the cleanup deletes only its own site's rows
   (`eventlog_site_insertdate`), so dev's retention never deletes prod's events.
+- **One time zone for every writer and the cleaner: America/New_York.** `insertDate` is the database's
+  `current_timestamp` in the writer's session time zone, stored as a zone-less wall-clock time; the cleanup cutoff is
+  bound as a wall-clock time in the cleaner's JVM zone; both JDBC drivers take the session zone from the JVM's default.
+  So all writers (sched, and later the export pod and vcell-rest) and the cleaner (vcell-rest) must run with the JVM
+  time zone America/New_York, or retention is off by the offset (`EventLogSqlTest` shows it). **Not met yet:** on dev
+  on 2026-12-01 the `rest` pod runs UTC and `sched` runs America/New_York, with no `TZ` set anywhere. To be fixed in
+  the deployment before 3b and 3c reach a site.
 
 ## Shared-database DDL log
 
@@ -1026,8 +1037,11 @@ The event log's table, its two indexes and the grant (`docs/sched-event-log-prop
 `UserTable`; SQL: `EventLogDbDriver`; row-and-event writes: `AdminDBTopLevel`; tests: `EventLogSqlTest` (Oracle_IT,
 Oracle and PostgreSQL) and `EventLossLogTest` (Fast). `init.sql` is regenerated.
 
-- `eventlog_owner_id (ownerRef, id)`: the poll by owner after an id, and the foreign key (rule 3). Oracle indexes a
-  row with a `NULL` `ownerRef` in it because `id` is never null.
+- **`payload` is `VARCHAR2(4000)`, not `CLOB`, by the lead architect's decision (2026-12-01):** CLOBs are expensive
+  when not needed, and events are bounded by their writer. The driver refuses a payload over 4,000 bytes of UTF-8
+  before it reaches the database ("Event log" above).
+- `eventlog_owner_id (ownerRef, id)`: indexes the foreign key (rule 3), and is meant for the poll by owner. The
+  rehearsal's plan for the current poll does not use it (below); step 7's reader revisits that.
 - `eventlog_site_insertdate (serverID, insertDate)`: the cleanup, which deletes only its own site's rows. This
   replaces design §3.1's `insertDate` index (proposal §3.1, first departure).
 
@@ -1036,16 +1050,18 @@ extra tables. The one foreign key cascades and is indexed (rule 3), so deleting 
 never refused or blocked by them. There is no foreign key to `vc_simulation`. The indexes are built on an empty
 table, so plain builds (prod is 19c SE2: no `ONLINE`). **Apply before any image with step 3b (sched writes events) or
 3c (the cleanup job) reaches a site.** An image with 3b that arrives first does no harm: every event insert fails,
-is rolled back to its savepoint and logged, and the status writes commit (proposal §3.7).
+is rolled back to its savepoint and logged, and the status writes commit (proposal §3.7). **Before 3b and 3c reach a
+site, every writer and the cleaner must run in America/New_York** ("Event log" above); on dev today `rest` runs UTC.
 
-Rehearsed 2026-12-01 on `gvenzl/oracle-free:23-slim-faststart` (banner: Oracle AI Database 26ai Free Release
-23.26.4.0.0) as SYSDBA with `FREEPDB1`: stand-ins owned by `VCELL` (`vc_userinfo`; `vc_simulation` with prod's
-non-cascading `ownerRef` key; `newSeq`), `vcell_role`, and a `vcell_service` holding only that role, with the README's
-logon trigger. Free 23 has Enterprise features, so it cannot show an SE2-only failure; the script uses only plain
-`CREATE TABLE` / `CREATE INDEX` / `GRANT` / `DROP TABLE` and PL/SQL valid on 19c.
-- **Apply**, exit 0: created `VC_EVENTLOG` (owned by `VCELL`, tablespace `USERS`), `EVENTLOG_OWNER_ID (OWNERREF, ID)`
-  and `EVENTLOG_SITE_INSERTDATE (SERVERID, INSERTDATE)`, all `VALID`; the foreign key to `VC_USERINFO` with
-  `DELETE_RULE CASCADE`; `SELECT`, `INSERT`, `UPDATE`, `DELETE` to `VCELL_ROLE`.
+Rehearsed 2026-12-01 (again, after the change to `VARCHAR2(4000)`) on `gvenzl/oracle-free:23-slim-faststart`
+(banner: Oracle AI Database 26ai Free Release 23.26.4.0.0) as SYSDBA with `FREEPDB1`: stand-ins owned by `VCELL`
+(`vc_userinfo`; `vc_simulation` with prod's non-cascading `ownerRef` key; `newSeq`), `vcell_role`, and a
+`vcell_service` holding only that role, with the README's logon trigger. Free 23 has Enterprise features, so it
+cannot show an SE2-only failure; the script uses only plain `CREATE TABLE` / `CREATE INDEX` / `GRANT` / `DROP TABLE`
+and PL/SQL valid on 19c.
+- **Apply**, exit 0: created `VC_EVENTLOG` (owned by `VCELL`, tablespace `USERS`, `PAYLOAD VARCHAR2(4000) NOT NULL`),
+  `EVENTLOG_OWNER_ID (OWNERREF, ID)` and `EVENTLOG_SITE_INSERTDATE (SERVERID, INSERTDATE)`, all `VALID`; the foreign
+  key to `VC_USERINFO` with `DELETE_RULE CASCADE`; `SELECT`, `INSERT`, `UPDATE`, `DELETE` to `VCELL_ROLE`.
 - **Re-apply**, exit 0: skipped all three, grant repeated.
 - **As `vcell_service`** (session user `VCELL_SERVICE`, current schema `VCELL`): the job-event `INSERT ... SELECT` with
   `newSeq.NEXTVAL` took the owner from `vc_simulation` (1 row each), and 0 rows, no error, for a missing simulation;
@@ -1053,8 +1069,10 @@ logon trigger. Free 23 has Enterprise features, so it cannot show an SE2-only fa
   the cleanup `DELETE` ran. A prod-style delete of user 1 (its simulations first, then the user) succeeded and
   removed its events; user 2's event and the announcement stayed.
 - **Plans**, 50,500 rows with statistics: the poll is an `INDEX RANGE SCAN` of the primary key on `id > :afterId`
-  under `COUNT STOPKEY`, filtering owner and site (cheap for a cursor near the head; the reader's plan is step 7's to
-  check); the cleanup batch is a range scan of `EVENTLOG_SITE_INSERTDATE` joined to a full scan of the table.
+  under `COUNT STOPKEY`, with owner and site as filters, not `eventlog_owner_id` (cheap for a cursor near the head,
+  costly far back; step 7's reader revisits it). The cleanup batch (`DELETE ... WHERE id IN (SELECT ... FETCH FIRST
+  n)`) is two full scans of the table with a hash semi-join (with the CLOB column it had used
+  `EVENTLOG_SITE_INSERTDATE` for the inner query); 3c revisits it.
 - **Undo**, exit 0: dropped `VC_EVENTLOG`, remaining 0. Run again: `absent`, exit 0.
 - **Apply after the undo** (the dropped table in the recycle bin) created all three again. After dropping
   `EVENTLOG_SITE_INSERTDATE` by hand (a run that stopped part-way), the apply skipped the table and the first index and
@@ -1070,6 +1088,7 @@ Run as SYSDBA inside the `oracle-database` container (rule 4):
 -- (rehearsal: FREEPDB1). docs/database-design-patterns.md, "Shared database", rule 4; docs/sched-event-log-proposal.md §3.1.
 -- Re-runnable: the table and each index are created only if absent (by name, owner VCELL); the grant is idempotent.
 -- Plain CREATE INDEX on a new, empty table (prod is 19c SE2: no ONLINE).
+-- payload is VARCHAR2(4000), not CLOB, by the lead architect's decision (2026-12-01): writers bound events to 4,000 bytes.
 WHENEVER SQLERROR EXIT FAILURE ROLLBACK
 SET LINESIZE 200
 ALTER SESSION SET CONTAINER = &1;
@@ -1111,7 +1130,7 @@ BEGIN
     || ' serverID varchar2(20) NOT NULL,'
     || ' eventType varchar2(64) NOT NULL,'
     || ' subject varchar2(255) NOT NULL,'
-    || ' payload CLOB NOT NULL,'
+    || ' payload VARCHAR2(4000) NOT NULL,'
     || ' insertDate date NOT NULL)');
   create_if_absent('INDEX', 'EVENTLOG_OWNER_ID',
     'CREATE INDEX VCELL.eventlog_owner_id ON VCELL.vc_eventlog(ownerRef, id)');
@@ -1155,7 +1174,8 @@ Undo (`vc_eventlog_undo_sysdba.sql`, same route), only before any image with 3b 
 -- Undo of vc_eventlog_apply_sysdba.sql, as SYSDBA:  sqlplus / as sysdba @/tmp/vc_eventlog_undo_sysdba.sql ORCLPDB1
 -- (rehearsal: FREEPDB1). Only before any image that writes or reads vc_eventlog reaches a site (step 3b, 3c, 7).
 -- Drops the table (its indexes, foreign key and grants go with it), only if it exists; run again, it reports it absent.
--- DROP TABLE without PURGE: the table goes to the recycle bin and can be restored with FLASHBACK TABLE.
+-- DROP TABLE without PURGE: the table goes to the recycle bin. Restoring it with FLASHBACK TABLE ... TO BEFORE DROP
+-- loses the foreign key to vc_userinfo and the index names (they keep their BIN$ names); re-run the apply instead.
 WHENEVER SQLERROR EXIT FAILURE ROLLBACK
 ALTER SESSION SET CONTAINER = &1;
 SET SERVEROUTPUT ON
