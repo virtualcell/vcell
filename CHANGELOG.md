@@ -16,6 +16,131 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 _(Release-manager scratchpad. Populated at release-cut time.)_
 
+## [8.3.7.04] - 2026-12-01
+
+**Highlights.** VCell can now import and run SED-ML archives whose models are VCell's own VCML export. Each such
+model is converted to SBML before import, so the desktop import and the command-line runner handle it as SBML, and the
+reports keep the archive's ids and VCML units. The same work fixes SBML export of simulation overrides in two cases:
+parameters of applications or reactions whose names contain a period, and overrides written with KMOLE. Sharing
+reuses an existing group only when its members match exactly. On dev, `/api/v2` gains its first `data` endpoint
+(a dataset's metadata), the documents that use a geometry or field data, and the geometries of a BioModel or MathModel.
+The scheduler's write of a job-status event now has a 2 s query timeout. Before deploying, note that the paging
+cursors need `VCELL_API_CURSOR_KEY` set per site (see Notes for API consumers).
+
+### Added
+- SED-ML import of VCML sources: a referenced VCML document with no simulations (VCell's own VCML export payload,
+  `*_sedml.vcml`) is converted to SBML before import (`VcmlSourceConversion`, called from `SedMLImporter.initialize`,
+  so the desktop import and the CLI both use it). The application named by the model's `#fragment` (or the only one)
+  is exported as `SEDMLExporter` exports it. Every VCML target (model changes, `computeChange` and functional-range
+  variables, `setValue`s, data generator variables) is rewritten to the SBML target the exporter writes for the same
+  entity, including the XPaths of archives written by earlier exporters. Values are converted to SBML units, and data
+  generators are converted back, so reports keep the archive's VCML units; all ids are unchanged. A referenced VCML
+  document *with* simulations is still read as VCML, as before. VCML MathModel sources, applications that SBML export
+  rejects (rule-based, SpringSaLaD, membrane potential), structural XML changes on VCML and unmatched targets fail with
+  the model and target named. (#2306)
+- `/api/v2` dataset metadata: `GET /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info` (`getDatasetInfo`,
+  new tag `Simulation data`, feature group `data.dataset-info` in area `data`). It returns one job's saved times,
+  variables and stored functions, and which other outputs exist. A never-started child simulation reads its same-owner
+  parent's results, and `dataSimulationId` says which one answered. Readers are the owner, administrators, members of a
+  group a linking document is shared with, and anyone when a public document links it; anyone else gets `404
+  not-found`. A login with no linked account reads as anonymous. `404 no-results` means no job row or no `hasData`,
+  and storage is not read. The strong `ETag` is `resultsVersion`, every answer has `Cache-Control: private, no-cache`,
+  and a matching `If-None-Match` answers `304` without reading the metadata. It reproduces the legacy data server's
+  recorded answers (#2343) for every fixture except the FEniCSx bundle. (#2352)
+- `/api/v2` references: `GET /api/v2/geometries/{geometryId}/referencing-documents`
+  (`listGeometryReferencingDocuments`, new tag `Geometries`) and `GET
+  /api/v2/field-data/{fieldDataId}/referencing-documents` (`listFieldDataReferencingDocuments`, new tag `Field data`),
+  feature group `documents.references`. They list the BioModel applications and MathModels that use the object,
+  newest first, from one SQL query per page that gives the same rows as the RPC `findReferences` walk. Versions the
+  caller cannot read are left out instead of failing the call, and `GET` never deletes anything. Sign-in with a linked
+  account is required. A geometry is listed for whoever can read it; field data for its owner and administrators only,
+  through a new `AccessPolicy.canReadFieldData`. (#2357)
+- `/api/v2` document geometries: `GET /api/v2/biomodels/{bioModelId}/geometries` (`listBioModelGeometries`) and `GET
+  /api/v2/mathmodels/{mathModelId}/geometries` (`listMathModelGeometries`), feature group `documents.geometries`,
+  sign-in optional. They list the spatial geometry of each application, or the MathModel's geometry, for whoever can
+  read the version. (#2357)
+
+### Changed
+- Sharing: sharing reuses an existing group only when its members match exactly. When no group matches, a new group
+  is created, as before. Applies to the RPC `groupAddUser` and `groupRemoveUser`; `groupSetPublic` and
+  `groupSetPrivate` are unchanged. No DDL. (#2356)
+- Scheduler: the insert of a job's `simulation-job` event has a query timeout, `vcell.eventlog.insertTimeoutSeconds`
+  (`VCELL_EVENTLOG_INSERTTIMEOUTSECONDS`), default 2 s; 0 means none, and a negative or unreadable value falls back to
+  2. A timeout is handled like any other event failure: rolled back to the savepoint, counted in the loss log, and the
+  status write commits. On Oracle the timeout interrupts a lock wait only when out-of-band breaks reach the database;
+  otherwise the insert waits as it did before. Sched's path to the shared database has not been measured. The job-row
+  SQL and the state machine are unchanged. (#2358)
+- `/api/v2`: a path that matches no endpoint answers `404` with `type: about:blank`, not `not-found`, which is kept
+  for missing objects (P5-10). `featureGroups` in `GET /api/v2/capabilities` is now sorted. (#2352)
+
+### Fixed
+- SBML export of overrides of application parameters (species, structure mapping and application parameters) and
+  kinetics parameters whose application or reaction name contains a period. `BioModel.getIdentifiableObject` split
+  the names on `.`, so the lookup failed, and a unit-system change then renamed the override without converting it
+  (for example, a membrane density of 270000 molecules/µm² was written as 270000 µmol/dm²). A `VCID` now keeps the
+  names that locate its entity apart, by role. The string form saved in documents is unchanged. (#2306)
+- SBML export of overrides and parameter-scan values that use KMOLE: they are written as the evaluated number.
+  Before, they were written as a `computeChange` over a KMOLE variable, which import dropped. (#2306)
+- SED-ML import (SBML too): a `computeChange` sets its own target, not the last variable its math reads; a task on a
+  doubly derived model (A ← B ← C) keeps B's changes; model-resolution errors name the model and its source. (#2306)
+
+### Changed (build and CI)
+- `SEDMLExporterSBMLTest` compares each override by value, in the round-tripped constant's unit. Before, a renamed
+  override fell back to a math comparison that did not compare values. The known faults of `biomodel_83446023` and
+  `biomodel_18894555` are removed, since both now pass. New `VcmlSourceConversionTest` and `BioModelVCIDTest`, and an
+  opt-in test of the Lee EGFR archive (`-Dvcell.test.leeOmex=...`). `tools/omex-census/` is a census of OMEX archives
+  against the convertible SED-ML/SBML subset. Six vcell-core sources (`BioModel`, `ModelUnitConverter`, `VCID`, and
+  jlibsedml's `Model`, `UniformRange`, `VectorRange`) changed from CRLF to LF line endings. (#2306)
+- Tests: `GroupExactMembersSqlTest` (`Oracle_IT`, Oracle and PostgreSQL) and `SharingGroupReuseTest` (#2356);
+  `ReferencingDocumentsSqlTest` (`Oracle_IT`, equivalence with the RPC walk on both engines), `ReferencingDocumentsResourceTest`
+  and `CursorCodecTest` (#2357); `DatasetInfoResourceTest`, `DatasetInfoAnonymousOffTest`, `DatasetInfoEquivalenceTest`
+  and `NoRouteProblemTest`, plus the count-1 and count-2b breakdowns in `DevDatabaseCountsTest` (#2352); a slow-insert
+  check in `SchedEventLogSqlTest` (#2358).
+- Docs: the 8.3.7.02 CHANGELOG entry completed (#2341, #2344, #2347, #2348), the 8.2 release notes brought up to
+  8.3.7.03, the `VCELL_API_CURSOR_KEY` per-site decision in the manifest, and the Phase 4 dev counts recorded (#2359).
+  The curator workflow decided: the owner archives first, then the curator publishes, and the publish rule stays as
+  built (#2360). Group reuse in `database-design-patterns.md` and the database-families design (#2356); the event
+  insert timeout in the sched event-log proposal (#2358); the dataset-metadata design step 6 and style guide §9.3
+  (#2352); the walk-vs-SQL decision and the RPC `findReferences` finding in the database-families design (#2357).
+
+### Notes for API consumers
+- New `/api/v2` endpoints, all in the generated Java, Python and Angular clients:
+  - feature group `data.dataset-info` (area `data`): `getDatasetInfo`, with schemas `DatasetInfo`, `DatasetVariable`,
+    `DatasetOutputs`, `ResultsFormat`, `VariableKind` and `FunctionOrigin`. Its errors: `400 validation-failed`
+    (`invalid-id`), `401`, `403` for a login linked to several accounts, `404 not-found` or `no-results`, and `503`
+    with `Retry-After: 30`. The generated Java client reports `304` as an `ApiException` with code 304.
+  - feature group `documents.references`: `listGeometryReferencingDocuments` and `listFieldDataReferencingDocuments`,
+    with schemas `ReferencingDocumentPage`, `ReferencingDocument` and `DocumentKind`. Paged by `limit` (1–500, default
+    100) and `cursor`. Cursors are opaque and integrity-protected: pass `nextCursor` back exactly as received, until it
+    is null. A cursor not issued for that listing gets `400 validation-failed` (`invalid-cursor`). Each request
+    examines a bounded number of rows (4 × max(`limit`, 100)), so a page can hold fewer items than `limit`, or none,
+    and still have a `nextCursor`. Anonymous callers get `401`, and a login with no linked account `403
+    account-not-linked`.
+  - feature group `documents.geometries`: `listBioModelGeometries` and `listMathModelGeometries`, with schemas
+    `DocumentGeometries` and `DocumentGeometry`.
+- Nullable fields: in `ReferencingDocumentPage`, `nextCursor` is null on the last page, and `hasUnlinkedReferences`
+  and `unreadableCount` are given only to the object's owner and administrators and are null for anyone else.
+  `unreadableCount` counts the left-out versions on this page. `applicationName` (in `ReferencingDocument` and
+  `DocumentGeometry`) is null for a MathModel, and `DatasetVariable.domain` and `error` may be null. As in every
+  `/api/v2` DTO, a null field is left out of the JSON.
+- `GET /api/v2/capabilities` now also lists `data.dataset-info`, `documents.references` and `documents.geometries`,
+  sorted. An unknown `/api/v2` path is `404` `about:blank`; `not-found` now always means a missing object.
+- Configuration:
+  - `vcell.api.data.anonymous` (`VCELL_API_DATA_ANONYMOUS`), default `true`: anonymous callers may read public
+    datasets; private ones stay `404`. When it is `false`, anonymous callers and logins with no linked account get
+    `401 not-authenticated` with `WWW-Authenticate: Bearer`, before the path is validated. The value is logged at
+    startup. Dev and stage use the default. **Production keeps it off until rate limits exist (D-20): set
+    `VCELL_API_DATA_ANONYMOUS=false` in vcell-fluxcd's prod config before any prod release carries this endpoint.**
+  - `vcell.api.cursor.key` (`VCELL_API_CURSOR_KEY`): base64 of at least 32 random bytes, the same on every rest
+    replica, from a sealed secret per site in `kustomize/config/<site>/rest.env`. Unset, vcell-rest logs an ERROR and
+    uses a per-process key, so a cursor works only on the pod that issued it, until it restarts. A value that is not
+    base64, or is shorter than 32 bytes, makes the cursor endpoints fail. The key is read when the cursor code is
+    first used (an `@ApplicationScoped` bean), so look for the ERROR after the first listing request, not at startup. Dev is set (vcell-fluxcd #72). Stage's key is committed but not
+    applied, because stage's Flux kustomization has been failing since 2026-09-27. Prod needs its own key before a
+    prod release carries #2357.
+  - `vcell.eventlog.insertTimeoutSeconds` (`VCELL_EVENTLOG_INSERTTIMEOUTSECONDS`, sched), default 2 (above).
+- No `/api/v1/` schema changes in this build.
+
 ## [8.3.7.03] - 2026-12-01
 
 **Highlights.** Curators: publishing a publication's models through the website or `/api/v1` now requires each
