@@ -180,11 +180,12 @@ public class SchedEventLogSqlTest {
 
 		// Out-of-band breaks off, in each way they can be: the JDBC cancel then goes in band, and the server may act on
 		// it only after the lock is released. None of them may ever fail a status write.
-		if (reachable(oracle.getHost(), oracle.getMappedPort(1521))) {
+		String mappedRoute = loginThrough(mapped);
+		if (mappedRoute == null) {
 			checks.with(oracleFactory(mapped, false))
 					.aLockHeldPastTheTimeoutNeverFailsTheStatusWrite("the mapped port (a forwarded route on Docker Desktop)", 3001);
 		} else {
-			System.out.println("ORACLE: the mapped-port check SKIPPED: the mapped port is unreachable from here (a JVM in a container)");
+			System.out.println("ORACLE: the mapped-port check SKIPPED: " + mappedRoute);
 		}
 		checks.with(oracleFactory(url, true))
 				.aLockHeldPastTheTimeoutNeverFailsTheStatusWrite("client " + DISABLE_OOB + "=true", 3002);
@@ -205,6 +206,23 @@ public class SchedEventLogSqlTest {
 					.aTimeoutRacingTheInsertNeverFailsAStatusWrite("out-of-band breaks on", 30_000, 700, 2_600);
 		} else {
 			System.out.println("ORACLE: race check with out-of-band breaks on SKIPPED: no direct route to the container");
+		}
+	}
+
+	/**
+	 * Null if a session can log on through {@code url}, else why not. The mapped port is unreachable from a JVM in a
+	 * container, and on a Linux host (CI) it goes through Docker's userland proxy, through which a logon fails with
+	 * ORA-03113 once the server has out-of-band breaks on (measured 2026-12-01; on Docker Desktop it logs on).
+	 */
+	private static String loginThrough(String url) {
+		java.net.URI uri = java.net.URI.create(url.substring(url.indexOf("//")));
+		if (!reachable(uri.getHost(), uri.getPort())) {
+			return "the port is unreachable from here (a JVM in a container)";
+		}
+		try (Connection ignored = oracleFactory(url, false).open()) {
+			return null;
+		} catch (SQLException e) {
+			return "no logon through it: " + e.getMessage().lines().findFirst().orElse("");
 		}
 	}
 
