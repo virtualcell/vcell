@@ -2,7 +2,7 @@
 
 Status: **decided 2026-12-01** (lead architect: the §7.1 defaults DM-1 to DM-23; Q-1 and Q-3 decided; Q-2 open, it
 concerns FEniCSx bundles only and waits on the hosted field viewer's option). Built so far (§8): steps 1
-(characterization, #2343), 2 (the area switch, #2344), 3 (#2315), 4 (DTOs and mappers, #2342) and 5 (data store, #2345); the rest is not. It designs the first group of plan Phase 3
+(characterization, #2343), 2 (the area switch, #2344), 3 (#2315), 4 (DTOs and mappers, #2342), 5 (data store, #2345) and 6 (the dataset-info endpoint, step 6 PR, not merged until the §6.4 counts are recorded); the rest is not. It designs the first group of plan Phase 3
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5), **Dataset metadata** (RPC D1, D2,
 D3, D14, D19, D23, D24, and the metadata part of D25), and the **area runtime switch** that D-22 decided
 ("API areas, one image configured at run time"), which every Phase 3 group depends on. It follows
@@ -384,7 +384,7 @@ process.
 
 | Mechanism | What it does |
 |---|---|
-| **Area gate** (one `@PreMatching` JAX-RS filter in `org.vcell.restq.v2`) | maps `/api/v2/data/…` to `data` and every other `/api/v2/…` path to `core`. A request for an area the pod does not serve gets `404` with `type: about:blank` (the same answer Phase 5's P5-10 specifies for a path no resource matches; that general no-route answer is not built yet and comes with step 6, §8), a `WARN` log line with the area, and a counter, so a misrouted request fails loudly and is visible. `/api/v1` and `/api/v0` paths are not gated |
+| **Area gate** (one `@PreMatching` JAX-RS filter in `org.vcell.restq.v2`) | maps `/api/v2/data/…` to `data` and every other `/api/v2/…` path to `core`. A request for an area the pod does not serve gets `404` with `type: about:blank` (the same answer Phase 5's P5-10 specifies for a path no resource matches, built with step 6, §8), a `WARN` log line with the area, and a counter, so a misrouted request fails loudly and is visible. `/api/v1` and `/api/v0` paths are not gated |
 | **`VCell-Api-Areas` response header** | the gate adds the areas the pod serves (`core,data`) to **every** `/api/v2` response, problems included, so operations can see which pod answered. It is for operations only: clients decide by `GET /api/v2/capabilities` (D-16, #2297; §5.1), whose `areas` `CapabilitiesService` reports from the same `vcell.api.areas` |
 | **Data-area beans** | `@ApplicationScoped`, so Quarkus creates them on first use: a core-only pod never builds the `DataSetControllerImpl`, its `Cachetable` or the worker pool. At startup, when `data` is enabled, required settings (the simulation-storage roots) are checked and a missing one fails startup with a clear message |
 | **Background work** | each consumer and scheduler checks its own runtime setting. Data-only pods turn off rest's AMQP consumer `subscriber-opt-status` (`mp.messaging.incoming.subscriber-opt-status.enabled=false`; the `enabled` attribute of SmallRye Reactive Messaging, verified on Quarkus 3.5.2 in §8 step 2) |
@@ -704,14 +704,14 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
 | 3 | Access policy (results) | **Done in #2315**: this design uses `AccessPolicy.canReadResults` as merged. Its indexes were checked on 2026-12-01: prod already had equivalents (`VC_BIOMODELSIM_SIMREF`, `VC_MATHMODELSIM_SIMREF`, `VC_SIMULATION_PRNTSIMREF`), so nothing was created (`docs/database-design-patterns.md` DDL log; #2332) | done |
 | 4 | DTOs and mappers | **Built in #2342**: `org.vcell.api.dto.data`, `no-results` in the catalogue (and `ProblemMapper`: a plain `DataAccessException`, §5.1), `org.vcell.api.mapping.data` (`DatasetInfoMapper`, `DatasetVariableMapper`) with round trips; style guide amendments (§10.3 field data, DM-17; §10.4 for Q-1 (A) with the same-owner condition of §2.8, which #2279 already carried, plus Q-3). No endpoint, so the spec changes only in the `Problem` description. Shape defaults taken: below | ~500 |
 | 5 | Data store | the data-area bean (`DataSetControllerImpl` + `Cachetable`), worker pool, timeout → 503, storage readiness, resolution (§2.7 steps 2-5), the `DatasetInfo` cache. **Built (step 5 PR)**: `org.vcell.restq.v2.data` (`SimulationDataStore`, `SimulationStorage`, `DataStorageWorkers`, `StorageReadiness`, `ResolvedDataset`) and `ServiceUnavailableException` (`Retry-After` on the problem response). No endpoint. Defaults taken, and what was left as is: below | ~600 |
-| 6 | Dataset info endpoint | #1 with access-matrix, error, 304 and equivalence tests; regenerated spec and clients; add the feature group `data.dataset-info` (area `data`) to `/api/v2/capabilities`; the `/api/v2` no-route answer (Phase 5 P5-10: `about:blank` 404 for a path no resource matches, `not-found` kept for missing objects), not built before this step | ~700 |
+| 6 | Dataset info endpoint | #1 with access-matrix, error, 304 and equivalence tests; regenerated spec and clients; add the feature group `data.dataset-info` (area `data`) to `/api/v2/capabilities`; the `/api/v2` no-route answer (Phase 5 P5-10: `about:blank` 404 for a path no resource matches, `not-found` kept for missing objects), not built before this step. **Built (step 6 PR)**: `DatasetInfoResource`, P5-10 in `ProblemResponses`; defaults taken: below | ~700 |
 | 7 | Desktop | facade switch for D1, D2, D3, D14, D24; capability via D-16's `GET /api/v2/capabilities` (#2297: the `data` area and `data.dataset-info`); 404 final; ETag revalidation; facade tests | ~500 |
 | 8 | Field-data info | #2 and its tests; `FieldDataWindowManager` through the facade; add the feature group `data.field-data-info` (area `data`) to `/api/v2/capabilities` | ~300 |
 | 9 | pyvcell (its repository) | spec, `get_dataset_info`, `export_n5` with real times, variables and job index | ~200 |
 
 - **Step 2 as built (2026-12-01).** The gate answers a refused area before routing; a path of a served area that
-  matches no endpoint still gets the framework's no-route `404` (today `not-found`; P5-10's `about:blank` for it is
-  not built), so the `WARN` line and the counter, not the body, tell a misrouted request apart. The channel
+  matches no endpoint got the framework's no-route `404` (then `not-found`; P5-10's `about:blank` for it came with
+  step 6), so the `WARN` line and the counter, not the body, tell a misrouted request apart. The channel
   attribute `mp.messaging.incoming.subscriber-opt-status.enabled=false` works on vcell-rest's Quarkus 3.5.2
   (SmallRye Reactive Messaging 4.10.2): the pod starts with the `@Incoming` method present and the channel absent
   (`DataAreaOnlyTest`). Two built-in health checks are turned off: Quarkus's data-source check, which checks both
@@ -809,6 +809,29 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
       not read both answer `404 not-found` with identical bodies, but the second also runs the access query, so it is
       slower. Existence is not revealed by the body; the timing difference is a database round trip and is accepted
       (as in Phase 5's reads).
+- **Step 6's defaults** (step 6 PR; **not to merge until the §6.4 dev counts are recorded**):
+  - **The anonymous switch** `vcell.api.data.anonymous` is `true` in `application.properties` (§3.5); production sets
+    `VCELL_API_DATA_ANONYMOUS=false` in vcell-fluxcd (a separate PR, with the lead architect's permission). Switched
+    off, an anonymous caller **and an unlinked login** (anonymous here, DM-15) get `401 not-authenticated`, checked
+    before the path is validated; a linked user is unaffected.
+  - **Path validation:** `simulationId` a database key (`SimulationIds`), `jobIndex` `0` or up to 9 digits with no
+    leading zero; anything else `400 validation-failed`, code `invalid-id`, field named.
+  - **`If-None-Match`** is compared weakly (RFC 9110 §13.1.2), as a list, and `*` matches any dataset that resolves
+    and has results files. A conditional request costs `resultsVersion` (database steps and `stat`s); when it does not
+    match, `datasetInfo` computes the version again (a second set of `stat`s, no second read).
+  - **`ETag` and `Cache-Control: private, no-cache`** are on `200` and `304`; problem responses carry neither.
+  - **`/api/v2/capabilities`' `featureGroups` is now sorted**, as the record documents (it was a `Map.of` order).
+  - **P5-10:** a `404` for a request that matched no resource method (RESTEasy Reactive's no-route answer, no target
+    on the request context) is `about:blank`, in `ProblemResponses`; a `404` an endpoint throws stays a catalogue type.
+    v1 is untouched (an unknown `/api/v1` path answers `500` through v1's catch-all, as before).
+  - **The generated Java client** throws `ApiException` with code `304` for a revalidated read (it treats any non-2xx
+    as an error); step 7's facade handles that code.
+  - **Equivalence (§6.2)** is `DatasetInfoEquivalenceTest` against #2343's recordings: every fixture through the store
+    and a JSON round trip, the finite volume one also over HTTP; D3 compared as a set; the FEniCSx bundle left out
+    (Q-2). The D1/D3 function-kind allowance (step 4) is in the comparison, but **no recorded fixture has a function
+    stored with an unknown type**, so it is exercised only by a synthetic check.
+  - **The spec's tag list** puts `Simulation data` after `Admin` (tags appear in scan order; nothing orders them as
+    style §5.1 proposes). Left for a separate change.
 - **Step 2 can ship before any data endpoint; step 3 is done** (#2315). Phase 5 step 5's endpoints #2 and #4–#6
   use the same `AccessPolicy.canReadResults` ([`api-v2-run-control-design.md`](api-v2-run-control-design.md)
   §7 row 5).
