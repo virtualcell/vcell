@@ -55,8 +55,11 @@ public class FieldDataReferencingDocumentsResource {
                     + "desktop. Versions the caller cannot read are left out and counted in 'unreadableCount' (on "
                     + "this page). 'hasUnlinkedReferences' is true when no saved version uses the field data but "
                     + "stored math left by earlier edits still refers to it, which keeps it from being deleted until "
-                    + "the daily cleanup; this call deletes nothing. Paged: pass 'nextCursor' back as 'cursor' until "
-                    + "it is null. Callable by the field data's owner and administrators; anyone else gets 404 "
+                    + "the daily cleanup; this call deletes nothing. Paged: pass 'nextCursor' back as 'cursor' until it is null. Each request examines a bounded "
+                    + "number of rows, so a page can hold fewer items than 'limit', even none, and still have a "
+                    + "'nextCursor'. Cursors are opaque and integrity-protected; one that was not issued for "
+                    + "this list is refused with 400 (invalid-cursor). Callable by the field data's owner "
+                    + "and administrators; anyone else gets 404 "
                     + "(not-found), as for field data that does not exist. Requires a signed-in user with a linked "
                     + "VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account "
                     + "403 (account-not-linked).")
@@ -85,7 +88,7 @@ public class FieldDataReferencingDocumentsResource {
             @QueryParam("limit") String limit,
             @Parameter(description = "The page to read: 'nextCursor' of the previous page, exactly as received. "
                     + "Omit it for the first page.",
-                    schema = @Schema(type = SchemaType.STRING, example = "cjF8MjAyNi0xMS0zMFQxNDowNXwyMDEyMzQ1Njd8MjAxMjM0NTY5"))
+                    schema = @Schema(type = SchemaType.STRING, example = "q3v9WkS0bX2pV7cN1eRj8fT4yH6mL0aZ5uQ2iO9gD3sKwE7rY1tB4nC8xM6hJ2vF0lP5zA9"))
             @QueryParam("cursor") String cursor) throws DataAccessException {
         return referencingDocumentsService.forFieldData(callers.requireLinkedUser(securityIdentity), fieldDataId, limit, cursor);
     }

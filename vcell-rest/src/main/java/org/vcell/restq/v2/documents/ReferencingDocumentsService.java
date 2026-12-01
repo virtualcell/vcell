@@ -22,6 +22,7 @@ import org.vcell.api.mapping.documents.ReferencingDocumentMapper;
 import org.vcell.api.mapping.documents.ReferencingDocumentQueryMapper;
 import org.vcell.api.mapping.simulations.SimulationIds;
 import org.vcell.restq.db.AgroalConnectionFactory;
+import org.vcell.restq.v2.CursorCodec;
 import org.vcell.restq.v2.problems.ProblemException;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.KeyValue;
@@ -39,17 +40,22 @@ import org.vcell.util.document.User;
  *   <li><b>Rows.</b> The flattened query ({@link ReferencingDocumentsQuery}) gives every referencing (document version,
  *       application) in key order; each row is shown only when the caller can read its document version
  *       ({@link AccessPolicy#canReadBioModel} / {@link AccessPolicy#canReadMathModel}). The others are left out, not
- *       fatal (today the whole RPC call fails), and counted.</li>
- *   <li><b>{@code unreadableCount}</b> counts the rows left out on this page: those after the cursor and before the
- *       page's last row, or up to the end on the last page. Rows left out after a full page's last row belong to the
- *       next page, which may then be empty with a count. Given to the object's owner and administrators only; null for
+ *       fatal (today the whole RPC call fails).</li>
+ *   <li><b>A bounded scan.</b> One request examines at most {@link #scanBudget} rows ({@value #SCAN_FACTOR} ×
+ *       max(limit, {@value #MIN_SCAN}): 400 to 2,000). A page ends when it holds {@code limit} items or the budget is
+ *       spent; it can then hold fewer items than asked for, even none, and still carry a cursor.</li>
+ *   <li><b>The cursor</b> is the last <em>examined</em> row's key, sealed by
+ *       {@link CursorCodec} (opaque and integrity-protected) and bound to this listing, so only a cursor this server
+ *       issued for this object opens.</li>
+ *   <li><b>{@code unreadableCount}</b> counts the rows left out among those this request examined. With the cursor
+ *       above, the pages' counts add up to the total. Given to the object's owner and administrators only; null for
  *       anyone else (§2.5).</li>
- *   <li><b>The cursor</b> is the last <em>returned</em> row's key, never a left-out row's, so it discloses nothing
- *       the caller was not shown. {@code nextCursor} is set when the page is full and another row, readable or not,
- *       follows.</li>
- *   <li><b>{@code hasUnlinkedReferences}</b> (today's dialog rule, design §2.8 and step 2's default): true only when
- *       no row at all uses the object, readable or not, and something still refers to it (a dependant of a geometry;
- *       for field data, a math description that links it).</li>
+ *   <li><b>{@code hasUnlinkedReferences}</b> (today's dialog rule, design §2.8): true only when no row at all uses the
+ *       object, readable or not, and something still refers to it (a dependant of a geometry; for field data, a math
+ *       description that links it). Given to the owner and administrators only, like the count; null for anyone else,
+ *       since for them it would tell rows they cannot see from none.</li>
+ *   <li><b>No connection is held while {@link AccessPolicy} runs</b> (it takes its own on a cache miss): each read
+ *       takes a connection, reads, and returns it before the rows are checked.</li>
  *   <li><b>No write.</b> The RPC field-data path deletes the caller's unlinked rows before it searches; this never
  *       does (P4-10).</li>
  * </ul>
@@ -59,96 +65,148 @@ public class ReferencingDocumentsService {
 
     private static final Logger lg = LogManager.getLogger(ReferencingDocumentsService.class);
 
+    /** The scan budget is this many times the larger of {@code limit} and {@link #MIN_SCAN}. */
+    static final int SCAN_FACTOR = 4;
+    static final int MIN_SCAN = 100;
+
     private final AgroalConnectionFactory connectionFactory;
+    private final CursorCodec cursorCodec;
 
     @Inject
     AccessPolicy accessPolicy;
 
-    public ReferencingDocumentsService(AgroalConnectionFactory connectionFactory) {
+    /** Tests only: a smaller scan budget, so a test can reach it with a few rows; null for the rule above. */
+    private volatile Integer scanBudgetOverride;
+
+    public ReferencingDocumentsService(AgroalConnectionFactory connectionFactory, CursorCodec cursorCodec) {
         this.connectionFactory = connectionFactory;
+        this.cursorCodec = cursorCodec;
     }
 
     /** #13: the document versions that use geometry {@code geometryId}; {@code caller} is the linked user. */
     public ReferencingDocumentPage forGeometry(User caller, String geometryId, String limit, String cursor) throws DataAccessException {
-        long key = validate("geometryId", geometryId, limit, cursor);
+        long key = validId("geometryId", geometryId, limit);
+        ReferencingDocumentQueryMapper.Position start = openCursor(cursor, Target.GEOMETRY, key);
         if (!accessPolicy.canReadGeometry(caller, new KeyValue(geometryId))) {
             throw new ProblemException(ProblemType.NOT_FOUND, "No geometry " + geometryId + " that you can read.");
         }
-        return page(caller, Target.GEOMETRY, key, limit, cursor);
+        return page(caller, Target.GEOMETRY, key, ReferencingDocumentQueryMapper.limitOf(limit), start);
     }
 
     /** #14: the document versions that use field data {@code fieldDataId}; {@code caller} is the linked user. */
     public ReferencingDocumentPage forFieldData(User caller, String fieldDataId, String limit, String cursor) throws DataAccessException {
-        long key = validate("fieldDataId", fieldDataId, limit, cursor);
+        long key = validId("fieldDataId", fieldDataId, limit);
+        ReferencingDocumentQueryMapper.Position start = openCursor(cursor, Target.FIELD_DATA, key);
         if (!accessPolicy.canReadFieldData(caller, new KeyValue(fieldDataId))) {
             throw new ProblemException(ProblemType.NOT_FOUND, "No field data " + fieldDataId + " that you can read.");
         }
-        return page(caller, Target.FIELD_DATA, key, limit, cursor);
+        return page(caller, Target.FIELD_DATA, key, ReferencingDocumentQueryMapper.limitOf(limit), start);
     }
 
-    private static long validate(String idName, String id, String limit, String cursor) {
+    /** At most this many rows are examined for one page of {@code limit} items. */
+    int scanBudget(int limit) {
+        Integer override = scanBudgetOverride;
+        return override != null ? override : SCAN_FACTOR * Math.max(limit, MIN_SCAN);
+    }
+
+    /** Tests only. */
+    void overrideScanBudget(Integer budget) {
+        this.scanBudgetOverride = budget;
+    }
+
+    private static long validId(String idName, String id, String limit) {
         List<FieldError> errors = new ArrayList<>(SimulationIds.validate(idName, id));
-        errors.addAll(ReferencingDocumentQueryMapper.validate(limit, cursor));
+        errors.addAll(ReferencingDocumentQueryMapper.validateLimit(limit));
         if (!errors.isEmpty()) {
             throw new ProblemException(ProblemType.VALIDATION_FAILED, "Some parameters are not valid.", errors);
         }
         return Long.parseLong(id);
     }
 
-    private ReferencingDocumentPage page(User caller, Target target, long key, String limitParam, String cursor)
-            throws DataAccessException {
-        int limit = ReferencingDocumentQueryMapper.limitOf(limitParam);
-        ReferencingDocumentQueryMapper.Position start = cursor == null ? null : ReferencingDocumentQueryMapper.decodeCursor(cursor);
+    /** The listing a cursor is bound to: the endpoint's object kind and key. */
+    private static String context(Target target, long key) {
+        return "referencing-documents|" + target + "|" + key;
+    }
+
+    private ReferencingDocumentQueryMapper.Position openCursor(String cursor, Target target, long key) {
+        if (cursor == null) {
+            return null;
+        }
+        try {
+            return ReferencingDocumentQueryMapper.decodeCursor(cursorCodec.open(cursor, context(target, key)));
+        } catch (IllegalArgumentException e) {
+            throw new ProblemException(ProblemType.VALIDATION_FAILED, "Some parameters are not valid.",
+                    List.of(ReferencingDocumentQueryMapper.invalidCursor()));
+        }
+    }
+
+    private ReferencingDocumentPage page(User caller, Target target, long key, int limit,
+                                         ReferencingDocumentQueryMapper.Position start) throws DataAccessException {
+        // owner or admin: decided before any connection of this request is taken
+        boolean entitled = accessPolicy.isAdmin(caller);
+        if (!entitled) {
+            KeyValue owner = read(con -> ReferencingDocumentsQuery.ownerOf(con, target, key));
+            entitled = owner != null && owner.equals(caller.getID());
+        }
+        int budget = scanBudget(limit);
         ReferencingDocumentsQuery.Position after = start == null ? null
                 : new ReferencingDocumentsQuery.Position(start.savedAt(), start.documentId(), start.applicationId());
+        List<ReferencingDocument> items = new ArrayList<>();
+        int unreadable = 0;
+        int examined = 0;
+        boolean more = false;
+        while (true) {
+            // one more row than still fits in the page and the budget, so a full page also tells whether rows follow
+            int fetch = Math.min(limit - items.size(), budget - examined) + 1;
+            ReferencingDocumentsQuery.Position from = after;
+            ReferencingDocumentsQuery.Batch batch = read(con -> ReferencingDocumentsQuery.page(con,
+                    connectionFactory.getDatabaseSyntax(), target, key, from, fetch));
+            // the connection is back in the pool: the access checks below may take their own
+            for (ReferencingDocumentsQuery.Row row : batch.rows()) {
+                if (items.size() == limit || examined == budget) {
+                    more = true; // a row follows a full page or a spent budget: the next page starts there
+                    break;
+                }
+                examined++;
+                after = row.position();
+                if (readable(caller, row)) {
+                    items.add(toDto(row));
+                } else {
+                    unreadable++;
+                }
+            }
+            // the database's own count decides the end: a duplicated link row is one row here but two there
+            if (more || batch.rawCount() < fetch) {
+                break;
+            }
+        }
+        Boolean hasUnlinked = null;
+        if (entitled) {
+            boolean anyRow = examined > 0 || (start != null
+                    && !read(con -> ReferencingDocumentsQuery.page(con, connectionFactory.getDatabaseSyntax(), target, key, null, 1))
+                    .rows().isEmpty());
+            hasUnlinked = !anyRow && read(con -> ReferencingDocumentsQuery.hasDependants(con, target, key));
+        }
+        String nextCursor = more
+                ? cursorCodec.seal(ReferencingDocumentQueryMapper.encodeCursor(new ReferencingDocumentQueryMapper.Position(
+                after.savedAt(), after.documentId(), after.applicationId())), context(target, key))
+                : null;
+        return new ReferencingDocumentPage(List.copyOf(items), nextCursor, hasUnlinked, entitled ? unreadable : null);
+    }
+
+    private interface Read<T> {
+        T apply(Connection con) throws SQLException;
+    }
+
+    /** One short read on its own pooled connection, returned before the caller goes on. */
+    private <T> T read(Read<T> work) throws DataAccessException {
         Object lock = new Object();
         Connection con = null;
         try {
             con = connectionFactory.getConnection(lock);
-            List<ReferencingDocument> items = new ArrayList<>();
-            ReferencingDocumentsQuery.Row lastReturned = null;
-            int unreadable = 0;
-            int examined = 0;
-            boolean more = false;
-            // read in batches of one more row than still fits, so a full page also tells whether another row follows
-            while (true) {
-                int fetch = limit - items.size() + 1;
-                List<ReferencingDocumentsQuery.Row> batch = ReferencingDocumentsQuery.page(con, connectionFactory.getDatabaseSyntax(),
-                        target, key, after, fetch);
-                for (ReferencingDocumentsQuery.Row row : batch) {
-                    if (items.size() == limit) {
-                        more = true; // a row follows a full page; it is the next page's first, readable or not
-                        break;
-                    }
-                    examined++;
-                    after = row.position();
-                    if (readable(caller, row)) {
-                        items.add(toDto(row));
-                        lastReturned = row;
-                    } else {
-                        unreadable++;
-                    }
-                }
-                if (more || batch.size() < fetch) {
-                    break; // the page is full, or no row is left
-                }
-                // the batch was used up by rows the caller cannot read: read on
-            }
-            boolean hasUnlinked = false;
-            if (examined == 0 && start == null) {
-                // no row at all uses the object; does anything still refer to it?
-                hasUnlinked = ReferencingDocumentsQuery.hasDependants(con, target, key);
-            } else if (examined == 0) {
-                hasUnlinked = ReferencingDocumentsQuery.page(con, connectionFactory.getDatabaseSyntax(), target, key, null, 1).isEmpty()
-                        && ReferencingDocumentsQuery.hasDependants(con, target, key);
-            }
+            T result = work.apply(con);
             con.commit();
-            String nextCursor = more && lastReturned != null
-                    ? ReferencingDocumentQueryMapper.encodeCursor(new ReferencingDocumentQueryMapper.Position(
-                    lastReturned.position().savedAt(), lastReturned.position().documentId(), lastReturned.position().applicationId()))
-                    : null;
-            Integer unreadableCount = mayCount(caller, target, con, key) ? unreadable : null;
-            return new ReferencingDocumentPage(List.copyOf(items), nextCursor, hasUnlinked, unreadableCount);
+            return result;
         } catch (SQLException e) {
             throw new DataAccessException("listing the referencing documents failed: " + e.getMessage(), e);
         } finally {
@@ -165,15 +223,6 @@ public class ReferencingDocumentsService {
     private boolean readable(User caller, ReferencingDocumentsQuery.Row row) throws DataAccessException {
         KeyValue doc = row.documentKey();
         return row.bioModel() ? accessPolicy.canReadBioModel(caller, doc) : accessPolicy.canReadMathModel(caller, doc);
-    }
-
-    /** {@code unreadableCount} is given to the object's owner and administrators only (§2.5). */
-    private boolean mayCount(User caller, Target target, Connection con, long key) throws SQLException, DataAccessException {
-        if (accessPolicy.isAdmin(caller)) {
-            return true;
-        }
-        KeyValue owner = ReferencingDocumentsQuery.ownerOf(con, target, key);
-        return owner != null && owner.equals(caller.getID());
     }
 
     private static ReferencingDocument toDto(ReferencingDocumentsQuery.Row row) {

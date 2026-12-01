@@ -1,0 +1,52 @@
+package org.vcell.restq.v2;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.util.Base64;
+import java.util.Optional;
+
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+/** {@link CursorCodec}: opaque, integrity-protected cursors bound to their listing, under a configured key. */
+@Tag("Fast")
+public class CursorCodecTest {
+
+    static final String KEY = Base64.getEncoder().encodeToString("0123456789abcdef0123456789abcdef".getBytes());
+    static final String OTHER_KEY = Base64.getEncoder().encodeToString("fedcba9876543210fedcba9876543210".getBytes());
+
+    @Test
+    public void aCursorOpensOnlyForItsListingUnderTheSameKey() {
+        CursorCodec codec = new CursorCodec(Optional.of(KEY));
+        String plain = "r1|2026-03-08T02:30|201234567|201234569";
+        String cursor = codec.seal(plain, "list|GEOMETRY|5");
+        assertFalse(cursor.contains("201234567"), "opaque");
+        assertEquals(plain, codec.open(cursor, "list|GEOMETRY|5"));
+        assertEquals(plain, new CursorCodec(Optional.of(KEY)).open(cursor, "list|GEOMETRY|5"), "another replica with the same key");
+        assertNotEquals(cursor, codec.seal(plain, "list|GEOMETRY|5"), "a fresh nonce every time");
+        assertThrows(IllegalArgumentException.class, () -> codec.open(cursor, "list|GEOMETRY|6"), "another listing");
+        assertThrows(IllegalArgumentException.class, () -> new CursorCodec(Optional.of(OTHER_KEY)).open(cursor, "list|GEOMETRY|5"));
+        for (int i = 0; i < cursor.length(); i++) {
+            char c = cursor.charAt(i);
+            String altered = cursor.substring(0, i) + (c == 'A' ? 'B' : 'A') + cursor.substring(i + 1);
+            assertThrows(IllegalArgumentException.class, () -> codec.open(altered, "list|GEOMETRY|5"), "altered at " + i);
+        }
+        for (String bad : new String[]{"", "x", "!!!", cursor.substring(0, 20), "A".repeat(CursorCodec.MAX_CURSOR_LENGTH + 1),
+                Base64.getUrlEncoder().withoutPadding().encodeToString(plain.getBytes())}) {
+            assertThrows(IllegalArgumentException.class, () -> codec.open(bad, "list|GEOMETRY|5"), bad);
+        }
+    }
+
+    @Test
+    public void aConfiguredKeyMustBeBase64OfThirtyTwoBytes() {
+        assertThrows(IllegalStateException.class, () -> new CursorCodec(Optional.of("not base64 !")));
+        assertThrows(IllegalStateException.class, () -> new CursorCodec(Optional.of(Base64.getEncoder().encodeToString(new byte[31]))));
+        // unset: a random key for this process only (logged as an ERROR); its cursors still round-trip here
+        CursorCodec fallback = new CursorCodec(Optional.empty());
+        assertEquals("p", fallback.open(fallback.seal("p", "c"), "c"));
+        assertThrows(IllegalArgumentException.class, () -> new CursorCodec(Optional.empty()).open(fallback.seal("p", "c"), "c"));
+    }
+}

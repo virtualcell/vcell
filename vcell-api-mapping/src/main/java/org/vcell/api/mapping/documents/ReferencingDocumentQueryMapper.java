@@ -1,10 +1,8 @@
 package org.vcell.api.mapping.documents;
 
-import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
@@ -16,11 +14,11 @@ import org.vcell.api.dto.problem.FieldError;
  * {@code GET /api/v2/field-data/{fieldDataId}/referencing-documents} (docs/api-v2-database-families-design.md §2.2;
  * docs/api-style-guide.md §1.2: {@code limit} + {@code cursor}), and the opaque cursor.
  *
- * <p><b>The cursor</b> holds the last returned row's key {@code (savedAt, documentId, applicationId)}: the version
- * date as the database's local wall-clock time, the document version's key and the application's key (0 for a
- * MathModel row). It is base64url text with a version prefix; clients never build or parse one. It only ever holds
- * a row the caller was given, never one it could not read, and it is a position, not a permission: every page is
- * filtered for the caller again.
+ * <p><b>The cursor's position</b> is the last examined row's key {@code (savedAt, documentId, applicationId)}: the
+ * version date as the database's local wall-clock time, the document version's key and the application's key (0 for
+ * a MathModel row), as text with a version prefix ({@link #encodeCursor}). The server seals that text before it
+ * leaves (vcell-rest's {@code CursorCodec}: opaque and integrity-protected), so clients never see, build or parse it.
+ * A position is not a permission: every page is filtered for the caller again.
  */
 public final class ReferencingDocumentQueryMapper {
 
@@ -48,11 +46,10 @@ public final class ReferencingDocumentQueryMapper {
     }
 
     /**
-     * One entry per invalid parameter, empty when both are valid: {@code limit} a whole number from 1 to
-     * {@value #MAX_LIMIT} ({@code invalid-value}, {@code out-of-range}); {@code cursor} one this server made
-     * ({@code invalid-cursor}).
+     * The errors of {@code limit}, empty when valid: a whole number from 1 to {@value #MAX_LIMIT}
+     * ({@code invalid-value}, {@code out-of-range}). The cursor is checked where it is opened ({@link #invalidCursor}).
      */
-    public static List<FieldError> validate(String limit, String cursor) {
+    public static List<FieldError> validateLimit(String limit) {
         List<FieldError> errors = new ArrayList<>();
         if (limit != null) {
             Integer n = parseInt(limit);
@@ -62,15 +59,13 @@ public final class ReferencingDocumentQueryMapper {
                 errors.add(new FieldError("limit", FieldError.OUT_OF_RANGE, "The limit is from 1 to " + MAX_LIMIT + "."));
             }
         }
-        if (cursor != null) {
-            try {
-                decodeCursor(cursor);
-            } catch (IllegalArgumentException e) {
-                errors.add(new FieldError("cursor", FieldError.INVALID_CURSOR,
-                        "Not a cursor from this endpoint. Pass back nextCursor exactly as received, or omit it."));
-            }
-        }
         return errors;
+    }
+
+    /** The error for a cursor this server did not issue for this listing. */
+    public static FieldError invalidCursor() {
+        return new FieldError("cursor", FieldError.INVALID_CURSOR,
+                "Not a cursor from this endpoint. Pass back nextCursor exactly as received, or omit it.");
     }
 
     /** The limit of valid parameters ({@link #validate} first). */
@@ -78,26 +73,19 @@ public final class ReferencingDocumentQueryMapper {
         return limit == null ? DEFAULT_LIMIT : Integer.parseInt(limit.trim());
     }
 
-    /** The opaque cursor of a position. */
+    /** The text of a position, which the server seals into the cursor. */
     public static String encodeCursor(Position position) {
-        String text = CURSOR_VERSION + "|" + position.savedAt() + "|" + position.documentId() + "|" + position.applicationId();
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(text.getBytes(StandardCharsets.UTF_8));
+        return CURSOR_VERSION + "|" + position.savedAt() + "|" + position.documentId() + "|" + position.applicationId();
     }
 
     /**
-     * The position a cursor encodes.
+     * The position in a cursor's text.
      *
-     * @throws IllegalArgumentException if it is not a cursor this mapper made
+     * @throws IllegalArgumentException if it is not a position this mapper wrote
      */
-    public static Position decodeCursor(String cursor) {
-        if (cursor == null || cursor.isEmpty() || cursor.length() > MAX_CURSOR_LENGTH) {
+    public static Position decodeCursor(String text) {
+        if (text == null || text.isEmpty() || text.length() > MAX_CURSOR_LENGTH) {
             throw new IllegalArgumentException("bad cursor length");
-        }
-        String text;
-        try {
-            text = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8);
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("not base64url", e);
         }
         String[] parts = text.split("\\|", -1);
         if (parts.length != 4 || !parts[0].equals(CURSOR_VERSION) || !KEY.matcher(parts[2]).matches()

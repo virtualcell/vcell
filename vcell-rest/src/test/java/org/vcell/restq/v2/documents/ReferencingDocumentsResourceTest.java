@@ -101,6 +101,9 @@ public class ReferencingDocumentsResourceTest {
     @Inject
     AgroalConnectionFactory agroalConnectionFactory;
 
+    @Inject
+    ReferencingDocumentsService referencingDocumentsService;
+
     final KeycloakTestClient keycloakClient = new KeycloakTestClient();
     final ObjectMapper json = new ObjectMapper().registerModule(new JavaTimeModule());
 
@@ -263,7 +266,8 @@ public class ReferencingDocumentsResourceTest {
         assertEquals(expected, actual, row + ": listed versions");
         assertEquals(unreadable, page.unreadableCount(), row + ": unreadableCount");
         assertNull(page.nextCursor());
-        assertFalse(page.hasUnlinkedReferences());
+        // like the count, given to the owner and administrators only
+        assertEquals(unreadable == null ? null : Boolean.FALSE, page.hasUnlinkedReferences(), row + ": hasUnlinkedReferences");
     }
 
     static Stream<Arguments> fieldDataMatrix() {
@@ -353,9 +357,9 @@ public class ReferencingDocumentsResourceTest {
         }
     }
 
-    /** Rows the caller cannot read are skipped, counted on the page they fall in, and never become a cursor. */
+    /** Rows the caller cannot read are skipped and counted on the page they fall in; cursors are opaque. */
     @Test
-    public void unreadableRowsAreCountedPerPageAndNeverInACursor() throws Exception {
+    public void unreadableRowsAreCountedPerPageAndCursorsAreOpaque() throws Exception {
         long g = geometry(BOB, PUBLIC, "mixed", 3);
         long math = math(BOB, g);
         // newest to oldest: randomUser's private, bob's, randomUser's private twice, bob's, randomUser's private
@@ -387,12 +391,13 @@ public class ReferencingDocumentsResourceTest {
         assertEquals(List.of(), ids(p3));
         assertEquals(1, p3.unreadableCount());
         assertNull(p3.nextCursor());
-        // every cursor names a row bob was given
-        assertTrue(new String(java.util.Base64.getUrlDecoder().decode(p1.nextCursor())).contains("|" + b2 + "|"));
-        assertTrue(new String(java.util.Base64.getUrlDecoder().decode(p2.nextCursor())).contains("|" + b5 + "|"));
-        for (long hidden : new long[]{r1, r3, r4, r6}) {
-            assertFalse(new String(java.util.Base64.getUrlDecoder().decode(p1.nextCursor())).contains(Long.toString(hidden)));
-            assertFalse(new String(java.util.Base64.getUrlDecoder().decode(p2.nextCursor())).contains(Long.toString(hidden)));
+        // cursors are opaque: no key or date in them
+        for (String c : new String[]{p1.nextCursor(), p2.nextCursor()}) {
+            String decoded = new String(java.util.Base64.getUrlDecoder().decode(c), java.nio.charset.StandardCharsets.ISO_8859_1);
+            for (long id : new long[]{r1, b2, r3, r4, b5, r6}) {
+                assertFalse(decoded.contains(Long.toString(id)), "cursor shows a key");
+            }
+            assertFalse(decoded.contains("2026"), "cursor shows a date");
         }
         // the whole list at once: both of bob's, four counted
         ReferencingDocumentPage whole = page(as(Caller.BOB).get(geometryPath(g)));
@@ -400,17 +405,96 @@ public class ReferencingDocumentsResourceTest {
         assertEquals(4, whole.unreadableCount());
     }
 
+    /**
+     * vc_biomodelsimcontext has no unique constraint: an application linked twice to one version is one row, and the
+     * rows after it still come. With limit 2 the first read asks for three rows and gets A, A, B (two after
+     * deduplication); stopping there would lose C.
+     */
+    @Test
+    public void aDuplicatedLinkRowNeitherRepeatsNorEndsTheList() throws Exception {
+        long g = geometry(BOB, PRIVATE, "duplicated", 3);
+        long math = math(BOB, g);
+        long appA = app(BOB, "a", g, math), appB = app(BOB, "b", g, math), appC = app(BOB, "c", g, math);
+        clock = LocalDateTime.of(2026, 6, 3, 10, 0, 0);
+        long a = bioModel(BOB, PRIVATE, appA);
+        insert("vc_biomodelsimcontext", "id, biomodelRef, simContextRef", key(), a, appA);   // the same link again
+        clock = LocalDateTime.of(2026, 6, 2, 10, 0, 0);
+        long b = bioModel(BOB, PRIVATE, appB);
+        clock = LocalDateTime.of(2026, 6, 1, 10, 0, 0);
+        long cc = bioModel(BOB, PRIVATE, appC);
+        List<String> expected = List.of(Long.toString(a), Long.toString(b), Long.toString(cc));
+        for (int limit = 1; limit <= 4; limit++) {
+            assertEquals(expected, readAll(Caller.BOB, geometryPath(g), limit).stream().map(ReferencingDocument::documentId).toList(),
+                    "limit " + limit);
+        }
+    }
+
+    /**
+     * A request examines a bounded number of rows; past it the page ends, short or empty, with a cursor, and the counts
+     * of all pages add up. The budget is lowered to 2 for this test (the rule gives 400 to 2,000).
+     */
+    @Test
+    public void theScanIsBoundedAndAPageCanBeEmptyWithACursor() throws Exception {
+        long g = geometry(BOB, PUBLIC, "bounded", 3);
+        long math = math(BOB, g);
+        long[] hiddenApps = {app(OTHER, "h1", g, math), app(OTHER, "h2", g, math), app(OTHER, "h3", g, math),
+                app(OTHER, "h4", g, math), app(OTHER, "h5", g, math)};
+        long bobsApp = app(BOB, "mine", g, math);
+        for (int i = 0; i < hiddenApps.length; i++) {
+            clock = LocalDateTime.of(2026, 7, 10 - i, 10, 0, 0);
+            bioModel(OTHER, PRIVATE, hiddenApps[i]);
+        }
+        clock = LocalDateTime.of(2026, 7, 1, 10, 0, 0);
+        long mine = bioModel(BOB, PRIVATE, bobsApp);
+        referencingDocumentsService.overrideScanBudget(2);
+        try {
+            List<Integer> counts = new ArrayList<>();
+            List<Integer> sizes = new ArrayList<>();
+            List<String> ids = new ArrayList<>();
+            String cursor = null;
+            do {
+                RequestSpecification r = as(Caller.BOB).queryParam("limit", 10);
+                if (cursor != null) {
+                    r = r.queryParam("cursor", cursor);
+                }
+                ReferencingDocumentPage p = page(r.get(geometryPath(g)));
+                counts.add(p.unreadableCount());
+                sizes.add(p.items().size());
+                ids.addAll(ids(p));
+                cursor = p.nextCursor();
+            } while (cursor != null && counts.size() < 20);
+            assertEquals(List.of(0, 0, 1), sizes, "two empty pages with a cursor, then bob's row");
+            assertEquals(List.of(2, 2, 1), counts, "every hidden row counted once");
+            assertEquals(List.of(Long.toString(mine)), ids);
+        } finally {
+            referencingDocumentsService.overrideScanBudget(null);
+        }
+    }
+
     @Test
     public void forgedCursorsAndLimitsAreRefused() throws Exception {
         long g = geometry(BOB, PRIVATE, "limits", 3);
-        String good = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString("r1|2026-01-01T00:00|5|6".getBytes());
-        as(Caller.BOB).queryParam("cursor", good).get(geometryPath(g)).then().statusCode(200);
-        for (String forged : new String[]{"garbage", "cjF8", java.util.Base64.getUrlEncoder().encodeToString("r1|2026-01-01T00:00|5".getBytes()),
-                java.util.Base64.getUrlEncoder().encodeToString("j1|2026-01-01T00:00|5".getBytes())}) {
+        long other = geometry(BOB, PRIVATE, "another", 3);
+        long math = math(BOB, g);
+        bioModel(BOB, PRIVATE, app(BOB, "l1", g, math));
+        bioModel(BOB, PRIVATE, app(BOB, "l2", g, math));
+        long x = fieldData(BOB);
+        String issued = page(as(Caller.BOB).queryParam("limit", 1).get(geometryPath(g))).nextCursor();
+        assertNotNull(issued);
+        as(Caller.BOB).queryParam("cursor", issued).get(geometryPath(g)).then().statusCode(200);
+        // a position written by hand, in the cursor's old plain form, is not a cursor
+        String handWritten = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString("r1|2026-01-01T00:00|5|6".getBytes());
+        // one character of an issued cursor changed
+        char c = issued.charAt(issued.length() / 2);
+        String altered = issued.substring(0, issued.length() / 2) + (c == 'A' ? 'B' : 'A') + issued.substring(issued.length() / 2 + 1);
+        for (String forged : new String[]{"garbage", "cjF8", handWritten, altered, issued + "A", issued.substring(4)}) {
             Response r = as(Caller.BOB).queryParam("cursor", forged).get(geometryPath(g));
             assertProblem(r, 400, ProblemType.VALIDATION_FAILED);
             r.then().body("errors[0].field", equalTo("cursor")).body("errors[0].code", equalTo(FieldError.INVALID_CURSOR));
         }
+        // a cursor opens only for the listing that issued it
+        assertProblem(as(Caller.BOB).queryParam("cursor", issued).get(geometryPath(other)), 400, ProblemType.VALIDATION_FAILED);
+        assertProblem(as(Caller.BOB).queryParam("cursor", issued).get(fieldDataPath(x)), 400, ProblemType.VALIDATION_FAILED);
         for (String limit : new String[]{"0", "501", "-1"}) {
             Response r = as(Caller.BOB).queryParam("limit", limit).get(geometryPath(g));
             assertProblem(r, 400, ProblemType.VALIDATION_FAILED);
@@ -518,6 +602,13 @@ public class ReferencingDocumentsResourceTest {
         assertTrue(page.hasUnlinkedReferences());
         long unused = geometry(BOB, PRIVATE, "unused", 3);
         assertFalse(page(as(Caller.BOB).get(geometryPath(unused))).hasUnlinkedReferences());
+        // a reader who is not the owner is not told: null, whether or not rows exist that they cannot see
+        long others = geometry(OTHER, PUBLIC, "others unlinked", 3);
+        app(OTHER, "no BioModel links me either", others, math(OTHER, others));
+        ReferencingDocumentPage reader = page(as(Caller.BOB).get(geometryPath(others)));
+        assertNull(reader.hasUnlinkedReferences());
+        assertNull(reader.unreadableCount());
+        assertEquals(Boolean.TRUE, page(as(Caller.ALICE).get(geometryPath(others))).hasUnlinkedReferences(), "an administrator is told");
     }
 
     // ------------------------------------------------------------------ document geometries (#15, #16)

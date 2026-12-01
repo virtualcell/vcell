@@ -52,12 +52,14 @@ public class GeometryReferencingDocumentsResource {
             description = "Returns the saved BioModel and MathModel versions that use this geometry, newest first: one "
                     + "item per BioModel application whose geometry it is, and one per MathModel whose math uses it. "
                     + "Geometries saved as later versions branched from this one count as this geometry, as they do in "
-                    + "the desktop. Versions the caller cannot read are left out; the geometry's owner and "
-                    + "administrators get, in 'unreadableCount', how many were left out on this page (null for anyone "
-                    + "else). 'hasUnlinkedReferences' is true when no saved version uses the geometry but stored rows "
-                    + "left by earlier edits still refer to it, which keep it from being deleted until the daily "
-                    + "cleanup. Paged: pass 'nextCursor' back as 'cursor' until it is null. A page can be empty with "
-                    + "a cursor when every row after the previous page is unreadable. Callable by whoever can read "
+                    + "the desktop. Versions the caller cannot read are left out. The geometry's owner and "
+                    + "administrators also get 'unreadableCount', how many were left out on this page, and "
+                    + "'hasUnlinkedReferences', true when no saved version uses the geometry but stored rows left by "
+                    + "earlier edits still refer to it, which keep it from being deleted until the daily cleanup; "
+                    + "both are null for anyone else. Paged: pass 'nextCursor' back as 'cursor' until it is null. Each request examines a bounded "
+                    + "number of rows, so a page can hold fewer items than 'limit', even none, and still have a "
+                    + "'nextCursor'. Cursors are opaque and integrity-protected; one that was not issued for "
+                    + "this list is refused with 400 (invalid-cursor). Callable by whoever can read "
                     + "the geometry (its owner, members of the group it is shared with, anyone when it is public or "
                     + "used by a document they can read, administrators); anyone else gets 404 (not-found), as for a "
                     + "geometry that does not exist. Requires a signed-in user with a linked VCell account: anonymous "
@@ -87,7 +89,7 @@ public class GeometryReferencingDocumentsResource {
             @QueryParam("limit") String limit,
             @Parameter(description = "The page to read: 'nextCursor' of the previous page, exactly as received. "
                     + "Omit it for the first page.",
-                    schema = @Schema(type = SchemaType.STRING, example = "cjF8MjAyNi0xMS0zMFQxNDowNXwyMDEyMzQ1Njd8MjAxMjM0NTY5"))
+                    schema = @Schema(type = SchemaType.STRING, example = "q3v9WkS0bX2pV7cN1eRj8fT4yH6mL0aZ5uQ2iO9gD3sKwE7rY1tB4nC8xM6hJ2vF0lP5zA9"))
             @QueryParam("cursor") String cursor) throws DataAccessException {
         return referencingDocumentsService.forGeometry(callers.requireLinkedUser(securityIdentity), geometryId, limit, cursor);
     }

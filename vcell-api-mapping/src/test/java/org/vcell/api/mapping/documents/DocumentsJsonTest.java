@@ -113,10 +113,10 @@ public class DocumentsJsonTest {
         assertFalse(page.get("items").get(1).has("applicationName"));
         assertTrue(page.get("hasUnlinkedReferences").asBoolean());
         assertEquals(2, page.get("unreadableCount").asInt());
-        JsonNode nonOwner = JSON.readTree(JSON.writeValueAsString(new ReferencingDocumentPage(List.of(), null, false, null)));
+        JsonNode nonOwner = JSON.readTree(JSON.writeValueAsString(new ReferencingDocumentPage(List.of(), null, null, null)));
         assertFalse(nonOwner.has("unreadableCount"));
         assertFalse(nonOwner.has("nextCursor"));
-        assertFalse(nonOwner.get("hasUnlinkedReferences").asBoolean());
+        assertFalse(nonOwner.has("hasUnlinkedReferences"), "not given to a reader who is not the owner");
 
         JsonNode mathModelGeometry = JSON.readTree(JSON.writeValueAsString(new DocumentGeometry(null, "700", "cube", 3)));
         assertFalse(mathModelGeometry.has("applicationName"));
