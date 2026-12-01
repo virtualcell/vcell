@@ -7,6 +7,7 @@ import java.util.List;
 
 import cbit.vcell.messaging.db.SimRunRequest;
 import cbit.vcell.modeldb.DocumentSimulationsDbDriver;
+import cbit.vcell.modeldb.DocumentSimulationsDbDriver.LinkedSimulation;
 import cbit.vcell.modeldb.SimulationRep;
 import cbit.vcell.server.SimulationJobStatusPersistent;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -101,20 +102,22 @@ public class SimulationRunStatusService {
     public SimulationRunStatuses listBioModelRunStatuses(User caller, String bioModelId) throws DataAccessException, SQLException {
         validate("bioModelId", bioModelId);
         KeyValue bioModelKey = new KeyValue(bioModelId);
+        ProblemException notFound = new ProblemException(ProblemType.NOT_FOUND, "No BioModel " + bioModelId + " that you can read.");
         if (!accessPolicy.canReadBioModel(caller, bioModelKey)) {
-            throw new ProblemException(ProblemType.NOT_FOUND, "No BioModel " + bioModelId + " that you can read.");
+            throw notFound;
         }
-        return statusesOf(caller, simulationsOf(bioModelKey, true));
+        return statusesOf(caller, linkedSimulations(bioModelKey, true, notFound));
     }
 
     /** #6: the run status of every simulation MathModel version {@code mathModelId} links. */
     public SimulationRunStatuses listMathModelRunStatuses(User caller, String mathModelId) throws DataAccessException, SQLException {
         validate("mathModelId", mathModelId);
         KeyValue mathModelKey = new KeyValue(mathModelId);
+        ProblemException notFound = new ProblemException(ProblemType.NOT_FOUND, "No MathModel " + mathModelId + " that you can read.");
         if (!accessPolicy.canReadMathModel(caller, mathModelKey)) {
-            throw new ProblemException(ProblemType.NOT_FOUND, "No MathModel " + mathModelId + " that you can read.");
+            throw notFound;
         }
-        return statusesOf(caller, simulationsOf(mathModelKey, false));
+        return statusesOf(caller, linkedSimulations(mathModelKey, false, notFound));
     }
 
     // ------------------------------------------------------------------ helpers
@@ -135,16 +138,45 @@ public class SimulationRunStatusService {
         return simRep;
     }
 
-    private SimulationRunStatuses statusesOf(User caller, List<KeyValue> simKeys) throws DataAccessException, SQLException {
-        List<SimulationRunStatus> statuses = new ArrayList<>(simKeys.size());
-        for (KeyValue simKey : simKeys) {
-            SimulationRep simRep = store.readSimulationRep(simKey);
-            if (simRep == null) {
-                // deleted while the document was read: not one of its simulations any more
-                lg.info("simulation {} disappeared while its document's run statuses were read", simKey);
-                continue;
+    /**
+     * The document's simulations with their owners, read in one statement (no stored simulation text is parsed). The
+     * document is checked to exist first, at the point where #2 and #4 re-read the simulation: a cached "readable"
+     * decision can outlive a deleted document, which is then 404, not an empty list.
+     */
+    private List<LinkedSimulation> linkedSimulations(KeyValue documentKey, boolean bioModel, ProblemException notFound) throws SQLException {
+        Object lock = new Object();
+        Connection con = connectionFactory.getConnection(lock);
+        try {
+            boolean exists = bioModel
+                    ? DocumentSimulationsDbDriver.bioModelExists(con, documentKey)
+                    : DocumentSimulationsDbDriver.mathModelExists(con, documentKey);
+            if (!exists) {
+                throw notFound;
             }
-            statuses.add(statusOf(simKey, simRep.getOwner(), includeInternalDetails(caller, simRep.getOwner())));
+            return bioModel
+                    ? DocumentSimulationsDbDriver.simulationsOfBioModel(con, documentKey)
+                    : DocumentSimulationsDbDriver.simulationsOfMathModel(con, documentKey);
+        } finally {
+            connectionFactory.release(con, lock);
+        }
+    }
+
+    private SimulationRunStatuses statusesOf(User caller, List<LinkedSimulation> simulations) throws DataAccessException, SQLException {
+        List<SimulationRunStatus> statuses = new ArrayList<>(simulations.size());
+        boolean admin = caller != null && callers.isAdmin(caller);
+        for (LinkedSimulation simulation : simulations) {
+            User owner = simulation.owner();
+            boolean internal = caller != null && (caller.getID().equals(owner.getID()) || admin);
+            try {
+                statuses.add(statusOf(simulation.simulationKey(), owner, internal));
+            } catch (DataAccessException e) {
+                if (!(e.getCause() instanceof RuntimeException)) {
+                    throw e;   // the database, not one simulation's rows: fail the request
+                }
+                unreadable(simulation, e);
+            } catch (RuntimeException e) {
+                unreadable(simulation, e);
+            }
         }
         return SimulationStatusMapper.toStatusesDto(statuses);
     }
@@ -162,16 +194,14 @@ public class SimulationRunStatusService {
                 stopPending(pending, latestRun), includeInternalDetails);
     }
 
-    private List<KeyValue> simulationsOf(KeyValue documentKey, boolean bioModel) throws SQLException {
-        Object lock = new Object();
-        Connection con = connectionFactory.getConnection(lock);
-        try {
-            return bioModel
-                    ? DocumentSimulationsDbDriver.simulationsOfBioModel(con, documentKey)
-                    : DocumentSimulationsDbDriver.simulationsOfMathModel(con, documentKey);
-        } finally {
-            connectionFactory.release(con, lock);
-        }
+    /**
+     * One simulation whose stored rows this software cannot read (an unknown state, a missing column on old data) is
+     * left out of the document's view and logged, so it does not fail the view of every other simulation (as step 6's
+     * job queries skip unreadable rows). #4 for that simulation still answers 500.
+     */
+    private static void unreadable(LinkedSimulation simulation, Exception e) {
+        lg.warn("run status of simulation {} left out of its document's view: its stored rows cannot be read: {}",
+                simulation.simulationKey(), e.getMessage(), e);
     }
 
     /** Whether a stop of run {@code run} is pending, on any site. */

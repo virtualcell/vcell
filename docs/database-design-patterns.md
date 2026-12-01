@@ -374,8 +374,9 @@ claim in `vc_specialusers` (`AccessPolicy.isAdmin`, the single admin check). A `
 (private) grants nothing there. Decisions are cached per (caller, object) for 60 s. Its queries use the
 `bmsim_simref`, `mmsim_simref` and `sim_parentsimref` indexes (DDL log below). Tests: `AccessPolicySqlTest`
 (Oracle_IT, Oracle and PostgreSQL), `AccessPolicyWiringTest` (vcell-rest, `init.sql`). After the policy allows a
-document, the v2 document status views list the simulations it links with `DocumentSimulationsDbDriver` (a read of
-`vc_biomodelsim` / `vc_mathmodelsim` by document key, bind parameters); that read decides nothing about access.
+document, the v2 document status views list the simulations it links, with their owners, with `DocumentSimulationsDbDriver`
+(one statement: `vc_biomodelsim` / `vc_mathmodelsim` by document key joined to `vc_simulation` and `vc_userinfo`, bind
+parameters, no CLOB read); that read decides nothing about access.
 
 ### Curation Status (VersionFlag)
 

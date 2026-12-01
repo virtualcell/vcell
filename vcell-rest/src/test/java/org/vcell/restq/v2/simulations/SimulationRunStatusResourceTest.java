@@ -492,6 +492,43 @@ public class SimulationRunStatusResourceTest {
                 .body("statuses[0].latestRun.jobs[0].computeHost", nullValue());
     }
 
+    /**
+     * Review of #2326, finding 3: a document deleted after its "readable" decision was cached (60 s) is 404, not 200 with
+     * an empty list.
+     */
+    @Test
+    public void aDocumentDeletedAfterItsReadableDecisionWasCachedIs404() throws Exception {
+        Doc bio = bioModel(NAGIOS, 1, null);
+        Doc math = mathModel(NAGIOS);
+        as(Caller.BOB).get(bioModelStatuses(bio.docKey())).then().statusCode(200);   // caches the decision
+        as(Caller.BOB).get(mathModelStatuses(math.docKey())).then().statusCode(200);
+        try (java.sql.Connection con = agroalConnectionFactory.getConnection(new Object())) {
+            con.prepareStatement("DELETE FROM vc_biomodel WHERE id = " + bio.docKey()).executeUpdate();
+            con.prepareStatement("DELETE FROM vc_mathmodel WHERE id = " + math.docKey()).executeUpdate();
+            con.commit();
+        }
+        assertProblem(as(Caller.BOB).get(bioModelStatuses(bio.docKey())), 404, ProblemType.NOT_FOUND);
+        assertProblem(as(Caller.BOB).get(mathModelStatuses(math.docKey())), 404, ProblemType.NOT_FOUND);
+    }
+
+    /**
+     * Review of #2326, finding 2: one simulation whose stored rows cannot be read (here a job row with an unknown state)
+     * is left out of its document's view; the other simulations' statuses are still answered.
+     */
+    @Test
+    public void oneSimulationsUnreadableRowsDoNotFailTheDocumentsView() throws Exception {
+        Doc doc = bioModel(NAGIOS, 2, null);
+        KeyValue bad = doc.simKeys().get(0);
+        KeyValue good = doc.simKeys().get(1);
+        rows.insert(NAGIOS, bad, 0, 16, SimulationJobRows.DAY1, SchedulerStatus.COMPLETED, SITE, "nodeA", true);
+        rows.insert(NAGIOS, good, 0, 16, SimulationJobRows.DAY1, SchedulerStatus.COMPLETED, SITE, "nodeA", true);
+        rows.corrupt(bad, 0, 16, "schedulerStatus = 99");
+        as(Caller.BOB).get(bioModelStatuses(doc.docKey())).then().statusCode(200)
+                .body("statuses", hasSize(1))
+                .body("statuses[0].simulationId", equalTo(good.toString()))
+                .body("statuses[0].state", equalTo("completed"));
+    }
+
     /** #6 for a MathModel with no run yet: one never-ran entry. */
     @Test
     public void aMathModelsStatusesListItsSimulation() throws Exception {
