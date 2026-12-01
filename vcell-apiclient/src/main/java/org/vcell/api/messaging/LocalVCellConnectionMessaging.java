@@ -36,7 +36,7 @@ import java.io.IOException;
  */
 public class LocalVCellConnectionMessaging implements VCellConnection {
 	private LocalDataSetControllerMessaging dataSetControllerMessaging = null;
-	private LocalSimulationControllerMessaging simulationControllerMessaging = null;
+	private SimulationControllerV2Facade simulationControllerMessaging = null;
 	private LocalUserMetaDbServerMessaging userMetaDbServerMessaging = null;
 	private static Logger lg = LogManager.getLogger(LocalVCellConnectionMessaging.class);
 	
@@ -64,7 +64,11 @@ public DataSetController getDataSetController() throws DataAccessException {
 @Override
 public SimulationController getSimulationController() {
 	if (simulationControllerMessaging == null){
-		simulationControllerMessaging = new LocalSimulationControllerMessaging(getUserLoginInfo(), rpcSender);
+		// /api/v2 run control, status and job queries when the server offers them, RPC otherwise (run-control design
+		// §4.1, steps 8a and 8b); the caller owns the jobs a v2 job query answers
+		simulationControllerMessaging = new SimulationControllerV2Facade(
+				new LocalSimulationControllerMessaging(getUserLoginInfo(), rpcSender),
+				SimulationRunsClient.of(vCellApiClient), () -> getUserLoginInfo().getUser());
 	}
 	return simulationControllerMessaging;
 }

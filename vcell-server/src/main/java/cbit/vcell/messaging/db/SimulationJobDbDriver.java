@@ -79,13 +79,26 @@ public SimulationJobDbDriver(DatabaseSyntax dbSyntax) {
  * @param sql java.lang.String
  */
 private int executeUpdate(Connection con, String sql) throws SQLException {
+	return executeUpdate(con, sql, false);
+}
+
+/**
+ * @param zeroRowsExpected true for the guarded job-status update, where 0 rows means the job is already done in
+ * the database and the caller handles it (docs/sched-stop-robustness-proposal.md, change G); it is then logged at
+ * DEBUG, not as an error with a stack trace. Any other count but 1 is still an error.
+ */
+int executeUpdate(Connection con, String sql, boolean zeroRowsExpected) throws SQLException {
 	Statement s = con.createStatement();
 	try {
         if (lg.isDebugEnabled()) {
             lg.debug("executeUpdate() SQL: '" + sql + "'", new DbDriver.StackTraceGenerationException());
         }
         int numRecordsChanged = s.executeUpdate(sql); // jcs: added logging
-        if (numRecordsChanged != 1) {
+        if (numRecordsChanged == 0 && zeroRowsExpected) {
+            if (lg.isDebugEnabled()) {
+                lg.debug("0 records changed (the job is done or the row is missing; the caller handles it): " + sql);
+            }
+        } else if (numRecordsChanged != 1) {
             lg.error(numRecordsChanged + " records changed: " + sql, new DbDriver.StackTraceGenerationException());
         }
         return numRecordsChanged;
@@ -646,11 +659,11 @@ public List<SimulationJobStatusPersistent> getSimulationJobStatus(Connection con
  	}
 
 	if (simStatusQuerySpec.computeHost != null && simStatusQuerySpec.computeHost.length()>0){
- 		conditions.add("lower(" + jobTable.computeHost.getQualifiedColName() + ")='" + simStatusQuerySpec.computeHost.toLowerCase() + "'");
+ 		conditions.add("lower(" + jobTable.computeHost.getQualifiedColName() + ")=" + DbDriver.sqlLiteral(simStatusQuerySpec.computeHost.toLowerCase()));
 	}
 
 	if (simStatusQuerySpec.serverId!=null && simStatusQuerySpec.serverId.length()>0){
-		conditions.add("lower(" + jobTable.serverID.getQualifiedColName() + ")='" + simStatusQuerySpec.serverId + "'");
+		conditions.add("lower(" + jobTable.serverID.getQualifiedColName() + ")=" + DbDriver.sqlLiteral(simStatusQuerySpec.serverId));
 	}
 	
 	if (simStatusQuerySpec.hasData!=null){
@@ -664,7 +677,7 @@ public List<SimulationJobStatusPersistent> getSimulationJobStatus(Connection con
 	} // else all records.
 	
 	if (simStatusQuerySpec.userid!=null && simStatusQuerySpec.userid.length()>0){
-		conditions.add(UserTable.table.userid.getQualifiedColName() + "='" + simStatusQuerySpec.userid + "'");
+		conditions.add(UserTable.table.userid.getQualifiedColName() + "=" + DbDriver.sqlLiteral(simStatusQuerySpec.userid));
 	}
 
 /**
@@ -770,11 +783,11 @@ public List<SimpleJobStatusPersistent> getSimpleJobStatus(Connection con, Simple
  	}
 
 	if (simStatusQuerySpec.computeHost != null && simStatusQuerySpec.computeHost.length()>0){
- 		conditions.add("lower(" + jobTable.computeHost.getQualifiedColName() + ")='" + simStatusQuerySpec.computeHost.toLowerCase() + "'");
+ 		conditions.add("lower(" + jobTable.computeHost.getQualifiedColName() + ")=" + DbDriver.sqlLiteral(simStatusQuerySpec.computeHost.toLowerCase()));
 	}
 
 	if (simStatusQuerySpec.serverId!=null && simStatusQuerySpec.serverId.length()>0){
-		conditions.add("lower(" + jobTable.serverID.getQualifiedColName() + ")='" + simStatusQuerySpec.serverId + "'");
+		conditions.add("lower(" + jobTable.serverID.getQualifiedColName() + ")=" + DbDriver.sqlLiteral(simStatusQuerySpec.serverId));
 	}
 	
 	if (simStatusQuerySpec.hasData!=null){
@@ -788,7 +801,7 @@ public List<SimpleJobStatusPersistent> getSimpleJobStatus(Connection con, Simple
 	} // else all records.
 	
 	if (simStatusQuerySpec.userid!=null && simStatusQuerySpec.userid.length()>0){
-		conditions.add(UserTable.table.userid.getQualifiedColName() + "='" + simStatusQuerySpec.userid + "'");
+		conditions.add(UserTable.table.userid.getQualifiedColName() + "=" + DbDriver.sqlLiteral(simStatusQuerySpec.userid));
 	}
 
 /**
@@ -965,12 +978,14 @@ public void insertSimulationJobStatus(Connection con, SimulationJobStatusPersist
 
 
 /**
- * This method was created in VisualAge.
- * @param vcimage cbit.image.VCImage
- * @param userid java.lang.String
- * @exception java.rmi.RemoteException The exception description.
+ * Updates one job row, but only while that row is not done (COMPLETED, STOPPED, FAILED): a done job
+ * takes no further transitions, which is the state machine's own rule (isWorkerEventOkay), here enforced
+ * against writers holding a stale copy of the status - sched's job-status cache, or a second process
+ * such as vcell-rest. See docs/sched-status-guard-proposal.md.
+ *
+ * @return the number of rows changed: 1, or 0 when the row is already done (or does not exist)
  */
-public void updateSimulationJobStatus(Connection con, SimulationJobStatusPersistent simulationJobStatus) throws SQLException {
+public int updateSimulationJobStatus(Connection con, SimulationJobStatusPersistent simulationJobStatus) throws SQLException {
 	if (simulationJobStatus == null || con == null){
 		throw new IllegalArgumentException("Improper parameters for updateSimulationJobStatus()");
 	}
@@ -982,10 +997,14 @@ public void updateSimulationJobStatus(Connection con, SimulationJobStatusPersist
 	String sql = "UPDATE " + jobTable.getTableName() +	" SET "  + jobTable.getSQLUpdateList(simulationJobStatus) + 
 			" WHERE " + jobTable.simRef + "=" + simulationJobStatus.getVCSimulationIdentifier().getSimulationKey() +
 			" AND " + jobTable.jobIndex + "=" + simulationJobStatus.getJobIndex() +
-			" AND " + jobTable.taskID + "=" + simulationJobStatus.getTaskID();
+			" AND " + jobTable.taskID + "=" + simulationJobStatus.getTaskID() +
+			" AND " + jobTable.schedulerStatus + " NOT IN (" +
+				SimulationJobStatusPersistent.SchedulerStatus.COMPLETED.getDatabaseNumber() + "," +
+				SimulationJobStatusPersistent.SchedulerStatus.STOPPED.getDatabaseNumber() + "," +
+				SimulationJobStatusPersistent.SchedulerStatus.FAILED.getDatabaseNumber() + ")";
 	if (lg.isTraceEnabled()) {
 		lg.trace(sql);			
 	}
-	executeUpdate(con,sql);
+	return executeUpdate(con,sql,true);
 }
 }

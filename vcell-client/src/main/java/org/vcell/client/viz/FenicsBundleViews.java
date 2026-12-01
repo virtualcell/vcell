@@ -11,6 +11,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.vcell.solver.fenics.BundleStore;
 import org.vcell.solver.fenics.FenicsBundle;
+import org.vcell.solver.fenics.FenicsLocatedSamples;
+import org.vcell.vis.vtk.VtuGridParser;
 
 /**
  * The field viewer's endpoints for a FEniCSx results bundle ({@code <SimID_..._>.fenics/}, vcell-fenics
@@ -33,6 +35,7 @@ final class FenicsBundleViews {
 		/** the run's VCell functions (from its simulation), evaluated on the bundle's variables */
 		final FenicsFunctions functions;
 		private final Map<String, VtuGridParser.VtuGrid> grids = new ConcurrentHashMap<>();
+		private final Map<String, int[]> pointMaps = new ConcurrentHashMap<>();
 
 		BundleSource(String simId, int jobIndex, BundleStore store, String simName) {
 			this(simId, jobIndex, store, simName, FenicsFunctions.NONE);
@@ -65,6 +68,20 @@ final class FenicsBundleViews {
 				measures.put(grid, m);
 			}
 			return m;
+		}
+
+		/**
+		 * The membrane's point map onto an adjacent {@code compartment} in the segment holding {@code row}
+		 * ({@link FenicsBundle#adjacentPoints}), read once per segment.
+		 */
+		int[] pointMap(FenicsBundle bundle, String membrane, String compartment, int row) throws IOException {
+			String key = bundle.segmentOf(row).segment().index() + "/" + membrane + "/" + compartment;
+			int[] map = pointMaps.get(key);
+			if (map == null) {
+				map = bundle.adjacentPoints(membrane, compartment, row);
+				pointMaps.put(key, map);
+			}
+			return map;
 		}
 
 		/**
@@ -168,19 +185,29 @@ final class FenicsBundleViews {
 	 * segment's mesh ({@link PointSeries.Rows#located}), the located cells' vertices are read for all of that
 	 * segment's rows in one sampled call ({@link FenicsBundle#sampleFields}; a function's variables together):
 	 * from a data server that samples, a kymograph's 201 rows cost one request carrying only those vertices.
-	 * Otherwise -- a local bundle, an older data server, or a moving (ALE) mesh, where the cell changes every
-	 * row -- whole rows are read, prefetched in windows ({@link RowPrefetcher}).
+	 * On a moving (ALE) mesh the cell changes every row, so the data server locates the points itself, in each
+	 * row's moved mesh, with the desktop's own code ({@link FenicsBundle#locateFields}): one call per segment
+	 * answers each row's cells, those cells' vertex positions and the variables there
+	 * ({@link PointSeries.Rows#locatedBySource}), and the row's mesh is handed to the loop holding only those
+	 * positions -- all the weights and a function's x, y, z read. Otherwise -- a local bundle or an older data
+	 * server -- whole rows (and a moving mesh's point positions) are read, prefetched in windows
+	 * ({@link RowPrefetcher}).
 	 * <p>
 	 * A row is handed back as a mesh-sized array holding the values at the needed vertices: a stored variable's
 	 * own values, or the function evaluated AT each vertex (its variables there, the vertex's x, y, z in that
 	 * row's mesh, the row's t). The interpolation then reads the same numbers in the same order as from a whole
 	 * row, and a function's values are exactly those {@code /field} draws: bit-identical either way.
+	 * <p>
+	 * A membrane function of the adjacent volume values reads those from each compartment at the compartment
+	 * vertices the membrane's vertices map to (the bundle's point map): one sampled call per domain read, per
+	 * segment, since a sampled call reads arrays of one domain.
 	 */
 	static final class SampledRows implements PointSeries.Rows {
 		private final BundleSource source;
 		private final FenicsBundle bundle;
 		private final String domain;
 		private final String[] reads; // the stored variables read: the variable itself, or the function's arguments
+		private final String[] readDomains; // the domain each is read on: this one, or a compartment beside a membrane
 		private final FenicsFunctions.Compiled function; // null for a stored variable
 		private final double[] times;
 		private final int[] rows;
@@ -193,6 +220,23 @@ final class FenicsBundleViews {
 		private double[][] scratchArgs;
 		private VtuGridParser.VtuGrid lastGrid;
 		private int lastGridRow = -1;
+		/** the points the loop will locate, x,y,z each; null until it says ({@link #willLocate}) */
+		private double[] locatePoints;
+		private boolean locateSnap;
+		/** whether moving rows are located on the data server; false once the store says it cannot */
+		private boolean locating;
+		/** per moving row located on the data server: its cells, vertices, their positions and the values there */
+		private final Map<Integer, LocatedRow> locatedRows = new java.util.HashMap<>();
+		/** the moving rows' meshes' buffers: NaN positions and no cells but at the current row's located ones */
+		private double[] locatedPoints = new double[0];
+		private int[][] locatedCells = new int[0][];
+		private int[] locatedCellTypes = new int[0];
+		private LocatedRow locatedLast;
+
+		/** one moving row as the data server located it */
+		private record LocatedRow(PointSeries.Located where, int[][] cellVertices, int[] cellTypes, int[] vertices, double[] coords,
+				double[][] values) {
+		}
 
 		/** @param rows the output rows the loop will read, in its order */
 		SampledRows(BundleSource source, FenicsBundle bundle, String domain, String varName, int[] rows) {
@@ -202,24 +246,130 @@ final class FenicsBundleViews {
 			this.function = source.functions.has(varName) && !isStored(bundle, domain, varName)
 					? source.functions.compile(bundle, domain, varName) : null;
 			this.reads = function != null ? function.variables : new String[] { varName };
+			this.readDomains = function != null ? function.domains : new String[] { domain };
 			this.times = times(bundle);
 			this.rows = rows;
 			this.wholeRows = new RowPrefetcher[reads.length];
 			for (int k = 0; k < reads.length; k++) {
-				wholeRows[k] = fieldPrefetcher(bundle, domain, reads[k], rows);
+				wholeRows[k] = fieldPrefetcher(bundle, readDomains[k], reads[k], rows);
 			}
 			this.coords = coordsPrefetcher(bundle, domain, rows);
-			this.sampling = !bundle.isMoving() && reads.length > 0;
+			this.sampling = reads.length > 0;
+		}
+
+		@Override
+		public void willLocate(double[][] points, boolean snap) {
+			locatePoints = new double[3 * points.length];
+			for (int p = 0; p < points.length; p++) {
+				System.arraycopy(points[p], 0, locatePoints, 3 * p, 3);
+			}
+			locateSnap = snap;
+			locating = bundle.isMoving() && points.length > 0;
+		}
+
+		private boolean moves(int row) {
+			return "ale".equals(bundle.segmentOf(row).segment().motion());
 		}
 
 		@Override
 		public VtuGridParser.VtuGrid grid(int row) throws Exception {
+			if (locating && moves(row)) {
+				LocatedRow located = locatedRows.get(row);
+				if (located == null) {
+					locate(row);
+					located = locatedRows.get(row);
+				}
+				if (located != null) {
+					lastGrid = locatedGrid(located);
+					lastGridRow = row;
+					return lastGrid;
+				}
+			}
 			if (coords != null) {
 				coords.before(row);
 			}
 			lastGrid = source.grid(bundle, domain, row);
 			lastGridRow = row;
 			return lastGrid;
+		}
+
+		/** locates the points on the data server at every row of the moving segment holding {@code row} */
+		private void locate(int row) throws Exception {
+			int segment = bundle.segmentOf(row).segment().index();
+			int[] segmentRows = Arrays.stream(rows).filter(r -> bundle.segmentOf(r).segment().index() == segment).toArray();
+			if (Arrays.stream(segmentRows).noneMatch(r -> r == row)) {
+				segmentRows = new int[] { row };
+			}
+			FenicsLocatedSamples got = bundle.locateFields(domain, reads, segmentRows, locatePoints, locateSnap);
+			if (got == null) {
+				locating = false; // the store reads whole rows: so does this, from here on
+				return;
+			}
+			int n = locatePoints.length / 3;
+			for (int r = 0; r < segmentRows.length; r++) {
+				double[][] snapped = new double[n][];
+				if (got.snapped[r] != null) {
+					for (int p = 0; p < n; p++) {
+						if (!Double.isNaN(got.snapped[r][3 * p])) {
+							snapped[p] = Arrays.copyOfRange(got.snapped[r], 3 * p, 3 * p + 3);
+						}
+					}
+				}
+				double[][] values = new double[reads.length][];
+				for (int k = 0; k < reads.length; k++) {
+					values[k] = got.values[k][r];
+				}
+				locatedRows.put(segmentRows[r], new LocatedRow(new PointSeries.Located(got.cells[r], snapped), got.cellVertices[r],
+						got.cellTypes[r], got.vertices[r], got.coords[r], values));
+			}
+		}
+
+		/**
+		 * The mesh of a located moving row, as far as the loop reads it: the located cells (index, type, vertices) on
+		 * their vertices' positions in that row, NaN and no cell elsewhere -- so a remeshed run's segment meshes need
+		 * not be fetched. A new grid each row, sharing its buffers.
+		 */
+		private VtuGridParser.VtuGrid locatedGrid(LocatedRow located) {
+			if (locatedLast != null) {
+				for (int v : locatedLast.vertices()) {
+					locatedPoints[3 * v] = locatedPoints[3 * v + 1] = locatedPoints[3 * v + 2] = Double.NaN;
+				}
+				for (int c : locatedLast.where().cells()) {
+					if (c >= 0) {
+						locatedCells[c] = null;
+					}
+				}
+			}
+			int[] vertices = located.vertices();
+			int[] cells = located.where().cells();
+			int points = vertices.length > 0 ? vertices[vertices.length - 1] + 1 : 0;
+			int maxCell = Arrays.stream(cells).max().orElse(-1);
+			if (3 * points > locatedPoints.length) {
+				int old = locatedPoints.length;
+				locatedPoints = Arrays.copyOf(locatedPoints, 3 * points);
+				Arrays.fill(locatedPoints, old, locatedPoints.length, Double.NaN);
+			}
+			if (maxCell >= locatedCells.length) {
+				locatedCells = Arrays.copyOf(locatedCells, maxCell + 1);
+				locatedCellTypes = Arrays.copyOf(locatedCellTypes, maxCell + 1);
+			}
+			for (int i = 0; i < vertices.length; i++) {
+				System.arraycopy(located.coords(), 3 * i, locatedPoints, 3 * vertices[i], 3);
+			}
+			for (int p = 0; p < cells.length; p++) {
+				if (cells[p] >= 0) {
+					locatedCells[cells[p]] = located.cellVertices()[p];
+					locatedCellTypes[cells[p]] = located.cellTypes()[p];
+				}
+			}
+			locatedLast = located;
+			return new VtuGridParser.VtuGrid(locatedPoints, locatedCells, locatedCellTypes);
+		}
+
+		@Override
+		public PointSeries.Located locatedBySource(int row) {
+			LocatedRow located = locating ? locatedRows.get(row) : null;
+			return located == null ? null : located.where();
 		}
 
 		/** the mesh of {@code row}: x, y, z of a function's vertices (on a moving mesh, that row's) */
@@ -249,12 +399,12 @@ final class FenicsBundleViews {
 				Arrays.fill(scratch, Double.NaN);
 				scratchArgs = new double[reads.length][numPoints];
 			}
-			if (!sampling || needed.isEmpty()) {
-				return; // no point lies in the domain: no row's values will be asked for
+			if (!sampling || needed.isEmpty() || moves(row)) {
+				return; // no point lies in the domain (no row's values will be asked for), or the cell changes every row
 			}
 			int segment = bundle.segmentOf(row).segment().index();
 			int[] segmentRows = Arrays.stream(rows).filter(r -> bundle.segmentOf(r).segment().index() == segment).toArray();
-			double[][][] got = bundle.sampleFields(domain, reads, segmentRows, vertices);
+			double[][][] got = sampleByDomain(segmentRows);
 			if (got == null) {
 				sampling = false; // the store reads whole rows: so does this, from here on
 				return;
@@ -268,8 +418,54 @@ final class FenicsBundleViews {
 			}
 		}
 
+		/**
+		 * {@code [read][row][i]}: each read's value at {@link #vertices}{@code [i]} of this domain -- for a read on
+		 * an adjacent compartment, at the compartment vertex it maps to. One sampled call per domain read; null if
+		 * the store does not sample.
+		 */
+		private double[][][] sampleByDomain(int[] segmentRows) throws Exception {
+			double[][][] got = new double[reads.length][][];
+			for (String on : new LinkedHashSet<>(Arrays.asList(readDomains))) {
+				List<Integer> ks = new ArrayList<>();
+				for (int k = 0; k < reads.length; k++) {
+					if (readDomains[k].equals(on)) {
+						ks.add(k);
+					}
+				}
+				String[] names = ks.stream().map(k -> reads[k]).toArray(String[]::new);
+				int[] at = vertices; // where each of this domain's vertices is, in the indices asked for
+				int[] indices = vertices;
+				if (!on.equals(domain)) {
+					int[] map = source.pointMap(bundle, domain, on, segmentRows[0]);
+					indices = Arrays.stream(vertices).map(v -> map[v]).filter(m -> m >= 0).sorted().distinct().toArray();
+					at = new int[vertices.length];
+					for (int i = 0; i < vertices.length; i++) {
+						at[i] = map[vertices[i]] < 0 ? -1 : Arrays.binarySearch(indices, map[vertices[i]]);
+					}
+				}
+				double[][][] part = bundle.sampleFields(on, names, segmentRows, indices);
+				if (part == null) {
+					return null;
+				}
+				for (int j = 0; j < ks.size(); j++) {
+					double[][] perRow = new double[segmentRows.length][vertices.length];
+					for (int r = 0; r < segmentRows.length; r++) {
+						for (int i = 0; i < vertices.length; i++) {
+							perRow[r][i] = on.equals(domain) ? part[j][r][i] : at[i] < 0 ? Double.NaN : part[j][r][at[i]];
+						}
+					}
+					got[ks.get(j)] = perRow;
+				}
+			}
+			return got;
+		}
+
 		@Override
 		public double[] values(int row) throws Exception {
+			LocatedRow located = locating ? locatedRows.get(row) : null;
+			if (located != null) {
+				return locatedValues(row, located);
+			}
 			double[][] s = sampled.get(row);
 			if (function == null) {
 				if (s == null) {
@@ -293,12 +489,42 @@ final class FenicsBundleViews {
 				args = new double[reads.length][];
 				for (int k = 0; k < reads.length; k++) {
 					wholeRows[k].before(row);
-					args[k] = bundle.field(domain, reads[k], row);
+					args[k] = argumentRow(source, bundle, domain, readDomains[k], reads[k], row);
 				}
 			}
 			double[] points = gridOf(row).points;
 			for (int v : vertices) {
 				scratch[v] = function.at(times[row], points, v, args);
+			}
+			return scratch;
+		}
+
+		/**
+		 * A located moving row's values, as a mesh-sized array holding them at the located cells' vertices: a stored
+		 * variable's own values, or the function evaluated at each of those vertices (its x, y, z in that row's mesh).
+		 */
+		private double[] locatedValues(int row, LocatedRow located) throws Exception {
+			int numPoints = gridOf(row).numPoints(); // as far as the located vertices reach
+			if (scratch == null || scratch.length < numPoints) {
+				scratch = new double[numPoints];
+				Arrays.fill(scratch, Double.NaN);
+				scratchArgs = new double[reads.length][numPoints];
+			}
+			int[] vertices = located.vertices();
+			if (function == null) {
+				for (int i = 0; i < vertices.length; i++) {
+					scratch[vertices[i]] = located.values()[0][i];
+				}
+				return scratch;
+			}
+			for (int k = 0; k < reads.length; k++) {
+				for (int i = 0; i < vertices.length; i++) {
+					scratchArgs[k][vertices[i]] = located.values()[k][i];
+				}
+			}
+			double[] points = gridOf(row).points;
+			for (int v : vertices) {
+				scratch[v] = function.at(times[row], points, v, scratchArgs);
 			}
 			return scratch;
 		}
@@ -322,7 +548,7 @@ final class FenicsBundleViews {
 		FenicsFunctions.Compiled f = source.functions.compile(bundle, domain, name);
 		double[][] args = new double[f.variables.length][];
 		for (int k = 0; k < args.length; k++) {
-			args[k] = bundle.field(domain, f.variables[k], row);
+			args[k] = argumentRow(source, bundle, domain, f.domains[k], f.variables[k], row);
 		}
 		VtuGridParser.VtuGrid grid = source.grid(bundle, domain, row);
 		double t = bundle.getTimes().get(row);
@@ -331,6 +557,25 @@ final class FenicsBundleViews {
 			values[v] = f.at(t, grid.points, v, args);
 		}
 		return values;
+	}
+
+	/**
+	 * A function argument's whole row at {@code domain}'s vertices: {@code variable} on {@code domain} itself, or
+	 * -- on a membrane -- on the adjacent compartment {@code on}, carried to the membrane's vertices through the
+	 * bundle's point map (NaN at a vertex the map leaves out).
+	 */
+	static double[] argumentRow(BundleSource source, FenicsBundle bundle, String domain, String on, String variable, int row)
+			throws Exception {
+		double[] values = bundle.field(on, variable, row);
+		if (on.equals(domain)) {
+			return values;
+		}
+		int[] map = source.pointMap(bundle, domain, on, row);
+		double[] atMembrane = new double[map.length];
+		for (int v = 0; v < map.length; v++) {
+			atMembrane[v] = map[v] >= 0 ? values[map[v]] : Double.NaN;
+		}
+		return atMembrane;
 	}
 
 	/** a prefetcher for a moving domain's recorded point positions over {@code rows}; null if nothing moves */
@@ -623,9 +868,10 @@ final class FenicsBundleViews {
 		FenicsBundle.Domain d = bundle.domain(domain);
 		final String dom = domain;
 		int[] strided = RowPrefetcher.stridedRows(bundle.getTimes().size(), tstep);
-		RowPrefetcher coords = coordsPrefetcher(bundle, dom, strided);
-		if (coords != null) {
-			coords.before(0);
+		// the first row's mesh alone (on a moving mesh, its positions, as one batched read): the other rows' positions
+		// are read, or located on the data server, by the rows below
+		if (bundle.isMoving()) {
+			bundle.prefetchCoords(dom, new int[] { 0 });
 		}
 		VtuGridParser.VtuGrid first = source.grid(bundle, domain, 0);
 		if (d.isMembrane()) {

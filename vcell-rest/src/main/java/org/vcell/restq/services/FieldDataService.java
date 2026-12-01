@@ -46,6 +46,10 @@ public class FieldDataService {
     private final DatabaseServerImpl databaseServerImpl;
     private final DataSetControllerImpl dataSetControllerImpl;
 
+    /** The data-simulation resolver (docs/api-v2-run-control-design.md §2.9). */
+    @Inject
+    SimulationRestService simulationRestService;
+
     @Inject
     public FieldDataService(AgroalConnectionFactory agroalConnectionFactory) throws DataAccessException, FileNotFoundException {
         databaseServerImpl = new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory());
@@ -253,12 +257,20 @@ public class FieldDataService {
     public void saveFieldDataFromSimulation(User user, KeyValue simKeyValue, int jobIndex, String newFieldDataName) throws DataAccessException {
         // Create DB entry
         SimulationInfo simInfo = databaseServerImpl.getSimulationInfo(user, simKeyValue);
+        // Read access was decided above on the simulation named; its results are its data simulation's (design §2.9: a
+        // never-started child's same-owner parent), the key the copy reads. The owner is the named simulation's, the parent's too.
+        KeyValue dataKey;
+        try {
+            dataKey = simulationRestService.dataSimulationKey(simKeyValue);
+        } catch (java.sql.SQLException e) {
+            throw new DataAccessException("resolving the data simulation of " + simKeyValue + " failed: " + e.getMessage(), e);
+        }
         FieldDataExternalDataIDEntry entry = new FieldDataExternalDataIDEntry(user, newFieldDataName, "");
         ExternalDataIdentifier edi = databaseServerImpl.saveFieldDataEDI(entry);
 
         try{
             // Save new file with reference to DB entry
-            dataSetControllerImpl.fieldDataCopySim(simKeyValue, simInfo.getOwner(), edi, jobIndex, user);
+            dataSetControllerImpl.fieldDataCopySim(dataKey, simInfo.getOwner(), edi, jobIndex, user);
         } catch (RuntimeException e){
             databaseServerImpl.deleteFieldDataID(user, edi);
             throw e;

@@ -595,6 +595,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         MathModelResourceApi apiInstance = new MathModelResourceApi(defaultClient);
         String body = "body_example"; // String | 
@@ -669,6 +672,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         MathModelResourceApi apiInstance = new MathModelResourceApi(defaultClient);
         String body = "body_example"; // String | 

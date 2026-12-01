@@ -117,6 +117,15 @@ public class UniformRange extends Range {
         return end;
     }
 
+    /**
+     * Multiplies every value of the range by <code>factor</code> (e.g. to convert units); logarithmic ranges keep
+     * their spacing.
+     */
+    public void scale(double factor) {
+        this.start *= factor;
+        this.end *= factor;
+    }
+
     @Deprecated
     public int getNumberOfPoints() {
         return this.numberOfSteps;

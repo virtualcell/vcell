@@ -1,0 +1,168 @@
+package org.vcell.restq.v2.data;
+
+import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.equalTo;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.util.Map;
+
+import cbit.vcell.biomodel.BioModel;
+import cbit.vcell.modeldb.DatabaseServerImpl;
+import cbit.vcell.mongodb.VCMongoMessage;
+import cbit.vcell.resource.PropertyLoader;
+import cbit.vcell.server.SimulationJobStatus.SchedulerStatus;
+import cbit.vcell.xml.XmlHelper;
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.junit.QuarkusTestProfile;
+import io.quarkus.test.junit.TestProfile;
+import io.quarkus.test.keycloak.client.KeycloakTestClient;
+import io.restassured.response.Response;
+import io.restassured.specification.RequestSpecification;
+import jakarta.inject.Inject;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.vcell.api.dto.problem.ProblemType;
+import org.vcell.restq.TestEndpointUtils;
+import org.vcell.restq.TestEndpointUtils.TestOIDCUsers;
+import org.vcell.restq.config.CDIVCellConfigProvider;
+import org.vcell.restq.db.AgroalConnectionFactory;
+import org.vcell.restq.services.BioModelRestService;
+import org.vcell.restq.v2.simulations.SimulationJobRows;
+import org.vcell.util.document.KeyValue;
+import org.vcell.util.document.User;
+import org.vcell.util.document.VersionableType;
+
+/**
+ * The anonymous switch of the data area, turned off (docs/api-v2-dataset-metadata-design.md §2.5, DM-22):
+ * {@code vcell.api.data.anonymous=false}, which a deployment may set (it is on by default). An anonymous caller, and a login
+ * with no linked VCell account (which reads as anonymous, DM-15), get {@code 401 not-authenticated} even for a public
+ * dataset; a linked user reads it as with the switch on. The rows with the switch on are
+ * {@code DatasetInfoResourceTest}'s access matrix.
+ */
+@QuarkusTest
+@TestProfile(DatasetInfoAnonymousOffTest.AnonymousDataReadsOff.class)
+public class DatasetInfoAnonymousOffTest {
+
+    public static class AnonymousDataReadsOff implements QuarkusTestProfile {
+        @Override
+        public Map<String, String> getConfigOverrides() {
+            return Map.of("vcell.api.data.anonymous", "false");
+        }
+    }
+
+    static final User NAGIOS = TestEndpointUtils.vcellNagiosUser;
+    static final User OTHER_OWNER = TestEndpointUtils.randomUser;
+    static final String SITE = "TEST2";
+
+    @ConfigProperty(name = "quarkus.http.test-port")
+    Integer testPort;
+
+    @Inject
+    AgroalConnectionFactory agroalConnectionFactory;
+
+    @Inject
+    BioModelRestService bioModelRestService;
+
+    @Inject
+    SimulationDataStore store;
+
+    final KeycloakTestClient keycloakClient = new KeycloakTestClient();
+
+    private static String previousServerID;
+    private static boolean previousMongoEnabled;
+
+    private DatasetStorage previousStorage;
+    private DatasetInfoResourceTest.FixedStorage storage;
+    private KeyValue publicSim;
+
+    @BeforeAll
+    public static void setupConfig() {
+        PropertyLoader.setConfigProvider(new CDIVCellConfigProvider());
+        previousServerID = PropertyLoader.getProperty(PropertyLoader.vcellServerIDProperty, null);
+        PropertyLoader.setProperty(PropertyLoader.vcellServerIDProperty, SITE);
+        previousMongoEnabled = VCMongoMessage.enabled;
+        VCMongoMessage.enabled = false;
+    }
+
+    @AfterAll
+    public static void restoreConfig() {
+        if (previousServerID != null) PropertyLoader.setProperty(PropertyLoader.vcellServerIDProperty, previousServerID);
+        VCMongoMessage.enabled = previousMongoEnabled;
+    }
+
+    @BeforeEach
+    public void setup() throws Exception {
+        cleanupData();
+        store.clearCachesForTesting();
+        storage = new DatasetInfoResourceTest.FixedStorage();
+        previousStorage = store.setStorageForTesting(storage);
+        // randomUser's public BioModel, with a completed job 0 that has data
+        BioModel model = TestEndpointUtils.getTestBioModel();
+        model.setName("AnonymousOffModel");
+        BioModel saved = bioModelRestService.save(OTHER_OWNER, XmlHelper.bioModelToXML(model), null, null);
+        KeyValue docKey = saved.getVersion().getVersionKey();
+        new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory())
+                .groupSetPublic(OTHER_OWNER, VersionableType.BioModelMetaData, docKey);
+        publicSim = bioModelRestService.getBioModelRep(docKey, OTHER_OWNER).getSimKeyList()[0];
+        new SimulationJobRows(agroalConnectionFactory).insert(OTHER_OWNER, publicSim, 0, 16, SimulationJobRows.DAY1,
+                SchedulerStatus.COMPLETED, SITE, "nodeA", true);
+    }
+
+    @AfterEach
+    public void cleanup() throws Exception {
+        store.setStorageForTesting(previousStorage);
+        store.clearCachesForTesting();
+        cleanupData();
+    }
+
+    private void cleanupData() throws Exception {
+        TestEndpointUtils.removeAllMappings(agroalConnectionFactory);
+        TestEndpointUtils.clearAllBioModelEntries(agroalConnectionFactory);
+    }
+
+    private RequestSpecification spec() {
+        return given().filter(DatasetInfoResourceTest.RESPONSES_MATCH_THE_SPEC);
+    }
+
+    @Test
+    public void anAnonymousCallerIs401ForAPublicDataset() {
+        Response response = spec().get(DatasetInfoResourceTest.info(publicSim, 0));
+        DatasetInfoResourceTest.assertProblem(response, 401, ProblemType.NOT_AUTHENTICATED);
+        response.then().header("WWW-Authenticate", equalTo("Bearer"));
+        assertEquals(0, storage.touched.get(), "refused before storage");
+    }
+
+    @Test
+    public void anAnonymousCallerIs401NotA400ForAMalformedId() {
+        Response response = spec().get(DatasetInfoResourceTest.info("abc", "-1"));
+        DatasetInfoResourceTest.assertProblem(response, 401, ProblemType.NOT_AUTHENTICATED);
+        response.then().header("WWW-Authenticate", equalTo("Bearer"));
+    }
+
+    @Test
+    public void anAnonymousCallerIs401NotA304ForIfNoneMatchStar() {
+        Response response = spec().header("If-None-Match", "*").get(DatasetInfoResourceTest.info(publicSim, 0));
+        DatasetInfoResourceTest.assertProblem(response, 401, ProblemType.NOT_AUTHENTICATED);
+        assertEquals(0, storage.touched.get(), "refused before storage");
+    }
+
+    @Test
+    public void anUnlinkedLoginReadsAsAnonymousAndIs401() {
+        Response response = spec().auth().oauth2(keycloakClient.getAccessToken(TestOIDCUsers.bob.name()))
+                .get(DatasetInfoResourceTest.info(publicSim, 0));
+        DatasetInfoResourceTest.assertProblem(response, 401, ProblemType.NOT_AUTHENTICATED);
+        response.then().header("WWW-Authenticate", equalTo("Bearer"));
+    }
+
+    @Test
+    public void aLinkedUserStillReadsAPublicDataset() throws Exception {
+        TestEndpointUtils.mapApiClientToNagios(TestEndpointUtils.createAuthenticatedAPIClient(keycloakClient, testPort, TestOIDCUsers.bob));
+        spec().auth().oauth2(keycloakClient.getAccessToken(TestOIDCUsers.bob.name()))
+                .get(DatasetInfoResourceTest.info(publicSim, 0)).then().statusCode(200)
+                .body("simulationId", equalTo(publicSim.toString()));
+    }
+}

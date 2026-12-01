@@ -234,9 +234,11 @@ jobs:
       run: |
         IMAGE_NAME="vcell-${{ matrix.image.name }}"
         FULL_TAG="${{ needs.setup.outputs.vcell_repo_namespace }}/${IMAGE_NAME}:${{ needs.setup.outputs.vcell_tag }}"
-        BUILD_ARGS=""
+        # VCELL_VERSION: the release tag, for images that report their version (the webapp's
+        # VCell-Client-Version header); images that don't declare the ARG ignore it.
+        BUILD_ARGS="--build-arg VCELL_VERSION=${{ needs.setup.outputs.friendly_tag }}"
         if [ -n "${{ matrix.image.build_args || '' }}" ]; then
-          BUILD_ARGS="--build-arg ${{ matrix.image.build_args }}"
+          BUILD_ARGS="${BUILD_ARGS} --build-arg ${{ matrix.image.build_args }}"
         fi
         echo "Building ${FULL_TAG}"
         docker buildx build --platform=linux/amd64 \

@@ -1,0 +1,22 @@
+# Static part of the generated OpenAPI document (SmallRye merges it with the annotations).
+# It fixes the order of the /api/v2 tags in the spec and Swagger UI, which docs/api-style-guide.md §5.1 sets
+# (core documents first, Admin last). Each description repeats the resource's @Tag. List a tag here only once an
+# operation uses it, or the spec declares an unused tag.
+openapi: 3.0.3
+tags:
+  - name: BioModels
+    description: "BioModels: saved biological model documents, their curation state and settings."
+  - name: MathModels
+    description: "MathModels: saved math model documents, their curation state and settings."
+  - name: Geometries
+    description: "Geometries: saved geometries and the documents that use them."
+  - name: Simulations
+    description: "Simulations: start and stop runs, follow them, and list their jobs."
+  - name: Field data
+    description: "Field data: a user's stored data sets and the documents that use them."
+  - name: Users & accounts
+    description: The signed-in user's account and own settings.
+  - name: Server
+    description: What this server is and what it serves.
+  - name: Admin
+    description: Operations for VCell administrators only.

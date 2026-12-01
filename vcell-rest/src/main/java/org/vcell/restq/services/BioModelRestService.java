@@ -1,5 +1,6 @@
 package org.vcell.restq.services;
 
+import org.vcell.access.AccessPolicy;
 import cbit.vcell.biomodel.BioModel;
 import cbit.vcell.modeldb.*;
 import cbit.vcell.xml.XMLSource;
@@ -25,9 +26,9 @@ public class BioModelRestService {
     private final SimulationRestService simulationRestService;
 
     @Inject
-    public BioModelRestService(AgroalConnectionFactory agroalConnectionFactory) throws DataAccessException, SQLException {
+    public BioModelRestService(AgroalConnectionFactory agroalConnectionFactory, AccessPolicy accessPolicy) throws DataAccessException, SQLException {
         databaseServerImpl = new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory());
-        simulationRestService = new SimulationRestService(agroalConnectionFactory);
+        simulationRestService = new SimulationRestService(agroalConnectionFactory, accessPolicy);
     }
 
     public BioModelRestService(SimulationRestService simulationRestService, DatabaseServerImpl databaseServer) {

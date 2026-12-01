@@ -362,8 +362,8 @@ public BioModelRep[] getBioModelReps(User user, String conditions, OrderBy order
 	return dbTop.getBioModelReps(user, conditions, orderBy, startRow, numRows, true);
 }
 
-public void publishDirectly(KeyValue[] publishTheseBiomodels,KeyValue[] publishTheseMathmodels, User user) throws SQLException, DataAccessException {
-	dbTop.publishDirectly(publishTheseBiomodels, publishTheseMathmodels, user, true);
+public void publishDirectly(KeyValue publicationKey, KeyValue[] publishTheseBiomodels,KeyValue[] publishTheseMathmodels, User user) throws SQLException, DataAccessException {
+	dbTop.publishDirectly(publicationKey, publishTheseBiomodels, publishTheseMathmodels, user, true);
 }
 
 public KeyValue savePublicationRep(PublicationRep publicationRep,User vcellUser) throws DataAccessException, SQLException{
@@ -754,6 +754,22 @@ public List<SimulationJobStatusPersistent> getSimulationJobStatus(SimpleJobStatu
 	} catch (Throwable e) {
 		lg.error(e.getMessage(),e);
 		throw new DataAccessException(e.getMessage());
+	}
+}
+
+
+/**
+ * One page of simulation jobs, newest first (the v2 job queries). The caller decides who may see which jobs: for the
+ * own-jobs query, the query's owner filter is the caller.
+ */
+public SimulationJobQuery.Page querySimulationJobs(SimulationJobQuery query) throws DataAccessException {
+	try {
+		return adminDbTop.querySimulationJobs(query, true);
+	} catch (DataAccessException e) {
+		throw e;
+	} catch (Throwable e) {
+		lg.error(e.getMessage(),e);
+		throw new DataAccessException(e.getMessage(), e);
 	}
 }
 

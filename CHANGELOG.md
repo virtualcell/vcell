@@ -16,6 +16,627 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 _(Release-manager scratchpad. Populated at release-cut time.)_
 
+## [8.3.7.04] - 2026-12-01
+
+**Highlights.** VCell can now import and run SED-ML archives whose models are VCell's own VCML export. Each such
+model is converted to SBML before import, so the desktop import and the command-line runner handle it as SBML, and the
+reports keep the archive's ids and VCML units. The same work fixes SBML export of simulation overrides in two cases:
+parameters of applications or reactions whose names contain a period, and overrides written with KMOLE. Sharing
+reuses an existing group only when its members match exactly. On dev, `/api/v2` gains its first `data` endpoint
+(a dataset's metadata), the documents that use a geometry or field data, and the geometries of a BioModel or MathModel.
+The scheduler's write of a job-status event now has a 2 s query timeout. Before deploying, note that the paging
+cursors need `VCELL_API_CURSOR_KEY` set per site (see Notes for API consumers).
+
+### Added
+- SED-ML import of VCML sources: a referenced VCML document with no simulations (VCell's own VCML export payload,
+  `*_sedml.vcml`) is converted to SBML before import (`VcmlSourceConversion`, called from `SedMLImporter.initialize`,
+  so the desktop import and the CLI both use it). The application named by the model's `#fragment` (or the only one)
+  is exported as `SEDMLExporter` exports it. Every VCML target (model changes, `computeChange` and functional-range
+  variables, `setValue`s, data generator variables) is rewritten to the SBML target the exporter writes for the same
+  entity, including the XPaths of archives written by earlier exporters. Values are converted to SBML units, and data
+  generators are converted back, so reports keep the archive's VCML units; all ids are unchanged. A referenced VCML
+  document *with* simulations is still read as VCML, as before. VCML MathModel sources, applications that SBML export
+  rejects (rule-based, SpringSaLaD, membrane potential), structural XML changes on VCML and unmatched targets fail with
+  the model and target named. (#2306)
+- `/api/v2` dataset metadata: `GET /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info` (`getDatasetInfo`,
+  new tag `Simulation data`, feature group `data.dataset-info` in area `data`). It returns one job's saved times,
+  variables and stored functions, and which other outputs exist. A never-started child simulation reads its same-owner
+  parent's results, and `dataSimulationId` says which one answered. Readers are the owner, administrators, members of a
+  group a linking document is shared with, and anyone when a public document links it; anyone else gets `404
+  not-found`. A login with no linked account reads as anonymous. `404 no-results` means no job row or no `hasData`,
+  and storage is not read. The strong `ETag` is `resultsVersion`, every answer has `Cache-Control: private, no-cache`,
+  and a matching `If-None-Match` answers `304` without reading the metadata. It reproduces the legacy data server's
+  recorded answers (#2343) for every fixture except the FEniCSx bundle. (#2352)
+- `/api/v2` references: `GET /api/v2/geometries/{geometryId}/referencing-documents`
+  (`listGeometryReferencingDocuments`, new tag `Geometries`) and `GET
+  /api/v2/field-data/{fieldDataId}/referencing-documents` (`listFieldDataReferencingDocuments`, new tag `Field data`),
+  feature group `documents.references`. They list the BioModel applications and MathModels that use the object,
+  newest first, from one SQL query per page that gives the same rows as the RPC `findReferences` walk. Versions the
+  caller cannot read are left out instead of failing the call, and `GET` never deletes anything. Sign-in with a linked
+  account is required. A geometry is listed for whoever can read it; field data for its owner and administrators only,
+  through a new `AccessPolicy.canReadFieldData`. (#2357)
+- `/api/v2` document geometries: `GET /api/v2/biomodels/{bioModelId}/geometries` (`listBioModelGeometries`) and `GET
+  /api/v2/mathmodels/{mathModelId}/geometries` (`listMathModelGeometries`), feature group `documents.geometries`,
+  sign-in optional. They list the spatial geometry of each application, or the MathModel's geometry, for whoever can
+  read the version. (#2357)
+
+### Changed
+- Sharing: sharing reuses an existing group only when its members match exactly. When no group matches, a new group
+  is created, as before. Applies to the RPC `groupAddUser` and `groupRemoveUser`; `groupSetPublic` and
+  `groupSetPrivate` are unchanged. No DDL. (#2356)
+- Scheduler: the insert of a job's `simulation-job` event has a query timeout, `vcell.eventlog.insertTimeoutSeconds`
+  (`VCELL_EVENTLOG_INSERTTIMEOUTSECONDS`), default 2 s; 0 means none, and a negative or unreadable value falls back to
+  2. A timeout is handled like any other event failure: rolled back to the savepoint, counted in the loss log, and the
+  status write commits. On Oracle the timeout interrupts a lock wait only when out-of-band breaks reach the database;
+  otherwise the insert waits as it did before. Sched's path to the shared database has not been measured. The job-row
+  SQL and the state machine are unchanged. (#2358)
+- `/api/v2`: a path that matches no endpoint answers `404` with `type: about:blank`, not `not-found`, which is kept
+  for missing objects (P5-10). `featureGroups` in `GET /api/v2/capabilities` is now sorted. (#2352)
+
+### Fixed
+- SBML export of overrides of application parameters (species, structure mapping and application parameters) and
+  kinetics parameters whose application or reaction name contains a period. `BioModel.getIdentifiableObject` split
+  the names on `.`, so the lookup failed, and a unit-system change then renamed the override without converting it
+  (for example, a membrane density of 270000 molecules/µm² was written as 270000 µmol/dm²). A `VCID` now keeps the
+  names that locate its entity apart, by role. The string form saved in documents is unchanged. (#2306)
+- SBML export of overrides and parameter-scan values that use KMOLE: they are written as the evaluated number.
+  Before, they were written as a `computeChange` over a KMOLE variable, which import dropped. (#2306)
+- SED-ML import (SBML too): a `computeChange` sets its own target, not the last variable its math reads; a task on a
+  doubly derived model (A ← B ← C) keeps B's changes; model-resolution errors name the model and its source. (#2306)
+
+### Changed (build and CI)
+- `SEDMLExporterSBMLTest` compares each override by value, in the round-tripped constant's unit. Before, a renamed
+  override fell back to a math comparison that did not compare values. The known faults of `biomodel_83446023` and
+  `biomodel_18894555` are removed, since both now pass. New `VcmlSourceConversionTest` and `BioModelVCIDTest`, and an
+  opt-in test of the Lee EGFR archive (`-Dvcell.test.leeOmex=...`). `tools/omex-census/` is a census of OMEX archives
+  against the convertible SED-ML/SBML subset. Six vcell-core sources (`BioModel`, `ModelUnitConverter`, `VCID`, and
+  jlibsedml's `Model`, `UniformRange`, `VectorRange`) changed from CRLF to LF line endings. (#2306)
+- Tests: `GroupExactMembersSqlTest` (`Oracle_IT`, Oracle and PostgreSQL) and `SharingGroupReuseTest` (#2356);
+  `ReferencingDocumentsSqlTest` (`Oracle_IT`, equivalence with the RPC walk on both engines), `ReferencingDocumentsResourceTest`
+  and `CursorCodecTest` (#2357); `DatasetInfoResourceTest`, `DatasetInfoAnonymousOffTest`, `DatasetInfoEquivalenceTest`
+  and `NoRouteProblemTest`, plus the count-1 and count-2b breakdowns in `DevDatabaseCountsTest` (#2352); a slow-insert
+  check in `SchedEventLogSqlTest` (#2358).
+- Docs: the 8.3.7.02 CHANGELOG entry completed (#2341, #2344, #2347, #2348), the 8.2 release notes brought up to
+  8.3.7.03, the `VCELL_API_CURSOR_KEY` per-site decision in the manifest, and the Phase 4 dev counts recorded (#2359).
+  The curator workflow decided: the owner archives first, then the curator publishes, and the publish rule stays as
+  built (#2360). Group reuse in `database-design-patterns.md` and the database-families design (#2356); the event
+  insert timeout in the sched event-log proposal (#2358); the dataset-metadata design step 6 and style guide §9.3
+  (#2352); the walk-vs-SQL decision and the RPC `findReferences` finding in the database-families design (#2357).
+
+### Notes for API consumers
+- New `/api/v2` endpoints, all in the generated Java, Python and Angular clients:
+  - feature group `data.dataset-info` (area `data`): `getDatasetInfo`, with schemas `DatasetInfo`, `DatasetVariable`,
+    `DatasetOutputs`, `ResultsFormat`, `VariableKind` and `FunctionOrigin`. Its errors: `400 validation-failed`
+    (`invalid-id`), `401`, `403` for a login linked to several accounts, `404 not-found` or `no-results`, and `503`
+    with `Retry-After: 30`. The generated Java client reports `304` as an `ApiException` with code 304.
+  - feature group `documents.references`: `listGeometryReferencingDocuments` and `listFieldDataReferencingDocuments`,
+    with schemas `ReferencingDocumentPage`, `ReferencingDocument` and `DocumentKind`. Paged by `limit` (1–500, default
+    100) and `cursor`. Cursors are opaque and integrity-protected: pass `nextCursor` back exactly as received, until it
+    is null. A cursor not issued for that listing gets `400 validation-failed` (`invalid-cursor`). Each request
+    examines a bounded number of rows (4 × max(`limit`, 100)), so a page can hold fewer items than `limit`, or none,
+    and still have a `nextCursor`. Anonymous callers get `401`, and a login with no linked account `403
+    account-not-linked`.
+  - feature group `documents.geometries`: `listBioModelGeometries` and `listMathModelGeometries`, with schemas
+    `DocumentGeometries` and `DocumentGeometry`.
+- Nullable fields: in `ReferencingDocumentPage`, `nextCursor` is null on the last page, and `hasUnlinkedReferences`
+  and `unreadableCount` are given only to the object's owner and administrators and are null for anyone else.
+  `unreadableCount` counts the left-out versions on this page. `applicationName` (in `ReferencingDocument` and
+  `DocumentGeometry`) is null for a MathModel, and `DatasetVariable.domain` and `error` may be null. As in every
+  `/api/v2` DTO, a null field is left out of the JSON.
+- `GET /api/v2/capabilities` now also lists `data.dataset-info`, `documents.references` and `documents.geometries`,
+  sorted. An unknown `/api/v2` path is `404` `about:blank`; `not-found` now always means a missing object.
+- Configuration:
+  - `vcell.api.data.anonymous` (`VCELL_API_DATA_ANONYMOUS`), default `true`: anonymous callers may read public
+    datasets; private ones stay `404`. When it is `false`, anonymous callers and logins with no linked account get
+    `401 not-authenticated` with `WWW-Authenticate: Bearer`, before the path is validated. The value is logged at
+    startup. Dev and stage use the default. **Production keeps it off until rate limits exist (D-20): set
+    `VCELL_API_DATA_ANONYMOUS=false` in vcell-fluxcd's prod config before any prod release carries this endpoint.**
+  - `vcell.api.cursor.key` (`VCELL_API_CURSOR_KEY`): base64 of at least 32 random bytes, the same on every rest
+    replica, from a sealed secret per site in `kustomize/config/<site>/rest.env`. Unset, vcell-rest logs an ERROR and
+    uses a per-process key, so a cursor works only on the pod that issued it, until it restarts. A value that is not
+    base64, or is shorter than 32 bytes, makes the cursor endpoints fail. The key is read when the cursor code is
+    first used (an `@ApplicationScoped` bean), so look for the ERROR after the first listing request, not at startup. Dev is set (vcell-fluxcd #72). Stage's key is committed but not
+    applied, because stage's Flux kustomization has been failing since 2026-09-27. Prod needs its own key before a
+    prod release carries #2357.
+  - `vcell.eventlog.insertTimeoutSeconds` (`VCELL_EVENTLOG_INSERTTIMEOUTSECONDS`, sched), default 2 (above).
+- No `/api/v1/` schema changes in this build.
+
+## [8.3.7.03] - 2026-12-01
+
+**Highlights.** Curators: publishing a publication's models through the website or `/api/v1` now requires each
+model version to be archived and shared with everyone by its owner first. Publishing no longer makes a model public,
+and if any selected model is not ready, nothing is published and the message lists what each one lacks. The
+`/api/v2` run control is now complete and switched on for dev: the server lists the `simulations.runs` feature group
+in `GET /api/v2/capabilities`, and adds a per-user event feed, a site announcement, and export progress in that
+feed. On dev this switches pyvcell `main` to the v2 run control, and a desktop client built from 8.3.7.02 on
+(which carries the step 8a facade, #2341) starts, stops and follows simulations through `/api/v2` instead of the RPC
+calls. Owners can also read and archive their BioModels and MathModels through new `/api/v2` curation endpoints.
+
+### Added
+- `/api/v2` events: `GET /api/v2/users/me/events` (`listMyEvents`, tag `Users & accounts`) returns the signed-in
+  user's events after a cursor, oldest first: `simulation-job` and `export-job` events for their own simulations and
+  exports, and `announcement` events sent to every user, of this site only. Start without `after` to get a cursor at
+  the head of the log, then poll with each answer's `nextCursor`; `hasMore` asks for an immediate re-poll. `limit`
+  defaults to 500, at most 1000. Events are held back for a 5 s settle window, so a cursor never passes an event
+  that may still commit. A cursor older than the retention (about a day) answers `410 cursor-expired` with a head
+  cursor in the new `Problem.cursor` member, to re-read and continue from. (#2340)
+- `/api/v2` announcement: `GET /api/v2/announcement` (`getAnnouncement`, tag `Server`, anyone, sign-in optional; 404
+  when there is none) and `PUT`/`DELETE /api/v2/admin/announcement` (`replaceAnnouncement`, `deleteAnnouncement`, tag
+  `Admin`, administrators from the database only). One announcement per site, at most 1,000 characters; every change
+  is also an `announcement` event to every user. Stored in the new `vc_announcement` table. (#2340)
+- Export event writer: each export event is also written to the event log as an `export-job` event for the user who
+  requested the export, with progress limited to one event per job every 10 s. The existing export status channel is
+  unchanged, and a failed write never fails the export. (#2340)
+- `GET /api/v2/capabilities` lists the `simulations.runs` feature group: run control, run status, job lists, events
+  and the announcement, switched to together. Clients that check it, pyvcell `main` (pyvcell #76) and the desktop's
+  v2 `SimulationController` facade from 8.3.7.02 (#2341), now use `/api/v2` against dev. (#2340)
+- `/api/v2` curation: `GET` and `PUT /api/v2/biomodels/{bioModelId}/curation-status` and
+  `/api/v2/mathmodels/{mathModelId}/curation-status` (tags `BioModels`, `MathModels`; feature group
+  `documents.curation`). Anyone who can read the version may `GET` its state (`current`, `archived`, `published`;
+  sign-in optional). Only the owner may `PUT`: the same state is a `200` no-op, `current` → `archived` archives the
+  version, and `published` or any step back is refused with `409 curation-transition`, whose detail points to the
+  publication workflow. A reader who is not the owner gets `403`, administrators included; anyone else `404`.
+  (#2351)
+- vcell-rest: `/api/v2` groundwork with no endpoint yet. The dataset store for the coming data endpoints, with a
+  bounded storage worker pool that answers `503` with `Retry-After: 30` when storage stalls (`vcell.api.data.*`), a
+  `DatasetInfo` cache, and a `simulation-storage` readiness check of primary storage on pods that serve the `data`
+  area (#2345). `AccessPolicy` read rules for geometries and images, reached through a readable BioModel or MathModel
+  version as the legacy server does (#2350).
+
+### Changed
+- **Curator publish, v1 and v0 (breaking for curators).** `PUT /api/v1/publications/{id}/publish` and the legacy v0
+  publication page now publish a model version only if it is linked to the publication, archived (or already
+  published) and public. Publishing never makes a version public; private and shared versions are refused and keep
+  their access. If any version is refused, nothing is published and the answer is `409` (`exceptionType`
+  `PublishRefusedException`) with a message listing every refused version and what it lacks; this also applies when
+  a version is made private or un-archived while the publish runs. A caller without `publicationEditors` gets `403`
+  and an unknown publication `404`, both previously `500`. The webapp's publication editor no longer says publishing
+  makes models public, and keeps a refusal on screen until dismissed. (#2353)
+- RPC sharing calls (`groupSetPrivate`, `groupSetPublic`, `groupAddUser`, `groupRemoveUser`) refuse to change the
+  access of a version that a curator has just published, instead of changing it after the publish. (#2353)
+- `DbDriver.curate`: the archive's update is now conditional on the curation state it read, so a concurrent publish is
+  no longer overwritten back to archived; the losing archive fails and changes nothing. This also applies to the RPC
+  `curate` call. (#2351)
+- vcell-rest v1 error handling: every `409` answer is logged at INFO without a stack trace, as an expected outcome rather than an error. (#2353)
+- Database: `vc_announcement` (one row per site) was created on the shared database on 2026-12-01; `SQLCreateAllTables`
+  and `init.sql` declare it. The indexes the geometry and image read rules use already existed on prod, so no DDL
+  was needed for them. The three of them that were not declared, `vc_bmsimcont_simcontextref`,
+  `vc_simcontext_geometryref` and `vc_mathmodel_mathref`, are now declared in `SQLCreateAllTables` and `init.sql`
+  under prod's names. Nothing is left to apply when this release is deployed. (#2340, #2350, #2354)
+
+### Changed (build and CI)
+- Docs: review round 6 corrections across the API v2 migration plan, Phase 4 and run-control designs, style guide,
+  manifest and RPC inventory (#2349); the `vc_announcement` DDL recorded as applied and the geometry/image index check
+  as done, with no DDL needed (#2354).
+
+### Notes for API consumers
+- **Behaviour change in `/api/v1/publications/{id}/publish`** (`publishBioModels`, label `api-breaking-change`): every
+  version must be linked to the publication, archived and public, or the whole request is refused with `409`; it no
+  longer changes a version's access. Non-curators get `403` instead of `500`, an unknown publication `404`. Only the
+  operation's description and a new `409` response changed in the spec; the generated clients were regenerated.
+  (#2353)
+- `simulations.runs` is now listed in `GET /api/v2/capabilities` on dev. The run-control endpoints introduced in
+  8.3.7.01 (`startSimulationRun`, `stopSimulationRun`, `getSimulationRunRequest`, `getSimulationRun`,
+  `getSimulationRunStatus`, the document run-status views and the job lists) are part of it, together with the new
+  `listMyEvents`, `getAnnouncement`, `replaceAnnouncement` and `deleteAnnouncement`. A client that switches on the
+  group uses all of them.
+- New `/api/v2` endpoints in feature group `documents.curation`: `getBioModelCurationStatus`,
+  `replaceBioModelCurationStatus`, `getMathModelCurationStatus`, `replaceMathModelCurationStatus`, with schemas
+  `CurationStatus` and `CurationState`.
+- New schemas: `Event` (a `oneOf` on `type`: `simulation-job`, `export-job`, `announcement`; ignore types you do not
+  know), `EventPage`, `SimulationJobEvent`, `ExportJobEvent`, `ExportJobState`, `AnnouncementEvent` and
+  `Announcement`. `Problem` gains an optional `cursor` member, set only on `410 cursor-expired`.
+- The generated Java, Python and Angular clients include all of the above. No `/api/v1/` schema changes in this
+  build other than the `publishBioModels` description and its `409` response.
+
+## [8.3.7.02] - 2026-12-01
+
+**Highlights.** vcell-rest now runs in America/New_York, like every other VCell pod. Before this release the vcell-rest
+pods ran in UTC while the scheduler ran in New York time. The database stores dates as wall-clock time with no zone,
+so times that the scheduler wrote and vcell-rest read, such as the submit and start times of simulation jobs, were
+shown and filtered five hours off. A login linked to more than one VCell account now gets a clear `403` from
+`/api/v2` instead of a server error. The event log store for `/api/v2` events is in place. The scheduler now also writes each simulation job's status change into the `/api/v2` event log, in the
+same transaction as the job row, and vcell-rest deletes events older than a day; nothing reads them until a later
+release adds the events endpoint. The desktop client can now start, stop and follow simulations through
+`/api/v2`, but only against a server that lists the `simulations.runs` feature group in `GET /api/v2/capabilities`,
+which no server does in this release, so it keeps using the RPC calls. Desktop users should see no change.
+
+### Fixed
+- vcell-rest: run in America/New_York (`-Duser.timezone` and `TZ` in the image), so job and run times read from the
+  database agree with the scheduler that wrote them. In `/api/v2`, `submittedAt` and the `submittedFrom`/`submittedTo`
+  filters were five hours off. (#2335)
+- `/api/v2`: a login linked to more than one VCell account gets `403 forbidden` with a message asking to unlink all
+  but one, instead of a `500`, on every endpoint including the public status reads. (#2333)
+- `/api/v2` stop: a stop that races another caller's stop now finds and stops the newer run it should stop. (#2333)
+
+### Added
+- Event log store (`vc_eventlog`) for the `/api/v2` events endpoint: table, store methods and the transaction that
+  writes a job-status row and its event together. Nothing writes or reads events yet; the scheduler starts writing
+  them in a later release. The table was created on the shared database on 2026-12-01 (`payload VARCHAR2(4000)`).
+  (#2334)
+- vcell-admin CLI: `showjobs` lists simulation jobs through `/api/v2/admin/simulation-jobs`, with filters, paging and
+  `--json`; it takes an admin bearer token from `VCELL_API_TOKEN`. (#2336)
+- Scheduler: every simulation-job status write also records a `simulation-job` event in `vc_eventlog`, in the same
+  transaction; an event failure is logged and never fails the status write. Progress events are limited to one per
+  job every 30 s; transitions are never dropped. `vcell.eventlog.enabled` turns it off. (#2339)
+- vcell-rest: a cleanup job deletes this site's events older than 24 h every 15 minutes
+  (`vcell.eventlog.cleanup.*`). (#2338)
+- Desktop client: a `/api/v2` run-control path behind `SimulationController` (step 8a). It is used only when
+  `GET /api/v2/capabilities` serves `core` and lists `simulations.runs`, decided once per connection; otherwise,
+  and against older servers, the desktop uses the RPC calls as before. With it on, start records a run request and
+  follows it to its run, stop stops the latest run, status reads use the v2 run status (including a child
+  simulation's `dataSimulationId`), and opening a BioModel or MathModel reads its simulations' run statuses in one
+  call. Updates are polled every 5 s until v2 events reach the desktop. Refusals keep RPC's messages; a start or
+  stop that fails without a clear answer is reported and not repeated. `-Dvcell.api.v2.runControl=v2` or `=rpc`
+  overrides the check, for developers. (#2341)
+- vcell-rest: the API area switch. `vcell.api.areas` (`VCELL_API_AREAS`, default `core,data`) names the `/api/v2`
+  areas a pod serves: `data` is `/api/v2/data/...`, `core` every other `/api/v2` path; `/api/v1` and `/api/v0` are
+  not gated. A request for an area the pod does not serve gets `404` (`about:blank`), a `WARN` line and the counter
+  `vcell_api_area_refused`. Every `/api/v2` response carries a `VCell-Api-Areas` header, for operations. No
+  deployment sets the switch yet, so every pod still serves both areas. (#2344)
+- vcell-rest health checks: `/q/health/ready` checks the application's database, and `/q/health/live` only the
+  process; the built-in data-source and messaging checks are off. (#2344)
+
+### Changed
+- `GET /api/v2/capabilities` lists the areas from `vcell.api.areas`, so it now answers `areas: ["core","data"]`
+  instead of `["core"]`. (#2344)
+
+### Changed (build and CI)
+- API v2 Phase 3 groundwork, not used by any endpoint yet: dataset DTOs and mappers (#2342) and a characterization
+  harness for the data service's answers (#2343). Docs: the Phase 4 database-families design decided (#2314).
+- API v2 Phase 4 groundwork, not used by any endpoint yet: document DTOs and mappers (access, curation state,
+  referencing documents, document geometries) and three problem types, `document-published` (409),
+  `curation-transition` (409) and `precondition-failed` (412) (#2348); characterization tests of today's RPC
+  document behaviour, a read-only count tool for the dev database that runs only when an operator enables it, and
+  the log queries for Phase 4's RPC methods, documented in the design (#2347).
+- Docs: the event log DDL recorded as applied; the time-zone requirement recorded as met. (this release)
+
+### Notes for API consumers
+- Times in `/api/v2` job and run responses, and in the date filters, are now correct on dev; they were five hours off
+  in 8.3.7.01.
+- `403 forbidden` can now be returned by the public `/api/v2` status reads, for a login linked to several accounts.
+- `GET /api/v2/capabilities` now lists `areas: ["core","data"]`; check for the area you need rather than
+  expecting `core` alone. Every `/api/v2` response has a `VCell-Api-Areas` header, which is for operations; clients
+  should use `/api/v2/capabilities`. (#2344)
+- The `Problem` schema's description lists three new problem types, `document-published`, `curation-transition` and
+  `precondition-failed`; no endpoint returns them yet. These descriptions are the only spec changes in this build;
+  the generated Java, Python and Angular clients were regenerated. (#2344, #2348)
+
+## [8.3.7.01] - 2026-12-01
+
+**Highlights.** v1 now treats a child simulation the way the desktop does. A child is a simulation saved as
+mathematically equivalent to an earlier one (its `parentSimRef`) and never started itself. If the parent has the same
+owner, v1 status, stop and export of the child now act on the parent's runs and results. A start always runs under
+the simulation's own key, and it is refused with 409 while the run the simulation's status shows is active or a start
+is pending. The rest of the release is new `/api/v2` endpoints, built and on dev but not yet listed in
+`GET /api/v2/capabilities`: start and stop a run and follow the request; read a run, a simulation's run status and the
+run status of a BioModel's or MathModel's simulations; and list your own simulation jobs, or every user's for
+administrators. `/api/v0` routes now write one log line per request, and python-restclient identifies itself to the
+server. Desktop users should see no change.
+
+### Added
+- `/api/v2` run control (tag `Simulations`): `POST /api/v2/simulations/{simulationId}/runs` (`startSimulationRun`)
+  records a start request and answers 202 with it; `POST …/runs/{runId}/stop` (`stopSimulationRun`) stops a run,
+  answering 202 while it is still active and 200 if it had already ended; `GET …/run-requests/{requestId}`
+  (`getSimulationRunRequest`) reads a request until it is `accepted` (with the new run's `runId`), `rejected` (with
+  the reason) or `cancelled`. Starts and stops go through the same code as v1 `startSimulation` and `stopSimulation`,
+  with the same 409 refusals (`simulation-running`, `too-many-jobs`), and a run on another site is 409 `wrong-site`.
+  Only the owner may start; the owner or an administrator may stop or read a request. A caller who can read the
+  simulation's results but may not act gets 403, anyone else 404. A run's id is job 0's run, and every job of the run
+  carries it. (#2316, #2319, #2324)
+- `/api/v2` status reads, which anyone who can read the results may use, signed in or not:
+  `GET /api/v2/simulations/{simulationId}/runs/{runId}` (`getSimulationRun`),
+  `GET …/run-status` (`getSimulationRunStatus`), and the document views
+  `GET /api/v2/biomodels/{bioModelId}/simulation-run-statuses` and `GET /api/v2/mathmodels/{mathModelId}/simulation-run-statuses`
+  (one entry per simulation the version links, including those that never ran). A caller who may not read gets 404,
+  the same answer as for an id that does not exist. The compute host and batch job id are filled only for the
+  simulation's owner and administrators. (#2326)
+- `/api/v2` job queries: `GET /api/v2/users/me/simulation-jobs` (`listMySimulationJobs`, tag `Simulations`) lists the
+  signed-in user's simulation jobs, and `GET /api/v2/admin/simulation-jobs` (`listSimulationJobs`, tag `Admin`) every
+  user's, for administrators. Both are newest first, paged with `limit` (default 100, at most 500) and an opaque
+  `cursor`, and filter by simulation, state, submit dates and `hasData`; the admin list also filters by user, site,
+  compute host and task id. Each item names the latest document version that links the simulation. (#2317)
+- `AccessPolicy` (vcell-server): one shared check, read from the database, of who may read a simulation's results, a
+  BioModel or a MathModel, and of who is an administrator. All `/api/v2` endpoints above use it. A simulation's
+  results are readable through any document version the caller can read that links it, or links a never-started
+  child of it with the same owner; the simulation's owner can always read them. Decisions are cached for 60 seconds.
+  (#2315)
+- Telemetry: every `/api/v0` request other than the RPC endpoint writes one `http request` log line, with the route
+  template and the same fields as vcell-rest. The desktop polls `/api/v0/events` every 3 seconds, so those polls are
+  written as one line per user, client, client version and status per window, with a count, the longest duration and
+  the total bytes. The window is `vcell.api.v0.events.logWindowSeconds` (default 300; 0 writes one line per poll).
+  (#2313)
+- python-restclient sends `VCell-Client: python-restclient` and `VCell-Client-Version` (its package version) on every
+  request. A client that wraps it, such as pyvcell, can set its own values. `tools/python-fix.sh` adds the hook again
+  after each regeneration. (#2313)
+
+### Changed
+- v1 `simulationStatus`, `stopSimulation` and export, and field data copied from a simulation, follow a never-started
+  child simulation to its parent, as the desktop does. A child is a simulation whose `parentSimRef` names a parent with
+  the same owner, and which has no runs or run requests of its own; it shows the parent's runs and reads the
+  parent's results, and a stop of it stops the parent's latest run. A cross-owner parent is not followed. Once a
+  child has been started it uses its own key. (#2328)
+- v1 `startSimulation` and v2 start always record the start on the named simulation's own key, never on its
+  parent's, so starting a child makes it independent, as the desktop does. (#2328)
+- v1 `startSimulation` and v2 start of a never-started child are refused with 409 `simulation-running` while the
+  parent's latest run is active or a start of the parent is pending, as they already were for the simulation's own
+  runs. A stop pending on the parent does not refuse. (#2330)
+- v1's per-scan administrator exemption uses the same administrator check as `/api/v2`. (#2316)
+- Database: the indexes the new code reads were recorded as applied to the shared database on 2026-12-01. Prod
+  already had equivalents of all but one, and only `SIMJOB_SUBMIT_ID` on `vc_simulationjob(submitDate, id)`, used by
+  the job queries, was created. The index declarations in `SQLCreateAllTables` and `init.sql` use prod's names. No
+  schema change ships in this release. (#2315, #2317, #2332)
+
+### Changed (build and CI)
+- Spectral: `run-requests` and `run-status` are nouns, not verbs, and the named action `…/runs/{runId}/stop` is
+  allowed. (#2316, #2326)
+- Docs: review rounds 4 and 5 of the API v2 migration (corrections, decisions and closing records) across the
+  migration plan, run-control design, style guide, manifest, RPC inventory and `database-design-patterns.md`,
+  including the decisions on `AccessPolicy` as its own step, run identity, cached VCML, immutable saved versions and
+  child simulations, and a repaired DDL runbook. (#2312, #2318, #2320, #2322, #2323, #2325, #2327, #2329, #2332)
+
+### Notes for API consumers
+- No `/api/v1/` schema changes in this build. v1 behaviour changes for child simulations: status, stop and export of a
+  never-started child follow its same-owner parent, starts stay on the simulation's own key, and a start is refused
+  with 409 `simulation-running` while the run its status shows is active or a start is pending (#2328, #2330). Only
+  the descriptions of the start's 409 changed in the spec.
+- New `/api/v2` endpoints: `startSimulationRun`, `stopSimulationRun`, `getSimulationRunRequest`, `getSimulationRun`,
+  `getSimulationRunStatus`, `listBioModelSimulationRunStatuses`, `listMathModelSimulationRunStatuses`,
+  `listMySimulationJobs` and `listSimulationJobs` (tag `Admin`). They are on dev but **not listed in
+  `GET /api/v2/capabilities`** until the run-control work is complete, so they may still change; clients should not
+  depend on them yet. The generated Java, Python and Angular clients include them.
+- The status reads (`getSimulationRun`, `getSimulationRunStatus` and the two document views) take an optional
+  sign-in: the spec declares `security: [{openId: []}, {}]`, so generated clients send a token when they have one.
+  An invalid token is still 401.
+- `SimulationRun`, `SimulationRunStatus` and `SimulationRunRequest` carry `dataSimulationId` (required), the
+  simulation that holds the runs and results. It equals `simulationId` unless the simulation is a never-started child
+  that shows its parent's runs. Read results with it.
+- New `FieldError` codes on `/api/v2` 400 answers: `invalid-id`, `invalid-value`, `out-of-range` and
+  `invalid-cursor`. `FieldError.field` can now also name a path or query parameter.
+
+## [8.3.6.02] - 2026-11-30
+
+**Highlights.** Fixes to the v1 start/stop path introduced in 8.3.6.01. A parameter scan whose jobs had drifted
+apart could no longer be started through v1; it now starts normally. When the scheduler rejects a start, v1
+`simulationStatus` now reports `FAILED` with the reason instead of showing the previous run's status, so a
+client polling for completion no longer takes an old `COMPLETED` as its own result. A simulation that has never
+run now reports `NEVER_RAN` instead of an empty body. Desktop users should see no change.
+
+### Fixed
+- Sched: a v1 start of a parameter scan is accepted when every job of the scan got a new task, judged job by
+  job. The scheduler numbers each job's tasks separately, so after one partial start the jobs of a scan could
+  sit at different run numbers, and every later v1 start of that scan was rejected. (#2309)
+- Sched: a start request cancelled by a v1 stop after the scheduler read it no longer creates a run: the request
+  is read again just before the start is carried out. (#2309)
+- Sched: a run found in the database is matched to its start by submit time compared in whole seconds, so a
+  complete run is not mistaken for a partial one. (#2309)
+- vcell-rest: v1 `simulationStatus` no longer shows the previous run's status after the scheduler rejects a
+  start; it reports `FAILED` with the reason. A start that lost a race to another start shows that running
+  run's status. (#2309)
+
+### Changed
+- vcell-rest: v1 `simulationStatus` for a simulation that has never run answers `NEVER_RAN` instead of an empty
+  body. (#2309)
+
+### Changed (build and CI)
+- vcell-rest's v1 tests now drive the scheduler's real request processor. (#2309)
+- Docs: review round 3 corrections across the API v2 migration plan, design, proposals, style guide (`Server`
+  tag), database rules (dev, stage and prod share one database) and `RELEASING.md`. (#2308)
+
+### Notes for API consumers
+- v1 `GET /api/v1/Simulation/{simID}/simulationStatus`:
+  - answers `FAILED`, with the scheduler's reason in `details`, when the newest start of the simulation was
+    rejected and no newer run exists;
+  - answers `NEVER_RAN` for a simulation that has never run, where it used to return an empty body.
+
+## [8.3.6.01] - 2026-11-30
+
+**Highlights.** v1 simulation start and stop are now asynchronous. `startSimulation` and `stopSimulation`
+record a request that the scheduler (sched) carries out on its next dispatch pass, and both return an empty
+list; until then `simulationStatus` reports `START_REQUESTED` or `STOP_REQUESTED`. A second start while one is
+running or pending is now 409, a parameter scan over the job limit is 409 instead of a `FAILED` status, and an
+unknown simulation is 404 instead of 500. A new public endpoint, `GET /api/v2/capabilities`, reports the
+server's version and the `/api/v2` features it serves, and `/api/v2` preference lengths are now counted in
+UTF-8 bytes. Sched's stop is more reliable: it no longer fails when a job finishes during the stop, a stopped
+job's solver is killed at the ZombieKiller's next pass, and a stop kills only its own site's batch jobs.
+Underneath are the Phase 5 foundations: the `vc_simrunrequest` request table, sched's request processor, and
+the run-control DTOs and mappers. Desktop users should see no change.
+
+### Added
+- `GET /api/v2/capabilities` (`getCapabilities`, tag `Server`, public): the server's VCell version, the API
+  areas it serves (`core`) and the feature groups it offers (`users.preferences`). (#2297)
+- `GET` and `PUT /api/v2/users/me/preferences`, the first `/api/v2` endpoints: read or replace the signed-in
+  user's preferences. Anonymous callers get 401; a login with no linked VCell account gets 403. Every
+  `/api/v2` error is an RFC 9457 `application/problem+json` body (`Problem`, with one `FieldError` per invalid
+  field). The desktop client reads and saves preferences through these endpoints and falls back to the legacy
+  RPC call against a server that does not serve them. (#2275)
+- Sched: a request processor (`RunRequestProcessor`) carries out the start and stop requests recorded in
+  `vc_simrunrequest` for its site, as the first step of each dispatch pass, at most 50 per pass. A start uses
+  sched's existing start code and is accepted only once a complete run exists; a stop does what an RPC stop
+  does. Each request ends `ACCEPTED`, or `REJECTED` with a reason (`not-found`, `simulation-running`,
+  `too-many-jobs`, `wrong-site`, `internal-error`). If the table cannot be read, sched logs it once an hour and
+  dispatches as usual. (#2303)
+- Database: the `vc_simrunrequest` table (start and stop requests; every foreign key cascades and is indexed)
+  and its database layer. Additive; the DDL has been applied to the shared database. (#2298, #2304)
+- vcell-rest: a scheduled job deletes decided (`ACCEPTED`/`REJECTED`) run requests older than
+  `vcell.simrunrequest.cleanup.retention` (default `24h`), every `vcell.simrunrequest.cleanup.every` (default
+  `1h`; `off` disables it). Pending requests are never deleted. (#2302)
+- Run-control and event DTOs in `vcell-api-dto` (simulation jobs, runs, statuses and run requests;
+  simulation-job, export-job and announcement events) and their mappers in `vcell-api-mapping`, with the problem
+  types `simulation-running`, `too-many-jobs`, `wrong-site` (409) and `cursor-expired` (410). No endpoint
+  serves them yet. (#2299)
+- New modules `vcell-api-dto` (the `/api/v2` wire records) and `vcell-api-mapping` (domain-to-DTO mappers),
+  with build rules on what each may depend on. (#2273)
+- Webapp: sends `VCell-Client: vcell-webapp` and `VCell-Client-Version` (the release the image was built for)
+  on every request to the VCell API. (#2274)
+
+### Changed
+- v1 `startSimulation` and `stopSimulation` record a request in `vc_simrunrequest` and return an empty
+  `StatusMessage[]`, instead of starting or stopping the jobs themselves; this site's sched carries the request
+  out within seconds. vcell-rest no longer writes simulation job rows, and its own copy of the simulation state
+  machine is removed. A stop cancels a pending start and records a stop of the simulation's latest run, whether
+  or not that run is still active; for a simulation that has never run it records nothing. Start and stop read
+  the simulation from the database, so a deleted simulation is 404. **vcell-rest from this build needs sched
+  from this build on every site that shares the database:** without sched's request processor, starts stay
+  `START_REQUESTED`. (#2302)
+- v1 `simulationStatus` returns `START_REQUESTED` or `STOP_REQUESTED` while a request for the simulation is
+  pending (the newest pending request decides which), and the stored status otherwise. It now also validates
+  its parameters: the simulation must be one of the given BioModel version's simulations, otherwise 404. (#2302)
+- v1 `startSimulation` refuses a non-admin's parameter scan with more jobs than `vcell.server.maxJobsPerScan`
+  with 409 `too-many-jobs`. vcell-rest now sets that property to 100, the value sched uses on every site.
+  (#2302)
+- `/api/v2` preferences: the length limits on keys (128) and values (4000) are counted in UTF-8 bytes as
+  stored, not in characters, so a key or value with non-ASCII characters that would not fit the database
+  column is refused with 400. (#2292)
+- Telemetry: the `rpc call` and `http request` log lines use Elastic Common Schema field names
+  (`event.action`, `event.outcome`, `event.duration` in nanoseconds, `http.request.id`,
+  `http.request.body.bytes`, `http.response.body.bytes`, `rpc.system`, `rpc.service`, `user.roles`,
+  `user_agent.name`, `user_agent.version`, and the new `user_agent.original`), replacing the names introduced
+  in 8.3.5.02. Absent values are omitted instead of logged as `none`, and caller-supplied values are cleaned and
+  length-capped. The desktop client now also identifies itself on error reports and export downloads. (#2264)
+
+### Removed
+- `VCellClientDevMain` and `VCellStandaloneModule`, the desktop launcher that connected directly to the
+  database. Developers run `VCellClientMain` against the dev site or a local stack (see README). (#2260)
+
+### Fixed
+- Sched: a simulation job that is `COMPLETED`, `STOPPED` or `FAILED` in the database takes no further status
+  updates. A v1 stop was overwritten when sched, holding an older cached copy of the job, applied the solver's
+  next progress report; sched now drops its cached copy instead. (#2283)
+- Sched: when a solver keeps reporting for a job that was stopped outside sched, sched sends the solver a stop
+  message (#2285), and the ZombieKiller kills a `STOPPED` job's batch job at its next pass instead of waiting
+  for the solver to go quiet. `COMPLETED` and `FAILED` jobs keep their 10-minute grace. (#2296)
+- Sched: a stop no longer fails, or skips the simulation's remaining jobs, when a job finishes during the stop;
+  a job that is no longer active is skipped. The batch-job kill runs even when recording the stop fails, and a
+  refused update of an already finished job is no longer logged as an error. (#2294)
+- Sched: a stop kills only its own site's batch jobs of the simulation. (#2295)
+- vcell-rest: v1 start and stop read job statuses from the database instead of a private cache, so a restart
+  soon after a run completed is no longer refused as "running already". (#2287; this code is replaced by #2302)
+
+### Security
+- Server: hardening of several database queries and of an internal administrative operation. Also in 8.1.9.03
+  (production). (#2271)
+
+### Changed (build and CI)
+- CI: a new `api-contract` job checks `tools/openapi.yaml` with Spectral (new style findings only; legacy
+  `/api/v1` findings are in a baseline) and oasdiff (no breaking change unless the PR has the
+  `api-breaking-change` label). (#2273)
+- CI and CodeQL: a branch or pull request is judged by everything it changes, not by its last push, so a
+  docs-only final push no longer skips the tests or the analysis. (#2263)
+- Build: Restlet 2.4.3 (used by `vcell-api`, `/api/v0`) is vendored in `lib/maven-repo`, because its only Maven
+  repository no longer resolves and cold builds failed. (#2261)
+- `tools/release/verify-deploy.sh` reports NOT VERIFIED when it cannot read the cluster, instead of passing on
+  an empty list. (#2270)
+- Fast tests: the twelve vcell-core classes that set `vcell.installDir` share a resource lock, so parallel runs
+  no longer clear it under each other. (#2276)
+- Tests: characterization tests of sched's job-status handling, ahead of the run-control work; no production
+  change. (#2281)
+- Docs: the `/api/v2` run-control design and its review gate (#2277, #2278, #2280); the sched job-status guard
+  and stop-robustness proposals (#2282, #2290); the run-request proposal (#2288); migration-plan decisions,
+  review rounds and corrections (#2265, #2272, #2289, #2291); the DDL rehearsal rule and the applied-DDL record
+  in `docs/database-design-patterns.md` (#2301, #2304).
+
+### Notes for API consumers
+- **v1 start and stop are asynchronous** (#2302). Both return an empty list. Poll `simulationStatus`, which
+  reads `START_REQUESTED` or `STOP_REQUESTED` until sched acts, usually within seconds; neither value is final.
+  New responses: start can return **404** (unknown or deleted simulation) and **409** (`simulation-running` when
+  a run is active or a start is already pending; `too-many-jobs` when a non-admin's scan is over the limit,
+  previously a 200 with a `FAILED` status). Stop and `simulationStatus` can return **404**; `simulationStatus`
+  answers 404 when the simulation is not one of the given BioModel's simulations. The schema is unchanged and
+  oasdiff reports no breaking change, but the behaviour change is a deliberate v1 break (the PR carries the
+  `api-breaking-change` label). pyvcell already polls the status and treats both pending values as not final.
+- New public endpoint `GET /api/v2/capabilities` (`getCapabilities`, tag `Server`): the server's VCell
+  version, the API areas it serves (`core`) and the feature groups it offers (`users.preferences`). Read it
+  once per session to decide whether to use `/api/v2`; both lists only grow, so ignore identifiers you do not
+  know. (#2297)
+- New: `GET` and `PUT /api/v2/users/me/preferences` (tag `Users & accounts`), signed-in users only. Errors are
+  RFC 9457 `application/problem+json`; branch on `type`. The key and value limits (128 and 4000) are UTF-8
+  bytes as stored, where a single quote is stored as 6 characters. (#2275, #2292)
+- The `Problem` schema's description lists the new problem types `simulation-running`, `too-many-jobs`,
+  `wrong-site` and `cursor-expired`. (#2299)
+- The generated Java client maps `/api/v2` schemas onto the `vcell-api-dto` records instead of generating its
+  own models; `UsersAccountsApi` returns `org.vcell.api.dto.users.Preferences`. (#2275)
+- Telemetry field names changed (see Changed); log queries written against the 8.3.5.02 names need updating.
+  (#2264)
+
+## [8.3.5.02] - 2026-11-28
+
+**Highlights.** Usage telemetry for planning the move from the legacy API to REST. The server logs one
+structured line per legacy RPC call and one per `/api/v1` request. The desktop client now names itself
+and its version on every API request, so that usage can be counted by client version. There are no
+changes users can see.
+
+### Added
+- Legacy RPC (`/api/v0/rpc`): one `rpc call` log line per call, with structured fields
+  `rpc.destination`, `rpc.method`, `rpc.outcome` (and `rpc.errorType`), `rpc.durationMs`,
+  `rpc.requestBytes`, `rpc.replyBytes`, `user.class` (anonymous / guest / user), `user.name`,
+  `client.name` and `client.version`. (#2254)
+- Desktop client: sends `VCell-Client` and `VCell-Client-Version` headers on every `/api/v0` and
+  `/api/v1` request. (#2254)
+- vcell-rest (`/api/v1`): one `http request` log line per request, with `http.request.method`,
+  `http.route` (the path template, e.g. `/api/v1/publications/{id}`), `http.response.status_code`,
+  `http.durationMs`, `http.response.bytes`, `user.class` (anonymous / user / admin), `user.id`,
+  `client.name`, `client.version` and `request.id`. The request id is taken from `X-Request-Id` when
+  that header is a safe token, otherwise generated, and is returned in the response's `X-Request-Id`
+  header. (#2255)
+
+### Changed
+- Docs: the REST API style guide for `/api/v2` (`docs/api-style-guide.md`), the inventory of v0 RPC
+  methods, and the v0 migration and time-series plans, with a Spectral ruleset and three client spikes
+  under `tools/`. (#2253)
+
+### Notes for API consumers
+No endpoint changes. Responses from `/api/v1` endpoints now carry an `X-Request-Id` header; send your own
+(8 to 128 characters from `[A-Za-z0-9._-]`) to correlate requests with server logs. Clients may
+identify themselves with the `VCell-Client` and `VCell-Client-Version` headers; both are optional.
+
+## [8.3.5.01] - 2026-11-27
+
+**Highlights.** A security update for the server's legacy RPC interface, plus two server fixes and two
+field-viewer improvements for FEniCSx results. The data service no longer stalls on every request when
+the archive storage stops responding. A service whose message broker is gone for good now restarts
+instead of carrying on with a dead consumer. The field viewer plots moving-mesh FEniCSx results with a
+few kilobytes per time point instead of whole rows, and evaluates membrane functions of the
+neighbouring compartments' values.
+
+### Security
+- The legacy RPC interface (`/api/v0/rpc`) invokes only the methods each service queue lists. See
+  advisory GHSA-x4wv-f67j-f8gg. Fixed in 8.3.5.01 and in 8.1.9.02 (production, released 2026-11-27).
+  (#2251)
+
+### Added
+- Field viewer: kymographs and probes of a **moving (ALE) FEniCSx mesh** are located on the data server,
+  which returns only the located cells' vertices and values: about 0.7 MB instead of 37 MB for a
+  151-row, 9-segment run. The desktop falls back to whole rows against an older data server.
+  `VtuGridParser` moves to vcell-core so both sides run the same code. (#2173)
+- Field viewer: FEniCSx **membrane functions of the adjacent volume variables** (`X_INSIDE`,
+  `X_OUTSIDE`, or a plain name held by one side), using the membrane-to-volume point maps written by
+  vcell-fenics 0.1.2 and newer. Results from older vcell-fenics are refused with a message to re-run.
+  (#2174)
+
+### Fixed
+- Data service: opening a simulation's results no longer checks the archive (secondary) storage when the
+  results are on primary storage. When an archive storage node stopped responding (2026-11-25/26), every
+  request that missed the cache, including the health check, waited on it, and all data-service threads
+  stalled until it recovered. Results that really are on archive storage still wait on it. (#2247)
+- Messaging: a service whose consumer session is lost (the broker went away and failover gave up)
+  escalates to the watchdog instead of quietly ending its consumer thread. submit, sched, data and db
+  exit so Kubernetes restarts them, rather than staying Ready with nothing consuming. (#2033, closes #2031)
+
+### Removed
+- Amplistor, the retired object store: the simulation-data fallback, `AmplistorUtils`, the
+  `vcell.amplistor.*` properties, and the database-backup uploads. The desktop client no longer sends
+  connection and startup error messages to the old Amplistor log namespace over plain HTTP.
+  `SimulationData.AmplistorHelper` is renamed `SimDataFileLocator`. (#2249)
+
+### Changed (build and CI)
+- CI: the `should-run` gate and CodeQL's language filter no longer skip the lane, or a language, on
+  large diffs. `printf | grep -q` under `pipefail` returned SIGPIPE's 141 and read as "no match". (#2250)
+
+### Notes for API consumers
+No `/api/v1` changes. The legacy RPC interface now refuses method names that no VCell client sends.
+A new data-server RPC, `getFenicsBundleLocatedSamples`, is used by the desktop field viewer. (#2173)
+
 ## [8.2.0.16] - 2026-10-07
 
 **Highlights.** The field viewer shows VCell functions of a FEniCSx simulation (expressions of its

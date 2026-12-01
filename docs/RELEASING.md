@@ -95,7 +95,8 @@ vcell.org accordion entry. Lead with the most impactful change.
 - Security-relevant change description. (#PR)
 
 ### Notes for API consumers
-- Schema/endpoint changes in `/api/v1/`, breaking client-generation
+- Schema/endpoint changes in `/api/v1/` or `/api/v2/`, legacy RPC methods refused or retired,
+  breaking client-generation
   diffs, or deprecation timelines for integrators. Use "No
   `/api/v1/` schema changes in this build." when there are none, so
   silence is unambiguous.
@@ -122,6 +123,7 @@ By default, one file per `MAJOR.MINOR` line, not per build.
 
 - `release-notes/major/8.0.md` — VCell 8.0
 - `release-notes/major/8.1.md` — VCell 8.1
+- `release-notes/major/8.2.md` — VCell 8.2 (in progress)
 
 ### The narrative name and the build version may differ
 
@@ -139,9 +141,11 @@ again from that build onward; the divergence covers 8.0.2.01–8.0.28.01
 only.
 
 So, at release-cut time, add the user-facing items to the narrative
-file for the release **currently being accumulated** — today
-`8.1.md` — which is not necessarily the file whose name matches the
-build's `MAJOR.MINOR`. `CHANGELOG.md` is unaffected: it is organised strictly
+file for the release **currently being accumulated**: the newest file in
+`release-notes/major/` whose `**Released:**` line says it is in progress
+(`8.2.md` as of 2026-11-30, which the dev-line 8.3.x builds also feed).
+That is not necessarily the file whose name matches the build's
+`MAJOR.MINOR`. `CHANGELOG.md` is unaffected: it is organised strictly
 by build version and always records the real number.
 
 When a long-running `MAJOR.MINOR` line accumulates multiple distinct
@@ -216,6 +220,11 @@ is not transcribed to the website until prod rolls.
 
 ## Release-cut procedure
 
+Which sites a release goes to, in what order, and who may approve a prod release: see the release
+plan in [`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5.1 (rings dev, stage and
+prod; prod only with the lead architect's explicit permission; prod-line fixes on `vc8.1-prod` and
+master).
+
 When a new build is tagged (`MAJOR.MINOR.PATCH.BUILD`), the release
 manager performs the following steps. All steps happen in the `vcell`
 repo unless otherwise noted.
@@ -242,6 +251,24 @@ repo unless otherwise noted.
    version, so the tag points to a self-describing tree.
 
 5. **vcell.org transcription** — see below.
+
+## Before the first prod release that serves `/api/v2`
+
+Prod does not serve `/api/v2` yet. The first prod release that does (R2 at the earliest, plan
+[`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5.1) needs these done first, each with
+the lead architect's permission for prod (§5.1 rule 1):
+
+1. **The `/api/v2/` ingress route** in prod's vcell-fluxcd overlay (dev and stage have it from vcell-fluxcd
+   #71).
+2. **A sealed `VCELL_API_CURSOR_KEY` for prod**, prod's own key: the key that seals the `/api/v2` paging
+   cursors (#2357; dev's is vcell-fluxcd #72).
+3. **`VCELL_API_DATA_ANONYMOUS=false` in prod's configuration** until D-20's rate limits exist
+   ([`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) DM-22).
+4. **The event-volume measurement:** the event log's rows per minute
+   ([`api-v2-run-control-design.md`](api-v2-run-control-design.md) §5.4), recorded in run-control §3.
+5. **The check of sched's 2 s event-insert timeout on the real Oracle path:** whether the route from sched to
+   prod's database carries out-of-band breaks
+   ([`sched-event-log-proposal.md`](sched-event-log-proposal.md) §3.7).
 
 ## vcell.org transcription
 

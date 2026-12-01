@@ -335,6 +335,25 @@ public Model getReactionStepAsModel(KeyValue reactionStepKey) throws DataAccessE
  */
 public SimulationStatus getServerSimulationStatus(VCSimulationIdentifier vcSimulationIdentifier) throws DataAccessException;
 
+/**
+ * Replaces the cached server status of a simulation with one read from the server (the /api/v2 run-status
+ * polling that stands in for status events until the desktop reads v2 events,
+ * docs/api-v2-run-control-design.md §4.1). A null status means the simulation never ran.
+ */
+public void setServerSimulationStatus(VCSimulationIdentifier vcSimulationIdentifier, SimulationStatus simulationStatus);
+
+/**
+ * The keys of the simulations whose server status is cached now: what the desktop follows, and what it reads again
+ * when the /api/v2 event cursor has expired (docs/api-v2-run-control-design.md §3.3, §4.1 point 4).
+ */
+public default java.util.Set<KeyValue> getCachedServerSimulationStatusKeys() {
+	return java.util.Set.of();
+}
+
+/** Drops a simulation's cached server status, so the next read asks the server. */
+public default void forgetServerSimulationStatus(KeyValue simulationKey) {
+}
+
 
 	public SessionManager getSessionManager();
 

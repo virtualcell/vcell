@@ -33,11 +33,41 @@ UserDocumentation/
   block. Keep images under about 500 KB. They all ship inside the client.
 - Text in `<!-- ... -->` is a note for authors and never shown.
 
+## Contextual help
+
+VCell opens these pages from its windows, so a page with a `HelpIds` constant is one a reader
+reaches without looking for it:
+
+- **Help > VCell Help** (or **F1**) opens the page about the window in front. In a model window,
+  that is the page about the view open in it: the tree node, and the tab open there, such as
+  *Reactions Table* or *Events*. Code says which page explains a panel with
+  `HelpContext.setPage`.
+- **A small round "?"** opens the page about one part of a window, such as the Object Properties,
+  Annotations and Problems tabs under a model's view (the page follows the open tab and the
+  selected object). Child windows and dialogs with a page get a "?" in their top-right corner,
+  since they have no menu bar.
+- **"VCell Help" in an explanation**: VCell's short explanations (a solver's options, the
+  diagram controls) end with a button or link to the page that says more.
+
+The model window's mapping lives in `DocumentEditorHelp`. Two Fast tests keep every window linked
+to a page, so a new window or view fails them until it has one:
+
+- `DocumentEditorHelpTest`: every model-window view and tree node names a page that exists.
+- `HelpCoverageTest`: every window class says its page (`HelpContext.setPage`), and every child
+  window says the page of what it shows just before it opens, or says where that is done with a
+  `// help:` comment. Windows no page should explain (progress popups, developer tools) are
+  listed in the test with the reason.
+
+Where no page exists yet, add one. Pages that start with an **AI-drafted page** note were written
+from the source code and await review by the VCell team
+([#2226](https://github.com/virtualcell/vcell/issues/2226)); remove the note once a page is checked.
+
 ## Contents
 
-`toc.md` is a nested list of links. Indent two spaces per level. The first entry is the home
-page (`HelpIds.HOME`). A page can appear more than once. A page that is not in the contents
-must be linked from a page that is, or the test below fails.
+`toc.md` is a nested list of links. Indent two spaces per level. The help opens on these
+contents (as does its **Home** button), shown as a page with no page selected. A page can appear
+more than once. A page that is not in the contents must be linked from a page that is, or the
+test below fails.
 
 ## Editing in Obsidian
 
@@ -64,17 +94,26 @@ git.
 
 ## Checking your change
 
-**In VCell, without building anything:** open the help, choose **Advanced > Show Help from a
-Source Folder...** and pick this `UserDocumentation` folder. The help then shows your copy, as
+**In VCell, without building anything:** open the help, choose **View > Show Help from a
+Source Folder...** in its menu bar and pick this `UserDocumentation` folder. The help then shows your copy, as
 VCell will show it, and reloads a second or two after you save a file. A banner names the folder,
-and its **problems** button lists everything below, each with its file and line; click one to open
-the page. **Use Built-in Help** goes back. VCell remembers the folder until you do.
+and a **Problems** tab beside the contents lists everything below, each with its file and line;
+choose one to open the page. The tab counts errors/warnings, as in "Problems (2/36)". With a
+page open it lists only that page's problems; **Home** lists them all. Its **Errors** and
+**Warnings** boxes hide either kind. **Use Built-in Help** goes back. VCell remembers the folder until you
+do.
 
-The same checks run in `HelpBookTest` (in the Fast group), and in CI. They report a broken link,
-anchor or image, an image name whose case differs from the file (macOS forgives that, but the
-client jar does not), a page nothing links to, a file name with spaces or other characters, a link
-(shortcut) in the folder, raw HTML, a link that is not http, https or mailto, an image that is too
-large, Obsidian-only syntax, and a `HelpIds` constant with no page:
+The same checks run in `HelpBookTest` (in the Fast group), and in CI. They report, as **errors**, a
+broken link, anchor or image, an image name whose case differs from the file (macOS forgives that,
+but the client jar does not), a page nothing links to, a file name with spaces or other characters,
+a link (shortcut) in the folder, raw HTML, a link that is not http, https or mailto, an image too
+large to show, Obsidian-only syntax, and a `HelpIds` constant with no page. Errors fail the test,
+CI and the web export.
+
+They also report two **warnings**, which fail nothing: an image in `images/` that no page shows,
+and an image file over 500 KB. Both still ship inside VCell, so delete or shrink them when you can.
+The Problems tab marks errors with a red cross and warnings with a yellow exclamation mark, and
+the test lists the warnings in its output:
 
 ```bash
 mvn test -pl vcell-client -Dtest='HelpBookTest,HelpSecurityTest'

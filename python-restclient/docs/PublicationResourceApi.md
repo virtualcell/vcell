@@ -19,6 +19,7 @@ Create publication
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -37,6 +38,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -92,6 +95,7 @@ Delete publication
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -109,6 +113,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -288,8 +294,11 @@ No authorization required
 
 Publish selected BioModels and MathModels associated with a publication
 
+Sets the listed BioModel and MathModel versions of the publication to Published (curators only: the caller needs the publicationEditors claim, else 403). With no request body, or a null list, every version of that type linked to the publication is published. Every listed key must be a version linked to this publication, and every version must already be archived and public: its owner shares it with everyone and archives it first. Publishing does not change a version's access. If any version is refused, nothing is published, and the answer is 409 with a message naming each refused version and what it lacks (also when a version is made private or un-archived while the publish runs). Publishing a version that is already published is harmless.
+
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -308,6 +317,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -352,6 +363,7 @@ void (empty response body)
 **401** | Not Authenticated |  -  |
 **403** | Not Allowed |  -  |
 **404** | Not found |  -  |
+**409** | Conflict with server state. |  -  |
 **500** | Data Access Exception |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
@@ -363,6 +375,7 @@ Update publication
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -381,6 +394,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:

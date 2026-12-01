@@ -1,0 +1,108 @@
+
+### empty OutputContext, fresh cache
+== D2 getDataSetTimes (first call)
+6 times
+0.0
+0.1
+0.2
+0.3
+0.4
+0.5
+== D1 getDataIdentifiers
+15 identifiers (name | displayName | type | domain | function)
+r_PM | r_PM | Membrane | subdomain0_subdomain1_membrane | false
+rf_PM | rf_PM | Membrane | subdomain0_subdomain1_membrane | false
+vcRegionVolume | vcRegionVolume | Volume_Region | null | false
+vcRegionArea | vcRegionArea | Membrane_Region | null | false
+vcRegionVolume_subdomain1 | vcRegionVolume_subdomain1 | Membrane_Region | null | false
+vcRegionVolume_subdomain0 | vcRegionVolume_subdomain0 | Membrane_Region | null | false
+J_bleaching1_mem | J_bleaching1_mem | Membrane | subdomain0_subdomain1_membrane | true
+Laser_PM | Laser_PM | Membrane | subdomain0_subdomain1_membrane | true
+Laser_PM_init_molecules_um_2 | Laser_PM_init_molecules_um_2 | Membrane | subdomain0_subdomain1_membrane | true
+Size_cyt | Size_cyt | Volume_Region | subdomain1 | true
+Size_ec | Size_ec | Volume_Region | subdomain0 | true
+Size_PM | Size_PM | Membrane_Region | subdomain0_subdomain1_membrane | true
+sobj_subdomain11_subdomain00_size | sobj_subdomain11_subdomain00_size | Membrane_Region | subdomain0_subdomain1_membrane | true
+vobj_subdomain00_size | vobj_subdomain00_size | Volume_Region | subdomain0 | true
+vobj_subdomain11_size | vobj_subdomain11_size | Volume_Region | subdomain1 | true
+== D2 getDataSetTimes (after D1)
+6 times
+0.0
+0.1
+0.2
+0.3
+0.4
+0.5
+== D3 getFunctions
+9 functions (name | expression | domain | type | category | error)
+J_bleaching1_mem | (50.0 * rf_PM * ((t < 0.1) && (x > 5.0))) | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+Laser_PM | ((t < 0.1) && (x > 5.0)) | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+Laser_PM_init_molecules_um_2 | ((t < 0.1) && (x > 5.0)) | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+Size_cyt | vcRegionVolume('subdomain1') | subdomain1 | Volume_Region | PREDEFINED | 
+Size_ec | vcRegionVolume('subdomain0') | subdomain0 | Volume_Region | PREDEFINED | 
+Size_PM | vcRegionArea('subdomain0_subdomain1_membrane') | subdomain0_subdomain1_membrane | Membrane_Region | PREDEFINED | 
+sobj_subdomain11_subdomain00_size | vcRegionArea('subdomain0_subdomain1_membrane') | subdomain0_subdomain1_membrane | Membrane_Region | PREDEFINED | 
+vobj_subdomain00_size | vcRegionVolume('subdomain0') | subdomain0 | Volume_Region | PREDEFINED | 
+vobj_subdomain11_size | vcRegionVolume('subdomain1') | subdomain1 | Volume_Region | PREDEFINED | 
+== D14 getParticleDataExists
+false
+== D19 getDataSetMetadata
+1 varNames
+t
+== D24 getVtuTimes
+6 times
+0.0
+0.1
+0.2
+0.3
+0.4
+0.5
+== D25 getNFSimMolecularConfigurations
+null
+
+### OutputContext with one desktop function, fresh cache
+== D1 getDataIdentifiers
+16 identifiers (name | displayName | type | domain | function)
+r_PM | r_PM | Membrane | subdomain0_subdomain1_membrane | false
+rf_PM | rf_PM | Membrane | subdomain0_subdomain1_membrane | false
+vcRegionVolume | vcRegionVolume | Volume_Region | null | false
+vcRegionArea | vcRegionArea | Membrane_Region | null | false
+vcRegionVolume_subdomain1 | vcRegionVolume_subdomain1 | Membrane_Region | null | false
+vcRegionVolume_subdomain0 | vcRegionVolume_subdomain0 | Membrane_Region | null | false
+J_bleaching1_mem | J_bleaching1_mem | Membrane | subdomain0_subdomain1_membrane | true
+Laser_PM | Laser_PM | Membrane | subdomain0_subdomain1_membrane | true
+Laser_PM_init_molecules_um_2 | Laser_PM_init_molecules_um_2 | Membrane | subdomain0_subdomain1_membrane | true
+Size_cyt | Size_cyt | Volume_Region | subdomain1 | true
+Size_ec | Size_ec | Volume_Region | subdomain0 | true
+Size_PM | Size_PM | Membrane_Region | subdomain0_subdomain1_membrane | true
+sobj_subdomain11_subdomain00_size | sobj_subdomain11_subdomain00_size | Membrane_Region | subdomain0_subdomain1_membrane | true
+vobj_subdomain00_size | vobj_subdomain00_size | Volume_Region | subdomain0 | true
+vobj_subdomain11_size | vobj_subdomain11_size | Volume_Region | subdomain1 | true
+desktopOutputFunction | desktopOutputFunction | Volume | null | true
+== D3 getFunctions
+10 functions (name | expression | domain | type | category | error)
+J_bleaching1_mem | (50.0 * rf_PM * ((t < 0.1) && (x > 5.0))) | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+Laser_PM | ((t < 0.1) && (x > 5.0)) | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+Laser_PM_init_molecules_um_2 | ((t < 0.1) && (x > 5.0)) | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+Size_cyt | vcRegionVolume('subdomain1') | subdomain1 | Volume_Region | PREDEFINED | 
+Size_ec | vcRegionVolume('subdomain0') | subdomain0 | Volume_Region | PREDEFINED | 
+Size_PM | vcRegionArea('subdomain0_subdomain1_membrane') | subdomain0_subdomain1_membrane | Membrane_Region | PREDEFINED | 
+sobj_subdomain11_subdomain00_size | vcRegionArea('subdomain0_subdomain1_membrane') | subdomain0_subdomain1_membrane | Membrane_Region | PREDEFINED | 
+vobj_subdomain00_size | vcRegionVolume('subdomain0') | subdomain0 | Volume_Region | PREDEFINED | 
+vobj_subdomain11_size | vcRegionVolume('subdomain1') | subdomain1 | Volume_Region | PREDEFINED | 
+desktopOutputFunction | (2.0 * t) | null | Volume | OUTPUTFUNCTION | null
+
+### OutputContext with a desktop function named like a stored one, fresh cache
+== D1 getDataIdentifiers
+! DataAccessException: Error adding function 'r_PM', identifier exists with same name
+== D3 getFunctions
+9 functions (name | expression | domain | type | category | error)
+J_bleaching1_mem | (50.0 * rf_PM * ((t < 0.1) && (x > 5.0))) | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+Laser_PM | ((t < 0.1) && (x > 5.0)) | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+Laser_PM_init_molecules_um_2 | ((t < 0.1) && (x > 5.0)) | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+Size_cyt | vcRegionVolume('subdomain1') | subdomain1 | Volume_Region | PREDEFINED | 
+Size_ec | vcRegionVolume('subdomain0') | subdomain0 | Volume_Region | PREDEFINED | 
+Size_PM | vcRegionArea('subdomain0_subdomain1_membrane') | subdomain0_subdomain1_membrane | Membrane_Region | PREDEFINED | 
+sobj_subdomain11_subdomain00_size | vcRegionArea('subdomain0_subdomain1_membrane') | subdomain0_subdomain1_membrane | Membrane_Region | PREDEFINED | 
+vobj_subdomain00_size | vcRegionVolume('subdomain0') | subdomain0 | Volume_Region | PREDEFINED | 
+vobj_subdomain11_size | vcRegionVolume('subdomain1') | subdomain1 | Volume_Region | PREDEFINED | 

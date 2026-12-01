@@ -22,6 +22,7 @@ Create Field Data with granular detail in one request.The following files are ac
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -43,6 +44,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -112,6 +115,7 @@ Analyze uploaded image file (Tiff, Zip, and Non-GPL BioFormats) and return field
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -130,6 +134,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -187,6 +193,7 @@ Copy all existing field data from a BioModel/MathModel that you have access to, 
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -206,6 +213,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -261,6 +270,7 @@ Submit a .zip or .tif file that converts into field data, with all defaults deri
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -279,6 +289,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -336,6 +348,7 @@ Create new field data from existing simulation results.
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -353,6 +366,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -409,6 +424,7 @@ Delete the selected field data.
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -426,6 +442,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -478,6 +496,7 @@ Get all of the ids used to identify, and retrieve field data.
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -496,6 +515,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -546,6 +567,7 @@ Get the shape of the field data. That is it's size, origin, extent, times, and d
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -564,6 +586,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -619,6 +643,7 @@ Take the generated field data, and save it to the server. User may adjust the an
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -638,6 +663,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:

@@ -1,0 +1,93 @@
+
+### empty OutputContext, fresh cache
+== D2 getDataSetTimes (first call)
+5 times
+0.0
+0.5
+1.0
+1.5
+2.0
+== D1 getDataIdentifiers
+12 identifiers (name | displayName | type | domain | function)
+Dex | Dex | Volume | Cyt | false
+vcRegionVolume | vcRegionVolume | Volume_Region | null | false
+vcRegionArea | vcRegionArea | Membrane_Region | null | false
+vcRegionVolume_Cyt | vcRegionVolume_Cyt | Membrane_Region | null | false
+vcRegionVolume_EC | vcRegionVolume_EC | Membrane_Region | null | false
+Dex_init_uM | Dex_init_uM | Volume | Cyt | true
+Size_Cyt | Size_Cyt | Volume_Region | Cyt | true
+Size_EC | Size_EC | Volume_Region | EC | true
+Size_PM | Size_PM | Membrane_Region | Cyt_EC_membrane | true
+sobj_Cyt1_EC0_size | sobj_Cyt1_EC0_size | Membrane_Region | Cyt_EC_membrane | true
+vobj_Cyt1_size | vobj_Cyt1_size | Volume_Region | Cyt | true
+vobj_EC0_size | vobj_EC0_size | Volume_Region | EC | true
+== D2 getDataSetTimes (after D1)
+5 times
+0.0
+0.5
+1.0
+1.5
+2.0
+== D3 getFunctions
+7 functions (name | expression | domain | type | category | error)
+Dex_init_uM | (10.0 * ((x <  - 5.0) || (x > 5.0) || (y <  - 5.0) || (y > 5.0))) | Cyt | Volume | PREDEFINED | 
+Size_Cyt | vcRegionVolume('Cyt') | Cyt | Volume_Region | PREDEFINED | 
+Size_EC | vcRegionVolume('EC') | EC | Volume_Region | PREDEFINED | 
+Size_PM | vcRegionArea('Cyt_EC_membrane') | Cyt_EC_membrane | Membrane_Region | PREDEFINED | 
+sobj_Cyt1_EC0_size | vcRegionArea('Cyt_EC_membrane') | Cyt_EC_membrane | Membrane_Region | PREDEFINED | 
+vobj_Cyt1_size | vcRegionVolume('Cyt') | Cyt | Volume_Region | PREDEFINED | 
+vobj_EC0_size | vcRegionVolume('EC') | EC | Volume_Region | PREDEFINED | 
+== D14 getParticleDataExists
+false
+== D19 getDataSetMetadata
+1 varNames
+t
+== D24 getVtuTimes
+5 times
+0.0
+0.5
+1.0
+1.5
+2.0
+== D25 getNFSimMolecularConfigurations
+null
+
+### OutputContext with one desktop function, fresh cache
+== D1 getDataIdentifiers
+13 identifiers (name | displayName | type | domain | function)
+Dex | Dex | Volume | Cyt | false
+vcRegionVolume | vcRegionVolume | Volume_Region | null | false
+vcRegionArea | vcRegionArea | Membrane_Region | null | false
+vcRegionVolume_Cyt | vcRegionVolume_Cyt | Membrane_Region | null | false
+vcRegionVolume_EC | vcRegionVolume_EC | Membrane_Region | null | false
+Dex_init_uM | Dex_init_uM | Volume | Cyt | true
+Size_Cyt | Size_Cyt | Volume_Region | Cyt | true
+Size_EC | Size_EC | Volume_Region | EC | true
+Size_PM | Size_PM | Membrane_Region | Cyt_EC_membrane | true
+sobj_Cyt1_EC0_size | sobj_Cyt1_EC0_size | Membrane_Region | Cyt_EC_membrane | true
+vobj_Cyt1_size | vobj_Cyt1_size | Volume_Region | Cyt | true
+vobj_EC0_size | vobj_EC0_size | Volume_Region | EC | true
+desktopOutputFunction | desktopOutputFunction | Volume | null | true
+== D3 getFunctions
+8 functions (name | expression | domain | type | category | error)
+Dex_init_uM | (10.0 * ((x <  - 5.0) || (x > 5.0) || (y <  - 5.0) || (y > 5.0))) | Cyt | Volume | PREDEFINED | 
+Size_Cyt | vcRegionVolume('Cyt') | Cyt | Volume_Region | PREDEFINED | 
+Size_EC | vcRegionVolume('EC') | EC | Volume_Region | PREDEFINED | 
+Size_PM | vcRegionArea('Cyt_EC_membrane') | Cyt_EC_membrane | Membrane_Region | PREDEFINED | 
+sobj_Cyt1_EC0_size | vcRegionArea('Cyt_EC_membrane') | Cyt_EC_membrane | Membrane_Region | PREDEFINED | 
+vobj_Cyt1_size | vcRegionVolume('Cyt') | Cyt | Volume_Region | PREDEFINED | 
+vobj_EC0_size | vcRegionVolume('EC') | EC | Volume_Region | PREDEFINED | 
+desktopOutputFunction | (2.0 * t) | null | Volume | OUTPUTFUNCTION | null
+
+### OutputContext with a desktop function named like a stored one, fresh cache
+== D1 getDataIdentifiers
+! DataAccessException: Error adding function 'Dex', identifier exists with same name
+== D3 getFunctions
+7 functions (name | expression | domain | type | category | error)
+Dex_init_uM | (10.0 * ((x <  - 5.0) || (x > 5.0) || (y <  - 5.0) || (y > 5.0))) | Cyt | Volume | PREDEFINED | 
+Size_Cyt | vcRegionVolume('Cyt') | Cyt | Volume_Region | PREDEFINED | 
+Size_EC | vcRegionVolume('EC') | EC | Volume_Region | PREDEFINED | 
+Size_PM | vcRegionArea('Cyt_EC_membrane') | Cyt_EC_membrane | Membrane_Region | PREDEFINED | 
+sobj_Cyt1_EC0_size | vcRegionArea('Cyt_EC_membrane') | Cyt_EC_membrane | Membrane_Region | PREDEFINED | 
+vobj_Cyt1_size | vcRegionVolume('Cyt') | Cyt | Volume_Region | PREDEFINED | 
+vobj_EC0_size | vcRegionVolume('EC') | EC | Volume_Region | PREDEFINED | 

@@ -824,6 +824,7 @@ public class SEDMLExporter {
             for (String unscannedParamName : unscannedParamHash.values()) {
                 SymbolTableEntry ste = getSymbolTableEntryForModelEntity(mathSymbolMapping, unscannedParamName);
                 Expression unscannedParamExpr = mathOverrides.getActualExpression(unscannedParamName, MathOverrides.ScanIndex.ZERO);
+                unscannedParamExpr = SEDMLExporter.withNumericKMOLE(unscannedParamExpr, simContext);
                 unscannedParamExpr = this.adjustIfRateParam(vcSimulation, ste, unscannedParamExpr);
                 if (unscannedParamExpr.isNumeric()) {
                     // if expression is numeric, add ChangeAttribute to model created above
@@ -923,6 +924,7 @@ public class SEDMLExporter {
             for (String unscannedParamName : unscannedParamHash.values()) {
                 SymbolTableEntry ste = getSymbolTableEntryForModelEntity(mathSymbolMapping, unscannedParamName);
                 Expression unscannedParamExpr = mathOverrides.getActualExpression(unscannedParamName, MathOverrides.ScanIndex.ZERO);
+                unscannedParamExpr = SEDMLExporter.withNumericKMOLE(unscannedParamExpr, simContext);
                 unscannedParamExpr = this.adjustIfRateParam(vcSimulation, ste, unscannedParamExpr);
                 if (unscannedParamExpr.isNumeric()) {
                     // if expression is numeric, add ChangeAttribute to model created above
@@ -997,6 +999,38 @@ public class SEDMLExporter {
         }
     }
 
+    /**
+     * Converting a model to SBML units leaves KMOLE in override values (a membrane density override becomes e.g.
+     * {@code 2.7 * KMOLE}). KMOLE is a fixed number, so evaluate it: the value stays a number (a changeAttribute
+     * or numeric range), not a computeChange over a KMOLE variable that importers cannot resolve.
+     */
+    static Expression withNumericKMOLE(Expression expression, SimulationContext simContext) throws ExpressionException {
+        ReservedSymbol kmole = simContext.getModel().getKMOLE();
+        if (null == expression || null == kmole || !expression.hasSymbol(kmole.getName())) return expression;
+        Expression numeric = new Expression(expression);
+        numeric.substituteInPlace(new Expression(kmole.getName()), new Expression(kmole.getExpression().evaluateConstant()));
+        numeric = numeric.flattenSafe();
+        return numeric.isNumeric() ? new Expression(numeric.evaluateConstant()) : numeric;
+    }
+
+    private static ConstantArraySpec withNumericKMOLE(ConstantArraySpec spec, SimulationContext simContext) throws ExpressionException {
+        if (spec.getType() == ConstantArraySpec.TYPE_INTERVAL) {
+            Expression min = SEDMLExporter.withNumericKMOLE(spec.getMinValue(), simContext);
+            Expression max = SEDMLExporter.withNumericKMOLE(spec.getMaxValue(), simContext);
+            if (min == spec.getMinValue() && max == spec.getMaxValue()) return spec;
+            return ConstantArraySpec.createIntervalSpec(spec.getName(), min.infix(), max.infix(), spec.getNumValues(), spec.isLogInterval());
+        }
+        Constant[] constants = spec.getConstants();
+        String[] values = new String[constants.length];
+        boolean changed = false;
+        for (int constantIndex = 0; constantIndex < constants.length; constantIndex++) {
+            Expression value = SEDMLExporter.withNumericKMOLE(constants[constantIndex].getExpression(), simContext);
+            changed |= value != constants[constantIndex].getExpression();
+            values[constantIndex] = value.infix();
+        }
+        return changed ? ConstantArraySpec.createListSpec(spec.getName(), values) : spec;
+    }
+
     private Expression adjustIfRateParam(Simulation vcSimulation, SymbolTableEntry ste, Expression unscannedParamExpr)
             throws ExpressionException {
         if (ste instanceof KineticsParameter kp) {
@@ -1046,6 +1080,7 @@ public class SEDMLExporter {
         String cName = sr != null ? sr.newName : scannedConstantName;
         MathSymbolMapping msm = (MathSymbolMapping) simContext.getMathDescription().getSourceSymbolMapping();
         SymbolTableEntry ste = msm.getBiologicalSymbol(vcSim.getMathOverrides().getConstant(cName))[0];
+        constantArraySpec = SEDMLExporter.withNumericKMOLE(constantArraySpec, simContext);
         if (constantArraySpec.getType() == ConstantArraySpec.TYPE_INTERVAL) {
             // ------ Uniform Range
             UniformType type = constantArraySpec.isLogInterval() ? UniformType.LOG : UniformType.LINEAR;
@@ -1190,7 +1225,7 @@ public class SEDMLExporter {
      * The symbols this SBML initialises with an {@code <initialAssignment>}. Empty for the VCML
      * export path, where {@code sbmlString} is null.
      */
-    private static Set<String> readInitialAssignmentSymbols(String sbmlString) {
+    static Set<String> readInitialAssignmentSymbols(String sbmlString) {
         if (sbmlString == null) {
             return Collections.emptySet();
         }
@@ -1214,160 +1249,193 @@ public class SEDMLExporter {
 
     private XPathTarget getTargetAttributeXPath(SymbolTableEntry ste, Map<Pair<String, String>, String> l2gMap, SimulationContext simContext) {
         // VCML model format
-        if (l2gMap == null) return this.getVCMLTargetXPath(ste, simContext);
+        if (null == l2gMap) return SEDMLExporter.getVCMLTargetXPath(ste, simContext);
         // SBML model format
-        SBMLSupport sbmlSupport = new SBMLSupport();        // to get Xpath string for variables.
-        XPathTarget targetXpath ;
-        if (ste instanceof SpeciesContext || ste instanceof SpeciesContextSpecParameter) {
-            String speciesId = TokenMangler.mangleToSName(ste.getName());
-            // can change species initial concentration or amount
-            String speciesAttr = "";
-            if (ste instanceof SpeciesContextSpecParameter scsp) {
-                speciesId = TokenMangler.mangleToSName((scsp).getSpeciesContext().getName());
-                int role = scsp.getRole();
-                if (role == SpeciesContextSpec.ROLE_InitialConcentration) {
-                    speciesAttr = scsp.getName();
-                }
-                if (role == SpeciesContextSpec.ROLE_InitialCount) {
-                    speciesAttr = scsp.getName();
-                }
-                if (role == SpeciesContextSpec.ROLE_DiffusionRate) {
-                    speciesAttr = scsp.getName();
-                }
-            }
-            if (speciesAttr.isEmpty()) {
-                targetXpath = new XPathTarget(sbmlSupport.getXPathForCompartment(speciesId));
-            } else if (speciesAttr.equalsIgnoreCase("initialConcentration") || speciesAttr.equalsIgnoreCase("initConc")) {
-                // Follow whichever form the SBML export actually emitted. SBMLExporter writes an
-                // initialConcentration attribute only when the initial expression evaluates to a
-                // constant, and an <initialAssignment> otherwise (a membrane species carrying the
-                // KMOLE unit conversion takes the latter path), in which case the attribute is
-                // absent and an XPath naming it matches nothing. Retargeting rather than adding the
-                // attribute is also the only correct option: SBML gives an initialAssignment
-                // precedence, so a change aimed at the attribute would be silently ignored.
-                targetXpath = this.speciesWithInitialAssignment.contains(speciesId)
-                        ? new XPathTarget(sbmlSupport.getXPathForInitialAssignment(speciesId))
-                        : new XPathTarget(sbmlSupport.getXPathForSpecies(speciesId, SpeciesAttribute.initialConcentration));
-            } else if (speciesAttr.equalsIgnoreCase("initialCount") || speciesAttr.equalsIgnoreCase("initCount")) {
-                targetXpath = new XPathTarget(sbmlSupport.getXPathForSpecies(speciesId, SpeciesAttribute.initialAmount));
-            } else if (speciesAttr.equalsIgnoreCase("diff")) {
-                targetXpath = new XPathTarget(sbmlSupport.getXPathForGlobalParameter(speciesId + "_" + speciesAttr, ParameterAttribute.value));
-            } else {
-                throw new RuntimeException("Unknown species attribute '" + speciesAttr + "'; cannot get xpath target for species '" + speciesId + "'.");
-            }
+        return SEDMLExporter.getSBMLTargetXPath(ste, l2gMap, this.speciesWithInitialAssignment);
+    }
 
-        } else if (ste instanceof ModelParameter || ste instanceof ReservedSymbol) {
-            // can only change parameter value.
-            targetXpath = new XPathTarget(sbmlSupport.getXPathForGlobalParameter(ste.getName(), ParameterAttribute.value));
-            // use Ion's sample 3, with spatial app
-        } else if (ste instanceof Structure || ste instanceof Structure.StructureSize || ste instanceof StructureMappingParameter) {
-            String compartmentId = TokenMangler.mangleToSName(ste.getName());
-            // can change compartment size or spatial dimension, but in vcell, we cannot change compartment dimension.
-            String compartmentAttr = "";
-            String mappingId = "";
-            if (ste instanceof Structure.StructureSize) {
-                compartmentId = TokenMangler.mangleToSName(((StructureSize) ste).getStructure().getName());
-                compartmentAttr = ste.getName();
-            }
-            if (ste instanceof StructureMappingParameter smp) {
-                compartmentId = TokenMangler.mangleToSName(smp.getStructure().getName());
-                int role = smp.getRole();
-                if (role == StructureMapping.ROLE_Size) {
-                    compartmentAttr = smp.getName();
-                } else if (role == StructureMapping.ROLE_AreaPerUnitArea || role == StructureMapping.ROLE_VolumePerUnitVolume) {
-                    compartmentAttr = smp.getName();
-                    Structure structure = smp.getStructure();
-                    GeometryClass gc = smp.getSimulationContext().getGeometryContext().getStructureMapping(structure).getGeometryClass();
-                    mappingId = TokenMangler.mangleToSName(gc.getName() + structure.getName());
-                }
-            }
-            if (compartmentAttr.isEmpty()) {
-                targetXpath = new XPathTarget(sbmlSupport.getXPathForCompartment(compartmentId));
-            } else if (compartmentAttr.equalsIgnoreCase("size")) {
-                targetXpath = new XPathTarget(sbmlSupport.getXPathForCompartment(compartmentId, CompartmentAttribute.size));
-            } else if (compartmentAttr.equalsIgnoreCase("AreaPerUnitArea") || compartmentAttr.equalsIgnoreCase("VolPerUnitVol")) {
-                targetXpath = new XPathTarget(sbmlSupport.getXPathForCompartmentMapping(compartmentId, mappingId, CompartmentAttribute.unitSize));
-            } else {
-                throw new RuntimeException("Unknown compartment attribute '" + compartmentAttr + "'; cannot get xpath target for compartment '" + compartmentId + "'.");
-            }
-        } else if (ste instanceof KineticsParameter kp) {
-            String reactionID = kp.getKinetics().getReactionStep().getName();
-            String parameterID = kp.getName();
-            Pair<String, String> key = new Pair<>(reactionID, parameterID);
-            String value = l2gMap.get(key);
-            if (value == null) {
-                // stays as local parameter
-                targetXpath = new XPathTarget(sbmlSupport.getXPathForKineticLawParameter(reactionID, parameterID, ParameterAttribute.value));
-            } else {
-                // became a global in SBML, we need to refer to that global
-                targetXpath = new XPathTarget(sbmlSupport.getXPathForGlobalParameter(value, ParameterAttribute.value));
-            }
-        } else if (ste instanceof Membrane.MembraneVoltage) {
-            // they are exported as globals
-            targetXpath = new XPathTarget(sbmlSupport.getXPathForGlobalParameter(TokenMangler.mangleToSName(ste.getName()), ParameterAttribute.value));
-        } else {
-            logger.error("redundant error log: " + "Entity should be SpeciesContext, Structure, ModelParameter, ReserverdSymbol, KineticsParameter, or MembraneVoltage : " + ste.getClass());
-            throw new RuntimeException("Unsupported entity in SBML model export: " + ste.getClass());
+    /**
+     * The SED-ML target for a VCell entity in the SBML this exporter writes for its application.
+     * {@link VcmlSourceConversion} uses it to retarget changes in VCML-sourced SED-ML, so both
+     * produce the same targets.
+     *
+     * @param l2gMap local-to-global kinetic parameter map returned with the SBML
+     * @param speciesWithInitialAssignment species the SBML initializes with an initialAssignment
+     *                                     (see {@link #readInitialAssignmentSymbols(String)})
+     */
+    static XPathTarget getSBMLTargetXPath(SymbolTableEntry ste, Map<Pair<String, String>, String> l2gMap,
+                                          Set<String> speciesWithInitialAssignment) {
+        if (ste instanceof SpeciesContext || ste instanceof SpeciesContextSpecParameter) {
+            return SEDMLExporter.getSBMLSpeciesTargetXPath(ste, speciesWithInitialAssignment);
         }
-        return targetXpath;
+        if (ste instanceof ModelParameter || ste instanceof ReservedSymbol) {
+            // can only change parameter value.
+            return new XPathTarget(new SBMLSupport().getXPathForGlobalParameter(ste.getName(), ParameterAttribute.value));
+        }
+        if (ste instanceof Structure || ste instanceof Structure.StructureSize || ste instanceof StructureMappingParameter) {
+            return SEDMLExporter.getSBMLCompartmentTargetXPath(ste);
+        }
+        if (ste instanceof KineticsParameter kineticsParameter) {
+            return SEDMLExporter.getSBMLKineticsTargetXPath(kineticsParameter, l2gMap);
+        }
+        if (ste instanceof Membrane.MembraneVoltage) {
+            // they are exported as globals
+            return new XPathTarget(new SBMLSupport().getXPathForGlobalParameter(TokenMangler.mangleToSName(ste.getName()), ParameterAttribute.value));
+        }
+        logger.error("redundant error log: " + "Entity should be SpeciesContext, Structure, ModelParameter, ReserverdSymbol, KineticsParameter, or MembraneVoltage : " + ste.getClass());
+        throw new RuntimeException("Unsupported entity in SBML model export: " + ste.getClass());
+    }
+
+    /** A species, or a species' initial concentration, initial count or diffusion rate. */
+    private static XPathTarget getSBMLSpeciesTargetXPath(SymbolTableEntry ste, Set<String> speciesWithInitialAssignment) {
+        SBMLSupport sbmlSupport = new SBMLSupport();
+        String speciesId = ste instanceof SpeciesContextSpecParameter scsp
+                ? TokenMangler.mangleToSName(scsp.getSpeciesContext().getName())
+                : TokenMangler.mangleToSName(ste.getName());
+        String speciesAttr = SEDMLExporter.getSpeciesParameterAttribute(ste);
+        if (speciesAttr.isEmpty()) {
+            return new XPathTarget(sbmlSupport.getXPathForCompartment(speciesId));
+        }
+        if ("initialConcentration".equalsIgnoreCase(speciesAttr) || "initConc".equalsIgnoreCase(speciesAttr)) {
+            // Follow whichever form the SBML export actually emitted. SBMLExporter writes an
+            // initialConcentration attribute only when the initial expression evaluates to a
+            // constant, and an <initialAssignment> otherwise (a membrane species carrying the
+            // KMOLE unit conversion takes the latter path), in which case the attribute is
+            // absent and an XPath naming it matches nothing. Retargeting rather than adding the
+            // attribute is also the only correct option: SBML gives an initialAssignment
+            // precedence, so a change aimed at the attribute would be silently ignored.
+            if (speciesWithInitialAssignment.contains(speciesId)) {
+                return new XPathTarget(sbmlSupport.getXPathForInitialAssignment(speciesId));
+            }
+            return new XPathTarget(sbmlSupport.getXPathForSpecies(speciesId, SpeciesAttribute.initialConcentration));
+        }
+        if ("initialCount".equalsIgnoreCase(speciesAttr) || "initCount".equalsIgnoreCase(speciesAttr)) {
+            return new XPathTarget(sbmlSupport.getXPathForSpecies(speciesId, SpeciesAttribute.initialAmount));
+        }
+        if ("diff".equalsIgnoreCase(speciesAttr)) {
+            return new XPathTarget(sbmlSupport.getXPathForGlobalParameter(speciesId + "_" + speciesAttr, ParameterAttribute.value));
+        }
+        throw new RuntimeException("Unknown species attribute '" + speciesAttr + "'; cannot get xpath target for species '" + speciesId + "'.");
+    }
+
+    /** The name of a species parameter that can be changed (initial concentration, count, diffusion), else "". */
+    private static String getSpeciesParameterAttribute(SymbolTableEntry ste) {
+        if (!(ste instanceof SpeciesContextSpecParameter scsp)) return "";
+        int role = scsp.getRole();
+        if (SpeciesContextSpec.ROLE_InitialConcentration == role) return scsp.getName();
+        if (SpeciesContextSpec.ROLE_InitialCount == role) return scsp.getName();
+        if (SpeciesContextSpec.ROLE_DiffusionRate == role) return scsp.getName();
+        return "";
+    }
+
+    /** A compartment, its size, or its size relative to its geometry class (for a structure mapping). */
+    private static XPathTarget getSBMLCompartmentTargetXPath(SymbolTableEntry ste) {
+        // can change compartment size or spatial dimension, but in vcell, we cannot change compartment dimension.
+        if (ste instanceof Structure.StructureSize structureSize) {
+            String compartmentId = TokenMangler.mangleToSName(structureSize.getStructure().getName());
+            return SEDMLExporter.getSBMLCompartmentTargetXPath(compartmentId, ste.getName(), "");
+        }
+        if (!(ste instanceof StructureMappingParameter smp)) {
+            return SEDMLExporter.getSBMLCompartmentTargetXPath(TokenMangler.mangleToSName(ste.getName()), "", "");
+        }
+        String compartmentId = TokenMangler.mangleToSName(smp.getStructure().getName());
+        int role = smp.getRole();
+        if (StructureMapping.ROLE_Size == role) {
+            return SEDMLExporter.getSBMLCompartmentTargetXPath(compartmentId, smp.getName(), "");
+        }
+        if (StructureMapping.ROLE_AreaPerUnitArea != role && StructureMapping.ROLE_VolumePerUnitVolume != role) {
+            return SEDMLExporter.getSBMLCompartmentTargetXPath(compartmentId, "", "");
+        }
+        Structure structure = smp.getStructure();
+        GeometryClass geometryClass = smp.getSimulationContext().getGeometryContext().getStructureMapping(structure).getGeometryClass();
+        String mappingId = TokenMangler.mangleToSName(geometryClass.getName() + structure.getName());
+        return SEDMLExporter.getSBMLCompartmentTargetXPath(compartmentId, smp.getName(), mappingId);
+    }
+
+    private static XPathTarget getSBMLCompartmentTargetXPath(String compartmentId, String compartmentAttr, String mappingId) {
+        SBMLSupport sbmlSupport = new SBMLSupport();
+        if (compartmentAttr.isEmpty()) {
+            return new XPathTarget(sbmlSupport.getXPathForCompartment(compartmentId));
+        }
+        if ("size".equalsIgnoreCase(compartmentAttr)) {
+            return new XPathTarget(sbmlSupport.getXPathForCompartment(compartmentId, CompartmentAttribute.size));
+        }
+        if ("AreaPerUnitArea".equalsIgnoreCase(compartmentAttr) || "VolPerUnitVol".equalsIgnoreCase(compartmentAttr)) {
+            return new XPathTarget(sbmlSupport.getXPathForCompartmentMapping(compartmentId, mappingId, CompartmentAttribute.unitSize));
+        }
+        throw new RuntimeException("Unknown compartment attribute '" + compartmentAttr + "'; cannot get xpath target for compartment '" + compartmentId + "'.");
+    }
+
+    /** A kinetic law's local parameter, or the global one SBML export promoted it to. */
+    private static XPathTarget getSBMLKineticsTargetXPath(KineticsParameter kp, Map<Pair<String, String>, String> l2gMap) {
+        SBMLSupport sbmlSupport = new SBMLSupport();
+        String reactionID = kp.getKinetics().getReactionStep().getName();
+        String parameterID = kp.getName();
+        String globalId = l2gMap.get(new Pair<>(reactionID, parameterID));
+        if (null == globalId) {
+            // stays as local parameter
+            return new XPathTarget(sbmlSupport.getXPathForKineticLawParameter(reactionID, parameterID, ParameterAttribute.value));
+        }
+        // became a global in SBML, we need to refer to that global
+        return new XPathTarget(sbmlSupport.getXPathForGlobalParameter(globalId, ParameterAttribute.value));
     }
 
 
-    private XPathTarget getVCMLTargetXPath(SymbolTableEntry ste, SimulationContext simContext) {
-        XPathTarget targetXpath;
+    /**
+     * The SED-ML target this exporter writes for a VCell entity in VCML. {@link VcmlSourceConversion}
+     * matches targets in VCML-sourced SED-ML against it, so archives written by every past version of
+     * this method, including its quirks (e.g. {@code @name} on model parameters), keep resolving.
+     * Change it only together with that matching.
+     */
+    static XPathTarget getVCMLTargetXPath(SymbolTableEntry ste, SimulationContext simContext) {
         if (ste instanceof SpeciesContextSpecParameter scsp) {
-            String paramXpath = "";
             String baseXpath = VCMLSupport.getXPathForSpeciesContextSpec(simContext.getName(), scsp.getSpeciesContextSpec().getSpeciesContext().getName());
-            int role = scsp.getRole();
-            if (role == SpeciesContextSpec.ROLE_InitialConcentration) {
-                paramXpath = "/vcml:InitialConcentration";
-            }
-            if (role == SpeciesContextSpec.ROLE_InitialCount) {
-                paramXpath = "/vcml:InitialCount";
-            }
-            if (role == SpeciesContextSpec.ROLE_DiffusionRate) {
-                paramXpath = "/vcml:Diffusion";
-            }
-            targetXpath = new XPathTarget(baseXpath + paramXpath);
-        } else if (ste instanceof ModelParameter) {
-            // can only change parameter value.
-            targetXpath = new XPathTarget(VCMLSupport.getXPathForModelParameter(ste.getName()));
-        } else if (ste instanceof Structure || ste instanceof Structure.StructureSize || ste instanceof StructureMappingParameter) {
-            // can change compartment size or spatial dimension, but in vcell, we cannot change compartment dimension.
-            String attributeName = "Size";
-            Structure struct = null;
-            if (ste instanceof Structure) {
-                struct = (Structure) ste;
-            }
-            if (ste instanceof Structure.StructureSize) {
-                struct = ((StructureSize) ste).getStructure();
-            }
-            if (ste instanceof StructureMappingParameter smp) {
-                struct = smp.getStructure();
-                int role = smp.getRole();
-                if (role == StructureMapping.ROLE_AreaPerUnitArea) {
-                    attributeName = "AreaPerUnitArea";
-                } else if (role == StructureMapping.ROLE_VolumePerUnitVolume) {
-                    attributeName = "VolumePerUnitVolume";
-                }
-            }
-            if (struct instanceof Feature) {
-                targetXpath = new XPathTarget(VCMLSupport.getXPathForFeatureMappingAttribute(simContext.getName(),
-                        struct.getName(), attributeName));
-            } else {
-                targetXpath = new XPathTarget(VCMLSupport.getXPathForMembraneMappingAttribute(simContext.getName(),
-                        struct.getName(), attributeName));
-            }
-        } else if (ste instanceof KineticsParameter kp) {
-            targetXpath = new XPathTarget(VCMLSupport.getXPathForKineticLawParameter(kp.getKinetics().getReactionStep().getName(), kp.getName()));
-        } else if (ste instanceof Membrane.MembraneVoltage) {
-            targetXpath = new XPathTarget(VCMLSupport.getXPathForMembraneMappingAttribute(simContext.getName(),
-                    ((Membrane.MembraneVoltage) ste).getMembrane().getName(), "InitialVoltage"));
-        } else {
-            logger.error("redundant error log: " + "Entity should be SpeciesContext, Structure, ModelParameter, KineticsParameter, or MembraneVoltage : " + ste.getClass());
-            throw new RuntimeException("Unsupported entity in VCML model export: " + ste.getClass());
+            return new XPathTarget(baseXpath + SEDMLExporter.getVCMLSpeciesParameterElement(scsp.getRole()));
         }
-        return targetXpath;
+        if (ste instanceof ModelParameter) {
+            // can only change parameter value.
+            return new XPathTarget(VCMLSupport.getXPathForModelParameter(ste.getName()));
+        }
+        if (ste instanceof Structure || ste instanceof Structure.StructureSize || ste instanceof StructureMappingParameter) {
+            return SEDMLExporter.getVCMLStructureTargetXPath(ste, simContext);
+        }
+        if (ste instanceof KineticsParameter kp) {
+            return new XPathTarget(VCMLSupport.getXPathForKineticLawParameter(kp.getKinetics().getReactionStep().getName(), kp.getName()));
+        }
+        if (ste instanceof Membrane.MembraneVoltage membraneVoltage) {
+            return new XPathTarget(VCMLSupport.getXPathForMembraneMappingAttribute(simContext.getName(),
+                    membraneVoltage.getMembrane().getName(), "InitialVoltage"));
+        }
+        logger.error("redundant error log: " + "Entity should be SpeciesContext, Structure, ModelParameter, KineticsParameter, or MembraneVoltage : " + ste.getClass());
+        throw new RuntimeException("Unsupported entity in VCML model export: " + ste.getClass());
+    }
+
+    /** The child element of a VCML LocalizedCompoundSpec holding a species parameter, or "" for the spec itself. */
+    private static String getVCMLSpeciesParameterElement(int role) {
+        if (SpeciesContextSpec.ROLE_InitialConcentration == role) return "/vcml:InitialConcentration";
+        if (SpeciesContextSpec.ROLE_InitialCount == role) return "/vcml:InitialCount";
+        if (SpeciesContextSpec.ROLE_DiffusionRate == role) return "/vcml:Diffusion";
+        return "";
+    }
+
+    /** A structure mapping attribute: size, or size relative to its geometry class. */
+    private static XPathTarget getVCMLStructureTargetXPath(SymbolTableEntry ste, SimulationContext simContext) {
+        // can change compartment size or spatial dimension, but in vcell, we cannot change compartment dimension.
+        Structure struct = ste instanceof Structure.StructureSize structureSize ? structureSize.getStructure()
+                : ste instanceof StructureMappingParameter smp ? smp.getStructure()
+                : (Structure) ste;
+        String attributeName = SEDMLExporter.getVCMLStructureAttribute(ste);
+        if (struct instanceof Feature) {
+            return new XPathTarget(VCMLSupport.getXPathForFeatureMappingAttribute(simContext.getName(), struct.getName(), attributeName));
+        }
+        return new XPathTarget(VCMLSupport.getXPathForMembraneMappingAttribute(simContext.getName(), struct.getName(), attributeName));
+    }
+
+    private static String getVCMLStructureAttribute(SymbolTableEntry ste) {
+        if (!(ste instanceof StructureMappingParameter smp)) return "Size";
+        if (StructureMapping.ROLE_AreaPerUnitArea == smp.getRole()) return "AreaPerUnitArea";
+        if (StructureMapping.ROLE_VolumePerUnitVolume == smp.getRole()) return "VolumePerUnitVolume";
+        return "Size";
     }
 
     public void addSedmlFileToList(String sedmlFileName) {

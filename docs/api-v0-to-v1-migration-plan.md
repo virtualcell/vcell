@@ -1,0 +1,841 @@
+# Migrating `/api/v0` (RPC and legacy resources) to `/api/v1`: plan
+
+> **Decided 2026-11-27: the target is `/api/v2`,** not `/api/v1` (style guide §6). Wherever this document
+> says "v1" for new endpoints, read "v2". _Revised 2026-11-30:_ `/api/v1` gets no new endpoints, but may
+> change during the dev-only transition where that makes the move simpler (style §6.2).
+> All of this initiative's documents are listed in [`api-v2-migration-manifest.md`](api-v2-migration-manifest.md). The style guide is
+> [`api-style-guide.md`](api-style-guide.md).
+
+Status: **in progress**, updated 2026-12-01. Decisions are recorded where they are made: their status in §3.0,
+the rules in the style guide, the release plan in §5.1. Anything marked **PROPOSED** is still open.
+Inventory and evidence:
+[`api-v0-rpc-inventory.md`](api-v0-rpc-inventory.md) (section numbers below like "inv §3.1" refer
+to it). The time-series plan, cited below as "time-series plan", is
+[`api-v1-plan-timeseries.md`](api-v1-plan-timeseries.md).
+
+**Ground rule from the lead architect:** new `/api/v2` endpoints are designed and agreed with him
+before any is built. So this plan:
+
+- leaves conventions to the style guide, which records each as it is decided. Endpoint shapes here are
+  candidates, marked **PROPOSED — needs agreement**;
+- collects every design decision the migration depends on in §3, as open questions with options;
+- puts the design-agreement step (Phase 1) before any endpoint work.
+
+---
+
+## 1. Goals and non-goals
+
+**Goals**
+
+1. Every capability the desktop reaches through `/api/v0/rpc` (44 live methods, inv §3.4) is
+   available from `/api/v1`, in a form usable by the desktop, webapp-ng, pyvcell and a hosted 3D
+   field viewer, not only the desktop.
+2. No Java serialization crosses the public network. Domain objects are translated at the API
+   boundary into dedicated, documented DTOs (the VCInfoContainer lesson, inv §6).
+3. The desktop stops using `/api/v0` (`/rpc`, `/events`, `/swversion`) in a released client.
+4. `/api/v0` can be switched off on evidence (telemetry), with its public URLs either redirected
+   or retired deliberately.
+5. The `api` pod (Restlet) and its in-pod services (`HealthService`, `RestEventService`,
+   `AdminService`) are rehomed or retired, removing one service image and one OOM-prone pod.
+
+**Non-goals**
+
+- Reproducing the RPC shape over HTTP (a generic "invoke method X" endpoint). That would keep the
+  coupling this migration exists to remove.
+- Redesigning the backend services (data, db, sched) beyond what the API needs. Where the plan needs
+  a backend change (e.g. a new way for vcell-rest to reach the data service), it is called out as a
+  decision, not assumed.
+- Porting the testing framework (B5, B16, B17) or B15: delayed indefinitely or discarded (D-21, amended
+  2026-12-01); their data is retained.
+- Moving ActiveMQ Classic machinery forward. Per `docs/MESSAGING.md`, Artemis is the destination.
+
+---
+
+## 2. Where things stand (short)
+
+- v1 already covers model/geometry/image CRUD, the model lists, field data, N5 export, parameter
+  estimation, publications, users. The desktop moved those off RPC in 2025–2026.
+- Still RPC-only: all simulation-data reads (23), the document-sharing, curation,
+  species/reaction dictionary and testing-framework database calls (17), and simulation dispatch (4;
+  start/stop already exist on v1 but the desktop does not use them, #2184). Preferences (B11, B23)
+  moved to `/api/v2` in the pilot (#2275); the desktop keeps the RPC call as a fallback.
+- Still v0-only and used by the desktop: `/events`, `/swversion`.
+- v0-only and used by the public / monitoring: model pages and downloads (SBML/OMEX/BNGL/diagram
+  have no working v1 equivalent), `/simdata`, `/health`, `/admin/*`.
+- vcell-rest cannot reach the RPC queues today (AMQP to Artemis only; RPC queues are on ActiveMQ
+  Classic).
+
+---
+
+## 3. Design patterns & quality requirements to agree on
+
+**These are open questions awaiting the lead architect's decisions.** Options are listed to make
+the trade-offs visible, not to recommend; where an option is marked "(today)" it is what existing
+v1 endpoints do (inv §5.1). The intent is that the agreed answers become a short API style guide
+(Phase 1 deliverable) that every new endpoint is reviewed against.
+
+### 3.0 Decision status (2026-11-30)
+
+| D | Status | Where |
+|---|---|---|
+| D-1 | decided; existing v1 endpoints are not restyled, they get v2 equivalents | style §1.1, §1.4, §6.2 |
+| D-2 | decided | §3.1 below |
+| D-3 | partly: query shape decided; batch caps open with D-10 | style §1.2, §1.3 |
+| D-4 | open; one case decided (time statistics are computed by the client) | time-series plan §3 |
+| D-5 | decided | style §2.1 |
+| D-6 | decided in principle: bulk data is binary. The wire format is an API-layer choice and can be renegotiated; solver output formats do not change, except behind a server-side translation layer. The format is chosen with the first numeric endpoint | style §2.3–2.5 |
+| D-7, D-8 | open | |
+| D-9 | decided: saved functions by name; unsaved expressions only in the `POST` form | time-series plan §4 |
+| D-10 | open; JSON over a threshold gets 413 | style §2.4 |
+| D-11 | decided 2026-11-30: `limit` + opaque keyset `cursor`, answering `{items, nextCursor}`; the event log polls with `after` | style §1.2, §8.3; run-control design §2.6 |
+| D-12 | partly: background work is a job resource; generic vs per-feature is open | style §1.3 |
+| D-13 | decided 2026-11-28: cursor polling over a persisted event log | §3.3 below |
+| D-14 | decided (RFC 9457) | style §9 |
+| D-15 | decided (additive within a version; `/api/v2` is the break) | style §6 |
+| D-16 | decided 2026-11-30 (default taken in review round 2, overturnable): one `GET /api/v2/capabilities` endpoint, built before the first desktop step that needs it. **Built** 2026-11-30 (#2297); no desktop uses it yet | D-16 below |
+| D-17 | decided | style §1.4, §5 |
+| D-18 | partly: anonymous access for public data, `vcellguest` retired in v2; the legacy token is open | style §10.3 |
+| D-19 | decided; roles come from VCell's database | style §10 |
+| D-20 | partly; limits and numbers open | style §8.3–8.4 |
+| D-21 | decided 2026-11-28 | §3.5 below |
+| D-22 | decided 2026-11-28: API areas, one image configured at run time | §3.5 below |
+| D-23 | decided | style §3 |
+| D-24 | decided 2026-11-28 | §3.6 below |
+
+### 3.1 Resource modelling and URLs
+
+**D-1. URL style.** Options: (a) resource nouns, HTTP methods carry the verb
+(`POST /simulations/{id}/runs`, `DELETE …`); (b) nouns plus explicit action sub-resources where an
+operation is not CRUD (`POST /simulations/{id}:start` or `/simulations/{id}/start`); (c) today's
+mixed style (`/startSimulation`, `/fieldData/delete/{id}`). Sub-questions: plural vs singular;
+casing (lowerCamel today, `Simulation` capitalized); whether to fix existing inconsistencies as part
+of this work or leave existing endpoints alone.
+
+**D-2. Identifiers.** _Decided 2026-11-27:_ simulation results are addressed by the **requested
+simulation**, `/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/…` (the data area, D-22); the server resolves where the data
+is stored (`parentSimRef`, owner directory), and access follows the reachability rule (style guide
+§10.4). Field data has the same sub-resources under `/api/v2/data/field-data/{fieldDataId}/…`. Merged
+(comparison) datasets are not a URL resource: clients read each dataset; a server-side comparison, if
+ever needed, is a `POST` query naming several datasets. Results carry an `ETag` from the version of the
+results that answered (re-running a simulation replaces its results under the same id).
+_Amended 2026-11-29 (Q-1 of the dataset-metadata design, answer A):_ a data URL may also name the
+simulation that **holds** the results (the parent), not only the requested one. Its results are readable
+when the caller can read a document version that links it or any simulation whose `parentSimRef` is it and
+that has the same owner (refined 2026-11-30) (style guide §10.4; [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) DM-3).
+_Original question:_ a simulation dataset is identified today by sim key + owner + job index
+(`VCSimulationDataIdentifier`), and field data / merged data by other identifier types. Options:
+(a) `/simulations/{simKey}/jobs/{jobIndex}/…` with owner always resolved server-side; (b) an opaque
+dataset id; (c) separate resource families per identifier type (sim results, field data, merged).
+Also: should path parameter names be uniform (`{id}` everywhere vs `{bioModelID}`)?
+
+**D-3. Granularity.** Many RPCs are batch-shaped (status for N sims, N bundle files per call, samples
+for N points). Options: (a) per-item endpoints only; (b) batch endpoints where a measured fan-out
+cost exists (FEniCSx went from 201 calls to 8, inv §7); (c) both. If batch: request shape (repeated
+query params vs POST body for reads), and caps.
+
+**D-4. Where computation lives.** Some RPCs return raw data, others do server-side work (time-series
+extraction, line scans, FEniCSx locate/sample, post-processing operations). Options per family: keep
+server-side compute behind the API, or ship raw data and compute client-side. Applies strongly to
+the field viewer (§7).
+
+### 3.2 Representations
+
+**D-5. DTO policy.** Options: (a) dedicated DTO records for every request/response, never a domain
+class, with a DB-free round-trip test per DTO (the VCInfoContainer direction, inv §6); (b) allow
+domain-shaped records where they already serialize cleanly (today: `SimulationStatusPersistentRecord`,
+`ExportEvent`). Sub-questions: naming suffix (`*Rep`, `*Summary`, `*Record`, `*Dto`); where DTOs live
+(nested in resources vs `handlers/dto`); where the DTO ↔ domain transformers live on the client
+(`DtoModelTransforms`) and on the server.
+
+**D-6. Numeric and binary payloads.** _Decided 2026-11-27: JSON for metadata and small results; bulk arrays in a binary format chosen in the pilot against the requirements in the style guide §2.4 (candidates: Zarr/N5, Arrow IPC, raw float64 + header); missing values separate from numbers; non-finite values as the strings `"NaN"`/`"Infinity"`/`"-Infinity"` in JSON (§2.3)._ Simulation data is large arrays of doubles. Options:
+(a) JSON arrays (simple, big, slow to parse); (b) `application/octet-stream` raw little-endian
+float64 with metadata in headers or a sibling JSON call; (c) a container format with metadata
+(zarr/N5 chunks — the export path and pyvcell already use N5/zarr; HDF5; Arrow IPC; CBOR/MessagePack);
+(d) mixed: JSON metadata + binary blocks. Sub-questions: compression (HTTP `Content-Encoding` vs
+format-internal), endianness, NaN/Infinity (JSON cannot carry them; the event stream already had an
+Infinity bug, memory: #1837/#1838), `Range` requests.
+
+**D-7. Mesh and geometry representation.** `CartesianMesh`, VTU containers and FEniCSx meshes are
+rich domain objects. Options: (a) a VCell-specific JSON/binary mesh DTO; (b) standard formats (VTU /
+VTK XML, XDMF, zarr layout of the FEniCSx bundle as-is); (c) the field viewer's existing `/grid`
+shape (points + cells) as the public format.
+
+**D-8. Model documents.** VCML/SBML/OMEX/BNGL travel as XML strings or files. Agree content types
+(`application/xml` vs `text/xml` vs `application/vcml+xml`), download vs inline
+(`Content-Disposition`), and naming (`vcml_download` vs content negotiation on one URL).
+
+**D-9. Functions and `OutputContext`.** Data requests carry the user's own functions
+(`OutputContext` of `AnnotatedFunction`s) so the server can evaluate them. Options: (a) stateless —
+send function expressions with each request (as an expression DTO); (b) store user functions
+server-side per dataset and reference them by name; (c) only serve stored variables and solver-written
+functions, evaluate user functions client-side (the field viewer already does this for FEniCSx).
+
+### 3.3 Large results, async work and events
+
+**D-10. Size limits and partial results.** The FEniCSx calls cap replies (8 MB, 1 M values) and answer
+a prefix, telling the caller to ask again. Options: (a) adopt that pattern generally (with a
+continuation token or "rows answered" field); (b) server-side streaming (chunked responses); (c) hard
+4xx above a limit plus pagination. Also the max request body (20 MB today).
+
+**D-11. Pagination, filtering, sorting.** _Decided 2026-11-30 (style §1.2): collections page with `limit` and an opaque keyset `cursor` and answer `{items, nextCursor}`; the event log polls with `after` (D-13)._ No v1 endpoint paginates. Options: offset/limit, cursor,
+or none for bounded collections. Needed for job lists (S4), dictionary searches (B9, B10, B18),
+event history.
+
+**D-12. Long-running operations.** Exports and background time series are asynchronous. Options:
+(a) generic job resource (`POST` returns a job id; `GET` job status; result link) shared by export,
+optimization, time-series and future work; (b) per-feature job endpoints (today: export and
+optimization each have their own). Retention and cleanup of job records.
+
+**D-13. Event delivery.** _Decided 2026-11-28: (a) polling with an opaque cursor over a persisted event log. Events are rows in a database table with sequence ids (not wall-clock times), one envelope with a `type` field, kept for a bounded time (about 24 h); a client polls `?after=<cursor>`. This keeps the desktop's polling model, is consistent across replicas and survives restarts. SSE may be added later on the same envelope._ The desktop polls `/api/v0/events` for sim-job status, export and data-job
+events and broadcasts. Options: (a) polling with a cursor (`?after=<eventId>`, today uses wall-clock
+timestamps from per-replica clocks); (b) Server-Sent Events (a hidden SSE endpoint already exists for
+exports); (c) WebSocket; (d) no general stream — clients poll per-resource status. Sub-questions:
+event schema (one envelope with a type field vs typed streams), persistence (in-memory per pod today,
+lost on restart, appears unbounded) vs Artemis/DB-backed, multi-replica consistency, anonymous users
+(none needed per #2220).
+
+### 3.4 Errors, versioning, discovery
+
+**D-14. Error model.** Options: (a) keep `VCellHTTPError {exceptionType, message}` (today); (b) RFC
+9457 `application/problem+json` with stable machine-readable `type`/`code`; (c) (a) plus a code field.
+Agree status-code mapping (today `DataAccessException` → 500, which makes "no results" look like a
+server fault; #1967 changed that to 404 on v0), and whether exception class names belong on the wire.
+
+**D-15. Compatibility rules within v1.** Additive-only changes? How to add response fields given
+strict Python clients (in-repo and pyvcell reject unknown keys; the procedure today gates new fields
+behind opt-in flags)? Options: (a) regenerate strict clients and require lockstep; (b) configure the
+generators to ignore unknown fields; (c) opt-in flags per field (today). When, if ever, is `/api/v2`
+warranted?
+
+**D-16. Capability discovery.** RPC clients detect missing server methods by catching "No such method"
+(FEniCSx fallback, inv §2.3). Options: (a) rely on 404 for unknown routes; (b) a `GET /api/v1/version`
+or `/capabilities` endpoint (would also replace `/api/v0/swversion`); (c) server version header on
+every response. _Decided 2026-11-30 (default taken in review round 2; the lead architect may overturn
+it):_ **(b)**, `GET /api/v2/capabilities`, public, answering the server version and the API areas and
+feature groups it serves. The desktop calls it once per session. It is built before the first desktop step
+that needs it (run-control step 8, dataset-metadata step 7), so both use one mechanism. The run-control
+design's interim events probe and #2279's `VCell-Api-Areas` header are replaced by it.
+
+_Built 2026-11-30 (#2297):_ `GET /api/v2/capabilities` (`operationId` `getCapabilities`, tag `Server`) answers
+the `Capabilities` record (`vcell-api-dto`, `org.vcell.api.dto.meta`):
+`{"serverVersion": "Rel_Version_8.3.5_build_02", "areas": ["core"], "featureGroups": ["users.preferences"]}`.
+`serverVersion` is `vcell.softwareVersion`, the string `/api/v0/swversion` returns (`null` if not configured).
+`areas` is the D-22 area switch's `vcell.api.areas` (dataset-metadata design step 2, built 2026-12-01; default
+`core,data`). `featureGroups` names sets of v2 endpoints a client switches to together;
+each later group (Phase 5 run control, dataset metadata) adds its identifier in the PR that completes it. Both
+lists only grow, and clients ignore identifiers they do not know. Public (`@PermitAll`), `Cache-Control: no-cache`.
+
+**D-17. Generated-client ergonomics.** operationIds become method names in three generated clients and
+pyvcell's. Agree naming (verb + noun, unique, stable), tags (one per resource), and whether
+operationIds may change for existing endpoints. Agree OpenAPI documentation requirements (summary,
+description, examples, units for numeric fields).
+
+### 3.5 Security and operations
+
+**D-18. Authentication.** Options: (a) Auth0 JWTs on every v1 call (today) and retire the legacy
+token mint (`/users/bearerToken`) with v0; (b) keep legacy tokens for a transition. Plus the guest
+question (#2220): (a) anonymous access for public data, retire `vcellguest`; (b) keep the guest
+account on v1.
+
+**D-19. Authorization model for data and documents.** Agree, per resource family, who may read: owner,
+group members (`GroupAccess`), public, anonymous. Simulation results especially need an explicit rule.
+Also the role source: Auth0 `roles` claim
+(`curator`, `owner`, `admin`) vs database `SPECIAL_CLAIM`s (`admins`, `powerUsers`,
+`publicationEditors`, `vcellSupport`) — one source, or a defined mapping.
+
+**D-20. Rate limiting, quotas, caching.** Public endpoints are crawled and have taken prod down
+(inv §4, §7). Options: per-identity and anonymous rate limits in vcell-rest vs at the ingress; request
+cost limits (mesh size, rows, points); `Cache-Control`/`ETag` for immutable results (a finished
+simulation's data does not change; a running one does); robots policy for the new public URLs.
+
+**D-21. Scope cuts.** _Decided 2026-11-28: `getSpecialUsers` is not ported (roles on `/users/me` replace it); the dead stubs are deleted; the testing framework (B5, B16, B17) is left out of the migration, and is dropped if prod telemetry shows no calls for 30 days, otherwise it gets an admin-only endpoint later. Amended 2026-12-01 (Phase 4 design Q-3–Q-5): the testing framework is delayed indefinitely or discarded, with no telemetry test, and B15 goes with it; the species and reaction dictionary (B8–B10, B12, B13, B18) is deferred out of Phase 4; the RPC handlers of both stay until RPC retires, and their tables and rows are retained._ Which RPC families are not worth a public API? Candidates to drop or keep
+admin-only: testing framework (B5, B16, B17); `getSpecialUsers` (replaceable by roles on
+`/users/me`); dead stubs (inv §2.4).
+
+**D-22. Where the server code runs.** vcell-rest cannot reach the RPC queues today. Options:
+(a) vcell-rest forwards to the existing data/db/sched services over messaging (requires a JMS or AMQP
+RPC path from Quarkus; `docs/MESSAGING.md` §7 lists the RPC risks on Artemis); (b) vcell-rest calls
+`DatabaseServerImpl` / `DataSetControllerImpl` in-process (it already does this for the database and
+mounts `/simdata`; data reads would move data-pod memory and caching load into rest pods, limit 1 GB
+today); (c) the data service becomes its own HTTP service behind the ingress, with vcell-rest only
+authorizing (the capability-token idea in `docs/3d-renderer-design.md`, "geometry-server spike").
+This decision drives Phase 3 effort more than any other.
+
+_Decided 2026-11-28 (direction recorded 2026-11-27): **API areas, routed by path prefix.**_ The v2 data endpoints are served by a
+data-serving deployable, and the API is divided into a small number of **areas**, each a path prefix
+that the ingress routes with a plain prefix rule:
+
+| Area | Prefix | Contents |
+|---|---|---|
+| core | `/api/v2/…` | documents, simulations (as documents and runs), users, publications, … |
+| data | `/api/v2/data/…` | reads of simulation results and field data: `simulations/{simulationId}/jobs/{jobIndex}/info`, `…/time-series`, `…/region-statistics`, field values; exports (`/api/v2/data/exports`) |
+
+Rules:
+- **An area names a stable domain, not a deployment.** `data` means "reads of results and field data"
+  and stays true wherever it is implemented; names like `dataserver` or `exporter` are not used.
+- **Areas are few and decided explicitly**; each new prefix is a long-lived contract decision.
+- **One version for the whole API** (`/api/v2/<area>/…`), not per area.
+- **Areas link to each other:** the simulation resource (core) carries a link to its results (data), so
+  clients do not assemble the second URL.
+- **The `field-data` resource family is split by what is read** (recorded 2026-12-01). Field-data **info**, a read
+  of the stored data, is the data area (`/api/v2/data/field-data/{fieldDataId}/info`, Phase 3 design #2);
+  field-data **references**, a database query, are core (`/api/v2/field-data/{fieldDataId}/referencing-documents`,
+  Phase 4 design #14).
+- **All areas share one contract** (`tools/openapi.yaml`), the DTO and mapping modules, the
+  `AccessPolicy` and auth. A CI check compares the ingress prefix rules with the spec so routing and
+  contract cannot drift.
+
+This is the API-group pattern (Kubernetes `/apis/<group>/<version>/…`; service-per-host APIs at Google
+and AWS), and it avoids routing nested resource paths (`/simulations/{id}/jobs/{n}/…`) with ingress
+regexes or forwarding them internally from `rest`.
+
+_Existing example:_ the **export service** already works this way. Export moved from the JMS-backed
+data path to a Quarkus service (vcell-fluxcd "Make Export Request go to Export Pod", 2026-02-04):
+`vcell-exporter` is vcell-rest built with `vcell.exporter=true` (beans switched by `@IfBuildProperty`),
+runs as the `export` deployment with the `/simdata`, `/simdata_secondary`, `/exportdir` and
+`/n5DataDir` mounts and the same JWT validation, is routed by the ingress rule `/api/v1/export` ahead
+of `/api/v1/` → `rest`, and its endpoints are in the single `tools/openapi.yaml`.
+
+_Rationale: one process in development, area deployments in production (a "modular monolith")._ One
+codebase and one process can serve every area, so a developer runs a single Quarkus instance with a
+minimal setup. In production the **same build** runs as several deployments, one per area, each with
+its own CPU, memory and replica count; the area prefixes let the ingress split traffic without
+changing any URL. The split pays off because the areas behave differently: data reads are memory- and
+I/O-heavy, need the NFS mounts and are exposed to storage stalls and scrapers, while core operations
+are small database-bound requests, and sharing one process has let one take the other down (the api
+pod's out-of-memory history, the November 2026 storage stalls). Separate codebases (microservices) were
+not chosen: they add contracts, versions and deployments between parts the team mostly changes
+together.
+
+**How deployables are produced: one image, configured at run time.** No build-time switching (the
+exporter's `@IfBuildProperty(vcell.exporter)` produces two images, cannot run as one development
+instance, and its tests cover only one configuration). Deployments differ only in runtime
+configuration:
+- which areas a pod serves (for example `vcell.api.areas=core`, `=data`; all of them in development); a
+  pod refuses areas it does not serve (`404`), so a misrouted request fails loudly;
+- resource settings: memory, cache sizes, thread pools, size limits;
+- which background work runs (message consumers, schedulers, listeners), switched by runtime settings;
+- which volumes are mounted: core pods do not mount `/simdata`.
+
+**Conditions** (the direction holds only while these do):
+1. **Areas stay independent in code and state.** No area relies on another area's in-memory state
+   (caches, singletons); shared state lives in the database, the broker or storage. Otherwise
+   development (one process) behaves differently from production (split). A startup test per
+   production configuration (`core` only, `data` only) checks that each starts with only its own beans
+   and consumers and refuses other areas; the normal test suite runs all areas together.
+2. **Authorization does not route through another area.** The `AccessPolicy` is a shared library that
+   queries the database directly, so the data area never calls core synchronously to decide access; a
+   core problem must not stall data reads.
+3. **Each split is justified by measurement.** Pods may start identical (every area enabled); a split
+   follows evidence from telemetry (the v0 RPC log line, #2254, and the per-request log line in
+   vcell-rest, style guide §7.1). The first split, data from core, is already justified by this
+   month's incidents.
+
+The exporter can later move to the same model (one image, the `data` area enabled in its deployment,
+the build property removed).
+
+_Decided 2026-12-01:_ the legacy JMS export path (`ExportRequestListenerMQ`) is treated as unused by `/api/v2`. Step 7
+writes no events for it (run-control design §3.8). This is to be confirmed from telemetry before v0 retires.
+
+### 3.6 Quality requirements
+
+**D-23. Tests required per endpoint.** Today's procedure (inv §6) requires an HTTP-level
+`@QuarkusTest` and a generated-client test. Candidates to add: DB-free DTO round-trip test;
+anonymous/guest and cross-user permission cases; a live-service test against real data (gated, as
+`LiveVCInfoContainerRoundTripTest`); payload-size and latency budgets for data endpoints; webapp-ng
+`ng build` and pyvcell regeneration as part of "downstream compile".
+
+**D-24. Definition of done for a port.** _Decided 2026-11-28._ A port is done when:
+- the spec passes Spectral and oasdiff (style §4);
+- the Java, Python and TypeScript clients are regenerated, and webapp-ng builds; pyvcell is regenerated
+  when it uses the endpoint (it generates from its own trimmed spec);
+- the D-23 tests are in place (style §3);
+- the desktop facade is switched to the new endpoint, **keeping the RPC call as a fallback** (the RPC client stub is removed in Phase 6, not at port time);
+- the server handler is kept until telemetry shows no use (Phase 7);
+- the CHANGELOG has an entry, and the user help is updated if behaviour changed.
+
+### 3.7 Observed v1 conventions (input, not prescription)
+
+Summarized in inv §5.1: lowerCamel resource paths with exceptions; verbs in paths; string DB keys
+with varied parameter names; no pagination; JSON records, VCML as XML strings; `VCellHTTPError`;
+Auth0 with `@RolesAllowed("user")` on writes and anonymous public reads; submit-and-poll jobs;
+CORS open; no service-level rate limits; strict Python clients.
+
+---
+
+## 4. Candidate v1 resource groups (PROPOSED — needs agreement)
+
+Grouping only; names are placeholders chosen to be easy to rename. Each group lists the RPC methods it
+would replace and the design questions it depends on.
+
+| Group (placeholder) | Replaces | Depends on | Notes |
+|---|---|---|---|
+| **Simulation run control** | S1 start, S2 stop | D-1, D-2, D-14 | Designed in [`api-v2-run-control-design.md`](api-v2-run-control-design.md): v2 start and stop are requests in `vc_simrunrequest` that sched carries out; v1 start and stop move onto the same path and vcell-rest's duplicate state machine goes (#2288) |
+| **Simulation status and jobs** | S3 status (single + batch), S4 job query; v0 `/simstatus`, `/simtask`, `/admin/jobs` | D-3, D-11, D-19 | Status by sim id alone (pyvcell need); batch form for the desktop's model-open poll |
+| **Events** | `/api/v0/events`; result delivery for D16 background and D17 | D-13, D-12 | Prerequisite for moving the desktop off v0 entirely |
+| **Dataset metadata** | D1, D2, D3, D14, D19, D23, D24, D25 (metadata parts) | D-2, D-9 | Small, read-only; good pilot candidate |
+| **Field values** | D15, D22, D13 | D-6, D-10, D-20 | Hot path; binary format decision |
+| **Mesh / grid** | D5, D21; FEniCSx mesh files | D-7 | Shared with the field viewer |
+| **Time series and derived data** | D16, D4, D18, D11, D10 | D-4, D-9, D-12 | Server-side compute; sync vs job |
+| **Bulk results** | D6, D7, D8, D25, D9, D12 | D-6, D-10 | Whole-result downloads; may overlap with export |
+| **Export** | D17 (non-N5 formats) | D-12 | Extend existing `/export` (N5 already there) |
+| **Document sharing** | B19–B22 | D-19, D-5 | Applies to biomodel, mathmodel, geometry, image alike |
+| **Curation** | B2 | D-19 | Relation to `publications/{id}/publish` |
+| **Preferences** | B11, B23 | D-18 (anonymous → local only, per #2220) | Small, low-risk; good pilot candidate |
+| **Simulation document** | B15 | D-8 | VCML of one simulation; **deferred 2026-12-01 (Phase 4 design §2.9, Q-3–Q-5)** |
+| **References** | B6 | D-2 | "What uses this", before delete |
+| **Species and reaction dictionary** | B8, B9, B10, B12, B13, B18 | D-11, D-5 | Search endpoints; **deferred 2026-12-01 (Phase 4 design §2.9, Q-3–Q-5)** |
+| **Identity and roles** | B1; `/api/v0/swversion` | D-16, D-19 | Possibly folded into `/users/me` and a version endpoint; the capabilities endpoint `GET /api/v2/capabilities` (D-16) is built (#2297) |
+| **Testing framework** | B5, B16, B17 | D-21 | Drop, admin-only, or keep on a non-public path; **deferred 2026-12-01 (Phase 4 design §2.9, Q-3–Q-5)** (the geometry lookup inside B5 is ported, Phase 4 #15/#16) |
+| **Public model pages and downloads** | v0 `/biomodel…`, `/publication…`, `/modelbrick` | D-8, D-20 | Finish the 501 stubs; decide on redirects for ~850 external links per URL pattern |
+| **Health** | v0 `/health` | — | Rehome `HealthService` (into vcell-rest or a small service); keep the monitor URL stable or move monitors |
+| **Field viewer data** | the field viewer's routes (§7) | D-4, D-6, D-7, D-20 | Overlaps Dataset metadata / Field values / Mesh / Time series |
+
+---
+
+## 5. Phases
+
+Ordering principle (phase order decided 2026-11-28): after the pilot, Phases 3, 4 and 5 run in parallel, run control (Phase 5) first; agree the design before building; measure before switching off; move read-only
+and low-risk first; keep the old server path until telemetry says it is unused.
+
+### Phase 0 — Preparation (no new endpoints)
+
+1. **Telemetry on v0.** Log one structured line per RPC with destination, method, caller identity
+   class (user / guest / anonymous), outcome, duration and reply size; log the same for each non-RPC
+   v0 route. Add a client-version header to the desktop's v0 and v1 requests (none is sent today) and
+   log it. Without this, no switch-off date is defensible. _RPC calls and vcell-rest requests: merged
+   on master (#2254, #2255) and `vc8.1-prod` (#2256); live on dev from 8.3.5.02, log lines verified
+   2026-11-28; on prod from R1. Field names follow ECS (style guide §7.1). The non-RPC v0 routes
+   (`/events`, `/swversion`, `/biomodel…`, `/publication…`, `/simdata…`, `/health`, `/admin/*` and the
+   rest) log one `http request` line each, with the route template, the same fields as vcell-rest and
+   the v0 user/guest roles (`/events` polls are counted into one line per client version per 5-minute
+   window, style guide §7.1); the RPC route keeps its `rpc call` line only: built in PR #2313, live on dev
+   from 8.3.7.01. The desktop, webapp-ng (#2274), pyvcell (pyvcell #70) and
+   python-restclient (PR #2313; `VCell-Client: python-restclient`, version = the package version)
+   identify themselves. **Not done:** vcell-ai (another repository) does not yet._
+2. **Harden v0 while it lives.** _Done in 8.1.9.02 and 8.3.5.01:_ RPC dispatch accepts only the
+   methods listed per service queue (`RpcMethodAllowlist`, covering live methods and the
+   retired-but-supported ones in inv §3.2). Further hardening follows `SECURITY-FIXES.md`, not this
+   plan's PRs.
+3. **Small v0 fixes** found in the inventory (inv §8): reconcile the guest allowlists, drop dead
+   client stubs, fix the dead webapp-ng `/mathmodel` link, bound the event deque. Each independent.
+   _Not started (2026-11-28)._
+4. **Correct #2220's table** (v1 SBML/OMEX/BNGL/diagram downloads are 501 stubs). _Not started (2026-11-28)._
+
+### Phase 1 — Design agreement (gate)
+
+1. Walk through §3 with the lead architect; record each decision.
+2. Produce a short **API style guide** (`docs/api-style-guide.md` or similar) from the decisions,
+   with one worked example endpoint written against it.
+3. Agree the candidate grouping in §4, the scope cuts (D-21), and D-22 (where server code runs).
+4. Agree the phase order below (or change it).
+5. Before the first `/api/v2` commit (style §4.2: new code has no baseline): run Spectral
+   (`tools/spectral/vcell-api.spectral.yaml`), oasdiff and the ArchUnit/Enforcer DTO checks in the Fast
+   lane; create `vcell-api-dto` and `vcell-api-mapping`; add an `/api/v2/` ingress route in vcell-fluxcd
+   (today every overlay routes only `/api/v1/export`, `/api/v1/` and `/api/v0/`).
+
+_Status 2026-11-28: items 1, 3 and 4 decided for what gates the pilot and the parallel phases (D-13, D-21, D-22, D-24, the pilot group, the phase order; the rest of §3 is decided when its phase starts). Item 2 is mostly done (the style guide, with the time-series plan as its worked example). Item 5 is done for dev: the `/api/v2/` ingress route is vcell-fluxcd #71. On stage #71 is merged but not applied,
+because stage's Flux sync has been failing since 2026-09-27 (§5.1). Prod gets the route
+with its first release that serves `/api/v2` endpoints (R2 at the earliest; R1 is on the 8.1 line)._
+
+No endpoint work starts before this phase closes.
+
+### Phase 2 — Pilot (one small, read-only group)
+
+**Preferences (B11, B23)**, decided 2026-11-28: the smallest group, with no D-22 dependency, that still exercises the whole path. Build it end to end to the D-24 definition of done: endpoint, DTOs, round-trip test, three regenerated clients plus pyvcell, desktop facade switch with the RPC fallback kept, server handler kept. Dataset metadata becomes the first item of Phase 3.
+Review the result against the style guide and amend the guide.
+
+_Status 2026-11-28: built in PR #2275: `GET`/`PUT /api/v2/users/me/preferences`
+with DTOs in `vcell-api-dto`, mappers and round-trip tests in `vcell-api-mapping`, RFC 9457 problems for every
+`/api/v2` error (v1 unchanged), the deferred ArchUnit rules, the Java client on the shared records (style §2.2),
+Python and TypeScript clients regenerated, and `LocalUserMetaDbServerMessaging` switched with the RPC call kept as
+fallback; the server handler and the RPC stub stay. Not done in the pilot: pyvcell regeneration (separate repo).
+The `/api/v2/` ingress route is on dev and stage (vcell-fluxcd #71); prod gets it with the release that ships v2.
+Guide amendments written into the style guide (§1.3, 2.1, 2.3, 3.1, 3.3, 5.1, 9.3, 9.4, 10.7)._
+
+_Defaults taken in review (2026-11-28): the body is `{preferences: [{key, value}]}` for both `GET` and `PUT`;
+validation is stricter than RPC (duplicate keys and empty strings refused, more than 500 entries is `413`); a
+database failure is `500 internal-error` (no `503` until a failure can be told to be transient); v1's catch-all
+hands `/api/v2` requests to the v2 mapping; the desktop tries v2 first, stays on RPC for the session after
+404/405/501, falls back per call on other failures, and reports 400/413 instead of falling back._
+
+A pilot without numeric data (Preferences, say) is fine: the binary wire format (D-6) is an API-layer
+choice, made with the first numeric endpoint at the start of Phase 3 if the pilot has none, and it never
+changes solver output formats (a server-side translation layer converts). A data-area pilot also needs
+the area runtime switch (§3.5, D-22).
+
+### AccessPolicy (results reachability), ahead of Phase 3
+
+_Decided 2026-11-30 (lead architect, review round 3):_ `AccessPolicy.canReadResults`, the reachability check of style
+§10.4 including the parent rule of dataset-metadata Q-1 (DM-3), is built as its own step. It doesn't wait on the
+Phase 3 decision sheet. Phase 5's status reads (run-control design #2, #4–#6) and Phase 3's data reads both use it.
+Any indexes it needs on shared tables go through rule 4 of `database-design-patterns.md`: rehearsed, then applied
+with the lead architect's OK.
+
+_Built 2026-11-30 (#2315):_ `org.vcell.access.AccessPolicy` (`canReadResults`, `canReadBioModel`, `canReadMathModel`,
+`isAdmin`). _Indexes applied 2026-12-01_ (lead architect, on prod; database-design-patterns.md DDL log): prod already
+had equivalents of the policy's three (`VC_BIOMODELSIM_SIMREF`, `VC_MATHMODELSIM_SIMREF`, `VC_SIMULATION_PRNTSIMREF`)
+and of step 6's `sim_ownerref` (`VC_SIMULATION_OWNERREF`), so only `SIMJOB_SUBMIT_ID` was created; the Java
+declarations now use prod's names. The hold taken 2026-11-30 (no dev release with an endpoint that calls
+`AccessPolicy` for non-admins or the job queries until the indexes are applied) is **lifted**.
+
+### Phase 3 — Simulation data reads
+
+Depends on D-6, D-7, D-9, D-10, D-22. Order inside the phase: metadata → field values → mesh → time
+series and derived data → bulk results. Measure payload size and latency against the RPC baseline
+for the desktop's data viewer and the field viewer before switching the desktop. This phase also
+delivers what the hosted field viewer needs (§7).
+
+Design of the first group (dataset metadata, and the D-22 area runtime switch): [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) (proposed 2026-11-28, decided 2026-12-01).
+
+_Status 2026-12-01:_ steps 1 (#2343), 2 (#2344), 3 (#2315), 4 (#2342), 5 (#2345) and 6 (#2352: the dataset-info
+endpoint) built; step 6's dev counts (design §6.4) were recorded 2026-12-01.
+
+### Phase 4 — Database families
+
+Sharing, curation, references, and the geometry lookup of a model (decided 2026-12-01: the dictionary and the
+testing framework, with the simulation document B15, are deferred). Mostly CRUD over `DatabaseServerImpl`, which
+vcell-rest already embeds.
+
+Design: [`api-v2-database-families-design.md`](api-v2-database-families-design.md) (proposed 2026-11-30, decided 2026-12-01, PR #2314).
+
+_Status 2026-12-01:_ steps 1 (#2347), 2 (#2348), 2b (#2350), 4a (#2351), 4b (#2353) and 5 (#2357) built. Legacy
+sharing reuses an existing group only when its members match exactly (#2356, master only). 4a and 4b are on dev in
+8.3.7.03. Next: step 3 (sharing, in progress), then step 7 (desktop).
+
+### Phase 5 — Dispatch and events
+
+Run control (#2184), status and jobs, events (D-13), and result delivery for async data calls and
+exports. Could move earlier: start/stop already exist on v1, and pyvcell already depends on them.
+Events must land before the desktop can drop v0 entirely.
+
+Design: [`api-v2-run-control-design.md`](api-v2-run-control-design.md) (proposed 2026-11-28). _Decided 2026-11-28: starts and stops go through a request table (`vc_simrunrequest`) that sched reads on each dispatch pass; sched is the only writer of job rows; v2 start answers `202` with a request to poll._
+
+_Status 2026-12-01:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied), 4, 5a (#2316: start, stop, run request), 5b (#2326: run, run status and the document status views, on `AccessPolicy`) and 6 (#2317: job queries) built; child simulations (`parentSimRef`) resolved on the server for v1 and v2 stop, status and result reads, a start always on the simulation's own key (design §2.9, `dataSimulationId` on the responses; #2328; pyvcell #74 saves the simulation to run as independent), plus sched fixes A–G, the round-3 request-path fixes (#2309) and D-16's capabilities endpoint; 1, 2 and 4 on dev from 8.3.6.01. The AccessPolicy and job-query indexes are applied (2026-12-01; database-design-patterns DDL log), so the hold on dev releases is lifted: everything merged since 8.3.6.02 (5a, 5b, 6, #2319, #2328, #2330) can go to dev. Step 3 decided (#2300): 3a built (#2334, the `vc_eventlog` store), 3b built (#2339: sched writes `simulation-job` events with each job-row write, inside `SimulationDatabaseDirect`; state machine and engine unchanged), 3c built (#2338: vcell-rest `EventLogCleanup`, this site's rows older than 24 h every 15 min); 3b and 3c reach dev together. 8.3.7.01 is on dev; 8.3.7.02 (on dev) carries the time-zone fix, 3b and 3c. Step 8a built (#2341): the desktop's v2 `SimulationController` facade (run control, status, document-scoped preload, polling in place of events), gated on the `simulations.runs` feature group with a developer override (`-Dvcell.api.v2.runControl`), so inactive until step 7 lists the group; 8b built: the desktop reads v2 events (head start, `hasMore`, `410` resync of its cached statuses; merged with v0 `/events`, which keeps running as heartbeat, for data-job and legacy export events, and as a second source of job events and broadcasts) and the jobs dialog reads #7, behind the same check (design §4.1 "As built in step 8b"). Step 9 built (#2336: vcell-admin `showjobs`), step 10 built (pyvcell #76, on pyvcell `main`, not released); step 7 built (#2340): `GET /api/v2/users/me/events`, the announcement (`GET /api/v2/announcement`, `PUT`/`DELETE /api/v2/admin/announcement`), the export pod's event writer, and `simulations.runs` in `/api/v2/capabilities`, which activates 8a (design §3.8); `vc_eventlog` and `vc_announcement` are both applied (2026-12-01; database-design-patterns DDL log), so step 7 may reach dev; prod waits for steps 5–7's server release (R3) and the lead architect's permission. 8.3.7.03 (dev) carries step 7 and lists `simulations.runs`, so 8a is active on dev; 8b (#2365) is not in a release yet. 8.3.7.04 (dev) carries #2352, #2356, #2357 and #2358.
+
+### Phase 6 — Desktop cut-over and release
+
+Switch any remaining facades, version endpoint replaces `/swversion` (D-16), stop requesting legacy
+tokens, ship a client release, and keep the v0 server path. Coordinate with the clientgen/installer
+release (desktop installers must match server version).
+
+### Phase 7 — Deprecation
+
+Announce; add deprecation signals (e.g. `Deprecation`/`Sunset` headers on v0, a client warning
+for old versions); watch telemetry by method and client version. Agree thresholds (e.g. no RPC calls
+from supported versions for N weeks) before removing anything.
+
+### Phase 8 — Retirement of v0
+
+Remove server handlers for unused methods; rehome `HealthService` and admin reports; put redirects
+(or deliberate 410s) on public v0 URLs per pattern; delete `vcell-api`, the `api` deployment and
+its ingress route (vcell-fluxcd); remove `RpcRestlet`'s deserialization path, the `RpcMethodAllowlist`
+entries of deleted handlers, the vendored Restlet 2.4.3 artifacts in `lib/maven-repo/org/restlet` (#2261)
+and the v0 legacy-token machinery (#1979).
+
+The public-pages track (model pages and downloads, publications, health) can run in parallel from
+Phase 2 on, since it has no desktop dependency.
+
+### 5.1 Release plan: rings and cadence
+
+_Agreed with the lead architect, 2026-11-28. The R2/R3 scopes at the end are PROPOSED._
+
+The phases above say what is built and in which order. This section says how the work reaches
+users. Two constraints shape it:
+
+- **The desktop client and the server ship in lockstep.** RPC and Java object serialization tie a
+  downloaded client to its server's version, and each site's installers are built in the same CD
+  run as its server. Every release a user sees is therefore a client-plus-server release.
+- **Production deploys disrupt end users, so they are rare.** Frequent deploys become possible only
+  once the desktop no longer needs v0 (Phase 6) and the REST API keeps old clients working
+  (§6). Until then, the release cadence is part of the plan, not an afterthought.
+
+**Rings.**
+
+| Ring | Site (`vcell_site`) | Who uses it | Role | How it is released |
+|---|---|---|---|---|
+| dev | `alpha`, vcell-dev | a small group of stakeholders and developers with Alpha installers | every phase is proven here first; telemetry from current workflows, by client version | full lockstep releases (server plus Alpha installers, `server_only=false`), batched per milestone; Alpha users install the new client |
+| stage | `test`, vcell-stage | normally idle | rehearsals of prod releases and deploy mechanics | anything, any time, within the shared-database rules ([`database-design-patterns.md`](database-design-patterns.md)): stage writes to prod's database |
+| prod | `rel`, vcell | all users | stable service | rare, scheduled lockstep releases with a named scope (R1, R2, …) |
+
+**Rules.**
+
+1. **Nothing reaches prod without the explicit permission of the lead architect (Jim Schaff),
+   asked for first.** This covers every prod release and every server-only prod deploy. Permission
+   for one release doesn't carry over to the next, and no person or automation deploys to prod on
+   its own initiative.
+2. Nothing reaches prod without first running on dev in a full release. A release built from the
+   prod-line branch cannot run on dev, which runs master; it is rehearsed as a full release on stage
+   instead. (8.1.9.02 went to prod server-only before these rules were written.)
+3. A client that calls a new endpoint ships in the same prod release as the server that provides
+   it. Facades keep their RPC fallback for at least one prod release (§6) as a safety net, not as
+   permission to ship a client ahead of its server.
+4. Server-only deploys are for fixes that change no client-visible contract (8.1.9.02 was one). They
+   don't replace a lockstep release.
+5. No prod release is made just to collect telemetry. Telemetry ships with releases made for other
+   reasons.
+6. Prod fixes land on the prod-line branch (`vc8.1-prod` today) as well as master. A release built
+   from a side branch is merged into the prod-line branch straight away, so the next prod release
+   can't drop it (8.1.9.02 was built from `security/rpc-dispatch-8.1` and merged later in #2257).
+
+**Stage is not syncing (recorded 2026-12-01).** Stage's Flux sync has been failing since 2026-09-27. vcell-fluxcd
+#71 (the `/api/v2/` ingress route) and #72 (the paging-cursor key `VCELL_API_CURSOR_KEY`) are merged but **not
+applied** on stage. R1 cannot be rehearsed on stage (rule 2) until the sync is repaired.
+
+**Before the first prod release that serves `/api/v2`**, the prod configuration and checks listed in
+[`RELEASING.md`](RELEASING.md) ("Before the first prod release that serves `/api/v2`") are done.
+
+**When the telemetry starts counting (Phase 0).**
+
+- **Dev:** from the first full dev release after #2254 and #2255 (8.3.5.02). Alpha clients send
+  `VCell-Client-Version`, so v0 use is broken down by client version from the start. That is enough to
+  check the log fields, rank v0 methods by real use (input to the Phase 2 pilot choice) and see what
+  the current desktop still calls.
+- **Prod:** from R1. The server logs every v0 call from then on, but only clients installed from R1
+  onward identify themselves. Older installs log `client.version=none`, which is itself the measure of
+  the long tail. The Phase 7 thresholds ("no calls from supported versions for N weeks") are counted
+  from R1, so a later R1 means a later earliest v0 switch-off.
+
+**Prod releases so far (recorded 2026-11-30, review round 2).** 8.1.9.02 (2026-11-27) and 8.1.9.03
+(2026-11-28) were security releases built from side branches (`security/rpc-dispatch-8.1`,
+`security/query-hardening-8.1`), each starting from the previous prod tag. **Neither is R1.** They carry
+neither the data-service fix #2248 nor the v0 telemetry #2256/#2268, so prod still has no v0 telemetry, and
+the Phase 7 clock hasn't started. Both went to prod without a full release on stage first (rule 2). Whether
+that is an accepted exception for urgent security fixes is the lead architect's decision.
+
+**Prod releases.**
+
+- **R1, the next prod release.** It carries what is already on the prod line: the data-service fix
+  for unresponsive archive storage (#2248) and the v0 telemetry and client identification (#2256), and it
+  keeps the 8.1.9.02 RPC fix, which is already live (#2257 merged it into the branch). Moving prod to the
+  master line instead is a larger release: it also ships every 8.2.x–8.3.x change and needs its own
+  release narrative. The lead architect decides when. A recurrence of the archive-storage freezes is a reason to bring it forward.
+- **R2 (PROPOSED).** The Phase 2 pilot and the Phase 3 data reads, with the desktop switched to them and
+  its RPC fallback kept.
+- **R3 (PROPOSED).** Phases 4 and 5, including events. The current desktop no longer needs v0
+  (Phase 6). Phase 7 deprecation signals start, and the cadence can loosen.
+
+
+### 5.2 Independent reviews
+
+_Agreed with the lead architect, 2026-11-30: a formal part of the plan for the rest of the migration._
+
+Most of this migration is built by an agent working with a lot of autonomy (decided 2026-11-28). Tests and
+CI check what the author thought to check. So at fixed points, two fresh reviewers read the work again
+without the author's reasoning:
+
+- a **correctness reviewer**, looking for real bugs;
+- a **plan-conformance reviewer**, comparing the work and the documents against this plan, the style
+  guide, the designs and the recorded decisions, and reporting drift.
+
+The procedure is the lead architect's Claude Code skill `refactor-review` (`~/.claude/skills/`), with the
+agents `correctness-reviewer` and `plan-conformance-reviewer` (`~/.claude/agents/`). The parts that hold
+for anyone reviewing this migration, agent or human:
+
+1. **Independent and read-only.** Reviewers read a clean checkout. They get the code, the decisions, and
+   the documents listed in the manifest [`api-v2-migration-manifest.md`](api-v2-migration-manifest.md),
+   but not the author's conclusions. They report only to the author.
+   - The manifest is the one list of documents that matter for this initiative. A PR that adds a
+     governing document adds it there.
+   - A decision not yet in a merged document is listed there until it is.
+2. **Every finding is verified against the code before anything changes.** A finding is recorded as
+   confirmed, refuted (with the reason), or needing the lead architect.
+3. **Reviewers report; the author reacts, in batches.** Reviewers never open PRs or issues. The author
+   collects their findings, verifies them, and acts on them:
+   - fixes belonging to an open PR go into that PR;
+   - stale documents go into one "round N corrections" docs PR;
+   - code findings in a risky area go into one proposal for that area, for the lead architect;
+   - other confirmed bugs go into one fix PR per area, each with a negative-control test;
+   - deviations, drift and obsolete plan items go to the lead architect as questions, never as silent
+     edits;
+   - deferred items go into one tracking issue.
+
+   The aim is at most three new PRs per round.
+4. **The author must not explain findings away.** A refuted finding needs evidence (a code path or a test),
+   and every refutation is reported to the lead architect. A disputed finding goes back to its reviewer;
+   if the dispute stands, it becomes a decision for the lead architect. The next round's conformance
+   reviewer re-checks the previous round's refutations. A regression in the author's own recent work is
+   never deferred without the lead architect seeing it.
+5. **Reviews come on top of the lead architect's gates, never instead of them.** Those gates stay: prod
+   releases (§5.1 rule 1), DDL on the shared database, and any change to sched.
+
+**Risky areas for this migration.** A PR touching any of these gets a **correctness review** before it
+merges: one fresh correctness reviewer reads the PR, the author verifies and handles its findings, and the
+PR records the review in its body or comments. This is not a full round (two reviewers, conformance
+included); rounds run on the triggers below.
+
+- sched's state machine, dispatch pass and job-row writes (`vcell-server/.../server/dispatcher/`,
+  `SimulationJobDbDriver`). Findings here go to the lead architect as hypotheses, never as direct fixes
+  (run-control design §4.3 review gate);
+- any DDL or change of meaning on the shared database (`docs/sched-run-request-proposal.md` §3.5);
+- authorization: `AccessPolicy`, `Callers`, the v0 RPC allowlist. Security findings follow
+  `docs/SECURITY-FIXES.md` and stay out of public text;
+- in-place edits of saved document rows, which leave the cached VCML stale (`docs/database-design-patterns.md`,
+  "Cached VCML (vc_biomodelxml, vc_mathmodelxml)", decided 2026-11-30).
+
+**When a round runs:**
+
+- at every phase gate (§5);
+- before any release that takes migration work to prod (R1, R2, …);
+- after about ten migration PRs since the last round.
+
+**Log.**
+
+| Round | Date | Trigger | Scope (merged since / PRs) | Outcome |
+|---|---|---|---|---|
+| 1 | 2026-11-28 | request (plan review) | the work up to the plan review | plan corrections #2265; follow-ups issue #2266; security findings handled privately |
+| 2 | 2026-11-30 | request; catch-up (18 PRs incl. sched fixes) | since 2026-11-28 15:16Z (#2263–#2287; pyvcell #70, #72; vcell-fluxcd #71), plus proposals #2279 and #2288 | 5 correctness findings confirmed (2 bugs in sched: a stop regression from A, a dispatch race), 1 possible (preference byte length), 1 harmless; 13 conformance findings confirmed. Sched proposal #2290; docs corrections #2291; preference fix #2292; pyvcell release guard pyvcell #73; fixes folded into #2279 and #2288; this manifest; `api-contract` made a required check; deferred items in issue #2293. 0 refuted. Not covered: pyvcell #72 and vcell-fluxcd #71 by the correctness reviewer (its `gh` was blocked) |
+| 3 | 2026-11-30 | catch-up; phase 5 milestone (8.3.6.01 on dev) | #2289–#2305, proposals #2279, #2300 | docs corrections #2308; request-path fixes #2309; decisions #2312 (AccessPolicy as its own step, P5-1a); deferred items in #2307; 0 refuted |
+| 4 | 2026-11-30 | catch-up (#2308–#2318) and pre-merge review of #2319 | #2308, #2309, #2311–#2313, #2315–#2318; open #2319; proposals #2279, #2300, #2314 | 1 correctness bug in the DDL runbook (a merge interleaved two scripts; the job-query undo would have dropped the AccessPolicy indexes), repaired in #2320 before any index was applied; 2 code findings (per-job `runId` ignored P5-1a; stop 500 on a mid-request delete) fixed in #2324; #2319 reviewed, no defects, merged; 13 conformance findings, docs corrected in #2322, proposals #2279, #2300 and #2314 updated; the lead architect confirmed #2309's sched changes after the fact and kept the same-owner rule (#2323); deferred items in #2321; 0 refuted |
+| 5 | 2026-12-01 | catch-up (#2319–#2328) | #2319, #2320, #2322–#2328, pyvcell #74; proposals #2279, #2300, #2314 | correctness: 0 bugs; the risks fixed in #2330 (a start refused while the run its status shows is active) and recorded. The pyvcell finding refuted: pyvcell sends no `<Version>` the server reads, so every `save_and_start` saves a new model (the lead architect keeps that for now; pyvcell #75 closed). Conformance: 12 findings, docs corrected in #2329, proposals #2279 and #2300 updated. Decisions: dataset-metadata Q-3, keep the access rule (lead architect, 2026-12-01); AccessPolicy and job-query indexes applied 2026-12-01 (only `SIMJOB_SUBMIT_ID` created; Java declarations renamed to prod's names). 1 refuted |
+| 6 | 2026-12-01 | request; catch-up (#2329–#2344) | #2329–#2344, focus on the dataset and database APIs | docs corrections #2349; follow-up fixes in the step PRs; decisions of 2026-12-01 (anonymous dataset reads, the cursor key, the curation workflow, the sharing fix on master only). 0 refuted |
+| 7 | 2026-12-01 | catch-up | #2340, #2341, #2345, #2347–#2360 (except #2346 and #2306), and #2352 | **in progress.** Correctness: 0 bugs; its two risks and two nits are being fixed. 1 hypothesis refuted: that the cancel of a timed-out event insert could land on the next statement. Evidence: #2358's analysis of ojdbc's `CancelLock` and pgjdbc's `killTimerTask`, and 300-write race tests on both databases. Conformance: 20 findings, corrected here (round 7 corrections) and in the round 7 fix PR; several left with the lead architect; decisions 1–5 recorded (#2363) |
+
+Pre-merge correctness reviews of risky-area PRs are not rounds and are not logged here; each is listed in
+its PR's body or comments. #2294, #2295, #2296, #2298, #2302, #2303, #2309, #2315, #2316, #2317, #2319, #2326, #2328, #2330, #2334, #2338, #2339, #2340, #2345, #2350, #2351, #2352, #2353, #2356, #2357 and #2358 had one.
+
+---
+
+## 6. Compatibility strategy for old desktop clients
+
+- **Server keeps answering v0 until telemetry says otherwise.** Old installers keep calling v0
+  forever; the version check only warns (inv §7). Prod runs 8.1, dev runs master; clients in the
+  field go back further (pre-7.7.0.26 clients still save models over RPC).
+- **Two-phase retirement per method** (as in the VCInfoContainer port): remove the client stub when
+  the desktop switches; keep and deprecate the server handler; delete it when telemetry by client
+  version shows no use.
+- **Feature detection for new clients against old servers**: a new desktop may meet an older server
+  (prod lags master). Either keep the RPC fallback in the facade for one release cycle, or gate on the
+  server version/capabilities (D-16). FEniCSx's "No such method" fallback is the existing example.
+- **Supported-version policy.** Decide the oldest client version the server must keep serving, and
+  whether a too-old client is refused with a clear message (today it is warned). Needs agreement;
+  ties to Phase 7 thresholds.
+- **Prod-line backports.** Endpoints added on master do not exist on prod (8.1) until a prod roll; a
+  master desktop that switches to them breaks against prod. Ship the client switch only after the
+  server side reaches prod, or keep the fallback.
+- **Public URLs.** v0 HTML and download URLs are cited from ModelBricks, vcell.org and papers. Keep
+  them working (redirects to v1 or to webapp pages) on a per-pattern basis rather than breaking them.
+
+---
+
+## 7. The hosted 3D field viewer (PROPOSED — needs agreement)
+
+Target: a version of the vtk.wasm viewer (`webapp-viewer/`) that runs in a browser against
+`/api/v1`, with no desktop running, for simulations the viewer is authorized to read (public ones at
+least). The desktop's loopback server would keep working for local runs; ideally both would speak
+the same route semantics so `viewer.js` changes only its base URL and auth.
+
+### 7.1 What it needs
+
+From the inventory (inv §9): `/info`, `/grid`, `/field`, `/timeseries`, `/stats`, `/kymograph`,
+`/particles`, for three data families (finite-volume, Chombo/MovingBoundary VTU, FEniCSx). Each maps
+onto the data RPCs D1, D2, D5, D9–D16, D21–D23. Several pieces exist only in the desktop today
+(inv §9.2): grid construction from `CartesianMesh`, point location, membrane curves, line sampling,
+body-fitted kymographs, FEniCSx function evaluation (needs the MathDescription), heavy-job
+serialization.
+
+### 7.2 Candidate shapes
+
+| Option | Description | For | Against |
+|---|---|---|---|
+| A. Same routes, server-hosted | Port `FieldViewerServer`'s handlers into vcell-rest under a viewer resource, reading through the same `VCDataManager`/`BundleStore` seams (server-side: `DataSetControllerImpl`, local `BundleStore`) | Viewer changes little; one implementation of grid building and sampling | Moves CPU-heavy work (kymograph, locate, grid build) into rest pods; JSON arrays as today |
+| B. General data API, viewer computes | Expose only the generic data groups (§4: metadata, field values, mesh, time series); the browser builds grids and samples | One API for all clients; server stays thin | Grid building / locate / function evaluation must be reimplemented in JS or wasm |
+| C. Hybrid | Generic data API plus a few compute endpoints where data volume makes client-side compute impractical (kymograph, locate on moving meshes, time series at points — FEniCSx already moved these server-side for that reason) | Matches where the FEniCSx work landed | Two kinds of endpoint to keep consistent |
+| D. Geometry server | Server extracts and smooths surfaces (the spike in `tools/geometry-server/`, `docs/3d-renderer-design.md` Mode B); a light WebGL client | 6.8 KB client vs 12 MB wasm | No interactive slicing/volume work; pyvcell `get_data()` performance blocks it today |
+
+### 7.3 Open questions specific to the viewer
+
+- **Auth and public access.** Anonymous access to public simulations' data (D-18, #2220)? The current
+  guest allowlist has none of the FEniCSx calls, VTU calls, time series or particle blocks, so the
+  guest experience today is narrower than what a public web viewer would offer. Authorization of
+  data reads must be explicit (D-19); `docs/3d-renderer-design.md` notes authorization lives in Java
+  and the DB ("do not reimplement `GroupAccess` in Python"), which argues against a separate data
+  service validating tokens itself unless vcell-rest issues it a scoped capability.
+- **Payload size and streaming.** Field arrays and meshes as JSON vs binary (D-6, D-7). FEniCSx
+  bundles are already zarr-like chunked arrays; serving chunks as-is (with HTTP caching) is an option.
+  VTU containers for Chombo/MovingBoundary are large and per-timestep for MovingBoundary.
+- **Server- vs client-side compute** (D-4): locate, kymograph, function evaluation, statistics.
+  FEniCSx function evaluation needs the MathDescription; server-side that means loading the
+  simulation document per request (cost, caching).
+- **Caching.** Finished simulations are immutable, so grids and field blocks are cacheable
+  (`ETag`/`Cache-Control`, CDN, server-side caches); running simulations are not. The desktop caches
+  grids per sim+domain; a server needs bounded caches (the data pod already has a `Cachetable`).
+- **Rate limiting and cost control** (D-20). A public viewer endpoint that builds grids or kymographs
+  is far costlier per request than `/api/v0/simdata/{id}/jobindex/{n}`, which a scraper has already
+  hammered. Needs per-request cost limits (mesh size, rows, points), concurrency limits for heavy
+  jobs (the desktop serializes them), and anonymous quotas.
+- **Hosting the page.** Same origin as the API (served by webapp or rest) vs separate; the 12 MB wasm
+  bundle on the web deploy path; browser support (JSPI, WebGL 2 — inv §9 / `webapp-viewer/README.md`).
+- **Two pipelines must agree.** If both desktop and web viewers exist, the golden-file check between
+  them should run in CI (`docs/3d-renderer-design.md`, "If both modes exist").
+
+---
+
+## 8. Testing strategy
+
+- **Per endpoint** (style guide §3): HTTP-level `@QuarkusTest` (authenticated, anonymous, other-user
+  denied), generated-client test, DB-free DTO round-trip test both directions.
+- **Equivalence against RPC.** For each ported data method, a test that reads the same dataset
+  through the RPC path and the v1 path and compares values (exact for raw data, tolerance where
+  formats differ). Reuse the field viewer's test fixtures (`vcell-client/src/test/.../viz`,
+  `FieldViewerRunServer`) and the FEniCSx bundle tests (`FenicsBundleDataServerTest`,
+  `FenicsBundleSamplingTest`).
+- **Live-service tests** gated on an environment variable against dev (pattern:
+  `LiveVCInfoContainerRoundTripTest`), because fixtures miss real-data shapes (inv §6).
+- **Downstream builds**: Java (`mvn compile test-compile -pl vcell-rest -am`, plus `vcell-apiclient`,
+  `vcell-client`), `webapp-ng` `ng build`, pyvcell client regeneration and its `make check`.
+- **Old-client compatibility**: run a released prod-line client (8.1) against a master server and
+  the reverse, for the methods being switched, before each release that switches a facade.
+- **Performance budgets** for data endpoints (payload bytes, latency) measured against the RPC
+  baseline, using the stage timing the field viewer already logs.
+- **Telemetry checks** before any removal: the Phase 0 logs, by method and client version.
+
+---
+
+## 9. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Building endpoints before conventions are agreed, then reworking them | Phase 1 gate; pilot in Phase 2 |
+| Data endpoints slower or larger than RPC, regressing the desktop viewer | Binary format decision (D-6), measured budgets, keep RPC fallback until parity |
+| vcell-rest cannot reach backend services the way it needs (D-22) | Decide in Phase 1; prototype the chosen path in the pilot if Phase 3 depends on it |
+| Moving data compute into rest pods causes OOMs (rest limit 1 GB) | Size and limit per request; consider D-22 (c) |
+| Public data endpoints attract the same crawling that broke v0 | D-20 before any public data endpoint ships |
+| Authorization mistakes when opening data to anonymous users | D-19 explicit model; cross-user and anonymous tests on every endpoint |
+| Wire-format changes force full client releases (as 8.0.2.04 did) | Compatibility rules (D-15); additive changes; version gating |
+| Old clients broken by premature removal | Telemetry by client version; supported-version policy; two-phase retirement |
+| Two state machines diverge further while start/stop is dual-pathed | Resolved 2026-11-30 (#2302): sched is the only writer of job rows |
+| Events: losing or duplicating status events during the switch | Run both paths during transition; cursor-based delivery (D-13) |
+| ActiveMQ Classic work creeping in | Follow `docs/MESSAGING.md`: no new Classic machinery |
+| `/api/v0` runs on Restlet 2.4.3, which has no maintained upstream or Maven repository (vendored, #2261) | No new work in vcell-api beyond fixes; retire on the Phase 7–8 schedule |
+| Disclosure of v0 weaknesses through migration PRs | Security fixes follow `SECURITY-FIXES.md`; plan PRs state neutral requirements only |
+
+---
+
+## 10. Decisions needed from the lead architect
+
+1. All of §3 (D-1 to D-24); status in §3.0. Of the four that gate the most work, D-6 and D-19 are
+   decided, and **D-13** and **D-22** were decided on 2026-11-28 (with D-21 and D-24).
+2. Whether to restyle existing v1 endpoints to the new guide or leave them (D-1). _Decided: no; they get
+   v2 equivalents (style §6.2)._
+3. The candidate grouping in §4, and the pilot group for Phase 2. _Pilot decided 2026-11-28: Preferences._
+4. Scope cuts (D-21): testing framework, `getSpecialUsers`, dead stubs. _Decided 2026-11-28 (§3.5)._
+5. Phase order, in particular whether dispatch/events (Phase 5) goes before data (Phase 3). _Decided 2026-11-28: Phases 3–5 in parallel after the pilot, run control first._
+6. The oldest client version the server must keep serving, and the telemetry threshold for removing
+   a v0 method.
+7. What happens to public v0 URLs (redirect, keep, 410) per pattern.
+8. The hosted field viewer: whether it is in scope for this migration, and which of options A–D
+   (§7.2) to explore.
+9. Anonymous access vs the guest account (#2220), since it decides how public endpoints are
+   authorized. _Decided for v2: anonymous access (style §10.3)._
+10. Where `HealthService` and the admin reports live after the `api` pod is gone.
+11. **vcell-ai is a v0 and v1 client** (found 2026-11-27, `../vcell-ai` `backend/app/services/`):
+    it calls `/api/v0/biomodel`, `/api/v0/biomodel/{id}/…` (8 call sites) and `/api/v0/publication`,
+    and `/api/v1/users/*` and `/api/v1/publications`, forwarding the user's Auth0 token. The inventory's
+    caller list missed it; v0 retirement must include it.
+12. **The direct-connect developer client** (`vcell-admin/.../standalone/VCellClientDevMain.java`):
+    it runs the desktop wired straight to the backend (database and remote files), bypassing the API,
+    for debugging. **Decided 2026-11-27: retired**, on the schedule in the style guide §11 (developer
+    path is `VCellClientMain` against the dev site or a local stack now; no in-process twins for v2
+    endpoints; deleted when the desktop stops using RPC). **Deleted early, 2026-11-28**: the launcher
+    and its Guice module are gone; `LocalVCellConnection*` remains until the RPC goes.

@@ -304,8 +304,29 @@ void deleteVersionable(User user, VersionableType versionableType, KeyValue key,
 }
 
 
-UserRegistrationResults userRegistrationOP(User user, UserRegistrationOP userRegistrationOP, boolean bEnableRetry) 
+/**
+ * A user may read or change only their own account row (GHSA-9hpw-2h4g-fjhj).
+ */
+static void requireOwnAccount(User user, KeyValue accountKey) {
+	if (user != null && user.getID() != null && user.getID().equals(accountKey)) return;
+	throw new PermissionException("user " + (user == null ? null : user.getName()) + " may not access account " + accountKey);
+}
+
+UserRegistrationResults userRegistrationOP(User user, UserRegistrationOP userRegistrationOP, boolean bEnableRetry)
 throws java.sql.SQLException, DataAccessException, DependencyException, PermissionException  {
+
+	String operationType = userRegistrationOP.getOperationType();
+	if (UserRegistrationOP.USERREGOP_LOSTPASSWORD.equals(operationType)) {
+		// Retired: it reset any named account's password and emailed the new one in clear text.
+		throw new PermissionException("lost-password reset is no longer available");
+	} else if (UserRegistrationOP.USERREGOP_GETINFO.equals(operationType)) {
+		DBTopLevel.requireOwnAccount(user, userRegistrationOP.getUserKey());
+	} else if (UserRegistrationOP.USERREGOP_UPDATE.equals(operationType)) {
+		// the UPDATE statement is keyed by userInfo.id, so check that as well as the op's key
+		UserInfo updatedUserInfo = userRegistrationOP.getUserInfo();
+		DBTopLevel.requireOwnAccount(user, userRegistrationOP.getUserKey());
+		DBTopLevel.requireOwnAccount(user, updatedUserInfo == null ? null : updatedUserInfo.id);
+	}
 
 	Object lock = new Object();
 	Connection con = conFactory.getConnection(lock);
@@ -314,10 +335,7 @@ throws java.sql.SQLException, DataAccessException, DependencyException, Permissi
 //		if(userRegistrationOP.getOperationType().equals(UserRegistrationOP.USERREGOP_NEWREGISTER)){
 //			userKey = userDB.insertUserInfo(con, userRegistrationOP.getUserInfo());
 //		}
-		if(userRegistrationOP.getOperationType().equals(UserRegistrationOP.USERREGOP_LOSTPASSWORD)){
-			userDB.sendLostPassword(con, userRegistrationOP.getUserid());
-			return null;
-		}else if(userRegistrationOP.getOperationType().equals(UserRegistrationOP.USERREGOP_GETINFO)){
+		if(userRegistrationOP.getOperationType().equals(UserRegistrationOP.USERREGOP_GETINFO)){
 			userKey = userRegistrationOP.getUserKey();
 //			UserInfo userInfo = null;
 //			if(userRegistrationOP.getUserKey() != null){
@@ -368,12 +386,40 @@ throws java.sql.SQLException, DataAccessException, DependencyException, Permissi
  * @exception java.sql.SQLException The exception description.
  * @exception cbit.sql.RecordChangedException The exception description.
  */
+/**
+ * Whether {@code user} may run test-suite operations other than {@code ModelGeometryOP} (which any user may run: it
+ * finds the geometry of a model application). The testing framework is offered only to the VCell test account; the
+ * administrators are those listed as such in the special-users table, never claims carried by the caller's User.
+ */
+static boolean mayRunTestSuiteOP(User user, TreeMap<SpecialUser.SPECIAL_CLAIM, TreeMap<User, String>> specialUsers) {
+	if (user == null) {
+		return false;
+	}
+	if (user.isTestAccount()) {
+		return true;
+	}
+	TreeMap<User, String> admins = specialUsers == null ? null : specialUsers.get(SpecialUser.SPECIAL_CLAIM.admins);
+	if (admins == null || user.getID() == null) {
+		return false;
+	}
+	for (User admin : admins.keySet()) {
+		if (user.getID().equals(admin.getID())) {
+			return true;
+		}
+	}
+	return false;
+}
+
 TestSuiteOPResults doTestSuiteOP(cbit.vcell.numericstest.TestSuiteOP tsop,User user,boolean bEnableRetry) 
 				throws DataAccessException, java.sql.SQLException, ObjectNotFoundException {
 
 	Object lock = new Object();
 	Connection con = conFactory.getConnection(lock);
 	try {
+		if (!(tsop instanceof cbit.vcell.numericstest.ModelGeometryOP)
+				&& !mayRunTestSuiteOP(user, DbDriver.getSpecialUsers(user, con, conFactory.getDatabaseSyntax()))) {
+			throw new PermissionException("Test suite operations are limited to the VCell test account and administrators.");
+		}
 		TestSuiteOPResults tsor  = DbDriver.testSuiteOP(tsop,con,user,conFactory.getKeyFactory());
 		con.commit();
 		return tsor;
@@ -2054,12 +2100,21 @@ public BioModelRep[] getBioModelReps(User user, String conditions, OrderBy order
 	}
 }
 
-public void publishDirectly(KeyValue[] publishTheseBiomodels,KeyValue[] publishTheseMathmodels, User user, boolean bEnableRetry) throws SQLException, DataAccessException {
+public void publishDirectly(KeyValue publicationKey, KeyValue[] publishTheseBiomodels,KeyValue[] publishTheseMathmodels, User user, boolean bEnableRetry) throws SQLException, DataAccessException {
 	Object lock = new Object();
 	Connection con = conFactory.getConnection(lock);
 	try {
-		DbDriver.publishDirectly(con,publishTheseBiomodels,publishTheseMathmodels,user,conFactory.getDatabaseSyntax());
+		DbDriver.publishDirectly(con,publicationKey,publishTheseBiomodels,publishTheseMathmodels,user,conFactory.getDatabaseSyntax());
 		con.commit();
+	}catch (PublishRefusedException e) {
+		// an expected outcome (the precondition refused it), not a fault: roll back everything, no stack trace
+		lg.info("publish refused: " + e.getMessage());
+		try {
+			con.rollback();
+		}catch (Throwable rbe){
+			lg.error("exception during rollback of a refused publish", rbe);
+		}
+		throw e;
 	}catch (Throwable e) {
 		lg.error(e.getMessage(),e);
 		try {
@@ -2069,7 +2124,7 @@ public void publishDirectly(KeyValue[] publishTheseBiomodels,KeyValue[] publishT
 		}
 		if (bEnableRetry && isBadConnection(con)) {
 			conFactory.failed(con,lock);
-			publishDirectly(publishTheseBiomodels,publishTheseMathmodels,user, false);
+			publishDirectly(publicationKey,publishTheseBiomodels,publishTheseMathmodels,user, false);
 		}else{
 			handle_DataAccessException_SQLException(e);
 		}

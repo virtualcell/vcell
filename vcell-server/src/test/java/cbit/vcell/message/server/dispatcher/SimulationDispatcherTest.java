@@ -48,6 +48,10 @@ public class SimulationDispatcherTest {
         LoggerContext context = LoggerContext.getContext(false);
         Configuration configuration = context.getConfiguration();
         configuration.addLoggerAppender((Logger) lg, appender);
+        // addLoggerAppender only creates the LoggerConfig; a SimulationDispatcher Logger that already exists
+        // (because another test class in this JVM loaded SimulationDispatcher first) keeps its old config and
+        // never reaches the appender unless the loggers are refreshed.
+        context.updateLoggers();
     }
 
     @AfterAll

@@ -10,12 +10,13 @@
 
 package cbit.vcell.client.desktop.biomodel;
 
+import org.vcell.documentation.HelpContext;
+import org.vcell.documentation.HelpIds;
 import cbit.vcell.client.laf.VCellColors;
 import cbit.vcell.client.laf.VCellLookAndFeel;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
-import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Graphics;
 import java.awt.GridBagConstraints;
@@ -132,10 +133,25 @@ import cbit.vcell.model.common.VCellErrorMessages;
 import cbit.vcell.parser.AutoCompleteSymbolFilter;
 import cbit.vcell.parser.ExpressionBindingException;
 import cbit.vcell.parser.SymbolTableEntry;
+import org.vcell.client.logicalwindow.LWSize;
 
 @SuppressWarnings("serial")
 public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements Model.Owner {
 	protected static final String PROPERTY_NAME_BIO_MODEL = "bioModel";
+	/** The help page about the open tab. */
+	String helpPage() {
+		int index = this.tabbedPane == null ? -1 : this.tabbedPane.getSelectedIndex();
+		if (index < 0) return null;
+		String title = this.tabbedPane.getTitleAt(index);
+		if (ModelPanelTabID.reaction_diagram.name.equals(title)) return HelpIds.REACTION_DIAGRAM;
+		if (ModelPanelTabID.reaction_table.name.equals(title)) return HelpIds.REACTIONS;
+		if (ModelPanelTabID.structure_table.name.equals(title)) return HelpIds.STRUCTURES;
+		if (ModelPanelTabID.species_table.name.equals(title)) return HelpIds.SPECIES;
+		if (ModelPanelTabID.species_definitions_table.name.equals(title)) return HelpIds.MOLECULES;
+		if (ModelPanelTabID.observables_table.name.equals(title)) return HelpIds.OBSERVABLES;
+		return HelpIds.PHYSIOLOGY;
+	}
+
 	public enum ModelPanelTabID {
 //		structure_diagram("Structure Diagram"),
 		reaction_diagram("Reaction Diagram"),
@@ -2018,8 +2034,9 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 			JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT));
 			panel.add(p, BorderLayout.NORTH);
 			panel.add(reactionCartoonEditorPanel, BorderLayout.CENTER);
+			HelpContext.setPage(panel, HelpIds.REACTION_DIAGRAM);
 			ChildWindow childWindow = childWindowManager.addChildWindow(panel, reactionCartoonEditorPanel, "model diagram");
-			childWindow.setSize(500, 400);
+			childWindow.setSize(LWSize.ems(42, 33));
 			childWindow.setIsCenteredOnParent();
 			childWindow.addChildWindowListener(new ChildWindowListener() {				
 				public void closing(ChildWindow childWindow) {
