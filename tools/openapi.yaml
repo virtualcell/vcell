@@ -1927,8 +1927,9 @@ paths:
         \ to this publication, and every version must already be archived and public:\
         \ its owner shares it with everyone and archives it first. Publishing does\
         \ not change a version's access. If any version is refused, nothing is published,\
-        \ and the error message names each refused version and what it lacks. Publishing\
-        \ a version that is already published is harmless."
+        \ and the answer is 409 with a message naming each refused version and what\
+        \ it lacks (also when a version is made private or un-archived while the publish\
+        \ runs). Publishing a version that is already published is harmless."
       operationId: publishBioModels
       parameters:
       - name: id
@@ -1959,6 +1960,12 @@ paths:
                 $ref: '#/components/schemas/VCellHTTPError'
         "404":
           description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VCellHTTPError'
+        "409":
+          description: Conflict with server state.
           content:
             application/json:
               schema:

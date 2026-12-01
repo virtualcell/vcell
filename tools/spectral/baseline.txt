@@ -300,6 +300,7 @@ vcell-error-is-problem-json	["paths","/api/v1/publications/{id}","get","response
 vcell-error-is-problem-json	["paths","/api/v1/publications/{id}/publish","put","responses","401","content"]
 vcell-error-is-problem-json	["paths","/api/v1/publications/{id}/publish","put","responses","403","content"]
 vcell-error-is-problem-json	["paths","/api/v1/publications/{id}/publish","put","responses","404","content"]
+vcell-error-is-problem-json	["paths","/api/v1/publications/{id}/publish","put","responses","409","content"]
 vcell-error-is-problem-json	["paths","/api/v1/publications/{id}/publish","put","responses","500","content"]
 vcell-error-is-problem-json	["paths","/api/v1/solver/getFVSolverInput","post","responses","422","content"]
 vcell-error-is-problem-json	["paths","/api/v1/solver/getFVSolverInputFromVCML","post","responses","422","content"]

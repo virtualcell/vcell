@@ -283,7 +283,8 @@ public class PublishModelsTest {
     }
 
     private static void assertRefused(Response response, String... messageParts) {
-        response.then().statusCode(500);
+        response.then().statusCode(409);
+        assertEquals("PublishRefusedException", response.jsonPath().getString("exceptionType"));
         String message = response.jsonPath().getString("message");
         assertTrue(message.contains("nothing was published"), message);
         for (String part : messageParts) {
@@ -359,20 +360,43 @@ public class PublishModelsTest {
         assertUnchanged(outsideMath, VersionFlag.Archived, 0);
         // a key with no row at all is refused the same way
         curator().contentType(ContentType.JSON).body("{\"biomodelKeys\":[999999999]}")
-                .put("/api/v1/publications/" + pub + "/publish").then().statusCode(500)
+                .put("/api/v1/publications/" + pub + "/publish").then().statusCode(409)
                 .body("message", allOf(containsString("999999999"), containsString("not linked")));
     }
 
+    /** Also: a refusal is an expected outcome, so nothing is logged at ERROR (no stack trace) on the way to the 409. */
     @Test
     public void aMixedSetChangesNothing() throws Exception {
         Doc good = document(Kind.BIOMODEL, Prepared.ARCHIVED_PUBLIC);
         Doc goodMath = document(Kind.MATHMODEL, Prepared.ARCHIVED_PUBLIC);
         Doc current = document(Kind.MATHMODEL, Prepared.CURRENT_PUBLIC);
         KeyValue pub = publication(good, goodMath, current);
-        assertRefused(publishV1(curator(), pub), current.key.toString());
+        RequestSpecification curator = curator();
+        List<java.util.logging.LogRecord> errors = errorsLoggedDuring(() -> assertRefused(publishV1(curator, pub), current.key.toString()));
+        assertTrue(errors.isEmpty(), "a refused publish logs no ERROR: " + errors.stream().map(java.util.logging.LogRecord::getMessage).toList());
         assertUnchanged(good, VersionFlag.Archived, 0);
         assertUnchanged(goodMath, VersionFlag.Archived, 0);
         assertUnchanged(current, VersionFlag.Current, 0);
+    }
+
+    /** The records at ERROR (SEVERE) or above that reach the root logger while {@code action} runs. */
+    private static List<java.util.logging.LogRecord> errorsLoggedDuring(Runnable action) {
+        List<java.util.logging.LogRecord> errors = java.util.Collections.synchronizedList(new ArrayList<>());
+        java.util.logging.Handler handler = new java.util.logging.Handler() {
+            @Override public void publish(java.util.logging.LogRecord r) {
+                if (r.getLevel().intValue() >= java.util.logging.Level.SEVERE.intValue()) errors.add(r);
+            }
+            @Override public void flush() { }
+            @Override public void close() { }
+        };
+        java.util.logging.Logger root = java.util.logging.Logger.getLogger("");
+        root.addHandler(handler);
+        try {
+            action.run();
+        } finally {
+            root.removeHandler(handler);
+        }
+        return errors;
     }
 
     @Test
@@ -428,7 +452,7 @@ public class PublishModelsTest {
             pool.shutdownNow();
             agroalConnectionFactory.release(owner, lock);
         }
-        response.then().statusCode(500).body("message", allOf(containsString(raced.key.toString()), containsString("nothing was published")));
+        response.then().statusCode(409).body("message", allOf(containsString(raced.key.toString()), containsString("nothing was published")));
         assertUnchanged(first, VersionFlag.Archived, 0);
         assertUnchanged(raced, VersionFlag.Archived, 1);
     }

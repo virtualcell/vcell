@@ -221,6 +221,7 @@ public class PublicationApiTest {
 
         // A current, private version is refused (the owner archives it and makes it public first; PublishModelsTest)
         ApiException refused = Assertions.assertThrows(ApiException.class, () -> pubAPI.publishBioModels(pubKey, null));
+        Assertions.assertEquals(409, refused.getCode());
         Assertions.assertTrue(refused.getResponseBody().contains("nothing was published"), refused.getResponseBody());
         prepareForPublication(savedModelKey);
 

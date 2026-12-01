@@ -288,7 +288,7 @@ No authorization required
 
 Publish selected BioModels and MathModels associated with a publication
 
-Sets the listed BioModel and MathModel versions of the publication to Published (curators only: the caller needs the publicationEditors claim). With no request body, or a null list, every version of that type linked to the publication is published. Every listed key must be a version linked to this publication, and every version must already be archived and public: its owner shares it with everyone and archives it first. Publishing does not change a version's access. If any version is refused, nothing is published, and the error message names each refused version and what it lacks. Publishing a version that is already published is harmless.
+Sets the listed BioModel and MathModel versions of the publication to Published (curators only: the caller needs the publicationEditors claim). With no request body, or a null list, every version of that type linked to the publication is published. Every listed key must be a version linked to this publication, and every version must already be archived and public: its owner shares it with everyone and archives it first. Publishing does not change a version's access. If any version is refused, nothing is published, and the answer is 409 with a message naming each refused version and what it lacks (also when a version is made private or un-archived while the publish runs). Publishing a version that is already published is harmless.
 
 ### Example
 
@@ -354,6 +354,7 @@ void (empty response body)
 **401** | Not Authenticated |  -  |
 **403** | Not Allowed |  -  |
 **404** | Not found |  -  |
+**409** | Conflict with server state. |  -  |
 **500** | Data Access Exception |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
