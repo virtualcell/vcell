@@ -2547,6 +2547,9 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
   /api/v2/capabilities:
     get:
       tags:
@@ -2639,6 +2642,9 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
   /api/v2/simulations/{simulationId}/run-requests/{requestId}:
     get:
       tags:
@@ -2775,6 +2781,9 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
   /api/v2/simulations/{simulationId}/runs:
     post:
       tags:
@@ -2926,6 +2935,9 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
   /api/v2/simulations/{simulationId}/runs/{runId}/stop:
     post:
       tags:

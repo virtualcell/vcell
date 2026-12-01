@@ -16,6 +16,8 @@ import org.eclipse.microprofile.openapi.annotations.media.Content;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
+import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirement;
+import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirementsSet;
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 import org.jboss.resteasy.reactive.NoCache;
 import org.vcell.api.dto.problem.Problem;
@@ -55,6 +57,10 @@ public class MathModelSimulationRunStatusesResource {
     @GET
     @Produces(MediaType.APPLICATION_JSON)
     @NoCache
+    // optional sign-in (security: [{openId: []}, {}]): generated clients send a token when they have one, so an owner
+    // reads their own private simulation, and anonymous callers are still allowed
+    @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
+    @SecurityRequirementsSet
     @Operation(operationId = "listMathModelSimulationRunStatuses", summary = "List the run status of a MathModel's simulations",
             description = "Returns the run status of every simulation this MathModel version links, one entry per "
                     + "simulation, in the shape getSimulationRunStatus returns for one (the latest run, or "

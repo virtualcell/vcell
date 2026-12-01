@@ -326,6 +326,7 @@ class SimulationsApi:
 
         # authentication setting
         _auth_settings: List[str] = [
+            'openId'
         ]
 
         return self.api_client.param_serialize(
@@ -893,6 +894,7 @@ class SimulationsApi:
 
         # authentication setting
         _auth_settings: List[str] = [
+            'openId'
         ]
 
         return self.api_client.param_serialize(
@@ -1167,6 +1169,7 @@ class SimulationsApi:
 
         # authentication setting
         _auth_settings: List[str] = [
+            'openId'
         ]
 
         return self.api_client.param_serialize(
@@ -1441,6 +1444,7 @@ class SimulationsApi:
 
         # authentication setting
         _auth_settings: List[str] = [
+            'openId'
         ]
 
         return self.api_client.param_serialize(

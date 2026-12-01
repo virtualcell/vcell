@@ -38,6 +38,7 @@ Returns one run of the simulation: its state, aggregated over its jobs, and each
 import org.vcell.restclient.ApiClient;
 import org.vcell.restclient.ApiException;
 import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
 import org.vcell.restclient.models.*;
 import org.vcell.restclient.api.SimulationsApi;
 
@@ -45,6 +46,7 @@ public class Example {
     public static void main(String[] args) {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
 
         SimulationsApi apiInstance = new SimulationsApi(defaultClient);
         String simulationId = "301234567"; // String | The simulation.
@@ -78,7 +80,7 @@ public class Example {
 
 ### Authorization
 
-No authorization required
+[openId](../README.md#openId)
 
 ### HTTP request headers
 
@@ -110,6 +112,7 @@ import org.vcell.restclient.ApiClient;
 import org.vcell.restclient.ApiException;
 import org.vcell.restclient.ApiResponse;
 import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
 import org.vcell.restclient.models.*;
 import org.vcell.restclient.api.SimulationsApi;
 
@@ -117,6 +120,7 @@ public class Example {
     public static void main(String[] args) {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
 
         SimulationsApi apiInstance = new SimulationsApi(defaultClient);
         String simulationId = "301234567"; // String | The simulation.
@@ -152,7 +156,7 @@ ApiResponse<[**org.vcell.api.dto.simulations.SimulationRun**](org.vcell.api.dto.
 
 ### Authorization
 
-No authorization required
+[openId](../README.md#openId)
 
 ### HTTP request headers
 
@@ -336,6 +340,7 @@ Returns the state of the simulation&#39;s latest run, aggregated over its jobs, 
 import org.vcell.restclient.ApiClient;
 import org.vcell.restclient.ApiException;
 import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
 import org.vcell.restclient.models.*;
 import org.vcell.restclient.api.SimulationsApi;
 
@@ -343,6 +348,7 @@ public class Example {
     public static void main(String[] args) {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
 
         SimulationsApi apiInstance = new SimulationsApi(defaultClient);
         String simulationId = "301234567"; // String | The simulation.
@@ -374,7 +380,7 @@ public class Example {
 
 ### Authorization
 
-No authorization required
+[openId](../README.md#openId)
 
 ### HTTP request headers
 
@@ -406,6 +412,7 @@ import org.vcell.restclient.ApiClient;
 import org.vcell.restclient.ApiException;
 import org.vcell.restclient.ApiResponse;
 import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
 import org.vcell.restclient.models.*;
 import org.vcell.restclient.api.SimulationsApi;
 
@@ -413,6 +420,7 @@ public class Example {
     public static void main(String[] args) {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
 
         SimulationsApi apiInstance = new SimulationsApi(defaultClient);
         String simulationId = "301234567"; // String | The simulation.
@@ -446,7 +454,7 @@ ApiResponse<[**org.vcell.api.dto.simulations.SimulationRunStatus**](org.vcell.ap
 
 ### Authorization
 
-No authorization required
+[openId](../README.md#openId)
 
 ### HTTP request headers
 
@@ -478,6 +486,7 @@ Returns the run status of every simulation this BioModel version links, one entr
 import org.vcell.restclient.ApiClient;
 import org.vcell.restclient.ApiException;
 import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
 import org.vcell.restclient.models.*;
 import org.vcell.restclient.api.SimulationsApi;
 
@@ -485,6 +494,7 @@ public class Example {
     public static void main(String[] args) {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
 
         SimulationsApi apiInstance = new SimulationsApi(defaultClient);
         String bioModelId = "201234567"; // String | The BioModel version.
@@ -516,7 +526,7 @@ public class Example {
 
 ### Authorization
 
-No authorization required
+[openId](../README.md#openId)
 
 ### HTTP request headers
 
@@ -548,6 +558,7 @@ import org.vcell.restclient.ApiClient;
 import org.vcell.restclient.ApiException;
 import org.vcell.restclient.ApiResponse;
 import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
 import org.vcell.restclient.models.*;
 import org.vcell.restclient.api.SimulationsApi;
 
@@ -555,6 +566,7 @@ public class Example {
     public static void main(String[] args) {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
 
         SimulationsApi apiInstance = new SimulationsApi(defaultClient);
         String bioModelId = "201234567"; // String | The BioModel version.
@@ -588,7 +600,7 @@ ApiResponse<[**org.vcell.api.dto.simulations.SimulationRunStatuses**](org.vcell.
 
 ### Authorization
 
-No authorization required
+[openId](../README.md#openId)
 
 ### HTTP request headers
 
@@ -620,6 +632,7 @@ Returns the run status of every simulation this MathModel version links, one ent
 import org.vcell.restclient.ApiClient;
 import org.vcell.restclient.ApiException;
 import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
 import org.vcell.restclient.models.*;
 import org.vcell.restclient.api.SimulationsApi;
 
@@ -627,6 +640,7 @@ public class Example {
     public static void main(String[] args) {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
 
         SimulationsApi apiInstance = new SimulationsApi(defaultClient);
         String mathModelId = "211234567"; // String | The MathModel version.
@@ -658,7 +672,7 @@ public class Example {
 
 ### Authorization
 
-No authorization required
+[openId](../README.md#openId)
 
 ### HTTP request headers
 
@@ -690,6 +704,7 @@ import org.vcell.restclient.ApiClient;
 import org.vcell.restclient.ApiException;
 import org.vcell.restclient.ApiResponse;
 import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
 import org.vcell.restclient.models.*;
 import org.vcell.restclient.api.SimulationsApi;
 
@@ -697,6 +712,7 @@ public class Example {
     public static void main(String[] args) {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
 
         SimulationsApi apiInstance = new SimulationsApi(defaultClient);
         String mathModelId = "211234567"; // String | The MathModel version.
@@ -730,7 +746,7 @@ ApiResponse<[**org.vcell.api.dto.simulations.SimulationRunStatuses**](org.vcell.
 
 ### Authorization
 
-No authorization required
+[openId](../README.md#openId)
 
 ### HTTP request headers
 

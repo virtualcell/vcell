@@ -19,6 +19,8 @@ import org.eclipse.microprofile.openapi.annotations.media.Content;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
+import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirement;
+import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirementsSet;
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 import org.jboss.resteasy.reactive.NoCache;
 import org.jboss.resteasy.reactive.RestResponse;
@@ -124,6 +126,10 @@ public class SimulationRunsResource {
     @Produces(MediaType.APPLICATION_JSON)
     @NoCache
     @PermitAll
+    // optional sign-in (security: [{openId: []}, {}]): generated clients send a token when they have one, so an owner
+    // reads their own private simulation, and anonymous callers are still allowed
+    @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
+    @SecurityRequirementsSet
     @Operation(operationId = "getSimulationRun", summary = "Get a run of a simulation",
             description = "Returns one run of the simulation: its state, aggregated over its jobs, and each job (one "
                     + "per point of the parameter scan) with its state, message, progress and times. stopRequested is "
@@ -155,6 +161,10 @@ public class SimulationRunsResource {
     @Produces(MediaType.APPLICATION_JSON)
     @NoCache
     @PermitAll
+    // optional sign-in (security: [{openId: []}, {}]): generated clients send a token when they have one, so an owner
+    // reads their own private simulation, and anonymous callers are still allowed
+    @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
+    @SecurityRequirementsSet
     @Operation(operationId = "getSimulationRunStatus", summary = "Get a simulation's run status",
             description = "Returns the state of the simulation's latest run, aggregated over its jobs, with that run "
                     + "(latestRun), or 'never-ran' when it has none. latestRun.stopRequested is true while a stop of it "

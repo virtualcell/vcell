@@ -2693,6 +2693,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem internal-error: unexpected server error."
+      security:
+      - openId: []
+      - {}
       summary: List the run status of a BioModel's simulations
       tags:
       - Simulations
@@ -2789,6 +2792,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem internal-error: unexpected server error."
+      security:
+      - openId: []
+      - {}
       summary: List the run status of a MathModel's simulations
       tags:
       - Simulations
@@ -2933,6 +2939,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem internal-error: unexpected server error."
+      security:
+      - openId: []
+      - {}
       summary: Get a simulation's run status
       tags:
       - Simulations
@@ -3093,6 +3102,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem internal-error: unexpected server error."
+      security:
+      - openId: []
+      - {}
       summary: Get a run of a simulation
       tags:
       - Simulations
