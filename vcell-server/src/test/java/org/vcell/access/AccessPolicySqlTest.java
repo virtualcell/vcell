@@ -216,16 +216,15 @@ public class AccessPolicySqlTest {
 	/**
 	 * The geometry and image reach queries on PostgreSQL, with long binds, sequential scans disabled and the stand-in
 	 * tables filled with 20,000 unrelated rows each and analyzed, so the plan shows which lookups an index serves.
-	 * With the indexes SQLCreateAllTables declares, three tables are read without an index condition:
-	 * {@code vc_simcontext} (no index on {@code geometryRef}), {@code vc_biomodelsimcontext} (none on
-	 * {@code simContextRef}) and {@code vc_mathmodel} (none on {@code mathRef}); the own-row queries that run first are
-	 * primary-key lookups. With those three added as test-only indexes (whether prod has equivalents is not known:
-	 * Phase 4 design Q-1, docs/database-design-patterns.md), every table in both queries is read through an index
-	 * condition. Runs last: it adds rows.
+	 * With the five indexes SQLCreateAllTables declares for them ({@code geom_imageref}, {@code mathdesc_geomref}, and
+	 * under prod's names {@code vc_simcontext_geometryref}, {@code vc_bmsimcont_simcontextref} and
+	 * {@code vc_mathmodel_mathref}; prod has all five, checked 2026-12-01, docs/database-design-patterns.md DDL log),
+	 * every table in both queries is read through an index condition; the own-row queries that run first are
+	 * primary-key lookups. The control drops the last three: {@code vc_simcontext}, {@code vc_biomodelsimcontext} and
+	 * {@code vc_mathmodel} are then read without one. Runs last: it adds rows and drops indexes.
 	 */
 	private static void postgresGeometryAndImagePlans(TestConnections db) throws Exception {
 		long c = Long.parseLong(MEMBER.getID().toString());
-		Set<String> unindexed = Set.of("vc_simcontext", "vc_biomodelsimcontext", "vc_mathmodel");
 		try (Connection con = db.open(); Statement stmt = con.createStatement()) {
 			// unrelated rows: 20,000 geometries, each with an application linked by BioModel 2001 and a math used by a MathModel
 			stmt.executeUpdate("INSERT INTO vc_geometry SELECT 100000 + i, 101, 1, NULL FROM generate_series(1, 20000) i");
@@ -244,30 +243,27 @@ public class AccessPolicySqlTest {
 			assertEquals(Set.of(), readWithoutIndexCondition(imageOwn), "image own row:\n" + imageOwn);
 			assertTrue(geometryOwn.contains("vc_geometry_pkey") && imageOwn.contains("vc_image_pkey"), "own rows by primary key:\n" + geometryOwn + imageOwn);
 
-			String geometryBefore = explain(con, AccessPolicy.GEOMETRY_REACH, AccessPolicy.reachBinds(AccessPolicy.GEOMETRY_REACH_BRANCHES, G_IN_SHARED_BM, c));
-			String imageBefore = explain(con, AccessPolicy.IMAGE_REACH, AccessPolicy.reachBinds(AccessPolicy.IMAGE_REACH_BRANCHES, I_IN_SHARED_BM, c));
-			assertEquals(unindexed, readWithoutIndexCondition(geometryBefore), "geometry, declared indexes only:\n" + geometryBefore);
-			assertEquals(unindexed, readWithoutIndexCondition(imageBefore), "image, declared indexes only:\n" + imageBefore);
-			assertTrue(imageBefore.contains("geom_imageref") && geometryBefore.contains("mathdesc_geomref"),
-					"the declared geom_imageref and mathdesc_geomref are used:\n" + geometryBefore + imageBefore);
-			try {
-				stmt.executeUpdate("CREATE INDEX test_simcontext_geomref ON vc_simcontext(geometryRef)");
-				stmt.executeUpdate("CREATE INDEX test_bmsimcontext_scref ON vc_biomodelsimcontext(simContextRef)");
-				stmt.executeUpdate("CREATE INDEX test_mathmodel_mathref ON vc_mathmodel(mathRef)");
-				stmt.execute("ANALYZE");
-				String geometryAfter = explain(con, AccessPolicy.GEOMETRY_REACH, AccessPolicy.reachBinds(AccessPolicy.GEOMETRY_REACH_BRANCHES, G_IN_SHARED_BM, c));
-				String imageAfter = explain(con, AccessPolicy.IMAGE_REACH, AccessPolicy.reachBinds(AccessPolicy.IMAGE_REACH_BRANCHES, I_IN_SHARED_BM, c));
-				assertEquals(Set.of(), readWithoutIndexCondition(geometryAfter), "geometry, with the three indexes:\n" + geometryAfter);
-				assertEquals(Set.of(), readWithoutIndexCondition(imageAfter), "image, with the three indexes:\n" + imageAfter);
-				for (String index : new String[]{"test_simcontext_geomref", "test_bmsimcontext_scref", "test_mathmodel_mathref"}) {
-					assertTrue(geometryAfter.contains(index) && imageAfter.contains(index), index + " used:\n" + geometryAfter + imageAfter);
-				}
-				assertFalse((geometryAfter + imageAfter).contains("::numeric"), "no cast:\n" + geometryAfter + imageAfter);
-			} finally {
-				stmt.executeUpdate("DROP INDEX IF EXISTS test_simcontext_geomref");
-				stmt.executeUpdate("DROP INDEX IF EXISTS test_bmsimcontext_scref");
-				stmt.executeUpdate("DROP INDEX IF EXISTS test_mathmodel_mathref");
+			// the declared indexes: every table read through an index condition
+			String geometry = explain(con, AccessPolicy.GEOMETRY_REACH, AccessPolicy.reachBinds(AccessPolicy.GEOMETRY_REACH_BRANCHES, G_IN_SHARED_BM, c));
+			String image = explain(con, AccessPolicy.IMAGE_REACH, AccessPolicy.reachBinds(AccessPolicy.IMAGE_REACH_BRANCHES, I_IN_SHARED_BM, c));
+			assertEquals(Set.of(), readWithoutIndexCondition(geometry), "geometry, declared indexes:\n" + geometry);
+			assertEquals(Set.of(), readWithoutIndexCondition(image), "image, declared indexes:\n" + image);
+			for (String index : new String[]{"mathdesc_geomref", "vc_simcontext_geometryref", "vc_bmsimcont_simcontextref", "vc_mathmodel_mathref"}) {
+				assertTrue(geometry.contains(index) && image.contains(index), index + " used:\n" + geometry + image);
 			}
+			assertTrue(image.contains("geom_imageref"), "geom_imageref used by the image reach:\n" + image);
+			assertFalse((geometry + image).contains("::numeric"), "no cast:\n" + geometry + image);
+
+			// control: without the three link lookups' indexes, exactly those three tables are read without an index condition
+			stmt.executeUpdate("DROP INDEX vc_simcontext_geometryref");
+			stmt.executeUpdate("DROP INDEX vc_bmsimcont_simcontextref");
+			stmt.executeUpdate("DROP INDEX vc_mathmodel_mathref");
+			stmt.execute("ANALYZE");
+			Set<String> unindexed = Set.of("vc_simcontext", "vc_biomodelsimcontext", "vc_mathmodel");
+			String geometryControl = explain(con, AccessPolicy.GEOMETRY_REACH, AccessPolicy.reachBinds(AccessPolicy.GEOMETRY_REACH_BRANCHES, G_IN_SHARED_BM, c));
+			String imageControl = explain(con, AccessPolicy.IMAGE_REACH, AccessPolicy.reachBinds(AccessPolicy.IMAGE_REACH_BRANCHES, I_IN_SHARED_BM, c));
+			assertEquals(unindexed, readWithoutIndexCondition(geometryControl), "control, geometry without the three:\n" + geometryControl);
+			assertEquals(unindexed, readWithoutIndexCondition(imageControl), "control, image without the three:\n" + imageControl);
 		}
 	}
 
@@ -766,8 +762,9 @@ public class AccessPolicySqlTest {
 			stmt.executeUpdate("CREATE INDEX vc_simulation_prntsimref ON vc_simulation(parentSimRef)");
 			stmt.executeUpdate("CREATE INDEX geom_imageref ON vc_geometry(imageRef)");
 			stmt.executeUpdate("CREATE INDEX mathdesc_geomref ON vc_math(geometryRef)");
-			// vc_simcontext(geometryRef), vc_biomodelsimcontext(simContextRef) and vc_mathmodel(mathRef) are not declared
-			// in SQLCreateAllTables; postgresGeometryAndImagePlans shows what that costs
+			stmt.executeUpdate("CREATE INDEX vc_bmsimcont_simcontextref ON vc_biomodelsimcontext(simContextRef)");
+			stmt.executeUpdate("CREATE INDEX vc_simcontext_geometryref ON vc_simcontext(geometryRef)");
+			stmt.executeUpdate("CREATE INDEX vc_mathmodel_mathref ON vc_mathmodel(mathRef)");
 		}
 	}
 
