@@ -35,8 +35,6 @@ public final class ReferencingDocumentQueryMapper {
     }
 
     static final String CURSOR_VERSION = "r1";
-    private static final Pattern KEY = Pattern.compile("[1-9][0-9]{0,17}");
-    private static final Pattern APPLICATION = Pattern.compile("0|[1-9][0-9]{0,17}");
     private static final int MAX_CURSOR_LENGTH = 200;
     /** Dates outside these years are not in any cursor this server made. */
     private static final int MIN_YEAR = 1970;
@@ -73,10 +71,24 @@ public final class ReferencingDocumentQueryMapper {
         return limit == null ? DEFAULT_LIMIT : Integer.parseInt(limit.trim());
     }
 
-    /** The text of a position, which the server seals into the cursor. */
+    /**
+     * The text of a position, which the server seals into the cursor. Fixed width, so every sealed cursor has the
+     * same length: {@code r1|uuuu-MM-dd'T'HH:mm:ss.SSSSSS|<19 digits>|<19 digits>}.
+     */
     public static String encodeCursor(Position position) {
-        return CURSOR_VERSION + "|" + position.savedAt() + "|" + position.documentId() + "|" + position.applicationId();
+        if (position.documentId() < 1 || position.applicationId() < 0) {
+            throw new IllegalArgumentException("keys are positive (application 0 for a MathModel)");
+        }
+        return CURSOR_VERSION + "|" + position.savedAt().format(DATE) + "|" + String.format("%019d", position.documentId())
+                + "|" + String.format("%019d", position.applicationId());
     }
+
+    private static final java.time.format.DateTimeFormatter DATE =
+            java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSSSSS")
+                    .withResolverStyle(java.time.format.ResolverStyle.STRICT);
+    /** The only form {@link #decodeCursor} accepts. */
+    private static final Pattern FORM = Pattern.compile(
+            "r1\\|(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6})\\|(\\d{19})\\|(\\d{19})");
 
     /**
      * The position in a cursor's text.
@@ -87,21 +99,24 @@ public final class ReferencingDocumentQueryMapper {
         if (text == null || text.isEmpty() || text.length() > MAX_CURSOR_LENGTH) {
             throw new IllegalArgumentException("bad cursor length");
         }
-        String[] parts = text.split("\\|", -1);
-        if (parts.length != 4 || !parts[0].equals(CURSOR_VERSION) || !KEY.matcher(parts[2]).matches()
-                || !APPLICATION.matcher(parts[3]).matches()) {
+        java.util.regex.Matcher m = FORM.matcher(text);
+        if (!m.matches()) {
             throw new IllegalArgumentException("not a reference cursor");
         }
         LocalDateTime savedAt;
+        long documentId;
+        long applicationId;
         try {
-            savedAt = LocalDateTime.parse(parts[1]);
-        } catch (DateTimeException e) {
-            throw new IllegalArgumentException("bad cursor date", e);
+            savedAt = LocalDateTime.parse(m.group(1), DATE);
+            documentId = Long.parseLong(m.group(2));
+            applicationId = Long.parseLong(m.group(3));
+        } catch (DateTimeException | NumberFormatException e) {
+            throw new IllegalArgumentException("bad cursor value", e);
         }
-        if (savedAt.getYear() < MIN_YEAR || savedAt.getYear() > MAX_YEAR) {
-            throw new IllegalArgumentException("cursor date out of range");
+        if (savedAt.getYear() < MIN_YEAR || savedAt.getYear() > MAX_YEAR || documentId < 1) {
+            throw new IllegalArgumentException("cursor value out of range");
         }
-        return new Position(savedAt, Long.parseLong(parts[2]), Long.parseLong(parts[3]));
+        return new Position(savedAt, documentId, applicationId);
     }
 
     private static Integer parseInt(String s) {

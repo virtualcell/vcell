@@ -30,19 +30,31 @@ public class ReferencingDocumentQueryMapperTest {
     }
 
     @Test
+    public void thePositionTextHasOneFixedWidth() {
+        String a = ReferencingDocumentQueryMapper.encodeCursor(new Position(LocalDateTime.of(2026, 1, 1, 0, 0), 1, 0));
+        String b = ReferencingDocumentQueryMapper.encodeCursor(new Position(LocalDateTime.of(2026, 11, 30, 14, 5, 7, 123456000),
+                Long.MAX_VALUE, Long.MAX_VALUE));
+        assertEquals("r1|2026-01-01T00:00:00.000000|0000000000000000001|0000000000000000000", a);
+        assertEquals(a.length(), b.length(), "every cursor seals to the same length");
+    }
+
+    @Test
     public void textThatIsNotAPositionIsRefused() {
+        String good = "r1|2026-01-01T00:00:00.000000|0000000000000000005|0000000000000000006";
+        assertEquals(new Position(LocalDateTime.of(2026, 1, 1, 0, 0), 5, 6), ReferencingDocumentQueryMapper.decodeCursor(good));
         for (String bad : new String[]{"", "x",
-                "r1|2026-01-01T00:00|5",                 // no application key
-                "r1|2026-01-01T00:00|5|6|7",             // one part too many
-                "r2|2026-01-01T00:00|5|6",               // another version
-                "j1|2026-01-01T00:00|5",                 // the job list's cursor
-                "r1|yesterday|5|6",
-                "r1|2026-01-01T00:00|0|6",               // document key 0
-                "r1|2026-01-01T00:00|-5|6",
-                "r1|2026-01-01T00:00|5|-6",
-                "r1|2026-01-01T00:00|05|6",
-                "r1|2026-01-01T00:00|5|1234567890123456789",   // beyond 18 digits
-                "r1|0100-01-01T00:00|5|6",               // a year no cursor holds
+                "r1|2026-01-01T00:00|5|6",                                                      // the variable-width form
+                "r1|2026-01-01T00:00:00.000000|0000000000000000005",                            // no application key
+                "r1|2026-01-01T00:00:00.000000|0000000000000000005|0000000000000000006|1",      // one part too many
+                "r2|2026-01-01T00:00:00.000000|0000000000000000005|0000000000000000006",        // another version
+                "r1|2026-01-01T00:00:00.000|0000000000000000005|0000000000000000006",           // short fraction
+                "r1|2026-01-01 00:00:00.000000|0000000000000000005|0000000000000000006",        // no T
+                "r1|2026-02-30T00:00:00.000000|0000000000000000005|0000000000000000006",        // no such day
+                "r1|2026-01-01T00:00:00.000000|0000000000000000000|0000000000000000006",        // document key 0
+                "r1|2026-01-01T00:00:00.000000|-000000000000000005|0000000000000000006",
+                "r1|2026-01-01T00:00:00.000000|000000000000000005|0000000000000000006",         // 18 digits
+                "r1|2026-01-01T00:00:00.000000|9999999999999999999|0000000000000000006",        // beyond a long
+                "r1|0100-01-01T00:00:00.000000|0000000000000000005|0000000000000000006",        // a year no cursor holds
                 "A".repeat(201)}) {
             assertThrows(IllegalArgumentException.class, () -> ReferencingDocumentQueryMapper.decodeCursor(bad), bad);
         }
