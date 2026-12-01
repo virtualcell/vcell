@@ -387,10 +387,10 @@ parameters:
 1. the object's own row, a primary-key lookup;
 2. only if that says no, one `UNION ALL` reach statement.
 
-The reach statement uses the declared `geom_imageref` and `mathdesc_geomref` indexes. Three of its lookups have **no
-declared index**: `vc_simcontext(geometryRef)`, `vc_biomodelsimcontext(simContextRef)` and `vc_mathmodel(mathRef)`.
-Whether prod has equivalents is unknown. Oracle runs every branch of the union, and scans those tables when they are
-unindexed. **No endpoint may use these rules before the read-only check in the DDL log below has run on prod.** Tests: `AccessPolicySqlTest`
+The reach statement uses the declared `geom_imageref`, `mathdesc_geomref`, `vc_simcontext_geometryref`,
+`vc_bmsimcont_simcontextref` and `vc_mathmodel_mathref` indexes (the last three under prod's names). Oracle runs every
+branch of the union, and would scan a table whose lookup is unindexed. The read-only check in the DDL log below ran on
+prod on 2026-12-01: prod has all five, so no DDL was needed and endpoints may use these rules. Tests: `AccessPolicySqlTest`
 (Oracle_IT, Oracle and PostgreSQL; with PostgreSQL plans and a comparison with the legacy geometry check),
 `AccessPolicyWiringTest` (vcell-rest, `init.sql`). After the policy allows a
 document, the v2 document status views list the simulations it links, with their owners, with `DocumentSimulationsDbDriver`
@@ -1284,7 +1284,14 @@ SELECT (SELECT COUNT(*) FROM dba_tables  WHERE owner = 'VCELL' AND table_name = 
 EXIT
 ```
 
-### `vc_announcement` (API v2 Phase 5 step 7): **NOT APPLIED — needs the lead architect's go**
+### `vc_announcement` (API v2 Phase 5 step 7): **APPLIED 2026-12-01**
+
+Applied by the lead architect on 2026-12-01 (13:33 EST) through the SYSDBA route (`ORCLPDB1`, Oracle 19c SE2):
+created `VC_ANNOUNCEMENT` (`ID NUMBER NOT NULL`, `SERVERID VARCHAR2(20) NOT NULL`, `MESSAGE VARCHAR2(4000) NOT NULL`,
+`UPDATEDATE DATE NOT NULL`), its primary key `SYS_C0020102` and the unique index `ANNOUNCEMENT_SITE (SERVERID)`, all
+`VALID` in `USERS`; `SELECT, INSERT, UPDATE, DELETE` granted to `VCELL_ROLE`. The output matched the rehearsal. With
+`vc_eventlog` also applied, an image with step 7 may reach dev (run-control design §3.8). To undo (only before an image
+with step 7 reaches a site): the undo script below.
 
 The announcement's table, its unique index and the grant (design §3.2's `announcement` row, §3.8). Java definition:
 `cbit.vcell.modeldb.AnnouncementTable`, registered in `SQLCreateAllTables` after `EventLogTable`; SQL:
@@ -1300,7 +1307,7 @@ A new table, so additive (rule 1); prod's release never reads or writes it, and 
 extra tables. It has no foreign key, so it can neither block nor be blocked by a delete prod makes (rule 3). The index
 is built on an empty table, so a plain build (prod is 19c SE2: no `ONLINE`). **Apply before any image with step 7 serves #9–#11
 on a site** (`vc_eventlog` above is already applied); without it `GET /api/v2/announcement` and the admin
-endpoints answer `500`.
+endpoints answer `500`. (Applied 2026-12-01, above.)
 
 Rehearsed 2026-12-01 on `gvenzl/oracle-free:23-slim-faststart` (banner: Oracle AI Database 26ai Free Release
 23.26.4.0.0) as SYSDBA with `FREEPDB1`: `vcell_role` and a `vcell_service` holding only that role, with the README's
@@ -1442,7 +1449,30 @@ SELECT (SELECT COUNT(*) FROM dba_tables  WHERE owner = 'VCELL' AND table_name = 
 EXIT
 ```
 
-### AccessPolicy geometry and image lookups: **index check PENDING — no DDL proposed yet**
+### AccessPolicy geometry and image lookups: **CHECKED 2026-12-01: prod has all five; no DDL**
+
+Run by the lead architect on 2026-12-01 (13:32 EST), as SYSDBA inside the `oracle-database` container, on prod
+(Oracle 19c SE2, `ORCLPDB1`), with the read-only script below unchanged. Prod has one `VALID`, `VISIBLE`, nonunique
+index leading with each of the five lookup columns, so every lookup counted `1`:
+
+| Prod's index (`VCELL`) | Table (column) |
+|---|---|
+| `VC_BMSIMCONT_SIMCONTEXTREF` | `VC_BIOMODELSIMCONTEXT(SIMCONTEXTREF)` |
+| `GEOM_IMAGEREF` | `VC_GEOMETRY(IMAGEREF)` |
+| `MATHDESC_GEOMREF` | `VC_MATH(GEOMETRYREF)` |
+| `VC_MATHMODEL_MATHREF` | `VC_MATHMODEL(MATHREF)` |
+| `VC_SIMCONTEXT_GEOMETRYREF` | `VC_SIMCONTEXT(GEOMETRYREF)` |
+
+**No DDL is needed**, and none is proposed. Table sizes at the check (rows / MB): `VC_BIOMODELSIMCONTEXT` 203,775 / 6;
+`VC_GEOMETRY` 103,738 / 26; `VC_IMAGE` 21,978 / 5; `VC_MATH` 186,579 / 248; `VC_MATHMODEL` 24,097 / 29;
+`VC_SIMCONTEXT` 175,994 / 167.
+
+**The hard precondition for Phase 4 steps 3 and 5 is met:** endpoints #5–#8 and #13 may use `canReadGeometry` and
+`canReadImage`. `SQLCreateAllTables` now declares the three indexes it lacked, under prod's names
+(`vc_bmsimcont_simcontextref`, `vc_simcontext_geometryref`, `vc_mathmodel_mathref`), so new and test databases
+(`init.sql`) match prod; `geom_imageref` and `mathdesc_geomref` were already declared. `AccessPolicySqlTest`'s
+PostgreSQL plans now use the declared indexes (no test-only ones), with a control that drops the three. The record of
+the check follows unchanged; where it says three lookups have no declared index, that was before this entry.
 
 `AccessPolicy.canReadGeometry` / `canReadImage` (Phase 4 design Q-1, step 2b) decide in two steps:
 1. **The object's own row.** One primary-key lookup on `vc_geometry` or `vc_image`, readable by its own owner, privacy
