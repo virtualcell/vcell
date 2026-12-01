@@ -25,6 +25,7 @@ import cbit.vcell.server.SimulationStatus;
 import cbit.vcell.simdata.OutputContext;
 import cbit.vcell.solver.VCSimulationIdentifier;
 import cbit.vcell.clientdb.DocumentManager;
+import cbit.vcell.server.SimulationController;
 import cbit.vcell.server.SimulationJobStatus;
 import org.vcell.api.messaging.PolledSimulationStatusListener;
 import org.vcell.util.document.KeyValue;
@@ -44,6 +45,8 @@ public class ClientJobManager implements JobManager, PolledSimulationStatusListe
 	private EventListenerList listenerList = new EventListenerList();
 	/** Tests only: the document manager, instead of the server manager's. */
 	private DocumentManager documentManager = null;
+	/** Tests only: the simulation controller, instead of the server manager's. */
+	private SimulationController simulationController = null;
 
 	/**
 	 * Failures already announced to the windows, so that one failure reaches the user once. While the desktop polls
@@ -76,8 +79,46 @@ ClientJobManager(DocumentManager documentManager, LongSupplier clock) {
 	this.clock = clock;
 }
 
+/** Tests: a job manager over this document manager and simulation controller, with this clock. */
+ClientJobManager(DocumentManager documentManager, SimulationController simulationController, LongSupplier clock) {
+	this(documentManager, clock);
+	this.simulationController = simulationController;
+}
+
 private DocumentManager getDocumentManager() {
 	return documentManager != null ? documentManager : getClientServerManager().getDocumentManager();
+}
+
+private SimulationController getSimulationController() {
+	return simulationController != null ? simulationController : getClientServerManager().getSimulationController();
+}
+
+/**
+ * The /api/v2 event cursor expired (run-control design §3.3, §4.1 point 4): status events may have been missed, so
+ * the status of every simulation the desktop has cached (what it follows: the simulations of the documents it opened)
+ * is read again and announced as a polled status is, a failure the windows have not been told of included. A status
+ * that cannot be read is dropped from the cache, so the next look at it asks the server. Called on the event poll's
+ * thread, before the events after the new cursor are delivered.
+ */
+public void resyncSimulationStatuses() {
+	DocumentManager dm = getDocumentManager();
+	SimulationController controller = getSimulationController();
+	int read = 0;
+	for (KeyValue key : dm.getCachedServerSimulationStatusKeys()) {
+		try {
+			SimulationStatus status = controller.getSimulationStatus(key);
+			// a status made on the desktop has no jobs, and so no owner
+			VCSimulationIdentifier statusId = status == null || status.getJobStatus(0) == null ? null : status.getVCSimulationIdentifier();
+			SimulationJobStatus failedJob = status == null ? null : failedJobOf(status, -1);
+			simulationStatusPolled(new VCSimulationIdentifier(key, statusId == null ? null : statusId.getOwner()), status,
+					status != null && status.getHasData(), failedJob != null, failedJob == null ? 0 : failedJob.getJobIndex());
+			read++;
+		} catch (Exception e) {
+			dm.forgetServerSimulationStatus(key);
+			lg.warn("resync: reading the status of simulation " + key + " failed; it is read again when next shown", e);
+		}
+	}
+	lg.info("resync: read the status of " + read + " simulation(s) again after the event cursor expired");
 }
 
 

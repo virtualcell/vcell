@@ -1,0 +1,238 @@
+package org.vcell.api.server;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.time.OffsetDateTime;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.vcell.api.dto.events.Announcement;
+import org.vcell.api.dto.events.EventPage;
+import org.vcell.api.dto.meta.Capabilities;
+import org.vcell.api.dto.simulations.JobState;
+import org.vcell.api.dto.simulations.SimulationJobPage;
+import org.vcell.api.dto.simulations.SimulationRun;
+import org.vcell.api.dto.simulations.SimulationRunRequest;
+import org.vcell.api.dto.simulations.SimulationRunStatus;
+import org.vcell.api.dto.simulations.SimulationRunStatuses;
+import org.vcell.api.messaging.SimulationControllerV2Facade;
+import org.vcell.api.messaging.SimulationRunsClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.util.document.KeyValue;
+import org.vcell.util.document.User;
+import org.vcell.util.document.VCDataJobID;
+
+import cbit.rmi.event.DataJobEvent;
+import cbit.rmi.event.ExportEvent;
+import cbit.rmi.event.MessageData;
+import cbit.rmi.event.MessageEvent;
+import cbit.rmi.event.SimulationJobStatusEvent;
+import cbit.rmi.event.VCellMessageEvent;
+import cbit.vcell.export.server.ExportEnums.ExportProgressType;
+import cbit.vcell.server.SimpleJobStatus;
+import cbit.vcell.server.SimpleJobStatusQuerySpec;
+import cbit.vcell.server.SimulationController;
+import cbit.vcell.server.SimulationStatus;
+import cbit.vcell.solver.VCSimulationIdentifier;
+
+/**
+ * How the desktop's event poll uses v2 events in a v2 session (docs/api-v2-run-control-design.md §4.1 point 4;
+ * step 8b): which v0 events it keeps, the feed per user, and what a failure of the v2 feed does.
+ */
+@Tag("Fast")
+public class V2EventSessionTest {
+
+    private static final User OWNER = new User("owner", new KeyValue("17"));
+
+    /** The v2 calls the session makes: events only. */
+    static class FakeEvents implements SimulationRunsClient {
+        final List<String> calls = new ArrayList<>();
+        final Deque<Object> pages = new ArrayDeque<>();
+
+        @Override
+        public EventPage listMyEvents(String after, Integer limit) throws ApiException {
+            calls.add("events after=" + after);
+            Object answer = pages.removeFirst();
+            if (answer instanceof ApiException e) {
+                throw e;
+            }
+            return (EventPage) answer;
+        }
+
+        @Override
+        public Announcement getAnnouncement() throws ApiException {
+            throw new ApiException(404, "none");
+        }
+
+        @Override
+        public Capabilities getCapabilities() {
+            return new Capabilities("v", List.of(Capabilities.AREA_CORE), List.of(Capabilities.FEATURE_SIMULATIONS_RUNS));
+        }
+
+        @Override
+        public SimulationRunRequest startSimulationRun(String simulationId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public SimulationRunRequest getSimulationRunRequest(String simulationId, String requestId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public SimulationRun stopSimulationRun(String simulationId, String runId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public SimulationRunStatus getSimulationRunStatus(String simulationId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public SimulationRunStatuses listBioModelSimulationRunStatuses(String bioModelId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public SimulationRunStatuses listMathModelSimulationRunStatuses(String mathModelId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public SimulationJobPage listMySimulationJobs(String cursor, Boolean hasData, Integer limit, String simulationId,
+                                                      List<JobState> states, OffsetDateTime submittedFrom,
+                                                      OffsetDateTime submittedTo) {
+            throw new UnsupportedOperationException();
+        }
+    }
+
+    static final SimulationController NO_RPC = new SimulationController() {
+        @Override
+        public SimulationStatus startSimulation(VCSimulationIdentifier id, int n) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public SimulationStatus stopSimulation(VCSimulationIdentifier id) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public SimulationStatus[] getSimulationStatus(KeyValue[] simKeys) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public SimulationStatus getSimulationStatus(KeyValue simulationKey) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public SimpleJobStatus[] getSimpleJobStatus(SimpleJobStatusQuerySpec spec) {
+            throw new UnsupportedOperationException();
+        }
+    };
+
+    private final FakeEvents v2 = new FakeEvents();
+    private final SimulationControllerV2Facade facade = new SimulationControllerV2Facade(NO_RPC, v2, () -> null, 0);
+    private final V2EventSession session = new V2EventSession();
+
+    @Test
+    public void aSessionReadsV2EventsOnlyWhenTheServerListsTheFeatureGroup() {
+        assertSame(facade, V2EventSession.sourceOf(facade), "simulations.runs listed: v2 events");
+
+        FakeEvents older = new FakeEvents() {
+            @Override
+            public Capabilities getCapabilities() {
+                return new Capabilities("v", List.of(Capabilities.AREA_CORE), List.of(Capabilities.FEATURE_USERS_PREFERENCES));
+            }
+        };
+        SimulationControllerV2Facade withoutGroup = new SimulationControllerV2Facade(NO_RPC, older, () -> null, 0);
+        assertNull(V2EventSession.sourceOf(withoutGroup), "not listed: v0 /events and v1 export status, as today");
+
+        FakeEvents noEndpoint = new FakeEvents() {
+            @Override
+            public Capabilities getCapabilities() {
+                throw new RuntimeException("404");
+            }
+        };
+        assertNull(V2EventSession.sourceOf(new SimulationControllerV2Facade(NO_RPC, noEndpoint, () -> null, 0)));
+        assertNull(V2EventSession.sourceOf(NO_RPC), "a controller that is not the facade (a local connection)");
+        assertNull(V2EventSession.sourceOf(null));
+        assertEquals(List.of(), older.calls, "no event read is made by the gate");
+    }
+
+    @Test
+    public void aV2SessionDropsTheV0EventsV2CarriesAndKeepsTheRest() {
+        MessageEvent job = new SimulationJobStatusEvent(this, "SimID_1001", null, null, null, OWNER.getName());
+        MessageEvent broadcast = new VCellMessageEvent(this, "1", new MessageData("hello"),
+                VCellMessageEvent.VCELL_MESSAGEEVENT_TYPE_BROADCAST, null);
+        MessageEvent dataJob = new DataJobEvent(new VCDataJobID(9L, OWNER, true), 0, new KeyValue("1001"), "SimID_1001_0_", 0.5);
+        MessageEvent legacyExport = new ExportEvent(this, 5L, OWNER, "SimID_1001_0_", new KeyValue("1001"),
+                ExportProgressType.EXPORT_COMPLETE, "CSV", "loc", 1.0);
+        MessageEvent[] kept = V2EventSession.withoutKindsV2Carries(new MessageEvent[]{job, broadcast, dataJob, legacyExport});
+        assertEquals(2, kept.length);
+        assertSame(dataJob, kept[0], "data jobs have no v2 writer yet (Phase 3)");
+        assertSame(legacyExport, kept[1], "the legacy JMS export path writes no v2 event");
+        assertEquals(0, V2EventSession.withoutKindsV2Carries(null).length);
+    }
+
+    @Test
+    public void aSuccessfulPollTellsTheFacadeEventsArrive() {
+        v2.pages.add(new EventPage(List.of(), "head", false));
+        V2EventSession.Result result = session.poll(facade, OWNER);
+        assertTrue(facade.isEventsDelivered());
+        assertFalse(result.resync());
+        assertEquals(List.of("events after=null"), v2.calls);
+    }
+
+    @Test
+    public void aFailedPollNeverThrowsAndTurnsPollingBackOn() {
+        v2.pages.add(new EventPage(List.of(), "head", false));
+        session.poll(facade, OWNER);
+        v2.pages.add(new ApiException(new IOException("connection reset")));
+        V2EventSession.Result result = session.poll(facade, OWNER);
+        assertFalse(facade.isEventsDelivered(), "the facade follows runs by polling while events do not arrive");
+        assertEquals(List.of(), result.events());
+        v2.pages.add(new EventPage(List.of(), "c2", false));
+        session.poll(facade, OWNER);
+        assertEquals("events after=head", v2.calls.get(2), "the cursor survived the failure");
+        assertTrue(facade.isEventsDelivered());
+    }
+
+    @Test
+    public void theCursorSurvivesAReconnectButNotAnotherUser() {
+        v2.pages.add(new EventPage(List.of(), "head", false));
+        session.poll(facade, OWNER);
+        // a reconnect: a new connection, so a new facade, same user
+        SimulationControllerV2Facade reconnected = new SimulationControllerV2Facade(NO_RPC, v2, () -> null, 0);
+        v2.pages.add(new EventPage(List.of(), "c2", false));
+        session.poll(reconnected, OWNER);
+        assertEquals("events after=head", v2.calls.get(1));
+        // another user signs in: a new feed, at the head
+        v2.pages.add(new EventPage(List.of(), "head2", false));
+        session.poll(reconnected, new User("other", new KeyValue("18")));
+        assertEquals("events after=null", v2.calls.get(2));
+    }
+
+    @Test
+    public void anExpiredCursorAsksForAResync() {
+        v2.pages.add(new EventPage(List.of(), "c1", false));
+        session.poll(facade, OWNER);
+        v2.pages.add(new ApiException(410, "HTTP 410", null,
+                "{\"type\":\"/api/problems/cursor-expired\",\"title\":\"t\",\"status\":410,\"cursor\":\"h\"}"));
+        v2.pages.add(new EventPage(List.of(), "h2", false));
+        assertTrue(session.poll(facade, OWNER).resync());
+        assertTrue(facade.isEventsDelivered());
+    }
+}

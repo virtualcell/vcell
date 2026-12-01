@@ -29,6 +29,7 @@ import cbit.vcell.client.server.SimStatusListener;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.vcell.api.client.ExceptionHandler;
+import org.vcell.api.messaging.SimulationControllerV2Facade;
 import org.vcell.restclient.ApiException;
 import org.vcell.restclient.utils.DtoModelTransforms;
 import org.vcell.util.DataAccessException;
@@ -57,6 +58,11 @@ import edu.uchc.connjur.wb.ExecutionTrace;
  * {@link VCellMessageEvent} : broadcase messages.
  * {@link AsynchMessageManager} also listens to {@link ClientJobManager} if user stops the simulation, then it will notify TopLevelWindowManager
  * to update the status.
+ * <p>
+ * When the session's run control is on /api/v2 (the server lists {@code simulations.runs}), job, export and
+ * announcement events come from the v2 event log instead of v0 {@code /events} and v1 {@code /export/status};
+ * the v0 poll still runs, for the heartbeat and the events v2 does not carry ({@link V2EventSession};
+ * docs/api-v2-run-control-design.md §4.1 point 4).
  */
 public class AsynchMessageManager implements AsyncMessageManagerInterface {
     private static final long BASE_POLL_SECONDS = 3;
@@ -72,6 +78,8 @@ public class AsynchMessageManager implements AsyncMessageManagerInterface {
 	private AtomicBoolean bPoll = new AtomicBoolean(false);
 	private ScheduledFuture<?> pollingHandle = null;
 	private long lastPollEpochSecond = Instant.now().getEpochSecond();
+	/** The v2 event log's reader, kept across reconnects of the same user. */
+	private final V2EventSession v2Events = new V2EventSession();
 	/**
 	 * for {@link #schedule(long)} method
 	 */
@@ -125,6 +133,8 @@ private void poll( )  {
 	boolean report = counter%50 == 0;
 	long begin = 0;
 	long end = 0;
+	long nextPollSeconds = -1;
+	boolean resyncFirst = false;
 	 //
     // ask remote message listener (really should be "message producer") for any queued events.
     //
@@ -142,9 +152,20 @@ private void poll( )  {
 	    	}
 		    pollTime = BASE_POLL_SECONDS;
 	    	queuedEvents = clientServerManager.getMessageEvents();
+			SimulationControllerV2Facade v2Session;
 			// exports are for users logged in: a guest isn't, so asking would fail (401) every poll, and every third
 			// failure drops the connection to reconnect
 			if (User.isGuest(clientServerManager.getClientServerInfo().getUsername())) {
+				lastPollEpochSecond = Instant.now().getEpochSecond();
+			} else if ((v2Session = v2EventSource()) != null) {
+				// v2 events replace v0's job and broadcast events and v1's export status; v0 keeps the rest
+				V2EventSession.Result v2 = v2Events.poll(v2Session, clientServerManager.getUser());
+				queuedEvents = Stream.concat(Stream.of(V2EventSession.withoutKindsV2Carries(queuedEvents)), v2.events().stream())
+						.toArray(MessageEvent[]::new);
+				resyncFirst = v2.resync();
+				if (v2.more()) {
+					nextPollSeconds = 0;   // hasMore: ask again at once
+				}
 				lastPollEpochSecond = Instant.now().getEpochSecond();
 			} else try{
 				List<org.vcell.restclient.model.ExportEvent> setOfExports = clientServerManager.getVCellApiClient().getExportApi().exportStatus(lastPollEpochSecond);
@@ -159,6 +180,10 @@ private void poll( )  {
 		    end = System.currentTimeMillis();
     	}
 	    failureCount = 0; //this is skipped if the connection has failed:w
+	    if (resyncFirst && clientServerManager.getJobManager() instanceof ClientJobManager clientJobManager) {
+	    	// the v2 event cursor expired: read the followed statuses again before the events after the new cursor
+	    	clientJobManager.resyncSimulationStatuses();
+	    }
 	    // deal with events, if any
 	    if (queuedEvents != null) {
 		    for (MessageEvent messageEvent : queuedEvents){
@@ -190,9 +215,22 @@ private void poll( )  {
     		lg.debug(ExecutionTrace.justClassName(this) + " poll time " + pollTime + " seconds");
     	}
     	if (bPoll.get()){
-    		schedule(pollTime);
+    		schedule(nextPollSeconds >= 0 ? nextPollSeconds : pollTime);
     	}
     }
+}
+
+/**
+ * The run-control facade when this session reads v2 events (its run control is on /api/v2), else null. The first call
+ * makes the facade's capability check (once per connection).
+ */
+private SimulationControllerV2Facade v2EventSource() {
+	try {
+		return V2EventSession.sourceOf(clientServerManager.getSimulationController());
+	} catch (RuntimeException e) {
+		lg.warn("events: no simulation controller ({}); reading v0 events", e.getMessage());
+		return null;
+	}
 }
 
 /**
