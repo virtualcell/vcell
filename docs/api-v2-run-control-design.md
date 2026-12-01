@@ -1201,7 +1201,10 @@ as 8a. Against a server without `simulations.runs` the desktop does exactly what
 - **A cursor refused as invalid** (`400` whose `errors[]` holds `invalid-cursor`: the database clock stepped back past
   the cursor's date, or a cursor format the server no longer reads) is treated as expired: resync, then the head, in the
   same poll; asking again would fail forever (review of #2365, risk 3). Any other problem from #9 is logged, the cursor
-  is kept, and v0's job events and the facade's polling carry the runs meanwhile.
+  is kept, and v0's job events and the facade's polling carry the runs meanwhile. With #2367's sealed cursors, a cursor
+  of the right form that does not open (issued before a server change, or not to this caller) is `410 cursor-expired`
+  with a head cursor, so the desktop takes the expiry path above (resync, then that cursor); `400 invalid-cursor` stays
+  for a cursor not in a cursor's form or dated in the future, and takes this path.
 - **One cursor per user, only while the session uses v2.** `V2EventSession` keeps the feed for the signed-in user; a
   reconnect that stays on v2 continues from its cursor (good on any replica and after a restart). Another user's
   sign-in, or any poll of a session that does not use v2 (RPC, or a guest), drops the feed, so a session that goes v2,
