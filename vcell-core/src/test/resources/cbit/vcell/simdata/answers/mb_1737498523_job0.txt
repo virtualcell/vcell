@@ -1,0 +1,103 @@
+
+### empty OutputContext, fresh cache
+== D2 getDataSetTimes (first call)
+3 times
+0.0
+0.1
+0.2
+== D1 getDataIdentifiers
+13 identifiers (name | displayName | type | domain | function)
+C | C | Volume | null | false
+Size_c0 | Size_c0 | Volume_Region | subdomain1 | true
+Size_c1 | Size_c1 | Volume_Region | subdomain0 | true
+Size_m0 | Size_m0 | Membrane_Region | subdomain0_subdomain1_membrane | true
+sobj_subdomain11_subdomain00_normalX | sobj_subdomain11_subdomain00_normalX | Membrane | subdomain0_subdomain1_membrane | true
+sobj_subdomain11_subdomain00_normalY | sobj_subdomain11_subdomain00_normalY | Membrane | subdomain0_subdomain1_membrane | true
+sobj_subdomain11_subdomain00_size | sobj_subdomain11_subdomain00_size | Membrane_Region | subdomain0_subdomain1_membrane | true
+sobj_subdomain11_subdomain00_velX | sobj_subdomain11_subdomain00_velX | Membrane | subdomain0_subdomain1_membrane | true
+sobj_subdomain11_subdomain00_velY | sobj_subdomain11_subdomain00_velY | Membrane | subdomain0_subdomain1_membrane | true
+sproc_0.velocityX | sproc_0.velocityX | Membrane | subdomain0_subdomain1_membrane | true
+sproc_0.velocityY | sproc_0.velocityY | Membrane | subdomain0_subdomain1_membrane | true
+vobj_subdomain00_size | vobj_subdomain00_size | Volume_Region | subdomain0 | true
+vobj_subdomain11_size | vobj_subdomain11_size | Volume_Region | subdomain1 | true
+== D2 getDataSetTimes (after D1)
+3 times
+0.0
+0.1
+0.2
+== D3 getFunctions
+12 functions (name | expression | domain | type | category | error)
+Size_c0 | vcRegionVolume('subdomain1') | subdomain1 | Volume_Region | PREDEFINED | 
+Size_c1 | vcRegionVolume('subdomain0') | subdomain0 | Volume_Region | PREDEFINED | 
+Size_m0 | vcRegionArea('subdomain0_subdomain1_membrane') | subdomain0_subdomain1_membrane | Membrane_Region | PREDEFINED | 
+sobj_subdomain11_subdomain00_normalX | normalX() | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+sobj_subdomain11_subdomain00_normalY | normalY() | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+sobj_subdomain11_subdomain00_size | vcRegionArea('subdomain0_subdomain1_membrane') | subdomain0_subdomain1_membrane | Membrane_Region | PREDEFINED | 
+sobj_subdomain11_subdomain00_velX | (normalX() * C) | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+sobj_subdomain11_subdomain00_velY | (normalY() * C) | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+sproc_0.velocityX | (normalX() * C) | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+sproc_0.velocityY | (normalY() * C) | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+vobj_subdomain00_size | vcRegionVolume('subdomain0') | subdomain0 | Volume_Region | PREDEFINED | 
+vobj_subdomain11_size | vcRegionVolume('subdomain1') | subdomain1 | Volume_Region | PREDEFINED | 
+== D14 getParticleDataExists
+false
+== D19 getDataSetMetadata
+! DataAccessException: Datasetcontrollerimpl.doDataOperation error: Failed to open file '<root>/primary/schaff/SimID_1737498523_0_.hdf5' . Is it a HDF5 file?
+== D24 getVtuTimes
+3 times
+0.0
+0.1
+0.2
+== D25 getNFSimMolecularConfigurations
+null
+
+### OutputContext with one desktop function, fresh cache
+== D1 getDataIdentifiers
+14 identifiers (name | displayName | type | domain | function)
+C | C | Volume | null | false
+Size_c0 | Size_c0 | Volume_Region | subdomain1 | true
+Size_c1 | Size_c1 | Volume_Region | subdomain0 | true
+Size_m0 | Size_m0 | Membrane_Region | subdomain0_subdomain1_membrane | true
+sobj_subdomain11_subdomain00_normalX | sobj_subdomain11_subdomain00_normalX | Membrane | subdomain0_subdomain1_membrane | true
+sobj_subdomain11_subdomain00_normalY | sobj_subdomain11_subdomain00_normalY | Membrane | subdomain0_subdomain1_membrane | true
+sobj_subdomain11_subdomain00_size | sobj_subdomain11_subdomain00_size | Membrane_Region | subdomain0_subdomain1_membrane | true
+sobj_subdomain11_subdomain00_velX | sobj_subdomain11_subdomain00_velX | Membrane | subdomain0_subdomain1_membrane | true
+sobj_subdomain11_subdomain00_velY | sobj_subdomain11_subdomain00_velY | Membrane | subdomain0_subdomain1_membrane | true
+sproc_0.velocityX | sproc_0.velocityX | Membrane | subdomain0_subdomain1_membrane | true
+sproc_0.velocityY | sproc_0.velocityY | Membrane | subdomain0_subdomain1_membrane | true
+vobj_subdomain00_size | vobj_subdomain00_size | Volume_Region | subdomain0 | true
+vobj_subdomain11_size | vobj_subdomain11_size | Volume_Region | subdomain1 | true
+desktopOutputFunction | desktopOutputFunction | Volume | null | true
+== D3 getFunctions
+13 functions (name | expression | domain | type | category | error)
+Size_c0 | vcRegionVolume('subdomain1') | subdomain1 | Volume_Region | PREDEFINED | 
+Size_c1 | vcRegionVolume('subdomain0') | subdomain0 | Volume_Region | PREDEFINED | 
+Size_m0 | vcRegionArea('subdomain0_subdomain1_membrane') | subdomain0_subdomain1_membrane | Membrane_Region | PREDEFINED | 
+sobj_subdomain11_subdomain00_normalX | normalX() | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+sobj_subdomain11_subdomain00_normalY | normalY() | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+sobj_subdomain11_subdomain00_size | vcRegionArea('subdomain0_subdomain1_membrane') | subdomain0_subdomain1_membrane | Membrane_Region | PREDEFINED | 
+sobj_subdomain11_subdomain00_velX | (normalX() * C) | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+sobj_subdomain11_subdomain00_velY | (normalY() * C) | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+sproc_0.velocityX | (normalX() * C) | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+sproc_0.velocityY | (normalY() * C) | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+vobj_subdomain00_size | vcRegionVolume('subdomain0') | subdomain0 | Volume_Region | PREDEFINED | 
+vobj_subdomain11_size | vcRegionVolume('subdomain1') | subdomain1 | Volume_Region | PREDEFINED | 
+desktopOutputFunction | (2.0 * t) | null | Volume | OUTPUTFUNCTION | null
+
+### OutputContext with a desktop function named like a stored one, fresh cache
+== D1 getDataIdentifiers
+! DataAccessException: Error adding function 'C', identifier exists with same name
+== D3 getFunctions
+12 functions (name | expression | domain | type | category | error)
+Size_c0 | vcRegionVolume('subdomain1') | subdomain1 | Volume_Region | PREDEFINED | 
+Size_c1 | vcRegionVolume('subdomain0') | subdomain0 | Volume_Region | PREDEFINED | 
+Size_m0 | vcRegionArea('subdomain0_subdomain1_membrane') | subdomain0_subdomain1_membrane | Membrane_Region | PREDEFINED | 
+sobj_subdomain11_subdomain00_normalX | normalX() | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+sobj_subdomain11_subdomain00_normalY | normalY() | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+sobj_subdomain11_subdomain00_size | vcRegionArea('subdomain0_subdomain1_membrane') | subdomain0_subdomain1_membrane | Membrane_Region | PREDEFINED | 
+sobj_subdomain11_subdomain00_velX | (normalX() * C) | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+sobj_subdomain11_subdomain00_velY | (normalY() * C) | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+sproc_0.velocityX | (normalX() * C) | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+sproc_0.velocityY | (normalY() * C) | subdomain0_subdomain1_membrane | Membrane | PREDEFINED | 
+vobj_subdomain00_size | vcRegionVolume('subdomain0') | subdomain0 | Volume_Region | PREDEFINED | 
+vobj_subdomain11_size | vcRegionVolume('subdomain1') | subdomain1 | Volume_Region | PREDEFINED | 

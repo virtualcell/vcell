@@ -1,0 +1,77 @@
+
+### empty OutputContext, fresh cache
+== D2 getDataSetTimes (first call)
+5 times
+0.0
+0.05
+0.1
+0.15
+0.2
+== D1 getDataIdentifiers
+9 identifiers (name | displayName | type | domain | function)
+A | A | Volume | cell | false
+B | B | Volume | cell | false
+vcRegionVolume | vcRegionVolume | Volume_Region | null | false
+vcRegionArea | vcRegionArea | Membrane_Region | null | false
+vcRegionVolume_cell | vcRegionVolume_cell | Membrane_Region | null | false
+Size_cell | Size_cell | Volume_Region | cell | true
+A_conc | A_conc | Volume | cell | true
+vobj_cell0_size | vobj_cell0_size | Volume_Region | cell | true
+J_convert | J_convert | Volume | cell | true
+== D2 getDataSetTimes (after D1)
+5 times
+0.0
+0.05
+0.1
+0.15
+0.2
+== D3 getFunctions
+4 functions (name | expression | domain | type | category | error)
+Size_cell | vcRegionVolume('cell') | cell | Volume_Region | PREDEFINED | 
+A_conc | (0.001660538783162726 * A) | cell | Volume | PREDEFINED | 
+vobj_cell0_size | vcRegionVolume('cell') | cell | Volume_Region | PREDEFINED | 
+J_convert | (0.001660538783162726 * A) | cell | Volume | PREDEFINED | 
+== D14 getParticleDataExists
+true
+== D19 getDataSetMetadata
+! DataAccessException: Datasetcontrollerimpl.doDataOperation error: Failed to open file '<root>/primary/schaff/SimID_1000_0_.hdf5' . Is it a HDF5 file?
+== D24 getVtuTimes
+5 times
+0.0
+0.05
+0.1
+0.15
+0.2
+== D25 getNFSimMolecularConfigurations
+null
+
+### OutputContext with one desktop function, fresh cache
+== D1 getDataIdentifiers
+10 identifiers (name | displayName | type | domain | function)
+A | A | Volume | cell | false
+B | B | Volume | cell | false
+vcRegionVolume | vcRegionVolume | Volume_Region | null | false
+vcRegionArea | vcRegionArea | Membrane_Region | null | false
+vcRegionVolume_cell | vcRegionVolume_cell | Membrane_Region | null | false
+Size_cell | Size_cell | Volume_Region | cell | true
+A_conc | A_conc | Volume | cell | true
+vobj_cell0_size | vobj_cell0_size | Volume_Region | cell | true
+J_convert | J_convert | Volume | cell | true
+desktopOutputFunction | desktopOutputFunction | Volume | null | true
+== D3 getFunctions
+5 functions (name | expression | domain | type | category | error)
+Size_cell | vcRegionVolume('cell') | cell | Volume_Region | PREDEFINED | 
+A_conc | (0.001660538783162726 * A) | cell | Volume | PREDEFINED | 
+vobj_cell0_size | vcRegionVolume('cell') | cell | Volume_Region | PREDEFINED | 
+J_convert | (0.001660538783162726 * A) | cell | Volume | PREDEFINED | 
+desktopOutputFunction | (2.0 * t) | null | Volume | OUTPUTFUNCTION | null
+
+### OutputContext with a desktop function named like a stored one, fresh cache
+== D1 getDataIdentifiers
+! DataAccessException: Error adding function 'A', identifier exists with same name
+== D3 getFunctions
+4 functions (name | expression | domain | type | category | error)
+Size_cell | vcRegionVolume('cell') | cell | Volume_Region | PREDEFINED | 
+A_conc | (0.001660538783162726 * A) | cell | Volume | PREDEFINED | 
+vobj_cell0_size | vcRegionVolume('cell') | cell | Volume_Region | PREDEFINED | 
+J_convert | (0.001660538783162726 * A) | cell | Volume | PREDEFINED | 

@@ -47,6 +47,16 @@ public final class ProblemMapper {
         if (type != null) {
             return problem(type, null, instance, requestId, null);
         }
+        return aboutBlank(status, reasonPhrase, instance, requestId);
+    }
+
+    /**
+     * RFC 9457's {@code about:blank} problem for a plain HTTP status, with the status's reason phrase as title:
+     * the answer for a path no endpoint here serves (a route that does not exist, or an API area this server
+     * does not serve; run-control design P5-10, dataset-metadata design DM-11), as distinct from
+     * {@code not-found} for a missing object.
+     */
+    public static Problem aboutBlank(int status, String reasonPhrase, String instance, String requestId) {
         return new Problem(ProblemType.ABOUT_BLANK, reasonPhrase == null ? "HTTP " + status : reasonPhrase,
                 status, null, instance, requestId, null);
     }
@@ -68,9 +78,11 @@ public final class ProblemMapper {
     /**
      * The domain exception the desktop throws for a problem it received: not found is an
      * {@link ObjectNotFoundException}; refusals are a {@link PermissionException}; a refused request is
-     * an {@link IllegalArgumentException}; everything else (refused run requests, an expired cursor, server
-     * faults, unknown types) is a {@link DataAccessException}, whose message carries the problem's detail, as
-     * RPC's exception text reaches users today (docs/api-v2-run-control-design.md §4.1).
+     * an {@link IllegalArgumentException}; everything else (no results yet, refused run requests, an expired
+     * cursor, server faults, unknown types) is a {@link DataAccessException}, whose message carries the problem's
+     * detail, as RPC's exception text reaches users today (docs/api-v2-run-control-design.md §4.1). A job with no
+     * results is the plain {@link DataAccessException} the viewers already show for missing data
+     * (docs/api-v2-dataset-metadata-design.md §5.1), not an {@link ObjectNotFoundException}.
      */
     public static Exception toDomainException(Problem problem) {
         ProblemType type = problem == null ? ProblemType.UNKNOWN : ProblemType.fromType(problem.type());
@@ -79,7 +91,7 @@ public final class ProblemMapper {
             case NOT_FOUND -> new ObjectNotFoundException(message);
             case NOT_AUTHENTICATED, ACCOUNT_NOT_LINKED, FORBIDDEN -> new PermissionException(message);
             case BAD_REQUEST, VALIDATION_FAILED, REQUEST_TOO_LARGE -> new IllegalArgumentException(message);
-            case SIMULATION_RUNNING, TOO_MANY_JOBS, WRONG_SITE, CURSOR_EXPIRED,
+            case NO_RESULTS, SIMULATION_RUNNING, TOO_MANY_JOBS, WRONG_SITE, CURSOR_EXPIRED,
                  INTERNAL_ERROR, SERVICE_UNAVAILABLE, UNKNOWN -> new DataAccessException(message);
         };
     }

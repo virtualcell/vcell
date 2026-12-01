@@ -2712,8 +2712,8 @@ paths:
       x-accepts: application/json
   /api/v2/capabilities:
     get:
-      description: "Returns this server's VCell version, the API areas it serves (core\
-        \ today) and the feature groups it offers, each a set of /api/v2 endpoints\
+      description: "Returns this server's VCell version, the API areas it serves (core,\
+        \ data) and the feature groups it offers, each a set of /api/v2 endpoints\
         \ a client switches to together (users.preferences today). Read it once per\
         \ session: use /api/v2 for a feature group only if it is listed, and the older\
         \ path otherwise, or when this endpoint answers 404 (an older server). Both\
@@ -3916,6 +3916,7 @@ components:
         - users.preferences
         areas:
         - core
+        - data
       properties:
         serverVersion:
           description: "VCell software version of this server, as configured on it\
@@ -3926,10 +3927,11 @@ components:
           type: string
         areas:
           description: "API areas this server serves (migration plan D-22), sorted:\
-            \ core (/api/v2/...) and, later, data (/api/v2/data/...). Paths of an\
-            \ area not listed are not served here."
+            \ core (/api/v2/...) and data (/api/v2/data/...). Paths of an area not\
+            \ listed are not served here."
           example:
           - core
+          - data
           items:
             type: string
           type: array
@@ -5673,9 +5675,10 @@ components:
       description: "RFC 9457 problem details: the body of every /api/v2 error, sent\
         \ as application/problem+json. Clients branch on 'type'. Problem types (under\
         \ /api/problems/): bad-request (400), validation-failed (400), not-authenticated\
-        \ (401), account-not-linked (403), forbidden (403), not-found (404), simulation-running\
-        \ (409), too-many-jobs (409), wrong-site (409), cursor-expired (410), request-too-large\
-        \ (413), internal-error (500), service-unavailable (503)."
+        \ (401), account-not-linked (403), forbidden (403), not-found (404), no-results\
+        \ (404), simulation-running (409), too-many-jobs (409), wrong-site (409),\
+        \ cursor-expired (410), request-too-large (413), internal-error (500), service-unavailable\
+        \ (503)."
       properties:
         type:
           description: "The machine-readable problem type: a relative URI /api/problems/<slug>,\

@@ -53,6 +53,18 @@ public class ProblemMapperTest {
     }
 
     @Test
+    public void aboutBlankIsAboutBlankEvenForAStatusWithACataloguedType() {
+        // a refused API area (DM-11): a plain no-route 404, not the catalogue's not-found
+        Problem p = ProblemMapper.aboutBlank(404, "Not Found", "/api/v2/data/x", "req-12345678");
+        assertEquals(ProblemType.ABOUT_BLANK, p.type());
+        assertEquals("Not Found", p.title());
+        assertEquals(404, p.status());
+        assertEquals("/api/v2/data/x", p.instance());
+        assertEquals("req-12345678", p.requestId());
+        assertEquals("HTTP 404", ProblemMapper.aboutBlank(404, null, null, null).title());
+    }
+
+    @Test
     public void domainExceptionsMapToTheirTypes() {
         assertEquals(ProblemType.NOT_FOUND, ProblemMapper.typeOf(new ObjectNotFoundException("x")));
         assertEquals(ProblemType.FORBIDDEN, ProblemMapper.typeOf(new PermissionException("x")));
@@ -110,5 +122,19 @@ public class ProblemMapperTest {
 
     private static Exception back(ProblemType type) {
         return ProblemMapper.toDomainException(ProblemMapper.problem(type, "d", null, null, null));
+    }
+
+    @Test
+    public void noResultsIsTheDataAccessExceptionViewersShowForMissingData() {
+        // dataset metadata design §5.1: final, not an ObjectNotFoundException, carrying the detail
+        Problem p = ProblemMapper.problem(ProblemType.NO_RESULTS, "Simulation 301234567 job 0 has no results yet.",
+                "/api/v2/data/simulations/301234567/jobs/0/info", "req-12345678", null);
+        assertEquals("/api/problems/no-results", p.type());
+        assertEquals(404, p.status());
+        Exception e = ProblemMapper.toDomainException(p);
+        assertEquals(DataAccessException.class, e.getClass());
+        assertTrue(e.getMessage().contains("has no results yet"), e.getMessage());
+        // a framework 404 (no route) is still not-found, never no-results
+        assertEquals(ProblemType.NOT_FOUND.type(), ProblemMapper.forStatus(404, "Not Found", null, null).type());
     }
 }

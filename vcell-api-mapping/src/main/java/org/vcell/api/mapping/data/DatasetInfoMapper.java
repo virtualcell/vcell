@@ -1,0 +1,169 @@
+package org.vcell.api.mapping.data;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.vcell.api.dto.data.DatasetInfo;
+import org.vcell.api.dto.data.DatasetOutputs;
+import org.vcell.api.dto.data.DatasetVariable;
+import org.vcell.api.dto.data.ResultsFormat;
+import org.vcell.util.document.ExternalDataIdentifier;
+
+import cbit.vcell.parser.ExpressionException;
+import cbit.vcell.simdata.DataIdentifier;
+import cbit.vcell.solver.AnnotatedFunction;
+
+/**
+ * Maps a dataset's metadata between the wire ({@link DatasetInfo}) and the answers of {@code DataSetControllerImpl}
+ * it replaces (docs/api-v2-dataset-metadata-design.md §2.2, §2.3): {@code getDataIdentifiers} (D1),
+ * {@code getDataSetTimes} (D2, and D24 for every format), {@code getFunctions} (D3) and
+ * {@code getParticleDataExists} (D14), with the existence of NFSim molecular configurations (D25).
+ *
+ * <p>The server maps domain to wire; the desktop maps the wire back to the four answers (style §2.1 rule 3). The
+ * functions are those stored with the results (DM-4): the desktop appends the functions of its own
+ * {@code OutputContext} to what it maps back, as {@code SimulationData} does (design §2.6).
+ */
+public final class DatasetInfoMapper {
+
+    private DatasetInfoMapper() {
+    }
+
+    // ------------------------------------------------------------------ domain to wire
+
+    /**
+     * The storage format of a simulation's results, from what {@code VCData} reports of them. COMSOL, Chombo and
+     * moving boundary results are recognised first (as {@code DataServerImpl} picks the VTU source); otherwise
+     * non-spatial results (ODE, IDA, NFSim, Langevin batch), otherwise VCell's finite volume format.
+     */
+    public static ResultsFormat formatOf(boolean nonSpatial, boolean chombo, boolean movingBoundary, boolean comsol) {
+        if (comsol) {
+            return ResultsFormat.COMSOL;
+        }
+        if (chombo) {
+            return ResultsFormat.CHOMBO;
+        }
+        if (movingBoundary) {
+            return ResultsFormat.MOVING_BOUNDARY;
+        }
+        return nonSpatial ? ResultsFormat.NONSPATIAL : ResultsFormat.FINITE_VOLUME;
+    }
+
+    /**
+     * Domain to wire: the metadata of one job of a simulation's results.
+     *
+     * @param simulationId                 the simulation the request names
+     * @param jobIndex                     the job index
+     * @param dataSimulationId             the simulation whose stored results answer (run-control design §2.9):
+     *                                     the named simulation, or its same-owner parent while the named one has
+     *                                     never been started
+     * @param resultsVersion               the results' version (design §4.2), also the ETag
+     * @param resultsFinal                 true once the job has ended
+     * @param format                       the storage format ({@link #formatOf})
+     * @param times                        D2's answer (D24's for COMSOL); null is no saved time
+     * @param identifiers                  D1's answer, in its order
+     * @param functions                    D3's answer: the stored functions, at least every function of D1
+     * @param particles                    D14's answer
+     * @param nfsimMolecularConfigurations true when D25 would answer a configuration
+     * @throws IllegalArgumentException if a time is not finite, or a function of D1 is missing from D3
+     */
+    public static DatasetInfo toDto(String simulationId, int jobIndex, String dataSimulationId, String resultsVersion,
+                                    boolean resultsFinal, ResultsFormat format, double[] times,
+                                    DataIdentifier[] identifiers, AnnotatedFunction[] functions, boolean particles,
+                                    boolean nfsimMolecularConfigurations) {
+        if (format == null || format == ResultsFormat.UNKNOWN) {
+            throw new IllegalArgumentException("the server always names the results' format");
+        }
+        return new DatasetInfo(simulationId, jobIndex, dataSimulationId, resultsVersion, resultsFinal, format,
+                timesToDto(times), variablesToDto(identifiers, functions),
+                new DatasetOutputs(particles, nfsimMolecularConfigurations));
+    }
+
+    /**
+     * Domain to wire: the metadata of a field data set (design §2.2): finite volume, final, job 0, no functions;
+     * {@code simulationId} and {@code dataSimulationId} are the field data's id.
+     *
+     * @param fieldData      the field data
+     * @param resultsVersion the field data's version
+     * @param times          D2's answer for the field data
+     * @param identifiers    D1's answer for the field data (variables only)
+     * @throws IllegalArgumentException if a time is not finite, or an identifier is a function
+     */
+    public static DatasetInfo toFieldDataDto(ExternalDataIdentifier fieldData, String resultsVersion, double[] times,
+                                             DataIdentifier[] identifiers) {
+        String id = fieldData.getKey().toString();
+        if (identifiers != null) {
+            for (DataIdentifier di : identifiers) {
+                if (di.isFunction()) {
+                    throw new IllegalArgumentException("field data has no functions: " + di.getName());
+                }
+            }
+        }
+        return new DatasetInfo(id, 0, id, resultsVersion, true, ResultsFormat.FINITE_VOLUME, timesToDto(times),
+                variablesToDto(identifiers, null), new DatasetOutputs(false, false));
+    }
+
+    /** Domain to wire: saved times. Null (no saved time) is an empty list. */
+    static List<Double> timesToDto(double[] times) {
+        List<Double> list = new ArrayList<>(times == null ? 0 : times.length);
+        if (times != null) {
+            for (double t : times) {
+                if (!Double.isFinite(t)) {
+                    throw new IllegalArgumentException("a saved time is not finite: " + t);
+                }
+                list.add(t);
+            }
+        }
+        return List.copyOf(list);
+    }
+
+    /** Domain to wire: D1's entries in order, each function with its D3 function. */
+    static List<DatasetVariable> variablesToDto(DataIdentifier[] identifiers, AnnotatedFunction[] functions) {
+        Map<String, AnnotatedFunction> byName = new HashMap<>();
+        if (functions != null) {
+            for (AnnotatedFunction f : functions) {
+                byName.put(f.getName(), f);
+            }
+        }
+        List<DatasetVariable> list = new ArrayList<>();
+        if (identifiers != null) {
+            for (DataIdentifier di : identifiers) {
+                list.add(DatasetVariableMapper.toDto(di, di.isFunction() ? byName.get(di.getName()) : null));
+            }
+        }
+        return List.copyOf(list);
+    }
+
+    // ------------------------------------------------------------------ wire to domain
+
+    /** Wire to domain: D1's answer, without the desktop's own functions. */
+    public static DataIdentifier[] toDataIdentifiers(DatasetInfo info) {
+        return info.variables().stream().map(DatasetVariableMapper::toDataIdentifier).toArray(DataIdentifier[]::new);
+    }
+
+    /**
+     * Wire to domain: D3's answer, the stored functions in the server's order, without the desktop's own functions.
+     *
+     * @throws ExpressionException if a function's expression does not parse
+     */
+    public static AnnotatedFunction[] toFunctions(DatasetInfo info) throws ExpressionException {
+        List<AnnotatedFunction> list = new ArrayList<>();
+        for (DatasetVariable v : info.variables()) {
+            if (v.function()) {
+                list.add(DatasetVariableMapper.toFunction(v));
+            }
+        }
+        return list.toArray(new AnnotatedFunction[0]);
+    }
+
+    /** Wire to domain: D2's (and D24's) answer. */
+    public static double[] toTimes(DatasetInfo info) {
+        return info.times().stream().mapToDouble(Double::doubleValue).toArray();
+    }
+
+    /** Wire to domain: D14's answer. */
+    public static boolean particleDataExists(DatasetInfo info) {
+        return info.outputs().particles();
+    }
+}
