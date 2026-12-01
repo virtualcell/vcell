@@ -961,7 +961,9 @@ up in VCell's database: anonymous → `401 not-authenticated`, a login with no l
 
 Endpoints that admit anonymous callers are `@PermitAll` and resolve the caller with
 `Callers.optionalLinkedUser`; an unlinked login is anonymous. Their spec declares sign-in optional
-(`security: [{openId: []}, {}]`) so generated clients send a token when they have one.
+(`security: [{openId: []}, {}]`) so generated clients send a token when they have one. A class that mixes
+anonymous and signed-in methods declares access per method, because SmallRye OpenAPI documents a `@PermitAll`
+method of an `@Authenticated` class as secured.
 
 Facts behind the decision (2026-11-27): vcell-ai keeps its own application roles in Supabase, reads no
 VCell roles or role claims, and forwards the user's Auth0 token to VCell's API, which decides object
