@@ -1,7 +1,7 @@
 # API v2 Phase 3: dataset metadata and the area switch (design)
 
 Status: **decided 2026-12-01** (lead architect: the §7.1 defaults DM-1 to DM-23; Q-1 and Q-3 decided; Q-2 open, it
-concerns FEniCSx bundles only and waits on the hosted field viewer's option). Nothing here is built yet. It designs the first group of plan Phase 3
+concerns FEniCSx bundles only and waits on the hosted field viewer's option). Step 4 (DTOs and mappers) is built (§8); the rest is not. It designs the first group of plan Phase 3
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5), **Dataset metadata** (RPC D1, D2,
 D3, D14, D19, D23, D24, and the metadata part of D25), and the **area runtime switch** that D-22 decided
 ("API areas, one image configured at run time"), which every Phase 3 group depends on. It follows
@@ -698,13 +698,34 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
 | 1 | Characterize today | an equivalence harness recording `DataServerImpl` answers for the fixtures (§6.2), new fixtures (NFSim `.species`, a scan with `.log`s, a FEniCSx bundle's D1/D2 answer); the two dev-database counts of §6.4 as a gated test | ~300 |
 | 2 | Area switch | `vcell.api.areas`, the gate and `VCell-Api-Areas` header (operations only); `CapabilitiesService` reports the areas from `vcell.api.areas` (replacing its fixed `servedAreas()`); `quarkus-smallrye-health` with the database check, startup tests per configuration, the `enabled` setting for the AMQP consumer verified; no endpoint | ~400 |
 | 3 | Access policy (results) | **Done in #2315**: this design uses `AccessPolicy.canReadResults` as merged. Its indexes were checked on 2026-12-01: prod already had equivalents (`VC_BIOMODELSIM_SIMREF`, `VC_MATHMODELSIM_SIMREF`, `VC_SIMULATION_PRNTSIMREF`), so nothing was created (`docs/database-design-patterns.md` DDL log; #2332) | done |
-| 4 | DTOs and mappers | `org.vcell.api.dto.data`, `no-results` in the catalogue, `org.vcell.api.mapping.data` with round trips; style guide amendments (§10.3 field data; §10.4 for Q-1 (A), with the same-owner condition of §2.8; both are in this PR) | ~500 |
+| 4 | DTOs and mappers | **Built** (branch `api-v2/p3-step4-data-dtos`): `org.vcell.api.dto.data`, `no-results` in the catalogue (and `ProblemMapper`: a plain `DataAccessException`, §5.1), `org.vcell.api.mapping.data` (`DatasetInfoMapper`, `DatasetVariableMapper`) with round trips; style guide amendments (§10.3 field data, DM-17; §10.4 for Q-1 (A) with the same-owner condition of §2.8, which #2279 already carried, plus Q-3). No endpoint, so the spec changes only in the `Problem` description. Shape defaults taken: below | ~500 |
 | 5 | Data store | the data-area bean (`DataSetControllerImpl` + `Cachetable`), worker pool, timeout → 503, storage readiness, resolution (§2.7 steps 2-5), the `DatasetInfo` cache | ~600 |
 | 6 | Dataset info endpoint | #1 with access-matrix, error, 304 and equivalence tests; regenerated spec and clients; add the feature group `data.dataset-info` (area `data`) to `/api/v2/capabilities` | ~700 |
 | 7 | Desktop | facade switch for D1, D2, D3, D14, D24; capability via D-16's `GET /api/v2/capabilities` (#2297: the `data` area and `data.dataset-info`); 404 final; ETag revalidation; facade tests | ~500 |
 | 8 | Field-data info | #2 and its tests; `FieldDataWindowManager` through the facade; add the feature group `data.field-data-info` (area `data`) to `/api/v2/capabilities` | ~300 |
 | 9 | pyvcell (its repository) | spec, `get_dataset_info`, `export_n5` with real times, variables and job index | ~200 |
 
+- **Step 4's shape defaults** (where §2.2 left a field open; review in step 6, when the spec shows them):
+  - **A function's `kind` is D1's type.** D1 resolves a function stored with an unknown type through field
+    data (DSI:2050-2056); D3 does not. One `kind` cannot carry both, so the desktop's D3 mapped back gets D1's
+    resolved type for such a function. §6.2's D3 equivalence must allow for it (only field functions of
+    unknown type differ).
+  - **A function of D1 missing from D3** is refused (`IllegalArgumentException`); a D3 function missing from
+    D1 (only an `_INSIDE`/`_OUTSIDE` name, which D1 drops) is not listed.
+  - **`displayName`** is always sent; a null display name is the name.
+  - **`expression`** is VCell infix (`Expression.infix()`), so the desktop re-parses it; `null` when the
+    stored function has none.
+  - **No saved times** (D2 answering null) is `times: []`, mapped back as an empty array, not null.
+  - **Non-finite times** are refused by the mapper (§2.2: always finite).
+  - **`format`** comes from `DatasetInfoMapper.formatOf(nonSpatial, chombo, movingBoundary, comsol)`:
+    COMSOL, then Chombo, then moving boundary, then non-spatial, else finite volume. The server (step 5) reads
+    the four flags from storage; no mapper reads storage.
+  - **Field data:** `simulationId` and `dataSimulationId` are the field data id; `resultsVersion` is passed
+    in, like a simulation's (step 8 decides how it is computed; #2 sends no `ETag` in §2.1).
+  - **Old clients:** an unknown `kind` maps back to `VariableType.UNKNOWN` (as `undetermined` does); an
+    unknown or absent `functionOrigin` maps back to `PREDEFINED` (read-only on the desktop); an unknown
+    `format` is ignored (no RPC answer carries one).
+  - **No mesh fields:** §2.1 leaves spatial extent to the Mesh group, so no mesh mapper is in this step.
 - **Step 2 can ship before any data endpoint; step 3 is done** (#2315). Phase 5 step 5's endpoints #2 and #4–#6
   use the same `AccessPolicy.canReadResults` ([`api-v2-run-control-design.md`](api-v2-run-control-design.md)
   §7 row 5).
