@@ -64,6 +64,10 @@ public class ProblemResponses {
         if (e instanceof ServiceUnavailableException su) {
             return withRetryAfter(of(su.type(), su.detail(), su.errors(), su.getCause()), su.retryAfterSeconds());
         }
+        if (e instanceof SignInRequiredException si) {
+            return Response.fromResponse(of(si.type(), si.detail(), si.errors(), si.getCause()))
+                    .header("WWW-Authenticate", SignInRequiredException.CHALLENGE).build();
+        }
         if (e instanceof ProblemException pe) {
             return of(pe.type(), pe.detail(), pe.errors(), pe.getCause(), pe.cursor());
         }

@@ -3,17 +3,22 @@ package org.vcell.restq.v2.data;
 import java.sql.SQLException;
 import java.util.List;
 
+import io.quarkus.runtime.StartupEvent;
 import io.quarkus.security.identity.SecurityIdentity;
 import jakarta.annotation.security.PermitAll;
+import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.EntityTag;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.enums.SchemaType;
@@ -34,6 +39,7 @@ import org.vcell.api.mapping.simulations.SimulationIds;
 import org.vcell.restq.v2.ApiV2;
 import org.vcell.restq.v2.auth.Callers;
 import org.vcell.restq.v2.problems.ProblemException;
+import org.vcell.restq.v2.problems.SignInRequiredException;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
@@ -48,19 +54,23 @@ import org.vcell.util.document.User;
  * ({@code AccessPolicy.canReadResults}, style §10.4 with DM-3): its owner, administrators (DM-14), members of a group a
  * linking document is shared with, and anyone, anonymous included, when a public document links it or a same-owner
  * child of it. Anyone else gets 404 {@code not-found}, as for a simulation that does not exist. A login with no linked
- * VCell account reads as anonymous (DM-15). Anonymous reads are switched by {@code vcell.api.data.anonymous} (DM-22):
- * {@code true} by default (development, tests, dev and stage), {@code false} in production's configuration until D-20's
- * limits exist, where an anonymous caller gets {@code 401 not-authenticated}.
+ * VCell account reads as anonymous (DM-15). Anonymous reads are switched by {@code vcell.api.data.anonymous} (DM-22),
+ * which <b>fails closed</b>: off unless a deployment sets {@code VCELL_API_DATA_ANONYMOUS=true} (the test profile turns it
+ * on). While it is off, an anonymous caller and an unlinked login get {@code 401 not-authenticated} with
+ * {@code WWW-Authenticate: Bearer}, before the path is validated or anything is read. Its value is logged once at startup.
  *
  * <p>Caching (§4.2, DM-13): the strong {@code ETag} is the {@code resultsVersion}; every answer carries
- * {@code Cache-Control: private, no-cache}, so a cache must revalidate, and revalidation runs the access check again. A
- * matching {@code If-None-Match} answers {@code 304} after the database steps and a few {@code stat}s, without reading
+ * {@code Cache-Control: private, no-cache}, so a cache must revalidate, and revalidation runs the access check again:
+ * {@code AccessPolicy}'s decision, which it caches for 60 s per caller and simulation, so a revoked share or an unpublished
+ * document stops being served within a minute, not instantly. A matching {@code If-None-Match} answers {@code 304} after the database steps and a few {@code stat}s, without reading
  * the results' metadata.
  */
 @Path(ApiV2.PATH + "/data/simulations/{simulationId}/jobs/{jobIndex}/info")
 @Tag(name = ApiV2.TAG_SIMULATION_DATA, description = "Simulation data: the results of simulation runs.")
 @PermitAll
 public class DatasetInfoResource {
+
+    private static final Logger lg = LogManager.getLogger(DatasetInfoResource.class);
 
     private static final String PROBLEM = Problem.MEDIA_TYPE;
 
@@ -76,9 +86,17 @@ public class DatasetInfoResource {
     @Inject
     SimulationDataStore store;
 
-    /** Whether anonymous callers may read public datasets (DM-22); {@code false} on production until D-20. */
-    @ConfigProperty(name = "vcell.api.data.anonymous", defaultValue = "true")
+    /** The setting that lets anonymous callers read public datasets (DM-22). */
+    static final String ANONYMOUS_SETTING = "vcell.api.data.anonymous";
+
+    /** Whether anonymous callers may read public datasets (DM-22): off unless a deployment turns it on. */
+    @ConfigProperty(name = ANONYMOUS_SETTING, defaultValue = "false")
     boolean anonymousReads;
+
+    /** Logs the anonymous switch once, at startup, so a deployment's setting is visible in its log. */
+    void logAnonymousSwitch(@Observes StartupEvent event) {
+        lg.info("anonymous dataset reads: {} ({})", anonymousReads ? "enabled" : "disabled", ANONYMOUS_SETTING);
+    }
 
     @GET
     @Produces(MediaType.APPLICATION_JSON)
@@ -119,7 +137,9 @@ public class DatasetInfoResource {
             + "the job index not a non-negative whole number (errors[] code invalid-id).",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: a token was sent but is invalid or "
-            + "expired, or this server does not allow anonymous data reads and none was sent.",
+            + "expired, or this server does not allow anonymous data reads and the caller is anonymous or its login "
+            + "has no linked VCell account (signing in again does not help such a login).",
+            headers = @Header(name = "WWW-Authenticate", description = "Bearer", schema = @Schema(type = SchemaType.STRING)),
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "403", description = "Problem forbidden: a token was sent for a login linked to more "
             + "than one VCell account. (A login with no linked account reads as anonymous.)",
@@ -140,19 +160,22 @@ public class DatasetInfoResource {
                                                     @Parameter(description = "The ETag of a copy the caller already "
                                                             + "has; 304 if the results have not changed since.",
                                                             example = "\"4f9c2a17e0b3d685\"")
-                                                    @HeaderParam(HttpHeaders.IF_NONE_MATCH) String ifNoneMatch)
+                                                    @HeaderParam(HttpHeaders.IF_NONE_MATCH) String ifNoneMatch,
+                                                    @Context HttpHeaders headers)
             throws DataAccessException, SQLException {
         User caller = callers.optionalLinkedUser(securityIdentity);
         if (caller == null && !anonymousReads) {
             // DM-22: until D-20's limits exist, production serves data to signed-in users only
-            throw new ProblemException(ProblemType.NOT_AUTHENTICATED,
+            throw new SignInRequiredException(
                     "Sign in with a login linked to a VCell account to read simulation results on this server.");
         }
         validate(simulationId, jobIndex);
         ResolvedDataset dataset = store.resolve(caller, new KeyValue(simulationId), Integer.parseInt(jobIndex));
-        if (ifNoneMatch != null) {
+        // every If-None-Match line, not only the first (the parameter above documents the header)
+        List<String> conditions = headers.getRequestHeader(HttpHeaders.IF_NONE_MATCH);
+        if (conditions != null && !conditions.isEmpty()) {
             String version = store.resultsVersion(dataset);
-            if (matches(ifNoneMatch, version)) {
+            if (conditions.stream().anyMatch(c -> matches(c, version))) {
                 return RestResponse.ResponseBuilder.<DatasetInfo>create(RestResponse.Status.NOT_MODIFIED)
                         .tag(new EntityTag(version)).header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL).build();
             }

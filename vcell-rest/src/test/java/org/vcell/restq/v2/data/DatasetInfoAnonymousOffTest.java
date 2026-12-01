@@ -16,6 +16,7 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.QuarkusTestProfile;
 import io.quarkus.test.junit.TestProfile;
 import io.quarkus.test.keycloak.client.KeycloakTestClient;
+import io.restassured.response.Response;
 import io.restassured.specification.RequestSpecification;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -49,7 +50,8 @@ public class DatasetInfoAnonymousOffTest {
     public static class AnonymousDataReadsOff implements QuarkusTestProfile {
         @Override
         public Map<String, String> getConfigOverrides() {
-            return Map.of("vcell.api.data.anonymous", "false");
+            // both keys: the test profile's %test. value would otherwise win
+            return Map.of("vcell.api.data.anonymous", "false", "%test.vcell.api.data.anonymous", "false");
         }
     }
 
@@ -129,15 +131,32 @@ public class DatasetInfoAnonymousOffTest {
 
     @Test
     public void anAnonymousCallerIs401ForAPublicDataset() {
-        DatasetInfoResourceTest.assertProblem(spec().get(DatasetInfoResourceTest.info(publicSim, 0)), 401,
-                ProblemType.NOT_AUTHENTICATED);
+        Response response = spec().get(DatasetInfoResourceTest.info(publicSim, 0));
+        DatasetInfoResourceTest.assertProblem(response, 401, ProblemType.NOT_AUTHENTICATED);
+        response.then().header("WWW-Authenticate", equalTo("Bearer"));
+        assertEquals(0, storage.touched.get(), "refused before storage");
+    }
+
+    @Test
+    public void anAnonymousCallerIs401NotA400ForAMalformedId() {
+        Response response = spec().get(DatasetInfoResourceTest.info("abc", "-1"));
+        DatasetInfoResourceTest.assertProblem(response, 401, ProblemType.NOT_AUTHENTICATED);
+        response.then().header("WWW-Authenticate", equalTo("Bearer"));
+    }
+
+    @Test
+    public void anAnonymousCallerIs401NotA304ForIfNoneMatchStar() {
+        Response response = spec().header("If-None-Match", "*").get(DatasetInfoResourceTest.info(publicSim, 0));
+        DatasetInfoResourceTest.assertProblem(response, 401, ProblemType.NOT_AUTHENTICATED);
         assertEquals(0, storage.touched.get(), "refused before storage");
     }
 
     @Test
     public void anUnlinkedLoginReadsAsAnonymousAndIs401() {
-        DatasetInfoResourceTest.assertProblem(spec().auth().oauth2(keycloakClient.getAccessToken(TestOIDCUsers.bob.name()))
-                .get(DatasetInfoResourceTest.info(publicSim, 0)), 401, ProblemType.NOT_AUTHENTICATED);
+        Response response = spec().auth().oauth2(keycloakClient.getAccessToken(TestOIDCUsers.bob.name()))
+                .get(DatasetInfoResourceTest.info(publicSim, 0));
+        DatasetInfoResourceTest.assertProblem(response, 401, ProblemType.NOT_AUTHENTICATED);
+        response.then().header("WWW-Authenticate", equalTo("Bearer"));
     }
 
     @Test

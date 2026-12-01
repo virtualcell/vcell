@@ -346,11 +346,27 @@ public class DatasetInfoResourceTest {
         }
     }
 
+    /** Nothing in the answer tells a simulation the caller may not read from one that does not exist. */
     @Test
     public void anUnknownSimulationIsTheSame404AsAnUnreadableOne() throws Exception {
-        assertProblem(as(Caller.BOB).get(info("999999999", 0)), 404, ProblemType.NOT_FOUND);
         KeyValue hidden = simulation(Reach.OTHER_PRIVATE);
-        assertProblem(as(Caller.BOB).get(info(hidden, 0)), 404, ProblemType.NOT_FOUND);
+        Response unknown = as(Caller.BOB).get(info("999999999", 0));
+        Response unreadable = as(Caller.BOB).get(info(hidden, 0));
+        assertProblem(unknown, 404, ProblemType.NOT_FOUND);
+        assertProblem(unreadable, 404, ProblemType.NOT_FOUND);
+        assertEquals(bodyWithoutRequestFields(unknown), bodyWithoutRequestFields(unreadable));
+        assertEquals(unknown.getHeaders().asList().stream().map(h -> h.getName()).filter(n -> !n.equalsIgnoreCase("X-Request-Id")
+                        && !n.equalsIgnoreCase("Content-Length")).sorted().toList(),
+                unreadable.getHeaders().asList().stream().map(h -> h.getName()).filter(n -> !n.equalsIgnoreCase("X-Request-Id")
+                        && !n.equalsIgnoreCase("Content-Length")).sorted().toList(), "the same headers");
+    }
+
+    /** The problem body without the members that name the request: {@code instance} (its path) and the request id. */
+    static java.util.Map<String, Object> bodyWithoutRequestFields(Response response) {
+        java.util.Map<String, Object> body = new java.util.TreeMap<>(response.jsonPath().getMap("$"));
+        body.remove("instance");
+        body.remove("requestId");
+        return body;
     }
 
     @Test
@@ -431,6 +447,8 @@ public class DatasetInfoResourceTest {
         as(Caller.BOB).header("If-None-Match", "\"other\", W/" + etag).get(info(sim, 0)).then().statusCode(304);
         as(Caller.BOB).header("If-None-Match", "*").get(info(sim, 0)).then().statusCode(304);
         as(Caller.BOB).header("If-None-Match", "\"other\"").get(info(sim, 0)).then().statusCode(200).header("ETag", equalTo(etag));
+        // several If-None-Match lines: every one counts, not only the first
+        as(Caller.BOB).header("If-None-Match", "\"other\"").header("If-None-Match", etag).get(info(sim, 0)).then().statusCode(304);
     }
 
     @Test
@@ -451,6 +469,25 @@ public class DatasetInfoResourceTest {
         Response rerun = as(Caller.BOB).header("If-None-Match", etag2).get(info(sim, 0));
         rerun.then().statusCode(200);
         assertNotEquals(etag2, rerun.header("ETag"));
+    }
+
+    /**
+     * Revoking access (unpublishing the document) stops revalidation for a caller whose decision is not cached. The access
+     * decision is AccessPolicy's, cached 60 s per (caller, simulation) (design §4.2): a caller who read the dataset just
+     * before still revalidates (304) within that minute. The expiry itself is not tested: AccessPolicyProducer builds the
+     * policy with its fixed 60 s TTL and the system clock, and there is no test hook or setting for either, so the only
+     * test would wait over a minute.
+     */
+    @Test
+    public void revalidationAfterAccessIsRevokedIsNotFound() throws Exception {
+        Doc doc = bioModel(OTHER_OWNER);
+        makePublic(doc);
+        ranWithData(OTHER_OWNER, doc.simKey(), 16);
+        String etag = as(Caller.ANONYMOUS).get(info(doc.simKey(), 0)).then().statusCode(200).extract().header("ETag");
+        databaseServer().groupSetPrivate(OTHER_OWNER, VersionableType.BioModelMetaData, doc.docKey());
+        assertProblem(as(Caller.BOB).header("If-None-Match", etag).get(info(doc.simKey(), 0)), 404, ProblemType.NOT_FOUND);
+        // within AccessPolicy's 60 s, the anonymous caller's cached decision still stands
+        as(Caller.ANONYMOUS).header("If-None-Match", etag).get(info(doc.simKey(), 0)).then().statusCode(304);
     }
 
     @Test

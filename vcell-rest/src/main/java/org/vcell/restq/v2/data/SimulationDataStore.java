@@ -418,7 +418,7 @@ public class SimulationDataStore {
     }
 
     private static ProblemException notFound(KeyValue simulationKey) {
-        return new ProblemException(ProblemType.NOT_FOUND, "No simulation " + simulationKey + " that you can read.");
+        return new ProblemException(ProblemType.NOT_FOUND, "No such simulation, or not one you can read.");
     }
 
     private static ProblemException noResults(KeyValue simulationKey, int jobIndex) {
