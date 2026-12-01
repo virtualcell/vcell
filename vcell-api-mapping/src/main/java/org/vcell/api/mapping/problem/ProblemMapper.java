@@ -56,6 +56,16 @@ public final class ProblemMapper {
         if (type != null) {
             return problem(type, null, instance, requestId, null);
         }
+        return aboutBlank(status, reasonPhrase, instance, requestId);
+    }
+
+    /**
+     * RFC 9457's {@code about:blank} problem for a plain HTTP status, with the status's reason phrase as title:
+     * the answer for a path no endpoint here serves (a route that does not exist, or an API area this server
+     * does not serve; run-control design P5-10, dataset-metadata design DM-11), as distinct from
+     * {@code not-found} for a missing object.
+     */
+    public static Problem aboutBlank(int status, String reasonPhrase, String instance, String requestId) {
         return new Problem(ProblemType.ABOUT_BLANK, reasonPhrase == null ? "HTTP " + status : reasonPhrase,
                 status, null, instance, requestId, null);
     }

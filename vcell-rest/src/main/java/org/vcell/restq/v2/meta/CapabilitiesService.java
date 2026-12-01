@@ -5,8 +5,10 @@ import java.util.Map;
 import java.util.Optional;
 
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.vcell.api.dto.meta.Capabilities;
+import org.vcell.restq.v2.ApiAreas;
 
 /**
  * What this server serves, for {@code GET /api/v2/capabilities} (migration plan D-16).
@@ -16,9 +18,9 @@ import org.vcell.api.dto.meta.Capabilities;
  * area that serves it, in the same PR, and a constant for it on {@link Capabilities}. An identifier is never
  * renamed or reused once published.
  *
- * <p><b>Areas:</b> this server serves the {@code core} area only. The run-time area switch of D-22
- * ({@code vcell.api.areas}, dataset-metadata design #2279 step 2) does not exist yet; when it does, it replaces
- * {@link #servedAreas()}, and {@link #featureGroups()} then lists only the groups of the areas served.
+ * <p><b>Areas:</b> the areas this server serves are the run-time setting {@code vcell.api.areas} (D-22,
+ * {@link ApiAreas}; dataset-metadata design §3.2), and {@link #featureGroups()} lists only the groups of the areas
+ * served. The answer describes the deployment that answers {@code /api/v2/capabilities}.
  */
 @ApplicationScoped
 public class CapabilitiesService {
@@ -38,9 +40,12 @@ public class CapabilitiesService {
         return softwareVersion;
     }
 
-    /** The API areas this server serves. Extension point for the D-22 area switch (see the class comment). */
+    @Inject
+    ApiAreas apiAreas;
+
+    /** The API areas this server serves, sorted: {@code vcell.api.areas} (D-22). */
     public List<String> servedAreas() {
-        return List.of(Capabilities.AREA_CORE);
+        return apiAreas.served();
     }
 
     /** The feature groups whose area this server serves. */

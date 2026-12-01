@@ -153,7 +153,7 @@ public class ServerApi {
   }
   /**
    * Get the server&#39;s capabilities
-   * Returns this server&#39;s VCell version, the API areas it serves (core today) and the feature groups it offers, each a set of /api/v2 endpoints a client switches to together (users.preferences today). Read it once per session: use /api/v2 for a feature group only if it is listed, and the older path otherwise, or when this endpoint answers 404 (an older server). Both lists only grow; ignore identifiers you do not know. Public: no sign-in is needed and the answer is the same for every caller. A token that is sent but invalid or expired gets 401 (not-authenticated).
+   * Returns this server&#39;s VCell version, the API areas it serves (core, data) and the feature groups it offers, each a set of /api/v2 endpoints a client switches to together (users.preferences today). Read it once per session: use /api/v2 for a feature group only if it is listed, and the older path otherwise, or when this endpoint answers 404 (an older server). Both lists only grow; ignore identifiers you do not know. Public: no sign-in is needed and the answer is the same for every caller. A token that is sent but invalid or expired gets 401 (not-authenticated).
    * @return org.vcell.api.dto.meta.Capabilities
    * @throws ApiException if fails to make API call
    */
@@ -164,7 +164,7 @@ public class ServerApi {
 
   /**
    * Get the server&#39;s capabilities
-   * Returns this server&#39;s VCell version, the API areas it serves (core today) and the feature groups it offers, each a set of /api/v2 endpoints a client switches to together (users.preferences today). Read it once per session: use /api/v2 for a feature group only if it is listed, and the older path otherwise, or when this endpoint answers 404 (an older server). Both lists only grow; ignore identifiers you do not know. Public: no sign-in is needed and the answer is the same for every caller. A token that is sent but invalid or expired gets 401 (not-authenticated).
+   * Returns this server&#39;s VCell version, the API areas it serves (core, data) and the feature groups it offers, each a set of /api/v2 endpoints a client switches to together (users.preferences today). Read it once per session: use /api/v2 for a feature group only if it is listed, and the older path otherwise, or when this endpoint answers 404 (an older server). Both lists only grow; ignore identifiers you do not know. Public: no sign-in is needed and the answer is the same for every caller. A token that is sent but invalid or expired gets 401 (not-authenticated).
    * @return ApiResponse&lt;org.vcell.api.dto.meta.Capabilities&gt;
    * @throws ApiException if fails to make API call
    */
