@@ -2,7 +2,9 @@ package org.vcell.restq.v2.documents;
 
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.sql.Timestamp;
+import java.time.ZoneId;
+import java.util.Date;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -77,6 +79,14 @@ public class ReferencingDocumentsService {
 
     /** Tests only: a smaller scan budget, so a test can reach it with a few rows; null for the rule above. */
     private volatile Integer scanBudgetOverride;
+
+    /** Reads of the reference query since start; tests count them per request. */
+    private final AtomicLong queryReads = new AtomicLong();
+
+    /** Tests only: reads of the reference query so far (a method, so it reaches the bean through its proxy). */
+    long queryReads() {
+        return queryReads.get();
+    }
 
     public ReferencingDocumentsService(AgroalConnectionFactory connectionFactory, CursorCodec cursorCodec) {
         this.connectionFactory = connectionFactory;
@@ -156,9 +166,11 @@ public class ReferencingDocumentsService {
         int examined = 0;
         boolean more = false;
         while (true) {
-            // one more row than still fits in the page and the budget, so a full page also tells whether rows follow
-            int fetch = Math.min(limit - items.size(), budget - examined) + 1;
+            // the rest of the budget plus one row, so one read usually serves the whole request however many rows are
+            // hidden, and the extra row tells whether rows follow; rows past a full page are not examined
+            int fetch = budget - examined + 1;
             ReferencingDocumentsQuery.Position from = after;
+            queryReads.incrementAndGet();
             ReferencingDocumentsQuery.Batch batch = read(con -> ReferencingDocumentsQuery.page(con,
                     connectionFactory.getDatabaseSyntax(), target, key, from, fetch));
             // the connection is back in the pool: the access checks below may take their own
@@ -227,7 +239,8 @@ public class ReferencingDocumentsService {
 
     private static ReferencingDocument toDto(ReferencingDocumentsQuery.Row row) {
         return ReferencingDocumentMapper.toDto(row.bioModel() ? DocumentKind.BIOMODEL : DocumentKind.MATHMODEL,
-                row.documentKey(), row.name(), row.ownerName(), Timestamp.valueOf(row.position().savedAt()),
+                row.documentKey(), row.name(), row.ownerName(), // the stored wall-clock time in the server's zone, as the API converts database times; no java.sql.Timestamp
+                Date.from(row.position().savedAt().atZone(ZoneId.systemDefault()).toInstant()),
                 row.applicationName());
     }
 }

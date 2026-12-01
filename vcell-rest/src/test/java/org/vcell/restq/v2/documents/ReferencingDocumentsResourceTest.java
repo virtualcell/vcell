@@ -410,6 +410,30 @@ public class ReferencingDocumentsResourceTest {
      * rows after it still come. With limit 2 the first read asks for three rows and gets A, A, B (two after
      * deduplication); stopping there would lose C.
      */
+    /**
+     * With the normal budget, a page of one item over rows the caller cannot read takes one read of the reference
+     * query, not one per hidden row (each read asks for the rest of the budget).
+     */
+    @Test
+    public void hiddenRowsCostOneReadNotOnePerRow() throws Exception {
+        long g = geometry(BOB, PUBLIC, "all hidden", 3);
+        long math = math(BOB, g);
+        long[] hiddenApps = new long[12];
+        for (int i = 0; i < hiddenApps.length; i++) {
+            hiddenApps[i] = app(OTHER, "h" + i, g, math);
+        }
+        for (int i = 0; i < hiddenApps.length; i++) {
+            clock = LocalDateTime.of(2026, 8, 20 - i, 10, 0, 0);
+            bioModel(OTHER, PRIVATE, hiddenApps[i]);
+        }
+        long before = referencingDocumentsService.queryReads();
+        ReferencingDocumentPage p = page(as(Caller.BOB).queryParam("limit", 1).get(geometryPath(g)));
+        long reads = referencingDocumentsService.queryReads() - before;
+        assertEquals(List.of(), p.items());
+        assertNull(p.nextCursor(), "every row examined in one request");
+        assertTrue(reads >= 1 && reads <= 2, "reads of the reference query: " + reads);
+    }
+
     @Test
     public void aDuplicatedLinkRowNeitherRepeatsNorEndsTheList() throws Exception {
         long g = geometry(BOB, PRIVATE, "duplicated", 3);
@@ -451,13 +475,16 @@ public class ReferencingDocumentsResourceTest {
             List<Integer> counts = new ArrayList<>();
             List<Integer> sizes = new ArrayList<>();
             List<String> ids = new ArrayList<>();
+            List<Long> reads = new ArrayList<>();
             String cursor = null;
             do {
                 RequestSpecification r = as(Caller.BOB).queryParam("limit", 10);
                 if (cursor != null) {
                     r = r.queryParam("cursor", cursor);
                 }
+                long before = referencingDocumentsService.queryReads();
                 ReferencingDocumentPage p = page(r.get(geometryPath(g)));
+                reads.add(referencingDocumentsService.queryReads() - before);
                 counts.add(p.unreadableCount());
                 sizes.add(p.items().size());
                 ids.addAll(ids(p));
@@ -466,6 +493,7 @@ public class ReferencingDocumentsResourceTest {
             assertEquals(List.of(0, 0, 1), sizes, "two empty pages with a cursor, then bob's row");
             assertEquals(List.of(2, 2, 1), counts, "every hidden row counted once");
             assertEquals(List.of(Long.toString(mine)), ids);
+            assertTrue(reads.stream().allMatch(n -> n >= 1 && n <= 2), "one or two reads of the query per request: " + reads);
         } finally {
             referencingDocumentsService.overrideScanBudget(null);
         }
