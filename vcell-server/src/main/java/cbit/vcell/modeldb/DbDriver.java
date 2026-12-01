@@ -2686,6 +2686,187 @@ public abstract class DbDriver {
         return null;
     }
 
+    /** The visibility a {@link #groupReplace} stores: {@code privacy} 1, 0, or a group. */
+    public enum SharingVisibility { PRIVATE, PUBLIC, SHARED }
+
+    /** What a {@link #groupReplace} did. */
+    public enum SharingOutcome {
+        /** The version already had the requested access: nothing was written. */
+        UNCHANGED,
+        /** {@code privacy} was set, and the version's cached VCML row deleted. */
+        CHANGED,
+        /**
+         * The conditional {@code UPDATE} matched no row: since the caller read it, the version was published, deleted,
+         * or its {@code privacy} changed. Group rows may have been inserted; the caller rolls the transaction back.
+         */
+        CONFLICT
+    }
+
+    /** The outcome of a {@link #groupReplace} and the {@code privacy} it stored (or would have stored). */
+    public record SharingResult(SharingOutcome outcome, BigDecimal privacy){ }
+
+    /**
+     * Replaces the whole access setting of one BioModel, MathModel, geometry or image version in the caller's
+     * transaction: {@code /api/v2}'s {@code PUT …/access} (docs/api-v2-database-families-design.md §2.6, steps 3-6).
+     * Nothing is committed here; the caller commits, or rolls back on {@link SharingOutcome#CONFLICT} or an exception.
+     *
+     * <ol>
+     * <li><b>The target.</b> {@code PUBLIC} is {@code privacy} 0 and {@code PRIVATE} 1; any hidden members of the current
+     * group go with it, as RPC's {@code groupSetPublic}/{@code groupSetPrivate} drop the group. {@code SHARED} is the
+     * member set {@code members} (normal members) plus the <b>hidden members of the group {@code expectedPrivacy}
+     * names</b>, unchanged (P4-3); an empty set is {@code PRIVATE}.</li>
+     * <li><b>The group.</b> If the set equals the current group's rows, the current group stays. Otherwise a
+     * {@code vc_group} group is reused only if its member rows exactly equal the set, {@code (userRef,
+     * isHiddenFromOwner)} ({@link #findGroupWithExactMembers}: the hash, {@link GroupAccess#calculateHash} as RPC
+     * computes it, only narrows the search); else a new group is inserted with the same columns, hash and hidden
+     * flags as RPC's {@code groupAddUser} writes.</li>
+     * <li><b>The write</b>, unless the target is the current {@code privacy}: {@code UPDATE … SET privacy = ? WHERE id =
+     * ? AND versionFlag <> Published AND privacy = ? AND ownerRef = ?}, a compare-and-set on the {@code privacy}
+     * the caller read ({@code expectedPrivacy}), so a version published, deleted or re-shared since it was read is not
+     * changed (docs/database-design-patterns.md, "Cached VCML": a check done at read time is repeated in the
+     * {@code UPDATE}). One row expected; none is {@link SharingOutcome#CONFLICT}.</li>
+     * <li><b>The cached VCML</b> of a BioModel or MathModel version ({@code vc_biomodelxml}, {@code vc_mathmodelxml})
+     * is deleted after that update, in the same transaction, so the next read rebuilds it with the new access.
+     * Geometries and images have no cached VCML row of their own.</li>
+     * </ol>
+     * Every value is a bind parameter.
+     *
+     * @param owner           the version's owner (the {@code UPDATE} is restricted to the owner's row)
+     * @param expectedPrivacy the {@code privacy} the caller read from the version row
+     * @param members         the normal members for {@code SHARED}, resolved to users with keys; ignored otherwise
+     */
+    public static SharingResult groupReplace(Connection con, KeyFactory keyFactory, User owner, VersionableType vType, KeyValue vKey,
+                                             BigDecimal expectedPrivacy, SharingVisibility visibility, Collection<User> members)
+            throws SQLException{
+        if(con == null || keyFactory == null || owner == null || vType == null || vKey == null || expectedPrivacy == null || visibility == null){
+            throw new IllegalArgumentException("Improper parameters for groupReplace");
+        }
+        VersionTable vTable = DocumentAccessRow.versionTable(vType);
+        boolean expectedIsGroup = isGroup(expectedPrivacy);
+        Set<GroupMember> current = expectedIsGroup ? readGroupMembers(con, expectedPrivacy) : Set.of();
+
+        BigDecimal target;
+        Set<GroupMember> targetMembers = null;
+        switch(visibility){
+            case PUBLIC -> target = GroupAccess.GROUPACCESS_ALL;
+            case PRIVATE -> target = GroupAccess.GROUPACCESS_NONE;
+            case SHARED -> {
+                targetMembers = new HashSet<>();
+                for(User member : members){
+                    targetMembers.add(GroupMember.of(member, false));
+                }
+                for(GroupMember m : current){
+                    if(m.hiddenFromOwner()){
+                        targetMembers.add(m);
+                    }
+                }
+                if(targetMembers.isEmpty()){
+                    target = GroupAccess.GROUPACCESS_NONE;
+                    targetMembers = null;
+                } else if(expectedIsGroup && targetMembers.equals(current)){
+                    target = expectedPrivacy;
+                    targetMembers = null;
+                } else {
+                    target = null;
+                }
+            }
+            default -> throw new IllegalArgumentException("unknown visibility " + visibility);
+        }
+        if(target != null && target.compareTo(expectedPrivacy) == 0){
+            return new SharingResult(SharingOutcome.UNCHANGED, expectedPrivacy);
+        }
+        if(target == null){
+            BigDecimal hash = hashOf(targetMembers);
+            target = findGroupWithExactMembers(con, hash, targetMembers);
+            if(target == null){
+                target = getNewGroupID(con, keyFactory);
+                insertGroup(con, keyFactory, target, hash, targetMembers);
+            }
+        }
+        int changed = updateBoundSQL(con, groupReplaceUpdateSql(vTable), UpdateExpectation.ROW_UPDATE_IS_POSSIBLE,
+                target, new BigDecimal(vKey.toString()).longValueExact(), VersionFlag.Published.getIntValue(), expectedPrivacy,
+                new BigDecimal(owner.getID().toString()).longValueExact());
+        if(changed != 1){
+            return new SharingResult(SharingOutcome.CONFLICT, target);
+        }
+        deleteCachedVcml(con, vType, vKey);
+        return new SharingResult(SharingOutcome.CHANGED, target);
+    }
+
+    /**
+     * {@code UPDATE <table> SET privacy = ? WHERE id = ? AND versionFlag <> ? AND privacy = ? AND ownerRef = ?}: the
+     * owner restriction of {@code DatabasePolicySQL.enforceOwnershipUpdate}, with the owner's key bound too.
+     * Package-visible for the SQL test.
+     */
+    static String groupReplaceUpdateSql(VersionTable vTable){
+        return "UPDATE " + vTable.getTableName() + " SET " + vTable.privacy.getUnqualifiedColName() + " = ?"
+                + " WHERE " + vTable.id.getUnqualifiedColName() + " = ?"
+                + " AND " + vTable.versionFlag.getUnqualifiedColName() + " <> ?"
+                + " AND " + vTable.privacy.getUnqualifiedColName() + " = ?"
+                + " AND " + vTable.ownerRef.getUnqualifiedColName() + " = ?";
+    }
+
+    /** Deletes the cached VCML row of a BioModel or MathModel version (bind parameter); nothing for other types. */
+    private static void deleteCachedVcml(Connection con, VersionableType vType, KeyValue vKey) throws SQLException{
+        String sql;
+        if(VersionableType.BioModelMetaData.equals(vType)){
+            sql = "DELETE FROM " + BioModelXMLTable.table.getTableName() + " WHERE " + BioModelXMLTable.table.bioModelRef.getUnqualifiedColName() + " = ?";
+        } else if(VersionableType.MathModelMetaData.equals(vType)){
+            sql = "DELETE FROM " + MathModelXMLTable.table.getTableName() + " WHERE " + MathModelXMLTable.table.mathModelRef.getUnqualifiedColName() + " = ?";
+        } else {
+            return;
+        }
+        updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_POSSIBLE, new BigDecimal(vKey.toString()).longValueExact());
+    }
+
+    private static boolean isGroup(BigDecimal privacy){
+        return GroupAccess.GROUPACCESS_ALL.compareTo(privacy) != 0 && GroupAccess.GROUPACCESS_NONE.compareTo(privacy) != 0;
+    }
+
+    /** The member rows of one group (bind parameter). */
+    static Set<GroupMember> readGroupMembers(Connection con, BigDecimal groupId) throws SQLException{
+        GroupTable t = GroupTable.table;
+        String sql = "SELECT " + t.userRef.getUnqualifiedColName() + "," + t.isHiddenFromOwner.getUnqualifiedColName()
+                + " FROM " + t.getTableName() + " WHERE " + t.groupid.getUnqualifiedColName() + " = ?";
+        Set<GroupMember> members = new HashSet<>();
+        try(PreparedStatement ps = con.prepareStatement(sql)){
+            ps.setBigDecimal(1, groupId);
+            try(ResultSet rs = ps.executeQuery()){
+                while(rs.next()){
+                    members.add(new GroupMember(rs.getLong(1), rs.getInt(2) == 1));
+                }
+            }
+        }
+        return members;
+    }
+
+    /** {@link GroupAccess#calculateHash} of a member set, the hash RPC's group methods store. */
+    static BigDecimal hashOf(Set<GroupMember> members){
+        KeyValue[] refs = new KeyValue[members.size()];
+        boolean[] hidden = new boolean[members.size()];
+        int i = 0;
+        for(GroupMember m : members){
+            refs[i] = new KeyValue(Long.toString(m.userRef()));
+            hidden[i] = m.hiddenFromOwner();
+            i++;
+        }
+        return GroupAccess.calculateHash(refs, hidden);
+    }
+
+    /** Inserts a new group's rows, {@code (id, groupid, userRef, isHiddenFromOwner, groupMemberHash)}, as RPC's group methods do. */
+    private static void insertGroup(Connection con, KeyFactory keyFactory, BigDecimal groupId, BigDecimal hash, Set<GroupMember> members) throws SQLException{
+        GroupTable t = GroupTable.table;
+        String sql = "INSERT INTO " + t.getTableName() + " (" + t.id.getUnqualifiedColName() + "," + t.groupid.getUnqualifiedColName()
+                + "," + t.userRef.getUnqualifiedColName() + "," + t.isHiddenFromOwner.getUnqualifiedColName() + ","
+                + t.groupMemberHash.getUnqualifiedColName() + ") VALUES (?, ?, ?, ?, ?)";
+        List<GroupMember> ordered = new ArrayList<>(members);
+        ordered.sort(Comparator.comparing(GroupMember::hiddenFromOwner).thenComparingLong(GroupMember::userRef));
+        for(GroupMember m : ordered){
+            updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_EXPECTED,
+                    keyFactory.getUniqueBigDecimal(con), groupId, m.userRef(), m.hiddenFromOwner() ? 1 : 0, hash);
+        }
+    }
+
     private static Version permissionInit(Connection con, DatabaseSyntax dbSyntax, VersionableType vType, KeyValue vKey, User user) throws DataAccessException, SQLException{
 
         if(!vType.getIsTopLevel()){
