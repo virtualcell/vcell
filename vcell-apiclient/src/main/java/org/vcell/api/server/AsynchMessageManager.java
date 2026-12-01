@@ -59,9 +59,9 @@ import edu.uchc.connjur.wb.ExecutionTrace;
  * {@link AsynchMessageManager} also listens to {@link ClientJobManager} if user stops the simulation, then it will notify TopLevelWindowManager
  * to update the status.
  * <p>
- * When the session's run control is on /api/v2 (the server lists {@code simulations.runs}), job, export and
- * announcement events come from the v2 event log instead of v0 {@code /events} and v1 {@code /export/status};
- * the v0 poll still runs, for the heartbeat and the events v2 does not carry ({@link V2EventSession};
+ * When the session's run control is on /api/v2 (the server lists {@code simulations.runs}), the v2 event log replaces
+ * v1 {@code /export/status}, and its events are merged with v0 {@code /events}, which keeps running for the heartbeat,
+ * the events v2 does not carry, and as a second source of job events and broadcasts ({@link V2EventSession};
  * docs/api-v2-run-control-design.md §4.1 point 4).
  */
 public class AsynchMessageManager implements AsyncMessageManagerInterface {
@@ -92,6 +92,12 @@ public class AsynchMessageManager implements AsyncMessageManagerInterface {
 public AsynchMessageManager(ClientServerManager csm) {
 	this.clientServerManager = csm;
 }
+
+/** Tests: polls are scheduled on this executor. */
+AsynchMessageManager(ClientServerManager csm, ScheduledExecutorService executorService) {
+	this.clientServerManager = csm;
+	this.executorService = executorService;
+}
 /**
  * start polling for connection. Should be called after connect
  * no-op if already called
@@ -119,7 +125,7 @@ public void created(DataAccessException dae) {
 //	}
 	schedule(0);
 }
-private void poll( )  {
+void poll( )  {
 	if (!bPoll.get()) {
 		if (lg.isDebugEnabled()){
 			lg.debug("polling stopped");
@@ -156,18 +162,19 @@ private void poll( )  {
 			// exports are for users logged in: a guest isn't, so asking would fail (401) every poll, and every third
 			// failure drops the connection to reconnect
 			if (User.isGuest(clientServerManager.getClientServerInfo().getUsername())) {
+				v2Events.reset();
 				lastPollEpochSecond = Instant.now().getEpochSecond();
 			} else if ((v2Session = v2EventSource()) != null) {
-				// v2 events replace v0's job and broadcast events and v1's export status; v0 keeps the rest
+				// v2 events replace v1's export status; v0's events still apply, merged without repeats (V2EventSession)
 				V2EventSession.Result v2 = v2Events.poll(v2Session, clientServerManager.getUser());
-				queuedEvents = Stream.concat(Stream.of(V2EventSession.withoutKindsV2Carries(queuedEvents)), v2.events().stream())
-						.toArray(MessageEvent[]::new);
+				queuedEvents = v2Events.merge(queuedEvents, v2.events());
 				resyncFirst = v2.resync();
 				if (v2.more()) {
 					nextPollSeconds = 0;   // hasMore: ask again at once
 				}
 				lastPollEpochSecond = Instant.now().getEpochSecond();
 			} else try{
+				v2Events.reset();   // not a v2 session (now): a later v2 session starts at the head
 				List<org.vcell.restclient.model.ExportEvent> setOfExports = clientServerManager.getVCellApiClient().getExportApi().exportStatus(lastPollEpochSecond);
 				List<ExportEvent> exportEvents = setOfExports.stream().map(DtoModelTransforms::dtoToExportEvent).toList();
 				queuedEvents = Stream.concat(exportEvents.stream(), Stream.of(queuedEvents)).toArray(MessageEvent[]::new);

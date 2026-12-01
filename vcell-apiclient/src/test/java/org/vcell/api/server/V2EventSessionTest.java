@@ -16,6 +16,8 @@ import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.vcell.api.dto.events.Announcement;
+import org.vcell.api.dto.events.SimulationJobEvent;
+import org.vcell.api.dto.simulations.SimulationJob;
 import org.vcell.api.dto.events.EventPage;
 import org.vcell.api.dto.meta.Capabilities;
 import org.vcell.api.dto.simulations.JobState;
@@ -172,42 +174,96 @@ public class V2EventSessionTest {
         assertEquals(List.of(), older.calls, "no event read is made by the gate");
     }
 
-    @Test
-    public void aV2SessionDropsTheV0EventsV2CarriesAndKeepsTheRest() {
-        MessageEvent job = new SimulationJobStatusEvent(this, "SimID_1001", null, null, null, OWNER.getName());
-        MessageEvent broadcast = new VCellMessageEvent(this, "1", new MessageData("hello"),
+    static MessageEvent broadcast(String text) {
+        return new VCellMessageEvent(V2EventSessionTest.class, "1", new MessageData(text),
                 VCellMessageEvent.VCELL_MESSAGEEVENT_TYPE_BROADCAST, null);
-        MessageEvent dataJob = new DataJobEvent(new VCDataJobID(9L, OWNER, true), 0, new KeyValue("1001"), "SimID_1001_0_", 0.5);
-        MessageEvent legacyExport = new ExportEvent(this, 5L, OWNER, "SimID_1001_0_", new KeyValue("1001"),
-                ExportProgressType.EXPORT_COMPLETE, "CSV", "loc", 1.0);
-        MessageEvent[] kept = V2EventSession.withoutKindsV2Carries(new MessageEvent[]{job, broadcast, dataJob, legacyExport});
-        assertEquals(2, kept.length);
-        assertSame(dataJob, kept[0], "data jobs have no v2 writer yet (Phase 3)");
-        assertSame(legacyExport, kept[1], "the legacy JMS export path writes no v2 event");
-        assertEquals(0, V2EventSession.withoutKindsV2Carries(null).length);
     }
 
+    static MessageEvent exportDone(long jobId) {
+        return new ExportEvent(V2EventSessionTest.class, jobId, OWNER, "SimID_1001_0_", new KeyValue("1001"),
+                ExportProgressType.EXPORT_COMPLETE, "CSV", "loc", 1.0);
+    }
+
+    static SimulationJobEvent v2JobEvent(String eventId) {
+        OffsetDateTime t = OffsetDateTime.parse("2026-12-01T10:00:00-05:00");
+        return new SimulationJobEvent(eventId, t, new SimulationJob("1001", "2", 0, "32", JobState.RUNNING, "running", null,
+                0.5, null, t, t, t, null, false, "REL", null, null));
+    }
+
+    /**
+     * Review of #2365, risk 2: in a v2 session v0's job events still apply (sched may not write v2 events), and so do
+     * data-job and legacy export events, which v2 does not carry.
+     */
     @Test
-    public void aSuccessfulPollTellsTheFacadeEventsArrive() {
+    public void aV2SessionAppliesEveryV0EventKind() {
+        MessageEvent job = new SimulationJobStatusEvent(this, "SimID_1001", null, null, null, OWNER.getName());
+        MessageEvent dataJob = new DataJobEvent(new VCDataJobID(9L, OWNER, true), 0, new KeyValue("1001"), "SimID_1001_0_", 0.5);
+        MessageEvent legacyExport = exportDone(5L);
+        MessageEvent v2Job = new SimulationJobStatusEvent(this, "SimID_1001", null, null, null, OWNER.getName());
+        MessageEvent[] merged = session.merge(new MessageEvent[]{job, dataJob, legacyExport}, List.of(v2Job));
+        assertEquals(List.of(job, dataJob, legacyExport, v2Job), List.of(merged), "v0's, then v2's, none dropped");
+        assertEquals(0, session.merge(null, List.of()).length);
+    }
+
+    /** Review of #2365, risk 5: v0 broadcasts still show in a v2 session, but one text sent both ways shows once. */
+    @Test
+    public void aBroadcastSentBothWaysIsShownOnce() {
+        MessageEvent[] first = session.merge(new MessageEvent[]{broadcast("maintenance at noon")}, List.of(broadcast("maintenance at noon")));
+        assertEquals(1, first.length);
+        assertEquals(0, session.merge(new MessageEvent[]{broadcast("maintenance at noon")}, List.of()).length,
+                "the v0 copy arriving a poll later");
+        assertEquals(1, session.merge(new MessageEvent[]{broadcast("maintenance moved to 2pm")}, List.of()).length,
+                "a v0-only broadcast is shown");
+    }
+
+    /** Review of #2365, risk 4: an export's completion prompts one download, however often a feed brings it. */
+    @Test
+    public void anExportCompletionIsDeliveredOncePerExportJob() {
+        assertEquals(2, session.merge(new MessageEvent[]{exportDone(7L)}, List.of(exportDone(8L))).length);
+        assertEquals(0, session.merge(new MessageEvent[0], List.of(exportDone(7L), exportDone(8L))).length, "replayed");
+    }
+
+    /** Review of #2365, risk 2: a successful poll without job events proves nothing; received job events count. */
+    @Test
+    public void onlyReceivedJobEventsTellTheFacadeEventsArrive() {
         v2.pages.add(new EventPage(List.of(), "head", false));
+        session.poll(facade, OWNER);
+        v2.pages.add(new EventPage(List.of(), "c2", false));
         V2EventSession.Result result = session.poll(facade, OWNER);
-        assertTrue(facade.isEventsDelivered());
+        assertFalse(facade.isEventsDelivered(), "empty pages: sched may not be writing job events");
         assertFalse(result.resync());
-        assertEquals(List.of("events after=null"), v2.calls);
+        v2.pages.add(new EventPage(List.of(v2JobEvent("101")), "c3", false));
+        session.poll(facade, OWNER);
+        assertTrue(facade.isEventsDelivered());
     }
 
     @Test
     public void aFailedPollNeverThrowsAndTurnsPollingBackOn() {
         v2.pages.add(new EventPage(List.of(), "head", false));
         session.poll(facade, OWNER);
+        v2.pages.add(new EventPage(List.of(v2JobEvent("101")), "c1", false));
+        session.poll(facade, OWNER);
+        assertTrue(facade.isEventsDelivered());
         v2.pages.add(new ApiException(new IOException("connection reset")));
         V2EventSession.Result result = session.poll(facade, OWNER);
         assertFalse(facade.isEventsDelivered(), "the facade follows runs by polling while events do not arrive");
         assertEquals(List.of(), result.events());
         v2.pages.add(new EventPage(List.of(), "c2", false));
         session.poll(facade, OWNER);
-        assertEquals("events after=head", v2.calls.get(2), "the cursor survived the failure");
-        assertTrue(facade.isEventsDelivered());
+        assertEquals("events after=c1", v2.calls.get(3), "the cursor survived the failure");
+    }
+
+    /** Review of #2365, risk 4: a session that leaves v2 and comes back starts at the head, replaying nothing. */
+    @Test
+    public void aSessionThatLeftV2StartsAgainAtTheHead() {
+        v2.pages.add(new EventPage(List.of(), "head", false));
+        session.poll(facade, OWNER);
+        v2.pages.add(new EventPage(List.of(), "c1", false));
+        session.poll(facade, OWNER);
+        session.reset();   // a poll of a session on RPC
+        v2.pages.add(new EventPage(List.of(), "head2", false));
+        session.poll(facade, OWNER);
+        assertEquals("events after=null", v2.calls.get(2));
     }
 
     @Test
@@ -233,6 +289,5 @@ public class V2EventSessionTest {
                 "{\"type\":\"/api/problems/cursor-expired\",\"title\":\"t\",\"status\":410,\"cursor\":\"h\"}"));
         v2.pages.add(new EventPage(List.of(), "h2", false));
         assertTrue(session.poll(facade, OWNER).resync());
-        assertTrue(facade.isEventsDelivered());
     }
 }

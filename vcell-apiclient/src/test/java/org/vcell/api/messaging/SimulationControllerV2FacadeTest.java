@@ -490,7 +490,7 @@ public class SimulationControllerV2FacadeTest {
         v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)));
         v2.stopAnswers.add(runStatus(SIM, SIM, 2, SimulationState.RUNNING, true, job(SIM, 2, 0, JobState.RUNNING, false)).latestRun());
         SimulationControllerV2Facade f = facade();
-        f.setEventsDelivered(true);
+        f.jobEventsReceived();
         assertTrue(f.getSimulationStatus(new KeyValue(SIM)).isRunning());
         f.stopSimulation(SIM_ID);
         assertTrue(f.watched().isEmpty(), "events carry the run's changes");
@@ -504,7 +504,7 @@ public class SimulationControllerV2FacadeTest {
                 runStatus(SIM, SIM, 1, SimulationState.COMPLETED, false, job(SIM, 1, 0, JobState.COMPLETED, true)),
                 runStatus(SIM, SIM, 2, SimulationState.WAITING, false, job(SIM, 2, 0, JobState.WAITING, false)));
         SimulationControllerV2Facade f = facade();
-        f.setEventsDelivered(true);
+        f.jobEventsReceived();
         f.startSimulation(SIM_ID, 1);
         assertTrue(f.watched().containsKey(new KeyValue(SIM)), "a pending request has no job rows, so no events");
         f.pollOnce();   // accepted; run 2 not visible yet
@@ -522,7 +522,7 @@ public class SimulationControllerV2FacadeTest {
         SimulationControllerV2Facade f = facade();
         f.getSimulationStatus(new KeyValue(SIM));
         assertTrue(f.watched().containsKey(new KeyValue(SIM)));
-        f.setEventsDelivered(true);
+        f.jobEventsReceived();
         v2.calls.clear();
         f.pollOnce();
         assertTrue(f.watched().isEmpty());
@@ -533,10 +533,39 @@ public class SimulationControllerV2FacadeTest {
     public void whenEventsStopArrivingPollingResumes() throws Exception {
         v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)));
         SimulationControllerV2Facade f = facade();
-        f.setEventsDelivered(true);
-        f.setEventsDelivered(false);
+        f.jobEventsReceived();
+        f.eventsStopped();
         f.getSimulationStatus(new KeyValue(SIM));
         assertTrue(f.watched().containsKey(new KeyValue(SIM)));
+    }
+
+    /**
+     * Review of #2365, risk 2: "events delivered" means job events were received recently, not that a poll of the log
+     * succeeded. With sched's event writer off, no job event arrives, and the facade keeps following runs by polling.
+     */
+    @Test
+    public void jobEventsCountOnlyWhileTheyAreRecent() throws Exception {
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)));
+        java.util.concurrent.atomic.AtomicLong now = new java.util.concurrent.atomic.AtomicLong(1_000_000);
+        SimulationControllerV2Facade f = facade();
+        f.setClock(now::get);
+        assertFalse(f.isEventsDelivered(), "no job event yet");
+        f.jobEventsReceived();
+        assertTrue(f.isEventsDelivered());
+        now.addAndGet(SimulationControllerV2Facade.JOB_EVENTS_FRESH_MILLIS + 1);
+        assertFalse(f.isEventsDelivered(), "none for a while: the writer may be off");
+        f.getSimulationStatus(new KeyValue(SIM));
+        assertTrue(f.watched().containsKey(new KeyValue(SIM)), "so a running simulation is followed by polling again");
+    }
+
+    @Test
+    public void aJobQueryThatFailsOnALaterPageFallsBackToRpcAndDropsThePartialRows() throws Exception {
+        v2.jobPages.add(new SimulationJobPage(List.of(jobRow(SIM, 0, JobState.RUNNING), jobRow(SIM, 1, JobState.RUNNING)), "c2"));
+        v2.jobPages.add(transportFailure());
+        SimpleJobStatus[] rows = facadeWithCaller().getSimpleJobStatus(dialogQuery(200));
+        assertEquals(0, rows.length, "RPC's answer, not page 1 of v2's");
+        assertEquals(List.of("jobs"), rpc.calls);
+        assertEquals(2, v2.v2Calls().size());
     }
 
     // ------------------------------------------------------------------ start
