@@ -389,6 +389,10 @@ claim.
 - **#13 for non-owners** lists only readable versions; `unreadableCount` is given only to the owner (who needs it
   to know why a delete is refused) and admins. _Step 5 default:_ so is `hasUnlinkedReferences` (null for anyone
   else), because for another reader it would tell "only rows I cannot see" from "no rows".
+- **Page shape for non-owners.** For a caller who is neither the object's owner nor an admin, a page of #13 can end
+  before `limit` because of the bounded scan (§2.8). The page shape can therefore indicate that rows the caller
+  cannot read exist in that window, but never their names, keys or owners. Accepted by the lead architect on
+  2026-12-01 as a property of bounded paging.
 - **#14 is owner-only**, like field data itself (#2279 DM-17: field data has no sharing in storage).
 
 ### 2.6 Sharing: semantics of `PUT …/access`
@@ -540,6 +544,10 @@ owner-publish for released clients until RPC retires (Phases 7–8).
     for, even none, and still carry a `nextCursor`. Each read of the query asks for the rest of the budget plus one row,
     and rows past a full page are not examined, so a request usually reads the query once (twice at most when a read
     ends exactly at the budget), however many rows are hidden (`ReferencingDocumentsResourceTest` counts the reads).
+  - **What a short page shows.** For a caller who is neither the object's owner nor an admin, a page that ends before
+    `limit` with a `nextCursor` indicates that rows the caller cannot read exist in that window; it never gives their
+    names, keys or owners (`unreadableCount` and `hasUnlinkedReferences` stay null for that caller). Accepted by the
+    lead architect on 2026-12-01 as a property of bounded paging (§2.5).
   - **The cursor** is the last *examined* row's key. It leaves the server
     sealed (`org.vcell.restq.v2.CursorCodec`: AES-256-GCM, a fresh nonce, bound to the listing, i.e. the object kind
     and key): opaque and integrity-protected, so a cursor that this deployment did not issue for this listing is `400
@@ -806,6 +814,7 @@ _Built (step 2b, #2350):_ `AccessPolicy.canReadGeometry` and
 - **Image:** no document links an image directly. It is readable by its own access; through a geometry that uses it
   (`vc_geometry.imageRef`), readable by that geometry's own access; or through a readable document version → geometry
   → image. The geometry branch follows the legacy server, which loads a readable geometry's image unchecked.
+  _Confirmed by the lead architect, 2026-12-01_ (style §10.4).
 - **Cross-owner:** a readable document makes the geometry it links, and that geometry's image, readable whoever owns
   them (style §10.4: reach is through the document version).
 - **Admins and anonymous callers** are handled as for documents. A `vc_group` row for group 1 grants nothing; the
