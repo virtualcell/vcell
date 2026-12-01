@@ -1625,6 +1625,29 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
     }
 
     /**
+     * The ACCEPTED START request of simulation {@code simKey} that made run {@code runID} (any site), or null.
+     * vcell-rest's v2 stop reads it to tell a run made by a start it could not cancel (#2321).
+     */
+    public SimRunRequest getAcceptedStartOfRun(KeyValue simKey, int runID, boolean bEnableRetry) throws SQLException, DataAccessException{
+        Object lock = new Object();
+        Connection con = conFactory.getConnection(lock);
+        try {
+            return runRequestDB.getAcceptedStartOfRun(con, simKey, runID);
+        } catch(Throwable e){
+            lg.error("failure in getAcceptedStartOfRun()", e);
+            if(bEnableRetry && isBadConnection(con)){
+                conFactory.failed(con, lock);
+                return getAcceptedStartOfRun(simKey, runID, false);
+            } else {
+                handle_DataAccessException_SQLException(e);
+                return null; // never gets here
+            }
+        } finally {
+            conFactory.release(con, lock);
+        }
+    }
+
+    /**
      * Records sched's decision with a conditional update on {@code state = 'PENDING'}. Safe to retry: a second
      * attempt changes nothing, and it reports true when the first one did write this decision (a lost commit reply).
      *

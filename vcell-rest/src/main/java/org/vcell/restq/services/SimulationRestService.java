@@ -335,6 +335,11 @@ public class SimulationRestService {
         return adminDBTopLevel.getNewestSimRunRequestOfSimulation(simKey, true);
     }
 
+    /** The ACCEPTED START request of the simulation that made run {@code runID} (any site), or null if there is none. */
+    public SimRunRequest getAcceptedStartOfRun(KeyValue simKey, int runID) throws DataAccessException, SQLException {
+        return adminDBTopLevel.getAcceptedStartOfRun(simKey, runID, true);
+    }
+
     /** The request with this id, or null. */
     public SimRunRequest getRunRequest(KeyValue requestKey) throws DataAccessException, SQLException {
         return adminDBTopLevel.getSimRunRequest(requestKey, true);
