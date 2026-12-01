@@ -7,7 +7,7 @@ Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **request_id** | **str** | The request. | 
 **simulation_id** | **str** | The simulation named in the request. | 
-**data_simulation_id** | **str** | The simulation the request was recorded on, which holds the runs: the named simulation, or the parent it was saved as equivalent to (its parentSimRef) when both have the same owner. | 
+**data_simulation_id** | **str** | The simulation the request was recorded on, which holds the runs: the named simulation (always, for a start), or the parent it was saved as equivalent to (its parentSimRef) when both have the same owner and the named simulation has never been started. | 
 **kind** | [**RunRequestKind**](RunRequestKind.md) |  | 
 **state** | [**RunRequestState**](RunRequestState.md) |  | 
 **run_id** | **str** | For an accepted start, the run it created; for a stop, the run to stop. Otherwise null. | [optional] 

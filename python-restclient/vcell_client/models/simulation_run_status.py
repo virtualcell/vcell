@@ -34,7 +34,7 @@ class SimulationRunStatus(BaseModel):
     The run status of one simulation: the state of its latest run, or 'never-ran'.
     """ # noqa: E501
     simulation_id: StrictStr = Field(description="The simulation, as the request names it or the document links it.", alias="simulationId")
-    data_simulation_id: StrictStr = Field(description="The simulation that holds the runs and results: the named simulation, or the parent it was saved as equivalent to (its parentSimRef) when both have the same owner. Read the results with this id.", alias="dataSimulationId")
+    data_simulation_id: StrictStr = Field(description="The simulation that holds the runs and results: the named simulation, or, while the named simulation has never been started, the parent it was saved as equivalent to (its parentSimRef) when both have the same owner. Read the results with this id.", alias="dataSimulationId")
     state: SimulationState
     detail: Optional[StrictStr] = Field(default=None, description="The status message of the job that decided the state, safe to show to a user; null when the simulation never ran.")
     has_data: StrictBool = Field(description="True once the latest run has results that can be read.", alias="hasData")

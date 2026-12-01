@@ -6324,8 +6324,9 @@ components:
           type: string
         dataSimulationId:
           description: "The simulation that holds the runs and results: the named\
-            \ simulation, or the parent it was saved as equivalent to (its parentSimRef)\
-            \ when both have the same owner. Read the results with this id."
+            \ simulation, or, while the named simulation has never been started, the\
+            \ parent it was saved as equivalent to (its parentSimRef) when both have\
+            \ the same owner. Read the results with this id."
           example: "301234500"
           type: string
         runId:
@@ -6403,8 +6404,9 @@ components:
           type: string
         dataSimulationId:
           description: "The simulation the request was recorded on, which holds the\
-            \ runs: the named simulation, or the parent it was saved as equivalent\
-            \ to (its parentSimRef) when both have the same owner."
+            \ runs: the named simulation (always, for a start), or the parent it was\
+            \ saved as equivalent to (its parentSimRef) when both have the same owner\
+            \ and the named simulation has never been started."
           example: "301234500"
           type: string
         kind:
@@ -6463,8 +6465,9 @@ components:
           type: string
         dataSimulationId:
           description: "The simulation that holds the runs and results: the named\
-            \ simulation, or the parent it was saved as equivalent to (its parentSimRef)\
-            \ when both have the same owner. Read the results with this id."
+            \ simulation, or, while the named simulation has never been started, the\
+            \ parent it was saved as equivalent to (its parentSimRef) when both have\
+            \ the same owner. Read the results with this id."
           example: "301234500"
           type: string
         state:

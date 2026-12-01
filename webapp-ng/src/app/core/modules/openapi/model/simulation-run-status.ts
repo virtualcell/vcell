@@ -22,7 +22,7 @@ export interface SimulationRunStatus {
      */
     simulationId: string;
     /**
-     * The simulation that holds the runs and results: the named simulation, or the parent it was saved as equivalent to (its parentSimRef) when both have the same owner. Read the results with this id.
+     * The simulation that holds the runs and results: the named simulation, or, while the named simulation has never been started, the parent it was saved as equivalent to (its parentSimRef) when both have the same owner. Read the results with this id.
      */
     dataSimulationId: string;
     state: SimulationState;

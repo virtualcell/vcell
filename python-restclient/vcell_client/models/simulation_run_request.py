@@ -36,7 +36,7 @@ class SimulationRunRequest(BaseModel):
     """ # noqa: E501
     request_id: StrictStr = Field(description="The request.", alias="requestId")
     simulation_id: StrictStr = Field(description="The simulation named in the request.", alias="simulationId")
-    data_simulation_id: StrictStr = Field(description="The simulation the request was recorded on, which holds the runs: the named simulation, or the parent it was saved as equivalent to (its parentSimRef) when both have the same owner.", alias="dataSimulationId")
+    data_simulation_id: StrictStr = Field(description="The simulation the request was recorded on, which holds the runs: the named simulation (always, for a start), or the parent it was saved as equivalent to (its parentSimRef) when both have the same owner and the named simulation has never been started.", alias="dataSimulationId")
     kind: RunRequestKind
     state: RunRequestState
     run_id: Optional[StrictStr] = Field(default=None, description="For an accepted start, the run it created; for a stop, the run to stop. Otherwise null.", alias="runId")

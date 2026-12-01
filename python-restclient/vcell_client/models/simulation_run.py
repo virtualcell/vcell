@@ -34,7 +34,7 @@ class SimulationRun(BaseModel):
     One run of a simulation: the jobs one start created, one per point of its parameter scan.
     """ # noqa: E501
     simulation_id: StrictStr = Field(description="The simulation, as the request names it or the document links it.", alias="simulationId")
-    data_simulation_id: StrictStr = Field(description="The simulation that holds the runs and results: the named simulation, or the parent it was saved as equivalent to (its parentSimRef) when both have the same owner. Read the results with this id.", alias="dataSimulationId")
+    data_simulation_id: StrictStr = Field(description="The simulation that holds the runs and results: the named simulation, or, while the named simulation has never been started, the parent it was saved as equivalent to (its parentSimRef) when both have the same owner. Read the results with this id.", alias="dataSimulationId")
     run_id: StrictStr = Field(description="The run, unique within the simulation.", alias="runId")
     owner_id: StrictStr = Field(description="The simulation's owner, who started the run.", alias="ownerId")
     owner_name: StrictStr = Field(description="The owner's user name.", alias="ownerName")

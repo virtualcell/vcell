@@ -6,7 +6,7 @@ One run of a simulation: the jobs one start created, one per point of its parame
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **simulation_id** | **str** | The simulation, as the request names it or the document links it. | 
-**data_simulation_id** | **str** | The simulation that holds the runs and results: the named simulation, or the parent it was saved as equivalent to (its parentSimRef) when both have the same owner. Read the results with this id. | 
+**data_simulation_id** | **str** | The simulation that holds the runs and results: the named simulation, or, while the named simulation has never been started, the parent it was saved as equivalent to (its parentSimRef) when both have the same owner. Read the results with this id. | 
 **run_id** | **str** | The run, unique within the simulation. | 
 **owner_id** | **str** | The simulation&#39;s owner, who started the run. | 
 **owner_name** | **str** | The owner&#39;s user name. | 
