@@ -39,7 +39,7 @@ public class ButtonRowLayout implements LayoutManager {
 		this.stretching = component;
 	}
 
-	/** A row led by a "Search" label and its field, which stretches to fill its line, then these buttons. */
+	/** A row of these buttons, then a "Search" label and its field, which stretches to fill its line. */
 	public static JPanel withSearch(List<? extends JComponent> buttons, JComponent searchField) {
 		ButtonRowLayout layout = new ButtonRowLayout(8, 220);
 		JPanel row = new JPanel(layout);
@@ -49,8 +49,8 @@ public class ButtonRowLayout implements LayoutManager {
 		label.setLabelFor(searchField);
 		search.add(label, java.awt.BorderLayout.WEST);
 		search.add(searchField, java.awt.BorderLayout.CENTER);
-		row.add(search); // first: what's looked for, before what's done to it
 		for (JComponent button : buttons) row.add(button);
+		row.add(search); // last: it takes the spare width, and wraps to a line of its own when the buttons leave too little
 		layout.setStretching(search);
 		row.setBorder(javax.swing.BorderFactory.createEmptyBorder(4, 4, 4, 4));
 		return row;
