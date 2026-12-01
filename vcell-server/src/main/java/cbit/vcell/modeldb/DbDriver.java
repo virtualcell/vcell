@@ -75,33 +75,181 @@ public abstract class DbDriver {
         this.keyFactory = keyFactory;
     }
 
-    public static void publishDirectly(Connection con, KeyValue[] publishTheseBiomodels, KeyValue[] publishTheseMathmodels, User user, DatabaseSyntax databaseSyntax) throws SQLException, DataAccessException{
+    /**
+     * A curator's publish of a publication's BioModel and MathModel versions: v1 {@code PUT /api/v1/publications/{id}/publish}
+     * and the legacy v0 publication resource (docs/api-v2-database-families-design.md §2.7, "The curator path", Q-2).
+     * The caller must hold {@code publicationEditors} in the database; {@link #publishVersions} then publishes. The
+     * caller's transaction ({@code DBTopLevel.publishDirectly}) commits it all or rolls it all back.
+     */
+    public static void publishDirectly(Connection con, KeyValue publicationKey, KeyValue[] publishTheseBiomodels, KeyValue[] publishTheseMathmodels, User user, DatabaseSyntax databaseSyntax) throws SQLException, DataAccessException{
         TreeMap<SpecialUser.SPECIAL_CLAIM, TreeMap<User, String>> specialUsers = getSpecialUsers(user, con, databaseSyntax);
         TreeMap<User, String> usersAllowedToModifyPublications = specialUsers.get(SpecialUser.SPECIAL_CLAIM.publicationEditors);
         if(usersAllowedToModifyPublications == null || !usersAllowedToModifyPublications.containsKey(user)){
-            throw new DataAccessException("User " + user.getName() + " does not have permission to publish directly");
+            throw new PermissionException("User " + user.getName() + " does not have permission to publish directly");
         }
-        if(publishTheseBiomodels != null && publishTheseBiomodels.length > 0){
-            String sql = "UPDATE " + BioModelTable.table.getTableName() +
-                    " SET " + BioModelTable.table.privacy.getUnqualifiedColName() + "=" + GroupAccess.GROUPACCESS_ALL.toString() +
-                    " WHERE " + BioModelTable.table.id.getUnqualifiedColName() + " IN (" + StringUtils.join(publishTheseBiomodels, ',') + ")";
-            if(lg.isTraceEnabled()) lg.trace(sql);
-            updateCleanSQL(con, sql);
-            sql = "UPDATE " + BioModelTable.table.getTableName() + " SET " + BioModelTable.table.versionFlag.getUnqualifiedColName() + "=" + VersionFlag.Published.getIntValue() +
-                    " WHERE " + BioModelTable.table.id.getUnqualifiedColName() + " IN (" + StringUtils.join(publishTheseBiomodels, ',') + ")";
-            if(lg.isTraceEnabled()) lg.trace(sql);
-            updateCleanSQL(con, sql);
+        publishVersions(con, publicationKey, publishTheseBiomodels, publishTheseMathmodels);
+    }
+
+    /**
+     * Publishes the listed versions of a publication, all or nothing (design §2.7, steps 2-5):
+     * <ol>
+     * <li>every key must be linked to the publication ({@code vc_publicationmodellink}); any other key refuses the
+     * whole request;</li>
+     * <li>every version must be archived (or already published) and public; any that is not refuses the whole
+     * request, with a message naming each version and what it lacks;</li>
+     * <li>each version's {@code UPDATE} carries the same precondition ({@code privacy = 0 AND versionFlag IN
+     * (Archived, Published)}) and must change exactly one row: a version made private or un-archived after the check
+     * refuses the request (thrown, so the caller rolls everything back);</li>
+     * <li>each version's cached VCML row is deleted (docs/database-design-patterns.md, "Cached VCML").</li>
+     * </ol>
+     * Only {@code versionFlag} is written: {@code privacy} already has to be public. Nothing is committed here; on a
+     * {@link DataAccessException} the caller rolls back. Values are bind parameters, and versions are updated in key
+     * order, so two publishes lock rows in the same order.
+     *
+     * @throws ObjectNotFoundException if there is no such publication
+     * @throws PublishRefusedException if any version is refused (the caller must then commit nothing)
+     */
+    static void publishVersions(Connection con, KeyValue publicationKey, KeyValue[] publishTheseBiomodels, KeyValue[] publishTheseMathmodels) throws SQLException, DataAccessException{
+        if(publicationKey == null){
+            throw new IllegalArgumentException("publication key is required");
         }
-        if(publishTheseMathmodels != null && publishTheseMathmodels.length > 0){
-            String sql = "UPDATE " + MathModelTable.table.getTableName() +
-                    " SET " + MathModelTable.table.privacy.getUnqualifiedColName() + "=" + GroupAccess.GROUPACCESS_ALL.toString() +
-                    " WHERE " + MathModelTable.table.id.getUnqualifiedColName() + " IN (" + StringUtils.join(publishTheseMathmodels, ',') + ")";
-            if(lg.isTraceEnabled()) lg.trace(sql);
-            updateCleanSQL(con, sql);
-            sql = "UPDATE " + MathModelTable.table.getTableName() + " SET " + MathModelTable.table.versionFlag.getUnqualifiedColName() + "=" + VersionFlag.Published.getIntValue() +
-                    " WHERE " + MathModelTable.table.id.getUnqualifiedColName() + " IN (" + StringUtils.join(publishTheseMathmodels, ',') + ")";
-            if(lg.isTraceEnabled()) lg.trace(sql);
-            updateCleanSQL(con, sql);
+        long pubKey = new BigDecimal(publicationKey.toString()).longValueExact();
+        TreeSet<Long> linkedBioModels = new TreeSet<>();
+        TreeSet<Long> linkedMathModels = new TreeSet<>();
+        readPublicationModelLinks(con, pubKey, linkedBioModels, linkedMathModels);
+
+        List<String> refusals = new ArrayList<>();
+        TreeSet<Long> bioModels = keysLinkedToPublication("BioModel", publishTheseBiomodels, linkedBioModels, pubKey, refusals);
+        TreeSet<Long> mathModels = keysLinkedToPublication("MathModel", publishTheseMathmodels, linkedMathModels, pubKey, refusals);
+        refuseIfAny(pubKey, refusals);
+
+        for(long key : bioModels){
+            checkPublishable(con, BioModelTable.table, "BioModel", key, refusals);
+        }
+        for(long key : mathModels){
+            checkPublishable(con, MathModelTable.table, "MathModel", key, refusals);
+        }
+        refuseIfAny(pubKey, refusals);
+
+        for(long key : bioModels){
+            publishVersion(con, BioModelTable.table, "BioModel", key,
+                    BioModelXMLTable.table.getTableName(), BioModelXMLTable.table.bioModelRef.getUnqualifiedColName());
+        }
+        for(long key : mathModels){
+            publishVersion(con, MathModelTable.table, "MathModel", key,
+                    MathModelXMLTable.table.getTableName(), MathModelXMLTable.table.mathModelRef.getUnqualifiedColName());
+        }
+    }
+
+    /** The BioModel and MathModel keys linked to a publication; {@link ObjectNotFoundException} if there is no such publication. */
+    private static void readPublicationModelLinks(Connection con, long pubKey, Set<Long> bioModels, Set<Long> mathModels) throws SQLException, ObjectNotFoundException{
+        String pubSql = "SELECT COUNT(*) FROM " + PublicationTable.table.getTableName()
+                + " WHERE " + PublicationTable.table.id.getUnqualifiedColName() + " = ?";
+        try(PreparedStatement ps = con.prepareStatement(pubSql)){
+            ps.setLong(1, pubKey);
+            try(ResultSet rs = ps.executeQuery()){
+                if(!rs.next() || rs.getInt(1) == 0){
+                    throw new ObjectNotFoundException("publication " + pubKey + " not found");
+                }
+            }
+        }
+        PublicationModelLinkTable link = PublicationModelLinkTable.table;
+        String linkSql = "SELECT " + link.bioModelRef.getUnqualifiedColName() + ", " + link.mathModelRef.getUnqualifiedColName()
+                + " FROM " + link.getTableName() + " WHERE " + link.pubRef.getUnqualifiedColName() + " = ?";
+        try(PreparedStatement ps = con.prepareStatement(linkSql)){
+            ps.setLong(1, pubKey);
+            try(ResultSet rs = ps.executeQuery()){
+                while(rs.next()){
+                    long bm = rs.getLong(1);
+                    if(!rs.wasNull()) bioModels.add(bm);
+                    long mm = rs.getLong(2);
+                    if(!rs.wasNull()) mathModels.add(mm);
+                }
+            }
+        }
+    }
+
+    /** The requested keys, without duplicates and in key order; a key not linked to the publication adds a refusal. */
+    private static TreeSet<Long> keysLinkedToPublication(String typeName, KeyValue[] requested, Set<Long> linked, long pubKey, List<String> refusals){
+        TreeSet<Long> keys = new TreeSet<>();
+        if(requested == null){
+            return keys;
+        }
+        for(KeyValue key : requested){
+            Long value = null;
+            try {
+                value = (key == null) ? null : new BigDecimal(key.toString()).longValueExact();
+            } catch(ArithmeticException e){
+                // beyond any stored key, so never linked
+            }
+            if(value == null || !linked.contains(value)){
+                refusals.add(typeName + " " + key + " is not linked to publication " + pubKey);
+            } else {
+                keys.add(value);
+            }
+        }
+        return keys;
+    }
+
+    /** Adds a refusal unless the version exists, is public, and is archived or already published. */
+    private static void checkPublishable(Connection con, VersionTable vTable, String typeName, long key, List<String> refusals) throws SQLException{
+        String sql = "SELECT " + vTable.name.getUnqualifiedColName() + ", " + vTable.privacy.getUnqualifiedColName() + ", "
+                + vTable.versionFlag.getUnqualifiedColName() + " FROM " + vTable.getTableName()
+                + " WHERE " + vTable.id.getUnqualifiedColName() + " = ?";
+        try(PreparedStatement ps = con.prepareStatement(sql)){
+            ps.setLong(1, key);
+            try(ResultSet rs = ps.executeQuery()){
+                if(!rs.next()){
+                    refusals.add(typeName + " " + key + " does not exist");
+                    return;
+                }
+                String name = rs.getString(1);
+                long privacy = rs.getLong(2);   // a group id comes from the key sequence: beyond int range
+                int flag = rs.getInt(3);
+                List<String> lacks = new ArrayList<>();
+                if(flag != VersionFlag.Archived.getIntValue() && flag != VersionFlag.Published.getIntValue()){
+                    lacks.add("is not archived (its owner archives it)");
+                }
+                if(privacy != GroupAccess.GROUPACCESS_ALL.longValue()){
+                    lacks.add("is not public (its owner shares it with everyone)");
+                }
+                if(!lacks.isEmpty()){
+                    refusals.add(typeName + " \"" + name + "\" (" + key + ") " + String.join(" and ", lacks));
+                }
+            }
+        }
+    }
+
+    /**
+     * Sets one version's flag to published, only while it is still public and archived or published (the
+     * precondition is in the {@code UPDATE} itself), and deletes its cached VCML row. Any row count but one means the
+     * version changed after {@link #checkPublishable} read it: thrown, so the caller rolls the whole publish back.
+     */
+    private static void publishVersion(Connection con, VersionTable vTable, String typeName, long key, String xmlTableName, String xmlRefColName) throws SQLException, DataAccessException{
+        int changed = updateBoundSQL(con, publishVersionSql(vTable), UpdateExpectation.ROW_UPDATE_IS_POSSIBLE,
+                VersionFlag.Published.getIntValue(), key, GroupAccess.GROUPACCESS_ALL.intValue(),
+                VersionFlag.Archived.getIntValue(), VersionFlag.Published.getIntValue());
+        if(changed != 1){
+            throw new PublishRefusedException("Cannot publish: " + typeName + " " + key + " was changed (made private, un-archived"
+                    + " or deleted) while it was being published; nothing was published, try again");
+        }
+        String sql = "DELETE FROM " + xmlTableName + " WHERE " + xmlRefColName + " = ?";
+        updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_POSSIBLE, key);
+    }
+
+    /** {@code UPDATE <table> SET versionFlag = ? WHERE id = ? AND privacy = ? AND versionFlag IN (?, ?)}. */
+    static String publishVersionSql(VersionTable vTable){
+        return "UPDATE " + vTable.getTableName() + " SET " + vTable.versionFlag.getUnqualifiedColName() + " = ?"
+                + " WHERE " + vTable.id.getUnqualifiedColName() + " = ?"
+                + " AND " + vTable.privacy.getUnqualifiedColName() + " = ?"
+                + " AND " + vTable.versionFlag.getUnqualifiedColName() + " IN (?, ?)";
+    }
+
+    private static void refuseIfAny(long pubKey, List<String> refusals) throws PublishRefusedException{
+        if(!refusals.isEmpty()){
+            throw new PublishRefusedException("Cannot publish the models of publication " + pubKey + "; nothing was published."
+                    + " A curator publishes only versions linked to the publication (saved with it) that their owners have"
+                    + " archived and made public: " + String.join("; ", refusals));
         }
     }
     
@@ -2055,14 +2203,12 @@ public abstract class DbDriver {
             }
         }
         //Update the vTable to point to the new Group
-        String set = vTable.privacy.getUnqualifiedColName() + " = " + updatedGroupID;
-        String cond = vTable.id.getQualifiedColName() + " = " + vKey;
-        //" AND " + vTable.ownerRef.getQualifiedColName() + " = " + owner.getID();
-        sql = DatabasePolicySQL.enforceOwnershipUpdate(owner, vTable, set, cond);
-//lg.info(sql);
-        int numRowsProcessed = updateCleanSQL(con, sql);
+        // the flag condition: a version published since permissionInit read it is not changed (a curator's publish
+        // between the read and this update); docs/database-design-patterns.md, "Cached VCML"
+        int numRowsProcessed = updatePrivacyUnlessPublished(con, owner, vTable, vKey, updatedGroupID);
 
         if(numRowsProcessed != 1){
+            refuseIfPublished(con, vTable, vKey);
             //
             // check if update failed
             //
@@ -2184,14 +2330,12 @@ public abstract class DbDriver {
             }
         }
         //
-        String set = vTable.privacy.getUnqualifiedColName() + " = " + updatedGroupID;
-        String cond = vTable.id.getQualifiedColName() + " = " + vKey;
-        //" AND " + vTable.ownerRef.getQualifiedColName() + " = " + owner.getID();
-        sql = DatabasePolicySQL.enforceOwnershipUpdate(owner, vTable, set, cond);
-//lg.info(sql);
-        int numRowsProcessed = updateCleanSQL(con, sql);
+        // the flag condition: a version published since permissionInit read it is not changed (a curator's publish
+        // between the read and this update); docs/database-design-patterns.md, "Cached VCML"
+        int numRowsProcessed = updatePrivacyUnlessPublished(con, owner, vTable, vKey, updatedGroupID);
 
         if(numRowsProcessed != 1){
+            refuseIfPublished(con, vTable, vKey);
             //
             // check if update failed, or just already updated
             //
@@ -2222,12 +2366,11 @@ public abstract class DbDriver {
 
         BigDecimal updatedGroupID = GroupAccess.GROUPACCESS_NONE;
         VersionTable vTable = VersionTable.getVersionTable(vType);
-        String set = vTable.privacy.getUnqualifiedColName() + " = " + updatedGroupID;
-        String cond = vTable.id.getQualifiedColName() + " = " + vKey;
-        String sql = DatabasePolicySQL.enforceOwnershipUpdate(owner, vTable, set, cond);
-//lg.info(sql);
-        int numRowsProcessed = updateCleanSQL(con, sql);
+        // the flag condition: a version published since permissionInit read it is not changed (a curator's publish
+        // between the read and this update); docs/database-design-patterns.md, "Cached VCML"
+        int numRowsProcessed = updatePrivacyUnlessPublished(con, owner, vTable, vKey, updatedGroupID);
         if(numRowsProcessed != 1){
+            refuseIfPublished(con, vTable, vKey);
             //
             // check if update failed, or just already updated
             //
@@ -2258,13 +2401,11 @@ public abstract class DbDriver {
 
         BigDecimal updatedGroupID = GroupAccess.GROUPACCESS_ALL;
         VersionTable vTable = VersionTable.getVersionTable(vType);
-        String set = vTable.privacy.getUnqualifiedColName() + " = " + updatedGroupID;
-        String cond = vTable.id.getQualifiedColName() + " = " + vKey;
-        //" AND " + vTable.ownerRef.getQualifiedColName() + " = " + owner.getID();
-        String sql = DatabasePolicySQL.enforceOwnershipUpdate(owner, vTable, set, cond);
-//lg.info(sql);
-        int numRowsProcessed = updateCleanSQL(con, sql);
+        // the flag condition: a version published since permissionInit read it is not changed (a curator's publish
+        // between the read and this update); docs/database-design-patterns.md, "Cached VCML"
+        int numRowsProcessed = updatePrivacyUnlessPublished(con, owner, vTable, vKey, updatedGroupID);
         if(numRowsProcessed != 1){
+            refuseIfPublished(con, vTable, vKey);
             //
             // check if update failed, or just already updated
             //
@@ -2466,6 +2607,36 @@ public abstract class DbDriver {
         return bNameUsed;
     }
 
+
+    /**
+     * The sharing calls' final write ({@code groupSetPrivate}, {@code groupSetPublic}, {@code groupAddUser},
+     * {@code groupRemoveUser}): sets the version's {@code privacy} unless it is published by now. {@code permissionInit}
+     * refuses a published version at read time; this condition closes the race with a curator's publish between that
+     * read and this update, so a version never ends up published and not public. Bind parameters.
+     *
+     * @return the number of rows changed: 1, or 0 if the version is published (or not the owner's, or gone)
+     */
+    static int updatePrivacyUnlessPublished(Connection con, User owner, VersionTable vTable, KeyValue vKey, BigDecimal privacy) throws SQLException{
+        String set = vTable.privacy.getUnqualifiedColName() + " = ?";
+        String cond = vTable.id.getQualifiedColName() + " = ? AND " + vTable.versionFlag.getQualifiedColName() + " <> ?";
+        String sql = DatabasePolicySQL.enforceOwnershipUpdate(owner, vTable, set, cond);
+        return updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_EXPECTED,
+                privacy, new BigDecimal(vKey.toString()).longValueExact(), VersionFlag.Published.getIntValue());
+    }
+
+    /** After a sharing update changed no row: if the version is published by now, the refusal {@code permissionInit} gives. */
+    private static void refuseIfPublished(Connection con, VersionTable vTable, KeyValue vKey) throws SQLException, DataAccessException{
+        String sql = "SELECT " + vTable.versionFlag.getUnqualifiedColName() + " FROM " + vTable.getTableName()
+                + " WHERE " + vTable.id.getUnqualifiedColName() + " = ?";
+        try(PreparedStatement ps = con.prepareStatement(sql)){
+            ps.setLong(1, new BigDecimal(vKey.toString()).longValueExact());
+            try(ResultSet rs = ps.executeQuery()){
+                if(rs.next() && rs.getInt(1) == VersionFlag.Published.getIntValue()){
+                    throw new DataAccessException("Cannot change permission of PUBLISHED documents");
+                }
+            }
+        }
+    }
 
     private static Version permissionInit(Connection con, DatabaseSyntax dbSyntax, VersionableType vType, KeyValue vKey, User user) throws DataAccessException, SQLException{
 

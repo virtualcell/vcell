@@ -646,6 +646,21 @@ against the version tables (`getVersionableInfos`).
   current), added in #2351; RPC `curate` and v2's `PUT …/curation-status` share it, and v2 answers a lost race by the
   state now stored (`archived`: 200; `published`: 409 `curation-transition`). Tests: `DocumentCurationRowSqlTest`
   (`Oracle_IT`, Oracle and PostgreSQL) and the race tests of `CurationStatusResourceTest` (PostgreSQL).
+- **The curator's publish follows both rules** (`DbDriver.publishDirectly`, v1 `PUT /api/v1/publications/{id}/publish`
+  and the legacy v0 publication resource; API v2 step 4b). Its precondition, not a single value read, is the
+  condition: per version, `UPDATE … SET versionFlag = Published WHERE id = ? AND privacy = 0 AND versionFlag IN
+  (Archived, Published)`, one row expected, then the version's XML row is deleted; a version made private or
+  un-archived after the check matches no row, and the whole publish (every version's update and delete) rolls back
+  in `DBTopLevel.publishDirectly`'s transaction. It writes `versionFlag` only, never `privacy`. Tests:
+  `PublishDirectlySqlTest` (`Oracle_IT`, Oracle and PostgreSQL) and `PublishModelsTest` (PostgreSQL, with the race).
+- **A check done at read time is repeated in the `UPDATE`.** The RPC sharing calls (`DbDriver.groupSetPrivate`,
+  `groupSetPublic`, `groupAddUser`, `groupRemoveUser`) refuse a published version in `permissionInit`; their final
+  `UPDATE … SET privacy` also carries `AND versionFlag <> Published` (`updatePrivacyUnlessPublished`, bind
+  parameters) and checks the row count, so an owner's sharing change that loses the race to a curator's publish is
+  refused ("Cannot change permission of PUBLISHED documents") instead of leaving the version published and not
+  public. Tests: `SharingPublishRaceTest` (PostgreSQL) and `PublishDirectlySqlTest` (`Oracle_IT`).
+- **`privacy` is a group id from the key sequence**: read it as a long (or `BigDecimal`), never an int, which can
+  wrap a group id to 0 (public).
 
 ### Event log (vc_eventlog)
 

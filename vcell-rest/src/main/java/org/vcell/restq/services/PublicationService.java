@@ -27,8 +27,8 @@ public class PublicationService {
 		this.databaseServerImpl = new DatabaseServerImpl(connectionFactory, connectionFactory.getKeyFactory());
 	}
 
-	public void publishDirectly(KeyValue[] publishTheseBiomodels, KeyValue[] publishTheseMathmodels, User user) throws SQLException, DataAccessException {
-		databaseServerImpl.publishDirectly(publishTheseBiomodels, publishTheseMathmodels, user);
+	public void publishDirectly(KeyValue publicationKey, KeyValue[] publishTheseBiomodels, KeyValue[] publishTheseMathmodels, User user) throws SQLException, DataAccessException {
+		databaseServerImpl.publishDirectly(publicationKey, publishTheseBiomodels, publishTheseMathmodels, user);
 	}
 
 	public KeyValue savePublication(Publication publication, User vcellUser) throws SQLException, DataAccessException{
