@@ -4,6 +4,7 @@ import java.time.DateTimeException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
@@ -79,12 +80,12 @@ public final class ReferencingDocumentQueryMapper {
         if (position.documentId() < 1 || position.applicationId() < 0) {
             throw new IllegalArgumentException("keys are positive (application 0 for a MathModel)");
         }
-        return CURSOR_VERSION + "|" + position.savedAt().format(DATE) + "|" + String.format("%019d", position.documentId())
-                + "|" + String.format("%019d", position.applicationId());
+        return CURSOR_VERSION + "|" + position.savedAt().format(DATE) + "|" + String.format(Locale.ROOT, "%019d", position.documentId())
+                + "|" + String.format(Locale.ROOT, "%019d", position.applicationId());
     }
 
     private static final java.time.format.DateTimeFormatter DATE =
-            java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSSSSS")
+            java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSSSSS", Locale.ROOT)
                     .withResolverStyle(java.time.format.ResolverStyle.STRICT);
     /** The only form {@link #decodeCursor} accepts. */
     private static final Pattern FORM = Pattern.compile(

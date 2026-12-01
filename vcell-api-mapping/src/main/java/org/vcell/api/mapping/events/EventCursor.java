@@ -1,6 +1,7 @@
 package org.vcell.api.mapping.events;
 
 import java.time.Instant;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -45,7 +46,7 @@ public final class EventCursor {
         if (millis < 0) {
             throw new IllegalArgumentException("issue time before 1970: " + issuedAt);
         }
-        return VERSION + "|" + String.format("%019d", lastId) + "|" + String.format("%019d", millis);
+        return VERSION + "|" + String.format(Locale.ROOT, "%019d", lastId) + "|" + String.format(Locale.ROOT, "%019d", millis);
     }
 
     /**
