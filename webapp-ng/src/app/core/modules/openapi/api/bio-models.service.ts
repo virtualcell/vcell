@@ -21,6 +21,8 @@ import { Observable }                                        from 'rxjs';
 // @ts-ignore
 import { CurationStatus } from '../model/curation-status';
 // @ts-ignore
+import { DocumentGeometries } from '../model/document-geometries';
+// @ts-ignore
 import { Problem } from '../model/problem';
 
 // @ts-ignore
@@ -151,6 +153,72 @@ export class BioModelsService implements BioModelsServiceInterface {
 
         let localVarPath = `/api/v2/biomodels/${this.configuration.encodeParam({name: "bioModelId", value: bioModelId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/curation-status`;
         return this.httpClient.request<CurationStatus>('get', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
+     * List a BioModel\&#39;s geometries
+     * Returns the spatial geometry of each application of this BioModel version, in the document\&#39;s order: the application\&#39;s name, the geometry\&#39;s id and name, and its dimension (1 to 3). Applications without a spatial geometry are not listed, so a BioModel with none gives an empty list. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+     * @param bioModelId The BioModel version.
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public listBioModelGeometries(bioModelId: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<DocumentGeometries>;
+    public listBioModelGeometries(bioModelId: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<DocumentGeometries>>;
+    public listBioModelGeometries(bioModelId: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<DocumentGeometries>>;
+    public listBioModelGeometries(bioModelId: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (bioModelId === null || bioModelId === undefined) {
+            throw new Error('Required parameter bioModelId was null or undefined when calling listBioModelGeometries.');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/json',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/biomodels/${this.configuration.encodeParam({name: "bioModelId", value: bioModelId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/geometries`;
+        return this.httpClient.request<DocumentGeometries>('get', `${this.configuration.basePath}${localVarPath}`,
             {
                 context: localVarHttpContext,
                 responseType: <any>responseType_,

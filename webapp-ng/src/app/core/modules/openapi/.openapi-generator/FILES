@@ -14,6 +14,10 @@ api/export-resource.service.ts
 api/export-resource.serviceInterface.ts
 api/field-data-resource.service.ts
 api/field-data-resource.serviceInterface.ts
+api/field-data.service.ts
+api/field-data.serviceInterface.ts
+api/geometries.service.ts
+api/geometries.serviceInterface.ts
 api/geometry-resource.service.ts
 api/geometry-resource.serviceInterface.ts
 api/hello-world.service.ts
@@ -72,6 +76,9 @@ model/curve-selection-info.ts
 model/curve.ts
 model/data-identifier.ts
 model/detailed-state.ts
+model/document-geometries.ts
+model/document-geometry.ts
+model/document-kind.ts
 model/document-link.ts
 model/domain.ts
 model/event-page.ts
@@ -124,6 +131,8 @@ model/publication.ts
 model/publish-models-request.ts
 model/reference-variable-reference-variable-type.ts
 model/reference-variable.ts
+model/referencing-document-page.ts
+model/referencing-document.ts
 model/run-request-kind.ts
 model/run-request-state.ts
 model/sampled-curve.ts

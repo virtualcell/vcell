@@ -14,6 +14,7 @@ import { HttpHeaders }                                       from '@angular/comm
 import { Observable }                                        from 'rxjs';
 
 import { CurationStatus } from '../model/models';
+import { DocumentGeometries } from '../model/models';
 import { Problem } from '../model/models';
 
 
@@ -31,6 +32,13 @@ export interface MathModelsServiceInterface {
      * @param mathModelId The MathModel version.
      */
     getMathModelCurationStatus(mathModelId: string, extraHttpRequestParams?: any): Observable<CurationStatus>;
+
+    /**
+     * List a MathModel\&#39;s geometries
+     * Returns the geometry of this MathModel version when it is spatial: its id, name and dimension (1 to 3), as the list\&#39;s one entry; a compartmental MathModel gives an empty list. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a MathModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+     * @param mathModelId The MathModel version.
+     */
+    listMathModelGeometries(mathModelId: string, extraHttpRequestParams?: any): Observable<DocumentGeometries>;
 
     /**
      * Set a MathModel\&#39;s curation state

@@ -34,11 +34,13 @@ docs/ExportableDataType.md
 docs/Extent.md
 docs/ExternalDataIdentifier.md
 docs/FieldData.md
+docs/FieldDataApi.md
 docs/FieldDataReference.md
 docs/FieldDataResourceApi.md
 docs/FieldDataSavedResults.md
 docs/FieldDataShape.md
 docs/FunctionCategory.md
+docs/GeometriesApi.md
 docs/GeometryMode.md
 docs/GeometryResourceApi.md
 docs/GeometrySpecDTO.md
@@ -134,7 +136,9 @@ src/main/java/org/vcell/restclient/api/AdminResourceApi.java
 src/main/java/org/vcell/restclient/api/BioModelResourceApi.java
 src/main/java/org/vcell/restclient/api/BioModelsApi.java
 src/main/java/org/vcell/restclient/api/ExportResourceApi.java
+src/main/java/org/vcell/restclient/api/FieldDataApi.java
 src/main/java/org/vcell/restclient/api/FieldDataResourceApi.java
+src/main/java/org/vcell/restclient/api/GeometriesApi.java
 src/main/java/org/vcell/restclient/api/GeometryResourceApi.java
 src/main/java/org/vcell/restclient/api/HelloWorldApi.java
 src/main/java/org/vcell/restclient/api/MathModelResourceApi.java

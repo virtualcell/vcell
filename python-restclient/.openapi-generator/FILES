@@ -31,6 +31,9 @@ docs/Curve.md
 docs/CurveSelectionInfo.md
 docs/DataIdentifier.md
 docs/DetailedState.md
+docs/DocumentGeometries.md
+docs/DocumentGeometry.md
+docs/DocumentKind.md
 docs/DocumentLink.md
 docs/Domain.md
 docs/Event.md
@@ -44,12 +47,14 @@ docs/ExportableDataType.md
 docs/Extent.md
 docs/ExternalDataIdentifier.md
 docs/FieldData.md
+docs/FieldDataApi.md
 docs/FieldDataReference.md
 docs/FieldDataResourceApi.md
 docs/FieldDataSavedResults.md
 docs/FieldDataShape.md
 docs/FieldError.md
 docs/FunctionCategory.md
+docs/GeometriesApi.md
 docs/GeometryMode.md
 docs/GeometryResourceApi.md
 docs/GeometrySpecDTO.md
@@ -90,6 +95,8 @@ docs/PublicationResourceApi.md
 docs/PublishModelsRequest.md
 docs/ReferenceVariable.md
 docs/ReferenceVariableReferenceVariableType.md
+docs/ReferencingDocument.md
+docs/ReferencingDocumentPage.md
 docs/RunRequestKind.md
 docs/RunRequestState.md
 docs/SPECIALCLAIM.md
@@ -179,7 +186,9 @@ vcell_client/api/admin_resource_api.py
 vcell_client/api/bio_model_resource_api.py
 vcell_client/api/bio_models_api.py
 vcell_client/api/export_resource_api.py
+vcell_client/api/field_data_api.py
 vcell_client/api/field_data_resource_api.py
+vcell_client/api/geometries_api.py
 vcell_client/api/geometry_resource_api.py
 vcell_client/api/hello_world_api.py
 vcell_client/api/math_model_resource_api.py
@@ -225,6 +234,9 @@ vcell_client/models/curve.py
 vcell_client/models/curve_selection_info.py
 vcell_client/models/data_identifier.py
 vcell_client/models/detailed_state.py
+vcell_client/models/document_geometries.py
+vcell_client/models/document_geometry.py
+vcell_client/models/document_kind.py
 vcell_client/models/document_link.py
 vcell_client/models/domain.py
 vcell_client/models/event.py
@@ -276,6 +288,8 @@ vcell_client/models/publication_info_rep.py
 vcell_client/models/publish_models_request.py
 vcell_client/models/reference_variable.py
 vcell_client/models/reference_variable_reference_variable_type.py
+vcell_client/models/referencing_document.py
+vcell_client/models/referencing_document_page.py
 vcell_client/models/run_request_kind.py
 vcell_client/models/run_request_state.py
 vcell_client/models/sampled_curve.py

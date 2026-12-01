@@ -92,6 +92,7 @@ Class | Method | HTTP request | Description
 *AdminApi* | [**replace_announcement**](docs/AdminApi.md#replace_announcement) | **PUT** /api/v2/admin/announcement | Replace the announcement
 *AdminResourceApi* | [**get_usage**](docs/AdminResourceApi.md#get_usage) | **GET** /api/v1/admin/usage | Get usage summary
 *BioModelsApi* | [**get_bio_model_curation_status**](docs/BioModelsApi.md#get_bio_model_curation_status) | **GET** /api/v2/biomodels/{bioModelId}/curation-status | Get a BioModel&#39;s curation state
+*BioModelsApi* | [**list_bio_model_geometries**](docs/BioModelsApi.md#list_bio_model_geometries) | **GET** /api/v2/biomodels/{bioModelId}/geometries | List a BioModel&#39;s geometries
 *BioModelsApi* | [**replace_bio_model_curation_status**](docs/BioModelsApi.md#replace_bio_model_curation_status) | **PUT** /api/v2/biomodels/{bioModelId}/curation-status | Set a BioModel&#39;s curation state
 *BioModelResourceApi* | [**delete_bio_model**](docs/BioModelResourceApi.md#delete_bio_model) | **DELETE** /api/v1/bioModel/{bioModelID} | Delete the BioModel from VCell&#39;s database.
 *BioModelResourceApi* | [**get_bio_model**](docs/BioModelResourceApi.md#get_bio_model) | **GET** /api/v1/bioModel/{bioModelID} | Get BioModel.
@@ -110,6 +111,8 @@ Class | Method | HTTP request | Description
 *FieldDataResourceApi* | [**get_all_ids**](docs/FieldDataResourceApi.md#get_all_ids) | **GET** /api/v1/fieldData/IDs | Get all of the ids used to identify, and retrieve field data.
 *FieldDataResourceApi* | [**get_shape_from_id**](docs/FieldDataResourceApi.md#get_shape_from_id) | **GET** /api/v1/fieldData/shape/{fieldDataID} | Get the shape of the field data. That is it&#39;s size, origin, extent, times, and data identifiers.
 *FieldDataResourceApi* | [**save**](docs/FieldDataResourceApi.md#save) | **POST** /api/v1/fieldData/save | Take the generated field data, and save it to the server. User may adjust the analyzed file before uploading to edit defaults.
+*FieldDataApi* | [**list_field_data_referencing_documents**](docs/FieldDataApi.md#list_field_data_referencing_documents) | **GET** /api/v2/field-data/{fieldDataId}/referencing-documents | List documents that use field data
+*GeometriesApi* | [**list_geometry_referencing_documents**](docs/GeometriesApi.md#list_geometry_referencing_documents) | **GET** /api/v2/geometries/{geometryId}/referencing-documents | List documents that use a geometry
 *GeometryResourceApi* | [**delete_geometry**](docs/GeometryResourceApi.md#delete_geometry) | **DELETE** /api/v1/geometry/{id} | 
 *GeometryResourceApi* | [**get_geometry_summaries**](docs/GeometryResourceApi.md#get_geometry_summaries) | **GET** /api/v1/geometry/summaries | 
 *GeometryResourceApi* | [**get_geometry_summary**](docs/GeometryResourceApi.md#get_geometry_summary) | **GET** /api/v1/geometry/summary/{id} | 
@@ -117,6 +120,7 @@ Class | Method | HTTP request | Description
 *GeometryResourceApi* | [**save_geometry**](docs/GeometryResourceApi.md#save_geometry) | **POST** /api/v1/geometry | 
 *HelloWorldApi* | [**get_hello_world**](docs/HelloWorldApi.md#get_hello_world) | **GET** /api/v1/helloworld | Get hello world message.
 *MathModelsApi* | [**get_math_model_curation_status**](docs/MathModelsApi.md#get_math_model_curation_status) | **GET** /api/v2/mathmodels/{mathModelId}/curation-status | Get a MathModel&#39;s curation state
+*MathModelsApi* | [**list_math_model_geometries**](docs/MathModelsApi.md#list_math_model_geometries) | **GET** /api/v2/mathmodels/{mathModelId}/geometries | List a MathModel&#39;s geometries
 *MathModelsApi* | [**replace_math_model_curation_status**](docs/MathModelsApi.md#replace_math_model_curation_status) | **PUT** /api/v2/mathmodels/{mathModelId}/curation-status | Set a MathModel&#39;s curation state
 *MathModelResourceApi* | [**delete_math_model**](docs/MathModelResourceApi.md#delete_math_model) | **DELETE** /api/v1/mathModel/{id} | 
 *MathModelResourceApi* | [**get_summaries**](docs/MathModelResourceApi.md#get_summaries) | **GET** /api/v1/mathModel/summaries | 
@@ -197,6 +201,9 @@ Class | Method | HTTP request | Description
  - [CurveSelectionInfo](docs/CurveSelectionInfo.md)
  - [DataIdentifier](docs/DataIdentifier.md)
  - [DetailedState](docs/DetailedState.md)
+ - [DocumentGeometries](docs/DocumentGeometries.md)
+ - [DocumentGeometry](docs/DocumentGeometry.md)
+ - [DocumentKind](docs/DocumentKind.md)
  - [DocumentLink](docs/DocumentLink.md)
  - [Domain](docs/Domain.md)
  - [Event](docs/Event.md)
@@ -248,6 +255,8 @@ Class | Method | HTTP request | Description
  - [PublishModelsRequest](docs/PublishModelsRequest.md)
  - [ReferenceVariable](docs/ReferenceVariable.md)
  - [ReferenceVariableReferenceVariableType](docs/ReferenceVariableReferenceVariableType.md)
+ - [ReferencingDocument](docs/ReferencingDocument.md)
+ - [ReferencingDocumentPage](docs/ReferencingDocumentPage.md)
  - [RunRequestKind](docs/RunRequestKind.md)
  - [RunRequestState](docs/RunRequestState.md)
  - [SPECIALCLAIM](docs/SPECIALCLAIM.md)

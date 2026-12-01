@@ -14,6 +14,7 @@ import { HttpHeaders }                                       from '@angular/comm
 import { Observable }                                        from 'rxjs';
 
 import { CurationStatus } from '../model/models';
+import { DocumentGeometries } from '../model/models';
 import { Problem } from '../model/models';
 
 
@@ -31,6 +32,13 @@ export interface BioModelsServiceInterface {
      * @param bioModelId The BioModel version.
      */
     getBioModelCurationStatus(bioModelId: string, extraHttpRequestParams?: any): Observable<CurationStatus>;
+
+    /**
+     * List a BioModel\&#39;s geometries
+     * Returns the spatial geometry of each application of this BioModel version, in the document\&#39;s order: the application\&#39;s name, the geometry\&#39;s id and name, and its dimension (1 to 3). Applications without a spatial geometry are not listed, so a BioModel with none gives an empty list. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+     * @param bioModelId The BioModel version.
+     */
+    listBioModelGeometries(bioModelId: string, extraHttpRequestParams?: any): Observable<DocumentGeometries>;
 
     /**
      * Set a BioModel\&#39;s curation state
