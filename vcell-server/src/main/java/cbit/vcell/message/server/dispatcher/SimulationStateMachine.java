@@ -369,7 +369,7 @@ public class SimulationStateMachine {
                     runningStateInfo = new RunningStateInfo(progress,timepoint);
                 }
                 simulationDatabase.updateSimulationJobStatus(newJobStatus,runningStateInfo);
-                // estimated time (total job duration) is only sent by the langevin watchdog, null for all other solvers
+                // estimated time (total job duration) is only sent by langevin (the watchdog for a batch, the run itself for a single run), null for all other solvers
                 StatusMessage msgForClient = new StatusMessage(newJobStatus, userName, progress, workerEvent.getEstimatedTime(), timepoint);
 
                 msgForClient.sendToClient(session);
@@ -388,7 +388,7 @@ public class SimulationStateMachine {
                 runningStateInfo = new RunningStateInfo(progress,timepoint);
             }
             simulationDatabase.updateSimulationJobStatus(oldSimulationJobStatus,runningStateInfo);
-            // estimated time (total job duration) is only sent by the langevin watchdog, null for all other solvers
+            // estimated time (total job duration) is only sent by langevin (the watchdog for a batch, the run itself for a single run), null for all other solvers
             StatusMessage msgForClient = new StatusMessage(oldSimulationJobStatus, userName, progress, workerEvent.getEstimatedTime(), timepoint);
             // TODO: Implement messaging to client
             msgForClient.sendToClient(session);

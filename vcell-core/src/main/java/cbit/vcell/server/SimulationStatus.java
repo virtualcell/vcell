@@ -49,8 +49,8 @@ public class SimulationStatus implements java.io.Serializable {
     private int status = UNKNOWN;
     private HashMap<Integer, Double> progressHash = new HashMap<Integer, Double>();
     // per jobIndex: estimated total duration of the job in seconds, not remaining time!
-    // only the langevin watchdog (batch of runs) sends it; a single langevin run (MySystem) sends
-    // old style progress events without ETA, and so do all the other solvers
+    // only langevin sends it: the watchdog for a batch of runs, the solver itself (MySystem, solver 1.4.18+)
+    // for a single run; older langevin solvers and all the other solvers send progress events without ETA
     // only known values are stored (> 0); a missing entry means unknown
     private HashMap<Integer, Integer> estimatedTimeHash = new HashMap<Integer, Integer>();
     private String details = null;
@@ -240,8 +240,9 @@ public class SimulationStatus implements java.io.Serializable {
 
 
     /**
-     * Estimated total duration in seconds of job <index> (from the langevin watchdog, batch runs only), not remaining time.
-     * null = unknown (no ETA yet, a single langevin run, or not a langevin simulation).
+     * Estimated total duration in seconds of job <index> (langevin only: from the watchdog for a batch, from the
+     * solver itself for a single run), not remaining time.
+     * null = unknown (no ETA yet, an older langevin solver, or not a langevin simulation).
      */
     public Integer getEstimatedTimeAt(int index){
         return estimatedTimeHash.get(index);
@@ -575,7 +576,7 @@ public class SimulationStatus implements java.io.Serializable {
         Double newProgress = simJobStatusEvent.getProgress();
         Integer newEstimatedTime = simJobStatusEvent.getEstimatedTime();
         // only a known ETA is stored (null or 0 = unknown); an event without one (e.g. COMPLETED from the
-        // dispatcher, a single langevin run, or any other solver) keeps the last known value
+        // dispatcher, an older langevin solver, or any other solver) keeps the last known value
         boolean bKnownEstimatedTime = newEstimatedTime != null && newEstimatedTime > 0;
 
         SimulationStatus newSimStatus = null;

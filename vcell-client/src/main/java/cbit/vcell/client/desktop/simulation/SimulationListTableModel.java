@@ -84,8 +84,8 @@ private void refreshColumns() {
 	columns.add(ColumnType.OUTPUT);
 	columns.add(ColumnType.SOLVER);
 	columns.add(ColumnType.STATUS);
-	// SpringSaLaD applications (all their simulations are langevin) also show the estimated duration of a batch run
-	// while it runs, and the actual duration once completed; other applications have no ETA, so no column
+	// SpringSaLaD applications (all their simulations are langevin) also show the estimated duration of a run (single
+	// or batch) while it runs, and the actual duration once it ended; other applications have no ETA, so no column
 	if (simulationWorkspace != null && simulationWorkspace.getSimulationOwner() instanceof SimulationContext simContext
 			&& simContext.getApplicationType() == SimulationContext.Application.SPRINGSALAD) {
 		columns.add(ColumnType.DURATION);
@@ -179,18 +179,15 @@ public Object getValueAt(int row, int column) {
 }
 
 
-// value of the Duration column (SpringSaLaD applications): the estimated duration while a batch runs,
-// the actual duration once completed; null (blank cell, no tooltip) when failed, stopped, never ran, ...
+// value of the Duration column (SpringSaLaD applications): the estimated duration while it runs, the actual
+// duration once completed, failed or stopped; null (blank cell, no tooltip) when it never ran, ...
 private DurationDisplay getDurationDisplay(Simulation simulation) {
-	// a langevin batch is one VCell job (job 0)
+	// a langevin simulation is one VCell job (job 0), a single run as well as a batch of runs
 	SimulationStatus simStatus = getSimulationWorkspace().getSimulationStatus(simulation);
 	if (simStatus.isRunning()) {
-		if (simulation.getSolverTaskDescription().getLangevinSimulationOptions().getTotalNumberOfJobs() == 1) {
-			// a single run has no watchdog, so it sends no ETA -> blank cell
-			return new DurationDisplay("", "Estimate not available for single runs");
-		}
-		// estimated TOTAL duration of the batch run (not remaining time), from the langevin watchdog;
-		// null = no ETA yet (the first one comes seconds after run #1 starts) -> blank, never "0 min"
+		// estimated TOTAL duration of the run (not remaining time): for a batch from the langevin watchdog,
+		// for a single run from the solver itself (solver 1.4.18+);
+		// null = no ETA yet (the first one comes seconds after the run starts), or an older solver -> blank, never "0 min"
 		Integer seconds = simStatus.getEstimatedTimeAt(0);
 		if (seconds == null) {
 			return new DurationDisplay("", "Estimate not available yet");
