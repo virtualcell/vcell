@@ -1,5 +1,6 @@
 package org.vcell.restq.v2.events;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import io.quarkus.security.Authenticated;
@@ -22,6 +23,7 @@ import org.vcell.api.dto.events.EventPage;
 import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.Problem;
 import org.vcell.api.dto.problem.ProblemType;
+import org.vcell.api.mapping.events.EventCursor;
 import org.vcell.api.mapping.events.EventPollMapper;
 import org.vcell.restq.v2.ApiV2;
 import org.vcell.restq.v2.auth.Callers;
@@ -73,7 +75,8 @@ public class MyEventsResource {
     @APIResponse(responseCode = "200", description = "The events after the cursor, with the next cursor.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EventPage.class)))
     @APIResponse(responseCode = "400", description = "Problem validation-failed, with errors[] naming each invalid "
-            + "parameter: 'after' (invalid-cursor: not a cursor from this endpoint), 'limit' (invalid-value, out-of-range).",
+            + "parameter: 'after' (invalid-cursor: not a cursor this endpoint issued to you), 'limit' (invalid-value, "
+            + "out-of-range).",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: no valid sign-in.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
@@ -95,10 +98,18 @@ public class MyEventsResource {
                             defaultValue = "500"))
             @QueryParam("limit") String limit) throws DataAccessException {
         User caller = callers.requireLinkedUser(securityIdentity);
-        List<FieldError> errors = EventPollMapper.validate(after, limit);
+        List<FieldError> errors = new ArrayList<>(EventPollMapper.validateLimit(limit));
+        EventCursor.Position position = null;
+        if (after != null) {
+            try {
+                position = eventsService.openCursor(caller, after);
+            } catch (IllegalArgumentException e) {
+                errors.add(EventPollMapper.invalidCursor());
+            }
+        }
         if (!errors.isEmpty()) {
             throw new ProblemException(ProblemType.VALIDATION_FAILED, "Some query parameters are not valid.", errors);
         }
-        return eventsService.poll(caller, after, EventPollMapper.limitOf(limit));
+        return eventsService.poll(caller, position, EventPollMapper.limitOf(limit));
     }
 }

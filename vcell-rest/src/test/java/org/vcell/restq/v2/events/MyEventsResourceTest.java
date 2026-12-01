@@ -46,6 +46,7 @@ import org.vcell.restq.TestEndpointUtils;
 import org.vcell.restq.TestEndpointUtils.TestOIDCUsers;
 import org.vcell.restq.config.CDIVCellConfigProvider;
 import org.vcell.restq.db.AgroalConnectionFactory;
+import org.vcell.restq.v2.CursorCodec;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.VCellServerID;
 
@@ -79,6 +80,12 @@ public class MyEventsResourceTest {
 
     @Inject
     AgroalConnectionFactory agroalConnectionFactory;
+
+    @Inject
+    EventsService eventsService;
+
+    @Inject
+    CursorCodec cursorCodec;
 
     final KeycloakTestClient keycloakClient = new KeycloakTestClient();
 
@@ -175,9 +182,19 @@ public class MyEventsResourceTest {
         return ids;
     }
 
-    /** A cursor at the start of the log, issued now: what a client that polled a while ago holds. */
-    static String cursorAt(long lastId) {
-        return EventCursor.encode(lastId, Instant.now());
+    /** A cursor for nagios at the start of the log, issued now: what a client that polled a while ago holds. */
+    String cursorAt(long lastId) {
+        return cursorAt(NAGIOS, lastId);
+    }
+
+    /** A cursor this server issues to {@code user}, at {@code lastId}, issued now. */
+    String cursorAt(KeyValue user, long lastId) {
+        return eventsService.sealCursor(user, lastId, Instant.now());
+    }
+
+    /** The position in nagios's cursor. */
+    EventCursor.Position open(String cursor) {
+        return eventsService.openCursor(NAGIOS, cursor);
     }
 
     // ------------------------------------------------------------------ the access matrix (§3.1.2; design §2.4 row 9)
@@ -218,12 +235,11 @@ public class MyEventsResourceTest {
                 "{\"exportJobId\":\"1004\",\"state\":\"started\"}");   // nagios's, but another site's
         long admin2 = exportEvent(ADMIN, 1005);
 
-        String start = cursorAt(0);
-        List<String> nagiosSees = ids(as(Caller.NAGIOS).queryParam("after", start).get(PATH).then().statusCode(200).extract().response());
+        List<String> nagiosSees = ids(as(Caller.NAGIOS).queryParam("after", cursorAt(0)).get(PATH).then().statusCode(200).extract().response());
         assertEquals(List.of(nagios1, everyone, nagios2).stream().map(String::valueOf).toList(), nagiosSees,
                 "own and every user's, of this site, in order");
 
-        List<String> adminSees = ids(as(Caller.ADMIN).queryParam("after", start).get(PATH).then().statusCode(200).extract().response());
+        List<String> adminSees = ids(as(Caller.ADMIN).queryParam("after", cursorAt(ADMIN, 0)).get(PATH).then().statusCode(200).extract().response());
         assertEquals(List.of(admin1, everyone, admin2).stream().map(String::valueOf).toList(), adminSees,
                 "an administrator receives only their own and every user's");
         assertFalse(adminSees.contains(String.valueOf(nagios1)));
@@ -253,7 +269,7 @@ public class MyEventsResourceTest {
         long unreadable = event(NAGIOS, VCellServerID.getSystemServerID(), "export-job", "exports/x", "not json");
         Response r = as(Caller.NAGIOS).queryParam("after", cursorAt(0)).get(PATH).then().statusCode(200).extract().response();
         assertEquals(List.of(), ids(r));
-        EventCursor.Position next = EventCursor.decode(r.path("nextCursor"));
+        EventCursor.Position next = open(r.path("nextCursor"));
         assertEquals(Math.max(future, unreadable), next.lastId(), "the cursor moves past them");
     }
 
@@ -265,7 +281,7 @@ public class MyEventsResourceTest {
         Response r = as(Caller.NAGIOS).get(PATH).then().statusCode(200).extract().response();
         assertEquals(List.of(), ids(r));
         assertEquals(false, r.path("hasMore"));
-        assertEquals(old, EventCursor.decode(r.path("nextCursor")).lastId(), "the head: the newest settled event");
+        assertEquals(old, open(r.path("nextCursor")).lastId(), "the head: the newest settled event");
 
         long newer = exportEvent(NAGIOS, 3002);
         Response next = as(Caller.NAGIOS).queryParam("after", (String) r.path("nextCursor")).get(PATH).then().statusCode(200).extract().response();
@@ -289,12 +305,12 @@ public class MyEventsResourceTest {
         assertEquals(false, p3.path("hasMore"));
         Response p4 = as(Caller.NAGIOS).queryParam("after", (String) p3.path("nextCursor")).get(PATH).then().statusCode(200).extract().response();
         assertEquals(List.of(), ids(p4), "every answer carries a cursor, also an empty one");
-        assertEquals(EventCursor.decode(p3.path("nextCursor")).lastId(), EventCursor.decode(p4.path("nextCursor")).lastId());
+        assertEquals(open(p3.path("nextCursor")).lastId(), open(p4.path("nextCursor")).lastId());
 
         // while catching up, the next cursor keeps the old issue time (the unread events are as old as that); once caught
         // up it is issued now
-        assertEquals(EventCursor.decode(cursor).issuedAt(), EventCursor.decode(p1.path("nextCursor")).issuedAt());
-        assertTrue(EventCursor.decode(p3.path("nextCursor")).issuedAt().isAfter(EventCursor.decode(cursor).issuedAt()));
+        assertEquals(open(cursor).issuedAt(), open(p1.path("nextCursor")).issuedAt());
+        assertTrue(open(p3.path("nextCursor")).issuedAt().isAfter(open(cursor).issuedAt()));
     }
 
     /** Design §3.3: an event younger than the settle window (5 s) is held back, and the cursor does not pass it. */
@@ -305,7 +321,7 @@ public class MyEventsResourceTest {
                 "{\"exportJobId\":\"5002\",\"state\":\"started\"}").toString());
         Response r = as(Caller.NAGIOS).queryParam("after", cursorAt(0)).get(PATH).then().statusCode(200).extract().response();
         assertEquals(List.of(String.valueOf(settled)), ids(r), "the fresh event is not yet returned");
-        assertEquals(settled, EventCursor.decode(r.path("nextCursor")).lastId(), "and the cursor stops before it");
+        assertEquals(settled, open(r.path("nextCursor")).lastId(), "and the cursor stops before it");
 
         sql("UPDATE vc_eventlog SET insertDate = insertDate - interval '1 minute' WHERE id = " + fresh);
         Response later = as(Caller.NAGIOS).queryParam("after", (String) r.path("nextCursor")).get(PATH).then().statusCode(200).extract().response();
@@ -322,21 +338,21 @@ public class MyEventsResourceTest {
     @Test
     public void anExpiredCursorIs410WithAHeadCursorToContinueFrom() throws Exception {
         long before = exportEvent(NAGIOS, 6001);
-        String expired = EventCursor.encode(0, Instant.now().minus(retention).minusSeconds(60));
+        String expired = eventsService.sealCursor(NAGIOS, 0, Instant.now().minus(retention).minusSeconds(60));
         Response gone = as(Caller.NAGIOS).queryParam("after", expired).get(PATH);
         gone.then().statusCode(410).contentType(Problem.MEDIA_TYPE)
                 .body("type", equalTo(ProblemType.CURSOR_EXPIRED.type()))
                 .body("status", equalTo(410))
                 .body("cursor", notNullValue());
         String head = gone.path("cursor");
-        assertEquals(before, EventCursor.decode(head).lastId(), "a head cursor");
+        assertEquals(before, open(head).lastId(), "a head cursor");
 
         long after = exportEvent(NAGIOS, 6002);
         Response resumed = as(Caller.NAGIOS).queryParam("after", head).get(PATH).then().statusCode(200).extract().response();
         assertEquals(List.of(String.valueOf(after)), ids(resumed), "the client continues from the head cursor");
 
         // just inside the window: still valid
-        String almost = EventCursor.encode(0, Instant.now().minus(retention).plusSeconds(60));
+        String almost = eventsService.sealCursor(NAGIOS, 0, Instant.now().minus(retention).plusSeconds(60));
         as(Caller.NAGIOS).queryParam("after", almost).get(PATH).then().statusCode(200);
     }
 
@@ -354,7 +370,7 @@ public class MyEventsResourceTest {
         as(Caller.NAGIOS).queryParam("limit", "many").get(PATH).then().statusCode(400)
                 .body("errors[0].code", equalTo(FieldError.INVALID_VALUE));
         // a cursor dated in the future was not made by this server
-        as(Caller.NAGIOS).queryParam("after", EventCursor.encode(0, Instant.now().plus(Duration.ofHours(1)))).get(PATH)
+        as(Caller.NAGIOS).queryParam("after", eventsService.sealCursor(NAGIOS, 0, Instant.now().plus(Duration.ofHours(1)))).get(PATH)
                 .then().statusCode(400).body("errors[0].code", equalTo(FieldError.INVALID_CURSOR));
         // anonymous with bad parameters: the caller is resolved first
         as(Caller.ANONYMOUS).queryParam("limit", 0).get(PATH).then().statusCode(401);
@@ -363,10 +379,42 @@ public class MyEventsResourceTest {
     @Test
     public void aCursorIsAPositionNotAPermission() throws Exception {
         long admins = exportEvent(ADMIN, 7001);
-        // nagios replays a cursor that bob (admin) was given: still only nagios's events
-        String bobsCursor = as(Caller.ADMIN).queryParam("after", cursorAt(0)).get(PATH).then().statusCode(200).extract().path("nextCursor");
-        assertNotEquals(null, bobsCursor);
+        // nagios's own cursor placed just before the administrator's event: still only nagios's events
         Response r = as(Caller.NAGIOS).queryParam("after", cursorAt(admins - 1)).get(PATH).then().statusCode(200).extract().response();
         assertEquals(List.of(), ids(r));
+    }
+
+    /**
+     * Style §1.2: a cursor is sealed and bound to its listing, here the caller. Another user's cursor, an altered one, a
+     * forged one (the position text in plain base64url, as cursors were before they were sealed) and one sealed for
+     * another listing are 400 invalid-cursor. Negative control (recorded in the PR): with the cursor's context not bound
+     * to the caller, nagios opens bob's cursor and this test fails.
+     */
+    @Test
+    public void aCursorOpensOnlyForTheUserItWasIssuedTo() throws Exception {
+        String bobsCursor = as(Caller.ADMIN).queryParam("after", cursorAt(ADMIN, 0)).get(PATH).then().statusCode(200).extract().path("nextCursor");
+        assertNotEquals(null, bobsCursor);
+        String nagiosCursor = as(Caller.NAGIOS).queryParam("after", cursorAt(0)).get(PATH).then().statusCode(200).extract().path("nextCursor");
+        char last = nagiosCursor.charAt(nagiosCursor.length() - 2);
+        String altered = nagiosCursor.substring(0, nagiosCursor.length() - 2) + (last == 'A' ? 'B' : 'A') + nagiosCursor.substring(nagiosCursor.length() - 1);
+        String forged = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+                EventCursor.encode(0, Instant.now()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String otherListing = cursorCodec.seal(EventCursor.encode(0, Instant.now()), "referencing-documents|GEOMETRY|" + NAGIOS);
+        for (String bad : List.of(bobsCursor, altered, forged, otherListing)) {
+            as(Caller.NAGIOS).queryParam("after", bad).get(PATH).then().statusCode(400).contentType(Problem.MEDIA_TYPE)
+                    .body("type", equalTo(ProblemType.VALIDATION_FAILED.type()))
+                    .body("errors[0].field", equalTo("after")).body("errors[0].code", equalTo(FieldError.INVALID_CURSOR));
+        }
+        // bob's cursor still opens for bob
+        as(Caller.ADMIN).queryParam("after", bobsCursor).get(PATH).then().statusCode(200);
+        // every cursor has the same length, whatever its position
+        assertEquals(nagiosCursor.length(), cursorAt(Long.MAX_VALUE).length());
+        assertEquals(nagiosCursor.length(), bobsCursor.length());
+    }
+
+    @Test
+    public void anInvalidCursorAndAnInvalidLimitAreBothNamed() throws Exception {
+        Response r = as(Caller.NAGIOS).queryParam("after", "not-a-cursor").queryParam("limit", 0).get(PATH);
+        r.then().statusCode(400).body("errors.field", org.hamcrest.Matchers.containsInAnyOrder("limit", "after"));
     }
 }

@@ -7,21 +7,67 @@ import cbit.vcell.modeldb.DatabaseServerImpl;
 import cbit.vcell.server.SimulationJobQuery;
 import cbit.vcell.server.SimulationJobStatus;
 import jakarta.enterprise.context.ApplicationScoped;
+import org.vcell.api.dto.problem.FieldError;
+import org.vcell.api.dto.problem.ProblemType;
+import org.vcell.api.dto.simulations.SimulationJobPage;
+import org.vcell.api.mapping.simulations.SimulationJobQueryMapper;
 import org.vcell.restq.db.AgroalConnectionFactory;
+import org.vcell.restq.v2.CursorCodec;
+import org.vcell.restq.v2.problems.ProblemException;
 import org.vcell.util.DataAccessException;
+import org.vcell.util.document.KeyValue;
 
 /**
  * Simulation job queries for {@code /api/v2} (docs/api-v2-run-control-design.md §2.6), through the server's database
  * layer ({@code DatabaseServerImpl.querySimulationJobs}). It reads the same {@code vc_simulationjob} rows as the RPC
  * method {@code getSimpleJobStatus}, whose handler stays for older desktop clients. Read-only.
+ *
+ * <p><b>The cursor</b> is the last read row's position ({@link SimulationJobQueryMapper#encodeCursor}), sealed by
+ * {@link CursorCodec} (opaque and integrity-protected) and bound to the listing
+ * ({@link SimulationJobQueryMapper#cursorContext}: the endpoint, the owner and the filters, not the limit). A forged or
+ * altered cursor, or one from another listing, is {@code 400 invalid-cursor}.
  */
 @ApplicationScoped
 public class SimulationJobsService {
 
     private final DatabaseServerImpl databaseServerImpl;
+    private final CursorCodec cursorCodec;
 
-    public SimulationJobsService(AgroalConnectionFactory agroalConnectionFactory) throws DataAccessException {
+    public SimulationJobsService(AgroalConnectionFactory agroalConnectionFactory, CursorCodec cursorCodec) throws DataAccessException {
         this.databaseServerImpl = new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory());
+        this.cursorCodec = cursorCodec;
+    }
+
+    /**
+     * One page of a job listing for the wire.
+     *
+     * @param owner the caller, for the own-jobs listing; null for the administrators' listing (who may call it is
+     *              decided by the caller of this method)
+     * @param cursor the cursor as received, or null for the first page
+     * @throws ProblemException {@code validation-failed}: the parameters' errors ({@link SimulationJobQueryMapper#validate});
+     *                          once they are valid, {@code invalid-cursor} for a cursor this server did not issue for
+     *                          this listing
+     */
+    public SimulationJobPage page(SimulationJobQueryMapper.Parameters parameters, KeyValue owner, String cursor) throws DataAccessException {
+        List<FieldError> errors = SimulationJobQueryMapper.validate(parameters);
+        if (!errors.isEmpty()) {
+            throw new ProblemException(ProblemType.VALIDATION_FAILED, "Some query parameters are not valid.", errors);
+        }
+        boolean administrators = owner == null;
+        String context = SimulationJobQueryMapper.cursorContext(SimulationJobQueryMapper.toDomain(parameters, owner, null), administrators);
+        SimulationJobQuery.Position after = null;
+        if (cursor != null) {
+            try {
+                after = SimulationJobQueryMapper.decodeCursor(cursorCodec.open(cursor, context));
+            } catch (IllegalArgumentException e) {
+                throw new ProblemException(ProblemType.VALIDATION_FAILED, "Some query parameters are not valid.",
+                        List.of(SimulationJobQueryMapper.invalidCursor()));
+            }
+        }
+        SimulationJobQuery.Page page = query(SimulationJobQueryMapper.toDomain(parameters, owner, after));
+        String nextCursor = page.next() == null ? null
+                : cursorCodec.seal(SimulationJobQueryMapper.encodeCursor(page.next()), context);
+        return SimulationJobQueryMapper.toDto(page, administrators, nextCursor);
     }
 
     /**
