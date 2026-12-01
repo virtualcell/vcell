@@ -4,7 +4,7 @@ Status: **proposed** 2026-11-28; **in progress** 2026-11-30. Built so far: step 
 and D–G (#2283–#2287, #2294–#2296; [`sched-status-guard-proposal.md`](sched-status-guard-proposal.md),
 [`sched-stop-robustness-proposal.md`](sched-stop-robustness-proposal.md)); step 2 (2a #2298, 2b #2303, 2c #2302;
 DDL applied 2026-11-30; [`sched-run-request-proposal.md`](sched-run-request-proposal.md)); step 4 (#2299; §2.2
-"As built in step 4"); step 5a (#2316), run control #1, #3, #12 (§2.7), with §2.4's 403 for callers who can reach the simulation (#2319); step 6 (#2317; §2.6 "As built in step 6"); D-16's capabilities endpoint (#2297). Step 3 is proposed in #2300. It designs plan Phase 5
+"As built in step 4"); step 5a (#2316), run control #1, #3, #12 (§2.7), with §2.4's 403 for callers who can reach the simulation (#2319); step 5b (#2326), status reads #2, #4–#6 (§2.8); step 6 (#2317; §2.6 "As built in step 6"); D-16's capabilities endpoint (#2297). Step 3 is proposed in #2300. It designs plan Phase 5
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5) under the rules of
 [`api-style-guide.md`](api-style-guide.md), and follows the pilot's patterns (`GET`/`PUT
 /api/v2/users/me/preferences`, PR #2275: `org.vcell.restq.v2`, `vcell-api-dto`, `vcell-api-mapping`, the
@@ -500,6 +500,63 @@ path and its checks. Where it differs from §2.1–§2.5, or settles what they l
 - Phase 5's feature group is **not** in `GET /api/v2/capabilities`: it is added by the PR that completes step 7
   (§4.1).
 
+### 2.8 As built in step 5b (status reads: #2, #4, #5, #6; #2326)
+
+`SimulationRunStatusService` in `org.vcell.restq.v2.simulations`; #2 and #4 in `SimulationRunsResource`, #5 and #6 in
+`BioModelSimulationRunStatusesResource` and `MathModelSimulationRunStatusesResource`; the document's links are read by
+`DocumentSimulationsDbDriver` (vcell-server). Runs and their members come from `RunTasks` (P5-1a), rows through the
+same store as 5a (`SimulationRestService`). Where it settles what §2.1–§2.4 leave open (defaults taken; the lead
+architect may overturn any):
+
+- **Access.** #2 and #4 ask `AccessPolicy.canReadResults`, #5 and #6 `canReadBioModel` / `canReadMathModel` once for
+  the document and then list every simulation it links without asking per simulation (§2.4). No new access SQL. A
+  caller who may not read gets `404 not-found`, the same answer as for an id that does not exist; there is no `403` on
+  these reads, because every caller who can see the object may read its status (the §2.4 rows have none). Admins read
+  every existing simulation and document (`AccessPolicy`'s admin branch). The access-matrix test
+  (`SimulationRunStatusResourceTest`) covers anonymous and unlinked callers on public and private models, the owner, a
+  group member, another user on public and private models, and an admin who is not the owner, for each endpoint.
+- **Anonymous and unlinked callers.** The four reads are `@PermitAll`; the caller is resolved with
+  `Callers.optionalLinkedUser`, which gives null both for an anonymous caller and for a login with no linked VCell
+  account, so an unlinked login is anonymous (§2.4, "as anonymous"). A token that is sent but invalid is still `401`
+  (proactive authentication). Each method of `SimulationRunsResource` now declares its own access (`@Authenticated` on
+  #1, #3, #12), not the class: SmallRye documents a `@PermitAll` method of an `@Authenticated` class as secured, with a
+  `403` and a security requirement it does not have.
+- **Validation comes first:** a malformed id is `400 validation-failed`, code `invalid-id` (field `simulationId`,
+  `runId`, `bioModelId` or `mathModelId`), for anonymous callers too; it reveals nothing.
+- **Owner-only fields.** `computeHost` and `batchJobId` are filled for the simulation's owner (`vc_simulation.ownerRef`,
+  read from the database) and admins. In #5/#6 this is decided per simulation by that simulation's owner, not the
+  document's.
+- **Pending requests in a status.** `stopRequested` (on #2, and on #4–#6's `latestRun`) is true while a `PENDING` stop
+  names that run, **on any site**, as v1's status reads pending requests from every site (2c's default). (5a's check
+  "a stop of it is already pending" stays filtered to this site; that decides whether to record one, not what to
+  show.) **A pending start is not shown**: the records of §2.2 have no field for it and it has no run yet, so the
+  status stays the latest run's, or `never-ran`, and is never a made-up state. A v2 client follows its start request
+  (#12) to the run id and then waits for that run (§4.2), which is what protects it from an earlier run's
+  `completed`; v1's `START_REQUESTED` exists because v1 clients have no run id. An additive `startRequested` on
+  `SimulationRunStatus` would show it if the desktop needs it (step 8). Pending requests are read **before** the job
+  rows, as v1's status does, so a stop carried out between the two reads shows as ended with `stopRequested`, never as
+  active without it.
+- **P5-1a.** #4–#6 report job 0's latest run with the members `RunTasks.membersOfRun` gives; #2 reads the named run the
+  same way, so an older run of a scan whose task counters diverged has job 0 alone when another job's task of that
+  start was never inserted. Every job carries the run's id; its `taskId` stays its own. A run job 0 never had is
+  `404`.
+- **#5/#6 order and contents.** One entry per simulation the version links, ascending by simulation key, including
+  those that never ran; an empty list when it links none. A simulation deleted while the document is read is left
+  out. A BioModel id given to #6 (or the reverse) is `404`.
+- **Queries.** #2 and #4 make, after the access decision: the simulation (`getSimulationRep`), its pending requests,
+  and every job row of it (`getSimulationJobStatusArray`), the reads 5a's stop makes. #5/#6 make one more, the
+  document's links (`vc_biomodelsim` by `biomodelRef`, `vc_mathmodelsim` by `mathmodelRef`, bind parameters, the lookup
+  `BioModelTable.attachChildKeys` already makes for the desktop's model listing), then those three per simulation. No
+  index is proposed: these are the lookups existing paths make; a document with many simulations costs three queries
+  each, to measure on dev before the desktop switches (step 8).
+- `Cache-Control: no-cache` on all four: a status changes.
+- **Spectral.** `run-status` joins `run-requests` in the verb rule's list of compound nouns (`vcell-path-no-verbs`):
+  "run" is its first word, not a verb.
+- **Equivalence with RPC** (§5.3): #4 and #5 give RPC's aggregate state, details and `hasData` for a scan with mixed
+  job states (`SimulationRunStatusResourceTest`).
+- As in 5a, the endpoints are not in `GET /api/v2/capabilities` until step 7, and D-20's anonymous rate tier does not
+  exist yet. No dev release carries them before `AccessPolicy`'s indexes are applied (plan, "AccessPolicy").
+
 ---
 
 ## 3. The event log
@@ -921,7 +978,7 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
 | 2 | Sched carries out requests | `vc_simrunrequest` (start and stop) + Oracle DDL; a request processor in sched's dispatch pass that calls the existing engine; v1 start/stop moved onto requests and vcell-rest's state-machine copy deleted (revised 2026-11-30). **Behind the §4.3 review gate:** proposal in [`sched-run-request-proposal.md`](sched-run-request-proposal.md) | ~750 added, ~800 deleted, ~800 test, in three PRs | built (2a #2298, 2b #2303, 2c #2302; DDL applied 2026-11-30) |
 | 3 | Event log store | `EventLogTable`, DbDriver/TopLevel methods (insert with the status update; poll; cleanup), multi-column index helper, `init.sql` regenerated, Oracle DDL, sched writes `simulation-job` events (with JMS unchanged), cleanup job; §5.4 store tests | ~700 | proposed (#2300) |
 | 4 | DTOs and mappers | `org.vcell.api.dto.simulations`/`events` records, catalogue entries, mappers and round-trip tests; style guide amendments (§1.1 stop action, §9.2 `410`, D-11 rule) | ~700 | built (#2299) |
-| 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients. **Depends on:** #2 and #4–#6 need the reachability check of style §10.4 (`AccessPolicy.canReadResults`), which is built in its own step ahead of Phase 3 (plan §5, "AccessPolicy"; decided 2026-11-30). #1, #3 and #12 (start, stop, request) need only owner/admin checks and can be built before it | ~1,000 | 5a built (#2316): #1, #3, #12 (§2.7), their `403` for reachable callers added in #2319; #2, #4–#6 to build on `AccessPolicy` |
+| 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients. **Depends on:** #2 and #4–#6 need the reachability check of style §10.4 (`AccessPolicy.canReadResults`), which is built in its own step ahead of Phase 3 (plan §5, "AccessPolicy"; decided 2026-11-30). #1, #3 and #12 (start, stop, request) need only owner/admin checks and can be built before it | ~1,000 | 5a built (#2316): #1, #3, #12 (§2.7), their `403` for reachable callers added in #2319; 5b built (#2326): #2, #4–#6 on `AccessPolicy` (§2.8) |
 | 6 | Job queries | #7, #8 with keyset paging and admin check; tests | ~500 | built (#2317); proposed indexes not applied (database-design-patterns.md DDL log) |
 | 7 | Events endpoint | #9 (cursor, settle, expiry), export pod writer, announcement #10/#11 and `vc_announcement`; tests | ~800 | not started |
 | 8 | Desktop | v2 `SimulationController` facade in vcell-apiclient, capability check, document-scoped preload, v2 events with v0 fallback, `410` resync; facade tests | ~800 | not started |
@@ -929,7 +986,8 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
 | 10 | pyvcell (its own repo) | spec additions, regeneration, run-id waits, stop, fallback | ~300 | not started |
 
 - **Steps 2 and 3 can ship before any v2 endpoint.** They fix v1 for pyvcell and make sched write the log.
-- **Built out of order:** steps 5a and 6 were built ahead of 3 and 5b (5b waited for `AccessPolicy`, #2315).
+- **Built out of order:** steps 5a and 6 were built ahead of 3 and 5b (5b waited for `AccessPolicy`, #2315); 5b
+  (#2326) is built ahead of 3.
 - **Steps 5–7 reach a server release together, and step 7 adds Phase 5's feature group to
   `/api/v2/capabilities`.** "A server release" here means the prod release (R3, plan §5.1). Dev releases may carry
   built steps before then, hidden because the feature group is not yet in `/capabilities` (default taken 2026-11-30;
