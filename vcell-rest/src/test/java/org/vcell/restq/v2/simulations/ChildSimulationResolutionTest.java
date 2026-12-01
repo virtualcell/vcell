@@ -465,19 +465,55 @@ public class ChildSimulationResolutionTest {
         assertEquals(Status.RUNNING, v1Status(f), "the child still shows the parent's run");
     }
 
-    /** A START or a STOP pending on the parent refuses a start of the never-started child; nothing is recorded. */
+    /** A START pending on the parent refuses a start of the never-started child; nothing is recorded. */
     @Test
-    public void aStartOfANeverStartedChildIsRefusedWhileARequestIsPendingOnItsParent() throws Exception {
-        for (SimRunRequest.Kind kind : List.of(SimRunRequest.Kind.START, SimRunRequest.Kind.STOP)) {
-            Family f = family(NAGIOS, NAGIOS);
-            SimRunRequest onParent = adminDb.insertSimRunRequest(f.p(), VCellServerID.getSystemServerID(), kind, NAGIOS.getID(),
-                    kind == SimRunRequest.Kind.STOP ? 1 : null);
-            assertProblem(asBob().post(SimulationRunsResourceTest.runs(f.c())), 409, ProblemType.SIMULATION_RUNNING);
-            assertThrows(ConflictWebException.class, () -> simulationRestService.startSimulation(f.c().toString(), NAGIOS), kind.name());
-            assertEquals(null, adminDb.getNewestSimRunRequestOfSimulation(f.c(), true), kind + ": nothing on the child's key");
-            assertEquals(List.of(onParent.id()), pending(f.p()).stream().map(SimRunRequest::id).toList(),
-                    kind + ": the parent's request is untouched");
-        }
+    public void aStartOfANeverStartedChildIsRefusedWhileAStartIsPendingOnItsParent() throws Exception {
+        Family f = family(NAGIOS, NAGIOS);
+        SimRunRequest onParent = adminDb.insertSimRunRequest(f.p(), VCellServerID.getSystemServerID(), SimRunRequest.Kind.START, NAGIOS.getID(), null);
+        assertProblem(asBob().post(SimulationRunsResourceTest.runs(f.c())), 409, ProblemType.SIMULATION_RUNNING);
+        assertThrows(ConflictWebException.class, () -> simulationRestService.startSimulation(f.c().toString(), NAGIOS));
+        assertEquals(null, adminDb.getNewestSimRunRequestOfSimulation(f.c(), true), "nothing on the child's key");
+        assertEquals(List.of(onParent.id()), pending(f.p()).stream().map(SimRunRequest::id).toList(), "the parent's start is untouched");
+    }
+
+    /**
+     * A STOP pending on the parent does not refuse a start of the never-started child (as on its own key): a v1 stop of
+     * the child, recorded on the parent for its ended run, then a v1 start of it is accepted on the child's own key, and
+     * the parent's STOP is untouched. v2 likewise, on a second family.
+     */
+    @Test
+    public void aStartOfANeverStartedChildIsAcceptedWhileAStopIsPendingOnItsParent() throws Exception {
+        Family f = family(NAGIOS, NAGIOS);
+        assertTrue(simulationRestService.stopSimulation(f.c().toString(), NAGIOS).isEmpty());
+        List<SimRunRequest> stops = pending(f.p());
+        assertEquals(1, stops.size(), "fixture: the stop is on the parent's key");
+        assertTrue(simulationRestService.startSimulation(f.c().toString(), NAGIOS).isEmpty());
+        assertEquals(SimRunRequest.Kind.START, pending(f.c()).get(0).kind(), "recorded on the child's own key");
+        assertEquals(1, pending(f.c()).size());
+        assertEquals(stops.stream().map(SimRunRequest::id).toList(), pending(f.p()).stream().map(SimRunRequest::id).toList(),
+                "the parent's stop is untouched");
+
+        Family g = family(NAGIOS, NAGIOS);
+        SimRunRequest stop = adminDb.insertSimRunRequest(g.p(), VCellServerID.getSystemServerID(), SimRunRequest.Kind.STOP, NAGIOS.getID(), 1);
+        asBob().post(SimulationRunsResourceTest.runs(g.c())).then().statusCode(202).body("dataSimulationId", equalTo(g.c().toString()));
+        assertEquals(1, pending(g.c()).size());
+        assertEquals(List.of(stop.id()), pending(g.p()).stream().map(SimRunRequest::id).toList());
+    }
+
+    /**
+     * A cross-owner parent is not the child's data simulation, so its active run does not refuse the child's start, which
+     * is recorded on the child.
+     */
+    @Test
+    public void aCrossOwnerParentsActiveRunDoesNotRefuseTheChildsStart() throws Exception {
+        Family f = family(OTHER_OWNER, NAGIOS);
+        rows.insert(OTHER_OWNER, f.p(), 0, 32, SimulationJobRows.DAY2, SchedulerStatus.RUNNING, SITE, "nodeB", false);
+        int parentRows = simulationRestService.readAllJobTasks(f.p()).length;
+        asBob().post(SimulationRunsResourceTest.runs(f.c())).then().statusCode(202)
+                .body("simulationId", equalTo(f.c().toString())).body("dataSimulationId", equalTo(f.c().toString()));
+        assertEquals(1, pending(f.c()).size(), "recorded on the child's own key");
+        assertEquals(null, adminDb.getNewestSimRunRequestOfSimulation(f.p(), true), "nothing on the parent's key");
+        assertEquals(parentRows, simulationRestService.readAllJobTasks(f.p()).length);
     }
 
     /**
