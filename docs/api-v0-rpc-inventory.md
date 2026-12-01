@@ -297,7 +297,7 @@ Routed in `vcell-api/.../rest/VCellApiApplication.java:280-331`, under prefix `/
 | `/publication`, `/publication/{id}` | `Publication(s)ServerResource` | optional | public web, vcell.org links | `GET /api/v1/publications`, `/publications/{id}` |
 | `/health?check=sim\|all` | `HealthRestlet`, `HealthService` | none | Nagios / Better Stack canary (`docs/sim-monitor-warning-2026-06-01.md`); `HealthService` saves and runs a canary model through `DatabaseServerImpl` and the dispatcher | none |
 | `/admin/stats` | `AdminStatsRestlet` | required, admin claim | admins | `GET /api/v1/admin/usage` (PDF, different report; `@RolesAllowed("user")`) |
-| `/admin/jobs` | `AdminJobsRestlet` | — | `docker/swarm/vcell-admin` CLI (`cli.py:184-189`), `docker/README.md:98` | none |
+| `/admin/jobs` | `AdminJobsRestlet` | — | `docker/README.md:98` (the `docker/swarm/vcell-admin` CLI's `showjobs` moved to v2 in run-control step 9) | `GET /api/v2/admin/simulation-jobs` (`listSimulationJobs`, #2317) |
 | `/n5data/{simid}/export`, `/n5data/{simid}/info` | `N5ExportRestlet`, `N5GetInfoRestlet` | optional | none found; `N5Service.exportToN5` body is commented out | `POST /api/v1/export/N5` |
 | `/scripts`, `/webapp` | static directories | none | old AngularJS UI (`vcell-api/webapp/`) | webapp-ng |
 

@@ -41,4 +41,13 @@ public class ProblemTypeTest {
             assertEquals(true, t.slug().matches("[a-z]+(-[a-z]+)*"), "slug " + t.slug());
         }
     }
+
+    @Test
+    public void noResultsIsA404DistinctFromNotFound() {
+        assertEquals(404, ProblemType.NO_RESULTS.status());
+        assertEquals("/api/problems/no-results", ProblemType.NO_RESULTS.type());
+        assertEquals(ProblemType.NO_RESULTS, ProblemType.fromType("/api/problems/no-results"));
+        assertEquals(true, ProblemType.NO_RESULTS != ProblemType.NOT_FOUND
+                && !ProblemType.NO_RESULTS.title().equals(ProblemType.NOT_FOUND.title()));
+    }
 }

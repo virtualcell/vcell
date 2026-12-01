@@ -648,9 +648,9 @@ step 3a (#2334); nothing writes or reads it until 3b (sched) and 3c (cleanup)._
   `current_timestamp` in the writer's session time zone, stored as a zone-less wall-clock time; the cleanup cutoff is
   bound as a wall-clock time in the cleaner's JVM zone; both JDBC drivers take the session zone from the JVM's default.
   So all writers (sched, and later the export pod and vcell-rest) and the cleaner (vcell-rest) must run with the JVM
-  time zone America/New_York, or retention is off by the offset (`EventLogSqlTest` shows it). **Not met yet:** on dev
-  on 2026-12-01 the `rest` pod runs UTC and `sched` runs America/New_York, with no `TZ` set anywhere. To be fixed in
-  the deployment before 3b and 3c reach a site.
+  time zone America/New_York, or retention is off by the offset (`EventLogSqlTest` shows it). Met since #2335
+  (8.3.7.02): the vcell-rest image sets `-Duser.timezone=America/New_York` and `TZ`; before it, dev's `rest` pod ran
+  UTC while `sched` ran America/New_York.
 
 ## Shared-database DDL log
 
@@ -1030,7 +1030,13 @@ EXIT
 Applied 2026-12-01: both are declared in `SQLCreateAllTables` (`simjob_submit_id`, and `sim_ownerref` under prod's
 name `vc_simulation_ownerref`) and `init.sql` is regenerated.
 
-### `vc_eventlog` (API v2 Phase 5 step 3a, #2334): **NOT APPLIED — needs the lead architect's go**
+### `vc_eventlog` (API v2 Phase 5 step 3a, #2334): **APPLIED 2026-12-01**
+
+Applied by the lead architect on 2026-12-01 (~06:23 UTC) through the SYSDBA route (`ORCLPDB1`, Oracle 19c SE2):
+created `VC_EVENTLOG` (`PAYLOAD VARCHAR2(4000) NOT NULL`, `INSERTDATE DATE NOT NULL`), its primary key, the foreign key
+to `VC_USERINFO` with `ON DELETE CASCADE`, `EVENTLOG_OWNER_ID (OWNERREF, ID)` and `EVENTLOG_SITE_INSERTDATE
+(SERVERID, INSERTDATE)`, all `VALID` in `USERS`; `SELECT, INSERT, UPDATE, DELETE` granted to `VCELL_ROLE`. The output
+matched the rehearsal. To undo (only before an image with 3b reaches a site): the undo script below.
 
 The event log's table, its two indexes and the grant (`docs/sched-event-log-proposal.md` §3.1, Q5; defaults approved
 2026-12-01). Java definition: `cbit.vcell.modeldb.EventLogTable`, registered in `SQLCreateAllTables` after
@@ -1051,7 +1057,7 @@ never refused or blocked by them. There is no foreign key to `vc_simulation`. Th
 table, so plain builds (prod is 19c SE2: no `ONLINE`). **Apply before any image with step 3b (sched writes events) or
 3c (the cleanup job) reaches a site.** An image with 3b that arrives first does no harm: every event insert fails,
 is rolled back to its savepoint and logged, and the status writes commit (proposal §3.7). **Before 3b and 3c reach a
-site, every writer and the cleaner must run in America/New_York** ("Event log" above); on dev today `rest` runs UTC.
+site, every writer and the cleaner must run in America/New_York** ("Event log" above); vcell-rest does since #2335.
 
 Rehearsed 2026-12-01 (again, after the change to `VARCHAR2(4000)`) on `gvenzl/oracle-free:23-slim-faststart`
 (banner: Oracle AI Database 26ai Free Release 23.26.4.0.0) as SYSDBA with `FREEPDB1`: stand-ins owned by `VCELL`

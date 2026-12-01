@@ -7,6 +7,7 @@ import cbit.vcell.field.FieldUtilities;
 import cbit.vcell.messaging.db.SimulationRequirements;
 import cbit.vcell.modeldb.AdminDBTopLevel;
 import cbit.vcell.modeldb.DatabaseServerImpl;
+import cbit.vcell.modeldb.JobEvent;
 import cbit.vcell.modeldb.SimulationRep;
 import cbit.vcell.server.*;
 import cbit.vcell.server.SimulationJobStatus.SchedulerStatus;
@@ -30,6 +31,7 @@ import org.vcell.util.document.*;
 import java.sql.SQLException;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
 public class SimulationDatabaseDirect implements SimulationDatabase {
 	public static final Logger lg = LogManager.getLogger(SimulationDatabaseDirect.class);
@@ -39,6 +41,8 @@ public class SimulationDatabaseDirect implements SimulationDatabase {
 	private Map<KeyValue, FieldDataIdentifierSpec[]> simFieldDataIDMap = Collections.synchronizedMap(new HashMap<KeyValue, FieldDataIdentifierSpec[]>());
 	private Map<String, SpecialUser> userMap = Collections.synchronizedMap(new HashMap<>());
 	private SimpleJobStatusCache cache = null;
+	/** decides on and builds the simulation-job event of each job-row write (docs/sched-event-log-proposal.md §3.2) */
+	private final JobEventWriter eventWriter;
 	
 	public static class SimJobStatusKey {
 		public final KeyValue simId;
@@ -151,6 +155,12 @@ public class SimulationDatabaseDirect implements SimulationDatabase {
 	
 	
 	public SimulationDatabaseDirect(AdminDBTopLevel adminDbTopLevel, DatabaseServerImpl databaseServerImpl, boolean bCache){
+		this(adminDbTopLevel, databaseServerImpl, bCache, JobEventWriter.Settings.fromProperties(), System::currentTimeMillis);
+	}
+
+	/** With explicit event settings and clock (tests). */
+	SimulationDatabaseDirect(AdminDBTopLevel adminDbTopLevel, DatabaseServerImpl databaseServerImpl, boolean bCache,
+							 JobEventWriter.Settings eventSettings, LongSupplier clockMillis){
 		this.databaseServerImpl = databaseServerImpl;
 		this.adminDbTopLevel = adminDbTopLevel;
 		if (bCache){
@@ -158,6 +168,16 @@ public class SimulationDatabaseDirect implements SimulationDatabase {
 		}else{
 			this.cache = new SimpleJobStatusCache_DONT_CACHE();
 		}
+		this.eventWriter = new JobEventWriter(eventSettings, clockMillis, this::getJob0Tasks, AdminDBTopLevel::reportLostEvent);
+	}
+
+	/** Job 0's stored tasks of a simulation, for the run of another job's event (P5-1a). */
+	private List<SimulationJobQuery.Job0Task> getJob0Tasks(KeyValue simKey) throws DataAccessException, SQLException {
+		List<SimulationJobQuery.Job0Task> tasks = new ArrayList<>();
+		for (SimulationJobStatusPersistent t : adminDbTopLevel.getSimulationJobStatusArray(simKey, 0, true)) {
+			tasks.add(new SimulationJobQuery.Job0Task(t.getTaskID(), t.getSubmitDate()));
+		}
+		return tasks;
 	}
 
 	@Override
@@ -196,7 +216,14 @@ public class SimulationDatabaseDirect implements SimulationDatabase {
 	@Override
 	public void insertSimulationJobStatus(SimulationJobStatus simulationJobStatus) throws DataAccessException, SQLException{
 		SimulationJobStatusPersistent simulationJobStatusDb = translateToSimulationJobStatusPersistent(simulationJobStatus);
-		adminDbTopLevel.insertSimulationJobStatus(simulationJobStatusDb,true);
+		// the event is built before the transaction; written with the row, in its transaction (proposal §3.2)
+		JobEvent event = eventWriter.eventForInsert(simulationJobStatus);
+		if (event == null){
+			adminDbTopLevel.insertSimulationJobStatus(simulationJobStatusDb,true);
+		}else{
+			adminDbTopLevel.insertSimulationJobStatus(simulationJobStatusDb,event,true);
+		}
+		eventWriter.written(simulationJobStatus, event);
 		SimJobStatusKey key = new SimJobStatusKey(simulationJobStatus.getVCSimulationIdentifier().getSimulationKey(),simulationJobStatus.getJobIndex(),simulationJobStatus.getTaskID());
 		cache.put(key, new SimStatusCacheEntry(simulationJobStatus, null));
 	}
@@ -228,8 +255,14 @@ public class SimulationDatabaseDirect implements SimulationDatabase {
 	public void updateSimulationJobStatus(SimulationJobStatus newSimulationJobStatus, StateInfo stateInfo) throws DataAccessException, UpdateSynchronizationException, SQLException {
 		SimulationJobStatusPersistent newSimulationJobStatusDb = translateToSimulationJobStatusPersistent(newSimulationJobStatus);
 		SimJobStatusKey key = new SimJobStatusKey(newSimulationJobStatus.getVCSimulationIdentifier().getSimulationKey(), newSimulationJobStatus.getJobIndex(), newSimulationJobStatus.getTaskID());
+		// the event (unless coalesced) is built before the transaction; written with the row, in its transaction (proposal §3.2, §3.5)
+		JobEvent event = eventWriter.eventForUpdate(newSimulationJobStatus, stateInfo);
 		try {
-			adminDbTopLevel.updateSimulationJobStatus(newSimulationJobStatusDb,true);
+			if (event == null){
+				adminDbTopLevel.updateSimulationJobStatus(newSimulationJobStatusDb,true);
+			}else{
+				adminDbTopLevel.updateSimulationJobStatus(newSimulationJobStatusDb,event,true);
+			}
 		} catch (UpdateSynchronizationException e) {
 			// The database row is already done, written by another process (e.g. a v1 stop from vcell-rest)
 			// or by this one through a different path. Our cached copy is stale: drop it so the next read
@@ -237,6 +270,7 @@ public class SimulationDatabaseDirect implements SimulationDatabase {
 			cache.invalidate(key);
 			throw e;
 		}
+		eventWriter.written(newSimulationJobStatus, event);
 		cache.put(key, new SimStatusCacheEntry(newSimulationJobStatus,stateInfo));
 	}
 

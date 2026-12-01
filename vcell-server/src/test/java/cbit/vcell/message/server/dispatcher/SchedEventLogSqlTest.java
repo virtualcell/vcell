@@ -1,0 +1,701 @@
+package cbit.vcell.message.server.dispatcher;
+
+import cbit.rmi.event.WorkerEvent;
+import cbit.vcell.message.VCMessage;
+import cbit.vcell.message.VCMessagingConstants;
+import cbit.vcell.message.VCellTopic;
+import cbit.vcell.message.messages.MessageConstants;
+import cbit.vcell.messaging.db.SimRunRequest;
+import cbit.vcell.messaging.db.SimRunRequestTable;
+import cbit.vcell.messaging.db.SimulationJobTable;
+import cbit.vcell.modeldb.AdminDBTopLevel;
+import cbit.vcell.modeldb.EventLogTable;
+import cbit.vcell.modeldb.EventLossLogs;
+import cbit.vcell.modeldb.JobEvent;
+import cbit.vcell.modeldb.SimulationRep;
+import cbit.vcell.server.HtcJobID;
+import cbit.vcell.server.SimulationJobStatus;
+import cbit.vcell.server.SimulationJobStatus.SchedulerStatus;
+import cbit.vcell.server.UpdateSynchronizationException;
+import cbit.vcell.solver.MathOverrides;
+import cbit.vcell.solver.Simulation;
+import cbit.vcell.solver.SimulationInfo;
+import cbit.vcell.solver.VCSimulationIdentifier;
+import cbit.vcell.solver.server.SimulationMessage;
+import cbit.vcell.solver.server.SimulationMessage.DetailedState;
+import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.appender.WriterAppender;
+import org.apache.logging.log4j.core.layout.PatternLayout;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.testcontainers.DockerClientFactory;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
+import org.vcell.api.dto.simulations.JobState;
+import org.vcell.api.dto.simulations.SimulationJob;
+import org.vcell.api.mapping.events.WireJson;
+import org.vcell.db.ConnectionFactory;
+import org.vcell.db.DatabaseSyntax;
+import org.vcell.db.KeyFactory;
+import org.vcell.db.oracle.OracleKeyFactory;
+import org.vcell.db.postgres.PostgresKeyFactory;
+import org.vcell.util.DataAccessException;
+import org.vcell.util.document.KeyValue;
+import org.vcell.util.document.SpecialUser;
+import org.vcell.util.document.User;
+import org.vcell.util.document.VCellServerID;
+
+import java.io.StringWriter;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Sched writes {@code simulation-job} events with its job-row writes (docs/sched-event-log-proposal.md §3.2-§3.5,
+ * §3.7, §5 "Sched"), on Oracle and on PostgreSQL: the real {@link SimulationStateMachine} (unchanged), the real
+ * {@link SimulationDatabaseDirect} with its cache on, the real {@code vc_simulationjob} and {@code vc_eventlog} DDL and
+ * SQL, a mocked message session and an injected clock for the coalescing interval.
+ *
+ * <ul>
+ *   <li>a whole lifecycle: one event per transition, in id order, with the owner, subject, run and state; progress
+ *   reported every 5 s for 2 minutes gets at most one event per 30 s; a transition 1 s after an event is not lost;</li>
+ *   <li>the JMS messages to clients are the same, message for message, with events on and off; off writes no event
+ *   and the same job rows (the kill switch);</li>
+ *   <li>a system abort's event reaches the owner while its JMS message is still addressed to {@code All};</li>
+ *   <li>a stop writes one {@code stopped} event; a stop that loses the race to a completion writes none;</li>
+ *   <li>a 3-job scan started through the run-request processor (and its insert-counting wrapper) writes three
+ *   {@code waiting} events, with job 0's run;</li>
+ *   <li>after a restart (a new {@link SimulationDatabaseDirect}) the first progress write gets an event;</li>
+ *   <li>a long message, ASCII or multi-byte, is cut in the event, never in the job row;</li>
+ *   <li>with the event table missing, start, dispatch, worker events and stop all write their statuses, nothing
+ *   throws, and the losses are reported in one ERROR line.</li>
+ * </ul>
+ *
+ * <p>{@code vc_userinfo} and {@code vc_simulation} are stand-ins with the columns the SQL reads. Tagged Oracle_IT
+ * (regression group) because it needs the Oracle image, like {@code EventLogSqlTest}.
+ */
+@Tag("Oracle_IT")
+@ResourceLock("vcellGlobalConfig")
+public class SchedEventLogSqlTest {
+
+	private static final String ORACLE_IMAGE = "gvenzl/oracle-free:23-slim-faststart";
+	private static final String POSTGRES_IMAGE = "postgres:15";
+	private static final String PASSWORD = "vcelltest";
+	private static final User OWNER = new User("eventOwner", new KeyValue("11"));
+	private static final User OTHER = new User("someoneElse", new KeyValue("12"));
+	private static final long T0 = 1_780_000_000_000L;
+	private static final HtcJobID HTC = new HtcJobID("4242", HtcJobID.BatchSystemType.SLURM);
+
+	private static GenericContainer<?> oracle;
+	private static PostgreSQLContainer<?> postgres;
+
+	@BeforeAll
+	public static void startDatabases() {
+		Assumptions.assumeTrue(DockerClientFactory.instance().isDockerAvailable(), "needs Docker");
+		DispatcherTestUtils.setRequiredProperties(); // this site is "test"
+		oracle = new GenericContainer<>(ORACLE_IMAGE)
+				.withExposedPorts(1521)
+				.withEnv("ORACLE_PASSWORD", PASSWORD)
+				.waitingFor(Wait.forLogMessage(".*DATABASE IS READY TO USE!.*\\n", 1)
+						.withStartupTimeout(Duration.ofMinutes(10)));
+		oracle.start();
+		postgres = new PostgreSQLContainer<>(POSTGRES_IMAGE)
+				.withUsername("vcell").withPassword(PASSWORD).withDatabaseName("vcelltest");
+		postgres.start();
+	}
+
+	@AfterAll
+	public static void stopDatabases() {
+		if (oracle != null) oracle.stop();
+		if (postgres != null) postgres.stop();
+		DispatcherTestUtils.restoreRequiredProperties();
+	}
+
+	@Test
+	public void oracle() throws Exception {
+		String url = "jdbc:oracle:thin:@//" + oracle.getHost() + ":" + oracle.getMappedPort(1521) + "/FREEPDB1";
+		new Checks(new TestConnectionFactory(url, "system", DatabaseSyntax.ORACLE, new OracleKeyFactory())).all();
+	}
+
+	@Test
+	public void postgres() throws Exception {
+		new Checks(new TestConnectionFactory(postgres.getJdbcUrl(), "vcell", DatabaseSyntax.POSTGRES, new PostgresKeyFactory())).all();
+	}
+
+	/** One database's checks. */
+	private static final class Checks {
+		private final TestConnectionFactory conFactory;
+		private final DatabaseSyntax syntax;
+		private final AtomicLong clock = new AtomicLong(T0);
+		private final Simulation simulation;
+
+		Checks(TestConnectionFactory conFactory) throws Exception {
+			this.conFactory = conFactory;
+			this.syntax = conFactory.getDatabaseSyntax();
+			this.simulation = DispatcherTestUtils.createMockSimulation(10, 10, 10, OWNER);
+		}
+
+		void all() throws Exception {
+			createTables();
+			lifecycleWritesOneEventPerTransitionAndCoalescesProgress();
+			eachEventHasTheDatesAndHostOfTheStoredRow();
+			clientMessagesAndJobRowsAreTheSameWithEventsOnAndOff();
+			aSystemAbortsEventReachesTheOwner();
+			aStopWritesStoppedAndAStopThatLosesToACompletionWritesNone();
+			aScanStartedThroughTheRequestProcessorWritesOneWaitingEventPerJob();
+			afterARestartTheFirstProgressWriteGetsAnEvent();
+			aLongMessageIsCutInTheEventNotInTheRow();
+			withTheEventTableMissingSchedKeepsWritingStatuses();
+		}
+
+		// ------------------------------------------------------------------ checks
+
+		private void lifecycleWritesOneEventPerTransitionAndCoalescesProgress() throws Exception {
+			KeyValue simKey = simulation(2001);
+			SchedDB db = schedDB(true);
+			MockVCMessageSession session = new MockVCMessageSession();
+			lifecycle(db, session, simKey);
+
+			List<StoredEvent> events = events(simKey);
+			List<String> summary = events.stream().map(StoredEvent::summary).toList();
+			assertEquals(List.of(
+							"waiting false null null",
+							"dispatched false null null",
+							"running false null null",          // starting
+							"running false SLURM:4242 null",    // the batch job id first named
+							"running false SLURM:4242 0.24",    // progress at 32 s
+							"running false SLURM:4242 0.48",    // 62 s
+							"running false SLURM:4242 0.72",    // 92 s
+							"running false SLURM:4242 0.96",    // 122 s
+							"running true SLURM:4242 0.97",     // first data, 1 s later
+							"completed true SLURM:4242 null"),  // 1 s later
+					summary, syntax + ": one event per transition, progress at most once per 30 s");
+			for (StoredEvent e : events) {
+				assertEquals(OWNER.getID(), e.owner, syntax + ": the owner");
+				assertEquals(VCellServerID.getSystemServerID().toString(), e.serverID, syntax + ": the site");
+				assertEquals(JobEvent.EVENT_TYPE, e.eventType, syntax.toString());
+				assertEquals("simulations/" + simKey + "/jobs/0", e.subject, syntax.toString());
+				assertEquals(simKey.toString(), e.job.simulationId(), syntax.toString());
+				assertEquals("0", e.job.runId(), syntax + ": job 0's run");
+				assertEquals("0", e.job.taskId(), syntax.toString());
+				assertEquals(0, e.job.jobIndex(), syntax.toString());
+			}
+			assertEquals(SchedulerStatus.COMPLETED, storedStatus(simKey, 0), syntax.toString());
+		}
+
+		/**
+		 * The event is the record a read of the row returns (§3.4): after each write, the event's dates and host agree
+		 * with the stored row's. Sched's real clock here, since the row's dates are the database's current_timestamp.
+		 * Dates the SQL takes from the status are compared on Oracle only: PostgreSQL stores them at midnight (#2310).
+		 */
+		private void eachEventHasTheDatesAndHostOfTheStoredRow() throws Exception {
+			KeyValue simKey = simulation(2081);
+			SchedDB db = new SchedDB(new AdminDBTopLevel(conFactory), new JobEventWriter.Settings(true, 0L), System::currentTimeMillis);
+			MockVCMessageSession session = new MockVCMessageSession();
+			SimulationStateMachine sm = new SimulationStateMachine(simKey, 0);
+			VCSimulationIdentifier vcSimID = new VCSimulationIdentifier(simKey, OWNER);
+
+			sm.onStartRequest(OWNER, vcSimID, db, session);
+			compareWithRow(simKey, "waiting", false, false);
+			sm.onDispatch(simulation, db.getLatestSimulationJobStatus(simKey, 0), db, session);
+			compareWithRow(simKey, "dispatched", true, false);  // startDate = current_timestamp
+			Thread.sleep(1_100);
+			sm.onWorkerEvent(new WorkerEvent(WorkerEvent.JOB_STARTING, simKey, vcSimID, 0, "Node-07.Cluster", 0, null, null,
+					SimulationMessage.MESSAGE_SOLVEREVENT_STARTING), db, session);
+			compareWithRow(simKey, "running", false, false);
+			Thread.sleep(1_100);
+			sm.onWorkerEvent(new WorkerEvent(WorkerEvent.JOB_PROGRESS, simKey, vcSimID, 0, "Node-07.Cluster", 0, 0.5, 1.0,
+					SimulationMessage.workerProgress(0.5)), db, session);
+			compareWithRow(simKey, "progress", false, false);
+			sm.onStopRequest(OWNER, db.getLatestSimulationJobStatus(simKey, 0), db, session);
+			compareWithRow(simKey, "stopped", false, true);    // endDate = current_timestamp
+			assertEquals("node-07.cluster", last(simKey).job.computeHost(), syntax + ": lowercased, as stored");
+		}
+
+		private StoredEvent last(KeyValue simKey) throws Exception {
+			List<StoredEvent> events = events(simKey);
+			return events.get(events.size() - 1);
+		}
+
+		private void compareWithRow(KeyValue simKey, String step, boolean startedByDatabase, boolean endedByDatabase) throws Exception {
+			SimulationJob event = last(simKey).job;
+			SimulationJobStatus stored = new SimulationDatabaseDirect(new AdminDBTopLevel(conFactory), null, false).getLatestSimulationJobStatus(simKey, 0);
+			SimulationJob row = org.vcell.api.mapping.simulations.SimulationJobMapper.toDto(stored, 0, null, null, true);
+			String at = syntax + " " + step + ": ";
+			assertClose(row.updatedAt(), event.updatedAt(), at + "updatedAt");
+			assertEquals(row.computeHost(), event.computeHost(), at + "computeHost");
+			assertEquals(row.endedAt() == null, event.endedAt() == null, at + "endedAt set " + row.endedAt() + " / " + event.endedAt());
+			assertEquals(row.startedAt() == null, event.startedAt() == null, at + "startedAt set " + row.startedAt() + " / " + event.startedAt());
+			if (startedByDatabase || syntax == DatabaseSyntax.ORACLE) {
+				assertClose(row.startedAt(), event.startedAt(), at + "startedAt");
+			}
+			if (endedByDatabase || syntax == DatabaseSyntax.ORACLE) {
+				assertClose(row.endedAt(), event.endedAt(), at + "endedAt");
+			}
+			if (syntax == DatabaseSyntax.ORACLE) {
+				assertClose(row.submittedAt(), event.submittedAt(), at + "submittedAt");
+			}
+		}
+
+		/** within 2 s: the JVM's now and the database's current_timestamp are taken a moment apart */
+		private static void assertClose(java.time.OffsetDateTime expected, java.time.OffsetDateTime actual, String what) {
+			if (expected == null || actual == null) {
+				assertEquals(expected, actual, what);
+				return;
+			}
+			long ms = Math.abs(java.time.Duration.between(expected, actual).toMillis());
+			assertTrue(ms <= 2_000, what + ": row " + expected + ", event " + actual);
+		}
+
+		private void clientMessagesAndJobRowsAreTheSameWithEventsOnAndOff() throws Exception {
+			KeyValue on = simulation(2011);
+			KeyValue off = simulation(2012);
+			MockVCMessageSession sessionOn = new MockVCMessageSession();
+			MockVCMessageSession sessionOff = new MockVCMessageSession();
+			lifecycle(schedDB(true), sessionOn, on);
+			lifecycle(schedDB(false), sessionOff, off);
+
+			List<String> sentOn = clientMessages(sessionOn);
+			List<String> sentOff = clientMessages(sessionOff);
+			assertEquals(sentOff, sentOn, syntax + ": the same JMS messages, in the same order, to the same users");
+			// what the unchanged state machine sends for this lifecycle (master's output)
+			List<String> expected = new ArrayList<>(List.of(
+					"WAITING eventOwner null", "DISPATCHED eventOwner null", "RUNNING eventOwner null", "RUNNING eventOwner null"));
+			for (int k = 1; k <= 24; k++) {
+				expected.add("RUNNING eventOwner " + progress(k));
+			}
+			expected.add("RUNNING eventOwner 0.97");
+			expected.add("COMPLETED eventOwner null");
+			assertEquals(expected, sentOff, syntax.toString());
+
+			assertEquals(10, events(on).size(), syntax + ": on");
+			assertEquals(0, events(off).size(), syntax + ": the kill switch off writes no event");
+			assertEquals(jobRows(on), jobRows(off), syntax + ": the same job rows");
+		}
+
+		private void aSystemAbortsEventReachesTheOwner() throws Exception {
+			KeyValue simKey = simulation(2021);
+			SchedDB db = schedDB(true);
+			MockVCMessageSession session = new MockVCMessageSession();
+			SimulationStateMachine sm = new SimulationStateMachine(simKey, 0);
+			sm.onStartRequest(OWNER, new VCSimulationIdentifier(simKey, OWNER), db, session);
+			SimulationJobStatus waiting = db.getLatestSimulationJobStatus(simKey, 0);
+			// the status names someone else, as a system abort's message names "All"
+			SimulationJobStatus naming = new SimulationJobStatus(waiting.getServerID(), new VCSimulationIdentifier(simKey, OTHER),
+					0, waiting.getSubmitDate(), waiting.getSchedulerStatus(), waiting.getTaskID(), waiting.getSimulationMessage(),
+					waiting.getSimulationQueueEntryStatus(), waiting.getSimulationExecutionStatus());
+			clientMessages(session);
+
+			sm.onSystemAbort(naming, "system abort", db, session);
+
+			List<StoredEvent> events = events(simKey);
+			assertEquals(List.of("waiting", "failed"), events.stream().map(e -> e.job.state().value()).toList(), syntax.toString());
+			assertEquals(OWNER.getID(), events.get(1).owner, syntax + ": the owner, from vc_simulation");
+			assertEquals(List.of("FAILED " + VCMessagingConstants.USERNAME_PROPERTY_VALUE_ALL + " null"), clientMessages(session),
+					syntax + ": v0 addressing unchanged (Q3)");
+		}
+
+		private void aStopWritesStoppedAndAStopThatLosesToACompletionWritesNone() throws Exception {
+			KeyValue stopped = simulation(2031);
+			SchedDB db = schedDB(true);
+			MockVCMessageSession session = new MockVCMessageSession();
+			SimulationStateMachine sm = runningJob(db, session, stopped);
+			sm.onStopRequest(OWNER, db.getLatestSimulationJobStatus(stopped, 0), db, session);
+			assertEquals(List.of("waiting", "dispatched", "running", "stopped"),
+					events(stopped).stream().map(e -> e.job.state().value()).toList(), syntax.toString());
+
+			KeyValue raced = simulation(2032);
+			SimulationStateMachine sm2 = runningJob(db, session, raced);
+			SimulationJobStatus stale = db.getLatestSimulationJobStatus(raced, 0);
+			sm2.onWorkerEvent(worker(WorkerEvent.JOB_COMPLETED, raced, null, null, SimulationMessage.MESSAGE_WORKEREVENT_COMPLETED), db, session);
+			assertThrows(UpdateSynchronizationException.class, () -> sm2.onStopRequest(OWNER, stale, db, session), syntax.toString());
+			assertEquals(List.of("waiting", "dispatched", "running", "completed"),
+					events(raced).stream().map(e -> e.job.state().value()).toList(), syntax + ": no stopped event");
+			assertEquals(SchedulerStatus.COMPLETED, storedStatus(raced, 0), syntax.toString());
+		}
+
+		private void aScanStartedThroughTheRequestProcessorWritesOneWaitingEventPerJob() throws Exception {
+			KeyValue simKey = simulation(2041);
+			AdminDBTopLevel adminDb = new AdminDBTopLevel(conFactory);
+			SimRunRequest request = adminDb.insertSimRunRequest(simKey, VCellServerID.getSystemServerID(), SimRunRequest.Kind.START, OWNER.getID(), null);
+			SchedDB db = schedDB(true);
+			db.scanCount = 3;
+			RunRequestProcessor.create(RunRequestProcessor.RunRequestStore.of(adminDb), db, new SimulationDispatcherEngine(),
+					new MockVCMessageSession(), new MockHtcProxy(null, "htcUser", null)).processPendingRequests();
+
+			SimRunRequest decided = adminDb.getSimRunRequest(request.id(), false);
+			assertEquals(SimRunRequest.State.ACCEPTED, decided.state(), syntax + ": the wrapper counted 3 inserts: " + decided);
+			assertEquals(3, jobRows(simKey).size(), syntax.toString());
+			List<StoredEvent> events = events(simKey);
+			assertEquals(List.of("simulations/" + simKey + "/jobs/0 waiting 0", "simulations/" + simKey + "/jobs/1 waiting 0",
+							"simulations/" + simKey + "/jobs/2 waiting 0"),
+					events.stream().map(e -> e.subject + " " + e.job.state().value() + " " + e.job.runId()).toList(),
+					syntax + ": one waiting event per job row, with job 0's run");
+
+			// the wrapper itself: it delegates, so it still counts and keeps each inserted row, and each has its event
+			KeyValue simKey2 = simulation(2042);
+			InsertCountingSimulationDatabase wrapper = new InsertCountingSimulationDatabase(db);
+			for (int job = 0; job < 3; job++) {
+				SimulationStateMachine.saveSimulationStartRequest(new VCSimulationIdentifier(simKey2, OWNER), job, wrapper);
+			}
+			assertEquals(3, wrapper.getInserted(), syntax.toString());
+			assertEquals(2, wrapper.getInserted(2).getJobIndex(), syntax.toString());
+			assertEquals(3, events(simKey2).size(), syntax.toString());
+		}
+
+		private void afterARestartTheFirstProgressWriteGetsAnEvent() throws Exception {
+			KeyValue simKey = simulation(2051);
+			SchedDB db = schedDB(true);
+			MockVCMessageSession session = new MockVCMessageSession();
+			SimulationStateMachine sm = runningJob(db, session, simKey);
+			clock.addAndGet(5_000);
+			sm.onWorkerEvent(worker(WorkerEvent.JOB_PROGRESS, simKey, 0.1, 1.0, SimulationMessage.workerProgress(0.1)), db, session);
+			assertEquals(3, events(simKey).size(), syntax + ": coalesced, 5 s after the running event");
+
+			// sched restarts: a new database layer and a new state machine; 5 s later, the next progress
+			SchedDB restarted = schedDB(true);
+			SimulationStateMachine sm2 = new SimulationStateMachine(simKey, 0);
+			clock.addAndGet(5_000);
+			sm2.onWorkerEvent(worker(WorkerEvent.JOB_PROGRESS, simKey, 0.2, 2.0, SimulationMessage.workerProgress(0.2)), restarted, session);
+			List<StoredEvent> events = events(simKey);
+			assertEquals(4, events.size(), syntax + ": the restarted process has no entry, so the progress gets an event");
+			assertEquals(0.2, events.get(3).job.progress(), syntax.toString());
+		}
+
+		private void aLongMessageIsCutInTheEventNotInTheRow() throws Exception {
+			String ascii = "a".repeat(3900);
+			String multiByte = "é".repeat(1900); // 3,800 bytes: fits the job row, not the event with the rest
+			int sim = 2061;
+			for (String message : List.of(ascii, multiByte)) {
+				KeyValue simKey = simulation(sim++);
+				SchedDB db = schedDB(true);
+				MockVCMessageSession session = new MockVCMessageSession();
+				SimulationStateMachine sm = runningJob(db, session, simKey);
+				sm.onWorkerEvent(worker(WorkerEvent.JOB_FAILURE, simKey, null, null, SimulationMessage.create(DetailedState.WORKEREVENT_FAILURE, message, null)), db, session);
+
+				SimulationJobStatus row = new SimulationDatabaseDirect(new AdminDBTopLevel(conFactory), null, false).getLatestSimulationJobStatus(simKey, 0);
+				assertEquals(SchedulerStatus.FAILED, row.getSchedulerStatus(), syntax.toString());
+				assertEquals(message, row.getSimulationMessage().getDisplayMessage(), syntax + ": the job row keeps its message");
+				List<StoredEvent> events = events(simKey);
+				StoredEvent failed = events.get(events.size() - 1);
+				assertEquals(JobState.FAILED, failed.job.state(), syntax.toString());
+				assertTrue(failed.payloadBytes <= EventLogTable.PAYLOAD_MAX_BYTES, syntax + ": " + failed.payloadBytes + " bytes");
+				String cut = failed.job.message();
+				assertTrue(cut.endsWith(JobEventWriter.CUT_MARK) && message.startsWith(cut.substring(0, cut.length() - 1)),
+						syntax + ": a prefix of the message, marked as cut");
+			}
+		}
+
+		private void withTheEventTableMissingSchedKeepsWritingStatuses() throws Exception {
+			KeyValue simKey = simulation(2071);
+			KeyValue simKey2 = simulation(2072);
+			SchedDB db = schedDB(true);
+			MockVCMessageSession session = new MockVCMessageSession();
+			StringWriter log = new StringWriter();
+			EventLossLogs.reset();
+			update("ALTER TABLE vc_eventlog RENAME TO vc_eventlog_away");
+			try (LogCapture ignored = new LogCapture(log, syntax)) {
+				SimulationStateMachine sm = new SimulationStateMachine(simKey, 0);
+				sm.onStartRequest(OWNER, new VCSimulationIdentifier(simKey, OWNER), db, session);
+				assertEquals(SchedulerStatus.WAITING, storedStatus(simKey, 0), syntax + ": start");
+				sm.onDispatch(simulation, db.getLatestSimulationJobStatus(simKey, 0), db, session);
+				assertEquals(SchedulerStatus.DISPATCHED, storedStatus(simKey, 0), syntax + ": dispatch (the task is sent once, the row moves on)");
+				sm.onWorkerEvent(worker(WorkerEvent.JOB_STARTING, simKey, null, null, SimulationMessage.MESSAGE_SOLVEREVENT_STARTING), db, session);
+				assertEquals(SchedulerStatus.RUNNING, storedStatus(simKey, 0), syntax + ": worker event");
+				sm.onStopRequest(OWNER, db.getLatestSimulationJobStatus(simKey, 0), db, session);
+				assertEquals(SchedulerStatus.STOPPED, storedStatus(simKey, 0), syntax + ": stop");
+
+				SimulationStateMachine sm2 = runningJob(db, session, simKey2);
+				sm2.onWorkerEvent(worker(WorkerEvent.JOB_COMPLETED, simKey2, null, null, SimulationMessage.MESSAGE_WORKEREVENT_COMPLETED), db, session);
+				assertEquals(SchedulerStatus.COMPLETED, storedStatus(simKey2, 0), syntax + ": completion");
+			} finally {
+				update("ALTER TABLE vc_eventlog_away RENAME TO vc_eventlog");
+			}
+			assertEquals(0, events(simKey).size() + events(simKey2).size(), syntax.toString());
+			long errorLines = log.toString().lines().filter(l -> l.startsWith("ERROR") && l.contains("event(s) lost")).count();
+			assertEquals(1, errorLines, syntax + ": eight losses, one ERROR line within the minute:\n" + log);
+
+			// with the table back, the next write has its event again
+			KeyValue simKey3 = simulation(2073);
+			new SimulationStateMachine(simKey3, 0).onStartRequest(OWNER, new VCSimulationIdentifier(simKey3, OWNER), db, session);
+			assertEquals(1, events(simKey3).size(), syntax.toString());
+		}
+
+		// ------------------------------------------------------------------ the lifecycle
+
+		/** start, dispatch, starting (running), alive naming the batch job: 4 events, the clock at +2 s */
+		private SimulationStateMachine runningJob(SchedDB db, MockVCMessageSession session, KeyValue simKey) throws Exception {
+			SimulationStateMachine sm = new SimulationStateMachine(simKey, 0);
+			sm.onStartRequest(OWNER, new VCSimulationIdentifier(simKey, OWNER), db, session);
+			sm.onDispatch(simulation, db.getLatestSimulationJobStatus(simKey, 0), db, session);
+			clock.addAndGet(1_000);
+			sm.onWorkerEvent(worker(WorkerEvent.JOB_STARTING, simKey, null, null, SimulationMessage.MESSAGE_SOLVEREVENT_STARTING), db, session);
+			return sm;
+		}
+
+		/**
+		 * start, dispatch, starting, alive with the batch job id, progress every 5 s for 2 minutes, new data 1 s later,
+		 * completed 1 s later
+		 */
+		private void lifecycle(SchedDB db, MockVCMessageSession session, KeyValue simKey) throws Exception {
+			SimulationStateMachine sm = runningJob(db, session, simKey);
+			clock.addAndGet(1_000);
+			sm.onWorkerEvent(worker(WorkerEvent.JOB_WORKER_ALIVE, simKey, null, null,
+					SimulationMessage.create(DetailedState.WORKEREVENT_WORKERALIVE, "running", HTC)), db, session);
+			for (int k = 1; k <= 24; k++) {
+				clock.addAndGet(5_000);
+				double p = progress(k);
+				sm.onWorkerEvent(worker(WorkerEvent.JOB_PROGRESS, simKey, p, (double) k, SimulationMessage.workerProgress(p)), db, session);
+			}
+			clock.addAndGet(1_000);
+			sm.onWorkerEvent(worker(WorkerEvent.JOB_DATA, simKey, 0.97, 25.0, SimulationMessage.workerData(25.0)), db, session);
+			clock.addAndGet(1_000);
+			sm.onWorkerEvent(worker(WorkerEvent.JOB_COMPLETED, simKey, null, null, SimulationMessage.MESSAGE_WORKEREVENT_COMPLETED), db, session);
+			clock.addAndGet(60_000);
+		}
+
+		private static double progress(int k) {
+			return k / 25.0;
+		}
+
+		private static WorkerEvent worker(int type, KeyValue simKey, Double progress, Double timepoint, SimulationMessage message) {
+			return new WorkerEvent(type, simKey, new VCSimulationIdentifier(simKey, OWNER), 0, "host1", 0, progress, timepoint, message);
+		}
+
+		/** each client-status message: status, user name, progress */
+		private static List<String> clientMessages(MockVCMessageSession session) throws Exception {
+			List<String> sent = new ArrayList<>();
+			while (true) {
+				VCMessage m;
+				try {
+					m = session.getTopicMessage(VCellTopic.ClientStatusTopic);
+				} catch (NoSuchElementException e) {
+					return sent;
+				}
+				SimulationJobStatus status = (SimulationJobStatus) m.getObjectContent();
+				String progress = m.propertyExists(MessageConstants.SIMULATION_STATUS_PROGRESS_PROPERTY)
+						? Double.toString(m.getDoubleProperty(MessageConstants.SIMULATION_STATUS_PROGRESS_PROPERTY)) : "null";
+				sent.add(status.getSchedulerStatus() + " " + m.getStringProperty(VCMessagingConstants.USERNAME_PROPERTY) + " " + progress);
+			}
+		}
+
+		// ------------------------------------------------------------------ database
+
+		private SchedDB schedDB(boolean eventsOn) throws SQLException {
+			return new SchedDB(new AdminDBTopLevel(conFactory), new JobEventWriter.Settings(eventsOn, 30_000L), clock);
+		}
+
+		private void createTables() throws Exception {
+			String number = syntax == DatabaseSyntax.ORACLE ? "NUMBER" : "NUMERIC";
+			try (PooledConnection pc = conFactory.borrow(); Statement stmt = pc.con.createStatement()) {
+				Connection con = pc.con;
+				stmt.executeUpdate(conFactory.getKeyFactory().getCreateSQL());
+				stmt.executeUpdate("CREATE TABLE vc_userinfo (id " + number + " PRIMARY KEY, userid VARCHAR(255) NOT NULL)");
+				stmt.executeUpdate("CREATE TABLE vc_simulation (id " + number + " PRIMARY KEY, ownerRef " + number + " NOT NULL REFERENCES vc_userinfo(id))");
+				stmt.executeUpdate(SimulationJobTable.table.getCreateSQL(syntax));
+				stmt.executeUpdate(SimRunRequestTable.table.getCreateSQL(syntax));
+				for (String indexSql : SimRunRequestTable.table.getCreateIndexSQL()) {
+					stmt.executeUpdate(indexSql);
+				}
+				stmt.executeUpdate(EventLogTable.table.getCreateSQL(syntax));
+				for (String indexSql : EventLogTable.table.getCreateIndexSQL()) {
+					stmt.executeUpdate(indexSql);
+				}
+				for (User u : List.of(OWNER, OTHER)) {
+					stmt.executeUpdate("INSERT INTO vc_userinfo (id, userid) VALUES (" + u.getID() + ",'" + u.getName() + "')");
+				}
+				con.commit();
+			}
+		}
+
+		private KeyValue simulation(long id) throws Exception {
+			update("INSERT INTO vc_simulation (id, ownerRef) VALUES (" + id + "," + OWNER.getID() + ")");
+			return new KeyValue(Long.toString(id));
+		}
+
+		private void update(String sql) throws Exception {
+			try (PooledConnection pc = conFactory.borrow(); Statement stmt = pc.con.createStatement()) {
+				Connection con = pc.con;
+				stmt.executeUpdate(sql);
+				con.commit();
+			}
+		}
+
+		private SchedulerStatus storedStatus(KeyValue simKey, int jobIndex) throws Exception {
+			return new SimulationDatabaseDirect(new AdminDBTopLevel(conFactory), null, false)
+					.getLatestSimulationJobStatus(simKey, jobIndex).getSchedulerStatus();
+		}
+
+		/** the job rows, without dates and keys: what must not differ with events on and off */
+		private List<String> jobRows(KeyValue simKey) throws Exception {
+			List<String> rows = new ArrayList<>();
+			try (PooledConnection pc = conFactory.borrow();
+				 PreparedStatement ps = pc.con.prepareStatement("SELECT jobIndex, taskID, schedulerStatus, statusMsg, queueID, computeHost, hasData, serverID, pbsJobID"
+						 + " FROM vc_simulationjob WHERE simRef = ? ORDER BY jobIndex, taskID")) {
+				ps.setBigDecimal(1, new BigDecimal(simKey.toString()));
+				try (ResultSet rs = ps.executeQuery()) {
+					while (rs.next()) {
+						StringBuilder row = new StringBuilder();
+						for (int c = 1; c <= 9; c++) row.append(rs.getString(c)).append('|');
+						rows.add(row.toString());
+					}
+				}
+			}
+			return rows;
+		}
+
+		private List<StoredEvent> events(KeyValue simKey) throws Exception {
+			List<StoredEvent> events = new ArrayList<>();
+			try (PooledConnection pc = conFactory.borrow();
+				 PreparedStatement ps = pc.con.prepareStatement("SELECT id, ownerRef, serverID, eventType, subject, payload FROM vc_eventlog"
+						 + " WHERE subject LIKE ? ORDER BY id")) {
+				ps.setString(1, "simulations/" + simKey + "/jobs/%");
+				try (ResultSet rs = ps.executeQuery()) {
+					while (rs.next()) {
+						String payload = rs.getString(6);
+						events.add(new StoredEvent(new KeyValue(rs.getBigDecimal(2)), rs.getString(3), rs.getString(4), rs.getString(5),
+								WireJson.MAPPER.readValue(payload, SimulationJob.class), payload.getBytes(StandardCharsets.UTF_8).length));
+					}
+				}
+			}
+			return events;
+		}
+	}
+
+	private record StoredEvent(KeyValue owner, String serverID, String eventType, String subject, SimulationJob job, int payloadBytes) {
+		String summary() {
+			return job.state().value() + " " + job.hasData() + " " + job.batchJobId() + " " + job.progress();
+		}
+	}
+
+	/**
+	 * sched's database layer: the real {@link SimulationDatabaseDirect} with its cache on, events per the given settings
+	 * and clock; the simulation summary and info come from the stand-in tables (the request processor needs them).
+	 */
+	private static final class SchedDB extends SimulationDatabaseDirect {
+		private final AdminDBTopLevel adminDb;
+		volatile int scanCount = 1;
+
+		SchedDB(AdminDBTopLevel adminDb, JobEventWriter.Settings settings, AtomicLong clock) {
+			this(adminDb, settings, (java.util.function.LongSupplier) clock::get);
+		}
+
+		SchedDB(AdminDBTopLevel adminDb, JobEventWriter.Settings settings, java.util.function.LongSupplier clock) {
+			super(adminDb, null, true, settings, clock);
+			this.adminDb = adminDb;
+		}
+
+		@Override
+		public SimulationRep getSimulationRep(KeyValue simKey) throws DataAccessException, SQLException {
+			User owner = adminDb.getUserFromSimulationKey(simKey, false);
+			int scans = scanCount;
+			return new SimulationRep(simKey, BigDecimal.ONE, "sim" + simKey, owner, new KeyValue("3"), null, new MathOverrides.Element[0]) {
+				@Override
+				public int getScanCount() {
+					return scans;
+				}
+			};
+		}
+
+		@Override
+		public SimulationInfo getSimulationInfo(User user, KeyValue simKey) throws DataAccessException {
+			return new MockSimulationDB().getSimulationInfo(user, simKey);
+		}
+
+		@Override
+		public SpecialUser getUser(String username) {
+			return new SpecialUser(OWNER.getName(), OWNER.getID(), new SpecialUser.SPECIAL_CLAIM[0]);
+		}
+	}
+
+	/** Captures AdminDBTopLevel's log (the logger the lost-event log writes to). */
+	private static final class LogCapture implements AutoCloseable {
+		private final WriterAppender appender;
+		private final LoggerContext context = LoggerContext.getContext(false);
+		private final org.apache.logging.log4j.core.Logger logger = (org.apache.logging.log4j.core.Logger) AdminDBTopLevel.lg;
+
+		LogCapture(StringWriter target, DatabaseSyntax syntax) {
+			appender = WriterAppender.newBuilder().setTarget(target).setName("SchedEventLogSqlTest-" + syntax)
+					.setLayout(PatternLayout.newBuilder().withPattern("%level %msg%n").build()).build();
+			appender.start();
+			context.getConfiguration().addLoggerAppender(logger, appender);
+			context.updateLoggers();
+		}
+
+		@Override
+		public void close() {
+			context.getConfiguration().getLoggerConfig(logger.getName()).removeAppender(appender.getName());
+			context.updateLoggers();
+			appender.stop();
+		}
+	}
+
+	/**
+	 * Connections reused as the pooled factory sched uses reuses them (Oracle Free refuses a fast stream of new
+	 * connections, ORA-12516), with a real key factory (the job and event inserts use {@code newSeq}).
+	 */
+	private static final class TestConnectionFactory implements ConnectionFactory {
+		private final String url;
+		private final String dbUser;
+		private final DatabaseSyntax syntax;
+		private final KeyFactory keyFactory;
+		private final java.util.Deque<Connection> idle = new java.util.ArrayDeque<>();
+
+		TestConnectionFactory(String url, String dbUser, DatabaseSyntax syntax, KeyFactory keyFactory) {
+			this.url = url;
+			this.dbUser = dbUser;
+			this.syntax = syntax;
+			this.keyFactory = keyFactory;
+		}
+
+		/** a connection for the test's own SQL, committed by the caller and returned on close */
+		PooledConnection borrow() throws SQLException {
+			return new PooledConnection(this, getConnection(null));
+		}
+
+		@Override public synchronized Connection getConnection(Object lock) throws SQLException {
+			Connection con = idle.poll();
+			if (con == null || con.isClosed()) {
+				con = DriverManager.getConnection(url, dbUser, PASSWORD);
+			}
+			con.setAutoCommit(false);
+			return con;
+		}
+		@Override public synchronized void failed(Connection con, Object lock) throws SQLException { con.close(); }
+		@Override public synchronized void release(Connection con, Object lock) throws SQLException {
+			if (!con.isClosed()) {
+				con.rollback(); // nothing uncommitted is carried to the next user
+				idle.push(con);
+			}
+		}
+		@Override public void close() { }
+		@Override public KeyFactory getKeyFactory() { return keyFactory; }
+		@Override public DatabaseSyntax getDatabaseSyntax() { return syntax; }
+	}
+
+	private record PooledConnection(TestConnectionFactory factory, Connection con) implements AutoCloseable {
+		@Override
+		public void close() throws SQLException {
+			factory.release(con, null);
+		}
+	}
+}

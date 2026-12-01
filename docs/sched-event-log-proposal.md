@@ -344,8 +344,8 @@ status. It is simpler to state, but it brings the three failures above.
   `VCELL_EVENTLOG_PROGRESSINTERVALSECONDS`, in the UPPER_SNAKE environment form the config uses.
 - `insertDate` uses `current_timestamp`, as 2a does, and the reader (step 7) and the cleanup compare with the
   same expression. Oracle's JDBC driver sets the session time zone from the JVM's, so writer and reader agree
-  only if sched and vcell-rest run in the same zone. **Observed on dev, 2026-12-01: they do not.** The `rest` pod
-  runs UTC and `sched` runs EST (America/New_York), with no `TZ` set anywhere. The requirement, recorded in
+  only if sched and vcell-rest run in the same zone. **Observed on dev, 2026-12-01: they did not** (the `rest` pod
+  ran UTC and `sched` EST); fixed by #2335, which runs vcell-rest in America/New_York. The requirement, recorded in
   `database-design-patterns.md` ("Event log"): every writer and the cleaner run in America/New_York. 3a's
   `EventLogSqlTest` documents it (a cleaner in another zone deletes fresh events, or keeps old ones, by the offset);
   the deployment is fixed before 3b and 3c reach a site.
