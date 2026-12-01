@@ -613,8 +613,9 @@ against the version tables (`getVersionableInfos`).
 - **The cached VCML is not authoritative for permissions or curation.** The VCML holds a `<Version>` element with
   the document's GroupAccess and version flag, as they were when it was saved. Access (owner, `privacy`, `vc_group`)
   and curation status come only from the relational rows. Sharing changes (`DbDriver.groupSetPublic`,
-  `groupSetPrivate`, `groupAddUser`, `groupRemoveUser`) do not clear the cache, and that is acceptable. `/api/v2`
-  never decides or reports access or curation status from cached VCML.
+  `groupSetPrivate`, `groupAddUser`, `groupRemoveUser`) do not clear the cache, and that is acceptable. Every
+  reader is then served the access of the save until something deletes the row (`SharingCharacterizationTest`,
+  vcell-rest). `/api/v2` never decides or reports access or curation status from cached VCML.
 - **Saved document versions are immutable.** A saved version's model content is not edited in place; a change is a
   new version. An exception needs a very good reason and the lead architect's agreement first, and the edit must
   clear or rewrite the matching XML row in the same transaction. Precedent: `DbDriver.curate` deletes the XML row

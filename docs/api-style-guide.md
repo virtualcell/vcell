@@ -776,12 +776,15 @@ each cause maps to its own problem type and status.
 - The catalogue on 2026-12-01 (`org.vcell.api.dto.problem.ProblemType`): `bad-request` (400),
   `validation-failed` (400), `not-authenticated` (401), `account-not-linked` (403), `forbidden` (403),
   `not-found` (404), `no-results` (404), `simulation-running` (409), `too-many-jobs` (409), `wrong-site` (409),
-  `cursor-expired` (410), `request-too-large` (413), `internal-error` (500), `service-unavailable` (503).
+  `document-published` (409), `curation-transition` (409), `cursor-expired` (410), `precondition-failed` (412),
+  `request-too-large` (413), `internal-error` (500), `service-unavailable` (503).
   The four Phase 5 types are defined in
   [`api-v2-run-control-design.md`](api-v2-run-control-design.md) §2.3 and
   [`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.2 (`wrong-site`); `no-results` (a
   readable simulation job with no results yet, distinct from `not-found`) in
-  [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) §2.4 (DM-8). Clients map a slug they do not know to `unknown` and fall back on the status.
+  [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) §2.4 (DM-8); `document-published`,
+  `curation-transition` (also an owner asking for `published`, which only a curator sets) and `precondition-failed`
+  (a stale `If-Match`) in [`api-v2-database-families-design.md`](api-v2-database-families-design.md) §2.4. Clients map a slug they do not know to `unknown` and fall back on the status.
 - **A `4xx` the framework produces with no catalogue type** (`405`, `406`, `415`, …) is answered as
   problems with `type: "about:blank"` (RFC 9457 §4.2.1) and the standard reason phrase as title, not
   given catalogue entries.

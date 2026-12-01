@@ -30,8 +30,24 @@ public enum ProblemType {
     TOO_MANY_JOBS("too-many-jobs", "The simulation has more jobs than allowed", 409),
     /** A stop of a run whose jobs belong to another VCell site, which this site may not touch. */
     WRONG_SITE("wrong-site", "The run belongs to another VCell site", 409),
+    /**
+     * A change of access on a published document: published documents stay public
+     * (docs/api-v2-database-families-design.md §2.4, P4-6).
+     */
+    DOCUMENT_PUBLISHED("document-published", "The document is published", 409),
+    /**
+     * A curation state change this resource does not make: a backward step, or {@code published} from any state,
+     * which only a curator sets, through the publication workflow (docs/api-v2-database-families-design.md §2.4,
+     * §2.7, Q-2). The {@code detail} names the allowed step.
+     */
+    CURATION_TRANSITION("curation-transition", "The curation state cannot change this way", 409),
     /** An event cursor older than the log's retention: re-read the resources and continue from a new cursor. */
     CURSOR_EXPIRED("cursor-expired", "The cursor has expired", 410),
+    /**
+     * A write with an {@code If-Match} that no longer matches the resource's {@code ETag}: someone changed it since
+     * the caller read it (style §9.2; docs/api-v2-database-families-design.md §2.6, P4-5, P4-26).
+     */
+    PRECONDITION_FAILED("precondition-failed", "The resource has changed since it was read", 412),
     REQUEST_TOO_LARGE("request-too-large", "The request is over the size limit", 413),
     INTERNAL_ERROR("internal-error", "Unexpected server error", 500),
     SERVICE_UNAVAILABLE("service-unavailable", "A service the server depends on is unavailable", 503),
@@ -51,7 +67,8 @@ public enum ProblemType {
     public static final String CATALOGUE_DESCRIPTION =
             "bad-request (400), validation-failed (400), not-authenticated (401), account-not-linked (403), "
                     + "forbidden (403), not-found (404), no-results (404), simulation-running (409), too-many-jobs (409), "
-                    + "wrong-site (409), cursor-expired (410), request-too-large (413), internal-error (500), "
+                    + "wrong-site (409), document-published (409), curation-transition (409), cursor-expired (410), "
+                    + "precondition-failed (412), request-too-large (413), internal-error (500), "
                     + "service-unavailable (503).";
 
     private final String slug;

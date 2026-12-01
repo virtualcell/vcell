@@ -32,7 +32,7 @@ class Capabilities(BaseModel):
     What this server serves: its VCell version, the API areas it serves, and the feature groups it offers. Clients read it once per session to decide whether to use /api/v2 or an older path. Both lists only grow; ignore identifiers you do not know.
     """ # noqa: E501
     server_version: Optional[StrictStr] = Field(description="VCell software version of this server, as configured on it (the string /api/v0/swversion returns). Null if the server has no version configured.", alias="serverVersion")
-    areas: List[StrictStr] = Field(description="API areas this server serves (migration plan D-22), sorted: core (/api/v2/...) and, later, data (/api/v2/data/...). Paths of an area not listed are not served here.")
+    areas: List[StrictStr] = Field(description="API areas this server serves (migration plan D-22), sorted: core (/api/v2/...) and data (/api/v2/data/...). Paths of an area not listed are not served here.")
     feature_groups: List[StrictStr] = Field(description="Feature groups this server offers, sorted. Each names a set of /api/v2 endpoints that a client switches to together, such as users.preferences (GET and PUT /api/v2/users/me/preferences).", alias="featureGroups")
     __properties: ClassVar[List[str]] = ["serverVersion", "areas", "featureGroups"]
 
