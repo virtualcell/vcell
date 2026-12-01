@@ -27,6 +27,10 @@ import java.sql.Statement;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -37,16 +41,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * {@link AccessPolicy} on Oracle and PostgreSQL: the access matrix of docs/api-style-guide.md §10.3/§10.4 with
- * dataset-metadata Q-1 answer A (DM-3), the document checks, admin from the database, and the cache.
+ * dataset-metadata Q-1 answer A (DM-3), the document checks, the geometry and image rules (Phase 4 design Q-1),
+ * admin from the database, and the cache. The geometry rule is also compared with the legacy server's
+ * ({@code DatabasePolicySQL} plus {@code GeometryTable.getParentsPermissionSQL}).
  *
- * <p>The tables are stand-ins with only the columns the policy reads, under their real names, plus the three
- * indexes {@code SQLCreateAllTables} creates for it. Fixture keys:
+ * <p>The tables are stand-ins with only the columns the policy reads, under their real names, plus the indexes
+ * {@code SQLCreateAllTables} creates for it. Fixture keys:
  * <pre>
  *   users   OWNER 101, MEMBER 102 (in group 500), OTHER 103 (publicationEditors + an unknown claim),
  *           ADMIN 104 ('admins'), LEGACY_ADMIN 105 ('special0', the old admin value), STRAY 106 (in vc_group 1)
  *   group   500 = {MEMBER}; 0 and 1 belong to the void user, as in production
  * </pre>
  * Documents are owned by OWNER unless noted; privacy 1 = private, 0 = public, 500 = shared with group 500.
+ * Geometries 6xxx and images 7xxx are described at their constants; applications ({@code vc_simcontext}) are 8xxx,
+ * their BioModel links 85xx, math descriptions ({@code vc_math}) 9xxx.
  *
  * <p>Tagged Oracle_IT (regression group) because it needs the Oracle image, like SimRunRequestSqlTest.
  * Negative controls (each row failing against a deliberately broken policy) are recorded in the PR that added
@@ -95,6 +103,41 @@ public class AccessPolicySqlTest {
 	static final int S_MATH_CHILD_XOWNER = 1025;  //   by OTHER, linked by OTHER's public MathModel 3005
 	static final int S_UNKNOWN = 9999;
 
+	// geometries (owner OWNER, private, unless noted); "in X" = used by an application of BioModel X or the math of MathModel X
+	static final int G_PRIVATE = 6001;            // linked by no document
+	static final int G_PUBLIC = 6002;             // public, linked by no document
+	static final int G_SHARED = 6003;             // shared with group 500, linked by no document
+	static final int G_IN_PUBLIC_BM = 6004;       // in public BioModel 2003
+	static final int G_IN_SHARED_BM = 6005;       // in BioModel 2002 (group 500)
+	static final int G_IN_PRIVATE_BM = 6006;      // in private BioModel 2001
+	static final int G_IN_PUBLIC_MM = 6007;       // in public MathModel 3001
+	static final int G_IN_SHARED_MM = 6008;       // in MathModel 3002 (group 500)
+	static final int G_IN_PRIVATE_MM = 6009;      // in private MathModel 3003
+	static final int G_OTHERS_IN_PUBLIC_BM = 6010;  // owned by OTHER, private, in OWNER's public BioModel 2003
+	static final int G_OTHERS_IN_PRIVATE_BM = 6011; // owned by OTHER, private, in OWNER's private BioModel 2001
+	static final int G_IN_V1_AND_V2 = 6012;       // one application linked by public v1 (2003) and private v2 (2004)
+	static final int G_IN_V2_ONLY = 6013;         // in private v2 (2004) only
+	static final int G_IN_OTHERS_PUBLIC_MM = 6014;  // OWNER's private geometry, in OTHER's public MathModel 3005
+	static final int G_UNLINKED_ROWS = 6015;      // used by an application no BioModel links and a math no MathModel uses
+	static final int G_STRAY = 6016;              // in private BioModel 2010; STRAY has a vc_group row for group 1
+	static final int[] GEOMETRIES = {6001, 6002, 6003, 6004, 6005, 6006, 6007, 6008, 6009, 6010, 6011, 6012, 6013, 6014, 6015, 6016};
+
+	// images (owner OWNER, private, unless noted); "via G" = vc_geometry G has imageRef = this image
+	static final int I_PRIVATE = 7001;            // used by no geometry
+	static final int I_PUBLIC = 7002;             // public, used by no geometry
+	static final int I_SHARED = 7003;             // shared with group 500, used by no geometry
+	static final int I_VIA_PUBLIC_GEOMETRY = 7004;  // via G_PUBLIC (the geometry's own access)
+	static final int I_VIA_SHARED_GEOMETRY = 7005;  // via G_SHARED
+	static final int I_IN_PUBLIC_BM = 7006;       // via G_IN_PUBLIC_BM
+	static final int I_IN_SHARED_BM = 7007;       // via G_IN_SHARED_BM
+	static final int I_IN_PRIVATE_BM = 7008;      // via G_IN_PRIVATE_BM
+	static final int I_IN_PUBLIC_MM = 7009;       // via G_IN_PUBLIC_MM
+	static final int I_IN_SHARED_MM = 7010;       // via G_IN_SHARED_MM
+	static final int I_OTHERS_IN_PUBLIC_BM = 7011;  // owned by OTHER, private, via OTHER's G_OTHERS_IN_PUBLIC_BM
+	static final int I_VIA_PRIVATE_GEOMETRY = 7012; // via G_PRIVATE
+	static final int I_IN_OTHERS_PUBLIC_MM = 7013;  // via G_IN_OTHERS_PUBLIC_MM
+	static final int I_IN_PRIVATE_MM = 7014;      // via G_IN_PRIVATE_MM
+
 	private static GenericContainer<?> oracle;
 	private static PostgreSQLContainer<?> postgres;
 
@@ -132,6 +175,7 @@ public class AccessPolicySqlTest {
 		TestConnections db = new TestConnections(postgres.getJdbcUrl(), "vcell", PASSWORD, DatabaseSyntax.POSTGRES);
 		checkAll(db);
 		postgresUsesTheIndexesWithLongBinds(db);
+		postgresGeometryAndImagePlans(db);
 	}
 
 	/**
@@ -168,6 +212,93 @@ public class AccessPolicySqlTest {
 		}
 	}
 
+	/**
+	 * The geometry and image reach queries on PostgreSQL, with long binds, sequential scans disabled and the stand-in
+	 * tables filled with 20,000 unrelated rows each and analyzed, so the plan shows which lookups an index serves.
+	 * With the indexes SQLCreateAllTables declares, three tables are read without an index condition:
+	 * {@code vc_simcontext} (no index on {@code geometryRef}), {@code vc_biomodelsimcontext} (none on
+	 * {@code simContextRef}) and {@code vc_mathmodel} (none on {@code mathRef}). With those three added as test-only
+	 * indexes (whether prod has equivalents is not known: Phase 4 design Q-1, docs/database-design-patterns.md), every
+	 * table in both queries is read through an index condition. Runs last: it adds rows.
+	 */
+	private static void postgresGeometryAndImagePlans(TestConnections db) throws Exception {
+		long c = Long.parseLong(MEMBER.getID().toString());
+		Set<String> unindexed = Set.of("vc_simcontext", "vc_biomodelsimcontext", "vc_mathmodel");
+		try (Connection con = db.open(); Statement stmt = con.createStatement()) {
+			// unrelated rows: 20,000 geometries, each with an application linked by BioModel 2001 and a math used by a MathModel
+			stmt.executeUpdate("INSERT INTO vc_geometry SELECT 100000 + i, 101, 1, NULL FROM generate_series(1, 20000) i");
+			stmt.executeUpdate("INSERT INTO vc_simcontext SELECT 200000 + i, 100000 + i FROM generate_series(1, 20000) i");
+			stmt.executeUpdate("INSERT INTO vc_biomodelsimcontext SELECT 300000 + i, 2001, 200000 + i FROM generate_series(1, 20000) i");
+			stmt.executeUpdate("INSERT INTO vc_math SELECT 400000 + i, 100000 + i FROM generate_series(1, 20000) i");
+			stmt.executeUpdate("INSERT INTO vc_mathmodel (id, ownerRef, privacy, mathRef) SELECT 500000 + i, 101, 1, 400000 + i FROM generate_series(1, 20000) i");
+			stmt.executeUpdate("INSERT INTO vc_image SELECT 600000 + i, 101, 1 FROM generate_series(1, 20000) i");
+			stmt.execute("ANALYZE");
+			stmt.execute("SET enable_seqscan = off");
+
+			String geometryBefore = explain(con, AccessPolicy.GEOMETRY_REACH, AccessPolicy.reachBinds(AccessPolicy.GEOMETRY_BRANCHES, G_IN_SHARED_BM, c));
+			String imageBefore = explain(con, AccessPolicy.IMAGE_REACH, AccessPolicy.reachBinds(AccessPolicy.IMAGE_BRANCHES, I_IN_SHARED_BM, c));
+			assertEquals(unindexed, readWithoutIndexCondition(geometryBefore), "geometry, declared indexes only:\n" + geometryBefore);
+			assertEquals(unindexed, readWithoutIndexCondition(imageBefore), "image, declared indexes only:\n" + imageBefore);
+			assertTrue(imageBefore.contains("geom_imageref") && geometryBefore.contains("mathdesc_geomref"),
+					"the declared geom_imageref and mathdesc_geomref are used:\n" + geometryBefore + imageBefore);
+			try {
+				stmt.executeUpdate("CREATE INDEX test_simcontext_geomref ON vc_simcontext(geometryRef)");
+				stmt.executeUpdate("CREATE INDEX test_bmsimcontext_scref ON vc_biomodelsimcontext(simContextRef)");
+				stmt.executeUpdate("CREATE INDEX test_mathmodel_mathref ON vc_mathmodel(mathRef)");
+				stmt.execute("ANALYZE");
+				String geometryAfter = explain(con, AccessPolicy.GEOMETRY_REACH, AccessPolicy.reachBinds(AccessPolicy.GEOMETRY_BRANCHES, G_IN_SHARED_BM, c));
+				String imageAfter = explain(con, AccessPolicy.IMAGE_REACH, AccessPolicy.reachBinds(AccessPolicy.IMAGE_BRANCHES, I_IN_SHARED_BM, c));
+				assertEquals(Set.of(), readWithoutIndexCondition(geometryAfter), "geometry, with the three indexes:\n" + geometryAfter);
+				assertEquals(Set.of(), readWithoutIndexCondition(imageAfter), "image, with the three indexes:\n" + imageAfter);
+				for (String index : new String[]{"test_simcontext_geomref", "test_bmsimcontext_scref", "test_mathmodel_mathref"}) {
+					assertTrue(geometryAfter.contains(index) && imageAfter.contains(index), index + " used:\n" + geometryAfter + imageAfter);
+				}
+				assertFalse((geometryAfter + imageAfter).contains("::numeric"), "no cast:\n" + geometryAfter + imageAfter);
+			} finally {
+				stmt.executeUpdate("DROP INDEX IF EXISTS test_simcontext_geomref");
+				stmt.executeUpdate("DROP INDEX IF EXISTS test_bmsimcontext_scref");
+				stmt.executeUpdate("DROP INDEX IF EXISTS test_mathmodel_mathref");
+			}
+		}
+	}
+
+	/**
+	 * The tables a plan reads without an index condition: a {@code Seq Scan}, or an index scan whose node has no
+	 * {@code Index Cond} (a full index scan). Bitmap heap scans are driven by a bitmap index scan with a condition.
+	 */
+	static Set<String> readWithoutIndexCondition(String plan) {
+		Set<String> tables = new TreeSet<>();
+		String[] lines = plan.split("\n");
+		Pattern scan = Pattern.compile("(Seq Scan|Index Scan using \\S+|Index Only Scan using \\S+) on (\\S+)");
+		for (int i = 0; i < lines.length; i++) {
+			Matcher m = scan.matcher(lines[i]);
+			if (!m.find()) {
+				continue;
+			}
+			if (m.group(1).startsWith("Seq Scan")) {
+				tables.add(m.group(2));
+				continue;
+			}
+			boolean hasCondition = false;
+			for (int j = i + 1; j < lines.length && !lines[j].contains("->") && !lines[j].trim().startsWith("SubPlan"); j++) {
+				if (lines[j].trim().startsWith("Index Cond:")) {
+					hasCondition = true;
+				}
+			}
+			if (!hasCondition) {
+				tables.add(m.group(2));
+			}
+		}
+		return tables;
+	}
+
+	private static String explain(Connection con, String sql, long[] binds) throws SQLException {
+		try (PreparedStatement ps = con.prepareStatement("EXPLAIN " + sql)) {
+			AccessPolicy.bindKeys(ps, binds);
+			return plan(ps);
+		}
+	}
+
 	private static String plan(PreparedStatement ps) throws SQLException {
 		StringBuilder sb = new StringBuilder();
 		try (ResultSet rs = ps.executeQuery()) {
@@ -188,6 +319,9 @@ public class AccessPolicySqlTest {
 		AccessPolicy policy = new AccessPolicy(db);
 		checkResultsMatrix(policy, failures);
 		checkDocuments(policy, failures);
+		checkGeometryMatrix(policy, failures);
+		checkImageMatrix(policy, failures);
+		checkGeometryMatchesLegacy(db, policy, failures);
 		checkAdmin(policy, failures);
 		assertTrue(failures.isEmpty(), label + ": " + failures.size() + " rows wrong:\n  " + String.join("\n  ", failures));
 
@@ -291,6 +425,161 @@ public class AccessPolicySqlTest {
 		mathModel(p, f, "a BioModel key is not a MathModel", ANONYMOUS, 2003, false);
 	}
 
+	private static void checkGeometryMatrix(AccessPolicy p, List<String> f) throws DataAccessException {
+		// the geometry's own access
+		geometry(p, f, "owner, own private geometry", OWNER, G_PRIVATE, true);
+		geometry(p, f, "group member, owner's private geometry", MEMBER, G_PRIVATE, false);
+		geometry(p, f, "other user, owner's private geometry", OTHER, G_PRIVATE, false);
+		geometry(p, f, "anonymous, private geometry", ANONYMOUS, G_PRIVATE, false);
+		geometry(p, f, "anonymous, public geometry", ANONYMOUS, G_PUBLIC, true);
+		geometry(p, f, "other user, public geometry", OTHER, G_PUBLIC, true);
+		geometry(p, f, "group member, geometry shared with the group", MEMBER, G_SHARED, true);
+		geometry(p, f, "non-member, geometry shared with a group", OTHER, G_SHARED, false);
+		geometry(p, f, "anonymous, geometry shared with a group", ANONYMOUS, G_SHARED, false);
+		// reachable through a public document
+		geometry(p, f, "other user, private geometry in a public BioModel", OTHER, G_IN_PUBLIC_BM, true);
+		geometry(p, f, "anonymous, private geometry in a public BioModel", ANONYMOUS, G_IN_PUBLIC_BM, true);
+		geometry(p, f, "other user, private geometry in a public MathModel", OTHER, G_IN_PUBLIC_MM, true);
+		geometry(p, f, "anonymous, private geometry in a public MathModel", ANONYMOUS, G_IN_PUBLIC_MM, true);
+		// reachable through a group-shared document
+		geometry(p, f, "group member, private geometry in a BioModel shared with the group", MEMBER, G_IN_SHARED_BM, true);
+		geometry(p, f, "non-member, private geometry in a BioModel shared with a group", OTHER, G_IN_SHARED_BM, false);
+		geometry(p, f, "anonymous, private geometry in a group-shared BioModel", ANONYMOUS, G_IN_SHARED_BM, false);
+		geometry(p, f, "group member, private geometry in a MathModel shared with the group", MEMBER, G_IN_SHARED_MM, true);
+		geometry(p, f, "non-member, private geometry in a MathModel shared with a group", OTHER, G_IN_SHARED_MM, false);
+		// reachable only through a private document
+		geometry(p, f, "owner, geometry in own private BioModel", OWNER, G_IN_PRIVATE_BM, true);
+		geometry(p, f, "group member, geometry in the owner's private BioModel", MEMBER, G_IN_PRIVATE_BM, false);
+		geometry(p, f, "other user, geometry in a private BioModel", OTHER, G_IN_PRIVATE_BM, false);
+		geometry(p, f, "anonymous, geometry in a private BioModel", ANONYMOUS, G_IN_PRIVATE_BM, false);
+		geometry(p, f, "group member, geometry in the owner's private MathModel", MEMBER, G_IN_PRIVATE_MM, false);
+		geometry(p, f, "anonymous, geometry in a private MathModel", ANONYMOUS, G_IN_PRIVATE_MM, false);
+		// versions: an application shared by public v1 and private v2
+		geometry(p, f, "anonymous, geometry in public v1 and private v2", ANONYMOUS, G_IN_V1_AND_V2, true);
+		geometry(p, f, "anonymous, geometry in private v2 only", ANONYMOUS, G_IN_V2_ONLY, false);
+		geometry(p, f, "other user, geometry in private v2 only", OTHER, G_IN_V2_ONLY, false);
+		// cross-owner: the geometry's owner and the document's owner differ
+		geometry(p, f, "anonymous, another user's private geometry in a public BioModel", ANONYMOUS, G_OTHERS_IN_PUBLIC_BM, true);
+		geometry(p, f, "group member, another user's private geometry in a public BioModel", MEMBER, G_OTHERS_IN_PUBLIC_BM, true);
+		geometry(p, f, "document owner, another user's private geometry in own private BioModel", OWNER, G_OTHERS_IN_PRIVATE_BM, true);
+		geometry(p, f, "geometry owner, own geometry in another user's private BioModel", OTHER, G_OTHERS_IN_PRIVATE_BM, true);
+		geometry(p, f, "group member, another user's geometry in a private BioModel", MEMBER, G_OTHERS_IN_PRIVATE_BM, false);
+		geometry(p, f, "anonymous, another user's geometry in a private BioModel", ANONYMOUS, G_OTHERS_IN_PRIVATE_BM, false);
+		geometry(p, f, "anonymous, private geometry in another user's public MathModel", ANONYMOUS, G_IN_OTHERS_PUBLIC_MM, true);
+		geometry(p, f, "group member, private geometry in another user's public MathModel", MEMBER, G_IN_OTHERS_PUBLIC_MM, true);
+		// links from rows no document links
+		geometry(p, f, "other user, geometry used only by unlinked application and math rows", OTHER, G_UNLINKED_ROWS, false);
+		geometry(p, f, "anonymous, geometry used only by unlinked rows", ANONYMOUS, G_UNLINKED_ROWS, false);
+		geometry(p, f, "owner, own geometry used only by unlinked rows", OWNER, G_UNLINKED_ROWS, true);
+		// a vc_group row for GROUPACCESS_NONE grants nothing
+		geometry(p, f, "user with a vc_group row for group 1, geometry in a private BioModel", STRAY, G_STRAY, false);
+		// admin and unknown keys
+		geometry(p, f, "admin, another user's private geometry", ADMIN, G_PRIVATE, true);
+		geometry(p, f, "admin (old 'special0' value), geometry in a private BioModel", LEGACY_ADMIN, G_IN_PRIVATE_BM, true);
+		geometry(p, f, "admin, geometry that does not exist", ADMIN, S_UNKNOWN, false);
+		geometry(p, f, "owner, geometry that does not exist", OWNER, S_UNKNOWN, false);
+		geometry(p, f, "anonymous, geometry that does not exist", ANONYMOUS, S_UNKNOWN, false);
+		geometry(p, f, "a public BioModel's key is not a geometry", ANONYMOUS, 2003, false);
+		geometry(p, f, "a public image's key is not a geometry", ANONYMOUS, I_PUBLIC, false);
+	}
+
+	private static void checkImageMatrix(AccessPolicy p, List<String> f) throws DataAccessException {
+		// the image's own access
+		image(p, f, "owner, own private image", OWNER, I_PRIVATE, true);
+		image(p, f, "group member, owner's private image", MEMBER, I_PRIVATE, false);
+		image(p, f, "other user, owner's private image", OTHER, I_PRIVATE, false);
+		image(p, f, "anonymous, private image", ANONYMOUS, I_PRIVATE, false);
+		image(p, f, "anonymous, public image", ANONYMOUS, I_PUBLIC, true);
+		image(p, f, "other user, public image", OTHER, I_PUBLIC, true);
+		image(p, f, "group member, image shared with the group", MEMBER, I_SHARED, true);
+		image(p, f, "non-member, image shared with a group", OTHER, I_SHARED, false);
+		image(p, f, "anonymous, image shared with a group", ANONYMOUS, I_SHARED, false);
+		// through a geometry's own access
+		image(p, f, "anonymous, private image of a public geometry", ANONYMOUS, I_VIA_PUBLIC_GEOMETRY, true);
+		image(p, f, "group member, private image of a geometry shared with the group", MEMBER, I_VIA_SHARED_GEOMETRY, true);
+		image(p, f, "non-member, private image of a group-shared geometry", OTHER, I_VIA_SHARED_GEOMETRY, false);
+		image(p, f, "anonymous, private image of a group-shared geometry", ANONYMOUS, I_VIA_SHARED_GEOMETRY, false);
+		image(p, f, "owner, own image of own private geometry", OWNER, I_VIA_PRIVATE_GEOMETRY, true);
+		image(p, f, "group member, image of the owner's private geometry", MEMBER, I_VIA_PRIVATE_GEOMETRY, false);
+		image(p, f, "anonymous, image of a private geometry", ANONYMOUS, I_VIA_PRIVATE_GEOMETRY, false);
+		// reachable through a public document
+		image(p, f, "anonymous, image of a geometry in a public BioModel", ANONYMOUS, I_IN_PUBLIC_BM, true);
+		image(p, f, "other user, image of a geometry in a public BioModel", OTHER, I_IN_PUBLIC_BM, true);
+		image(p, f, "anonymous, image of a geometry in a public MathModel", ANONYMOUS, I_IN_PUBLIC_MM, true);
+		// reachable through a group-shared document
+		image(p, f, "group member, image of a geometry in a BioModel shared with the group", MEMBER, I_IN_SHARED_BM, true);
+		image(p, f, "non-member, image of a geometry in a group-shared BioModel", OTHER, I_IN_SHARED_BM, false);
+		image(p, f, "group member, image of a geometry in a MathModel shared with the group", MEMBER, I_IN_SHARED_MM, true);
+		image(p, f, "non-member, image of a geometry in a group-shared MathModel", OTHER, I_IN_SHARED_MM, false);
+		// reachable only through a private document
+		image(p, f, "owner, image of a geometry in own private BioModel", OWNER, I_IN_PRIVATE_BM, true);
+		image(p, f, "group member, image of a geometry in a private BioModel", MEMBER, I_IN_PRIVATE_BM, false);
+		image(p, f, "other user, image of a geometry in a private BioModel", OTHER, I_IN_PRIVATE_BM, false);
+		image(p, f, "anonymous, image of a geometry in a private BioModel", ANONYMOUS, I_IN_PRIVATE_BM, false);
+		image(p, f, "group member, image of a geometry in a private MathModel", MEMBER, I_IN_PRIVATE_MM, false);
+		image(p, f, "anonymous, image of a geometry in a private MathModel", ANONYMOUS, I_IN_PRIVATE_MM, false);
+		// cross-owner
+		image(p, f, "anonymous, another user's image of their geometry in a public BioModel", ANONYMOUS, I_OTHERS_IN_PUBLIC_BM, true);
+		image(p, f, "group member, another user's image in a public BioModel", MEMBER, I_OTHERS_IN_PUBLIC_BM, true);
+		image(p, f, "image owner, own private image", OTHER, I_OTHERS_IN_PUBLIC_BM, true);
+		image(p, f, "anonymous, image of a geometry in another user's public MathModel", ANONYMOUS, I_IN_OTHERS_PUBLIC_MM, true);
+		// admin and unknown keys
+		image(p, f, "admin, another user's private image", ADMIN, I_PRIVATE, true);
+		image(p, f, "admin (old 'special0' value), image in a private BioModel", LEGACY_ADMIN, I_IN_PRIVATE_BM, true);
+		image(p, f, "admin, image that does not exist", ADMIN, S_UNKNOWN, false);
+		image(p, f, "anonymous, image that does not exist", ANONYMOUS, S_UNKNOWN, false);
+		image(p, f, "a public geometry's key is not an image", ANONYMOUS, G_PUBLIC, false);
+	}
+
+	/**
+	 * For every logged-in fixture user and geometry, the v2 rule equals the legacy server's: the direct check
+	 * ({@code DatabasePolicySQL.enforceOwnershipSelect} on {@code vc_geometry}) or the parent check
+	 * ({@code GeometryTable.getParentsPermissionSQL}), as {@code GeomDbDriver.getGeometry} combines them. One deliberate
+	 * difference: the legacy direct check lets a {@code vc_group} row for group 1 (private) grant a read of every
+	 * private geometry (its parent check does not); v2 does not, as for documents (#2315). Compared for OWNER, MEMBER,
+	 * OTHER and STRAY (who has such a row) over every fixture geometry.
+	 */
+	private static void checkGeometryMatchesLegacy(TestConnections db, AccessPolicy p, List<String> f) throws Exception {
+		int compared = 0;
+		int strayDifferences = 0;
+		try (Connection con = db.open(); Statement stmt = con.createStatement()) {
+			for (User u : new User[]{OWNER, MEMBER, OTHER, STRAY}) {
+				for (int g : GEOMETRIES) {
+					KeyValue key = new KeyValue(Integer.toString(g));
+					String direct = cbit.vcell.modeldb.DatabasePolicySQL.enforceOwnershipSelect(u,
+							new cbit.sql.Field[]{cbit.vcell.modeldb.GeometryTable.table.id},
+							new cbit.sql.Table[]{cbit.vcell.modeldb.GeometryTable.table}, null,
+							cbit.vcell.modeldb.GeometryTable.table.id.getQualifiedColName() + " = " + g, null, true);
+					boolean legacyDirect = hasRow(stmt, direct);
+					boolean legacyParents = hasRow(stmt, cbit.vcell.modeldb.GeometryTable.getParentsPermissionSQL(key, u));
+					// the difference: STRAY's vc_group row for group 1 matches every private geometry in the direct check
+					boolean groupOneRow = u == STRAY && legacyDirect && privateGeometryNotOwnedBy(stmt, g, u);
+					if (groupOneRow) {
+						strayDifferences++;
+					}
+					boolean expected = legacyParents || (legacyDirect && !groupOneRow);
+					check(f, "legacy equivalence: " + u.getName() + ", geometry " + g
+									+ " (legacy direct " + legacyDirect + ", parents " + legacyParents + ")",
+							p.canReadGeometry(u, key), expected);
+					compared++;
+				}
+			}
+		}
+		check(f, "legacy equivalence compared every pair", compared == 4 * GEOMETRIES.length, true);
+		check(f, "legacy: the group-1 row grants STRAY a private geometry (the documented difference is exercised)",
+				strayDifferences > 0, true);
+	}
+
+	private static boolean privateGeometryNotOwnedBy(Statement stmt, int geometry, User u) throws SQLException {
+		return hasRow(stmt, "SELECT 1 FROM vc_geometry WHERE id = " + geometry + " AND privacy = 1 AND ownerRef <> " + u.getID());
+	}
+
+	private static boolean hasRow(Statement stmt, String sql) throws SQLException {
+		try (ResultSet rs = stmt.executeQuery(sql)) {
+			return rs.next();
+		}
+	}
+
 	private static void checkAdmin(AccessPolicy p, List<String> f) throws DataAccessException {
 		check(f, "isAdmin: admins claim", p.isAdmin(ADMIN), true);
 		check(f, "isAdmin: old 'special0' value", p.isAdmin(LEGACY_ADMIN), true);
@@ -315,6 +604,14 @@ public class AccessPolicySqlTest {
 		check(f, "MathModel: " + row, p.canReadMathModel(caller, new KeyValue(Integer.toString(doc))), expected);
 	}
 
+	private static void geometry(AccessPolicy p, List<String> f, String row, User caller, int geometry, boolean expected) throws DataAccessException {
+		check(f, "geometry: " + row, p.canReadGeometry(caller, new KeyValue(Integer.toString(geometry))), expected);
+	}
+
+	private static void image(AccessPolicy p, List<String> f, String row, User caller, int image, boolean expected) throws DataAccessException {
+		check(f, "image: " + row, p.canReadImage(caller, new KeyValue(Integer.toString(image))), expected);
+	}
+
 	private static void check(List<String> f, String row, boolean actual, boolean expected) {
 		if (actual != expected) {
 			f.add(row + ": expected " + expected + ", got " + actual);
@@ -335,8 +632,14 @@ public class AccessPolicySqlTest {
 		KeyValue privateSim = new KeyValue(Integer.toString(S_PRIVATE));
 		String label = db.syntax + ": ";
 
+		KeyValue geometryInShared = new KeyValue(Integer.toString(G_IN_SHARED_BM));
+		KeyValue imageInShared = new KeyValue(Integer.toString(I_IN_SHARED_BM));
+		KeyValue privateGeometry = new KeyValue(Integer.toString(G_PRIVATE));
 		assertTrue(policy.canReadResults(MEMBER, shared), label + "member reads the shared model");
 		assertTrue(policy.canReadResults(ADMIN, privateSim), label + "admin reads a private model");
+		assertTrue(policy.canReadGeometry(MEMBER, geometryInShared), label + "member reaches the geometry of the shared model");
+		assertTrue(policy.canReadImage(MEMBER, imageInShared), label + "member reaches the image of the shared model");
+		assertTrue(policy.canReadGeometry(ADMIN, privateGeometry), label + "admin reads a private geometry");
 		try (Connection con = db.open(); Statement stmt = con.createStatement()) {
 			// revoke the share and the admin claim
 			stmt.executeUpdate("DELETE FROM vc_group WHERE groupid = 500 AND userRef = 102");
@@ -347,12 +650,17 @@ public class AccessPolicySqlTest {
 			assertTrue(policy.canReadResults(MEMBER, shared), label + "within the TTL the cached decision stands");
 			assertTrue(policy.canReadResults(ADMIN, privateSim), label + "within the TTL the cached admin decision stands");
 			assertTrue(policy.isAdmin(ADMIN), label + "within the TTL the cached admin status stands");
+			assertTrue(policy.canReadGeometry(MEMBER, geometryInShared), label + "within the TTL the cached geometry decision stands");
+			assertTrue(policy.canReadImage(MEMBER, imageInShared), label + "within the TTL the cached image decision stands");
 			assertFalse(new AccessPolicy(db).canReadResults(MEMBER, shared), label + "a fresh policy sees the revocation at once");
 
 			nanos.set(Duration.ofSeconds(61).toNanos());
 			assertFalse(policy.canReadResults(MEMBER, shared), label + "after the TTL the revoked share is gone");
 			assertFalse(policy.canReadResults(ADMIN, privateSim), label + "after the TTL the revoked admin is gone");
 			assertFalse(policy.isAdmin(ADMIN), label + "after the TTL admin status is re-read");
+			assertFalse(policy.canReadGeometry(MEMBER, geometryInShared), label + "after the TTL the revoked share no longer reaches the geometry");
+			assertFalse(policy.canReadImage(MEMBER, imageInShared), label + "after the TTL the revoked share no longer reaches the image");
+			assertFalse(policy.canReadGeometry(ADMIN, privateGeometry), label + "after the TTL the revoked admin reads no private geometry");
 			assertTrue(policy.canReadResults(OWNER, privateSim), label + "the owner is unaffected");
 		} finally {
 			try (Connection con = db.open(); Statement stmt = con.createStatement()) {
@@ -366,6 +674,9 @@ public class AccessPolicySqlTest {
 		assertTrue(fresh.canReadResults(MEMBER, shared), label + "member");
 		assertFalse(fresh.canReadResults(OTHER, shared), label + "another caller, same simulation, not served from the member's entry");
 		assertFalse(fresh.canReadResults(ANONYMOUS, shared), label + "anonymous, same simulation");
+		assertTrue(fresh.canReadGeometry(MEMBER, geometryInShared), label + "member, geometry");
+		assertFalse(fresh.canReadGeometry(OTHER, geometryInShared), label + "another caller, same geometry");
+		assertFalse(fresh.canReadImage(ANONYMOUS, imageInShared), label + "anonymous, same image");
 	}
 
 	private static void databaseFailureIsThrownAndNotCached(TestConnections db) throws Exception {
@@ -381,9 +692,15 @@ public class AccessPolicySqlTest {
 		};
 		AccessPolicy policy = new AccessPolicy(flaky);
 		KeyValue shared = new KeyValue(Integer.toString(S_SHARED));
+		KeyValue geometry = new KeyValue(Integer.toString(G_IN_SHARED_BM));
+		KeyValue image = new KeyValue(Integer.toString(I_IN_SHARED_BM));
 		assertThrows(DataAccessException.class, () -> policy.canReadResults(MEMBER, shared), db.syntax + ": failure is thrown, not a decision");
+		assertThrows(DataAccessException.class, () -> policy.canReadGeometry(MEMBER, geometry), db.syntax + ": geometry: failure is thrown");
+		assertThrows(DataAccessException.class, () -> policy.canReadImage(MEMBER, image), db.syntax + ": image: failure is thrown");
 		fail.set(false);
 		assertTrue(policy.canReadResults(MEMBER, shared), db.syntax + ": the failure was not cached");
+		assertTrue(policy.canReadGeometry(MEMBER, geometry), db.syntax + ": geometry: the failure was not cached");
+		assertTrue(policy.canReadImage(MEMBER, image), db.syntax + ": image: the failure was not cached");
 	}
 
 	// ------------------------------------------------------------------------------------------------------
@@ -399,8 +716,14 @@ public class AccessPolicySqlTest {
 			stmt.executeUpdate("CREATE TABLE vc_group (id " + n + " PRIMARY KEY, groupid " + n + " NOT NULL, userRef " + n + " NOT NULL REFERENCES vc_userinfo(id))");
 			stmt.executeUpdate("CREATE TABLE vc_specialusers (id " + n + " PRIMARY KEY, special " + v + " NOT NULL, userRef " + n + " NOT NULL REFERENCES vc_userinfo(id))");
 			stmt.executeUpdate("CREATE TABLE vc_simulation (id " + n + " PRIMARY KEY, ownerRef " + n + " NOT NULL REFERENCES vc_userinfo(id), privacy " + n + " NOT NULL, parentSimRef " + n + " REFERENCES vc_simulation(id))");
-			stmt.executeUpdate("CREATE TABLE vc_biomodel (id " + n + " PRIMARY KEY, ownerRef " + n + " NOT NULL REFERENCES vc_userinfo(id), privacy " + n + " NOT NULL)");
-			stmt.executeUpdate("CREATE TABLE vc_mathmodel (id " + n + " PRIMARY KEY, ownerRef " + n + " NOT NULL REFERENCES vc_userinfo(id), privacy " + n + " NOT NULL)");
+			stmt.executeUpdate("CREATE TABLE vc_image (id " + n + " PRIMARY KEY, ownerRef " + n + " NOT NULL REFERENCES vc_userinfo(id), privacy " + n + " NOT NULL)");
+			stmt.executeUpdate("CREATE TABLE vc_geometry (id " + n + " PRIMARY KEY, ownerRef " + n + " NOT NULL REFERENCES vc_userinfo(id), privacy " + n + " NOT NULL, imageRef " + n + " REFERENCES vc_image(id))");
+			stmt.executeUpdate("CREATE TABLE vc_math (id " + n + " PRIMARY KEY, geometryRef " + n + " NOT NULL REFERENCES vc_geometry(id))");
+			stmt.executeUpdate("CREATE TABLE vc_simcontext (id " + n + " PRIMARY KEY, geometryRef " + n + " NOT NULL REFERENCES vc_geometry(id))");
+			// name: read only by the legacy parent query (GeometryTable.getParentsPermissionSQL); mathRef nullable in the stand-in
+			stmt.executeUpdate("CREATE TABLE vc_biomodel (id " + n + " PRIMARY KEY, ownerRef " + n + " NOT NULL REFERENCES vc_userinfo(id), privacy " + n + " NOT NULL, name " + v + " DEFAULT 'd' NOT NULL)");
+			stmt.executeUpdate("CREATE TABLE vc_mathmodel (id " + n + " PRIMARY KEY, ownerRef " + n + " NOT NULL REFERENCES vc_userinfo(id), privacy " + n + " NOT NULL, name " + v + " DEFAULT 'd' NOT NULL, mathRef " + n + " REFERENCES vc_math(id))");
+			stmt.executeUpdate("CREATE TABLE vc_biomodelsimcontext (id " + n + " PRIMARY KEY, biomodelRef " + n + " NOT NULL REFERENCES vc_biomodel(id) ON DELETE CASCADE, simContextRef " + n + " NOT NULL REFERENCES vc_simcontext(id))");
 			stmt.executeUpdate("CREATE TABLE vc_biomodelsim (id " + n + " PRIMARY KEY, biomodelRef " + n + " NOT NULL REFERENCES vc_biomodel(id) ON DELETE CASCADE, simRef " + n + " NOT NULL REFERENCES vc_simulation(id))");
 			stmt.executeUpdate("CREATE TABLE vc_mathmodelsim (id " + n + " PRIMARY KEY, mathmodelRef " + n + " NOT NULL REFERENCES vc_mathmodel(id) ON DELETE CASCADE, simRef " + n + " NOT NULL REFERENCES vc_simulation(id))");
 			// as SQLCreateAllTables creates them
@@ -408,6 +731,10 @@ public class AccessPolicySqlTest {
 			stmt.executeUpdate("CREATE INDEX vc_biomodelsim_simref ON vc_biomodelsim(simRef)");
 			stmt.executeUpdate("CREATE INDEX vc_mathmodelsim_simref ON vc_mathmodelsim(simRef)");
 			stmt.executeUpdate("CREATE INDEX vc_simulation_prntsimref ON vc_simulation(parentSimRef)");
+			stmt.executeUpdate("CREATE INDEX geom_imageref ON vc_geometry(imageRef)");
+			stmt.executeUpdate("CREATE INDEX mathdesc_geomref ON vc_math(geometryRef)");
+			// vc_simcontext(geometryRef), vc_biomodelsimcontext(simContextRef) and vc_mathmodel(mathRef) are not declared
+			// in SQLCreateAllTables; postgresGeometryAndImagePlans shows what that costs
 		}
 	}
 
@@ -443,6 +770,39 @@ public class AccessPolicySqlTest {
 			s.executeUpdate("INSERT INTO vc_simulation VALUES (1024, 101, 0, NULL)");
 			s.executeUpdate("INSERT INTO vc_simulation VALUES (1025, 103, 0, 1024)");
 
+			// images (id, owner, privacy)
+			for (int i : new int[]{7001, 7004, 7005, 7006, 7007, 7008, 7009, 7010, 7012, 7013, 7014}) {
+				s.executeUpdate("INSERT INTO vc_image VALUES (" + i + ", 101, 1)");
+			}
+			s.executeUpdate("INSERT INTO vc_image VALUES (7002, 101, 0)");
+			s.executeUpdate("INSERT INTO vc_image VALUES (7003, 101, 500)");
+			s.executeUpdate("INSERT INTO vc_image VALUES (7011, 103, 1)");
+			// geometries (id, owner, privacy, image)
+			geometry(s, G_PRIVATE, 101, 1, I_VIA_PRIVATE_GEOMETRY);
+			geometry(s, G_PUBLIC, 101, 0, I_VIA_PUBLIC_GEOMETRY);
+			geometry(s, G_SHARED, 101, 500, I_VIA_SHARED_GEOMETRY);
+			geometry(s, G_IN_PUBLIC_BM, 101, 1, I_IN_PUBLIC_BM);
+			geometry(s, G_IN_SHARED_BM, 101, 1, I_IN_SHARED_BM);
+			geometry(s, G_IN_PRIVATE_BM, 101, 1, I_IN_PRIVATE_BM);
+			geometry(s, G_IN_PUBLIC_MM, 101, 1, I_IN_PUBLIC_MM);
+			geometry(s, G_IN_SHARED_MM, 101, 1, I_IN_SHARED_MM);
+			geometry(s, G_IN_PRIVATE_MM, 101, 1, I_IN_PRIVATE_MM);
+			geometry(s, G_OTHERS_IN_PUBLIC_BM, 103, 1, I_OTHERS_IN_PUBLIC_BM);
+			geometry(s, G_OTHERS_IN_PRIVATE_BM, 103, 1, null);
+			geometry(s, G_IN_V1_AND_V2, 101, 1, null);
+			geometry(s, G_IN_V2_ONLY, 101, 1, null);
+			geometry(s, G_IN_OTHERS_PUBLIC_MM, 101, 1, I_IN_OTHERS_PUBLIC_MM);
+			geometry(s, G_UNLINKED_ROWS, 101, 1, null);
+			geometry(s, G_STRAY, 101, 1, null);
+			// applications (vc_simcontext, key = geometry + 2000) and math descriptions (vc_math, key = geometry + 3000)
+			for (int g : new int[]{G_IN_PUBLIC_BM, G_IN_SHARED_BM, G_IN_PRIVATE_BM, G_OTHERS_IN_PUBLIC_BM, G_OTHERS_IN_PRIVATE_BM,
+					G_IN_V1_AND_V2, G_IN_V2_ONLY, G_UNLINKED_ROWS, G_STRAY}) {
+				s.executeUpdate("INSERT INTO vc_simcontext VALUES (" + (g + 2000) + ", " + g + ")");
+			}
+			for (int g : new int[]{G_IN_PUBLIC_MM, G_IN_SHARED_MM, G_IN_PRIVATE_MM, G_IN_OTHERS_PUBLIC_MM, G_UNLINKED_ROWS}) {
+				s.executeUpdate("INSERT INTO vc_math VALUES (" + (g + 3000) + ", " + g + ")");
+			}
+
 			// BioModels: (id, owner, privacy)
 			doc(s, "vc_biomodel", 2001, 1);
 			doc(s, "vc_biomodel", 2002, 500);
@@ -474,6 +834,16 @@ public class AccessPolicySqlTest {
 			link(s, "vc_biomodelsim", 4016, 2011, S_IN_OTHERS_PUBLIC);
 			link(s, "vc_biomodelsim", 4017, 2005, S_PARENT_XOWNER);
 			link(s, "vc_biomodelsim", 4018, 2012, S_CHILD_XOWNER);
+			// BioModel applications (vc_biomodelsimcontext 85xx): BioModel -> application (geometry + 2000)
+			link(s, "vc_biomodelsimcontext", 8501, 2003, G_IN_PUBLIC_BM + 2000);
+			link(s, "vc_biomodelsimcontext", 8502, 2002, G_IN_SHARED_BM + 2000);
+			link(s, "vc_biomodelsimcontext", 8503, 2001, G_IN_PRIVATE_BM + 2000);
+			link(s, "vc_biomodelsimcontext", 8504, 2003, G_OTHERS_IN_PUBLIC_BM + 2000);
+			link(s, "vc_biomodelsimcontext", 8505, 2001, G_OTHERS_IN_PRIVATE_BM + 2000);
+			link(s, "vc_biomodelsimcontext", 8506, 2003, G_IN_V1_AND_V2 + 2000);
+			link(s, "vc_biomodelsimcontext", 8507, 2004, G_IN_V1_AND_V2 + 2000);
+			link(s, "vc_biomodelsimcontext", 8508, 2004, G_IN_V2_ONLY + 2000);
+			link(s, "vc_biomodelsimcontext", 8509, 2010, G_STRAY + 2000);
 
 			// MathModels
 			doc(s, "vc_mathmodel", 3001, 0);
@@ -481,6 +851,11 @@ public class AccessPolicySqlTest {
 			doc(s, "vc_mathmodel", 3003, 1);
 			doc(s, "vc_mathmodel", 3004, 0);
 			doc(s, "vc_mathmodel", 3005, 103, 0);  // OTHER's public MathModel
+			// MathModel -> math description (geometry + 3000)
+			mathOf(s, 3001, G_IN_PUBLIC_MM + 3000);
+			mathOf(s, 3002, G_IN_SHARED_MM + 3000);
+			mathOf(s, 3003, G_IN_PRIVATE_MM + 3000);
+			mathOf(s, 3005, G_IN_OTHERS_PUBLIC_MM + 3000);
 			link(s, "vc_mathmodelsim", 5001, 3001, S_MATH_PUBLIC);
 			link(s, "vc_mathmodelsim", 5002, 3002, S_MATH_SHARED);
 			link(s, "vc_mathmodelsim", 5003, 3003, S_MATH_PARENT);
@@ -496,7 +871,15 @@ public class AccessPolicySqlTest {
 	}
 
 	private static void doc(Statement s, String table, int id, int owner, int privacy) throws SQLException {
-		s.executeUpdate("INSERT INTO " + table + " VALUES (" + id + ", " + owner + ", " + privacy + ")");
+		s.executeUpdate("INSERT INTO " + table + " (id, ownerRef, privacy) VALUES (" + id + ", " + owner + ", " + privacy + ")");
+	}
+
+	private static void mathOf(Statement s, int mathModel, int math) throws SQLException {
+		s.executeUpdate("UPDATE vc_mathmodel SET mathRef = " + math + " WHERE id = " + mathModel);
+	}
+
+	private static void geometry(Statement s, int id, int owner, int privacy, Integer image) throws SQLException {
+		s.executeUpdate("INSERT INTO vc_geometry VALUES (" + id + ", " + owner + ", " + privacy + ", " + (image == null ? "NULL" : image.toString()) + ")");
 	}
 
 	private static void link(Statement s, String table, int id, int doc, int sim) throws SQLException {
@@ -507,10 +890,14 @@ public class AccessPolicySqlTest {
 		return new User(name, new KeyValue(Integer.toString(key)));
 	}
 
-	/** A connection per call, auto-commit, closed on release. */
+	/**
+	 * One shared auto-commit connection for the policy, kept open across calls (opening one per check exhausts Oracle
+	 * Free's listener with the full matrix: ORA-12516). {@link #open()} still gives a separate connection for fixtures.
+	 */
 	static class TestConnections implements ConnectionFactory {
 		final String url, user, password;
 		final DatabaseSyntax syntax;
+		private Connection shared;
 
 		TestConnections(String url, String user, String password, DatabaseSyntax syntax) {
 			this.url = url; this.user = user; this.password = password; this.syntax = syntax;
@@ -522,8 +909,13 @@ public class AccessPolicySqlTest {
 			return con;
 		}
 
-		@Override public Connection getConnection(Object lock) throws SQLException { return open(); }
-		@Override public void release(Connection con, Object lock) throws SQLException { con.close(); }
+		@Override public synchronized Connection getConnection(Object lock) throws SQLException {
+			if (shared == null || shared.isClosed()) {
+				shared = open();
+			}
+			return shared;
+		}
+		@Override public void release(Connection con, Object lock) { }
 		@Override public void failed(Connection con, Object lock) { }
 		@Override public void close() { }
 		@Override public KeyFactory getKeyFactory() { throw new UnsupportedOperationException(); }
