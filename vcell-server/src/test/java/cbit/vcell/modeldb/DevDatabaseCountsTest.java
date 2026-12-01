@@ -21,6 +21,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
@@ -39,7 +40,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   and how many of those also have no {@code vc_simrunrequest} row (run-control design §2.9 rule 3);</li>
  *   <li><b>results without a job row</b>: datasets (simulation key, job index) with results files in simulation storage
  *   ({@code SimID_<key>_<job>_.log}, old-style {@code SimID_<key>.log}, FEniCSx {@code SimID_<key>_<job>_.fenics}) but no
- *   {@code vc_simulationjob} row, or whose latest row has no {@code hasData} (DM-7 would answer {@code no-results}).</li>
+ *   {@code vc_simulationjob} row, or whose latest row has no {@code hasData} (DM-7 would answer {@code no-results});
+ *   then <b>count 2b</b>, the datasets of the last kind by the latest row's scheduler state, by user directory (console
+ *   only: docs record totals), by year of its {@code latestUpdateDate}, and up to {@value #EXAMPLES} examples per
+ *   state.</li>
  * </ol>
  * <b>Gated, never in CI.</b> {@link #countOnTheDevDatabase} runs only when {@code VCELL_DEVDB_COUNTS=1} (or
  * {@code -Dvcell.devdb.counts=true}); otherwise it is skipped. <b>Read-only</b>: a read-only connection and transaction,
@@ -175,6 +179,7 @@ public class DevDatabaseCountsTest {
 
 	private static void resultsWithoutJobRow(Connection c, UnaryOperator<String> t, Path root, String users) throws Exception {
 		Set<Dataset> datasets = new TreeSet<>();
+		Map<Dataset, String> dirOf = new HashMap<>();   // the user directory a dataset was found in (console only)
 		List<Path> userDirs = new ArrayList<>();
 		if (users != null) {
 			for (String u : users.split(",")) userDirs.add(root.resolve(u.trim()));
@@ -185,7 +190,10 @@ public class DevDatabaseCountsTest {
 			try (DirectoryStream<Path> files = Files.newDirectoryStream(dir, "SimID_*")) {
 				for (Path f : files) {
 					Dataset d = datasetOf(f.getFileName().toString());
-					if (d != null) datasets.add(d);
+					if (d != null) {
+						datasets.add(d);
+						dirOf.putIfAbsent(d, dir.getFileName().toString());
+					}
 				}
 			} catch (IOException e) {
 				System.out.println("cannot list " + dir + ": " + e);
@@ -197,6 +205,8 @@ public class DevDatabaseCountsTest {
 		Set<Long> simulations = new HashSet<>();
 		Map<Dataset, Boolean> latestHasData = new HashMap<>();   // (key, job) -> hasData of the row with the largest taskID
 		Map<Dataset, Integer> latestTask = new HashMap<>();
+		Map<Dataset, String> latestStatus = new HashMap<>();     // scheduler status of that row
+		Map<Dataset, Integer> latestYear = new HashMap<>();      // year of that row's latestUpdateDate
 		List<Long> all = new ArrayList<>(keys);
 		for (int i = 0; i < all.size(); i += BATCH) {
 			List<Long> batch = all.subList(i, Math.min(all.size(), i + BATCH));
@@ -205,7 +215,7 @@ public class DevDatabaseCountsTest {
 				for (int k = 0; k < batch.size(); k++) ps.setLong(k + 1, batch.get(k));
 				try (ResultSet rs = ps.executeQuery()) { while (rs.next()) simulations.add(rs.getLong(1)); }
 			}
-			try (PreparedStatement ps = c.prepareStatement("SELECT simRef, jobIndex, taskID, hasData FROM "
+			try (PreparedStatement ps = c.prepareStatement("SELECT simRef, jobIndex, taskID, hasData, schedulerStatus, latestUpdateDate FROM "
 					+ t.apply("vc_simulationjob") + " WHERE simRef IN (" + in + ")")) {
 				for (int k = 0; k < batch.size(); k++) ps.setLong(k + 1, batch.get(k));
 				try (ResultSet rs = ps.executeQuery()) {
@@ -215,6 +225,9 @@ public class DevDatabaseCountsTest {
 						if (!latestTask.containsKey(d) || task > latestTask.get(d)) {
 							latestTask.put(d, task);
 							latestHasData.put(d, "Y".equals(rs.getString(4)));
+							latestStatus.put(d, statusName(rs.getInt(5)));
+							java.sql.Timestamp updated = rs.getTimestamp(6);
+							latestYear.put(d, updated == null ? 0 : updated.toLocalDateTime().getYear());
 						}
 					}
 				}
@@ -222,13 +235,43 @@ public class DevDatabaseCountsTest {
 		}
 
 		long noSimulation = 0, noJobRow = 0, noHasData = 0;
+		Map<String, Integer> byStatus = new TreeMap<>();
+		Map<String, Integer> byDirectory = new TreeMap<>();
+		Map<Integer, Integer> byYear = new TreeMap<>();
+		Map<String, List<Dataset>> examples = new TreeMap<>();
 		for (Dataset d : datasets) {
 			if (!simulations.contains(d.simKey())) noSimulation++;
 			else if (!latestTask.containsKey(d)) noJobRow++;
-			else if (!latestHasData.get(d)) noHasData++;
+			else if (!latestHasData.get(d)) {
+				noHasData++;
+				String status = latestStatus.get(d);
+				byStatus.merge(status, 1, Integer::sum);
+				byDirectory.merge(dirOf.get(d), 1, Integer::sum);
+				byYear.merge(latestYear.get(d), 1, Integer::sum);
+				List<Dataset> ex = examples.computeIfAbsent(status, k -> new ArrayList<>());
+				if (ex.size() < EXAMPLES) ex.add(d);
+			}
 		}
 		System.out.println("count 2: user directories " + userDirs.size() + ", datasets with results files " + datasets.size()
 				+ "; no vc_simulation row: " + noSimulation + "; no vc_simulationjob row: " + noJobRow
 				+ "; latest job row without hasData: " + noHasData);
+		// count 2b: the indexed datasets whose latest job row lacks hasData (DM-7 answers no-results for them). The user
+		// directory names are for the console only; docs record totals.
+		System.out.println("count 2b (latest job row without hasData), by latest state: " + byStatus);
+		System.out.println("count 2b by user directory: " + byDirectory);
+		System.out.println("count 2b by year of latest update: " + byYear);
+		System.out.println("count 2b examples (simulation key, job index), up to " + EXAMPLES + " per state: " + examples);
+	}
+
+	/** Up to this many example datasets per state in count 2b. */
+	static final int EXAMPLES = 5;
+
+	/** The scheduler status of a database number, as its description ("failed", ...). */
+	static String statusName(int databaseNumber) {
+		try {
+			return cbit.vcell.server.SimulationJobStatus.SchedulerStatus.fromDatabaseNumber(databaseNumber).getDescription();
+		} catch (RuntimeException e) {
+			return "status " + databaseNumber;   // a number this build does not know: count it, do not stop the run
+		}
 	}
 }
