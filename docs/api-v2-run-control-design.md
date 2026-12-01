@@ -364,7 +364,7 @@ database, never from the request.
 
 ### 2.5 Idempotency and retries
 
-- **Start** creates at most one run. While a run is active or a start is pending, `POST …/runs` answers
+- **Start** creates at most one run of a simulation's key (not across a child and its parent, §2.9). While a run is active or a start is pending, `POST …/runs` answers
   `409 simulation-running`. If two starts are both recorded before either is processed, sched makes one
   run and both requests end `accepted` with it
   ([`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.4). A client retrying after a lost response reads #4: a run submitted after its
@@ -589,15 +589,23 @@ no data.
   parent's key. From then on, the child's own request and then its job rows make it independent (next point).
 - **A start is refused while the run its status shows is active (default taken; the lead architect may overturn).** The
   start's checks are made on the named key, as before (a START pending there, or an active run), **and**, when the
-  simulation's data simulation is another key (a never-started child), on that key too: `409 simulation-running` while
-  its latest run is active or a START **or STOP** is pending on it. Nothing is recorded on either key then. The START, when
-  accepted, is still recorded on the named key. Reasons: the status of the child shows the parent's run as running, so
-  accepting the start contradicted the start's own documented `409` and started a second run of the same math beside the
-  parent's; and a stop of the child resolves to the parent, so a start accepted while that stop is pending would race it.
-  The problem type is the existing one (§2.3); the check costs the one `dataSimulationKey` statement, plus the parent's
-  pending requests and job rows only for a never-started child. A child with runs or requests of its own is its own data
-  simulation and is judged by its own key only. Two starts or a start and a stop that both pass the checks before either
-  is recorded are not prevented, as for any simulation (§2.5).
+  simulation's data simulation is another key (a never-started child), on that key too, with the same two checks:
+  `409 simulation-running` while its latest run is active or a START is pending on it. Nothing is recorded on either key
+  then. The START, when accepted, is still recorded on the named key. Reason: the status of the child shows the parent's
+  run as running, so accepting the start contradicted the start's own documented `409` and started a second run of the
+  same math beside the parent's. A STOP pending on the parent does **not** refuse, as on the own key: once the child's
+  START is recorded the child is independent, and the STOP only stops the parent's run; refusing would make a v1 stop
+  then start of a child (v1 records a stop even of an ended run) answer `409` until sched decides the stop, and forever
+  if the stop waits on another site. A cross-owner parent is not the data simulation, so it never refuses. The problem
+  type is the existing one (§2.3); the check costs the one `dataSimulationKey` statement, plus the parent's pending
+  requests and job rows only for a never-started child. A child with runs or requests of its own is its own data
+  simulation and is judged by its own key only.
+
+  **Accepted limit of this default: the refusal is one-way.** The child waits for the parent, but a parent's start does
+  not check its children, and a child's start and its parent's start that both pass their checks before either is
+  recorded are not serialized. §2.5's "at most one run" holds per key only (sched gives concurrent starts of one key one
+  run). So two runs of the same math can result, one under each key: a duplicate run, costing compute, not corrupted
+  data, since each run's results are under its own key.
 - **Rule (the data simulation).** For stop, status, run requests and result reads, the **data simulation** of S is S's
   `parentSimRef` when all of these hold, otherwise S itself:
   1. the parent row exists (the foreign key requires it; old data could lack it);
@@ -640,7 +648,7 @@ no data.
   for a start or stop, `canReadResults` for #2, #4 and for telling `403` from `404` on #1, #3 and #12, the document
   for #5/#6. Then:
   - #1 start and v1 start: recorded on **the named key**, always (above), and refused while the data simulation's run
-    is active or a request is pending on it (above);
+    is active or a START is pending on it (above);
   - #3 stop and v1 stop read the data simulation's runs, cancel its pending starts and record the STOP on it, so a stop
     of a never-started child stops the parent's run it shows, and a stop of a started child reaches its own run;
   - #2 run, #4 run status, each linked simulation of #5/#6, and v1 status read the data simulation's runs and pending
@@ -699,11 +707,12 @@ no data.
   JOIN VCELL.vc_simulation p ON p.id = c.parentSimRef AND p.ownerRef = c.ownerRef
   JOIN VCELL.vc_simulationjob j ON j.simRef = c.id;
   ```
-- **Tests.** `ChildSimulationResolutionTest` (vcell-rest, 22): v2 and v1 start of a child record on the child with the
+- **Tests.** `ChildSimulationResolutionTest` (vcell-rest, 24): v2 and v1 start of a child record on the child with the
   parent's rows and requests untouched, and status right after shows the child's pending start; v2 and v1 starts of a
-  never-started child are refused, with nothing recorded, while the parent's run is active or a START or STOP is pending
-  on the parent, accepted on the child once the parent's run has ended, and a child with runs of its own is judged by its
-  own key only; a never-started child
+  never-started child are refused, with nothing recorded, while the parent's run is active or a START is pending on the
+  parent, and accepted on the child (the parent untouched) once the parent's run has ended, while a STOP is pending on
+  the parent, or when the parent is another owner's; a child with runs of its own is judged by its own key only; a
+  never-started child
   follows the parent for #2, #4, #5, #6, #12, v1 status, v1 export, v2 and v1 stop; after a start (and for a child with
   its own job rows, or a pending START of its own) status, export and stop use the child, and a stop cancels that START;
   a cross-owner parent; a missing parent row; a reader through the child's document only; a reader of the parent only;
