@@ -7,6 +7,8 @@ import cbit.vcell.modeldb.DatabaseServerImpl;
 import cbit.vcell.server.SimulationJobQuery;
 import cbit.vcell.server.SimulationJobStatus;
 import jakarta.enterprise.context.ApplicationScoped;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.api.dto.simulations.SimulationJobPage;
@@ -29,6 +31,8 @@ import org.vcell.util.document.KeyValue;
  */
 @ApplicationScoped
 public class SimulationJobsService {
+
+    private static final Logger lg = LogManager.getLogger(SimulationJobsService.class);
 
     private final DatabaseServerImpl databaseServerImpl;
     private final CursorCodec cursorCodec;
@@ -65,8 +69,18 @@ public class SimulationJobsService {
             }
         }
         SimulationJobQuery.Page page = query(SimulationJobQueryMapper.toDomain(parameters, owner, after));
-        String nextCursor = page.next() == null ? null
-                : cursorCodec.seal(SimulationJobQueryMapper.encodeCursor(page.next()), context);
+        String nextCursor = null;
+        if (page.next() != null) {
+            try {
+                nextCursor = cursorCodec.seal(SimulationJobQueryMapper.encodeCursor(page.next()), context);
+            } catch (IllegalArgumentException e) {
+                // a stored submit date no cursor can hold (before 1970, or ±infinity on PostgreSQL): the page is
+                // served as the last one rather than failing with 500; older rows are not reachable by paging
+                lg.warn("job query page ends at job " + page.next().jobKey() + " whose submit date "
+                        + page.next().submitDate() + " cannot be a cursor; nextCursor left null: " + e.getMessage());
+                page = new SimulationJobQuery.Page(page.rows(), null, page.job0Tasks());
+            }
+        }
         return SimulationJobQueryMapper.toDto(page, administrators, nextCursor);
     }
 

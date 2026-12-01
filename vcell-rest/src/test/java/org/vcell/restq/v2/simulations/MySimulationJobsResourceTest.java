@@ -282,6 +282,28 @@ public class MySimulationJobsResourceTest {
         assertEquals(true, emptyPageWithMore);
     }
 
+    /**
+     * A page whose last row has a submit date no cursor can hold (before 1970; PostgreSQL also stores -infinity) is
+     * served with nextCursor null and a WARN, not a 500. Negative control (recorded in the PR): with the cursor encoded
+     * outside the handled path, this request answers 500 and this test fails.
+     */
+    @Test
+    public void aLastRowNoCursorCanHoldEndsThePageInsteadOfFailingIt() throws Exception {
+        rows.insert(TestEndpointUtils.vcellNagiosUser, rows.nagiosSim, 1, 8, SimulationJobRows.DAY1, SchedulerStatus.COMPLETED,
+                SimulationJobRows.SITE, "nodeA", true);
+        rows.corrupt(rows.nagiosSim, 1, 8, "submitDate = TIMESTAMP '1960-01-01 00:00:00'");
+        rows.insert(TestEndpointUtils.vcellNagiosUser, rows.nagiosSim, 1, 4, SimulationJobRows.DAY1, SchedulerStatus.COMPLETED,
+                SimulationJobRows.SITE, "nodeA", true);
+        rows.corrupt(rows.nagiosSim, 1, 4, "submitDate = '-infinity'");
+        String s = rows.nagiosSim.toString();
+        // six rows fit, a seventh follows: the page ends at the 1960 job, whose date cannot be a cursor
+        Response page = as(Caller.LINKED_USER).queryParam("limit", 6).get(PATH);
+        page.then().statusCode(200).body("items", hasSize(6)).body("nextCursor", nullValue());
+        List<String> expected = new ArrayList<>(nagiosJobsNewestFirst());
+        expected.add(s + "/8/1");
+        assertEquals(expected, jobs(page));
+    }
+
     @Test
     public void aFullLastPageHasNoNextCursor() throws ApiException {
         Response response = as(Caller.LINKED_USER).queryParam("limit", 5).get(PATH);

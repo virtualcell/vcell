@@ -77,7 +77,7 @@ public class SimulationJobQueryMapperTest {
     @Test
     public void aPositionACursorCannotHoldIsRefused() {
         for (LocalDateTime t : List.of(LocalDateTime.of(2026, 11, 30, 14, 5, 6, 123_456_789), LocalDateTime.of(1969, 12, 31, 23, 59, 59),
-                LocalDateTime.of(10000, 1, 1, 0, 0))) {
+                LocalDateTime.of(10000, 1, 1, 0, 0), LocalDateTime.MIN, LocalDateTime.MAX, LocalDateTime.MAX.minusNanos(999))) {
             assertThrows(IllegalArgumentException.class,
                     () -> SimulationJobQueryMapper.encodeCursor(new SimulationJobQuery.Position(t, new KeyValue("5"))), t.toString());
         }

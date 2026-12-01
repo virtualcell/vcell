@@ -174,7 +174,7 @@ public final class SimulationJobQueryMapper {
     // ------------------------------------------------------------------ the cursor
 
     private static final DateTimeFormatter DATE =
-            DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSSSSS").withResolverStyle(ResolverStyle.STRICT);
+            DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSSSSS", Locale.ROOT).withResolverStyle(ResolverStyle.STRICT);
     /** The only form {@link #decodeCursor} accepts. */
     private static final Pattern FORM = Pattern.compile("j2\\|(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6})\\|(\\d{19})");
     private static final int MAX_CURSOR_TEXT = 100;
@@ -188,7 +188,13 @@ public final class SimulationJobQueryMapper {
      */
     public static String encodeCursor(SimulationJobQuery.Position position) {
         LocalDateTime t = position.submitDate();
-        if (t.getNano() % 1000 != 0 || !inRange(t)) {
+        boolean holdable;
+        try {
+            holdable = t.getNano() % 1000 == 0 && inRange(t);
+        } catch (DateTimeException e) {
+            holdable = false;   // at the ends of LocalDateTime's range (PostgreSQL's ±infinity reads as MIN/MAX)
+        }
+        if (!holdable) {
             throw new IllegalArgumentException("a cursor date is whole microseconds in the years " + MIN_YEAR + " to "
                     + MAX_YEAR + ": " + t);
         }
@@ -196,7 +202,7 @@ public final class SimulationJobQueryMapper {
         if (!KEY.matcher(key).matches()) {
             throw new IllegalArgumentException("a cursor key is positive: " + key);
         }
-        return CURSOR_VERSION + "|" + t.format(DATE) + "|" + String.format("%019d", Long.parseLong(key));
+        return CURSOR_VERSION + "|" + t.format(DATE) + "|" + String.format(Locale.ROOT, "%019d", Long.parseLong(key));
     }
 
     /**
