@@ -546,16 +546,54 @@ public class SimulationControllerV2FacadeTest {
     @Test
     public void jobEventsCountOnlyWhileTheyAreRecent() throws Exception {
         v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)));
-        java.util.concurrent.atomic.AtomicLong now = new java.util.concurrent.atomic.AtomicLong(1_000_000);
+        java.util.concurrent.atomic.AtomicLong nanos = new java.util.concurrent.atomic.AtomicLong(Long.MIN_VALUE / 2 + 1_000);   // nanoTime may take any value: 'none yet' is not a time
         SimulationControllerV2Facade f = facade();
-        f.setClock(now::get);
+        f.setNanoClock(nanos::get);
         assertFalse(f.isEventsDelivered(), "no job event yet");
         f.jobEventsReceived();
         assertTrue(f.isEventsDelivered());
-        now.addAndGet(SimulationControllerV2Facade.JOB_EVENTS_FRESH_MILLIS + 1);
+        nanos.addAndGet(java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(SimulationControllerV2Facade.JOB_EVENTS_FRESH_MILLIS) + 1);
         assertFalse(f.isEventsDelivered(), "none for a while: the writer may be off");
         f.getSimulationStatus(new KeyValue(SIM));
         assertTrue(f.watched().containsKey(new KeyValue(SIM)), "so a running simulation is followed by polling again");
+    }
+
+    /**
+     * Second-pass review of #2365, 3: runs left to events while they arrived are followed by polling again when they go
+     * stale, and at once when the feed fails.
+     */
+    @Test
+    public void runsLeftToEventsArePolledAgainWhenEventsGoStale() throws Exception {
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)),
+                runStatus(SIM, SIM, 2, SimulationState.COMPLETED, false, job(SIM, 2, 0, JobState.COMPLETED, true)));
+        java.util.concurrent.atomic.AtomicLong nanos = new java.util.concurrent.atomic.AtomicLong(0);
+        SimulationControllerV2Facade f = facade();
+        f.setNanoClock(nanos::get);
+        f.jobEventsReceived();
+        assertTrue(f.getSimulationStatus(new KeyValue(SIM)).isRunning());
+        assertTrue(f.watched().isEmpty());
+        assertTrue(f.leftToEvents().containsKey(new KeyValue(SIM)), "kept aside while events arrive");
+        f.pollOnce();
+        assertTrue(f.watched().isEmpty(), "still fresh: not polled");
+
+        nanos.addAndGet(java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(SimulationControllerV2Facade.JOB_EVENTS_FRESH_MILLIS) + 1);
+        f.pollOnce();   // stale: followed again, read, and its end shown
+        assertTrue(f.leftToEvents().isEmpty());
+        assertEquals(1, polled.notices.size());
+        assertTrue(polled.notices.get(0).status().isCompleted());
+        assertTrue(f.watched().isEmpty(), "dropped once it ended");
+    }
+
+    @Test
+    public void runsLeftToEventsArePolledAgainAtOnceWhenTheFeedFails() throws Exception {
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)));
+        SimulationControllerV2Facade f = facade();
+        f.jobEventsReceived();
+        f.getSimulationStatus(new KeyValue(SIM));
+        assertTrue(f.leftToEvents().containsKey(new KeyValue(SIM)));
+        f.eventsStopped();
+        assertTrue(f.watched().containsKey(new KeyValue(SIM)));
+        assertTrue(f.leftToEvents().isEmpty());
     }
 
     @Test

@@ -79,12 +79,13 @@ import cbit.vcell.solver.VCSimulationIdentifier;
  * it when the connection is replaced.
  *
  * <p><b>While v2 job events arrive</b> (step 8b, {@link #isEventsDelivered}: a {@code simulation-job} event was received
- * in the last {@value #JOB_EVENTS_FRESH_MILLIS} ms), they carry every job change, so the facade follows only what events
- * cannot show: a start's request (#12), which has no job rows while it is pending and none at all if sched rejects it,
- * until its run is visible (one status read, then dropped). Reads and stops are not followed then. A poll of the log
- * that succeeds without job events proves nothing (sched may not be writing them: its kill switch, or a sched without
- * the writer), so only received job events count, and polling resumes once none has arrived for that long or the feed
- * fails.
+ * in the last {@value #JOB_EVENTS_FRESH_MILLIS} ms by the monotonic clock), they carry every job change, so the facade
+ * follows only what events cannot show: a start's request (#12), which has no job rows while it is pending and none at
+ * all if sched rejects it, until its run is visible (one status read). Every other active run it would follow, or
+ * followed before, is left to events: kept aside, not polled. A poll of the log that succeeds without job events proves
+ * nothing (sched may not be writing them: its kill switch, or a sched without the writer), so only received job events
+ * count. When none has arrived for that long, or the feed fails ({@link #eventsStopped}), the runs left to events are
+ * followed by polling again.
  *
  * <p><b>Job queries</b> (#7, step 8b): {@link #getSimpleJobStatus} reads the caller's own jobs over v2 when the
  * query can be said there, RPC otherwise.
@@ -132,9 +133,14 @@ public class SimulationControllerV2Facade implements SimulationController {
      * 30 s progress-event interval (§3.2), so a running job's progress keeps it fresh.
      */
     public static final long JOB_EVENTS_FRESH_MILLIS = 90_000;
-    private static final long NO_JOB_EVENTS = Long.MIN_VALUE / 2;
-    private volatile long lastJobEventMillis = NO_JOB_EVENTS;
-    private volatile LongSupplier clock = System::currentTimeMillis;
+    /** When the last job event arrived, by {@link #nanoClock} (monotonic); null when none counts. */
+    private volatile Long lastJobEventNanos = null;
+    private volatile LongSupplier nanoClock = System::nanoTime;
+    /**
+     * Runs not followed, or no longer followed, because job events carried them; followed again by polling when the
+     * events go stale ({@link #resumeDroppedWatches}).
+     */
+    private final Map<KeyValue, Watch> leftToEvents = new ConcurrentHashMap<>();
     private final AtomicBoolean pollFailureLogged = new AtomicBoolean(false);
     private final AtomicBoolean statusFallbackLogged = new AtomicBoolean(false);
     private final AtomicBoolean unreadableLogged = new AtomicBoolean(false);
@@ -176,26 +182,58 @@ public class SimulationControllerV2Facade implements SimulationController {
 
     /** The event poll received {@code simulation-job} events from the v2 log just now (step 8b). */
     public void jobEventsReceived() {
-        lastJobEventMillis = clock.getAsLong();
+        lastJobEventNanos = nanoClock.getAsLong();
     }
 
-    /** The v2 event log could not be read: polling resumes at once. */
+    /** The v2 event log could not be read: polling resumes at once, for the runs left to events too. */
     public void eventsStopped() {
-        lastJobEventMillis = NO_JOB_EVENTS;
+        lastJobEventNanos = null;
+        resumeDroppedWatches();
     }
 
     /**
-     * Whether v2 job events reach the desktop now: one arrived in the last {@value #JOB_EVENTS_FRESH_MILLIS} ms. While
-     * true, the facade no longer follows runs by polling, except a start until its run is visible; when it turns
-     * false, polling resumes for what is followed from then on.
+     * Whether v2 job events reach the desktop now: one arrived in the last {@value #JOB_EVENTS_FRESH_MILLIS} ms, by the
+     * monotonic clock. While true, the facade does not follow runs by polling, except a start until its run is visible;
+     * when it turns false, the runs left to events are followed by polling again (at the next poll).
      */
     public boolean isEventsDelivered() {
-        return clock.getAsLong() - lastJobEventMillis <= JOB_EVENTS_FRESH_MILLIS;
+        Long last = lastJobEventNanos;
+        return last != null && nanoClock.getAsLong() - last <= TimeUnit.MILLISECONDS.toNanos(JOB_EVENTS_FRESH_MILLIS);
     }
 
-    /** Tests: the clock that dates received job events. */
-    void setClock(LongSupplier clock) {
-        this.clock = clock;
+    /** Tests: the monotonic clock (nanoseconds) that dates received job events. */
+    void setNanoClock(LongSupplier nanoClock) {
+        this.nanoClock = nanoClock;
+    }
+
+    /** The runs left to events now, by the key their status is cached under (tests). */
+    Map<KeyValue, Watch> leftToEvents() {
+        return leftToEvents;
+    }
+
+    /**
+     * Job events stopped arriving (or the log failed): follow by polling again every run left to events while they
+     * arrived. The first poll reads each one's status; one that ended meanwhile is shown and dropped then.
+     */
+    private void resumeDroppedWatches() {
+        if (leftToEvents.isEmpty() || closed) {
+            return;
+        }
+        List<Watch> resumed = new ArrayList<>(leftToEvents.values());
+        for (Watch watch : resumed) {
+            leftToEvents.remove(watch.deliverKey, watch);
+            watch.consecutiveFailures = 0;
+            watched.putIfAbsent(watch.deliverKey, watch);
+        }
+        lg.info("run control: no recent job events; following " + resumed.size() + " simulation(s) by polling again");
+        startPolling();
+    }
+
+    /** Leaves a run to events while they arrive, to be followed again if they stop. */
+    private void leaveToEvents(Watch watch) {
+        watched.remove(watch.deliverKey, watch);
+        leftToEvents.put(watch.deliverKey, watch);
+        startPolling();   // the poll notices when events go stale
     }
 
     /** Where polled statuses go (the job manager). */
@@ -221,6 +259,7 @@ public class SimulationControllerV2Facade implements SimulationController {
             }
         }
         watched.clear();
+        leftToEvents.clear();
     }
 
     /** True once {@link #close()} ran. */
@@ -650,9 +689,16 @@ public class SimulationControllerV2Facade implements SimulationController {
             return;
         }
         if (isEventsDelivered() && watch.requestId == null) {
-            return;   // v2 events carry this run's changes
+            leaveToEvents(watch);   // v2 events carry this run's changes while they arrive
+            return;
         }
+        leftToEvents.remove(watch.deliverKey);
         watched.put(watch.deliverKey, watch);
+        startPolling();
+    }
+
+    /** Starts the poll thread if it is not running (not in tests, which poll through {@link #pollOnce()}). */
+    private void startPolling() {
         if (pollIntervalMillis <= 0) {
             return;
         }
@@ -678,6 +724,9 @@ public class SimulationControllerV2Facade implements SimulationController {
      */
     public void pollOnce() {
         try {
+            if (!isEventsDelivered()) {
+                resumeDroppedWatches();
+            }
             for (Watch watch : watched.values()) {
                 if (closed) {
                     return;
@@ -718,7 +767,7 @@ public class SimulationControllerV2Facade implements SimulationController {
 
     private void poll(Watch watch) throws ApiException {
         if (isEventsDelivered() && watch.requestId == null && watch.minRunId == null) {
-            watched.remove(watch.deliverKey, watch);   // followed before events arrived: events carry it from now on
+            leaveToEvents(watch);   // followed before events arrived: events carry it from now on
             return;
         }
         String requestId = watch.requestId;
@@ -789,9 +838,13 @@ public class SimulationControllerV2Facade implements SimulationController {
             deliver(watch.deliverKey, status, status != null && status.getHasData(), newFailure,
                     newFailure && failedJob >= 0 ? failedJob : changedJob);
         }
-        if (status == null || !status.isActive() || isEventsDelivered()) {
-            // ended; or, with v2 events, the started run is visible now and its events carry it from here
+        if (status == null || !status.isActive()) {
             watched.remove(watch.deliverKey, watch);
+        } else if (isEventsDelivered()) {
+            // the started run is visible now and its events carry it from here, while they arrive
+            watch.requestId = null;
+            watch.minRunId = null;
+            leaveToEvents(watch);
         }
     }
 
