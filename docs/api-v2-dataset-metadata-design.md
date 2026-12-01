@@ -622,9 +622,18 @@ compared with `info` mapped back by the desktop's mapper:
   simulations with data, `info` equals RPC; records the largest `times` and `variables` counts seen (DM-21).
 - **Dev-database counts** (§8 step 1): (1) simulations whose parent belongs to another user, and how many of those
   never started on their own key: no `vc_simulationjob` row **and no `vc_simrunrequest` row**, matching run-control
-  §2.9 rule 3 (built in #2343 checking `vc_simulationjob` only; the `vc_simrunrequest` check is still to add);
+  §2.9 rule 3 (built in #2343 checking `vc_simulationjob` only; the `vc_simrunrequest` column added with step 6);
   (2) simulations with results files but no `vc_simulationjob` row (DM-7). **The counts must be run and recorded
   here before step 6 exposes the endpoint.**
+  - **Count 1, recorded 2026-12-01** (run by the lead architect as `vcell_dev` against the shared Oracle schema, from
+    master `07c1a0f69f` with the `vc_simrunrequest` column of step 6's `DevDatabaseCountsTest`): simulations with a
+    parent row **46,733**; parent owned by another user **0**; of those, never run on their own key **0**; of those,
+    also no `vc_simrunrequest` row **0**. **There are no cross-owner parents at all**, so the cross-owner rule (§2.7
+    step 5, §2.8, DM-3) has no live cases today; it guards future data only.
+  - **Count 2: not yet run.** It needs a simulation storage root, which the workstation does not mount; run it from a
+    host that mounts `/simdata` (for example a data or rest pod's node) with `VCELL_DEVDB_COUNTS=1`
+    `VCELL_DEVDB_SIMDATA=/simdata` (class javadoc of `DevDatabaseCountsTest`). It is DM-7's own count, so step 6 still
+    waits for it.
 - Java, Python and TypeScript clients regenerated; `mvn compile test-compile -pl vcell-rest -am`; webapp-ng
   builds; pyvcell `make check`.
 - Facade tests mirroring `LocalUserMetaDbServerMessagingPreferencesTest`: v2 path, capability from
@@ -642,11 +651,11 @@ compared with `info` mapped back by the desktop's mapper:
 |---|---|---|---|
 | DM-1 | Resource shape | one `info` resource per dataset for D1, D2, D3, D14, D24 (and D19, D25 existence) | one dataset's metadata, read together, ~2 ms warm (§1.4); four round trips become one |
 | DM-2 | URL | `/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info`; field data `/api/v2/data/field-data/{fieldDataId}/info` | D-2 and D-22 name these |
-| DM-3 | Path simulation | the requested simulation **or** the one holding its data; reach is judged over it and the simulations that inherit its results and have the same owner (decided 2026-11-30, review round 4) | the desktop only has the second (53 call sites, §1.2); same bytes either way. **Changes style §10.4's wording: open question Q-1** |
+| DM-3 | Path simulation | the requested simulation **or** the one holding its data; reach is judged over it and the simulations that inherit its results and have the same owner (decided 2026-11-30, review round 4). Dev count 1 (2026-12-01, §6.4): 0 of 46,733 parented simulations have a parent of another owner, so the same-owner condition has no live cases today | the desktop only has the second (53 call sites, §1.2); same bytes either way. **Changes style §10.4's wording: open question Q-1** |
 | DM-4 | Functions | stored functions only; no `OutputContext` on `GET`; the desktop appends its own | D-9; one `.functions` file per job is the only per-dataset truth (§2.6) |
 | DM-5 | D23 VTU variable lists | moved to the Mesh group (D-7); RPC kept | computed from the mesh; its extra fields belong to the VTU representation |
 | DM-6 | D25 | existence in `info`; content in Bulk results | content is result data |
-| DM-7 | Before storage | job row with `hasData`, else `404 no-results` | #1967: 904 of 907 crawled simulations had no data. Datasets with files but no row are counted first, and the counts recorded before step 6 exposes the endpoint (§6.4) |
+| DM-7 | Before storage | job row with `hasData`, else `404 no-results` | #1967: 904 of 907 crawled simulations had no data. Datasets with files but no row are counted first, and the counts recorded before step 6 exposes the endpoint (§6.4). 2026-12-01: count 1 recorded (no cross-owner parents); count 2, the one DM-7 rests on, not yet run (needs `/simdata`) |
 | DM-8 | "Not run yet" | new problem type `no-results` (404) | lets clients tell it from `not-found` |
 | DM-9 | Storage stall | bounded worker pool + timeout → `503` + `Retry-After` | a hard-mounted NFS stall cannot be interrupted (`c74bd5d23f`); it is transient by construction |
 | DM-10 | How data is reached | in-process `DataSetControllerImpl` in pods serving the data area | already done by the exporter and `FieldDataService`; no JMS from vcell-rest |
