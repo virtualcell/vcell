@@ -23,7 +23,8 @@ import java.sql.Statement;
 /**
  * The shared {@link AccessPolicy} is injectable, one instance per process, and its SQL runs against the real
  * schema of {@code init.sql} (all tables and the {@code vc_biomodelsim_simref}, {@code vc_mathmodelsim_simref},
- * {@code vc_simulation_prntsimref} indexes), including positive reach on real rows. The access matrix itself is {@code AccessPolicySqlTest} in vcell-server, on
+ * {@code vc_simulation_prntsimref} indexes), including positive reach on real rows, for results and for geometries
+ * and images (through a MathModel's math description). The access matrix itself is {@code AccessPolicySqlTest} in vcell-server, on
  * Oracle and PostgreSQL.
  */
 @QuarkusTest
@@ -67,11 +68,17 @@ public class AccessPolicyWiringTest {
         assertFalse(accessPolicy.canReadBioModel(null, unknown));
         assertFalse(accessPolicy.canReadMathModel(randomUser, unknown));
         assertFalse(accessPolicy.canReadMathModel(null, unknown));
+        assertFalse(accessPolicy.canReadGeometry(randomUser, unknown));
+        assertFalse(accessPolicy.canReadGeometry(null, unknown));
+        assertFalse(accessPolicy.canReadImage(randomUser, unknown));
+        assertFalse(accessPolicy.canReadImage(null, unknown));
         // an admin runs the existence queries
         User admin = new User("Administrator", new KeyValue("2"));
         assertFalse(accessPolicy.canReadResults(admin, unknown));
         assertFalse(accessPolicy.canReadBioModel(admin, unknown));
         assertFalse(accessPolicy.canReadMathModel(admin, unknown));
+        assertFalse(accessPolicy.canReadGeometry(admin, unknown));
+        assertFalse(accessPolicy.canReadImage(admin, unknown));
     }
 
     // ---- reach on the real schema: rows owned by randomUser (5); another user is vcellNagios (3), no special claim
@@ -95,6 +102,7 @@ public class AccessPolicyWiringTest {
             s.executeUpdate("DELETE FROM vc_simulation WHERE id IN (910001, 910002, 910004)");
             s.executeUpdate("DELETE FROM vc_math WHERE id = 910301");
             s.executeUpdate("DELETE FROM vc_geometry WHERE id = 910401");
+            s.executeUpdate("DELETE FROM vc_image WHERE id = 910601");
             s.executeUpdate("DELETE FROM vc_geomextent WHERE id = 910501");
             con.commit();
         } finally {
@@ -107,9 +115,12 @@ public class AccessPolicyWiringTest {
         Connection con = connectionFactory.getConnection(lock);
         try (Statement s = con.createStatement()) {
             s.executeUpdate("INSERT INTO vc_geomextent (id, extentX, extentY, extentZ) VALUES (910501, 1, 1, 1)");
+            // a private image used by a private geometry, used by the math of public MathModel 910101
+            s.executeUpdate("INSERT INTO vc_image (id, name, ownerRef, privacy, versionDate, versionFlag, versionBranchID,"
+                    + " numX, numY, numZ, extentRef) VALUES (910601, 'i', 5, 1, CURRENT_TIMESTAMP, 0, 910601, 1, 1, 1, 910501)");
             s.executeUpdate("INSERT INTO vc_geometry (id, name, ownerRef, privacy, versionDate, versionFlag, versionBranchID,"
-                    + " dimension, originX, originY, originZ, extentRef) VALUES (910401, 'g', 5, 1, CURRENT_TIMESTAMP, 0, 910401,"
-                    + " 0, 0, 0, 0, 910501)");
+                    + " dimension, originX, originY, originZ, extentRef, imageRef) VALUES (910401, 'g', 5, 1, CURRENT_TIMESTAMP, 0, 910401,"
+                    + " 0, 0, 0, 0, 910501, 910601)");
             s.executeUpdate("INSERT INTO vc_math (id, name, ownerRef, privacy, versionDate, versionFlag, versionBranchID,"
                     + " geometryRef, language) VALUES (910301, 'm', 5, 1, CURRENT_TIMESTAMP, 0, 910301, 910401, '')");
             for (long[] sim : new long[][]{{PUBLIC_SIM, 0}, {PARENT_SIM, 0}, {CHILD_SIM, PARENT_SIM}, {PRIVATE_SIM, 0}}) {
@@ -145,5 +156,29 @@ public class AccessPolicyWiringTest {
         assertTrue(policy.canReadResults(OWNER, new KeyValue(Long.toString(PRIVATE_SIM))), "owner, private");
         assertTrue(policy.canReadMathModel(null, new KeyValue("910101")), "anonymous, public MathModel document");
         assertFalse(policy.canReadMathModel(OTHER, new KeyValue("910102")), "other user, private MathModel document");
+        // geometry and image: private themselves, reached through the public MathModel's math description
+        assertTrue(policy.canReadGeometry(null, new KeyValue("910401")), "anonymous, private geometry in a public MathModel");
+        assertTrue(policy.canReadGeometry(OTHER, new KeyValue("910401")), "other user, private geometry in a public MathModel");
+        assertTrue(policy.canReadImage(null, new KeyValue("910601")), "anonymous, private image of that geometry");
+        assertTrue(policy.canReadImage(OTHER, new KeyValue("910601")), "other user, private image of that geometry");
+    }
+
+    @Test
+    public void geometryAndImageNotReachableThroughAPrivateDocumentOnTheRealSchema() throws Exception {
+        insertFixture();
+        Object lock = new Object();
+        Connection con = connectionFactory.getConnection(lock);
+        try (Statement s = con.createStatement()) {
+            s.executeUpdate("UPDATE vc_mathmodel SET privacy = 1 WHERE id = 910101"); // both MathModels private now
+            con.commit();
+        } finally {
+            connectionFactory.release(con, lock);
+        }
+        AccessPolicy policy = new AccessPolicy(connectionFactory);
+        assertFalse(policy.canReadGeometry(null, new KeyValue("910401")), "anonymous, geometry in private MathModels only");
+        assertFalse(policy.canReadGeometry(OTHER, new KeyValue("910401")), "other user, geometry in private MathModels only");
+        assertFalse(policy.canReadImage(OTHER, new KeyValue("910601")), "other user, image of that geometry");
+        assertTrue(policy.canReadGeometry(OWNER, new KeyValue("910401")), "owner, own geometry");
+        assertTrue(policy.canReadImage(OWNER, new KeyValue("910601")), "owner, own image");
     }
 }
