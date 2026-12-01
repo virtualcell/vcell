@@ -2,7 +2,7 @@
 
 Status: **decided 2026-12-01** (lead architect: recommended defaults; Q-1 per its recommendation; Q-2 option B with
 the tightening; Q-3–Q-5 resolved by deferring the dictionary and the testing framework, database content retained).
-Proposed 2026-11-30 (PR #2314). Nothing here is built. It designs plan Phase 4
+Proposed 2026-11-30 (PR #2314). Step 2 (DTOs and mappers) is built (§7); the rest is not. It designs plan Phase 4
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5): the database calls the desktop still makes
 over `/api/v0/rpc` (inventory [`api-v0-rpc-inventory.md`](api-v0-rpc-inventory.md) §3.2: B2, B5, B6, B8–B10, B12,
 B13, B15–B22), under the rules of [`api-style-guide.md`](api-style-guide.md), following the pilot's patterns
@@ -720,7 +720,7 @@ areas).
 | # | PR | Contents | Size |
 |---|---|---|---|
 | 1 | Characterize today | the §5.3 tests; read-only counts on dev: hidden group members, documents shared with the support account, documents whose stored VCML cache is older than a sharing change, and BioModel and MathModel versions listed in not-yet-published publications that are not archived or not public (the curators' backlog under the tightened publish, §2.7); telemetry on dev by method and client version for every Phase 4 method | ~300 |
-| 2 | DTOs and mappers | `org.vcell.api.dto.documents`, catalogue entries (`document-published`, `curation-transition`, `precondition-failed`), mappers and round trips | ~500 |
+| 2 | DTOs and mappers | **Built** (PR below): `org.vcell.api.dto.documents` (§2.3's records, `DocumentAccess.MAX_SHARED_WITH` = 100), the catalogue entries `document-published` (409), `curation-transition` (409) and `precondition-failed` (412), with `ProblemMapper` mapping all three back to a `DataAccessException` carrying the detail (§4.1) and a framework `412` to `precondition-failed`; `org.vcell.api.mapping.documents` (`DocumentAccessMapper`, `CurationStatusMapper`, `ReferencingDocumentMapper`, `DocumentGeometriesMapper`) with round trips; style guide §9.3 lists the new types. No endpoint, so the spec changes only in the `Problem` description. Shape defaults taken: below | ~500 |
 | 2b | `AccessPolicy` rules (Q-1) | geometries and images (own access and reachability through a linking document version), a reaction's model, and the `publicationEditors` role, in `AccessPolicy`; tests. **Before step 3. Needs a pre-merge correctness review** (authorization), as #2315 had | ~400 |
 | 3 | Sharing | #1–#8, `DbDriver.groupReplace` and its PostgreSQL and `Oracle_IT` tests, the §5.2 equivalence test, access-matrix and error tests, regenerated spec and clients; feature group `documents.access`. Uses step 2b's geometry and image rules (#5–#8) | ~900 |
 | 4a | Curation (v2) | #9–#12; `PUT` accepts `archived` only, through `DatabaseServerImpl.curate` with `CurateSpec.ARCHIVE`; `published` → `409 curation-transition`; tests; `documents.curation`. **Needs a pre-merge correctness review** (plan §5.2 risky area "in-place edits of saved document rows"): it edits a saved version's row in place (`versionFlag`), so the matching cached VCML row must be cleared in the same transaction, as `DbDriver.curate` does inside `DBTopLevel.curate`'s (`docs/database-design-patterns.md`, "Cached VCML") | ~350 |
@@ -729,6 +729,39 @@ areas).
 | 7 | Desktop | facade switches, `replaceAccess`, flat reference lists with the RPC helper, capability checks, fallback rules; the Publish menu sends users to the publication workflow and no longer sends B2 `PUBLISH` (§4.1); facade tests; debug-bridge check on dev | ~950 |
 
 Step 6 (dictionary and reactions) and step 8 (B8/B10 stubs) of the proposal are withdrawn (§2.9, Q-5).
+
+- **Step 2's shape defaults** (where §2.3 left a field open; review in steps 3 and 5, when the spec shows them):
+  - **Members are sorted** by user name (case-insensitive, then exact, then id), so a response does not depend on the
+    stored group's row order.
+  - **`sharedWith` is `[]`, not null,** for the owner and administrators when the version is `private` or `public`;
+    null means "not shown to you" (P4-4).
+  - **A group whose members are all hidden** reads as `shared` with `sharedWith: []` to its owner; a replace keeps
+    the hidden members (`DocumentAccessMapper.hiddenMembersOf`), and `shared` with no member at all, hidden ones
+    included, stores `private` (§2.6 step 3).
+  - **Wire to `GroupAccess`** needs every member's `userId` (the server resolves names first, §2.6 step 2) and,
+    for `shared`, the group id the server found or created; the hash is `GroupAccess.calculateHash`, so the rows equal
+    RPC's. Members with `private`/`public`, an unknown visibility, or a missing id are an `IllegalArgumentException`
+    (the service answers `validation-failed` before it maps).
+  - **`CurationState.UNKNOWN` maps back to no `VersionFlag`** (`IllegalArgumentException`): guessing could show a
+    frozen version as editable. The retired flag value 2 reads as `current`, as `VersionFlag.fromInt` does. Which
+    transitions a `PUT` may ask for is step 4a's rule, not the mapper's.
+  - **References follow the desktop dialogs' walk** exactly, one rule for both: a BioModel application (or a
+    MathModel's math description) is listed when it is of the queried type or links one directly. An application
+    that reaches a geometry only through its math is not listed, as today (in stored models an application's math
+    has the application's geometry, so §2.8's "math or geometry" gives the same rows). Rows are unique per
+    (document, application); the field-data dialog's one-row-per-document table is a display choice, and v2 lists
+    every application.
+  - **Order** is `savedAt` descending, then document id descending, then application name; step 5's keyset cursor
+    needs the application name too, since a BioModel version has a row per application.
+  - **`hasUnlinkedReferences`** from the RPC graph is today's dialog rule: true only when there is no row and
+    something still uses the object (a dependant, or for field data the math description itself). Step 5 may compute
+    it from its own query.
+  - **`savedAt`** is the version date in UTC.
+  - **Document geometries list spatial geometries only** (dimension 1 to 3), BioModel applications in the child
+    summary's order; a compartmental MathModel gives an empty list, not one entry. The desktop maps an entry back to
+    `ModelGeometryOPResults`; a missing application is an `ObjectNotFoundException`.
+  - **The `validation-failed` codes of §2.4** (`unknown-user`, `owner-in-list`, …) are not yet `FieldError`
+    constants; step 3 adds them with the endpoint that sends them.
 
 - **Steps 3, 4a, 4b and 5 can merge in any order after steps 2 and 2b**; each server step adds its own feature
   group, so the desktop (step 7) switches each group as its server side exists. Step 4b has no feature group: it
