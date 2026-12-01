@@ -618,6 +618,29 @@ against the version tables (`getVersionableInfos`).
   clear or rewrite the matching XML row in the same transaction. Precedent: `DbDriver.curate` deletes the XML row
   after changing the version flag, inside `DBTopLevel.curate`'s transaction.
 
+### Event log (vc_eventlog)
+
+_Proposal #2300 (`docs/sched-event-log-proposal.md`), defaults approved by the lead architect 2026-12-01. Store built in
+step 3a (#2334); nothing writes or reads it until 3b (sched) and 3c (cleanup)._
+
+`vc_eventlog` (`EventLogTable`, `EventLogDbDriver`, `AdminDBTopLevel`) holds the notifications v2 clients poll
+(`docs/api-v2-run-control-design.md` §3). Events are notifications; the resources are the truth.
+
+- **Written with the status, never instead of it.** `AdminDBTopLevel.insertSimulationJobStatus` /
+  `updateSimulationJobStatus` with a `JobEvent` write the job row and its event in one transaction. The event insert
+  is the last statement, behind a savepoint: if it fails, it is rolled back to the savepoint, logged at `ERROR` at
+  most once a minute (`EventLossLog`), and the status commits without it. The savepoint is what makes this work on
+  PostgreSQL, where a failed statement aborts the transaction (without it the commit silently rolls the status back).
+  A refused (done-row) update writes no event.
+- **The owner comes from the database.** The job-event insert is one `INSERT ... SELECT` from `vc_simulation`, so the
+  event reaches `vc_simulation.ownerRef` whatever user the status names, and a simulation deleted meanwhile inserts
+  nothing (no foreign key to `vc_simulation`, so never ORA-02291). Other writers pass an explicit owner, or `NULL`
+  for every user.
+- **The payload is a CLOB, bound as one on Oracle.** In the select list of `INSERT ... SELECT` a character bind is a
+  `VARCHAR2` capped at 32,767 bytes (ORA-01461), so `EventLogDbDriver` binds it with `setClob` on Oracle.
+- **Sites stay apart.** The poll filters on `serverID`, and the cleanup deletes only its own site's rows
+  (`eventlog_site_insertdate`), so dev's retention never deletes prod's events.
+
 ## Shared-database DDL log
 
 Every DDL statement for the shared Oracle database, in the order it is to be applied (rule 4 above). Each entry
@@ -993,3 +1016,163 @@ EXIT
 
 Applied 2026-12-01: both are declared in `SQLCreateAllTables` (`simjob_submit_id`, and `sim_ownerref` under prod's
 name `vc_simulation_ownerref`) and `init.sql` is regenerated.
+
+### `vc_eventlog` (API v2 Phase 5 step 3a, #2334): **NOT APPLIED — needs the lead architect's go**
+
+The event log's table, its two indexes and the grant (`docs/sched-event-log-proposal.md` §3.1, Q5; defaults approved
+2026-12-01). Java definition: `cbit.vcell.modeldb.EventLogTable`, registered in `SQLCreateAllTables` after
+`UserTable`; SQL: `EventLogDbDriver`; row-and-event writes: `AdminDBTopLevel`; tests: `EventLogSqlTest` (Oracle_IT,
+Oracle and PostgreSQL) and `EventLossLogTest` (Fast). `init.sql` is regenerated.
+
+- `eventlog_owner_id (ownerRef, id)`: the poll by owner after an id, and the foreign key (rule 3). Oracle indexes a
+  row with a `NULL` `ownerRef` in it because `id` is never null.
+- `eventlog_site_insertdate (serverID, insertDate)`: the cleanup, which deletes only its own site's rows. This
+  replaces design §3.1's `insertDate` index (proposal §3.1, first departure).
+
+A new table, so additive (rule 1); prod's release never reads or writes it, and `db-compare-schema` does not report
+extra tables. The one foreign key cascades and is indexed (rule 3), so deleting a user removes their events and is
+never refused or blocked by them. There is no foreign key to `vc_simulation`. The indexes are built on an empty
+table, so plain builds (prod is 19c SE2: no `ONLINE`). **Apply before any image with step 3b (sched writes events) or
+3c (the cleanup job) reaches a site.** An image with 3b that arrives first does no harm: every event insert fails,
+is rolled back to its savepoint and logged, and the status writes commit (proposal §3.7).
+
+Rehearsed 2026-12-01 on `gvenzl/oracle-free:23-slim-faststart` (banner: Oracle AI Database 26ai Free Release
+23.26.4.0.0) as SYSDBA with `FREEPDB1`: stand-ins owned by `VCELL` (`vc_userinfo`; `vc_simulation` with prod's
+non-cascading `ownerRef` key; `newSeq`), `vcell_role`, and a `vcell_service` holding only that role, with the README's
+logon trigger. Free 23 has Enterprise features, so it cannot show an SE2-only failure; the script uses only plain
+`CREATE TABLE` / `CREATE INDEX` / `GRANT` / `DROP TABLE` and PL/SQL valid on 19c.
+- **Apply**, exit 0: created `VC_EVENTLOG` (owned by `VCELL`, tablespace `USERS`), `EVENTLOG_OWNER_ID (OWNERREF, ID)`
+  and `EVENTLOG_SITE_INSERTDATE (SERVERID, INSERTDATE)`, all `VALID`; the foreign key to `VC_USERINFO` with
+  `DELETE_RULE CASCADE`; `SELECT`, `INSERT`, `UPDATE`, `DELETE` to `VCELL_ROLE`.
+- **Re-apply**, exit 0: skipped all three, grant repeated.
+- **As `vcell_service`** (session user `VCELL_SERVICE`, current schema `VCELL`): the job-event `INSERT ... SELECT` with
+  `newSeq.NEXTVAL` took the owner from `vc_simulation` (1 row each), and 0 rows, no error, for a missing simulation;
+  explicit-owner and `NULL`-owner inserts; the poll returned user 1's two events and the announcement, in id order;
+  the cleanup `DELETE` ran. A prod-style delete of user 1 (its simulations first, then the user) succeeded and
+  removed its events; user 2's event and the announcement stayed.
+- **Plans**, 50,500 rows with statistics: the poll is an `INDEX RANGE SCAN` of the primary key on `id > :afterId`
+  under `COUNT STOPKEY`, filtering owner and site (cheap for a cursor near the head; the reader's plan is step 7's to
+  check); the cleanup batch is a range scan of `EVENTLOG_SITE_INSERTDATE` joined to a full scan of the table.
+- **Undo**, exit 0: dropped `VC_EVENTLOG`, remaining 0. Run again: `absent`, exit 0.
+- **Apply after the undo** (the dropped table in the recycle bin) created all three again. After dropping
+  `EVENTLOG_SITE_INSERTDATE` by hand (a run that stopped part-way), the apply skipped the table and the first index and
+  created the second. `vcell_service` inserted, read and deleted through the re-granted role. The undo dropped it.
+- A run with a PDB that doesn't exist stopped at the first statement (ORA-65011), exit 1.
+
+Run as SYSDBA inside the `oracle-database` container (rule 4):
+`sudo docker exec -it oracle-database sqlplus / as sysdba @/tmp/vc_eventlog_apply_sysdba.sql ORCLPDB1`
+
+```sql
+-- vc_eventlog (API v2 Phase 5 step 3a) on the shared VCELL schema.
+-- Run as SYSDBA inside the oracle-database container:  sqlplus / as sysdba @/tmp/vc_eventlog_apply_sysdba.sql ORCLPDB1
+-- (rehearsal: FREEPDB1). docs/database-design-patterns.md, "Shared database", rule 4; docs/sched-event-log-proposal.md §3.1.
+-- Re-runnable: the table and each index are created only if absent (by name, owner VCELL); the grant is idempotent.
+-- Plain CREATE INDEX on a new, empty table (prod is 19c SE2: no ONLINE).
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+SET LINESIZE 200
+ALTER SESSION SET CONTAINER = &1;
+SET SERVEROUTPUT ON
+-- Edition and version (read-only)
+COLUMN banner FORMAT A100
+SELECT banner FROM v$version;
+
+-- Pre-check (read-only): the parent table exists; vc_eventlog and its indexes, if a run already created them
+COLUMN owner FORMAT A6
+COLUMN table_name FORMAT A16
+COLUMN index_name FORMAT A26
+SELECT owner, table_name FROM dba_tables
+ WHERE owner = 'VCELL' AND table_name IN ('VC_USERINFO', 'VC_EVENTLOG') AND dropped = 'NO' ORDER BY table_name;
+SELECT index_name, table_name FROM dba_indexes
+ WHERE owner = 'VCELL' AND index_name IN ('EVENTLOG_OWNER_ID', 'EVENTLOG_SITE_INSERTDATE') AND dropped = 'NO';
+
+DECLARE
+  PROCEDURE create_if_absent(p_kind VARCHAR2, p_name VARCHAR2, p_ddl VARCHAR2) IS
+    n INTEGER;
+  BEGIN
+    IF p_kind = 'TABLE' THEN
+      SELECT COUNT(*) INTO n FROM dba_tables WHERE owner = 'VCELL' AND table_name = p_name AND dropped = 'NO';
+    ELSE
+      SELECT COUNT(*) INTO n FROM dba_indexes WHERE owner = 'VCELL' AND index_name = p_name AND dropped = 'NO';
+    END IF;
+    IF n > 0 THEN
+      DBMS_OUTPUT.PUT_LINE('skipped ' || p_name || ': it already exists');
+    ELSE
+      EXECUTE IMMEDIATE p_ddl;
+      DBMS_OUTPUT.PUT_LINE('created ' || p_name);
+    END IF;
+  END;
+BEGIN
+  create_if_absent('TABLE', 'VC_EVENTLOG',
+    'CREATE TABLE VCELL.vc_eventlog('
+    || ' id integer PRIMARY KEY,'
+    || ' ownerRef integer REFERENCES VCELL.vc_userinfo(id) ON DELETE CASCADE,'
+    || ' serverID varchar2(20) NOT NULL,'
+    || ' eventType varchar2(64) NOT NULL,'
+    || ' subject varchar2(255) NOT NULL,'
+    || ' payload CLOB NOT NULL,'
+    || ' insertDate date NOT NULL)');
+  create_if_absent('INDEX', 'EVENTLOG_OWNER_ID',
+    'CREATE INDEX VCELL.eventlog_owner_id ON VCELL.vc_eventlog(ownerRef, id)');
+  create_if_absent('INDEX', 'EVENTLOG_SITE_INSERTDATE',
+    'CREATE INDEX VCELL.eventlog_site_insertdate ON VCELL.vc_eventlog(serverID, insertDate)');
+END;
+/
+GRANT SELECT, INSERT, UPDATE, DELETE ON VCELL.vc_eventlog TO vcell_role;
+
+-- Post-check (read-only): owner, tablespace, columns, the cascading foreign key, the indexes, the grant
+COLUMN tablespace_name FORMAT A16
+COLUMN column_name FORMAT A12
+COLUMN data_type FORMAT A10
+COLUMN nullable FORMAT A8
+COLUMN constraint_name FORMAT A20
+COLUMN r_table FORMAT A12
+COLUMN delete_rule FORMAT A11
+COLUMN status FORMAT A8
+COLUMN grantee FORMAT A10
+COLUMN privilege FORMAT A10
+SELECT owner, table_name, tablespace_name FROM dba_tables
+ WHERE owner = 'VCELL' AND table_name = 'VC_EVENTLOG' AND dropped = 'NO';
+SELECT column_name, data_type, data_length, nullable FROM dba_tab_columns
+ WHERE owner = 'VCELL' AND table_name = 'VC_EVENTLOG' ORDER BY column_id;
+SELECT c.constraint_name, c.constraint_type, p.table_name AS r_table, c.delete_rule, c.status
+  FROM dba_constraints c LEFT JOIN dba_constraints p ON p.owner = c.r_owner AND p.constraint_name = c.r_constraint_name
+ WHERE c.owner = 'VCELL' AND c.table_name = 'VC_EVENTLOG' AND c.constraint_type IN ('P', 'R')
+ ORDER BY c.constraint_type;
+SELECT i.index_name, c.column_name, c.column_position, i.status, i.tablespace_name
+  FROM dba_indexes i JOIN dba_ind_columns c ON c.index_owner = i.owner AND c.index_name = i.index_name
+ WHERE i.owner = 'VCELL' AND i.table_name = 'VC_EVENTLOG'
+ ORDER BY i.index_name, c.column_position;
+SELECT grantee, privilege FROM dba_tab_privs
+ WHERE owner = 'VCELL' AND table_name = 'VC_EVENTLOG' ORDER BY grantee, privilege;
+EXIT
+```
+
+Undo (`vc_eventlog_undo_sysdba.sql`, same route), only before any image with 3b or 3c reaches a site:
+
+```sql
+-- Undo of vc_eventlog_apply_sysdba.sql, as SYSDBA:  sqlplus / as sysdba @/tmp/vc_eventlog_undo_sysdba.sql ORCLPDB1
+-- (rehearsal: FREEPDB1). Only before any image that writes or reads vc_eventlog reaches a site (step 3b, 3c, 7).
+-- Drops the table (its indexes, foreign key and grants go with it), only if it exists; run again, it reports it absent.
+-- DROP TABLE without PURGE: the table goes to the recycle bin and can be restored with FLASHBACK TABLE.
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+ALTER SESSION SET CONTAINER = &1;
+SET SERVEROUTPUT ON
+DECLARE
+  n INTEGER;
+BEGIN
+  SELECT COUNT(*) INTO n FROM dba_tables WHERE owner = 'VCELL' AND table_name = 'VC_EVENTLOG' AND dropped = 'NO';
+  IF n > 0 THEN
+    EXECUTE IMMEDIATE 'DROP TABLE VCELL.vc_eventlog';
+    DBMS_OUTPUT.PUT_LINE('dropped VC_EVENTLOG');
+  ELSE
+    DBMS_OUTPUT.PUT_LINE('absent VC_EVENTLOG');
+  END IF;
+END;
+/
+-- Post-check (read-only): nothing of it is left outside the recycle bin
+SELECT (SELECT COUNT(*) FROM dba_tables  WHERE owner = 'VCELL' AND table_name = 'VC_EVENTLOG' AND dropped = 'NO')
+     + (SELECT COUNT(*) FROM dba_indexes WHERE owner = 'VCELL' AND index_name IN ('EVENTLOG_OWNER_ID', 'EVENTLOG_SITE_INSERTDATE')
+                                           AND dropped = 'NO') AS remaining
+  FROM dual;
+EXIT
+```
