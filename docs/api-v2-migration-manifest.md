@@ -39,7 +39,7 @@ Status:
 | `docs/RELEASING.md` | rules | authoritative | release mechanics behind plan §5.1 |
 | `docs/api-v2-dataset-metadata-design.md` | design | authoritative | Phase 3 dataset metadata and area switch; decided 2026-12-01 (DM-1 to DM-23; Q-2 open, FEniCSx bundles only) |
 | `docs/api-v2-database-families-design.md` | design | authoritative | Phase 4 database families: sharing, curation, references, document geometries; decided 2026-12-01 (P4 defaults, Q-1 to Q-5; dictionary and testing framework deferred, data retained; v1 publish tightened) |
-| `docs/api-v2-hosted-viewer-design.md` | proposal | open PR #2372 | plan §7 hosted 3D field viewer: option C, one protocol on vcell-rest and the desktop's loopback server; decisions HV-1 to HV-17 (proposed) |
+| `docs/api-v2-hosted-viewer-design.md` | design | authoritative | plan §7 hosted 3D field viewer: option C, one protocol on vcell-rest and the desktop's loopback server; decided 2026-12-01 (HV-1 to HV-17) |
 | `docs/sched-run-request-proposal.md` | decisions | authoritative | Phase 5 step 2: request table, sched processor, v1 cut-over, shared-database rule §3.5 |
 | `docs/sched-stop-robustness-proposal.md` | decisions | authoritative | round-2 sched findings: stop regression from A, dispatch race, B1 limits, cross-site kill; D/E/F/G (decided and merged: #2294, #2295, #2296) |
 | `docs/sched-event-log-proposal.md` | decisions | authoritative | Phase 5 step 3: `vc_eventlog`, sched writing events; Q1–Q8 decided 2026-12-01 |

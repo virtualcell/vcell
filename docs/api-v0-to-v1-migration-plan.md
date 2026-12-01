@@ -718,10 +718,10 @@ its PR's body or comments. #2294, #2295, #2296, #2298, #2302, #2303, #2309, #231
 
 ---
 
-## 7. The hosted 3D field viewer (PROPOSED — needs agreement)
+## 7. The hosted 3D field viewer
 
-_Proposal (2026-12-01, still PROPOSED):_ [`api-v2-hosted-viewer-design.md`](api-v2-hosted-viewer-design.md)
-recommends option C as "one viewer, one protocol, two servers": the viewer speaks only `/api/v2/data/...`, served by
+_Decided 2026-12-01: option C, one viewer, one protocol — see [`api-v2-hosted-viewer-design.md`](api-v2-hosted-viewer-design.md)_
+(HV-1 to HV-17, the recommended defaults). "One viewer, one protocol, two servers": the viewer speaks only `/api/v2/data/...`, served by
 vcell-rest remotely and by the desktop's loopback `FieldViewerServer` locally, with the grid built in the browser and a
 CI golden check that the two servers agree. It answers §7.2 and §7.3 below and the dataset-metadata design's Q-2.
 
@@ -830,7 +830,7 @@ serialization.
    a v0 method.
 7. What happens to public v0 URLs (redirect, keep, 410) per pattern.
 8. The hosted field viewer: whether it is in scope for this migration, and which of options A–D
-   (§7.2) to explore.
+   (§7.2) to explore. _Decided 2026-12-01: in scope, option C (§7; hosted viewer design HV-1)._
 9. Anonymous access vs the guest account (#2220), since it decides how public endpoints are
    authorized. _Decided for v2: anonymous access (style §10.3)._
 10. Where `HealthService` and the admin reports live after the `api` pod is gone.

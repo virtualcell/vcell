@@ -1,7 +1,7 @@
 # API v2 Phase 3: dataset metadata and the area switch (design)
 
-Status: **decided 2026-12-01** (lead architect: the §7.1 defaults DM-1 to DM-23; Q-1 and Q-3 decided; Q-2 open, it
-concerns FEniCSx bundles only and waits on the hosted field viewer's option). Built so far (§8): steps 1
+Status: **decided 2026-12-01** (lead architect: the §7.1 defaults DM-1 to DM-23; Q-1 and Q-3 decided; Q-2 decided
+2026-12-01 by the hosted viewer design's HV-6). Built so far (§8): steps 1
 (characterization, #2343), 2 (the area switch, #2344), 3 (#2315), 4 (DTOs and mappers, #2342), 5 (data store, #2345) and 6 (the dataset-info endpoint, #2352; its §6.4 counts were recorded); the rest is not. It designs the first group of plan Phase 3
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5), **Dataset metadata** (RPC D1, D2,
 D3, D14, D19, D23, D24, and the metadata part of D25), and the **area runtime switch** that D-22 decided
@@ -186,8 +186,8 @@ Notes:
     with `If-None-Match` (§4), so polling `info` costs one stat when nothing changed.
   - **Merged (comparison) datasets** are not a URL resource (D-2). The desktop keeps RPC for `MergedDataInfo`
     (DM-16).
-  - **FEniCSx bundles** carry their own manifest (D9/D12). Where their metadata lives depends on the field
-    viewer option the plan has not chosen (plan §7.2), open question Q-2.
+  - **FEniCSx bundles** carry their own manifest (D9/D12). Where their metadata lives depended on the field
+    viewer option (plan §7.2), question Q-2, decided 2026-12-01: `info` describes them (hosted viewer design HV-6).
 - **The simulation resource (core) links to its results** (D-22, "areas link to each other") when the core
   simulation resource is designed; nothing in core needs to change for this group.
 
@@ -701,7 +701,7 @@ compared with `info` mapped back by the desktop's mapper:
 
 ### 7.2 Open questions (no defensible default)
 
-_Q-1 decided 2026-11-29 (A); Q-3 decided 2026-12-01; Q-2 still open._
+_Q-1 decided 2026-11-29 (A); Q-3 decided 2026-12-01; Q-2 decided 2026-12-01 (below)._
 
 **Q-1. May the path name the simulation that holds the data (DM-3)?** Style §10.4 says access is decided on the
 requested simulation. The desktop does not have it at the facade: every data call carries the authoritative
@@ -724,6 +724,10 @@ the owner (§2.8).
 by the field viewer, and what `DataSetControllerImpl` answers for D1/D2 on a bundle is not known (§8 step 1
 records it). Whether `info` should describe bundles, or bundles get their own resources, depends on the hosted
 field viewer's option (plan §7.2, A-D), which is not chosen.
+
+_Decided 2026-12-01 (lead architect), with plan §7's option C: `info` describes bundles (one mesh per segment,
+`location: point`); v2 gives no raw access to bundle files ([`api-v2-hosted-viewer-design.md`](api-v2-hosted-viewer-design.md)
+HV-6)._
 
 **Q-3. A started child and its parent's results.** The access rule (§2.8, DM-3) counts a same-owner child toward
 its parent's results whether or not the child has run. Run-control design §2.9 makes a child that has run serve its
