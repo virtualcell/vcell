@@ -292,6 +292,8 @@ the desktop's mapper rebuild what it shows today:
   `requestedAt`, `processedAt`. `cancelled` is a start that a stop overtook while it was pending
   ([`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.8, stored there as `REJECTED cancelled`):
   it never ran and is not an error, so it is a state with no problem rather than a rejection.
+- **`dataSimulationId`** on `SimulationRun`, `SimulationRunStatus` and `SimulationRunRequest`: the key that holds the
+  runs and results of a child simulation (§2.9).
 - **`UnknownEvent`** (client side only, hidden from the spec): what an old client reads for an event `type`
   it does not know; the mapper returns null for it and the desktop drops it.
 - Enum wire values are lowercase and kebab-case (`never-ran`); every DTO enum has `UNKNOWN` (style §2.2
@@ -564,6 +566,78 @@ architect may overturn any):
   job states (`SimulationRunStatusResourceTest`).
 - As in 5a, the endpoints are not in `GET /api/v2/capabilities` until step 7, and D-20's anonymous rate tier does not
   exist yet. No dev release carries them before `AccessPolicy`'s indexes are applied (plan, "AccessPolicy").
+
+### 2.9 Child simulations (`parentSimRef`)
+
+_Decided by the lead architect, 2026-11-30 (review of #2326): child simulations are resolved on the server._
+
+A simulation saved as mathematically equivalent to an earlier one has a `parentSimRef` (`vc_simulation`), and its runs
+and results live under the parent's key. The desktop resolves this on the client
+(`SimulationInfo.getAuthoritativeVCSimulationIdentifier()`, used by `ClientRequestManager` for status and start and by
+`RunSims` for start). Before this section nothing on the server did, so a pyvcell, v1 or v2 start of a child ran under
+the child's key, where the desktop never looks, and the v2 status reads showed such a simulation as never-ran.
+
+- **Rule.** The **data simulation** of S is S's `parentSimRef` when that is set, the parent row exists and the parent
+  has the **same owner** (`ownerRef`) as S; otherwise S itself. A cross-owner parent is not followed: results are stored
+  under the owner, so the child's owner has nothing there to start, stop or read (the same condition as
+  `AccessPolicy`'s child rule, style §10.4). A parent row that does not exist (the foreign key forbids it; old data
+  could have it) falls back to S.
+- **One hop; parents do not chain.** The save path (`SimulationDbDriver.insertVersionableInit` and
+  `updateVersionableInit`) points a new edition at the old one's `parentSimRef` when it has one, else at the old one
+  ("prior link is transitive"), and simulation rows are never updated, so a parent never has a parent of its own. A
+  chain could only come from a row written another way; it is resolved one hop, exactly as the desktop and
+  `AccessPolicy` do. No depth cap is needed.
+- **One resolver.** `DataSimulationDbDriver.dataSimulationKey` (vcell-server): one statement joining `vc_simulation`
+  to itself by primary key with the owner condition, the key bound as a number, no stored text (CLOB) read, the same
+  SQL on Oracle and PostgreSQL. vcell-rest calls it through `SimulationRestService.dataSimulationKey`, which v1 and v2
+  share. Not cached: simulation rows do not change, and the lookup costs what a cache miss would. It adds one query to
+  each of #1, #2, #3, #4 and v1's three calls (#12 asks it only for a request recorded on another key), and one per
+  linked simulation to #5/#6, next to the two those already make (§2.8, "Queries").
+- **Where it applies.** Access is decided on the simulation the caller **names**, exactly as before: the owner check
+  for a start or stop, `canReadResults` for #2, #4 and for telling `403` from `404` on #1, #3 and #12, the document
+  for #5/#6. Then every effect and read uses the data simulation:
+  - #1 start records the START request on it (its scan count is the one checked and run);
+  - #3 stop reads its runs, cancels its pending starts and records the STOP on it;
+  - #2 run, #4 run status, and each linked simulation of #5/#6 read its runs and pending requests;
+  - #12 run request: a request of the named simulation is one recorded on the named key **or** on its data
+    simulation, so a start made through a child (recorded on the parent) is read back through the child, and also
+    through the parent or a sibling child of the same owner. The answer is unchanged otherwise: the owner and admins
+    read it; another caller is `403` if they can read the **named** simulation's results, else `404`. Since a caller
+    who may read a child may read its parent's results (style §10.4, DM-3), showing the parent's requests reveals
+    nothing new. Request ids are the table's own; none is invented or mapped.
+
+  Access is never decided on the parent: a caller who can read the parent (say, through a public version) but not the
+  child gets `404` on every endpoint of the child (`ChildSimulationResolutionTest.aReaderOfOnlyTheParentCannotReachTheChild`).
+  The owner of the runs is the named simulation's owner, which the rule makes the parent's too.
+- **Responses: `dataSimulationId`.** `SimulationRunStatus`, `SimulationRun` and `SimulationRunRequest` carry
+  `dataSimulationId`, the key that holds the runs and results, next to `simulationId`, which is now always the
+  simulation as named (or, in #5/#6, as the document links it). Each job keeps its own `simulationId`, the key it ran
+  under, so in a child's status the jobs name the parent. **Always present** (required in the schema), equal to
+  `simulationId` when the simulation has no followed parent. Reasons: a client never needs a fallback rule ("absent
+  means the same"), which generated clients would not encode; the name and the always-present form match the
+  dataset-metadata design's `DatasetInfo.dataSimulationId` (#2279), so one id names the results in every area; and a
+  caller who sees the status may read those results anyway (style §10.4). Additive: no field changed type or was
+  removed; the endpoints are not released (§2.7, §2.8: not in capabilities, no dev release).
+- **v1.** v1 start, stop and status (`SimulationRestService.startSimulation`, `stopSimulation`,
+  `getBioModelSimulationStatus`) check the caller against the simulation named (owner; the BioModel and its link), then
+  act on and read the data simulation, so a pyvcell start of a child runs where the desktop looks. v1's response shapes
+  are unchanged: no field was added.
+- **Sched is unchanged.** The request row already carries the key sched acts on; a start or stop recorded on the
+  parent's key is carried out on the parent like any other. No DDL.
+- **Differences from the desktop's rule** (`getAuthoritativeVCSimulationIdentifier`), both decided: the desktop
+  follows a cross-owner parent and a missing parent row, pairing the parent's key with the child's owner; the server
+  follows neither. For a simulation with no parent, a same-owner child and a one-hop chain the two agree
+  (`ChildSimulationResolutionTest.theDataSimulationIsTheDesktopsAuthoritativeSimulationExceptWhereDecided`).
+- **Not covered here.** v1's export (`ExportService`) still uses the requested simulation's own key (dataset-metadata
+  design §1.2); the data area's resolution (#2279, step 5 of its §2.7) should call this resolver, so its rule gains the
+  same-owner condition.
+- **Tests.** `ChildSimulationResolutionTest` (vcell-rest): a same-owner child for #1, #3 (including cancelling the
+  parent's pending start), #2, #4, #5, #6, #12 and v1 start, stop and status; a cross-owner parent; a missing parent
+  row; a reader through the child's document only; a reader of the parent only; an unrelated user; equivalence with
+  the desktop's rule. `DataSimulationDbDriverSqlTest` (Oracle_IT): the resolver on Oracle and PostgreSQL, including a
+  chain and the PostgreSQL plan (two primary-key lookups). Negative controls, recorded in the PR: without the resolver
+  the six same-owner tests fail; without the owner condition the cross-owner tests fail; with access checked on the
+  data simulation instead of the named one, the parent-only reader reaches the child.
 
 ---
 
