@@ -59,8 +59,10 @@ Before dispatch, `RpcRestlet` replaces every top-level `User` argument with the 
 - **The storage model** (`docs/database-design-patterns.md`, "Privacy (GroupAccess)"): a versioned table's
   `privacy` column is `0` (public), `1` (private) or a group id in `vc_group`. A group is a set of rows
   `(groupid, userRef, isHiddenFromOwner, groupMemberHash)`. Groups are **shared between documents and never
-  edited**: a change computes the hash of the new member set and reuses any group with that hash, or inserts a new
-  group (`DbDriver.java:1936-2014`, `:2083-2154`), then points the document's `privacy` at it.
+  edited**: a change computes the hash of the new member set and reuses a group with that hash whose member rows
+  equal the new set exactly, or inserts a new group (`DbDriver.java:1936-2014`, `:2083-2154`), then points the
+  document's `privacy` at it. (Before the change described in §2.6 step 4, the first group with an equal hash was
+  reused without comparing its members.)
 - **Authorization** (`DbDriver.permissionInit`, `:2438-2459`): only top-level types (BioModel, MathModel,
   Geometry, Image); only the **owner**; never a **published** document. The final `UPDATE` is also restricted to the
   owner's row (`DatabasePolicySQL.enforceOwnershipUpdate`).
@@ -398,8 +400,12 @@ One transaction (build step 3 adds `DbDriver.groupReplace`, beside the existing 
 4. Find a group to reuse, or insert a new one exactly as `groupAddUser` does (same columns, same hash
    (`GroupAccess.calculateHash`, the same function as today), same hidden flags). **A `vc_group` is reused only if its
    member rows exactly equal the requested set** of (`userRef`, `isHiddenFromOwner`); otherwise a new group is
-   created. The hash alone is only a lookup hint: today's code reuses the first group with an equal hash
-   (`DbDriver.java:1960-1969`), and two different sets with an equal hash must not share a group.
+   created. The hash alone is only a lookup hint: two different sets with an equal hash must not share a group.
+   The legacy RPC methods `groupAddUser` and `groupRemoveUser` follow the same rule
+   (`DbDriver.findGroupWithExactMembers`): every group with the hash is compared row for row with the target set,
+   and the lowest matching group id is reused. Before that change they reused the first group with an equal hash.
+   `vc_group` has no index on `groupMemberHash` in the repository's DDL (only `grp_grpid` on `groupid`), so this
+   lookup scans the table, as the previous lookup did.
 5. Update the version's `privacy` with `enforceOwnershipUpdate`. The `If-Match` precondition and the "not published"
    check are part of this final `UPDATE`, not only checked at load time: `… WHERE id = :key AND versionFlag <>
    Published`, plus `AND privacy = :expected` when `If-Match` was sent (`:expected` is the `privacy` the matching
@@ -638,8 +644,11 @@ telemetry by client version shows no calls (D-24, Phase 7).
   Run on PostgreSQL and in the `Oracle_IT` group on Oracle (the shared database's engine).
 - **Hidden members survive a `PUT`.** A fixture with a hidden member; after any `PUT` it is still in the group.
 - **A group is reused only for an equal member set** (§2.6 step 4). Two different member sets whose rows carry an
-  equal `groupMemberHash` (a fixture group with a forced hash) must not share a group: the `PUT` creates a new one.
-  Here v2 deliberately differs from today's add/remove path, which reuses by hash alone.
+  equal `groupMemberHash` must not share a group: the `PUT` creates a new one. The fixture needs member sets whose
+  hashes really are equal (users with chosen keys, as in `SharingGroupReuseTest`): a group row with a forced hash
+  cannot be used, because the group reader (`DbDriver.getGroupAccessFromGroupID`) loads every group and refuses one
+  whose stored hash does not match its members. The RPC add/remove path follows the same rule (`SharingGroupReuseTest`, `GroupExactMembersSqlTest`), so v2 and
+  RPC agree here.
 - **The final `UPDATE` carries the preconditions** (§2.6 step 5). With `If-Match` sent, `privacy` changed between
   the load and the write: nothing is written, `412`. The version published between the load and the write: nothing
   is written, `409 document-published`.
