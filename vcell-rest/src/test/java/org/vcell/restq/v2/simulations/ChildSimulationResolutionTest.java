@@ -14,6 +14,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import cbit.vcell.biomodel.BioModel;
+import cbit.vcell.export.server.ExportFormat;
 import cbit.vcell.mathmodel.MathModel;
 import cbit.vcell.messaging.db.SimRunRequest;
 import cbit.vcell.modeldb.AdminDBTopLevel;
@@ -42,18 +43,24 @@ import org.vcell.restq.TestEndpointUtils.TestOIDCUsers;
 import org.vcell.restq.apiclient.SchedStandIn;
 import org.vcell.restq.config.CDIVCellConfigProvider;
 import org.vcell.restq.db.AgroalConnectionFactory;
+import org.vcell.restq.activemq.ExportRequestListenerMQ;
+import org.vcell.restq.handlers.ExportResource;
 import org.vcell.restq.services.BioModelRestService;
+import org.vcell.restq.services.Exports.ExportService;
 import org.vcell.restq.services.SimulationRestService;
 import org.vcell.util.BigString;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
+import org.vcell.util.document.VCellServerID;
 import org.vcell.util.document.VersionableType;
 
 /**
- * Child simulations ({@code vc_simulation.parentSimRef}) resolved on the server (docs/api-v2-run-control-design.md §2.9):
- * when a simulation's parent has the same owner, v2 start, stop and every v2 status read act on the parent's key, as do
- * v1's start, stop and status; responses carry the key that holds the results ({@code dataSimulationId}). A cross-owner
- * parent and a missing parent row are not followed. Access is decided on the simulation named, never on the parent.
+ * Child simulations ({@code vc_simulation.parentSimRef}) resolved on the server (docs/api-v2-run-control-design.md §2.9).
+ * A start is always recorded on the simulation's own key (running a child makes it independent, as on the desktop). A
+ * child that was never started (no job row, no request on its own key) shows, stops and exports its same-owner parent's
+ * runs, through v1 and v2; once started it uses its own key. Responses carry the key that holds the results
+ * ({@code dataSimulationId}). A cross-owner parent and a missing parent row are not followed. Access is decided on the
+ * simulation named, never on the parent.
  *
  * <p>Fixtures are saved documents whose simulation rows are then given a {@code parentSimRef} directly (the save path sets
  * it only for a math-equivalent re-save of a simulation with data, which these tests need not rebuild). Every response is
@@ -79,6 +86,9 @@ public class ChildSimulationResolutionTest {
 
     @Inject
     SimulationRestService simulationRestService;
+
+    @Inject
+    ExportService exportService;
 
     final KeycloakTestClient keycloakClient = new KeycloakTestClient();
 
@@ -122,7 +132,7 @@ public class ChildSimulationResolutionTest {
     // ------------------------------------------------------------------ fixtures
 
     /** A saved document version and the simulation it links. */
-    record Doc(KeyValue docKey, KeyValue simKey, User owner) {
+    record Doc(KeyValue docKey, KeyValue simKey, User owner, BioModel model) {
     }
 
     /** A parent and a child linked by separate documents; {@code child.simKey}'s parentSimRef is {@code parent.simKey}. */
@@ -155,7 +165,7 @@ public class ChildSimulationResolutionTest {
         BioModel saved = bioModelRestService.save(owner, XmlHelper.bioModelToXML(model), null, null);
         KeyValue[] sims = bioModelRestService.getBioModelRep(saved.getVersion().getVersionKey(), owner).getSimKeyList();
         assertEquals(1, sims.length, "fixture: one simulation");
-        return new Doc(saved.getVersion().getVersionKey(), sims[0], owner);
+        return new Doc(saved.getVersion().getVersionKey(), sims[0], owner, saved);
     }
 
     private Doc mathModel(User owner, String name) throws Exception {
@@ -165,7 +175,7 @@ public class ChildSimulationResolutionTest {
                 new BigString(XmlHelper.mathModelToXML(model)), null).toString()));
         KeyValue[] sims = Arrays.stream(saved.getSimulations()).map(s -> s.getVersion().getVersionKey()).toArray(KeyValue[]::new);
         assertEquals(1, sims.length, "fixture: one simulation");
-        return new Doc(saved.getVersion().getVersionKey(), sims[0], owner);
+        return new Doc(saved.getVersion().getVersionKey(), sims[0], owner, null);
     }
 
     /** Points {@code child}'s parentSimRef at {@code parent}, as a math-equivalent re-save does. */
@@ -216,70 +226,118 @@ public class ChildSimulationResolutionTest {
         return adminDb.getPendingSimRunRequestsOfSimulation(simKey, true);
     }
 
-    // ------------------------------------------------------------------ v2, same owner
+    // ------------------------------------------------------------------ start: always the simulation's own key
 
     /**
-     * v2 start (#1) of a child records the request on the parent's key, where sched runs it; #12 reads it through the
-     * child (and the parent); #4, #2 and #5 through the child show the parent's run; v2 stop (#3) through the child
-     * records the stop on the parent's key.
+     * A v2 start of a child records the START on the child's own key, never on its parent's, whose job rows and requests
+     * are untouched; right after it, status shows the child's own pending run (#4 never-ran with dataSimulationId the
+     * child; v1 START_REQUESTED), not the parent's completed run. #12 reads the request through the child.
      */
     @Test
-    public void v2StartStopAndReadsOfAChildActOnItsSameOwnerParent() throws Exception {
+    public void aV2StartOfAChildIsRecordedOnTheChildAndLeavesTheParentUntouched() throws Exception {
         Family f = family(NAGIOS, NAGIOS);
-        String c = f.c().toString(), p = f.p().toString();
+        String c = f.c().toString();
+        int parentRows = simulationRestService.readAllJobTasks(f.p()).length;
 
         Response started = asBob().post(SimulationRunsResourceTest.runs(f.c()));
         started.then().statusCode(202)
-                .body("simulationId", equalTo(c)).body("dataSimulationId", equalTo(p))
-                .body("state", equalTo("pending"))
+                .body("simulationId", equalTo(c)).body("dataSimulationId", equalTo(c)).body("state", equalTo("pending"))
                 .header("Location", endsWith("/api/v2/simulations/" + c + "/run-requests/" + started.path("requestId")));
         String requestId = started.path("requestId");
-        assertEquals(1, pending(f.p()).size(), "the start is recorded on the parent's key");
-        assertTrue(pending(f.c()).isEmpty(), "and not on the child's");
+        assertEquals(1, pending(f.c()).size(), "the start is recorded on the child's own key");
+        assertParentUntouched(f, parentRows);
+
+        // right after the start: the child's own (pending) run, not the parent's completed one
+        asBob().get(runStatus(f.c())).then().statusCode(200)
+                .body("dataSimulationId", equalTo(c)).body("state", equalTo("never-ran"));
+        asBob().get(SimulationRunStatusResourceTest.bioModelStatuses(f.child().docKey())).then().statusCode(200)
+                .body("statuses[0].dataSimulationId", equalTo(c)).body("statuses[0].state", equalTo("never-ran"));
+        assertEquals(Status.START_REQUESTED, v1Status(f));
+        asBob().get(SimulationRunsResourceTest.request(f.c(), requestId)).then().statusCode(200)
+                .body("state", equalTo("pending")).body("dataSimulationId", equalTo(c));
 
         sched.processRunRequests();
-        String run = asBob().get(SimulationRunsResourceTest.request(f.c(), requestId)).then().statusCode(200)
-                .body("state", equalTo("accepted")).body("simulationId", equalTo(c)).body("dataSimulationId", equalTo(p))
-                .extract().path("runId");
-        assertEquals("2", run, "the parent's second run (its first is the fixture's)");
-        asBob().get(SimulationRunsResourceTest.request(f.p(), requestId)).then().statusCode(200)
-                .body("simulationId", equalTo(p)).body("dataSimulationId", equalTo(p));
+        assertParentUntouched(f, parentRows);
+        asBob().get(runStatus(f.c())).then().statusCode(200)
+                .body("dataSimulationId", equalTo(c)).body("state", equalTo("waiting")).body("latestRun.runId", equalTo("0"))
+                .body("latestRun.jobs[0].simulationId", equalTo(c));
+    }
+
+    /** A v1 start of a child records on the child's own key and leaves the parent untouched; v1 status follows the child. */
+    @Test
+    public void aV1StartOfAChildIsRecordedOnTheChildAndLeavesTheParentUntouched() throws Exception {
+        Family f = family(NAGIOS, NAGIOS);
+        int parentRows = simulationRestService.readAllJobTasks(f.p()).length;
+        assertEquals(Status.COMPLETED, v1Status(f), "before the start: the parent's completed run");
+        assertTrue(simulationRestService.startSimulation(f.c().toString(), NAGIOS).isEmpty());
+        assertEquals(1, pending(f.c()).size(), "v1 start recorded on the child's own key");
+        assertParentUntouched(f, parentRows);
+        assertEquals(Status.START_REQUESTED, v1Status(f), "right after the start: the child's own pending run");
+        sched.processRunRequests();
+        assertParentUntouched(f, parentRows);
+        assertEquals(Status.WAITING, v1Status(f));
+    }
+
+    private void assertParentUntouched(Family f, int parentRows) throws Exception {
+        assertTrue(pending(f.p()).isEmpty(), "no request on the parent's key");
+        assertEquals(null, adminDb.getNewestSimRunRequestOfSimulation(f.p(), true), "the parent has no request at all");
+        assertEquals(parentRows, simulationRestService.readAllJobTasks(f.p()).length, "the parent's job rows are unchanged");
+        assertEquals(SchedulerStatus.COMPLETED, sched.schedDb.getLatestSimulationJobStatus(f.p(), 0).getSchedulerStatus());
+    }
+
+    private Status v1Status(Family f) throws Exception {
+        return simulationRestService.getBioModelSimulationStatus(f.c().toString(), f.child().docKey().toString(), NAGIOS).status();
+    }
+
+    // ------------------------------------------------------------------ a child never started follows its parent
+
+    /**
+     * Before any start, a same-owner child shows its parent's runs: #4, #2, #5, v1 status and v1 export name the parent's
+     * key; a v2 stop and a v1 stop of it act on the parent's run.
+     */
+    @Test
+    public void aNeverStartedChildFollowsItsParentForReadsExportAndStop() throws Exception {
+        Family f = family(NAGIOS, NAGIOS);
+        String c = f.c().toString(), p = f.p().toString();
+        // the parent runs (started through its own key); the child was never started
+        rows.insert(NAGIOS, f.p(), 0, 32, SimulationJobRows.DAY2, SchedulerStatus.RUNNING, SITE, "nodeB", false);
 
         asBob().get(runStatus(f.c())).then().statusCode(200)
                 .body("simulationId", equalTo(c)).body("dataSimulationId", equalTo(p))
-                .body("state", equalTo("waiting")).body("latestRun.runId", equalTo(run))
+                .body("state", equalTo("running")).body("latestRun.runId", equalTo("2"))
                 .body("latestRun.simulationId", equalTo(c)).body("latestRun.dataSimulationId", equalTo(p))
                 .body("latestRun.jobs[0].simulationId", equalTo(p));
         asBob().get(SimulationRunStatusResourceTest.run(f.c(), 1)).then().statusCode(200)
                 .body("simulationId", equalTo(c)).body("dataSimulationId", equalTo(p)).body("state", equalTo("completed"));
         asBob().get(SimulationRunStatusResourceTest.bioModelStatuses(f.child().docKey())).then().statusCode(200)
                 .body("statuses[0].simulationId", equalTo(c)).body("statuses[0].dataSimulationId", equalTo(p))
-                .body("statuses[0].state", equalTo("waiting"));
+                .body("statuses[0].state", equalTo("running"));
+        assertEquals(Status.RUNNING, v1Status(f));
+        assertEquals(f.p(), exportedKey(f.c()), "the export reads the parent's results");
 
-        asBob().post(SimulationRunsResourceTest.stop(f.c(), Integer.parseInt(run))).then().statusCode(202)
+        asBob().post(SimulationRunsResourceTest.stop(f.c(), 2)).then().statusCode(202)
                 .body("simulationId", equalTo(c)).body("dataSimulationId", equalTo(p)).body("stopRequested", equalTo(true));
         List<SimRunRequest> stops = pending(f.p());
-        assertEquals(1, stops.size(), "the stop is recorded on the parent's key");
-        assertEquals(SimRunRequest.Kind.STOP, stops.get(0).kind());
-        assertEquals(Integer.parseInt(run), stops.get(0).runID());
+        assertEquals(1, stops.size(), "the stop is recorded on the parent's key, where the run is");
+        assertEquals(2, stops.get(0).runID());
         assertTrue(pending(f.c()).isEmpty());
-        sched.processRunRequests();
-        asBob().get(runStatus(f.c())).then().statusCode(200).body("state", equalTo("stopped"));
+        assertEquals(null, adminDb.getNewestSimRunRequestOfSimulation(f.c(), true), "a stop does not start the child");
+        asBob().get(runStatus(f.c())).then().statusCode(200).body("dataSimulationId", equalTo(p));
     }
 
-    /** v2 stop (#3) through a child cancels the parent's pending start, which #12 then reads as cancelled. */
+    /** v1 stop of a never-started child records the stop of the parent's latest run on the parent's key. */
     @Test
-    public void aV2StopThroughAChildCancelsTheParentsPendingStart() throws Exception {
+    public void aV1StopOfANeverStartedChildStopsTheParentsRun() throws Exception {
         Family f = family(NAGIOS, NAGIOS);
-        String requestId = asBob().post(SimulationRunsResourceTest.runs(f.c())).then().statusCode(202).extract().path("requestId");
-        asBob().post(SimulationRunsResourceTest.stop(f.c(), 1)).then().statusCode(200)
-                .body("dataSimulationId", equalTo(f.p().toString())).body("state", equalTo("completed"));
-        asBob().get(SimulationRunsResourceTest.request(f.c(), requestId)).then().statusCode(200).body("state", equalTo("cancelled"));
-        assertEquals(1, pending(f.p()).size(), "a stop of the ended latest run is still recorded, on the parent");
-        assertEquals(SimRunRequest.Kind.STOP, pending(f.p()).get(0).kind());
+        assertTrue(simulationRestService.stopSimulation(f.c().toString(), NAGIOS).isEmpty());
+        List<SimRunRequest> stops = pending(f.p());
+        assertEquals(1, stops.size());
+        assertEquals(SimRunRequest.Kind.STOP, stops.get(0).kind());
+        assertEquals(1, stops.get(0).runID());
+        assertEquals(Status.STOP_REQUESTED, v1Status(f));
     }
 
-    /** #6: a MathModel's child simulation reads its same-owner parent's status. */
+    /** #6: a MathModel's never-started child reads its same-owner parent's status. */
     @Test
     public void aMathModelsChildReadsItsParentsStatus() throws Exception {
         Doc parent = mathModel(NAGIOS, "ParentMath");
@@ -292,6 +350,17 @@ public class ChildSimulationResolutionTest {
                 .body("statuses[0].state", equalTo("completed")).body("statuses[0].hasData", equalTo(true));
     }
 
+    /** #12: a request recorded on the parent's key (a stop through the never-started child) is read through the child too. */
+    @Test
+    public void aRequestOnTheParentIsReadThroughTheNeverStartedChild() throws Exception {
+        Family f = family(NAGIOS, NAGIOS);
+        SimRunRequest stop = adminDb.insertSimRunRequest(f.p(), VCellServerID.getSystemServerID(), SimRunRequest.Kind.STOP, NAGIOS.getID(), 1);
+        asBob().get(SimulationRunsResourceTest.request(f.c(), stop.id())).then().statusCode(200)
+                .body("simulationId", equalTo(f.c().toString())).body("dataSimulationId", equalTo(f.p().toString()));
+        asBob().get(SimulationRunsResourceTest.request(f.p(), stop.id())).then().statusCode(200)
+                .body("simulationId", equalTo(f.p().toString())).body("dataSimulationId", equalTo(f.p().toString()));
+    }
+
     /** A simulation with no parent holds its own runs: dataSimulationId is its own id. */
     @Test
     public void aSimulationWithNoParentIsItsOwnDataSimulation() throws Exception {
@@ -302,39 +371,108 @@ public class ChildSimulationResolutionTest {
         asBob().post(SimulationRunsResourceTest.runs(doc.simKey())).then().statusCode(202)
                 .body("simulationId", equalTo(s)).body("dataSimulationId", equalTo(s));
         assertEquals(1, pending(doc.simKey()).size());
+        assertEquals(doc.simKey(), exportedKey(doc.simKey()));
     }
 
-    // ------------------------------------------------------------------ v1, same owner
+    // ------------------------------------------------------------------ once started, a child uses its own key
 
-    /** v1 start, status and stop of a child act on, and read, the parent's key; v1's response shapes are unchanged. */
+    /**
+     * After a start, a child is independent: status, export and stop use its own key, for good, even though its parent
+     * has runs too. Its own completed run is what #4, #5, v1 status and the export read.
+     */
     @Test
-    public void v1StartStatusAndStopOfAChildActOnItsSameOwnerParent() throws Exception {
+    public void afterAStartAChildUsesItsOwnKeyForStatusExportAndStop() throws Exception {
         Family f = family(NAGIOS, NAGIOS);
-        String childBioModel = f.child().docKey().toString();
-        assertEquals(Status.COMPLETED, simulationRestService.getBioModelSimulationStatus(f.c().toString(), childBioModel, NAGIOS).status(),
-                "v1 status of the child is the parent's completed run");
-
-        assertTrue(simulationRestService.startSimulation(f.c().toString(), NAGIOS).isEmpty());
-        assertEquals(1, pending(f.p()).size(), "v1 start recorded on the parent's key");
-        assertTrue(pending(f.c()).isEmpty());
-        assertEquals(Status.START_REQUESTED, simulationRestService.getBioModelSimulationStatus(f.c().toString(), childBioModel, NAGIOS).status());
+        String c = f.c().toString();
+        assertTrue(simulationRestService.startSimulation(c, NAGIOS).isEmpty());
         sched.processRunRequests();
-        assertEquals(Status.WAITING, simulationRestService.getBioModelSimulationStatus(f.c().toString(), childBioModel, NAGIOS).status());
+        asBob().get(runStatus(f.c())).then().statusCode(200)
+                .body("dataSimulationId", equalTo(c)).body("state", equalTo("waiting")).body("latestRun.runId", equalTo("0"));
+        asBob().get(SimulationRunStatusResourceTest.bioModelStatuses(f.child().docKey())).then().statusCode(200)
+                .body("statuses[0].dataSimulationId", equalTo(c)).body("statuses[0].state", equalTo("waiting"));
+        assertEquals(f.c(), exportedKey(f.c()), "the export reads the child's own results");
 
-        assertTrue(simulationRestService.stopSimulation(f.c().toString(), NAGIOS).isEmpty());
-        List<SimRunRequest> stops = pending(f.p());
-        assertEquals(1, stops.size(), "v1 stop recorded on the parent's key");
-        assertEquals(SimRunRequest.Kind.STOP, stops.get(0).kind());
-        assertEquals(2, stops.get(0).runID(), "the parent's latest run");
-        assertTrue(pending(f.c()).isEmpty());
-        assertEquals(Status.STOP_REQUESTED, simulationRestService.getBioModelSimulationStatus(f.c().toString(), childBioModel, NAGIOS).status());
+        asBob().post(SimulationRunsResourceTest.stop(f.c(), 0)).then().statusCode(202).body("dataSimulationId", equalTo(c));
+        assertEquals(SimRunRequest.Kind.STOP, pending(f.c()).get(0).kind());
+        assertTrue(pending(f.p()).isEmpty(), "the stop reaches the child's run, not the parent's");
+        assertEquals(Status.STOP_REQUESTED, v1Status(f));
         sched.processRunRequests();
-        assertEquals(Status.STOPPED, simulationRestService.getBioModelSimulationStatus(f.c().toString(), childBioModel, NAGIOS).status());
+        assertEquals(Status.STOPPED, v1Status(f));
+        asBob().get(runStatus(f.c())).then().statusCode(200).body("dataSimulationId", equalTo(c)).body("state", equalTo("stopped"));
+    }
+
+    /**
+     * A child whose own key already holds job rows (a v1 start before the server resolved children, possibly still
+     * running) uses its own key: its run is what status shows and what a stop reaches.
+     */
+    @Test
+    public void aChildWithJobRowsOfItsOwnUsesItsOwnKey() throws Exception {
+        Family f = family(NAGIOS, NAGIOS);
+        rows.insert(NAGIOS, f.c(), 0, 16, SimulationJobRows.DAY2, SchedulerStatus.RUNNING, SITE, "nodeB", false);
+        String c = f.c().toString();
+        asBob().get(runStatus(f.c())).then().statusCode(200)
+                .body("dataSimulationId", equalTo(c)).body("state", equalTo("running"))
+                .body("latestRun.jobs[0].computeHost", equalTo("nodeb"));
+        asBob().get(SimulationRunStatusResourceTest.bioModelStatuses(f.child().docKey())).then().statusCode(200)
+                .body("statuses[0].dataSimulationId", equalTo(c));
+        assertEquals(Status.RUNNING, v1Status(f));
+        assertEquals(f.c(), exportedKey(f.c()));
+        assertProblem(asBob().post(SimulationRunsResourceTest.runs(f.c())), 409, ProblemType.SIMULATION_RUNNING);
+        asBob().post(SimulationRunsResourceTest.stop(f.c(), 1)).then().statusCode(202).body("dataSimulationId", equalTo(c));
+        assertEquals(SimRunRequest.Kind.STOP, pending(f.c()).get(0).kind());
+        assertTrue(pending(f.p()).isEmpty());
+    }
+
+    /**
+     * A child with a START pending on its own key stays on its key: a second start is refused, and a v1 stop cancels that
+     * START. The cancelled request still marks it as started, so it keeps its own key (never-ran), not the parent's.
+     */
+    @Test
+    public void aChildWithAPendingStartOfItsOwnStaysOnItsKeyAndAStopCancelsIt() throws Exception {
+        Family f = family(NAGIOS, NAGIOS);
+        SimRunRequest old = adminDb.insertSimRunRequest(f.c(), VCellServerID.getSystemServerID(), SimRunRequest.Kind.START, NAGIOS.getID(), null);
+        String c = f.c().toString();
+        asBob().get(runStatus(f.c())).then().statusCode(200).body("dataSimulationId", equalTo(c)).body("state", equalTo("never-ran"));
+        asBob().get(SimulationRunsResourceTest.request(f.c(), old.id())).then().statusCode(200)
+                .body("state", equalTo("pending")).body("dataSimulationId", equalTo(c));
+        assertProblem(asBob().post(SimulationRunsResourceTest.runs(f.c())), 409, ProblemType.SIMULATION_RUNNING);
+        assertEquals(Status.START_REQUESTED, v1Status(f));
+
+        simulationRestService.stopSimulation(c, NAGIOS);
+        asBob().get(SimulationRunsResourceTest.request(f.c(), old.id())).then().statusCode(200).body("state", equalTo("cancelled"));
+        assertTrue(pending(f.c()).isEmpty() && pending(f.p()).isEmpty(), "nothing else recorded");
+        asBob().get(runStatus(f.c())).then().statusCode(200).body("dataSimulationId", equalTo(c)).body("state", equalTo("never-ran"));
+    }
+
+    // ------------------------------------------------------------------ v1 export
+
+    /** The key a v1 export request of {@code simKey} reads its results from (pyvcell's export_n5 after start and status). */
+    private KeyValue exportedKey(KeyValue simKey) throws Exception {
+        ExportRequestListenerMQ.ExportJob job = exportService.createExportJobFromRequest(NAGIOS,
+                new ExportResource.StandardExportInfo(null, "", "sim", simKey.toString(), 0, null, null, null), null, ExportFormat.N5);
+        assertEquals(NAGIOS.getID(), job.simulationIdentifier().getOwner().getID(), "the owner is the named simulation's");
+        return job.simulationIdentifier().getSimulationKey();
+    }
+
+    /**
+     * pyvcell's flow: v1 status, then an export, of a never-started child reads the parent's results; after a v1 start
+     * and its run, the child's own. A cross-owner parent is never followed.
+     */
+    @Test
+    public void aV1ExportOfAChildReadsWhereItsStatusReads() throws Exception {
+        Family f = family(NAGIOS, NAGIOS);
+        assertEquals(Status.COMPLETED, v1Status(f));
+        assertEquals(f.p(), exportedKey(f.c()), "never started: the parent's results");
+        simulationRestService.startSimulation(f.c().toString(), NAGIOS);
+        sched.processRunRequests();
+        assertEquals(f.c(), exportedKey(f.c()), "started: its own results");
+        Family cross = family(OTHER_OWNER, NAGIOS);
+        assertEquals(cross.c(), exportedKey(cross.c()), "a cross-owner parent is not followed");
     }
 
     // ------------------------------------------------------------------ not followed
 
-    /** A parent with another owner is not followed: the child's own key, for v2 reads, v2 start and v1 start. */
+    /** A parent with another owner is not followed: the child's own key for reads, start and export. */
     @Test
     public void aCrossOwnerParentIsNotFollowed() throws Exception {
         Family f = family(OTHER_OWNER, NAGIOS);
@@ -343,20 +481,10 @@ public class ChildSimulationResolutionTest {
                 .body("simulationId", equalTo(c)).body("dataSimulationId", equalTo(c)).body("state", equalTo("never-ran"));
         asBob().get(SimulationRunStatusResourceTest.bioModelStatuses(f.child().docKey())).then().statusCode(200)
                 .body("statuses[0].dataSimulationId", equalTo(c)).body("statuses[0].state", equalTo("never-ran"));
+        assertEquals(Status.NEVER_RAN, v1Status(f));
         asBob().post(SimulationRunsResourceTest.runs(f.c())).then().statusCode(202).body("dataSimulationId", equalTo(c));
-        assertEquals(1, pending(f.c()).size(), "recorded on the child's own key");
-        assertTrue(pending(f.p()).isEmpty(), "never on the other owner's parent");
-        sched.processRunRequests();
-        assertEquals(Status.WAITING, simulationRestService.getBioModelSimulationStatus(c, f.child().docKey().toString(), NAGIOS).status());
-    }
-
-    /** v1 start of a child whose parent has another owner records on the child's key. */
-    @Test
-    public void aV1StartOfAChildOfACrossOwnerParentRecordsOnTheChild() throws Exception {
-        Family f = family(OTHER_OWNER, NAGIOS);
-        simulationRestService.startSimulation(f.c().toString(), NAGIOS);
         assertEquals(1, pending(f.c()).size());
-        assertTrue(pending(f.p()).isEmpty());
+        assertTrue(pending(f.p()).isEmpty(), "never on the other owner's parent");
     }
 
     /** A parentSimRef whose row does not exist falls back to the child's own key. */
@@ -367,15 +495,14 @@ public class ChildSimulationResolutionTest {
         String c = child.simKey().toString();
         asBob().get(runStatus(child.simKey())).then().statusCode(200)
                 .body("dataSimulationId", equalTo(c)).body("state", equalTo("never-ran"));
-        asBob().post(SimulationRunsResourceTest.runs(child.simKey())).then().statusCode(202).body("dataSimulationId", equalTo(c));
-        assertEquals(1, pending(child.simKey()).size());
+        assertEquals(child.simKey(), exportedKey(child.simKey()));
     }
 
     // ------------------------------------------------------------------ access is decided on the simulation named
 
     /**
-     * A reader who may read only through the child's document (another owner's child, in a BioModel shared with bob;
-     * the parent's BioModel is private) sees the parent's runs through the child, and may not start it (403).
+     * A reader who may read only through the child's document (another owner's never-started child, in a BioModel shared
+     * with bob; the parent's BioModel is private) sees the parent's runs through the child, and may not start or stop it.
      */
     @Test
     public void aReaderOfOnlyTheChildsDocumentSeesTheParentsStatus() throws Exception {
@@ -394,7 +521,7 @@ public class ChildSimulationResolutionTest {
 
     /**
      * Access is decided on the simulation named, never on the parent: a caller who can read the parent (its BioModel is
-     * public) but not the child (private) gets 404 on every child endpoint, as for a simulation that does not exist.
+     * public) but not the child (private) gets 404 on every endpoint of the child, as for a simulation that does not exist.
      */
     @Test
     public void aReaderOfOnlyTheParentCannotReachTheChild() throws Exception {
@@ -402,7 +529,7 @@ public class ChildSimulationResolutionTest {
         databaseServer().groupSetPublic(OTHER_OWNER, VersionableType.BioModelMetaData, f.parent().docKey());
         asBob().get(runStatus(f.p())).then().statusCode(200);   // the parent itself is readable
         asAnonymous().get(runStatus(f.p())).then().statusCode(200);
-        SimRunRequest request = simulationRestService.recordStartRequest(simulationRestService.readSimulationRep(f.p()), OTHER_OWNER, u -> false);
+        SimRunRequest request = adminDb.insertSimRunRequest(f.p(), VCellServerID.getSystemServerID(), SimRunRequest.Kind.STOP, OTHER_OWNER.getID(), 1);
 
         assertProblem(asBob().get(runStatus(f.c())), 404, ProblemType.NOT_FOUND);
         assertProblem(asAnonymous().get(runStatus(f.c())), 404, ProblemType.NOT_FOUND);
@@ -417,7 +544,7 @@ public class ChildSimulationResolutionTest {
     @Test
     public void anUnrelatedUserStillGets404() throws Exception {
         Family f = family(OTHER_OWNER, OTHER_OWNER);
-        SimRunRequest request = simulationRestService.recordStartRequest(simulationRestService.readSimulationRep(f.p()), OTHER_OWNER, u -> false);
+        SimRunRequest request = adminDb.insertSimRunRequest(f.p(), VCellServerID.getSystemServerID(), SimRunRequest.Kind.STOP, OTHER_OWNER.getID(), 1);
         assertProblem(asBob().get(runStatus(f.c())), 404, ProblemType.NOT_FOUND);
         assertProblem(asBob().get(SimulationRunStatusResourceTest.run(f.c(), 1)), 404, ProblemType.NOT_FOUND);
         assertProblem(asBob().get(SimulationRunStatusResourceTest.bioModelStatuses(f.child().docKey())), 404, ProblemType.NOT_FOUND);
@@ -430,13 +557,13 @@ public class ChildSimulationResolutionTest {
     // ------------------------------------------------------------------ the desktop's rule
 
     /**
-     * Equivalence with the desktop's rule, {@code SimulationInfo.getAuthoritativeVCSimulationIdentifier()}, on the same
-     * fixtures: equal for a simulation with no parent, a same-owner child, and a chain (one hop on both sides). The two
+     * The desktop's status path: {@code SimulationInfo.getAuthoritativeVCSimulationIdentifier()} on the same fixtures.
+     * Equal for a simulation with no parent, a never-started same-owner child, and a chain (one hop on both sides). The
      * decided differences: the server does not follow a cross-owner parent or a parent row that does not exist, where
      * the desktop takes parentSimRef as it is.
      */
     @Test
-    public void theDataSimulationIsTheDesktopsAuthoritativeSimulationExceptWhereDecided() throws Exception {
+    public void theDataSimulationIsTheDesktopsStatusKeyExceptWhereDecided() throws Exception {
         Doc plain = bioModel(NAGIOS, "Plain");
         Family same = family(NAGIOS, NAGIOS);
         Doc grandchild = bioModel(NAGIOS, "Grandchild");
@@ -456,6 +583,38 @@ public class ChildSimulationResolutionTest {
         assertEquals(new KeyValue("987654321"), desktop(orphan.simKey()), "the desktop follows a missing parent");
         assertEquals(orphan.simKey(), server(orphan.simKey()), "the server falls back to the simulation itself");
         assertNotEquals(desktop(cross.c()), server(cross.c()));
+    }
+
+    /**
+     * The desktop's run path: before running a child it clears the simulation's version and saves it as an independent
+     * edition ({@code ClientRequestManager}: {@code clearVersion}, then the save with {@code independentSims}), so the run
+     * is under a new key with no parent, never the parent's. The server cannot make a new edition, so it runs the child
+     * under the child's own key; neither touches the parent, and afterwards the desktop's status key and the server's
+     * agree for what each ran.
+     */
+    @Test
+    public void aRunIsNeverUnderTheParentsKeyOnTheDesktopOrTheServer() throws Exception {
+        Family f = family(NAGIOS, NAGIOS);
+        int parentRows = simulationRestService.readAllJobTasks(f.p()).length;
+
+        // the desktop: an independent edition of the child, as RunSims saves it before running
+        BioModel model = f.child().model();
+        cbit.vcell.solver.Simulation simulation = model.getSimulations()[0];
+        simulation.clearVersion();
+        BioModel resaved = bioModelRestService.save(NAGIOS, XmlHelper.bioModelToXML(model), null, new String[]{simulation.getName()});
+        KeyValue edition = resaved.getSimulations()[0].getVersion().getVersionKey();
+        assertNotEquals(f.c(), edition);
+        assertEquals(null, resaved.getSimulations()[0].getSimulationVersion().getParentSimulationReference(), "an independent edition");
+        assertEquals(edition, desktop(edition), "the desktop runs and reads it under its own key");
+        asBob().post(SimulationRunsResourceTest.runs(edition)).then().statusCode(202);   // what RunSims then starts
+        assertEquals(1, pending(edition).size());
+        assertEquals(edition, server(edition), "the server reads it there too");
+
+        // the server: the child itself, under its own key
+        asBob().post(SimulationRunsResourceTest.runs(f.c())).then().statusCode(202);
+        assertEquals(1, pending(f.c()).size());
+        assertEquals(f.c(), server(f.c()), "once started, the child's own key");
+        assertParentUntouched(f, parentRows);
     }
 
     /** The desktop's rule on the simulation as the database stores it (its owner reads it). */
