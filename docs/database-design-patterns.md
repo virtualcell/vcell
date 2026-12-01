@@ -373,8 +373,21 @@ children (`parentSimRef`, with the same owner: results are stored under the owne
 claim in `vc_specialusers` (`AccessPolicy.isAdmin`, the single admin check). A `vc_group` row for group 1
 (private) grants nothing there. Decisions are cached per (caller, object) for 60 s. Its queries use the
 `vc_biomodelsim_simref`, `vc_mathmodelsim_simref` and `vc_simulation_prntsimref` indexes (prod's names; DDL log
-below). Tests: `AccessPolicySqlTest`
-(Oracle_IT, Oracle and PostgreSQL), `AccessPolicyWiringTest` (vcell-rest, `init.sql`). After the policy allows a
+below).
+
+Geometries and images (`canReadGeometry`, `canReadImage`; Phase 4 design Q-1) are read by their own owner, privacy
+and group, or by reach through a readable document version:
+- BioModel → `vc_biomodelsimcontext` → `vc_simcontext.geometryRef`;
+- MathModel → `vc_mathmodel.mathRef` → `vc_math.geometryRef`;
+- an image through `vc_geometry.imageRef`, either from a geometry readable by its own access or from one of those
+  chains.
+
+These are the legacy links (`GeometryTable.getParentsPermissionSQL`). Each rule is one `UNION ALL` statement with
+bind parameters. They use the declared `geom_imageref` and `mathdesc_geomref` indexes. Three lookups have **no
+declared index**: `vc_simcontext(geometryRef)`, `vc_biomodelsimcontext(simContextRef)` and `vc_mathmodel(mathRef)`.
+Whether prod has equivalents is unknown; the read-only check is in the DDL log below. Tests: `AccessPolicySqlTest`
+(Oracle_IT, Oracle and PostgreSQL; with PostgreSQL plans and a comparison with the legacy geometry check),
+`AccessPolicyWiringTest` (vcell-rest, `init.sql`). After the policy allows a
 document, the v2 document status views list the simulations it links, with their owners, with `DocumentSimulationsDbDriver`
 (one statement: `vc_biomodelsim` / `vc_mathmodelsim` by document key joined to `vc_simulation` and `vc_userinfo`, bind
 parameters, no CLOB read); that read decides nothing about access.
@@ -1213,5 +1226,91 @@ SELECT (SELECT COUNT(*) FROM dba_tables  WHERE owner = 'VCELL' AND table_name = 
      + (SELECT COUNT(*) FROM dba_indexes WHERE owner = 'VCELL' AND index_name IN ('EVENTLOG_OWNER_ID', 'EVENTLOG_SITE_INSERTDATE')
                                            AND dropped = 'NO') AS remaining
   FROM dual;
+EXIT
+```
+
+### AccessPolicy geometry and image lookups: **index check PENDING — no DDL proposed yet**
+
+`AccessPolicy.canReadGeometry` / `canReadImage` (Phase 4 design Q-1, step 2b) look up the documents that link a
+geometry. Three of those lookups have no index in `SQLCreateAllTables`:
+
+| Lookup | Branch |
+|---|---|
+| `vc_simcontext(geometryRef)` | the BioModel applications that use a geometry |
+| `vc_biomodelsimcontext(simContextRef)` | the BioModel versions that link those applications |
+| `vc_mathmodel(mathRef)` | the MathModel versions that use a math description |
+
+The other two lookups, `vc_geometry(imageRef)` and `vc_math(geometryRef)`, are declared (`geom_imageref`,
+`mathdesc_geomref`), but prod's copies have never been checked. On PostgreSQL (`AccessPolicySqlTest`, 20,000
+unrelated rows per table, analyzed, sequential scans off), the declared indexes alone leave exactly those three tables
+read without an index condition. With the three added, every table in both queries is read through one. Without
+them the policy is correct but scans. The legacy server runs the same joins (`getParentsPermissionSQL`, and
+"find models using this geometry"), so prod may already have equivalents.
+
+**Before any endpoint uses these rules (Phase 4 steps 3 and 5), run the read-only check below on prod.** It lists any
+`VCELL` index leading with each of the five columns, under any name, and the table sizes. It creates nothing. If a
+lookup shows `0`, an index for it is proposed as its own entry here, with a rehearsed create-if-absent script like
+the ones above, and needs the lead architect's OK (rule 4).
+
+Rehearsed 2026-12-01 on `gvenzl/oracle-free:23-slim-faststart`, as SYSDBA with `FREEPDB1`:
+- Stand-ins owned by `VCELL` had `geom_imageref`, `mathdesc_geomref`, an equivalent `vc_mathmodel(mathRef, id)`
+  index under another name, and none for the other two lookups.
+- The check listed the three existing indexes. It reported `0` for `VC_SIMCONTEXT.GEOMETRYREF` and
+  `VC_BIOMODELSIMCONTEXT.SIMCONTEXTREF` and `1` for the others, printed the table sizes, and exited 0.
+- With a wrong PDB name it stopped at `ORA-65011`.
+
+Run as SYSDBA inside the `oracle-database` container (rule 4):
+`sudo docker exec -it oracle-database sqlplus / as sysdba @/tmp/geometry_reach_indexes_check.sql ORCLPDB1`
+
+```sql
+-- AccessPolicy geometry/image reachability: which VCELL indexes serve its lookups (READ-ONLY; creates nothing).
+-- Run as SYSDBA inside the oracle-database container:
+--   sqlplus / as sysdba @/tmp/geometry_reach_indexes_check.sql ORCLPDB1     (rehearsal: FREEPDB1)
+-- docs/database-design-patterns.md, "Shared database", rule 4; Phase 4 design Q-1.
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+SET LINESIZE 200
+SET PAGESIZE 100
+ALTER SESSION SET CONTAINER = &1;
+COLUMN banner FORMAT A80
+SELECT banner FROM v$version;
+
+-- Every VCELL index whose LEADING column is one the policy looks up by. The first three are not declared in
+-- SQLCreateAllTables; the last two are (geom_imageref, mathdesc_geomref) but prod's copies were never checked.
+COLUMN index_name FORMAT A30
+COLUMN table_name FORMAT A22
+COLUMN column_name FORMAT A14
+COLUMN status FORMAT A8
+SELECT c.table_name, c.column_name, c.index_name, i.status, i.uniqueness
+  FROM dba_ind_columns c JOIN dba_indexes i ON i.owner = c.index_owner AND i.index_name = c.index_name
+ WHERE c.index_owner = 'VCELL' AND c.table_owner = 'VCELL' AND c.column_position = 1
+   AND ((c.table_name = 'VC_SIMCONTEXT'         AND c.column_name = 'GEOMETRYREF')
+     OR (c.table_name = 'VC_BIOMODELSIMCONTEXT' AND c.column_name = 'SIMCONTEXTREF')
+     OR (c.table_name = 'VC_MATHMODEL'          AND c.column_name = 'MATHREF')
+     OR (c.table_name = 'VC_GEOMETRY'           AND c.column_name = 'IMAGEREF')
+     OR (c.table_name = 'VC_MATH'               AND c.column_name = 'GEOMETRYREF'))
+ ORDER BY c.table_name, c.index_name;
+
+-- The same five lookups, one row each, with the number of indexes found (0 = the lookup scans that table).
+SELECT t.table_name, t.column_name,
+       (SELECT COUNT(*) FROM dba_ind_columns c
+         WHERE c.index_owner = 'VCELL' AND c.table_owner = 'VCELL' AND c.column_position = 1
+           AND c.table_name = t.table_name AND c.column_name = t.column_name) AS leading_indexes
+  FROM (SELECT 'VC_SIMCONTEXT' table_name, 'GEOMETRYREF' column_name FROM dual
+        UNION ALL SELECT 'VC_BIOMODELSIMCONTEXT', 'SIMCONTEXTREF' FROM dual
+        UNION ALL SELECT 'VC_MATHMODEL', 'MATHREF' FROM dual
+        UNION ALL SELECT 'VC_GEOMETRY', 'IMAGEREF' FROM dual
+        UNION ALL SELECT 'VC_MATH', 'GEOMETRYREF' FROM dual) t
+ ORDER BY t.table_name;
+
+-- Table sizes (statistics; read-only), to judge the cost of a scan and of a plain index build.
+COLUMN num_rows FORMAT 999,999,999
+COLUMN mb FORMAT 999,999
+SELECT t.table_name, t.num_rows, t.last_analyzed,
+       (SELECT ROUND(SUM(s.bytes) / 1024 / 1024) FROM dba_segments s
+         WHERE s.owner = 'VCELL' AND s.segment_name = t.table_name) AS mb
+  FROM dba_tables t
+ WHERE t.owner = 'VCELL'
+   AND t.table_name IN ('VC_SIMCONTEXT', 'VC_BIOMODELSIMCONTEXT', 'VC_MATHMODEL', 'VC_GEOMETRY', 'VC_MATH', 'VC_IMAGE')
+ ORDER BY t.table_name;
 EXIT
 ```

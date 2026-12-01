@@ -667,6 +667,29 @@ correctness review. Note: after the other decisions of the same day, the reactio
 dictionary is deferred, §2.9), and v2 curation no longer checks `publicationEditors` (Q-2); the role rule serves the
 tightened v1 publish (step 4b), which may check it through `AccessPolicy` instead of `DbDriver.getSpecialUsers`.
 
+_Built (step 2b, branch `api-v2/p4-accesspolicy-inner-objects`):_ `AccessPolicy.canReadGeometry` and
+`canReadImage`, with no endpoint using them yet.
+- **Geometry:** readable by its own owner, `privacy` and group, **or** through a readable BioModel version
+  (`vc_biomodelsimcontext` → `vc_simcontext.geometryRef`) or MathModel version (`vc_mathmodel.mathRef` →
+  `vc_math.geometryRef`). These are the links the legacy server follows (`GeometryTable.getParentsPermissionSQL`).
+- **Image:** no document links an image directly. It is readable by its own access; through a geometry that uses it
+  (`vc_geometry.imageRef`), readable by that geometry's own access; or through a readable document version → geometry
+  → image. The geometry branch follows the legacy server, which loads a readable geometry's image unchecked.
+- **Cross-owner:** a readable document makes the geometry it links, and that geometry's image, readable whoever owns
+  them (style §10.4: reach is through the document version).
+- **Admins and anonymous callers** are handled as for documents. A `vc_group` row for group 1 grants nothing; the
+  legacy direct check differs here, as it does for documents.
+- **Left out:**
+  - **the reaction rule:** the dictionary is deferred (§2.9), so no endpoint would use it;
+  - **the `publicationEditors` check:** step 4b's row does not route it through `AccessPolicy`, and v2 curation no
+    longer uses it. Step 4b adds it to `AccessPolicy` if it wants it there.
+- **Indexes (open; "No DDL" above holds only if prod already has them).** Three lookups have no index declared in
+  `SQLCreateAllTables`: `vc_simcontext(geometryRef)`, `vc_biomodelsimcontext(simContextRef)` and
+  `vc_mathmodel(mathRef)`. Without them the PostgreSQL plan reads those three tables in full. Whether prod has
+  equivalents is not known. The read-only check is in `docs/database-design-patterns.md` (DDL log, "AccessPolicy
+  geometry and image lookups"). Endpoints #5–#8 and #13 wait for its result, and for the lead architect's OK on any
+  index it shows missing.
+
 **Q-2. Should the owner keep a "Publish" action at all?** Two rules set the same flag today (§1.2): owner-publish
 (owner with the `publicationEditors` claim, archived and public first) and curator-publish through v1 publications
 (any owner's models, public and published in one step, no archive step). The code cannot say which one VCell's
@@ -721,7 +744,7 @@ areas).
 |---|---|---|---|
 | 1 | Characterize today | the §5.3 tests; read-only counts on dev: hidden group members, documents shared with the support account, documents whose stored VCML cache is older than a sharing change, and BioModel and MathModel versions listed in not-yet-published publications that are not archived or not public (the curators' backlog under the tightened publish, §2.7); telemetry on dev by method and client version for every Phase 4 method | ~300 |
 | 2 | DTOs and mappers | `org.vcell.api.dto.documents`, catalogue entries (`document-published`, `curation-transition`, `precondition-failed`), mappers and round trips | ~500 |
-| 2b | `AccessPolicy` rules (Q-1) | geometries and images (own access and reachability through a linking document version), a reaction's model, and the `publicationEditors` role, in `AccessPolicy`; tests. **Before step 3. Needs a pre-merge correctness review** (authorization), as #2315 had | ~400 |
+| 2b | `AccessPolicy` rules (Q-1) | geometries and images (own access and reachability through a linking document version), in `AccessPolicy`; tests. A reaction's model and the `publicationEditors` role are left out (Q-1, "Built"); the index check is open (same note). **Before step 3. Needs a pre-merge correctness review** (authorization), as #2315 had | ~400 |
 | 3 | Sharing | #1–#8, `DbDriver.groupReplace` and its PostgreSQL and `Oracle_IT` tests, the §5.2 equivalence test, access-matrix and error tests, regenerated spec and clients; feature group `documents.access`. Uses step 2b's geometry and image rules (#5–#8) | ~900 |
 | 4a | Curation (v2) | #9–#12; `PUT` accepts `archived` only, through `DatabaseServerImpl.curate` with `CurateSpec.ARCHIVE`; `published` → `409 curation-transition`; tests; `documents.curation`. **Needs a pre-merge correctness review** (plan §5.2 risky area "in-place edits of saved document rows"): it edits a saved version's row in place (`versionFlag`), so the matching cached VCML row must be cleared in the same transaction, as `DbDriver.curate` does inside `DBTopLevel.curate`'s (`docs/database-design-patterns.md`, "Cached VCML") | ~350 |
 | 4b | Tightened v1 publish (Q-2) | `DbDriver.publishDirectly`: archived-and-public precondition for every listed version, all or nothing, `versionFlag` only (no privacy write), bind parameters, cached VCML rows deleted in the same transaction (§2.7); the §5.1 publish tests on PostgreSQL and `Oracle_IT`; webapp-ng's publication editor shows the refusal; release-note entry for curators. **Needs a pre-merge correctness review** (plan §5.2 risky area "in-place edits of saved document rows": `versionFlag` on other owners' saved rows, plus the cached VCML). **Changes an existing v1 endpoint's behaviour** (and the legacy v0 publication resource's) | ~300 |
