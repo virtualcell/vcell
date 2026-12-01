@@ -144,7 +144,11 @@ Class | Method | HTTP request | Description
 *SimulationResourceApi* | [**get_simulation_status**](docs/SimulationResourceApi.md#get_simulation_status) | **GET** /api/v1/Simulation/{simID}/simulationStatus | Get the status of simulation running
 *SimulationResourceApi* | [**start_simulation**](docs/SimulationResourceApi.md#start_simulation) | **POST** /api/v1/Simulation/{simID}/startSimulation | Start a simulation.
 *SimulationResourceApi* | [**stop_simulation**](docs/SimulationResourceApi.md#stop_simulation) | **POST** /api/v1/Simulation/{simID}/stopSimulation | Stop a simulation.
+*SimulationsApi* | [**get_simulation_run**](docs/SimulationsApi.md#get_simulation_run) | **GET** /api/v2/simulations/{simulationId}/runs/{runId} | Get a run of a simulation
 *SimulationsApi* | [**get_simulation_run_request**](docs/SimulationsApi.md#get_simulation_run_request) | **GET** /api/v2/simulations/{simulationId}/run-requests/{requestId} | Get a run request
+*SimulationsApi* | [**get_simulation_run_status**](docs/SimulationsApi.md#get_simulation_run_status) | **GET** /api/v2/simulations/{simulationId}/run-status | Get a simulation&#39;s run status
+*SimulationsApi* | [**list_bio_model_simulation_run_statuses**](docs/SimulationsApi.md#list_bio_model_simulation_run_statuses) | **GET** /api/v2/biomodels/{bioModelId}/simulation-run-statuses | List the run status of a BioModel&#39;s simulations
+*SimulationsApi* | [**list_math_model_simulation_run_statuses**](docs/SimulationsApi.md#list_math_model_simulation_run_statuses) | **GET** /api/v2/mathmodels/{mathModelId}/simulation-run-statuses | List the run status of a MathModel&#39;s simulations
 *SimulationsApi* | [**list_my_simulation_jobs**](docs/SimulationsApi.md#list_my_simulation_jobs) | **GET** /api/v2/users/me/simulation-jobs | List your simulation jobs
 *SimulationsApi* | [**start_simulation_run**](docs/SimulationsApi.md#start_simulation_run) | **POST** /api/v2/simulations/{simulationId}/runs | Start a run of a simulation
 *SimulationsApi* | [**stop_simulation_run**](docs/SimulationsApi.md#stop_simulation_run) | **POST** /api/v2/simulations/{simulationId}/runs/{runId}/stop | Stop a run of a simulation
@@ -256,6 +260,8 @@ Class | Method | HTTP request | Description
  - [SimulationQueueID](docs/SimulationQueueID.md)
  - [SimulationRun](docs/SimulationRun.md)
  - [SimulationRunRequest](docs/SimulationRunRequest.md)
+ - [SimulationRunStatus](docs/SimulationRunStatus.md)
+ - [SimulationRunStatuses](docs/SimulationRunStatuses.md)
  - [SimulationState](docs/SimulationState.md)
  - [SimulationStatusPersistentRecord](docs/SimulationStatusPersistentRecord.md)
  - [SourceModel](docs/SourceModel.md)
