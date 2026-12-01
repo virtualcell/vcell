@@ -235,7 +235,8 @@ public class EventLogSqlTest {
 
 		// a simulation that no longer exists: nothing inserted, nothing raised
 		assertEquals(0, driver.insertJobEvent(con, conFactory.getKeyFactory(), key(99), SITE_A,
-				new JobEvent(JobEvent.subjectOf(key(99), 0), "{}")), syntax + ": no simulation, no row");
+				new JobEvent(JobEvent.subjectOf(key(99), 0), "{}"), EventLogDbDriver.DEFAULT_INSERT_TIMEOUT_SECONDS),
+				syntax + ": no simulation, no row");
 		assertEquals(0, eventsOfSubject(con, JobEvent.subjectOf(key(99), 0)).size(), syntax.toString());
 
 		update(con, "DELETE FROM vc_eventlog");
