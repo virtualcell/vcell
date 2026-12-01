@@ -41,4 +41,16 @@ public class SimulationIdsTest {
         assertEquals(List.of("simulationId", "runId"), errors.stream().map(FieldError::field).toList());
         errors.forEach(e -> assertEquals(FieldError.INVALID_ID, e.code()));
     }
+
+    @Test
+    public void aJobIndexIsOfARunIdsForm() {
+        assertEquals(List.of(), SimulationIds.validate("simulationId", "301234567", SimulationIds.JOB_INDEX, "0"));
+        assertEquals(List.of(), SimulationIds.validate(SimulationIds.JOB_INDEX, "999999999"));
+        for (String bad : new String[]{null, "-1", "01", "x", "1000000000"}) {
+            List<FieldError> errors = SimulationIds.validate(SimulationIds.JOB_INDEX, bad);
+            assertEquals(1, errors.size(), "'" + bad + "'");
+            assertEquals(SimulationIds.JOB_INDEX, errors.get(0).field());
+            assertEquals(FieldError.INVALID_ID, errors.get(0).code());
+        }
+    }
 }

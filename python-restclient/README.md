@@ -150,6 +150,7 @@ Class | Method | HTTP request | Description
 *SimulationResourceApi* | [**get_simulation_status**](docs/SimulationResourceApi.md#get_simulation_status) | **GET** /api/v1/Simulation/{simID}/simulationStatus | Get the status of simulation running
 *SimulationResourceApi* | [**start_simulation**](docs/SimulationResourceApi.md#start_simulation) | **POST** /api/v1/Simulation/{simID}/startSimulation | Start a simulation.
 *SimulationResourceApi* | [**stop_simulation**](docs/SimulationResourceApi.md#stop_simulation) | **POST** /api/v1/Simulation/{simID}/stopSimulation | Stop a simulation.
+*SimulationDataApi* | [**get_dataset_info**](docs/SimulationDataApi.md#get_dataset_info) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info | Get the metadata of one job&#39;s results
 *SimulationsApi* | [**get_simulation_run**](docs/SimulationsApi.md#get_simulation_run) | **GET** /api/v2/simulations/{simulationId}/runs/{runId} | Get a run of a simulation
 *SimulationsApi* | [**get_simulation_run_request**](docs/SimulationsApi.md#get_simulation_run_request) | **GET** /api/v2/simulations/{simulationId}/run-requests/{requestId} | Get a run request
 *SimulationsApi* | [**get_simulation_run_status**](docs/SimulationsApi.md#get_simulation_run_status) | **GET** /api/v2/simulations/{simulationId}/run-status | Get a simulation&#39;s run status
@@ -209,6 +210,9 @@ Class | Method | HTTP request | Description
  - [Curve](docs/Curve.md)
  - [CurveSelectionInfo](docs/CurveSelectionInfo.md)
  - [DataIdentifier](docs/DataIdentifier.md)
+ - [DatasetInfo](docs/DatasetInfo.md)
+ - [DatasetOutputs](docs/DatasetOutputs.md)
+ - [DatasetVariable](docs/DatasetVariable.md)
  - [DetailedState](docs/DetailedState.md)
  - [DocumentAccess](docs/DocumentAccess.md)
  - [DocumentGeometries](docs/DocumentGeometries.md)
@@ -231,6 +235,7 @@ Class | Method | HTTP request | Description
  - [FieldDataShape](docs/FieldDataShape.md)
  - [FieldError](docs/FieldError.md)
  - [FunctionCategory](docs/FunctionCategory.md)
+ - [FunctionOrigin](docs/FunctionOrigin.md)
  - [GeometryMode](docs/GeometryMode.md)
  - [GeometrySpecDTO](docs/GeometrySpecDTO.md)
  - [GeometrySummary](docs/GeometrySummary.md)
@@ -267,6 +272,7 @@ Class | Method | HTTP request | Description
  - [ReferenceVariableReferenceVariableType](docs/ReferenceVariableReferenceVariableType.md)
  - [ReferencingDocument](docs/ReferencingDocument.md)
  - [ReferencingDocumentPage](docs/ReferencingDocumentPage.md)
+ - [ResultsFormat](docs/ResultsFormat.md)
  - [RunRequestKind](docs/RunRequestKind.md)
  - [RunRequestState](docs/RunRequestState.md)
  - [SPECIALCLAIM](docs/SPECIALCLAIM.md)
@@ -309,6 +315,7 @@ Class | Method | HTTP request | Description
  - [VCSimulationIdentifier](docs/VCSimulationIdentifier.md)
  - [VCellHTTPError](docs/VCellHTTPError.md)
  - [VariableDomain](docs/VariableDomain.md)
+ - [VariableKind](docs/VariableKind.md)
  - [VariableMode](docs/VariableMode.md)
  - [VariableSpecs](docs/VariableSpecs.md)
  - [VariableType](docs/VariableType.md)

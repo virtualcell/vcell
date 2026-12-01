@@ -75,6 +75,12 @@ public record Capabilities(
      */
     public static final String FEATURE_DOCUMENTS_GEOMETRIES = "documents.geometries";
 
+    /**
+     * {@code GET /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info}: a dataset's metadata (area
+     * {@code data}; docs/api-v2-dataset-metadata-design.md §5.1, §8 step 6).
+     */
+    public static final String FEATURE_DATA_DATASET_INFO = "data.dataset-info";
+
     /** True if this server serves the given area. */
     public boolean servesArea(String area) {
         return areas != null && areas.contains(area);

@@ -34,6 +34,8 @@ api/publication-resource.service.ts
 api/publication-resource.serviceInterface.ts
 api/server.service.ts
 api/server.serviceInterface.ts
+api/simulation-data.service.ts
+api/simulation-data.serviceInterface.ts
 api/simulation-resource.service.ts
 api/simulation-resource.serviceInterface.ts
 api/simulations.service.ts
@@ -78,6 +80,9 @@ model/curation-status.ts
 model/curve-selection-info.ts
 model/curve.ts
 model/data-identifier.ts
+model/dataset-info.ts
+model/dataset-outputs.ts
+model/dataset-variable.ts
 model/detailed-state.ts
 model/document-access.ts
 model/document-geometries.ts
@@ -100,6 +105,7 @@ model/field-data-shape.ts
 model/field-data.ts
 model/field-error.ts
 model/function-category.ts
+model/function-origin.ts
 model/geometry-mode.ts
 model/geometry-spec-dto.ts
 model/geometry-summary.ts
@@ -137,6 +143,7 @@ model/reference-variable-reference-variable-type.ts
 model/reference-variable.ts
 model/referencing-document-page.ts
 model/referencing-document.ts
+model/results-format.ts
 model/run-request-kind.ts
 model/run-request-state.ts
 model/sampled-curve.ts
@@ -176,6 +183,7 @@ model/user-rep.ts
 model/user.ts
 model/v-cell-http-error.ts
 model/variable-domain.ts
+model/variable-kind.ts
 model/variable-mode.ts
 model/variable-specs.ts
 model/variable-type.ts

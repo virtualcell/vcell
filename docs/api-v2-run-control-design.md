@@ -802,7 +802,7 @@ SYSDBA route after a rehearsal on the Oracle test container (`database-design-pa
 |---|---|---|---|
 | `simulation-job` | **sched**, inside `SimulationDatabaseDirect`'s two job-row write methods (insert and update), which every job-row write passes through; `SimulationStateMachine` does not change (#2300 Q1) | every state change; progress at most once per **30 s** per job | Written **in the same transaction as the `vc_simulationjob` write** (an `AdminDBTopLevel` method that does both on one connection). An event-insert failure is rolled back to a savepoint and logged; the status write still commits (#2300 Q2, §3.7). The owner comes from the database (`vc_simulation.ownerRef`), so v2 events, system aborts included, reach the owner. The v0 JMS publish is unchanged, so v0 system aborts stay addressed to `All` (#2300 Q3) |
 | `simulation-job` (start) | the same writer: each job's `waiting` event commits with that job's row insert | on insert | settled by #2300 (Q1) |
-| `export-job` | the **export pod** (`ServerExportEventController`, where it publishes to AMQP `client-status` today, `:67-68,112`) | start, progress (at most every 10 s), completion, failure | The legacy JMS export path in the data service (`SimDataServer.java:143-146`) gets a writer only if the pilot's open question (is `ExportRequestListenerMQ` still used?) says it is |
+| `export-job` | the **export pod** (`ServerExportEventController`, where it publishes to AMQP `client-status` today, `:67-68,112`) | start, progress (at most every 10 s), completion, failure | The legacy JMS export path in the data service (`SimDataServer.java:143-146`, `ExportRequestListenerMQ`) gets no writer: decided 2026-12-01, it is treated as unused by `/api/v2`, to be confirmed from telemetry before v0 retires (plan §3.5) |
 | `announcement` | `PUT`/`DELETE /api/v2/admin/announcement` | on change | `ownerRef` NULL. The current text is also kept as a single row in a small `vc_announcement` table, so a client starting later reads it from #10 instead of the 24 h log |
 | `data-job` | the data service, with the Phase 3 port of background time series (D16) | | not in Phase 5 |
 
@@ -954,7 +954,7 @@ leave open (defaults taken; the lead architect may overturn any):
   4,000 bytes: `location` is the free text (a URL when completed, the error message when failed), so it gives way: cut
   to 1,000 characters (never splitting a surrogate pair), then left out, then `dataId` too. Each event is its own
   transaction; a failure is logged at ERROR at most once a minute and never reaches the export. The legacy JMS export
-  path (`SimDataServer`) gets no writer (§3.2). `humanReadableData`, open since step 4, is still not carried.
+  path (`SimDataServer`) gets no writer: it is treated as unused by `/api/v2` (decided 2026-12-01; §3.2). `humanReadableData`, open since step 4, is still not carried.
 - **`vc_announcement`** (§3.2's `announcement` row): `id`, `serverID` (unique index `announcement_site`: one row per
   site, so dev's announcement never shows on prod), `message VARCHAR2(4000)`, `updateDate`; no foreign key, no author
   column (the request log records who). DDL: `database-design-patterns.md`, "Shared-database DDL log", **applied
@@ -1308,7 +1308,7 @@ request, and sched carries it out. Built in step 2 (2c #2302 moved v1 and delete
 | P5-7 | Status visibility | reachability, anonymous included; host and batch id for owner/admin only | status is metadata of results, which style §10.3 makes reachable |
 | P5-8 | `Idempotency-Key` | deferred to the generic job store (D-12); start is guarded by `409` + unique constraint | the guard already exists; a key store for one endpoint would be rebuilt later |
 | P5-9 | `410 Gone` for an expired cursor | add `410` to style §9.2 and `cursor-expired` to the catalogue | distinct from a malformed cursor (400); tells the client to resynchronize |
-| P5-10 | No-route 404 under `/api/v2` | answer `about:blank` 404 (no catalogue type) for a path no resource matches; keep `not-found` for missing objects. **Not built yet:** assigned to Phase 3 step 6, the first data endpoint ([`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) §8) | makes "endpoint absent" distinguishable from "object absent" for every future client; the desktop's capability check does not depend on it: it reads `GET /api/v2/capabilities` (D-16, #2297; §4.1) |
+| P5-10 | No-route 404 under `/api/v2` | answer `about:blank` 404 (no catalogue type) for a path no resource matches; keep `not-found` for missing objects. **Built with Phase 3 step 6**, the first data endpoint ([`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) §8): a `404` for a request that matched no resource method (RESTEasy Reactive's own `NotFoundException`, no target) is `about:blank` in `ProblemResponses`; a `404` an endpoint answers stays a catalogue type (`NoRouteProblemTest`) | makes "endpoint absent" distinguishable from "object absent" for every future client; the desktop's capability check does not depend on it: it reads `GET /api/v2/capabilities` (D-16, #2297; §4.1) |
 | P5-11 | Job-query pagination (D-11) | keyset, opaque `cursor`, `limit` 100 (max 500), `{items, nextCursor}` | rows change state while paging; offsets skip and repeat; same style as events |
 | P5-12 | Event table and keys | `vc_eventlog`, ids from `newSeq`, DB clock, `serverID` column | follows the database patterns; DB clock removes per-pod clocks |
 | P5-13 | Event write | same transaction as the status change, inside `SimulationDatabaseDirect`; an event-insert failure loses the event, never the status (#2300 Q1, Q2) | no lost or phantom events, no second broker |
@@ -1369,7 +1369,8 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
 
 - **Steps 2 and 3 can ship before any v2 endpoint.** They fix v1 for pyvcell and make sched write the log.
 - **Built out of order:** steps 5a and 6 were built ahead of 3 and 5b (5b waited for `AccessPolicy`, #2315); 5b
-  (#2326) is built ahead of 3; step 9 (#2336) ahead of 7 and 8.
+  (#2326) is built ahead of 3; step 9 (#2336) ahead of 7 and 8; 8a (#2341) ahead of 7, inactive until 7 listed
+  `simulations.runs`.
 - **Steps 5–7 reach a server release together, and step 7 adds Phase 5's feature group to
   `/api/v2/capabilities`.** "A server release" here means the prod release (R3, plan §5.1). Dev releases may carry
   built steps before then, hidden because the feature group is not yet in `/capabilities` (default taken 2026-11-30;

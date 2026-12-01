@@ -33,7 +33,8 @@ public class CapabilitiesService {
             Capabilities.FEATURE_DOCUMENTS_REFERENCES, Capabilities.AREA_CORE,
             Capabilities.FEATURE_DOCUMENTS_GEOMETRIES, Capabilities.AREA_CORE,
             // Phase 5 (run control, status, jobs, events, announcement): added by the PR that completes its step 7 (§4.1)
-            Capabilities.FEATURE_SIMULATIONS_RUNS, Capabilities.AREA_CORE);
+            Capabilities.FEATURE_SIMULATIONS_RUNS, Capabilities.AREA_CORE,
+            Capabilities.FEATURE_DATA_DATASET_INFO, Capabilities.AREA_DATA);
 
     /** The VCell software version, as {@code /api/v0/swversion} reports it ({@code PropertyLoader.vcellSoftwareVersion}). */
     @ConfigProperty(name = "vcell.softwareVersion")
@@ -52,12 +53,13 @@ public class CapabilitiesService {
         return apiAreas.served();
     }
 
-    /** The feature groups whose area this server serves. */
+    /** The feature groups whose area this server serves, sorted ({@code Capabilities.featureGroups}). */
     public List<String> featureGroups() {
         List<String> areas = servedAreas();
         return FEATURE_GROUPS.entrySet().stream()
                 .filter(e -> areas.contains(e.getValue()))
                 .map(Map.Entry::getKey)
+                .sorted()
                 .toList();
     }
 }

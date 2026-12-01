@@ -17,6 +17,12 @@ public final class SimulationIds {
     /** The path parameter that holds a run id; every other id validated here is a database key. */
     public static final String RUN_ID = "runId";
 
+    /**
+     * The path parameter that holds a job index (dataset-metadata design §2.4): a parameter scan index, of a run id's
+     * form (a non-negative {@code int}).
+     */
+    public static final String JOB_INDEX = "jobIndex";
+
     private static final Pattern KEY = Pattern.compile("[1-9][0-9]{0,17}");
     private static final Pattern RUN = Pattern.compile("0|[1-9][0-9]{0,8}");
 
@@ -35,7 +41,8 @@ public final class SimulationIds {
 
     /**
      * The field errors of path ids, given as name-value pairs ({@code "simulationId", "123", "runId", "4"}): each is
-     * a database key, except {@value #RUN_ID}, which is a run id. Empty when all are valid.
+     * a database key, except {@value #RUN_ID} and {@value #JOB_INDEX}, which are of a run id's form. Empty when all are
+     * valid.
      */
     public static List<FieldError> validate(String... namesAndValues) {
         if (namesAndValues.length % 2 != 0) {
@@ -46,9 +53,11 @@ public final class SimulationIds {
             String name = namesAndValues[i];
             String value = namesAndValues[i + 1];
             boolean run = RUN_ID.equals(name);
-            if (run ? !isRunId(value) : !isKey(value)) {
+            boolean job = JOB_INDEX.equals(name);
+            if (run || job ? !isRunId(value) : !isKey(value)) {
                 errors.add(new FieldError(name, FieldError.INVALID_ID, run
                         ? "A run id is a non-negative whole number, such as 0 or 3."
+                        : job ? "A job index is a non-negative whole number, such as 0 or 3."
                         : "An id is a positive whole number, such as 301234567."));
             }
         }

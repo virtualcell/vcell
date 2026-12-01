@@ -33,6 +33,8 @@ tags:
   name: Server
 - description: Operations for VCell administrators only.
   name: Admin
+- description: "Simulation data: the results of simulation runs."
+  name: Simulation data
 paths:
   /api/v1/Simulation/{simID}/simulationStatus:
     get:
@@ -3357,6 +3359,153 @@ paths:
       tags:
       - Server
       x-accepts: application/json
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info:
+    get:
+      description: "Returns the metadata of the results of one job of a simulation\
+        \ (one point of its parameter scan): the saved times, the variables and the\
+        \ functions stored with the results, and which other outputs exist. The simulation\
+        \ may be the one whose results are wanted or the one that holds them (a simulation\
+        \ saved as equivalent to an earlier one reads that one's results until it\
+        \ is run itself). Readable by whoever can read a document version that links\
+        \ the simulation, or a simulation of the same owner that inherits its results:\
+        \ its owner, administrators, members of a group such a document is shared\
+        \ with, and anyone, without signing in, when such a document is public (on\
+        \ servers that allow anonymous data reads). A login with no linked VCell account\
+        \ is treated as anonymous. Anyone else gets 404 (not-found), as for a simulation\
+        \ that does not exist. The response's ETag is its resultsVersion; send it\
+        \ back in If-None-Match to get 304 while the results have not changed (a running\
+        \ simulation's results change with every saved time)."
+      operationId: getDatasetInfo
+      parameters:
+      - description: The simulation.
+        explode: false
+        in: path
+        name: simulationId
+        required: true
+        schema:
+          example: "301234567"
+          type: string
+        style: simple
+      - description: "The job's index, from 0: its parameter scan point."
+        explode: false
+        in: path
+        name: jobIndex
+        required: true
+        schema:
+          example: "0"
+          type: string
+        style: simple
+      - description: The ETag of a copy the caller already has; 304 if the results
+          have not changed since.
+        example: '"4f9c2a17e0b3d685"'
+        explode: false
+        in: header
+        name: If-None-Match
+        required: false
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatasetInfo'
+          description: The dataset's metadata.
+          headers:
+            ETag:
+              description: "The results' version (resultsVersion), quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "304":
+          description: "Not modified: If-None-Match names the results' current version."
+          headers:
+            ETag:
+              description: "The results' version (resultsVersion), quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: the simulation id is not a number,\
+            \ or the job index not a non-negative whole number (errors[] code invalid-id)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account (signing\
+            \ in again does not help such a login)."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account. (A login with no linked account reads as\
+            \ anonymous.)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, or no such job index. Problem no-results: the simulation has\
+            \ no results for this job (it has not run, or has written nothing yet)."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time, or is busy. Retry after the Retry-After header's seconds."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      - {}
+      summary: Get the metadata of one job's results
+      tags:
+      - Simulation data
+      x-accepts: application/json
   /api/v2/field-data/{fieldDataId}/referencing-documents:
     get:
       description: "Returns the saved BioModel and MathModel versions that use this\
@@ -6073,6 +6222,176 @@ components:
         visible:
           type: boolean
       type: object
+    DatasetInfo:
+      description: "The metadata of one dataset: the results of one job of a simulation\
+        \ (one point of its parameter scan), or one field data set. Lists the saved\
+        \ times and the variables and functions stored with the results, and which\
+        \ other outputs exist."
+      example:
+        outputs: "{}"
+        dataSimulationId: "301234500"
+        times:
+        - 0.8008281904610115
+        - 0.8008281904610115
+        variables:
+        - expression: Ca_cyt * 2.0
+          hidden: true
+          displayName: Ca_cyt
+          kind: kind
+          domain: cyt
+          function: true
+          name: Ca_cyt
+          functionOrigin: functionOrigin
+          error: error
+        - expression: Ca_cyt * 2.0
+          hidden: true
+          displayName: Ca_cyt
+          kind: kind
+          domain: cyt
+          function: true
+          name: Ca_cyt
+          functionOrigin: functionOrigin
+          error: error
+        resultsFinal: true
+        jobIndex: 0
+        format: format
+        resultsVersion: 4f9c2a17e0b3d685
+        simulationId: "301234567"
+      properties:
+        simulationId:
+          description: "The simulation as the request names it (for field data: the\
+            \ field data id)."
+          example: "301234567"
+          type: string
+        jobIndex:
+          description: "The job's index, from 0: its parameter scan point (0 for field\
+            \ data)."
+          example: 0
+          format: int32
+          type: integer
+        dataSimulationId:
+          description: "The simulation whose stored results answer: the named simulation,\
+            \ or, while the named simulation has never been started, the parent it\
+            \ was saved as equivalent to (its parentSimRef) when both have the same\
+            \ owner (for field data: the field data id)."
+          example: "301234500"
+          type: string
+        resultsVersion:
+          description: Opaque version of these results; changes whenever they do.
+            Also sent as the response's ETag.
+          example: 4f9c2a17e0b3d685
+          type: string
+        resultsFinal:
+          description: "True once the job has ended: the results change only if the\
+            \ simulation is run again."
+          type: boolean
+        format:
+          allOf:
+          - $ref: '#/components/schemas/ResultsFormat'
+          description: How the results are stored.
+          type: string
+        times:
+          description: "The saved times, ascending. Always finite numbers."
+          items:
+            format: double
+            type: number
+          type: array
+        variables:
+          description: "The variables and the functions stored with the results, in\
+            \ the server's order."
+          items:
+            $ref: '#/components/schemas/DatasetVariable'
+          type: array
+        outputs:
+          allOf:
+          - $ref: '#/components/schemas/DatasetOutputs'
+          description: Which other outputs exist.
+          type: object
+      required:
+      - dataSimulationId
+      - format
+      - jobIndex
+      - outputs
+      - resultsFinal
+      - resultsVersion
+      - simulationId
+      - times
+      - variables
+      type: object
+    DatasetOutputs:
+      description: Which outputs of the dataset exist besides its variables. Their
+        content is read elsewhere.
+      properties:
+        particles:
+          description: True when particle positions were saved (spatial stochastic
+            results).
+          type: boolean
+        nfsimMolecularConfigurations:
+          description: True when NFSim molecular configurations were saved.
+          type: boolean
+      required:
+      - nfsimMolecularConfigurations
+      - particles
+      type: object
+    DatasetVariable:
+      description: One variable or function of a dataset. The functions are those
+        stored with the results.
+      example:
+        expression: Ca_cyt * 2.0
+        hidden: true
+        displayName: Ca_cyt
+        kind: kind
+        domain: cyt
+        function: true
+        name: Ca_cyt
+        functionOrigin: functionOrigin
+        error: error
+      properties:
+        name:
+          description: "The variable's name, unique within the dataset."
+          example: Ca_cyt
+          type: string
+        displayName:
+          description: The name to show to a user.
+          example: Ca_cyt
+          type: string
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/VariableKind'
+          description: Where the variable's values live.
+          type: string
+        domain:
+          description: The subdomain or membrane the variable is defined on; null
+            when it is defined everywhere or the results are not spatial.
+          example: cyt
+          type: string
+        function:
+          description: True for a function of the stored variables.
+          type: boolean
+        hidden:
+          description: True for an internal name that viewers do not show (names starting
+            with 'zzz_IF_').
+          type: boolean
+        expression:
+          description: "Functions only: the expression, in VCell's infix syntax."
+          example: Ca_cyt * 2.0
+          type: string
+        functionOrigin:
+          allOf:
+          - $ref: '#/components/schemas/FunctionOrigin'
+          description: "Functions only: where the function came from."
+          type: string
+        error:
+          description: "Functions only: the error stored with the function when it\
+            \ could not be evaluated; null when there is none."
+          type: string
+      required:
+      - displayName
+      - function
+      - hidden
+      - kind
+      - name
+      type: object
     Date:
       example: 2022-03-10
       format: date
@@ -6700,6 +7019,18 @@ components:
       - OLDUSERDEFINED
       - OUTPUTFUNCTION
       - POSTPROCESSFUNCTION
+      type: string
+    FunctionOrigin:
+      description: "Where the function came from: 'predefined' (generated from the\
+        \ model's math), 'legacy-user-defined' (a user function of an old VCell version,\
+        \ stored with the first job's results), 'output-function' (an output function\
+        \ of the simulation's application), or 'post-processing'. A client must accept\
+        \ values it does not know."
+      enum:
+      - predefined
+      - legacy-user-defined
+      - output-function
+      - post-processing
       type: string
     GeometryMode:
       enum:
@@ -8008,6 +8339,19 @@ components:
       required:
       - items
       type: object
+    ResultsFormat:
+      description: "How the dataset's results are stored: 'finite-volume' (VCell's\
+        \ finite volume solvers, and field data), 'chombo' (the Chombo embedded boundary\
+        \ solver), 'moving-boundary', 'comsol', or 'nonspatial' (ODE, stochastic,\
+        \ rule-based and Langevin batch results). A client must accept values it does\
+        \ not know."
+      enum:
+      - finite-volume
+      - chombo
+      - moving-boundary
+      - comsol
+      - nonspatial
+      type: string
     RunRequestKind:
       description: "What a run request asks for: start a new run, or stop a run; 'unknown'\
         \ for a request of a kind this server version does not know. A client must\
@@ -9893,6 +10237,24 @@ components:
       - VARIABLEDOMAIN_CONTOUR
       - VARIABLEDOMAIN_NONSPATIAL
       - VARIABLEDOMAIN_POINT
+      type: string
+    VariableKind:
+      description: "Where the variable's values live: on volume elements, membrane\
+        \ elements or contour elements; one value per volume, membrane or contour\
+        \ region; one value per time ('nonspatial'); at a point; from post-processing;\
+        \ or 'undetermined' for a function whose type could not be determined. A client\
+        \ must accept values it does not know."
+      enum:
+      - volume
+      - membrane
+      - contour
+      - volume-region
+      - membrane-region
+      - contour-region
+      - nonspatial
+      - point
+      - postprocessing
+      - undetermined
       type: string
     VariableMode:
       enum:

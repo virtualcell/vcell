@@ -11,6 +11,8 @@ import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jboss.resteasy.reactive.server.core.CurrentRequestManager;
+import org.jboss.resteasy.reactive.server.core.ResteasyReactiveRequestContext;
 import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.Problem;
 import org.vcell.api.dto.problem.ProblemType;
@@ -62,6 +64,10 @@ public class ProblemResponses {
         if (e instanceof ServiceUnavailableException su) {
             return withRetryAfter(of(su.type(), su.detail(), su.errors(), su.getCause()), su.retryAfterSeconds());
         }
+        if (e instanceof SignInRequiredException si) {
+            return Response.fromResponse(of(si.type(), si.detail(), si.errors(), si.getCause()))
+                    .header("WWW-Authenticate", SignInRequiredException.CHALLENGE).build();
+        }
         if (e instanceof ProblemException pe) {
             return of(pe.type(), pe.detail(), pe.errors(), pe.getCause(), pe.cursor());
         }
@@ -91,10 +97,27 @@ public class ProblemResponses {
         return forStatus(status, reasonPhrase, null);
     }
 
+    /**
+     * The problem for a framework status. A {@code 404} for a request that matched no endpoint is {@code about:blank}
+     * (run-control design P5-10): "no such endpoint here", which a client must be able to tell from the catalogue's
+     * {@code not-found}, "no such object", which endpoints answer themselves.
+     */
     private Problem forStatus(int status, String reasonPhrase, Throwable cause) {
         String requestId = requestId(routingContext);
         log(status, "status " + status, requestId, cause);
+        if (status == 404 && noEndpointMatched()) {
+            return ProblemMapper.aboutBlank(status, reasonPhrase, path(), requestId);
+        }
         return ProblemMapper.forStatus(status, reasonPhrase, path(), requestId);
+    }
+
+    /**
+     * True when the current request matched no JAX-RS resource method: routing found no class or method for its path,
+     * so RESTEasy Reactive answered {@code 404} itself. False outside a request.
+     */
+    static boolean noEndpointMatched() {
+        ResteasyReactiveRequestContext request = CurrentRequestManager.get();
+        return request != null && request.getTarget() == null;
     }
 
     static Response build(Problem problem) {
