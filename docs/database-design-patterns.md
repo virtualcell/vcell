@@ -1416,6 +1416,8 @@ SELECT (SELECT COUNT(*) FROM dba_tables  WHERE owner = 'VCELL' AND table_name = 
      + (SELECT COUNT(*) FROM dba_indexes WHERE owner = 'VCELL' AND index_name = 'ANNOUNCEMENT_SITE'
                                            AND table_name = 'VC_ANNOUNCEMENT' AND dropped = 'NO') AS remaining
   FROM dual;
+EXIT
+```
 
 ### AccessPolicy geometry and image lookups: **index check PENDING — no DDL proposed yet**
 
