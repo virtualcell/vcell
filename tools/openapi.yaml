@@ -87,8 +87,8 @@ paths:
         \ starts the jobs within seconds. Until it does, the simulation status is\
         \ START_REQUESTED. 409 when the run its status shows is active or a start\
         \ is already pending (simulation-running; for a never-started child that shows\
-        \ its parent's runs, also a start or stop pending on the parent), or when\
-        \ the parameter scan has more jobs than allowed (too-many-jobs)."
+        \ its parent's runs, also a start pending on the parent), or when the parameter\
+        \ scan has more jobs than allowed (too-many-jobs)."
       operationId: startSimulation
       parameters:
       - name: simID
@@ -2798,16 +2798,16 @@ paths:
         \ saying why) or 'cancelled' (a stop overtook it). Refused at once with 409\
         \ simulation-running while the latest run its status shows is active or a\
         \ start of it is already pending (for a simulation whose runs are another's,\
-        \ dataSimulationId in its status: also while a start or stop is pending on\
-        \ that one; the start is still recorded on the simulation named), and with\
-        \ 409 too-many-jobs when its scan has more jobs than a non-administrator may\
-        \ run. Do not repeat a start after a lost response: read the simulation's\
-        \ requests and runs instead. Only the simulation's owner may start it; an\
-        \ administrator who is not the owner, or another user who can read the simulation's\
-        \ results (through a public or group-shared document), gets 403 (forbidden),\
-        \ and a caller who cannot see it 404 (not-found). Requires a signed-in user\
-        \ with a linked VCell account: anonymous callers get 401 (not-authenticated),\
-        \ a login with no linked VCell account 403 (account-not-linked)."
+        \ dataSimulationId in its status: also while a start is pending on that one;\
+        \ the start is still recorded on the simulation named), and with 409 too-many-jobs\
+        \ when its scan has more jobs than a non-administrator may run. Do not repeat\
+        \ a start after a lost response: read the simulation's requests and runs instead.\
+        \ Only the simulation's owner may start it; an administrator who is not the\
+        \ owner, or another user who can read the simulation's results (through a\
+        \ public or group-shared document), gets 403 (forbidden), and a caller who\
+        \ cannot see it 404 (not-found). Requires a signed-in user with a linked VCell\
+        \ account: anonymous callers get 401 (not-authenticated), a login with no\
+        \ linked VCell account 403 (account-not-linked)."
       operationId: startSimulationRun
       parameters:
       - name: simulationId
@@ -2859,9 +2859,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         "409":
-          description: "Problem simulation-running (the run the status shows is active,\
-            \ or a request is pending) or too-many-jobs (the scan is over the per-scan\
-            \ limit)."
+          description: "Problem simulation-running (the simulation's latest run, or\
+            \ the run its status shows, is active, or a start is pending) or too-many-jobs\
+            \ (the scan is over the per-scan limit)."
           content:
             application/problem+json:
               schema:

@@ -91,7 +91,7 @@ public class SimulationRunsResource {
                     + "'rejected' (with a problem saying why) or 'cancelled' (a stop overtook it). Refused at once "
                     + "with 409 simulation-running while the latest run its status shows is active or a start of it is "
                     + "already pending (for a simulation whose runs are another's, dataSimulationId in its status: also "
-                    + "while a start or stop is pending on that one; the start is still recorded on the simulation "
+                    + "while a start is pending on that one; the start is still recorded on the simulation "
                     + "named), and with 409 too-many-jobs when its scan has more jobs than a "
                     + "non-administrator may run. Do not repeat a start after a lost response: read the simulation's "
                     + "requests and runs instead. Only the simulation's owner may start it; an administrator who is "
@@ -112,7 +112,8 @@ public class SimulationRunsResource {
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "404", description = "Problem not-found: no such simulation, or not one the caller can see.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
-    @APIResponse(responseCode = "409", description = "Problem simulation-running (the run the status shows is active, or a request is pending) "
+    @APIResponse(responseCode = "409", description = "Problem simulation-running (the simulation's latest run, or the run its status shows, is active, "
+            + "or a start is pending) "
             + "or too-many-jobs (the scan is over the per-scan limit).",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error.",

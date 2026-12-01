@@ -373,7 +373,7 @@ class SimulationResourceApi:
     ) -> List[StatusMessage]:
         """Start a simulation.
 
-        Records a start request and returns an empty list; the scheduler starts the jobs within seconds. Until it does, the simulation status is START_REQUESTED. 409 when the run its status shows is active or a start is already pending (simulation-running; for a never-started child that shows its parent's runs, also a start or stop pending on the parent), or when the parameter scan has more jobs than allowed (too-many-jobs).
+        Records a start request and returns an empty list; the scheduler starts the jobs within seconds. Until it does, the simulation status is START_REQUESTED. 409 when the run its status shows is active or a start is already pending (simulation-running; for a never-started child that shows its parent's runs, also a start pending on the parent), or when the parameter scan has more jobs than allowed (too-many-jobs).
 
         :param sim_id: (required)
         :type sim_id: str
@@ -446,7 +446,7 @@ class SimulationResourceApi:
     ) -> ApiResponse[List[StatusMessage]]:
         """Start a simulation.
 
-        Records a start request and returns an empty list; the scheduler starts the jobs within seconds. Until it does, the simulation status is START_REQUESTED. 409 when the run its status shows is active or a start is already pending (simulation-running; for a never-started child that shows its parent's runs, also a start or stop pending on the parent), or when the parameter scan has more jobs than allowed (too-many-jobs).
+        Records a start request and returns an empty list; the scheduler starts the jobs within seconds. Until it does, the simulation status is START_REQUESTED. 409 when the run its status shows is active or a start is already pending (simulation-running; for a never-started child that shows its parent's runs, also a start pending on the parent), or when the parameter scan has more jobs than allowed (too-many-jobs).
 
         :param sim_id: (required)
         :type sim_id: str
@@ -519,7 +519,7 @@ class SimulationResourceApi:
     ) -> RESTResponseType:
         """Start a simulation.
 
-        Records a start request and returns an empty list; the scheduler starts the jobs within seconds. Until it does, the simulation status is START_REQUESTED. 409 when the run its status shows is active or a start is already pending (simulation-running; for a never-started child that shows its parent's runs, also a start or stop pending on the parent), or when the parameter scan has more jobs than allowed (too-many-jobs).
+        Records a start request and returns an empty list; the scheduler starts the jobs within seconds. Until it does, the simulation status is START_REQUESTED. 409 when the run its status shows is active or a start is already pending (simulation-running; for a never-started child that shows its parent's runs, also a start pending on the parent), or when the parameter scan has more jobs than allowed (too-many-jobs).
 
         :param sim_id: (required)
         :type sim_id: str
