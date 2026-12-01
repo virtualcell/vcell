@@ -1,14 +1,14 @@
 # API v2: the hosted 3D field viewer (design)
 
-Status: **proposed 2026-12-01**, not decided. Nothing here is built. It answers plan §7
-([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md)) and designs the viewer's data layer. §9 lists
-every decision with a recommended default.
+Status: **decided 2026-12-01** (lead architect: the §9.1 defaults HV-1 to HV-17, as recommended, which decides plan §7
+([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md)): option C). Nothing here is built yet. It designs
+the viewer's data layer. §9 lists every decision.
 
 **The recommendation: one viewer, one protocol, two servers.**
 
 - **One protocol.** The viewer (`webapp-viewer/`) speaks only `/api/v2/data/...`: the general data groups (dataset
   `info`, [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md), decided; mesh, field values and
-  particles, [`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md), PR #2371, proposed) and the
+  particles, [`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md), PR #2371, decided) and the
   time-series group's two compute resources (`time-series`, `region-statistics`,
   [`api-v1-plan-timeseries.md`](api-v1-plan-timeseries.md), P-1 to P-5 decided), with one additive point variant for
   kymographs (§4). This is plan §7.2 **option C**, with the compute under the same data-area shapes.
@@ -256,29 +256,29 @@ follows the release plan (plan §5.1) and DM-22: anonymous hosted viewing on pro
 
 ## 9. Decisions
 
-### 9.1 Recommended defaults
+### 9.1 Decisions (recommended defaults, decided by the lead architect 2026-12-01)
 
-| # | Decision | Default | Why |
-|---|---|---|---|
-| HV-1 | Plan §7.2 option | **C**: general data groups + the time-series group's compute, one protocol on two servers. **A rejected**: a viewer-only resource family duplicates the data groups, keeps JSON points-and-cells, and puts grid building in rest pods; its one strength (one implementation of sampling) is kept by moving that code to vcell-core. **B rejected as pure**: series and kymographs in the browser need every saved block shipped (§2), and FEniCSx functions need the MathDescription. **D rejected for now, spike kept** (`tools/geometry-server/`): no slicing or volume work, Python VTK on the read path, 2-4 s per field (`docs/3d-renderer-design.md`); revisit only for a light preview product (thumbnails of published models) | §2's volume and CPU arguments; the settled renderer decision (`salad-3d-renderer-design.md` §8.13) |
-| HV-2 | Compute endpoints | TS's `time-series` and `region-statistics`, plus an additive `path` point variant; **no** viewer-only endpoints, **no** standalone locate | TS P-3 already folds kymographs into time series; P-1's echo is the locate result |
-| HV-3 | Values outside the domain in series | missing, with per-point status; `raw` dropped | style §2.3, FM-5; the raw view only served a desktop cross-check, now a Java test |
-| HV-4 | Grid construction | in the browser: a JS port of `CartesianMeshMapping`, golden-tested exactly; not `vtkThreshold` on labels | exact parity with today's grids and the smoothing golden; threshold cells differ at domain edges and would need a new golden |
-| HV-5 | Body-fitted meshes | an additive `unstructured` `MeshKind` (#2371 FM-3): `points` (float64 x,y,z) and `cells` (VTK connectivity, offsets, types) tables; `location` (`cell`/`point`) on field values; ALE coordinates per time | one representation for FEniCSx, MovingBoundary, Chombo; it is what the viewer already draws |
-| HV-6 | FEniCSx (DM Q-2) | `info` describes bundles (meshes per segment, `location: point`); no raw bundle file access in v2; saved functions evaluated server-side from the stored MathDescription, cached per simulation | one `info` for every dataset; the bundle layout stays a writer detail; TS P-5.1 |
-| HV-7 | VTU families remotely | deferred to R5, built in memory, never via D21's file writes; the hosted viewer says "open in VCell" until then | FM-8, FM-9; read-only data pods (DM-18 stage B) |
-| HV-8 | Local credential | per-start random token in the URL fragment, `Bearer` header, loopback `Host` check, no wildcard CORS on v2 routes | the v2 routes carry the user's data; a credential costs one header |
-| HV-9 | Old local routes | kept until V2, removed one release later | page and server ship together |
-| HV-10 | Hosting | webapp nginx, `/viewer/`, same origin; wasm immutable-cached | no CORS; no Angular build cost |
-| HV-11 | Remote sign-in | auth0-spa-js PKCE with the webapp's SPA client; anonymous by default | the Swagger UI precedent; one Auth0 callback added |
-| HV-12 | Desktop and remote runs | the desktop keeps opening its loopback viewer for remote runs | no browser sign-in from the desktop; the facade already reaches v2 |
-| HV-13 | Wire format | Arrow for arrays (FM-1), JSON otherwise; `apache-arrow` JS vendored | the same bytes as every other v2 client |
-| HV-14 | Live runs | poll `info` with `If-None-Match` while run-control's `run-status` says running; the local server serves that one path | no viewer-specific status; replaces FEniCSx `status` in `/info` (FBV:663) |
-| HV-15 | Run title | a `title` URL parameter from the launcher, shown as text; else the simulation id | names are core data the data area does not carry |
-| HV-16 | Agreement check | one golden set, two tests (vcell-client, vcell-rest), explicit `unsupported` entries | the two servers run in different CI jobs; goldens make drift a diff |
-| HV-17 | `429` type | new catalogue entry `too-many-requests` (429) | style §8.3 requires 429; the catalogue has none |
+| # | Decision | Default | Why | Status |
+|---|---|---|---|---|
+| HV-1 | Plan §7.2 option | **C**: general data groups + the time-series group's compute, one protocol on two servers. **A rejected**: a viewer-only resource family duplicates the data groups, keeps JSON points-and-cells, and puts grid building in rest pods; its one strength (one implementation of sampling) is kept by moving that code to vcell-core. **B rejected as pure**: series and kymographs in the browser need every saved block shipped (§2), and FEniCSx functions need the MathDescription. **D rejected for now, spike kept** (`tools/geometry-server/`): no slicing or volume work, Python VTK on the read path, 2-4 s per field (`docs/3d-renderer-design.md`); revisit only for a light preview product (thumbnails of published models) | §2's volume and CPU arguments; the settled renderer decision (`salad-3d-renderer-design.md` §8.13) | decided (default) |
+| HV-2 | Compute endpoints | TS's `time-series` and `region-statistics`, plus an additive `path` point variant; **no** viewer-only endpoints, **no** standalone locate | TS P-3 already folds kymographs into time series; P-1's echo is the locate result | decided (default) |
+| HV-3 | Values outside the domain in series | missing, with per-point status; `raw` dropped | style §2.3, FM-5; the raw view only served a desktop cross-check, now a Java test | decided (default) |
+| HV-4 | Grid construction | in the browser: a JS port of `CartesianMeshMapping`, golden-tested exactly; not `vtkThreshold` on labels | exact parity with today's grids and the smoothing golden; threshold cells differ at domain edges and would need a new golden | decided (default) |
+| HV-5 | Body-fitted meshes | an additive `unstructured` `MeshKind` (#2371 FM-3): `points` (float64 x,y,z) and `cells` (VTK connectivity, offsets, types) tables; `location` (`cell`/`point`) on field values; ALE coordinates per time | one representation for FEniCSx, MovingBoundary, Chombo; it is what the viewer already draws | decided (default) |
+| HV-6 | FEniCSx (DM Q-2) | `info` describes bundles (meshes per segment, `location: point`); no raw bundle file access in v2; saved functions evaluated server-side from the stored MathDescription, cached per simulation | one `info` for every dataset; the bundle layout stays a writer detail; TS P-5.1 | decided (default) |
+| HV-7 | VTU families remotely | deferred to R5, built in memory, never via D21's file writes; the hosted viewer says "open in VCell" until then | FM-8, FM-9; read-only data pods (DM-18 stage B) | decided (default) |
+| HV-8 | Local credential | per-start random token in the URL fragment, `Bearer` header, loopback `Host` check, no wildcard CORS on v2 routes | the v2 routes carry the user's data; a credential costs one header | decided (default) |
+| HV-9 | Old local routes | kept until V2, removed one release later | page and server ship together | decided (default) |
+| HV-10 | Hosting | webapp nginx, `/viewer/`, same origin; wasm immutable-cached | no CORS; no Angular build cost | decided (default) |
+| HV-11 | Remote sign-in | auth0-spa-js PKCE with the webapp's SPA client; anonymous by default | the Swagger UI precedent; one Auth0 callback added | decided (default) |
+| HV-12 | Desktop and remote runs | the desktop keeps opening its loopback viewer for remote runs | no browser sign-in from the desktop; the facade already reaches v2 | decided (default) |
+| HV-13 | Wire format | Arrow for arrays (FM-1), JSON otherwise; `apache-arrow` JS vendored | the same bytes as every other v2 client | decided (default) |
+| HV-14 | Live runs | poll `info` with `If-None-Match` while run-control's `run-status` says running; the local server serves that one path | no viewer-specific status; replaces FEniCSx `status` in `/info` (FBV:663) | decided (default) |
+| HV-15 | Run title | a `title` URL parameter from the launcher, shown as text; else the simulation id | names are core data the data area does not carry | decided (default) |
+| HV-16 | Agreement check | one golden set, two tests (vcell-client, vcell-rest), explicit `unsupported` entries | the two servers run in different CI jobs; goldens make drift a diff | decided (default) |
+| HV-17 | `429` type | new catalogue entry `too-many-requests` (429) | style §8.3 requires 429; the catalogue has none | decided (default) |
 
 ### 9.2 Open questions
 
-None without a default. HV-1 is the plan §7 decision; HV-6 answers the dataset-metadata design's Q-2; HV-5 and HV-7
-extend #2371's FM-3 and FM-9, and should be decided with it or right after.
+None without a default. HV-1 is the plan §7 decision (option C); HV-6 answers the dataset-metadata design's Q-2; HV-5
+and HV-7 extend #2371's FM-3 and FM-9 and were decided together with them, 2026-12-01.
