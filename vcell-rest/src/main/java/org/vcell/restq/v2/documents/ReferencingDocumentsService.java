@@ -203,7 +203,7 @@ public class ReferencingDocumentsService {
                 ? cursorCodec.seal(ReferencingDocumentQueryMapper.encodeCursor(new ReferencingDocumentQueryMapper.Position(
                 after.savedAt(), after.documentId(), after.applicationId())), context(target, key))
                 : null;
-        return new ReferencingDocumentPage(List.copyOf(items), nextCursor, hasUnlinked, entitled ? unreadable : null);
+        return ReferencingDocumentMapper.page(items, nextCursor, hasUnlinked, entitled ? unreadable : null);
     }
 
     private interface Read<T> {

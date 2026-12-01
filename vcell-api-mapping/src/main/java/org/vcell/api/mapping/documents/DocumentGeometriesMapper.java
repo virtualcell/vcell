@@ -1,6 +1,7 @@
 package org.vcell.api.mapping.documents;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -52,6 +53,24 @@ public final class DocumentGeometriesMapper {
                 }
             }
         }
+        return new DocumentGeometries(List.copyOf(list));
+    }
+
+    /** One application's (or a MathModel's, {@code applicationName} null) geometry, as the server reads its links. */
+    public record GeometryLink(String applicationName, KeyValue geometryKey, String geometryName, int dimension) {
+    }
+
+    /**
+     * Domain to wire from a version's links alone, when it has no usable stored child summary: the spatial ones
+     * (dimension 1 to 3), by application name.
+     */
+    public static DocumentGeometries fromLinks(List<GeometryLink> links) {
+        List<DocumentGeometry> list = new ArrayList<>();
+        links.stream()
+                .filter(l -> l.dimension() > 0)
+                .sorted(Comparator.comparing(GeometryLink::applicationName, Comparator.nullsFirst(Comparator.naturalOrder())))
+                .forEach(l -> list.add(new DocumentGeometry(l.applicationName(), l.geometryKey().toString(),
+                        l.geometryName(), l.dimension())));
         return new DocumentGeometries(List.copyOf(list));
     }
 

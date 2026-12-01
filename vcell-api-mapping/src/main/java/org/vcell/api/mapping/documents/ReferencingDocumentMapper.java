@@ -60,6 +60,17 @@ public final class ReferencingDocumentMapper {
         return new ReferencingDocumentPage(rows, null, hasUnlinkedReferences(family, rows, fieldData), null);
     }
 
+    /**
+     * Domain to wire: one page of the server's reference list (design §2.8).
+     *
+     * @param hasUnlinkedReferences null when the caller is not given it (not the owner or an administrator)
+     * @param unreadableCount       null when the caller is not given it
+     */
+    public static ReferencingDocumentPage page(List<ReferencingDocument> items, String nextCursor,
+                                               Boolean hasUnlinkedReferences, Integer unreadableCount) {
+        return new ReferencingDocumentPage(List.copyOf(items), nextCursor, hasUnlinkedReferences, unreadableCount);
+    }
+
     /** Domain to wire: the rows of a reference graph, unique, newest first. Null or no dependants is no row. */
     public static List<ReferencingDocument> toDto(VersionableFamily family) {
         if (family == null || !family.bDependants()) {

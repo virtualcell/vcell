@@ -2,8 +2,6 @@ package org.vcell.restq.v2.documents;
 
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,7 +15,6 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.vcell.access.AccessPolicy;
 import org.vcell.api.dto.documents.DocumentGeometries;
-import org.vcell.api.dto.documents.DocumentGeometry;
 import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.api.mapping.documents.DocumentGeometriesMapper;
@@ -116,15 +113,12 @@ public class DocumentGeometriesService {
         });
     }
 
-    /** The spatial links, by application name (a MathModel's single link has none). */
+    /** The spatial links, by application name (a MathModel's single link has none); built by the mapper. */
     static DocumentGeometries fromLinks(List<Link> links) {
-        List<DocumentGeometry> list = new ArrayList<>();
-        links.stream()
-                .filter(l -> l.dimension() > 0)
-                .sorted(Comparator.comparing(Link::applicationName, Comparator.nullsFirst(Comparator.naturalOrder())))
-                .forEach(l -> list.add(new DocumentGeometry(l.applicationName(), l.geometryKey().toString(),
-                        l.geometryName(), l.dimension())));
-        return new DocumentGeometries(List.copyOf(list));
+        return DocumentGeometriesMapper.fromLinks(links.stream()
+                .map(l -> new DocumentGeometriesMapper.GeometryLink(l.applicationName(), l.geometryKey(), l.geometryName(),
+                        l.dimension()))
+                .toList());
     }
 
     private interface Read<T> {
