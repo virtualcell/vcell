@@ -16,6 +16,94 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 _(Release-manager scratchpad. Populated at release-cut time.)_
 
+## [8.3.7.03] - 2026-12-01
+
+**Highlights.** Curators: publishing a publication's models through the website or `/api/v1` now requires each
+model version to be archived and shared with everyone by its owner first. Publishing no longer makes a model public,
+and if any selected model is not ready, nothing is published and the message lists what each one lacks. The
+`/api/v2` run control is now complete and switched on for dev: the server lists the `simulations.runs` feature group
+in `GET /api/v2/capabilities`, and adds a per-user event feed, a site announcement, and export progress in that
+feed. On dev this switches pyvcell `main` to the v2 run control, and a desktop client built from 8.3.7.02 on
+(which carries the step 8a facade, #2341) starts, stops and follows simulations through `/api/v2` instead of the RPC
+calls. Owners can also read and archive their BioModels and MathModels through new `/api/v2` curation endpoints.
+
+### Added
+- `/api/v2` events: `GET /api/v2/users/me/events` (`listMyEvents`, tag `Users & accounts`) returns the signed-in
+  user's events after a cursor, oldest first: `simulation-job` and `export-job` events for their own simulations and
+  exports, and `announcement` events sent to every user, of this site only. Start without `after` to get a cursor at
+  the head of the log, then poll with each answer's `nextCursor`; `hasMore` asks for an immediate re-poll. `limit`
+  defaults to 500, at most 1000. Events are held back for a 5 s settle window, so a cursor never passes an event
+  that may still commit. A cursor older than the retention (about a day) answers `410 cursor-expired` with a head
+  cursor in the new `Problem.cursor` member, to re-read and continue from. (#2340)
+- `/api/v2` announcement: `GET /api/v2/announcement` (`getAnnouncement`, tag `Server`, anyone, sign-in optional; 404
+  when there is none) and `PUT`/`DELETE /api/v2/admin/announcement` (`replaceAnnouncement`, `deleteAnnouncement`, tag
+  `Admin`, administrators from the database only). One announcement per site, at most 1,000 characters; every change
+  is also an `announcement` event to every user. Stored in the new `vc_announcement` table. (#2340)
+- Export event writer: each export event is also written to the event log as an `export-job` event for the user who
+  requested the export, with progress limited to one event per job every 10 s. The existing export status channel is
+  unchanged, and a failed write never fails the export. (#2340)
+- `GET /api/v2/capabilities` lists the `simulations.runs` feature group: run control, run status, job lists, events
+  and the announcement, switched to together. Clients that check it, pyvcell `main` (pyvcell #76) and the desktop's
+  v2 `SimulationController` facade from 8.3.7.02 (#2341), now use `/api/v2` against dev. (#2340)
+- `/api/v2` curation: `GET` and `PUT /api/v2/biomodels/{bioModelId}/curation-status` and
+  `/api/v2/mathmodels/{mathModelId}/curation-status` (tags `BioModels`, `MathModels`; feature group
+  `documents.curation`). Anyone who can read the version may `GET` its state (`current`, `archived`, `published`;
+  sign-in optional). Only the owner may `PUT`: the same state is a `200` no-op, `current` → `archived` archives the
+  version, and `published` or any step back is refused with `409 curation-transition`, whose detail points to the
+  publication workflow. A reader who is not the owner gets `403`, administrators included; anyone else `404`.
+  (#2351)
+- vcell-rest: `/api/v2` groundwork with no endpoint yet. The dataset store for the coming data endpoints, with a
+  bounded storage worker pool that answers `503` with `Retry-After: 30` when storage stalls (`vcell.api.data.*`), a
+  `DatasetInfo` cache, and a `simulation-storage` readiness check of primary storage on pods that serve the `data`
+  area (#2345). `AccessPolicy` read rules for geometries and images, reached through a readable BioModel or MathModel
+  version as the legacy server does (#2350).
+
+### Changed
+- **Curator publish, v1 and v0 (breaking for curators).** `PUT /api/v1/publications/{id}/publish` and the legacy v0
+  publication page now publish a model version only if it is linked to the publication, archived (or already
+  published) and public. Publishing never makes a version public; private and shared versions are refused and keep
+  their access. If any version is refused, nothing is published and the answer is `409` (`exceptionType`
+  `PublishRefusedException`) with a message listing every refused version and what it lacks; this also applies when
+  a version is made private or un-archived while the publish runs. A caller without `publicationEditors` gets `403`
+  and an unknown publication `404`, both previously `500`. The webapp's publication editor no longer says publishing
+  makes models public, and keeps a refusal on screen until dismissed. (#2353)
+- RPC sharing calls (`groupSetPrivate`, `groupSetPublic`, `groupAddUser`, `groupRemoveUser`) refuse to change the
+  access of a version that a curator has just published, instead of changing it after the publish. (#2353)
+- `DbDriver.curate`: the archive's update is now conditional on the curation state it read, so a concurrent publish is
+  no longer overwritten back to archived; the losing archive fails and changes nothing. This also applies to the RPC
+  `curate` call. (#2351)
+- vcell-rest v1 error handling: every `409` answer is logged at INFO without a stack trace, as an expected outcome rather than an error. (#2353)
+- Database: `vc_announcement` (one row per site) was created on the shared database on 2026-12-01; `SQLCreateAllTables`
+  and `init.sql` declare it. The indexes the geometry and image read rules use already existed on prod, so no DDL
+  was needed for them. The three of them that were not declared, `vc_bmsimcont_simcontextref`,
+  `vc_simcontext_geometryref` and `vc_mathmodel_mathref`, are now declared in `SQLCreateAllTables` and `init.sql`
+  under prod's names. Nothing is left to apply when this release is deployed. (#2340, #2350, #2354)
+
+### Changed (build and CI)
+- Docs: review round 6 corrections across the API v2 migration plan, Phase 4 and run-control designs, style guide,
+  manifest and RPC inventory (#2349); the `vc_announcement` DDL recorded as applied and the geometry/image index check
+  as done, with no DDL needed (#2354).
+
+### Notes for API consumers
+- **Behaviour change in `/api/v1/publications/{id}/publish`** (`publishBioModels`, label `api-breaking-change`): every
+  version must be linked to the publication, archived and public, or the whole request is refused with `409`; it no
+  longer changes a version's access. Non-curators get `403` instead of `500`, an unknown publication `404`. Only the
+  operation's description and a new `409` response changed in the spec; the generated clients were regenerated.
+  (#2353)
+- `simulations.runs` is now listed in `GET /api/v2/capabilities` on dev. The run-control endpoints introduced in
+  8.3.7.01 (`startSimulationRun`, `stopSimulationRun`, `getSimulationRunRequest`, `getSimulationRun`,
+  `getSimulationRunStatus`, the document run-status views and the job lists) are part of it, together with the new
+  `listMyEvents`, `getAnnouncement`, `replaceAnnouncement` and `deleteAnnouncement`. A client that switches on the
+  group uses all of them.
+- New `/api/v2` endpoints in feature group `documents.curation`: `getBioModelCurationStatus`,
+  `replaceBioModelCurationStatus`, `getMathModelCurationStatus`, `replaceMathModelCurationStatus`, with schemas
+  `CurationStatus` and `CurationState`.
+- New schemas: `Event` (a `oneOf` on `type`: `simulation-job`, `export-job`, `announcement`; ignore types you do not
+  know), `EventPage`, `SimulationJobEvent`, `ExportJobEvent`, `ExportJobState`, `AnnouncementEvent` and
+  `Announcement`. `Problem` gains an optional `cursor` member, set only on `410 cursor-expired`.
+- The generated Java, Python and Angular clients include all of the above. No `/api/v1/` schema changes in this
+  build other than the `publishBioModels` description and its `409` response.
+
 ## [8.3.7.02] - 2026-12-01
 
 **Highlights.** vcell-rest now runs in America/New_York, like every other VCell pod. Before this release the vcell-rest

@@ -227,6 +227,10 @@ private static void destroyAndRecreateTables(ConnectionFactory conFactory, KeyFa
 					// job queries: own jobs by owner, administrators' page by submit date
 					createIndex(con,"vc_simulation_ownerref",SimulationTable.table,SimulationTable.table.ownerRef, dbSyntax);
 					createIndex(con,"simjob_submit_id",SimulationJobTable.table,new Field[]{SimulationJobTable.table.submitDate,SimulationJobTable.table.id}, dbSyntax);
+					// geometry and image reachability (AccessPolicy.canReadGeometry / canReadImage; prod has them, checked 2026-12-01)
+					createIndex(con,"vc_bmsimcont_simcontextref",BioModelSimContextLinkTable.table,BioModelSimContextLinkTable.table.simContextRef, dbSyntax);
+					createIndex(con,"vc_simcontext_geometryref",SimContextTable.table,SimContextTable.table.geometryRef, dbSyntax);
+					createIndex(con,"vc_mathmodel_mathref",MathModelTable.table,MathModelTable.table.mathRef, dbSyntax);
 					for (String indexSql : SimRunRequestTable.table.getCreateIndexSQL()){
 						try (Statement indexStmt = con.createStatement()){
 							indexStmt.executeUpdate(indexSql);
@@ -450,6 +454,9 @@ public static void writeScript(DatabaseSyntax dbSyntax, boolean bootstrapData, W
 	scriptWriter.write(getCreateIndexSQL("vc_mathmodelsim_mathmodelref", MathModelSimulationLinkTable.table, MathModelSimulationLinkTable.table.mathModelRef) + ";\n");
 	scriptWriter.write(getCreateIndexSQL("vc_simulation_ownerref", SimulationTable.table, SimulationTable.table.ownerRef) + ";\n");
 	scriptWriter.write(getCreateIndexSQL("simjob_submit_id", SimulationJobTable.table, SimulationJobTable.table.submitDate, SimulationJobTable.table.id) + ";\n");
+	scriptWriter.write(getCreateIndexSQL("vc_bmsimcont_simcontextref", BioModelSimContextLinkTable.table, BioModelSimContextLinkTable.table.simContextRef) + ";\n");
+	scriptWriter.write(getCreateIndexSQL("vc_simcontext_geometryref", SimContextTable.table, SimContextTable.table.geometryRef) + ";\n");
+	scriptWriter.write(getCreateIndexSQL("vc_mathmodel_mathref", MathModelTable.table, MathModelTable.table.mathRef) + ";\n");
 	for (String indexSql : SimRunRequestTable.table.getCreateIndexSQL()) {
 		scriptWriter.write(indexSql + ";\n");
 	}
