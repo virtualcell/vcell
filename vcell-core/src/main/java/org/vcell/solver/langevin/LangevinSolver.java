@@ -34,6 +34,8 @@ public class LangevinSolver extends SimpleCompiledSolver {
 
 	private static final Logger lg = LogManager.getLogger(LangevinSolver.class);
 
+	// the estimated total duration of the run in seconds, from the solver's last progress message (solver 1.4.18+); 0 = unknown
+	private int estimatedTotalTimeSec = 0;
 
 	public LangevinSolver(SimulationTask simTask, File directory, boolean bMsging) throws SolverException {
 		super(simTask, directory, bMsging);
@@ -41,6 +43,10 @@ public class LangevinSolver extends SimpleCompiledSolver {
 
 	public void cleanup() {
     }
+
+	public int getEstimatedTotalTimeSec() {
+		return estimatedTotalTimeSec;
+	}
 
 
 	/**
@@ -54,13 +60,21 @@ public class LangevinSolver extends SimpleCompiledSolver {
 		String SEPARATOR = ":";
 		String DATA_PREFIX = "data:";
 		String PROGRESS_PREFIX = "progress:";
+		String ESTIMATED_TIME_PREFIX = "estimatedTotalTime:";
 		if (message.startsWith(DATA_PREFIX)) {
 			double timepoint = Double.parseDouble(message.substring(message.lastIndexOf(SEPARATOR) + 1));
 			setCurrentTime(timepoint);
 			return new ApplicationMessage(ApplicationMessage.DATA_MESSAGE, getProgress(), timepoint, null, message);
 		} else if (message.startsWith(PROGRESS_PREFIX)) {
-			String progressString = message.substring(message.lastIndexOf(SEPARATOR) + 1, message.indexOf("%"));
+			// "progress:45.1%" or, since solver 1.4.18, "progress:45.1%,estimatedTotalTime:120s"
+			// the progress is between the prefix and the "%" (lastIndexOf(":") would find the estimate's colon)
+			String progressString = message.substring(PROGRESS_PREFIX.length(), message.indexOf("%"));
 			double progress = Double.parseDouble(progressString) / 100.0;
+			int estimateIndex = message.indexOf(ESTIMATED_TIME_PREFIX);
+			if (estimateIndex >= 0 && message.endsWith("s")) {		// "s" = seconds, the unit the solver prints
+				String estimateString = message.substring(estimateIndex + ESTIMATED_TIME_PREFIX.length(), message.length() - 1);
+				estimatedTotalTimeSec = Integer.parseInt(estimateString);
+			}
 			// double startTime =
 			// getSimulation().getSolverTaskDescription().getTimeBounds().getStartingTime();
 			// double endTime =
