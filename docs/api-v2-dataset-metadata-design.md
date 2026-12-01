@@ -633,7 +633,14 @@ compared with `info` mapped back by the desktop's mapper:
   - **Count 2: not yet run.** It needs a simulation storage root, which the workstation does not mount; run it from a
     host that mounts `/simdata` (for example a data or rest pod's node) with `VCELL_DEVDB_COUNTS=1`
     `VCELL_DEVDB_SIMDATA=/simdata` (class javadoc of `DevDatabaseCountsTest`). It is DM-7's own count, so step 6 still
-    waits for it.
+    waits for it. Its three categories do not weigh the same (lead architect, 2026-12-01):
+    - **"no vc_simulation row": orphaned data, reported for information only, not a gate.** Results files whose
+      simulation the database no longer indexes are to be **removed, not made accessible**: `404` is the correct
+      answer, and the cleanup belongs to `vcell-admin result-set-crawler` (`org.vcell.admin.cli.sim.ResultSetCrawler`,
+      which keeps a `SimID_<key>_*` file only when `<key>` is one of the directory owner's `vc_simulation` rows or field
+      data, and reports the rest, or deletes it with `--remove`), not to the endpoint.
+    - **"no vc_simulationjob row"** and **"latest job row without hasData"**: a simulation the database indexes whose
+      results DM-7 would hide behind `no-results`. **These two gate step 6.**
 - Java, Python and TypeScript clients regenerated; `mvn compile test-compile -pl vcell-rest -am`; webapp-ng
   builds; pyvcell `make check`.
 - Facade tests mirroring `LocalUserMetaDbServerMessagingPreferencesTest`: v2 path, capability from
@@ -655,7 +662,7 @@ compared with `info` mapped back by the desktop's mapper:
 | DM-4 | Functions | stored functions only; no `OutputContext` on `GET`; the desktop appends its own | D-9; one `.functions` file per job is the only per-dataset truth (§2.6) |
 | DM-5 | D23 VTU variable lists | moved to the Mesh group (D-7); RPC kept | computed from the mesh; its extra fields belong to the VTU representation |
 | DM-6 | D25 | existence in `info`; content in Bulk results | content is result data |
-| DM-7 | Before storage | job row with `hasData`, else `404 no-results` | #1967: 904 of 907 crawled simulations had no data. Datasets with files but no row are counted first, and the counts recorded before step 6 exposes the endpoint (§6.4). 2026-12-01: count 1 recorded (no cross-owner parents); count 2, the one DM-7 rests on, not yet run (needs `/simdata`) |
+| DM-7 | Before storage | job row with `hasData`, else `404 no-results` | #1967: 904 of 907 crawled simulations had no data. Datasets with files but no row are counted first, and the counts recorded before step 6 exposes the endpoint (§6.4). 2026-12-01: count 1 recorded (no cross-owner parents); count 2, the one DM-7 rests on, not yet run (needs `/simdata`). Of count 2's categories, only a `vc_simulation` row with no job row, or with a latest job row lacking `hasData`, bears on DM-7; files with no `vc_simulation` row are orphaned data, correctly `404`, removed by `vcell-admin result-set-crawler` (lead architect, 2026-12-01), reported for information only |
 | DM-8 | "Not run yet" | new problem type `no-results` (404) | lets clients tell it from `not-found` |
 | DM-9 | Storage stall | bounded worker pool + timeout → `503` + `Retry-After` | a hard-mounted NFS stall cannot be interrupted (`c74bd5d23f`); it is transient by construction |
 | DM-10 | How data is reached | in-process `DataSetControllerImpl` in pods serving the data area | already done by the exporter and `FieldDataService`; no JMS from vcell-rest |
