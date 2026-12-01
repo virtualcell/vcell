@@ -77,6 +77,7 @@ docs/SPECIALCLAIM.md
 docs/SampledCurve.md
 docs/SchedulerStatus.md
 docs/ServerApi.md
+docs/SimulationDataApi.md
 docs/SimulationExecutionStatusRecord.md
 docs/SimulationJobStatusRecord.md
 docs/SimulationMessage.md
@@ -138,6 +139,7 @@ src/main/java/org/vcell/restclient/api/MathModelResourceApi.java
 src/main/java/org/vcell/restclient/api/OptimizationResourceApi.java
 src/main/java/org/vcell/restclient/api/PublicationResourceApi.java
 src/main/java/org/vcell/restclient/api/ServerApi.java
+src/main/java/org/vcell/restclient/api/SimulationDataApi.java
 src/main/java/org/vcell/restclient/api/SimulationResourceApi.java
 src/main/java/org/vcell/restclient/api/SimulationsApi.java
 src/main/java/org/vcell/restclient/api/SolverResourceApi.java
@@ -246,5 +248,6 @@ src/main/java/org/vcell/restclient/model/VcelloptStatus.java
 src/main/java/org/vcell/restclient/model/VersionRep.java
 src/test/java/org/vcell/restclient/api/AdminApiTest.java
 src/test/java/org/vcell/restclient/api/ServerApiTest.java
+src/test/java/org/vcell/restclient/api/SimulationDataApiTest.java
 src/test/java/org/vcell/restclient/api/SimulationsApiTest.java
 src/test/java/org/vcell/restclient/api/UsersAccountsApiTest.java

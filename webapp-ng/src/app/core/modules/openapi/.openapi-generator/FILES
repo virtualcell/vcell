@@ -24,6 +24,8 @@ api/publication-resource.service.ts
 api/publication-resource.serviceInterface.ts
 api/server.service.ts
 api/server.serviceInterface.ts
+api/simulation-data.service.ts
+api/simulation-data.serviceInterface.ts
 api/simulation-resource.service.ts
 api/simulation-resource.serviceInterface.ts
 api/simulations.service.ts
@@ -45,6 +47,8 @@ index.ts
 model/acces-token-representation-record.ts
 model/analytic-curve.ts
 model/annotated-function-dto.ts
+model/announcement-event.ts
+model/announcement.ts
 model/application-info.ts
 model/batch-system-type.ts
 model/bio-model-child-summary.ts
@@ -63,10 +67,17 @@ model/copasi-optimization-parameter.ts
 model/curve-selection-info.ts
 model/curve.ts
 model/data-identifier.ts
+model/dataset-info.ts
+model/dataset-outputs.ts
+model/dataset-variable.ts
 model/detailed-state.ts
 model/document-link.ts
 model/domain.ts
+model/event-page.ts
+model/event.ts
 model/export-event.ts
+model/export-job-event.ts
+model/export-job-state.ts
 model/export-progress-type.ts
 model/exportable-data-type.ts
 model/extent.ts
@@ -77,6 +88,7 @@ model/field-data-shape.ts
 model/field-data.ts
 model/field-error.ts
 model/function-category.ts
+model/function-origin.ts
 model/geometry-mode.ts
 model/geometry-spec-dto.ts
 model/geometry-summary.ts
@@ -112,11 +124,13 @@ model/publication.ts
 model/publish-models-request.ts
 model/reference-variable-reference-variable-type.ts
 model/reference-variable.ts
+model/results-format.ts
 model/run-request-kind.ts
 model/run-request-state.ts
 model/sampled-curve.ts
 model/scheduler-status.ts
 model/simulation-execution-status-record.ts
+model/simulation-job-event.ts
 model/simulation-job-page.ts
 model/simulation-job-status-record.ts
 model/simulation-job-summary.ts
@@ -149,6 +163,7 @@ model/user-rep.ts
 model/user.ts
 model/v-cell-http-error.ts
 model/variable-domain.ts
+model/variable-kind.ts
 model/variable-mode.ts
 model/variable-specs.ts
 model/variable-type.ts
