@@ -364,6 +364,13 @@ Controls who can read/modify a record:
 - `GroupAccess.GROUPACCESS_NONE` (groupid=1) — private, owner only
 - Other groupid values — shared with a specific group
 
+A group is a set of `vc_group` rows `(groupid, userRef, isHiddenFromOwner, groupMemberHash)`, shared between
+documents and never edited. A sharing change (`DbDriver.groupAddUser`, `groupRemoveUser`) reuses a group only when
+its member rows match the new member set exactly, hidden flags included (`DbDriver.findGroupWithExactMembers`, bind
+parameters); otherwise it inserts a new group. `groupMemberHash` (a CRC32 of the members) only narrows the search.
+`vc_group` has no declared index on `groupMemberHash` (only `grp_grpid` on `groupid`), so the lookup scans the table.
+Tests: `GroupExactMembersSqlTest` (Oracle_IT, Oracle and PostgreSQL), `SharingGroupReuseTest` (vcell-rest).
+
 Enforced in SELECT queries via `DatabasePolicySQL.enforceOwnershipSelect()`.
 
 `/api/v2` decides reads with `org.vcell.access.AccessPolicy` (vcell-server; style guide §10.2-§10.4, §10.7)

@@ -2133,24 +2133,27 @@ public abstract class DbDriver {
             newHash = GroupAccess.calculateHash(kvArr, hiddenArr);
         }
         //
-        BigDecimal updatedGroupID = null;
-        //
-        // See if the newly calculated hash is present in the database GroupTable
-        // indicating a group we can reuse by reference
-        //
-        String sql = "SELECT groupid FROM " + GroupTable.table.getTableName() + " WHERE groupMemberHash = " + newHash.toString();
-        java.sql.Statement stmt = con.createStatement();
-        try {
-            java.sql.ResultSet rset = stmt.executeQuery(sql);
-            if(rset.next()){ //There may be more than one, just get the first, all have the same groupid and hash
-                //Group already exists,Re-Use the groupid, we don't have to make a new group
-                updatedGroupID = rset.getBigDecimal(GroupTable.table.groupid.toString());
+        // the new member set: userAddToGroup plus the current members (the rows inserted below for a new group)
+        Set<GroupMember> newMembers = new HashSet<>();
+        newMembers.add(GroupMember.of(userAddToGroup, isHiddenFromOwner));
+        if(currentVersion.getGroupAccess() instanceof GroupAccessSome){
+            GroupAccessSome currentGroup = (GroupAccessSome) currentVersion.getGroupAccess();
+            User[] normalUsers = currentGroup.getNormalGroupMembers();
+            for(int i = 0; normalUsers != null && i < normalUsers.length; i += 1){
+                newMembers.add(GroupMember.of(normalUsers[i], false));
             }
-        } finally {
-            stmt.close();
+            User[] hiddenUsers = currentGroup.getHiddenGroupMembers();
+            for(int i = 0; hiddenUsers != null && i < hiddenUsers.length; i += 1){
+                newMembers.add(GroupMember.of(hiddenUsers[i], true));
+            }
         }
         //
-        // If hash wasn't found in db, make a new group, leave the old group alone
+        // Reuse an existing group only if its members match the new member set exactly
+        //
+        BigDecimal updatedGroupID = findGroupWithExactMembers(con, newHash, newMembers);
+        String sql = null;
+        //
+        // If no group has exactly these members, make a new group, leave the old group alone
         //
         if(updatedGroupID == null){
             // Create new Group id
@@ -2267,20 +2270,25 @@ public abstract class DbDriver {
         BigDecimal updatedGroupID = null;
         String sql = null;
         //
-        // lookup the pre-existing group using the hash calculated above.
+        // look up a pre-existing group with exactly the remaining members (the hash above narrows the search).
         //
         if(newHash != null){
-            sql = "SELECT groupid FROM " + GroupTable.table.getTableName() + " WHERE groupMemberHash = " + newHash.toString();
-            java.sql.Statement stmt = con.createStatement();
-            try {
-                java.sql.ResultSet rset = stmt.executeQuery(sql);
-                if(rset.next()){
-                    //Group already exists,Re-Use
-                    updatedGroupID = rset.getBigDecimal(GroupTable.table.groupid.toString());
+            // the remaining member set (the rows re-added below for a new group); reuse a group only if its
+            // members match it exactly
+            Set<GroupMember> newMembers = new HashSet<>();
+            User[] normalUsers = currentGroup.getNormalGroupMembers();
+            for(int i = 0; normalUsers != null && i < normalUsers.length; i += 1){
+                if(!(normalUsers[i].compareEqual(userRemoveFromGroup)) || isHiddenFromOwner){
+                    newMembers.add(GroupMember.of(normalUsers[i], false));
                 }
-            } finally {
-                stmt.close();
             }
+            User[] hiddenUsers = currentGroup.getHiddenGroupMembers();
+            for(int i = 0; hiddenUsers != null && i < hiddenUsers.length; i += 1){
+                if(!(hiddenUsers[i].compareEqual(userRemoveFromGroup)) || !isHiddenFromOwner){
+                    newMembers.add(GroupMember.of(hiddenUsers[i], true));
+                }
+            }
+            updatedGroupID = findGroupWithExactMembers(con, newHash, newMembers);
         } else {
             //
             // user was last user in group, new group is the Private Group (AccessNone), groupID is predefined.
@@ -2636,6 +2644,46 @@ public abstract class DbDriver {
                 }
             }
         }
+    }
+
+    /** One {@code vc_group} member row: {@code (userRef, isHiddenFromOwner)}. */
+    record GroupMember(long userRef, boolean hiddenFromOwner){
+        static GroupMember of(User user, boolean hiddenFromOwner){
+            return new GroupMember(new BigDecimal(user.getID().toString()).longValueExact(), hiddenFromOwner);
+        }
+    }
+
+    /**
+     * A sharing group is reused only when its members match exactly. Returns the id of a {@code vc_group} group
+     * whose member rows are exactly {@code members}, or null if there is none (the caller then creates a new group).
+     * The member hash only narrows the search: every group with that hash is read, its full set of
+     * {@code (userRef, isHiddenFromOwner)} rows is compared with {@code members}, and the lowest matching group id is
+     * returned. Bind parameters.
+     */
+    static BigDecimal findGroupWithExactMembers(Connection con, BigDecimal memberHash, Set<GroupMember> members) throws SQLException{
+        GroupTable t = GroupTable.table;
+        String sql = "SELECT " + t.groupid.getUnqualifiedColName() + "," + t.userRef.getUnqualifiedColName() + ","
+                + t.isHiddenFromOwner.getUnqualifiedColName() + " FROM " + t.getTableName()
+                + " WHERE " + t.groupMemberHash.getUnqualifiedColName() + " = ?"
+                + " ORDER BY " + t.groupid.getUnqualifiedColName();
+        Map<Long, List<GroupMember>> candidates = new LinkedHashMap<>();
+        try(PreparedStatement ps = con.prepareStatement(sql)){
+            ps.setBigDecimal(1, memberHash);
+            try(ResultSet rs = ps.executeQuery()){
+                while(rs.next()){
+                    long groupId = rs.getLong(1);
+                    candidates.computeIfAbsent(groupId, id -> new ArrayList<>())
+                            .add(new GroupMember(rs.getLong(2), rs.getInt(3) == 1));
+                }
+            }
+        }
+        for(Map.Entry<Long, List<GroupMember>> candidate : candidates.entrySet()){
+            List<GroupMember> rows = candidate.getValue();
+            if(rows.size() == members.size() && new HashSet<>(rows).equals(members)){
+                return BigDecimal.valueOf(candidate.getKey());
+            }
+        }
+        return null;
     }
 
     private static Version permissionInit(Connection con, DatabaseSyntax dbSyntax, VersionableType vType, KeyValue vKey, User user) throws DataAccessException, SQLException{
