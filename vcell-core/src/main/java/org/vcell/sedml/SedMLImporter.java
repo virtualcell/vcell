@@ -525,7 +525,8 @@ public class SedMLImporter {
 
 	private void createOverrides(Simulation newSimulation, List<Change> changes) throws SEDMLImportException {
 		for (Change change : changes) {
-			String targetID = this.sbmlSupport.getIdFromXPathIdentifer(change.getTargetXPath().getTargetAsString());
+			String targetID = this.getTargetIdentifier((SimulationContext)newSimulation.getSimulationOwner(),
+                    change.getTargetXPath().getTargetAsString());
 			SimulationContext importedSimcontext; SimulationContext convertedSimcontext;
 			SimulationContext currentSC = (SimulationContext)newSimulation.getSimulationOwner();
 			if (((SimulationContext)newSimulation.getSimulationOwner()).getApplicationType()
@@ -552,21 +553,21 @@ public class SedMLImporter {
 					
 					// Substitute SED-ML parameters
 					List<Parameter> params = cc.getParameters();
-					System.out.println(params);
 					for (Parameter param : params) {
 						exp.substituteInPlace(new Expression(param.getIdAsString()), new Expression(param.getValue()));
 					}
 					
-					// Substitute SED-ML variables (which reference SBML entities)
+					// Resolve referenced entities without replacing the change target.
+                    // Otherwise a computeChange writes its result into the last
+                    // referenced variable instead of the intended parameter.
 					List<org.jlibsedml.components.Variable> vars = cc.getVariables();
-					System.out.println(vars);
 					for (org.jlibsedml.components.Variable var : vars) {
-						String sbmlID = this.sbmlSupport.getIdFromXPathIdentifer(var.getTarget());
-						vcVar = this.resolveMathVariable(importedSimcontext, convertedSimcontext, sbmlID);
-						if (this.isMathVariableNonConstantValued(vcVar)){
-							throw new SEDMLImportException("could not evaluate var '"+vcVar.getName()+" as a constant");
+						String sbmlID = this.getTargetIdentifier(importedSimcontext, var.getTarget());
+						Variable referencedVariable = this.resolveMathVariable(importedSimcontext, convertedSimcontext, sbmlID);
+						if (this.isMathVariableNonConstantValued(referencedVariable)){
+							throw new SEDMLImportException("could not evaluate var '"+referencedVariable.getName()+" as a constant");
 						}
-						exp.substituteInPlace(new Expression(var.getIdAsString()), new Expression(vcVar.getName()));
+						exp.substituteInPlace(new Expression(var.getIdAsString()), new Expression(referencedVariable.getName()));
 					}
 				} else {
 					logger.error("unsupported change "+change+" encountered, overrides not applied");
@@ -585,7 +586,10 @@ public class SedMLImporter {
 
 	private Expression scaleIfChanged (Expression exp, String targetID, SimulationContext importedSC, SimulationContext convertedSC) throws ExpressionException, SEDMLImportException {
 		SBMLImporter sbmlImporter = this.contextToSBMLImporter.get(importedSC);
-		SBMLSymbolMapping sbmlMap = sbmlImporter.getSymbolMapping();
+		// VCML expressions already use the imported model's units. There is no
+        // SBML conversion scale (or SBMLImporter) to consult for these sources.
+        if (sbmlImporter == null) return exp;
+        SBMLSymbolMapping sbmlMap = sbmlImporter.getSymbolMapping();
 		SBase targetSBase = sbmlMap.getMappedSBase(targetID);
 		Expression origExp = sbmlMap.getRuleSBMLExpression(targetSBase, SymbolContext.INITIAL);
 		Expression currentExp = sbmlMap.getSte(targetSBase, SymbolContext.INITIAL).getExpression();
@@ -629,7 +633,10 @@ public class SedMLImporter {
 
 		MathSymbolMapping mathSymbolMapping = (MathSymbolMapping)importedSimContext.getMathDescription().getSourceSymbolMapping();
 		SBMLSymbolMapping sbmlMap = this.getSBMLSymbolMapping(importedSimContext);
-		SBase targetSBase = sbmlMap.getMappedSBase(SBMLTargetID);
+		if (sbmlMap == null) {
+            return resolveVCMLMathVariable(importedSimContext, SBMLTargetID);
+        }
+        SBase targetSBase = sbmlMap.getMappedSBase(SBMLTargetID);
 		if (targetSBase == null){
 			throw new SBMLImportException("couldn't find SBase with sid="+SBMLTargetID+" in SBMLSymbolMapping");
 		}
@@ -664,6 +671,95 @@ public class SedMLImporter {
 		}
 		return var;
 	}
+
+    /**
+     * SBML changes address SIds; VCML changes address native model entities.
+     * Keep the full XPath for VCML, including the application qualification.
+     */
+    private String getTargetIdentifier(SimulationContext application, String xpath) {
+        return this.getSBMLSymbolMapping(application) == null
+                ? xpath : this.sbmlSupport.getIdFromXPathIdentifer(xpath);
+    }
+
+    private Variable resolveVCMLMathVariable(SimulationContext application, String target) {
+        MathSymbolMapping mapping = (MathSymbolMapping) application.getMathDescription().getSourceSymbolMapping();
+        // Use the same native XPath construction as export so similarly named
+        // parameters in different reactions/applications cannot be confused.
+        for (SymbolTableEntry entry : mapping.getMappedBiologicalSymbols()) {
+            if (!(entry instanceof SpeciesContextSpecParameter
+                    || entry instanceof cbit.vcell.model.Model.ModelParameter
+                    || entry instanceof cbit.vcell.model.Structure.StructureSize
+                    || entry instanceof StructureMapping.StructureMappingParameter
+                    || entry instanceof cbit.vcell.model.Kinetics.KineticsParameter
+                    || entry instanceof cbit.vcell.model.Membrane.MembraneVoltage)) continue;
+            if (entry instanceof SpeciesContextSpecParameter parameter
+                    && parameter.getRole() != SpeciesContextSpec.ROLE_InitialConcentration
+                    && parameter.getRole() != SpeciesContextSpec.ROLE_InitialCount
+                    && parameter.getRole() != SpeciesContextSpec.ROLE_DiffusionRate) continue;
+            if (entry instanceof StructureMapping.StructureMappingParameter parameter
+                    && parameter.getRole() != StructureMapping.ROLE_Size
+                    && parameter.getRole() != StructureMapping.ROLE_AreaPerUnitArea
+                    && parameter.getRole() != StructureMapping.ROLE_VolumePerUnitVolume) continue;
+            String xpath = SEDMLExporter.getVCMLTargetXPath(entry, application).getTargetAsString();
+            if (xpath.equals(target)) {
+                Variable variable = mapping.getVariable(entry);
+                if (variable != null) return variable;
+            }
+        }
+        throw new IllegalArgumentException("Unsupported or unresolved VCML target in application '"
+                + application.getName() + "': " + target);
+    }
+
+    private List<Change> getInheritedChanges(Model model) {
+        List<Change> changes = new ArrayList<>();
+        Set<SId> visited = new HashSet<>();
+        Model current = model;
+        while (current != null) {
+            if (!visited.add(current.getId())) throw new IllegalArgumentException("Cyclic VCML model reference: " + current.getId());
+            changes.addAll(0, current.getChanges());
+            SId parent = getSedMLReferenceId(current);
+            current = parent == null ? null : this.sedmlContainer.findModelById(parent);
+        }
+        return changes;
+    }
+
+    private void selectVCMLApplication(BioModel bioModel, Model model) throws PropertyVetoException {
+        String source = model.getSourceAsString();
+        // Derived models inherit their base document and its application selector.
+        Set<SId> visited = new HashSet<>();
+        while (source.startsWith("#")) {
+            if (!visited.add(model.getId())) throw new IllegalArgumentException("Cyclic VCML model reference: " + model.getId());
+            model = this.sedmlContainer.findModelById(getSedMLReferenceId(model));
+            if (model == null) throw new IllegalArgumentException("Missing VCML parent model for " + source);
+            source = model.getSourceAsString();
+        }
+        final String fragment;
+        try {
+            fragment = new java.net.URI(source.replace(" ", "%20")).getFragment();
+        } catch (java.net.URISyntaxException e) {
+            throw new IllegalArgumentException("Invalid VCML source: " + source, e);
+        }
+        SimulationContext selected = null;
+        for (SimulationContext application : bioModel.getSimulationContexts()) {
+            if (VCMLSupport.getXPathForSimContext(application.getName()).equals(fragment)) selected = application;
+        }
+        if (selected == null && fragment == null && bioModel.getSimulationContexts().length == 1) {
+            selected = bioModel.getSimulationContext(0);
+        }
+        if (selected == null) throw new IllegalArgumentException("Unsupported or unresolved VCML application selector: " + source);
+        // Task definitions are authoritative. Keeping stored simulations here
+        // would import unrelated tasks and duplicate simulations on round trip.
+        for (Simulation simulation : bioModel.getSimulations()) bioModel.removeSimulation(simulation);
+        for (SimulationContext application : bioModel.getSimulationContexts()) {
+            if (application != selected) bioModel.removeSimulationContext(application);
+        }
+        bioModel.refreshDependencies();
+        try {
+            bioModel.updateAll(false);
+        } catch (MappingException e) {
+            throw new IllegalArgumentException("Cannot generate math for VCML application " + selected.getName(), e);
+        }
+    }
 
     private Map<SId, Simulation> addStandardTasks(SedMLDataContainer sedmlContainer, Map<SId, BioModel> bioModelMap)
             throws PropertyVetoException, SEDMLImportException, ImageException, GeometryException, ExpressionException, MappingException {
@@ -735,26 +831,23 @@ public class SedMLImporter {
 
             BioModel bioModel = bioModelMap.get(sedmlModel.getId());
 
-            // if language is VCML, we don't need to create Applications and Simulations in BioModel
-            // we allow a subset of SED-ML Simulation settings (may have been edited) to override existing BioModel Simulation settings
-
-            if(sedmlOriginalModelLanguage.contentEquals(SUPPORTED_LANGUAGE.VCELL_GENERIC.getURN())) {
-                Simulation theSimulation = null;
-                for (Simulation sim : bioModel.getSimulations()) {
-                    if (sim.getName().equals(baseTask.getName())) {
-                        logger.trace(" --- selected task - name: " + baseTask.getName() + ", id: " + baseTask.getId());
-                        sim.setImportedTaskID(baseTask.getId().string());
-                        theSimulation = sim;
-                        break;	// found the one, no point to continue the for loop
-                    }
-                }if(theSimulation == null) {
-                    logger.error("Couldn't match sedml task '" + baseTask.getName() + "' with any biomodel simulation");
-                    // TODO: should we throw an exception?
-                    continue;	// should never happen
-                }
-
-                SolverTaskDescription simTaskDesc = theSimulation.getSolverTaskDescription();
-                this.translateTimeBounds(simTaskDesc, utcSimulation);
+            if (SUPPORTED_LANGUAGE.VCELL_GENERIC.getURN().equals(sedmlOriginalModelLanguage)) {
+                // VCell's SED-ML VCML payload deliberately omits simulations.
+                // Reconstruct one per task in the application selected by the
+                // source fragment; never reuse a simulation solely by its name.
+                SimulationContext application = bioModel.getSimulationContext(0);
+                application.refreshMathDescription(new MathMappingCallbackTaskAdapter(null),
+                        NetworkGenerationRequirements.ComputeFullStandardTimeout);
+                Simulation simulation = new Simulation(application.getMathDescription(), application);
+                simulation.setName(baseTask.getIdAsString());
+                simulation.setImportedTaskID(baseTask.getIdAsString());
+                simulation.getSolverTaskDescription().setSolverDescription(solverDescription);
+                this.translateTimeBounds(simulation.getSolverTaskDescription(), utcSimulation);
+                this.translateAlgorithmParams(simulation.getSolverTaskDescription(), utcSimulation);
+                bioModel.addSimulation(simulation);
+                simulation.refreshDependencies();
+                this.createOverrides(simulation, getInheritedChanges(sedmlModel));
+                vcSimulations.put(baseTask.getId(), simulation);
                 continue;
             }
 
@@ -871,8 +964,7 @@ public class SedMLImporter {
 				if (exp.infix().equals(range.getId().string())) {
 					// add a parameter scan to the simulation referred by the actual task
 					ConstantArraySpec scanSpec;
-					String targetID = this.sbmlSupport
-							.getIdFromXPathIdentifer(change.getTargetXPath().getTargetAsString());
+					String targetID = this.getTargetIdentifier(importedSimcontext, change.getTargetXPath().getTargetAsString());
 					Variable constantValuedVar = this.resolveMathVariable(importedSimcontext, convertedSimcontext, targetID);
 					if (this.isMathVariableNonConstantValued(constantValuedVar)){
 						throw new SEDMLImportException("expecting vcell var '"+constantValuedVar.getName()+"' " +
@@ -911,7 +1003,7 @@ public class SedMLImporter {
 							List<org.jlibsedml.components.Variable> vars = fr.getVariables();
 							System.out.println(vars);
 							for (org.jlibsedml.components.Variable var : vars) {
-								String sbmlID = this.sbmlSupport.getIdFromXPathIdentifer(var.getTarget());
+								String sbmlID = this.getTargetIdentifier(importedSimcontext, var.getTarget());
 								Variable vcVar = this.resolveMathVariable(importedSimcontext, convertedSimcontext, sbmlID);
 								if (this.isMathVariableNonConstantValued(vcVar)){
 									throw new SEDMLImportException("expecting vcell var '"+constantValuedVar.getName()+"' " +
@@ -940,7 +1032,7 @@ public class SedMLImporter {
                             List<org.jlibsedml.components.Variable> vars = fr.getVariables();
 							System.out.println(vars);
 							for (org.jlibsedml.components.Variable var : vars) {
-								String sbmlID = this.sbmlSupport.getIdFromXPathIdentifer(var.getTarget());
+								String sbmlID = this.getTargetIdentifier(importedSimcontext, var.getTarget());
 								Variable vcVar = this.resolveMathVariable(importedSimcontext, convertedSimcontext, sbmlID);
 								if (this.isMathVariableNonConstantValued(vcVar)){
 									throw new SEDMLImportException("expecting vcell var '"+constantValuedVar.getName()+"' " +
@@ -1081,13 +1173,14 @@ public class SedMLImporter {
 					count = 0;
 				} catch (RuntimeException e){
 					Tracer.failure(e, "Error processing model: " + nextModel.getId() + " - " + e.getMessage());
-					errorsReported.append(e.getMessage()).append("\n");
+					errorsReported.append("Model ").append(nextModel.getId()).append(", source: ")
+                            .append(nextModel.getSourceAsString()).append(": ").append(e.getMessage()).append("\n");
 					advancedModels.add(nextModel);
 					count++;
 				}
 			}
 		}
-		
+
 		return idToBiomodelMap;
 	}
 
@@ -1114,15 +1207,25 @@ public class SedMLImporter {
 		List<Change> changes = mm.getChanges();
 		// XML changes can't be translated to math overrides, only attribute changes and compute changes can
 		for (Change change : changes) {
-			if (change.isAddXML() || change.isChangeXML() || change.isRemoveXML()) return false;			
+            if (change.isAddXML() || change.isChangeXML() || change.isRemoveXML()) {
+                if (SUPPORTED_LANGUAGE.VCELL_GENERIC.getURN().equals(mm.getLanguage())) {
+                    throw new IllegalArgumentException("Unsupported VCML structural change in model " + mm.getId()
+                            + ", target: " + change.getTargetXPath());
+                }
+                return false;
+            }
 		}
 		// Check whether all targets have addressable Constants on the Math side
 		for (Change change : changes) {
-			String sbmlID = this.sbmlSupport.getIdFromXPathIdentifer(change.getTargetXPath().toString());
+			String sbmlID = this.getTargetIdentifier(refBM.getSimulationContext(0), change.getTargetXPath().toString());
 			SimulationContext simulationContext = refBM.getSimulationContext(0);
 			Variable vcVar = this.resolveMathVariable(simulationContext, null, sbmlID);
 			if (this.isMathVariableNonConstantValued(vcVar)) {
 				logger.warn("mapped changeAttribute for SBML ID "+sbmlID+" mapped to non-constant VCell variable '"+vcVar.getName()+"'");
+                if (SUPPORTED_LANGUAGE.VCELL_GENERIC.getURN().equals(mm.getLanguage())) {
+                    throw new IllegalArgumentException("VCML change does not address a constant in model "
+                            + mm.getId() + ", target: " + change.getTargetXPath());
+                }
 				return false;
 			}
 		}
@@ -1133,7 +1236,13 @@ public class SedMLImporter {
 		BioModel bioModel;
 		SId sedmlOriginalModelId = mm.getId();
 		String sedmlOriginalModelLanguage = mm.getLanguage();
-		String modelXML = this.resolver.getXMLStringRepresentationOfModel(mm); // source with all the changes applied
+		// VCML parameter changes become simulation overrides below. Applying
+        // them through the generic XML transformer would ignore element-valued
+        // targets (or apply an attribute change twice). SBML retains its existing
+        // XML-change behavior for models that cannot use math overrides.
+        String modelXML = SUPPORTED_LANGUAGE.VCELL_GENERIC.getURN().equals(sedmlOriginalModelLanguage)
+                ? this.resolver.getReferenceModelAsXMLString(mm)
+                : this.resolver.getXMLStringRepresentationOfModel(mm);
 		if (modelXML == null) {
 			throw new RuntimeException("Resolver could not find model: " + mm.getId()
 					+ ", source: " + mm.getSourceAsString());
@@ -1143,6 +1252,8 @@ public class SedMLImporter {
 			if(sedmlOriginalModelLanguage.contentEquals(SUPPORTED_LANGUAGE.VCELL_GENERIC.getURN())) {	// vcml
 				XMLSource vcmlSource = new XMLSource(modelXML);
 				bioModel = XmlHelper.XMLToBioModel(vcmlSource);
+                selectVCMLApplication(bioModel, mm);
+                this.canTranslateToOverrides(bioModel, mm);
 				bioModel.setName(bioModelName);
 				try {
 					bioModel.getVCMetaData().createBioPaxObjects(bioModel);
