@@ -24,6 +24,8 @@ from vcell_client.api.bio_models_api import BioModelsApi
 from vcell_client.api.bio_model_resource_api import BioModelResourceApi
 from vcell_client.api.export_resource_api import ExportResourceApi
 from vcell_client.api.field_data_resource_api import FieldDataResourceApi
+from vcell_client.api.field_data_api import FieldDataApi
+from vcell_client.api.geometries_api import GeometriesApi
 from vcell_client.api.geometry_resource_api import GeometryResourceApi
 from vcell_client.api.hello_world_api import HelloWorldApi
 from vcell_client.api.math_models_api import MathModelsApi
@@ -77,6 +79,9 @@ from vcell_client.models.curve import Curve
 from vcell_client.models.curve_selection_info import CurveSelectionInfo
 from vcell_client.models.data_identifier import DataIdentifier
 from vcell_client.models.detailed_state import DetailedState
+from vcell_client.models.document_geometries import DocumentGeometries
+from vcell_client.models.document_geometry import DocumentGeometry
+from vcell_client.models.document_kind import DocumentKind
 from vcell_client.models.document_link import DocumentLink
 from vcell_client.models.domain import Domain
 from vcell_client.models.event import Event
@@ -128,6 +133,8 @@ from vcell_client.models.publication_info_rep import PublicationInfoRep
 from vcell_client.models.publish_models_request import PublishModelsRequest
 from vcell_client.models.reference_variable import ReferenceVariable
 from vcell_client.models.reference_variable_reference_variable_type import ReferenceVariableReferenceVariableType
+from vcell_client.models.referencing_document import ReferencingDocument
+from vcell_client.models.referencing_document_page import ReferencingDocumentPage
 from vcell_client.models.run_request_kind import RunRequestKind
 from vcell_client.models.run_request_state import RunRequestState
 from vcell_client.models.specialclaim import SPECIALCLAIM

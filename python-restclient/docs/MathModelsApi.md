@@ -5,6 +5,7 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 Method | HTTP request | Description
 ------------- | ------------- | -------------
 [**get_math_model_curation_status**](MathModelsApi.md#get_math_model_curation_status) | **GET** /api/v2/mathmodels/{mathModelId}/curation-status | Get a MathModel&#39;s curation state
+[**list_math_model_geometries**](MathModelsApi.md#list_math_model_geometries) | **GET** /api/v2/mathmodels/{mathModelId}/geometries | List a MathModel&#39;s geometries
 [**replace_math_model_curation_status**](MathModelsApi.md#replace_math_model_curation_status) | **PUT** /api/v2/mathmodels/{mathModelId}/curation-status | Set a MathModel&#39;s curation state
 
 
@@ -76,6 +77,82 @@ Name | Type | Description  | Notes
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 **200** | The version&#39;s curation state. |  -  |
+**400** | Problem validation-failed: the MathModel id is not a number (errors[] code invalid-id). |  -  |
+**401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+**403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
+**404** | Problem not-found: no such MathModel, or not one the caller can read. |  -  |
+**500** | Problem internal-error: unexpected server error. |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **list_math_model_geometries**
+> DocumentGeometries list_math_model_geometries(math_model_id)
+
+List a MathModel's geometries
+
+Returns the geometry of this MathModel version when it is spatial: its id, name and dimension (1 to 3), as the list's one entry; a compartmental MathModel gives an empty list. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a MathModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+
+### Example
+
+```python
+import time
+import os
+import vcell_client
+from vcell_client.models.document_geometries import DocumentGeometries
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.MathModelsApi(api_client)
+    math_model_id = '201234567' # str | The MathModel version.
+
+    try:
+        # List a MathModel's geometries
+        api_response = api_instance.list_math_model_geometries(math_model_id)
+        print("The response of MathModelsApi->list_math_model_geometries:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling MathModelsApi->list_math_model_geometries: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **math_model_id** | **str**| The MathModel version. | 
+
+### Return type
+
+[**DocumentGeometries**](DocumentGeometries.md)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The version&#39;s spatial geometry, if any. |  -  |
 **400** | Problem validation-failed: the MathModel id is not a number (errors[] code invalid-id). |  -  |
 **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
 **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |

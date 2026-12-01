@@ -1,0 +1,128 @@
+package org.vcell.restq.v2;
+
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.Base64;
+import java.util.Optional;
+
+import javax.crypto.Cipher;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
+
+/**
+ * Opaque, integrity-protected paging cursors for {@code /api/v2} collections (docs/api-style-guide.md §1.2): the
+ * position text an endpoint builds is sealed with AES-256-GCM under the server's cursor key, bound to a context (the
+ * endpoint and the object it lists), and base64url-encoded. Only cursors this deployment issued for the same context
+ * open; anything else, altered or not, is refused, and the endpoint answers {@code 400 invalid-cursor}.
+ *
+ * <h2>The key</h2>
+ * {@code vcell.api.cursor.key} (environment {@code VCELL_API_CURSOR_KEY}): base64 of at least 32 random bytes, the same
+ * on every replica so a cursor issued by one pod opens on another; the AES key is its SHA-256. Changing it invalidates
+ * the cursors in flight (clients restart the listing). Without it the server logs an ERROR at startup and uses a
+ * random key for this process only: cursors then work only on the pod that issued them, and until it restarts.
+ */
+@ApplicationScoped
+public class CursorCodec {
+
+    private static final Logger lg = LogManager.getLogger(CursorCodec.class);
+
+    static final String KEY_PROPERTY = "vcell.api.cursor.key";
+    static final int MIN_KEY_BYTES = 32;
+    private static final int NONCE_BYTES = 12;
+    private static final int TAG_BITS = 128;
+    /** Longer input is never a cursor this server issued. */
+    public static final int MAX_CURSOR_LENGTH = 400;
+
+    private final SecretKeySpec key;
+    private final SecureRandom random = new SecureRandom();
+
+    @Inject
+    public CursorCodec(@ConfigProperty(name = KEY_PROPERTY) Optional<String> configured) {
+        this.key = new SecretKeySpec(keyBytes(configured), "AES");
+    }
+
+    static byte[] keyBytes(Optional<String> configured) {
+        if (configured.isPresent() && !configured.get().isBlank()) {
+            byte[] secret;
+            try {
+                secret = Base64.getDecoder().decode(configured.get().trim());
+            } catch (IllegalArgumentException e) {
+                throw new IllegalStateException(KEY_PROPERTY + " is not base64", e);
+            }
+            if (secret.length < MIN_KEY_BYTES) {
+                throw new IllegalStateException(KEY_PROPERTY + " must hold at least " + MIN_KEY_BYTES + " bytes");
+            }
+            return sha256(secret);
+        }
+        lg.error(KEY_PROPERTY + " (VCELL_API_CURSOR_KEY) is not set: paging cursors use a random key for this process "
+                + "only, so a cursor works only on the pod that issued it, until it restarts. Set it to base64 of 32 "
+                + "random bytes, the same on every replica.");
+        byte[] random = new byte[MIN_KEY_BYTES];
+        new SecureRandom().nextBytes(random);
+        return random;
+    }
+
+    /** The cursor for {@code plain}, usable only with the same {@code context}. */
+    public String seal(String plain, String context) {
+        try {
+            byte[] nonce = new byte[NONCE_BYTES];
+            random.nextBytes(nonce);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, nonce));
+            cipher.updateAAD(context.getBytes(StandardCharsets.UTF_8));
+            byte[] sealed = cipher.doFinal(plain.getBytes(StandardCharsets.UTF_8));
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(
+                    ByteBuffer.allocate(NONCE_BYTES + sealed.length).put(nonce).put(sealed).array());
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("sealing a cursor failed", e);
+        }
+    }
+
+    /**
+     * The text sealed in {@code cursor}.
+     *
+     * @throws IllegalArgumentException if this server did not issue it for {@code context}
+     */
+    public String open(String cursor, String context) {
+        if (cursor == null || cursor.isEmpty() || cursor.length() > MAX_CURSOR_LENGTH) {
+            throw new IllegalArgumentException("bad cursor length");
+        }
+        byte[] bytes;
+        try {
+            bytes = Base64.getUrlDecoder().decode(cursor);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("not base64url", e);
+        }
+        if (!Base64.getUrlEncoder().withoutPadding().encodeToString(bytes).equals(cursor)) {
+            throw new IllegalArgumentException("not the form this server writes"); // e.g. changed unused trailing bits
+        }
+        if (bytes.length < NONCE_BYTES + TAG_BITS / 8) {
+            throw new IllegalArgumentException("too short");
+        }
+        try {
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, bytes, 0, NONCE_BYTES));
+            cipher.updateAAD(context.getBytes(StandardCharsets.UTF_8));
+            return new String(cipher.doFinal(bytes, NONCE_BYTES, bytes.length - NONCE_BYTES), StandardCharsets.UTF_8);
+        } catch (GeneralSecurityException e) {
+            throw new IllegalArgumentException("not a cursor this server issued", e);
+        }
+    }
+
+    private static byte[] sha256(byte[] secret) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(secret);
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

@@ -139,6 +139,9 @@ public class AccessPolicySqlTest {
 	static final int I_IN_OTHERS_PUBLIC_MM = 7013;  // via G_IN_OTHERS_PUBLIC_MM
 	static final int I_IN_PRIVATE_MM = 7014;      // via G_IN_PRIVATE_MM
 
+	// field data (vc_externaldata), owned by OWNER
+	static final int FD_OWNERS = 7501;
+
 	private static GenericContainer<?> oracle;
 	private static PostgreSQLContainer<?> postgres;
 
@@ -327,6 +330,7 @@ public class AccessPolicySqlTest {
 		checkGeometryMatrix(policy, failures);
 		checkImageMatrix(policy, failures);
 		checkGeometryMatchesLegacy(db, policy, failures);
+		checkFieldData(policy, failures);
 		checkAdmin(policy, failures);
 		assertTrue(failures.isEmpty(), label + ": " + failures.size() + " rows wrong:\n  " + String.join("\n  ", failures));
 
@@ -585,6 +589,22 @@ public class AccessPolicySqlTest {
 		}
 	}
 
+	/** Field data: owner and admins only (style §10.3, DM-17); no sharing, no anonymous read. */
+	private static void checkFieldData(AccessPolicy p, List<String> f) throws DataAccessException {
+		fieldData(p, f, "owner, own field data", OWNER, FD_OWNERS, true);
+		fieldData(p, f, "group member of the owner's shared documents", MEMBER, FD_OWNERS, false);
+		fieldData(p, f, "other user", OTHER, FD_OWNERS, false);
+		fieldData(p, f, "anonymous", ANONYMOUS, FD_OWNERS, false);
+		fieldData(p, f, "admin, another user's field data", ADMIN, FD_OWNERS, true);
+		fieldData(p, f, "admin (old 'special0' value)", LEGACY_ADMIN, FD_OWNERS, true);
+		fieldData(p, f, "admin, field data that does not exist", ADMIN, 9999, false);
+		fieldData(p, f, "owner, field data that does not exist", OWNER, 9999, false);
+	}
+
+	private static void fieldData(AccessPolicy p, List<String> f, String row, User caller, int fieldData, boolean expected) throws DataAccessException {
+		check(f, "field data: " + row, p.canReadFieldData(caller, new KeyValue(Integer.toString(fieldData))), expected);
+	}
+
 	private static void checkAdmin(AccessPolicy p, List<String> f) throws DataAccessException {
 		check(f, "isAdmin: admins claim", p.isAdmin(ADMIN), true);
 		check(f, "isAdmin: old 'special0' value", p.isAdmin(LEGACY_ADMIN), true);
@@ -754,6 +774,7 @@ public class AccessPolicySqlTest {
 			stmt.executeUpdate("CREATE TABLE vc_mathmodel (id " + n + " PRIMARY KEY, ownerRef " + n + " NOT NULL REFERENCES vc_userinfo(id), privacy " + n + " NOT NULL, name " + v + " DEFAULT 'd' NOT NULL, mathRef " + n + " REFERENCES vc_math(id))");
 			stmt.executeUpdate("CREATE TABLE vc_biomodelsimcontext (id " + n + " PRIMARY KEY, biomodelRef " + n + " NOT NULL REFERENCES vc_biomodel(id) ON DELETE CASCADE, simContextRef " + n + " NOT NULL REFERENCES vc_simcontext(id))");
 			stmt.executeUpdate("CREATE TABLE vc_biomodelsim (id " + n + " PRIMARY KEY, biomodelRef " + n + " NOT NULL REFERENCES vc_biomodel(id) ON DELETE CASCADE, simRef " + n + " NOT NULL REFERENCES vc_simulation(id))");
+			stmt.executeUpdate("CREATE TABLE vc_externaldata (id " + n + " PRIMARY KEY, ownerRef " + n + " NOT NULL REFERENCES vc_userinfo(id))");
 			stmt.executeUpdate("CREATE TABLE vc_mathmodelsim (id " + n + " PRIMARY KEY, mathmodelRef " + n + " NOT NULL REFERENCES vc_mathmodel(id) ON DELETE CASCADE, simRef " + n + " NOT NULL REFERENCES vc_simulation(id))");
 			// as SQLCreateAllTables creates them
 			stmt.executeUpdate("CREATE INDEX grp_grpid ON vc_group(groupid)");
@@ -778,6 +799,7 @@ public class AccessPolicySqlTest {
 			s.executeUpdate("INSERT INTO vc_group VALUES (53, 500, 102)"); // group 500 = {MEMBER}
 			s.executeUpdate("INSERT INTO vc_group VALUES (54, 1, 106)");   // a stray row for the private group
 			s.executeUpdate("INSERT INTO vc_specialusers VALUES (60, 'admins', 104)");
+			s.executeUpdate("INSERT INTO vc_externaldata VALUES (" + FD_OWNERS + ", 101)");   // field data owned by OWNER
 			s.executeUpdate("INSERT INTO vc_specialusers VALUES (61, 'special0', 105)");
 			s.executeUpdate("INSERT INTO vc_specialusers VALUES (62, 'publicationEditors', 103)");
 			s.executeUpdate("INSERT INTO vc_specialusers VALUES (63, 'someFutureClaim', 103)");

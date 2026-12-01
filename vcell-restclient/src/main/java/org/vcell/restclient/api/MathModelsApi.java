@@ -159,6 +159,78 @@ public class MathModelsApi {
     return localVarRequestBuilder;
   }
   /**
+   * List a MathModel&#39;s geometries
+   * Returns the geometry of this MathModel version when it is spatial: its id, name and dimension (1 to 3), as the list&#39;s one entry; a compartmental MathModel gives an empty list. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a MathModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+   * @param mathModelId The MathModel version. (required)
+   * @return org.vcell.api.dto.documents.DocumentGeometries
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.documents.DocumentGeometries listMathModelGeometries(String mathModelId) throws ApiException {
+    ApiResponse<org.vcell.api.dto.documents.DocumentGeometries> localVarResponse = listMathModelGeometriesWithHttpInfo(mathModelId);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * List a MathModel&#39;s geometries
+   * Returns the geometry of this MathModel version when it is spatial: its id, name and dimension (1 to 3), as the list&#39;s one entry; a compartmental MathModel gives an empty list. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a MathModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+   * @param mathModelId The MathModel version. (required)
+   * @return ApiResponse&lt;org.vcell.api.dto.documents.DocumentGeometries&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.documents.DocumentGeometries> listMathModelGeometriesWithHttpInfo(String mathModelId) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = listMathModelGeometriesRequestBuilder(mathModelId);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("listMathModelGeometries", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.documents.DocumentGeometries>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.documents.DocumentGeometries>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder listMathModelGeometriesRequestBuilder(String mathModelId) throws ApiException {
+    // verify the required parameter 'mathModelId' is set
+    if (mathModelId == null) {
+      throw new ApiException(400, "Missing the required parameter 'mathModelId' when calling listMathModelGeometries");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/mathmodels/{mathModelId}/geometries"
+        .replace("{mathModelId}", ApiClient.urlEncode(mathModelId.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Accept", "application/json, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
    * Set a MathModel&#39;s curation state
    * Sets the curation state of this MathModel version. The owner may move it from &#39;current&#39; to &#39;archived&#39;, which cannot be undone: an archived version is frozen and cannot be deleted. Sending the state the version already has changes nothing and answers 200. Any other change is refused with 409 (curation-transition): a step back, and &#39;published&#39; from any state, because a curator publishes a version through the publication workflow (/api/v1/publications), after its owner has shared it with everyone and archived it. Only the owner may call this: a caller who can read the version but does not own it, administrators included, gets 403 (forbidden); one who cannot read it gets 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked account 403 (account-not-linked).
    * @param mathModelId The MathModel version. (required)

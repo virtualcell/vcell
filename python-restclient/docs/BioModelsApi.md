@@ -5,6 +5,7 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 Method | HTTP request | Description
 ------------- | ------------- | -------------
 [**get_bio_model_curation_status**](BioModelsApi.md#get_bio_model_curation_status) | **GET** /api/v2/biomodels/{bioModelId}/curation-status | Get a BioModel&#39;s curation state
+[**list_bio_model_geometries**](BioModelsApi.md#list_bio_model_geometries) | **GET** /api/v2/biomodels/{bioModelId}/geometries | List a BioModel&#39;s geometries
 [**replace_bio_model_curation_status**](BioModelsApi.md#replace_bio_model_curation_status) | **PUT** /api/v2/biomodels/{bioModelId}/curation-status | Set a BioModel&#39;s curation state
 
 
@@ -76,6 +77,82 @@ Name | Type | Description  | Notes
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 **200** | The version&#39;s curation state. |  -  |
+**400** | Problem validation-failed: the BioModel id is not a number (errors[] code invalid-id). |  -  |
+**401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+**403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
+**404** | Problem not-found: no such BioModel, or not one the caller can read. |  -  |
+**500** | Problem internal-error: unexpected server error. |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **list_bio_model_geometries**
+> DocumentGeometries list_bio_model_geometries(bio_model_id)
+
+List a BioModel's geometries
+
+Returns the spatial geometry of each application of this BioModel version, in the document's order: the application's name, the geometry's id and name, and its dimension (1 to 3). Applications without a spatial geometry are not listed, so a BioModel with none gives an empty list. Readable by whoever can read the version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+
+### Example
+
+```python
+import time
+import os
+import vcell_client
+from vcell_client.models.document_geometries import DocumentGeometries
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.BioModelsApi(api_client)
+    bio_model_id = '201234567' # str | The BioModel version.
+
+    try:
+        # List a BioModel's geometries
+        api_response = api_instance.list_bio_model_geometries(bio_model_id)
+        print("The response of BioModelsApi->list_bio_model_geometries:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling BioModelsApi->list_bio_model_geometries: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **bio_model_id** | **str**| The BioModel version. | 
+
+### Return type
+
+[**DocumentGeometries**](DocumentGeometries.md)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The version&#39;s spatial geometries. |  -  |
 **400** | Problem validation-failed: the BioModel id is not a number (errors[] code invalid-id). |  -  |
 **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
 **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |

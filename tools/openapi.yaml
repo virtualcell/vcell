@@ -20,8 +20,12 @@ tags:
     \ and settings."
 - name: MathModels
   description: "MathModels: saved math model documents, their curation state and settings."
+- name: Geometries
+  description: "Geometries: saved geometries and the documents that use them."
 - name: Simulations
   description: "Simulations: start and stop runs, follow them, and list their jobs."
+- name: Field data
+  description: "Field data: a user's stored data sets and the documents that use them."
 - name: Users & accounts
   description: The signed-in user's account and own settings.
 - name: Server
@@ -2809,6 +2813,74 @@ paths:
                 $ref: '#/components/schemas/Problem'
       security:
       - openId: []
+  /api/v2/biomodels/{bioModelId}/geometries:
+    get:
+      tags:
+      - BioModels
+      summary: List a BioModel's geometries
+      description: "Returns the spatial geometry of each application of this BioModel\
+        \ version, in the document's order: the application's name, the geometry's\
+        \ id and name, and its dimension (1 to 3). Applications without a spatial\
+        \ geometry are not listed, so a BioModel with none gives an empty list. Readable\
+        \ by whoever can read the version: its owner, administrators, members of the\
+        \ group it is shared with, and anyone, without signing in, when it is public.\
+        \ A login with no linked VCell account is treated as anonymous. Anyone else\
+        \ gets 404 (not-found), as for a BioModel that does not exist. A token that\
+        \ is sent but invalid or expired gets 401 (not-authenticated)."
+      operationId: listBioModelGeometries
+      parameters:
+      - name: bioModelId
+        in: path
+        description: The BioModel version.
+        required: true
+        schema:
+          type: string
+          example: "201234567"
+      responses:
+        "200":
+          description: The version's spatial geometries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentGeometries'
+        "400":
+          description: "Problem validation-failed: the BioModel id is not a number\
+            \ (errors[] code invalid-id)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account. (A login with no linked account reads as\
+            \ anonymous.)"
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such BioModel, or not one the caller\
+            \ can read."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
   /api/v2/biomodels/{bioModelId}/simulation-run-statuses:
     get:
       tags:
@@ -2911,6 +2983,187 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v2/field-data/{fieldDataId}/referencing-documents:
+    get:
+      tags:
+      - Field data
+      summary: List documents that use field data
+      description: "Returns the saved BioModel and MathModel versions that use this\
+        \ field data, newest first: one item per BioModel application whose math uses\
+        \ it, and one per MathModel whose math uses it. Math saved as later versions\
+        \ branched from one that uses it counts too, as it does in the desktop. Versions\
+        \ the caller cannot read are left out and counted in 'unreadableCount' (on\
+        \ this page). 'hasUnlinkedReferences' is true when no saved version uses the\
+        \ field data but stored math left by earlier edits still refers to it, which\
+        \ keeps it from being deleted until the daily cleanup; this call deletes nothing.\
+        \ Paged: pass 'nextCursor' back as 'cursor' until it is null. Each request\
+        \ examines a bounded number of rows, so a page can hold fewer items than 'limit',\
+        \ even none, and still have a 'nextCursor'. Cursors are opaque and integrity-protected;\
+        \ one that was not issued for this list is refused with 400 (invalid-cursor).\
+        \ Callable by the field data's owner and administrators; anyone else gets\
+        \ 404 (not-found), as for field data that does not exist. Requires a signed-in\
+        \ user with a linked VCell account: anonymous callers get 401 (not-authenticated),\
+        \ a login with no linked account 403 (account-not-linked)."
+      operationId: listFieldDataReferencingDocuments
+      parameters:
+      - name: fieldDataId
+        in: path
+        description: The field data.
+        required: true
+        schema:
+          type: string
+          example: "201234580"
+      - name: cursor
+        in: query
+        description: "The page to read: 'nextCursor' of the previous page, exactly\
+          \ as received. Omit it for the first page."
+        schema:
+          type: string
+          example: q3v9WkS0bX2pV7cN1eRj8fT4yH6mL0aZ5uQ2iO9gD3sKwE7rY1tB4nC8xM6hJ2vF0lP5zA9
+      - name: limit
+        in: query
+        description: "At most this many items, from 1 to 500; default 100."
+        schema:
+          format: int32
+          default: 100
+          maximum: 500
+          minimum: 1
+          type: integer
+      responses:
+        "200":
+          description: One page of the versions that use the field data.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReferencingDocumentPage'
+        "400":
+          description: "Problem validation-failed, with errors[] naming each invalid\
+            \ parameter: 'fieldDataId' (invalid-id), 'cursor' (invalid-cursor: not\
+            \ a cursor from this endpoint), 'limit' (invalid-value, out-of-range)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account; or forbidden: the login is linked to more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such field data, or not the caller's\
+            \ own (administrators read any)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+  /api/v2/geometries/{geometryId}/referencing-documents:
+    get:
+      tags:
+      - Geometries
+      summary: List documents that use a geometry
+      description: "Returns the saved BioModel and MathModel versions that use this\
+        \ geometry, newest first: one item per BioModel application whose geometry\
+        \ it is, and one per MathModel whose math uses it. Geometries saved as later\
+        \ versions branched from this one count as this geometry, as they do in the\
+        \ desktop. Versions the caller cannot read are left out. The geometry's owner\
+        \ and administrators also get 'unreadableCount', how many were left out on\
+        \ this page, and 'hasUnlinkedReferences', true when no saved version uses\
+        \ the geometry but stored rows left by earlier edits still refer to it, which\
+        \ keep it from being deleted until the daily cleanup; both are null for anyone\
+        \ else. Paged: pass 'nextCursor' back as 'cursor' until it is null. Each request\
+        \ examines a bounded number of rows, so a page can hold fewer items than 'limit',\
+        \ even none, and still have a 'nextCursor'. Cursors are opaque and integrity-protected;\
+        \ one that was not issued for this list is refused with 400 (invalid-cursor).\
+        \ Callable by whoever can read the geometry (its owner, members of the group\
+        \ it is shared with, anyone when it is public or used by a document they can\
+        \ read, administrators); anyone else gets 404 (not-found), as for a geometry\
+        \ that does not exist. Requires a signed-in user with a linked VCell account:\
+        \ anonymous callers get 401 (not-authenticated), a login with no linked account\
+        \ 403 (account-not-linked)."
+      operationId: listGeometryReferencingDocuments
+      parameters:
+      - name: geometryId
+        in: path
+        description: The geometry.
+        required: true
+        schema:
+          type: string
+          example: "201234570"
+      - name: cursor
+        in: query
+        description: "The page to read: 'nextCursor' of the previous page, exactly\
+          \ as received. Omit it for the first page."
+        schema:
+          type: string
+          example: q3v9WkS0bX2pV7cN1eRj8fT4yH6mL0aZ5uQ2iO9gD3sKwE7rY1tB4nC8xM6hJ2vF0lP5zA9
+      - name: limit
+        in: query
+        description: "At most this many items, from 1 to 500; default 100."
+        schema:
+          format: int32
+          default: 100
+          maximum: 500
+          minimum: 1
+          type: integer
+      responses:
+        "200":
+          description: One page of the versions that use the geometry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReferencingDocumentPage'
+        "400":
+          description: "Problem validation-failed, with errors[] naming each invalid\
+            \ parameter: 'geometryId' (invalid-id), 'cursor' (invalid-cursor: not\
+            \ a cursor from this endpoint), 'limit' (invalid-value, out-of-range)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: no valid sign-in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem account-not-linked: the login has no linked VCell\
+            \ account; or forbidden: the login is linked to more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such geometry, or not one the caller\
+            \ can read."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
   /api/v2/mathmodels/{mathModelId}/curation-status:
     get:
       tags:
@@ -3064,6 +3317,73 @@ paths:
                 $ref: '#/components/schemas/Problem'
       security:
       - openId: []
+  /api/v2/mathmodels/{mathModelId}/geometries:
+    get:
+      tags:
+      - MathModels
+      summary: List a MathModel's geometries
+      description: "Returns the geometry of this MathModel version when it is spatial:\
+        \ its id, name and dimension (1 to 3), as the list's one entry; a compartmental\
+        \ MathModel gives an empty list. Readable by whoever can read the version:\
+        \ its owner, administrators, members of the group it is shared with, and anyone,\
+        \ without signing in, when it is public. A login with no linked VCell account\
+        \ is treated as anonymous. Anyone else gets 404 (not-found), as for a MathModel\
+        \ that does not exist. A token that is sent but invalid or expired gets 401\
+        \ (not-authenticated)."
+      operationId: listMathModelGeometries
+      parameters:
+      - name: mathModelId
+        in: path
+        description: The MathModel version.
+        required: true
+        schema:
+          type: string
+          example: "201234567"
+      responses:
+        "200":
+          description: "The version's spatial geometry, if any."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentGeometries'
+        "400":
+          description: "Problem validation-failed: the MathModel id is not a number\
+            \ (errors[] code invalid-id)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account. (A login with no linked account reads as\
+            \ anonymous.)"
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such MathModel, or not one the caller\
+            \ can read."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
   /api/v2/mathmodels/{mathModelId}/simulation-run-statuses:
     get:
       tags:
@@ -4416,6 +4736,55 @@ components:
       - WORKEREVENT_FAILURE
       - JOB_FAILED
       type: string
+    DocumentGeometries:
+      description: "The spatial geometries of a document version: one per spatial\
+        \ BioModel application, in the document's order, or the MathModel's geometry.\
+        \ Non-spatial applications are not listed."
+      required:
+      - geometries
+      type: object
+      properties:
+        geometries:
+          description: The geometries; an empty list when the document has no spatial
+            geometry.
+          type: array
+          items:
+            $ref: '#/components/schemas/DocumentGeometry'
+    DocumentGeometry:
+      description: "The spatial geometry of one BioModel application, or of a MathModel."
+      required:
+      - geometryId
+      - geometryName
+      - dimension
+      type: object
+      properties:
+        applicationName:
+          description: The BioModel application that uses the geometry. Null for a
+            MathModel.
+          type: string
+          example: 3D spatial
+        geometryId:
+          description: The geometry's id.
+          type: string
+          example: "201234570"
+        geometryName:
+          description: The geometry's name.
+          type: string
+          example: cell3d
+        dimension:
+          format: int32
+          description: "The geometry's dimension: 1, 2 or 3."
+          maximum: 3
+          minimum: 1
+          type: integer
+          example: 3
+    DocumentKind:
+      description: "The kind of document: a BioModel or a MathModel. A client must\
+        \ accept values it does not know."
+      enum:
+      - biomodel
+      - mathmodel
+      type: string
     DocumentLink:
       description: "The latest document that links a simulation: either a BioModel\
         \ and one of its applications, or a MathModel. Exactly one of the two kinds\
@@ -5270,6 +5639,77 @@ components:
       - dependent
       - independent
       type: string
+    ReferencingDocument:
+      description: "A saved document version that uses the object: one item per BioModel\
+        \ application that uses it, and one per MathModel."
+      required:
+      - kind
+      - documentId
+      - name
+      - ownerName
+      - savedAt
+      type: object
+      properties:
+        kind:
+          description: Whether the document is a BioModel or a MathModel.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/DocumentKind'
+        documentId:
+          description: The document version's id.
+          type: string
+          example: "201234567"
+        name:
+          description: The document's name.
+          type: string
+          example: Calcium wave
+        ownerName:
+          description: The user name of the document's owner.
+          type: string
+          example: jdoe
+        savedAt:
+          description: When the version was saved.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/OffsetDateTime'
+        applicationName:
+          description: "BioModels only: the application that uses the object. Null\
+            \ for a MathModel."
+          type: string
+          example: 3D spatial
+    ReferencingDocumentPage:
+      description: "One page of the document versions that use the object, newest\
+        \ first. Versions the caller cannot read are left out. Pass 'nextCursor' as\
+        \ 'cursor' to read the next page; it is null on the last page. A page can\
+        \ hold fewer items than asked for, even none, and still have a next page:\
+        \ each request examines a bounded number of rows. Cursors are opaque and integrity-protected."
+      required:
+      - items
+      type: object
+      properties:
+        items:
+          description: The referencing versions on this page; an empty list when none.
+          type: array
+          items:
+            $ref: '#/components/schemas/ReferencingDocument'
+        nextCursor:
+          description: Opaque cursor of the next page; null on the last page.
+          type: string
+          nullable: true
+        hasUnlinkedReferences:
+          description: True when no saved version uses the object but stored rows
+            that no document links any more still do (left by earlier edits); they
+            keep it from being deleted until the daily database cleanup removes them.
+            Given to the object's owner and administrators only; null for anyone else.
+          type: boolean
+          nullable: true
+        unreadableCount:
+          format: int32
+          description: How many referencing versions the caller cannot read and are
+            left out. Given to the object's owner and administrators only; null for
+            anyone else.
+          type: integer
+          nullable: true
     RunRequestKind:
       description: "What a run request asks for: start a new run, or stop a run; 'unknown'\
         \ for a request of a kind this server version does not know. A client must\

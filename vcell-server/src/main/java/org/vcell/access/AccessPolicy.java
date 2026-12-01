@@ -3,6 +3,7 @@ package org.vcell.access;
 import cbit.vcell.modeldb.BioModelSimContextLinkTable;
 import cbit.vcell.modeldb.BioModelSimulationLinkTable;
 import cbit.vcell.modeldb.BioModelTable;
+import cbit.vcell.modeldb.ExternalDataTable;
 import cbit.vcell.modeldb.GeometryTable;
 import cbit.vcell.modeldb.GroupTable;
 import cbit.vcell.modeldb.ImageTable;
@@ -66,6 +67,8 @@ import java.util.concurrent.TimeUnit;
  *       that links such a geometry as above (document version → application or math description → geometry →
  *       image). The geometry-own-access branch follows the legacy server, which loads a readable geometry's image
  *       with no check of its own ({@code GeomDbDriver.getGeometry}).</li>
+ *   <li><b>Field data</b> ({@code vc_externaldata}, style §10.3, DM-17): readable by its owner (and admins) only. It has
+ *       no privacy column, so there is nothing to share it through; a model that uses it does not make it readable.</li>
  *   <li><b>Owners along the chain don't matter</b> (style §10.4: reach is through the document version): a readable
  *       document makes the geometry it links, and that geometry's image, readable whoever owns them.</li>
  *   <li>A geometry or image is decided in two steps: its own row first (one primary-key lookup), and only if that
@@ -98,8 +101,8 @@ public class AccessPolicy {
 	public static final Duration DEFAULT_TTL = Duration.ofSeconds(60);
 	public static final long DEFAULT_MAX_ENTRIES = 10_000;
 
-	private enum Kind { RESULTS, BIOMODEL, MATHMODEL, GEOMETRY, IMAGE, ADMIN,
-		SIMULATION_EXISTS, BIOMODEL_EXISTS, MATHMODEL_EXISTS, GEOMETRY_EXISTS, IMAGE_EXISTS }
+	private enum Kind { RESULTS, BIOMODEL, MATHMODEL, GEOMETRY, IMAGE, FIELD_DATA, ADMIN,
+		SIMULATION_EXISTS, BIOMODEL_EXISTS, MATHMODEL_EXISTS, GEOMETRY_EXISTS, IMAGE_EXISTS, FIELD_DATA_EXISTS }
 
 	/** {@code caller} is null for anonymous and for the *_EXISTS kinds (admin reads); {@code object} is null for {@link Kind#ADMIN}. */
 	private record Key(Kind kind, KeyValue caller, KeyValue object) { }
@@ -202,13 +205,30 @@ public class AccessPolicy {
 	}
 
 	/**
+	 * May {@code caller} read field data {@code fieldDataKey} ({@code vc_externaldata})? Its owner and admins only
+	 * (style §10.3, DM-17: field data has no sharing in storage). Anonymous callers never.
+	 *
+	 * @return false also when the field data does not exist
+	 */
+	public boolean canReadFieldData(User caller, KeyValue fieldDataKey) throws DataAccessException {
+		Objects.requireNonNull(fieldDataKey, "fieldDataKey");
+		if (toLong(fieldDataKey) == null || caller == null) {
+			return false; // not a key any row can have; anonymous callers own nothing
+		}
+		if (isAdmin(caller)) {
+			return decide(new Key(Kind.FIELD_DATA_EXISTS, null, fieldDataKey));
+		}
+		return decide(new Key(Kind.FIELD_DATA, callerKey(caller), fieldDataKey));
+	}
+
+	/**
 	 * Is {@code caller} an admin? Admin means the caller's VCell user is listed in the database's {@code admins}
 	 * special users ({@code vc_specialusers}; the old value {@code special0} is read as {@code admins}). Claims on
 	 * the {@link User} object or in a token are never used. False for anonymous.
 	 *
 	 * <p><b>This is the single admin check</b> of the {@code /api/v2} authorization code: every admin decision,
 	 * including the admin branches of {@link #canReadResults}, {@link #canReadBioModel}, {@link #canReadMathModel},
-	 * {@link #canReadGeometry} and {@link #canReadImage}, goes through this method. There is no separate elevation
+	 * {@link #canReadGeometry}, {@link #canReadImage} and {@link #canReadFieldData}, goes through this method. There is no separate elevation
 	 * (step-up) for now (decided 2026-11-30, docs/api-style-guide.md §10.7); if one is required later ("eligible AND
 	 * elevated"), it is added here, in one place. Cached like every decision ({@link #DEFAULT_TTL}).
 	 */
@@ -260,6 +280,8 @@ public class AccessPolicy {
 						GEOMETRY_OWN_ANONYMOUS, GEOMETRY_OWN, GEOMETRY_REACH_ANONYMOUS, GEOMETRY_REACH, GEOMETRY_REACH_BRANCHES);
 				case IMAGE -> queryCanReadInnerObject(con, key.caller(), key.object(),
 						IMAGE_OWN_ANONYMOUS, IMAGE_OWN, IMAGE_REACH_ANONYMOUS, IMAGE_REACH, IMAGE_REACH_BRANCHES);
+				case FIELD_DATA -> exists(con, FIELD_DATA_OWNED, toLong(key.object()), toLong(key.caller()));
+				case FIELD_DATA_EXISTS -> exists(con, FIELD_DATA_EXISTS, key.object());
 				case GEOMETRY_EXISTS -> exists(con, GEOMETRY_EXISTS, key.object());
 				case IMAGE_EXISTS -> exists(con, IMAGE_EXISTS, key.object());
 			};
@@ -289,6 +311,7 @@ public class AccessPolicy {
 	private static final GroupTable grp = GroupTable.table;
 	private static final SpecialUsersTable special = SpecialUsersTable.table;
 	private static final GeometryTable geom = GeometryTable.table;
+	private static final ExternalDataTable extData = ExternalDataTable.table;
 	private static final ImageTable img = ImageTable.table;
 	private static final MathDescTable math = MathDescTable.table;
 	private static final SimContextTable sc = SimContextTable.table;
@@ -450,6 +473,13 @@ public class AccessPolicy {
 			"SELECT 1 FROM " + geom.getTableName() + " WHERE " + geom.id.getUnqualifiedColName() + " = ?";
 	private static final String IMAGE_EXISTS =
 			"SELECT 1 FROM " + img.getTableName() + " WHERE " + img.id.getUnqualifiedColName() + " = ?";
+
+	/** Field data {@code ?} exists and is owned by caller {@code ?}: one primary-key lookup. */
+	static final String FIELD_DATA_OWNED =
+			"SELECT 1 FROM " + extData.getTableName() + " WHERE " + extData.id.getUnqualifiedColName() + " = ?"
+					+ " AND " + extData.ownerRef.getUnqualifiedColName() + " = ?";
+	private static final String FIELD_DATA_EXISTS =
+			"SELECT 1 FROM " + extData.getTableName() + " WHERE " + extData.id.getUnqualifiedColName() + " = ?";
 
 	private static final String SPECIAL_CLAIMS =
 			"SELECT " + special.special.getUnqualifiedColName() + " FROM " + special.getTableName()
