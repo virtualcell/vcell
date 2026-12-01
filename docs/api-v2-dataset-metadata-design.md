@@ -68,10 +68,8 @@ deployment (`SimDataServer`) over JMS RPC through the api pod, and delegated to 
 - **Directories.** The data directory is `<root>/<owner name>` (DSI:3350-3352). `SimDataFileLocator` tries primary new-style, primary old-style (`SimID_<key>`, job 0 only),
   then the same on secondary (SD:74-140). Properties: `vcell.primarySimdatadir.internal`,
   `vcell.secondarySimdatadir.internal` (`PropertyLoader.java:79-80`).
-- vcell-rest's export path builds the identifier from the requested simulation's own key and owner, without
-  `parentSimRef` (`vcell-rest/.../services/Exports/ExportService.java:56-57`; `SimulationRep` has no parent
-  field, `vcell-server/.../modeldb/SimulationRep.java:20`). So an export of an inherited simulation looks in
-  the wrong place. (Read from code; not reproduced.)
+- vcell-rest's export path resolves the data simulation on the server since #2328
+  (`ExportService.createExportJobFromRequest`, through `DataSimulationDbDriver`; run-control design §2.9).
 
 ### 1.3 Who calls what
 
@@ -201,7 +199,7 @@ The v1 spec already has `DataIdentifier`, `Domain`, `VariableType`, `VariableDom
 record DatasetInfo(
         String simulationId,          // as in the request
         int jobIndex,
-        String dataSimulationId,      // the simulation whose stored results answer: itself or its parentSimRef
+        String dataSimulationId,      // the simulation whose stored results answer (§2.7 step 5): its same-owner parent if never started, else itself
         String resultsVersion,        // opaque; also the ETag (§4.2)
         boolean resultsFinal,         // the job has ended; the results change only if the simulation is re-run
         ResultsFormat format,
@@ -315,26 +313,27 @@ Each step answers before the next, so the cheap checks protect storage (the #196
 crawlers asked v0 `/simdata` for in 30 days, 904 had no data, `RestDatabaseService.java:271-281`).
 
 1. **Validate** the path parameters (400).
-2. **Load the simulation row** (key, owner, `parentSimRef`, scan count). Missing → 404. Cached (§4.1).
+2. **Load the simulation row** (key, owner, scan count). Missing → 404. Cached (§4.1).
 3. **Authorize** with `AccessPolicy.canReadResults(caller, simulationKey)` (§2.8). Not readable → 404.
 4. **Check the job index** against the scan count → 404.
-5. **Resolve the data simulation**: `parentSimRef` if set, else itself; its owner names the directory. Read the
-   **latest job row** of (data simulation, job index) from `vc_simulationjob`: no row, or `hasData` not set →
+5. **Resolve the data simulation** with `DataSimulationDbDriver` (run-control design §2.9: the same-owner parent of
+   a never-started child, else the simulation itself; not cached, because the answer changes when the child is
+   started). The named simulation's owner names the directory. Read the **latest job row** of (data simulation, job index) from `vc_simulationjob`: no row, or `hasData` not set →
    `404 no-results`, **without touching storage** (DM-7).
 6. **Read the metadata** from storage, through the data area's bounded worker pool with a timeout (§3.3), using
    `DataSetControllerImpl` with a `Cachetable` (§4.1).
 7. **Build `DatasetInfo`** and its `resultsVersion` (§4.2); answer `304` when it equals `If-None-Match`.
 
-- **Whose directory.** Today the client pairs the parent's key with the requested simulation's owner (§1.2);
-  the server uses the owner on the data simulation's row. They differ only if a simulation inherits results
-  from another user's simulation, where today's pairing reads an empty directory. A count on the dev database
-  in §8 step 1 says whether that ever happens. (Read from code.)
+- **Whose directory.** The named simulation's owner. Because a cross-owner parent is not followed (step 5), it is
+  also the data simulation's owner. Today the client pairs the parent's key with the requested simulation's owner
+  (§1.2), which for a cross-owner child reads an empty directory. (Read from code.)
 
 ### 2.8 `AccessPolicy.canReadResults`
 
 Style §10.2's shared policy, merged in #2315 (`vcell-server/src/main/java/org/vcell/access/AccessPolicy.java`); this
 design uses `canReadResults` as merged. vcell-server is a library both areas use (D-22 condition 2: the data area
-never calls core to decide access). In outline, one query for BioModels and MathModels:
+never calls core to decide access). v2 data-area reads and exports apply style §10.4 reachability through
+`AccessPolicy.canReadResults`. In outline, one query for BioModels and MathModels:
 
 ```sql
 SELECT 1 FROM vc_biomodelsim l JOIN vc_biomodel d ON d.id = l.biomodelRef
@@ -466,9 +465,10 @@ are unaffected. Secondary storage is not probed (its stalls affect only old data
 |---|---|---|---|
 | `SimulationData` (the existing `Cachetable`) | data identifier | `vcell.simdataCacheSize`, 20-minute expiry, as the data service | `.log` change re-read (SD:1433-1438) |
 | `DatasetInfo` | `resultsVersion` | 2,000 entries, LRU | the key changes when the results do |
-| simulation row (key → owner, `parentSimRef`, scan count) | simulation key | 10,000 entries, 10 minutes | rows are immutable except deletion; a deleted simulation answers 404 within 10 minutes |
+| simulation row (key → owner, scan count) | simulation key | 10,000 entries, 10 minutes | rows are immutable except deletion; a deleted simulation answers 404 within 10 minutes |
 | access decision | (caller, simulation) | 10,000 entries, 60 s | time only |
 
+- The data simulation (§2.7 step 5) is not cached: it changes when a never-started child is started.
 - The `DatasetInfo` cache keeps non-spatial datasets from re-parsing their whole data file on every read
   (§1.1, D2).
 - **Each `SimulationData` holds its mesh**, while the `Cachetable` counts it as 2,000 bytes (§1.1). A data pod
@@ -599,7 +599,10 @@ compared with `info` mapped back by the desktop's mapper:
   line; a core path on a data-only pod likewise.
 - **Health:** storage readiness DOWN within the timeout when the stand-in blocks, and only one probe thread
   stuck; liveness stays UP.
-- **Resolution:** a child simulation serves its parent's results; `dataSimulationId` says so.
+- **Resolution** (§2.7 step 5): a never-started child of a same-owner parent serves its parent's results, and
+  `dataSimulationId` names the parent.
+- **A started child** serves its own results; `dataSimulationId` is the child.
+- **A cross-owner parent** is not followed: the child is its own data simulation.
 
 ### 6.4 Budgets, live data and downstream
 
@@ -650,7 +653,7 @@ compared with `info` mapped back by the desktop's mapper:
 
 ### 7.2 Open questions (no defensible default)
 
-_Q-1 decided 2026-11-29 (A); Q-2 still open._
+_Q-1 decided 2026-11-29 (A); Q-2 and Q-3 still open._
 
 **Q-1. May the path name the simulation that holds the data (DM-3)?** Style §10.4 says access is decided on the
 requested simulation. The desktop does not have it at the facade: every data call carries the authoritative
@@ -673,6 +676,11 @@ the owner (§2.8).
 by the field viewer, and what `DataSetControllerImpl` answers for D1/D2 on a bundle is not known (§8 step 1
 records it). Whether `info` should describe bundles, or bundles get their own resources, depends on the hosted
 field viewer's option (plan §7.2, A-D), which is not chosen.
+
+**Q-3. A started child and its parent's results.** The access rule (§2.8, DM-3) counts a same-owner child toward
+its parent's results whether or not the child has run. Run-control design §2.9 makes a child that has run serve its
+own data. After a child runs, the two differ: a document that links only the child still grants reach to the
+parent's results, which the child no longer serves. This is a question for the lead architect; no default is given.
 
 ---
 
