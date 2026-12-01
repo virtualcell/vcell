@@ -252,6 +252,24 @@ repo unless otherwise noted.
 
 5. **vcell.org transcription** — see below.
 
+## Before the first prod release that serves `/api/v2`
+
+Prod does not serve `/api/v2` yet. The first prod release that does (R2 at the earliest, plan
+[`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5.1) needs these done first, each with
+the lead architect's permission for prod (§5.1 rule 1):
+
+1. **The `/api/v2/` ingress route** in prod's vcell-fluxcd overlay (dev and stage have it from vcell-fluxcd
+   #71).
+2. **A sealed `VCELL_API_CURSOR_KEY` for prod**, prod's own key: the key that seals the `/api/v2` paging
+   cursors (#2357; dev's is vcell-fluxcd #72).
+3. **`VCELL_API_DATA_ANONYMOUS=false` in prod's configuration** until D-20's rate limits exist
+   ([`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) DM-22).
+4. **The event-volume measurement:** the event log's rows per minute
+   ([`api-v2-run-control-design.md`](api-v2-run-control-design.md) §5.4), recorded in run-control §3.
+5. **The check of sched's 2 s event-insert timeout on the real Oracle path:** whether the route from sched to
+   prod's database carries out-of-band breaks
+   ([`sched-event-log-proposal.md`](sched-event-log-proposal.md) §3.7).
+
 ## vcell.org transcription
 
 The vcell.org accordion is updated **only when prod is rolled** to a
