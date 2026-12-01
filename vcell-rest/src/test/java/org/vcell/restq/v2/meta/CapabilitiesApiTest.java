@@ -27,7 +27,7 @@ import org.vcell.restq.config.CDIVCellConfigProvider;
 public class CapabilitiesApiTest {
 
     static final Capabilities EXPECTED = new Capabilities("8.0.0", List.of(Capabilities.AREA_CORE, Capabilities.AREA_DATA),
-            List.of(Capabilities.FEATURE_USERS_PREFERENCES));
+            List.of(Capabilities.FEATURE_DOCUMENTS_CURATION, Capabilities.FEATURE_USERS_PREFERENCES));
 
     @ConfigProperty(name = "quarkus.http.test-port")
     Integer testPort;

@@ -27,7 +27,8 @@ public class CapabilitiesService {
 
     /** Every feature group this build implements, with the area whose endpoints it consists of. */
     static final Map<String, String> FEATURE_GROUPS = Map.of(
-            Capabilities.FEATURE_USERS_PREFERENCES, Capabilities.AREA_CORE);
+            Capabilities.FEATURE_USERS_PREFERENCES, Capabilities.AREA_CORE,
+            Capabilities.FEATURE_DOCUMENTS_CURATION, Capabilities.AREA_CORE);
 
     /** The VCell software version, as {@code /api/v0/swversion} reports it ({@code PropertyLoader.vcellSoftwareVersion}). */
     @ConfigProperty(name = "vcell.softwareVersion")
