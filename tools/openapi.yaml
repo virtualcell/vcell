@@ -2821,8 +2821,15 @@ paths:
                 $ref: '#/components/schemas/Problem'
         "401":
           description: "Problem not-authenticated: a token was sent but is invalid\
-            \ or expired, or this server does not allow anonymous data reads and none\
-            \ was sent."
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account (signing\
+            \ in again does not help such a login)."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              style: simple
+              schema:
+                type: string
           content:
             application/problem+json:
               schema:
