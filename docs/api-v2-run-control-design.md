@@ -518,7 +518,10 @@ architect may overturn any):
 - **Anonymous and unlinked callers.** The four reads are `@PermitAll`; the caller is resolved with
   `Callers.optionalLinkedUser`, which gives null both for an anonymous caller and for a login with no linked VCell
   account, so an unlinked login is anonymous (§2.4, "as anonymous"). A token that is sent but invalid is still `401`
-  (proactive authentication). Each method of `SimulationRunsResource` now declares its own access (`@Authenticated` on
+  (proactive authentication). The spec declares the sign-in **optional**, `security: [{openId: []}, {}]`
+  (`@SecurityRequirementsSet` with `openId`, and an empty one), so generated clients send a token when they have one:
+  without it the Python and Angular clients sent none, and an owner reading their own private simulation got `404`
+  (review of #2326, finding 1; `RunStatusOptionalSecurityTest` checks the spec and the Python client). Each method of `SimulationRunsResource` now declares its own access (`@Authenticated` on
   #1, #3, #12), not the class: SmallRye documents a `@PermitAll` method of an `@Authenticated` class as secured, with a
   `403` and a security requirement it does not have.
 - **Validation comes first:** a malformed id is `400 validation-failed`, code `invalid-id` (field `simulationId`,
@@ -541,14 +544,19 @@ architect may overturn any):
   start was never inserted. Every job carries the run's id; its `taskId` stays its own. A run job 0 never had is
   `404`.
 - **#5/#6 order and contents.** One entry per simulation the version links, ascending by simulation key, including
-  those that never ran; an empty list when it links none. A simulation deleted while the document is read is left
-  out. A BioModel id given to #6 (or the reverse) is `404`.
+  those that never ran; an empty list when it links none. A BioModel id given to #6 (or the reverse) is `404`. A
+  document deleted after its "readable" decision was cached (60 s) is `404`: its existence is checked again where #2
+  and #4 re-read the simulation (review of #2326, finding 3). A simulation whose stored rows this software cannot read
+  (an unknown state, old data) is left out of the view and logged at WARN, so it does not fail the other simulations'
+  statuses; #4 for it still answers `500`. A database failure still fails the request.
 - **Queries.** #2 and #4 make, after the access decision: the simulation (`getSimulationRep`), its pending requests,
-  and every job row of it (`getSimulationJobStatusArray`), the reads 5a's stop makes. #5/#6 make one more, the
-  document's links (`vc_biomodelsim` by `biomodelRef`, `vc_mathmodelsim` by `mathmodelRef`, bind parameters, the lookup
-  `BioModelTable.attachChildKeys` already makes for the desktop's model listing), then those three per simulation. No
-  index is proposed: these are the lookups existing paths make; a document with many simulations costs three queries
-  each, to measure on dev before the desktop switches (step 8).
+  and every job row of it (`getSimulationJobStatusArray`), the reads 5a's stop makes. #5/#6 read the document's
+  existence and then, in **one** statement, its simulations with their owners (`DocumentSimulationsDbDriver`: the link
+  table joined to `vc_simulation` and `vc_userinfo`, by `biomodelRef` / `mathmodelRef`, bind parameters, the same SQL
+  on Oracle and PostgreSQL; no stored simulation text is read or parsed, review of #2326, finding 2), then two queries
+  per simulation (pending requests, job rows). No index is proposed: the link lookup is the one
+  `BioModelTable.attachChildKeys` already makes for the desktop's model listing; to measure on dev before the desktop
+  switches (step 8).
 - `Cache-Control: no-cache` on all four: a status changes.
 - **Spectral.** `run-status` joins `run-requests` in the verb rule's list of compound nouns (`vcell-path-no-verbs`):
   "run" is its first word, not a verb.
