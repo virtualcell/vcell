@@ -238,14 +238,12 @@ SELECT <newSeq next value>, s.ownerRef, ?, 'simulation-job', ?, ?, current_times
 
 ### 3.4 The payload
 
-- The `SimulationJob` record built by step 4's
-  `SimulationJobMapper.toDto(jobStatus, progress, null, true)`: the same record as `GET …/runs/{runId}`.
+- The `SimulationJob` record built by `SimulationJobMapper.toDto(jobStatus, run, progress, null, true)` (#2324),
+  with `run` the run of job 0's start (P5-1a): the same record as `GET …/runs/{runId}`.
 - **`runId` is job 0's run (P5-1a, decided 2026-11-30), not the job's own counter.** The scheduler numbers each
   job's tasks separately, so after a partial start a scan's jobs can sit at different runs; the event's `runId`
   must be the run of job 0's start, as in every other v2 response, while `taskId` stays the job's own task.
-  `SimulationJobMapper.toDto` still derives `runId` from the job's own task id on current master
-  (`SimulationJobMapper.java:105`); a separate fix PR makes it take the run as a parameter, as step 6's
-  `SimulationJobSummaryMapper.toDto` already does (#2317). **The event writer must pass job 0's run**: for a start,
+  **The event writer must pass job 0's run**: for a start,
   the run of job 0's task from the same start; otherwise the run of the job-0 start submitted at or before the
   job's task (the rule of `RunTasks.runOfTask`, #2316). That rule is package-private in vcell-rest today, so sched
   needs it in a module both use (with Q7's `vcell-api-mapping` dependency, the natural place), and finding job 0's
