@@ -75,7 +75,7 @@ public class ImageAccessResource {
     @Parameter(name = "imageId", description = "The image.",
             schema = @Schema(type = SchemaType.STRING, example = "501234567"))
     @APIResponse(responseCode = "200", description = "The version's access setting.",
-            headers = @Header(name = "ETag", description = "Identifies this access setting; send it in If-Match to replace it.",
+            headers = @Header(name = "ETag", description = "Identifies the version of the content returned (see the operation).",
                     schema = @Schema(type = SchemaType.STRING)),
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = DocumentAccess.class)))
     @APIResponse(responseCode = "400", description = "Problem validation-failed: the image id is not a number (errors[] code invalid-id).",
@@ -120,7 +120,7 @@ public class ImageAccessResource {
     @RequestBody(required = true, content = @Content(mediaType = MediaType.APPLICATION_JSON,
             schema = @Schema(implementation = DocumentAccess.class)))
     @APIResponse(responseCode = "200", description = "The version's access setting, now stored.",
-            headers = @Header(name = "ETag", description = "Identifies the stored access setting.",
+            headers = @Header(name = "ETag", description = "Identifies the version of the content returned (see the operation).",
                     schema = @Schema(type = SchemaType.STRING)),
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = DocumentAccess.class)))
     @APIResponse(responseCode = "400", description = "Problem validation-failed (errors[] code invalid-id for the image id; "

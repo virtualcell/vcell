@@ -2693,8 +2693,8 @@ paths:
           description: The version's access setting.
           headers:
             ETag:
-              description: Identifies this access setting; send it in If-Match to
-                replace it.
+              description: Identifies the version of the content returned (see the
+                operation).
               style: simple
               schema:
                 type: string
@@ -2788,7 +2788,8 @@ paths:
           description: "The version's access setting, now stored."
           headers:
             ETag:
-              description: Identifies the stored access setting.
+              description: Identifies the version of the content returned (see the
+                operation).
               style: simple
               schema:
                 type: string
@@ -3435,8 +3436,8 @@ paths:
           description: The version's access setting.
           headers:
             ETag:
-              description: Identifies this access setting; send it in If-Match to
-                replace it.
+              description: Identifies the version of the content returned (see the
+                operation).
               style: simple
               schema:
                 type: string
@@ -3530,7 +3531,8 @@ paths:
           description: "The version's access setting, now stored."
           headers:
             ETag:
-              description: Identifies the stored access setting.
+              description: Identifies the version of the content returned (see the
+                operation).
               style: simple
               schema:
                 type: string
@@ -3724,8 +3726,8 @@ paths:
           description: The version's access setting.
           headers:
             ETag:
-              description: Identifies this access setting; send it in If-Match to
-                replace it.
+              description: Identifies the version of the content returned (see the
+                operation).
               style: simple
               schema:
                 type: string
@@ -3819,7 +3821,8 @@ paths:
           description: "The version's access setting, now stored."
           headers:
             ETag:
-              description: Identifies the stored access setting.
+              description: Identifies the version of the content returned (see the
+                operation).
               style: simple
               schema:
                 type: string
@@ -3920,8 +3923,8 @@ paths:
           description: The version's access setting.
           headers:
             ETag:
-              description: Identifies this access setting; send it in If-Match to
-                replace it.
+              description: Identifies the version of the content returned (see the
+                operation).
               style: simple
               schema:
                 type: string
@@ -4015,7 +4018,8 @@ paths:
           description: "The version's access setting, now stored."
           headers:
             ETag:
-              description: Identifies the stored access setting.
+              description: Identifies the version of the content returned (see the
+                operation).
               style: simple
               schema:
                 type: string

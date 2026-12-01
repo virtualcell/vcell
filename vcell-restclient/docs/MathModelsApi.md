@@ -82,7 +82,7 @@ public class Example {
 ### HTTP response details
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
-| **200** | The version&#39;s access setting. |  * ETag - Identifies the stored access setting. <br>  |
+| **200** | The version&#39;s access setting. |  * ETag - Identifies the version of the content returned (see the operation). <br>  |
 | **400** | Problem validation-failed: the MathModel id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
 | **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
@@ -157,7 +157,7 @@ ApiResponse<[**org.vcell.api.dto.documents.DocumentAccess**](org.vcell.api.dto.d
 ### HTTP response details
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
-| **200** | The version&#39;s access setting. |  * ETag - Identifies the stored access setting. <br>  |
+| **200** | The version&#39;s access setting. |  * ETag - Identifies the version of the content returned (see the operation). <br>  |
 | **400** | Problem validation-failed: the MathModel id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
 | **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
@@ -530,7 +530,7 @@ public class Example {
 ### HTTP response details
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
-| **200** | The version&#39;s access setting, now stored. |  * ETag - Identifies the stored access setting. <br>  |
+| **200** | The version&#39;s access setting, now stored. |  * ETag - Identifies the version of the content returned (see the operation). <br>  |
 | **400** | Problem validation-failed (errors[] code invalid-id for the MathModel id; required or invalid-value for the visibility; members-not-allowed, members-required, unknown-user, owner-in-list, duplicate-user or user-id-mismatch for the users) or bad-request (unreadable body). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem forbidden: the caller can read the MathModel but does not own it, or the login is linked to more than one VCell account; or account-not-linked: the login has no linked VCell account. |  -  |
@@ -613,7 +613,7 @@ ApiResponse<[**org.vcell.api.dto.documents.DocumentAccess**](org.vcell.api.dto.d
 ### HTTP response details
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
-| **200** | The version&#39;s access setting, now stored. |  * ETag - Identifies the stored access setting. <br>  |
+| **200** | The version&#39;s access setting, now stored. |  * ETag - Identifies the version of the content returned (see the operation). <br>  |
 | **400** | Problem validation-failed (errors[] code invalid-id for the MathModel id; required or invalid-value for the visibility; members-not-allowed, members-required, unknown-user, owner-in-list, duplicate-user or user-id-mismatch for the users) or bad-request (unreadable body). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem forbidden: the caller can read the MathModel but does not own it, or the login is linked to more than one VCell account; or account-not-linked: the login has no linked VCell account. |  -  |
