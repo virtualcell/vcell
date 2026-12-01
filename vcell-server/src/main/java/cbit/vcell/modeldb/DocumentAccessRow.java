@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
+import org.vcell.db.DatabaseSyntax;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.GroupAccess;
 import org.vcell.util.document.GroupAccessAll;
@@ -63,11 +64,53 @@ public final class DocumentAccessRow {
 	 * range, which no row can have).
 	 */
 	public static Row read(Connection con, VersionableType type, KeyValue key) throws SQLException {
+		return read(con, sql(type), key);
+	}
+
+	/**
+	 * As {@link #read(Connection, VersionableType, KeyValue)}, locking the row for the rest of the caller's transaction
+	 * ({@code SELECT … FOR UPDATE}): a writer of the row holds its lock until it commits, so this waits for it and then
+	 * reads the committed row (null if it deleted it). The wait is limited <b>by the database</b>, not by a JDBC
+	 * cancel (which did not stop an Oracle lock wait in testing):
+	 * <ul>
+	 *   <li>Oracle: {@code FOR UPDATE WAIT <lockWaitSeconds>} (ORA-30006 when it expires);</li>
+	 *   <li>PostgreSQL: {@code lock_timeout} set for the rest of the transaction ({@code set_config(…, true)}, a bind
+	 *       parameter), so every later statement of the transaction is limited too (SQLState 55P03).</li>
+	 * </ul>
+	 * {@code DbDriver.isLockTimeout} recognizes both. The caller's connection must not be in auto-commit mode.
+	 *
+	 * @param lockWaitSeconds at least 1
+	 */
+	public static Row readForUpdate(Connection con, DatabaseSyntax syntax, VersionableType type, KeyValue key, int lockWaitSeconds)
+			throws SQLException {
+		if (lockWaitSeconds < 1) {
+			throw new IllegalArgumentException("lockWaitSeconds must be at least 1: " + lockWaitSeconds);
+		}
+		return read(con, forUpdateSql(syntax, type, lockWaitSeconds, con), key);
+	}
+
+	/** The locking select for one engine; on PostgreSQL it first sets the transaction's {@code lock_timeout}. */
+	private static String forUpdateSql(DatabaseSyntax syntax, VersionableType type, int lockWaitSeconds, Connection con) throws SQLException {
+		switch (syntax) {
+			case ORACLE:
+				return sql(type) + " FOR UPDATE WAIT " + lockWaitSeconds;   // an int, never caller text
+			case POSTGRES:
+				try (PreparedStatement ps = con.prepareStatement("SELECT set_config('lock_timeout', ?, true)")) {
+					ps.setString(1, lockWaitSeconds + "s");
+					ps.executeQuery().close();
+				}
+				return sql(type) + " FOR UPDATE";
+			default:
+				throw new IllegalArgumentException("unexpected database syntax " + syntax);
+		}
+	}
+
+	private static Row read(Connection con, String sql, KeyValue key) throws SQLException {
 		Long id = toLong(key);
 		if (id == null) {
 			return null;
 		}
-		try (PreparedStatement ps = con.prepareStatement(sql(type))) {
+		try (PreparedStatement ps = con.prepareStatement(sql)) {
 			ps.setLong(1, id);
 			try (ResultSet rs = ps.executeQuery()) {
 				if (!rs.next()) {

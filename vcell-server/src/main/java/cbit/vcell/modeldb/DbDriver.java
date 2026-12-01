@@ -2734,6 +2734,10 @@ public abstract class DbDriver {
      * @param owner           the version's owner (the {@code UPDATE} is restricted to the owner's row)
      * @param expectedPrivacy the {@code privacy} the caller read from the version row
      * @param members         the normal members for {@code SHARED}, resolved to users with keys; ignored otherwise
+     *
+     * <p>A caller that must not wait without bound for the row lock of a concurrent writer takes it first, in the same
+     * transaction, with {@link DocumentAccessRow#readForUpdate} (a server-side wait limit); the {@code UPDATE} then does
+     * not wait.
      */
     public static SharingResult groupReplace(Connection con, KeyFactory keyFactory, User owner, VersionableType vType, KeyValue vKey,
                                              BigDecimal expectedPrivacy, SharingVisibility visibility, Collection<User> members)
@@ -2783,14 +2787,31 @@ public abstract class DbDriver {
                 insertGroup(con, keyFactory, target, hash, targetMembers);
             }
         }
-        int changed = updateBoundSQL(con, groupReplaceUpdateSql(vTable), UpdateExpectation.ROW_UPDATE_IS_POSSIBLE,
-                target, new BigDecimal(vKey.toString()).longValueExact(), VersionFlag.Published.getIntValue(), expectedPrivacy,
-                new BigDecimal(owner.getID().toString()).longValueExact());
+        int changed;
+        try(PreparedStatement ps = con.prepareStatement(groupReplaceUpdateSql(vTable))){
+            bindParameters(ps, target, new BigDecimal(vKey.toString()).longValueExact(), VersionFlag.Published.getIntValue(),
+                    expectedPrivacy, new BigDecimal(owner.getID().toString()).longValueExact());
+            changed = ps.executeUpdate();
+        }
         if(changed != 1){
             return new SharingResult(SharingOutcome.CONFLICT, target);
         }
         deleteCachedVcml(con, vType, vKey);
         return new SharingResult(SharingOutcome.CHANGED, target);
+    }
+
+    /**
+     * True for the error a database gives when a row-lock wait reaches its server-side limit
+     * ({@link DocumentAccessRow#readForUpdate}): Oracle ORA-30006 ({@code FOR UPDATE WAIT n} expired) or ORA-00054
+     * ({@code NOWAIT}); PostgreSQL SQLState {@code 55P03} ({@code lock_not_available}, {@code lock_timeout}).
+     */
+    public static boolean isLockTimeout(SQLException e){
+        for(Throwable t = e; t != null; t = t.getCause()){
+            if(t instanceof SQLException se && ("55P03".equals(se.getSQLState()) || se.getErrorCode() == 30006 || se.getErrorCode() == 54)){
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

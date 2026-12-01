@@ -30,6 +30,7 @@ import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
+import org.vcell.db.DatabaseSyntax;
 import org.vcell.db.KeyFactory;
 import org.vcell.db.oracle.OracleKeyFactory;
 import org.vcell.db.postgres.PostgresKeyFactory;
@@ -114,19 +115,21 @@ public class GroupReplaceSqlTest {
 	public void oracle() throws Exception {
 		Assumptions.assumeTrue(oracle != null, "Oracle skipped (groupReplaceTest.only=postgres)");
 		String url = "jdbc:oracle:thin:@//" + oracle.getHost() + ":" + oracle.getMappedPort(1521) + "/FREEPDB1";
-		try (Connection con = DriverManager.getConnection(url, "system", PASSWORD)) {
-			checkAll(con, new OracleKeyFactory(), "NUMBER", "NUMBER", "VARCHAR2(255)");
+		try (Connection con = DriverManager.getConnection(url, "system", PASSWORD);
+		     Connection other = DriverManager.getConnection(url, "system", PASSWORD)) {
+			checkAll(con, other, DatabaseSyntax.ORACLE, new OracleKeyFactory(), "NUMBER", "NUMBER", "VARCHAR2(255)");
 		}
 	}
 
 	@Test
 	public void postgres() throws Exception {
-		try (Connection con = DriverManager.getConnection(postgres.getJdbcUrl(), "vcell", PASSWORD)) {
-			checkAll(con, new PostgresKeyFactory(), "BIGINT", "NUMERIC", "VARCHAR(255)");
+		try (Connection con = DriverManager.getConnection(postgres.getJdbcUrl(), "vcell", PASSWORD);
+		     Connection other = DriverManager.getConnection(postgres.getJdbcUrl(), "vcell", PASSWORD)) {
+			checkAll(con, other, DatabaseSyntax.POSTGRES, new PostgresKeyFactory(), "BIGINT", "NUMERIC", "VARCHAR(255)");
 		}
 	}
 
-	private static void checkAll(Connection con, KeyFactory keys, String keyType, String hashType, String nameType) throws Exception {
+	private static void checkAll(Connection con, Connection other, DatabaseSyntax syntax, KeyFactory keys, String keyType, String hashType, String nameType) throws Exception {
 		con.setAutoCommit(true);
 		try (Statement stmt = con.createStatement()) {
 			stmt.executeUpdate(keys.getCreateSQL() + (keyType.equals("NUMBER") ? " START WITH 1000000" : " START 1000000"));
@@ -150,6 +153,50 @@ public class GroupReplaceSqlTest {
 		checkTheConditionalUpdate(con, keys);
 		checkEveryType(con, keys);
 		checkTheReads(con);
+		checkTheLockTimeout(con, other, syntax);
+	}
+
+	/**
+	 * Another transaction holds the version's row lock: {@link DocumentAccessRow#readForUpdate} gives up after its
+	 * server-side wait limit ({@code FOR UPDATE WAIT} on Oracle, {@code lock_timeout} on PostgreSQL) with an error
+	 * {@link DbDriver#isLockTimeout} recognizes, and nothing is written; once the lock is released it locks and reads
+	 * the row. On PostgreSQL the limit also covers the rest of the transaction, the guarded {@code UPDATE} included.
+	 */
+	private static void checkTheLockTimeout(Connection con, Connection other, DatabaseSyntax syntax) throws Exception {
+		version(con, "vc_biomodel", 40, OWNER, PRIVATE, CURRENT);
+		con.commit();
+		other.setAutoCommit(false);
+		try (PreparedStatement ps = other.prepareStatement("UPDATE vc_biomodel SET versionFlag = versionFlag WHERE id = ?")) {
+			ps.setLong(1, 40);
+			assertEquals(1, ps.executeUpdate());
+		}
+		try {
+			long started = System.currentTimeMillis();
+			SQLException read = assertThrows(SQLException.class,
+					() -> DocumentAccessRow.readForUpdate(con, syntax, VersionableType.BioModelMetaData, new KeyValue("40"), 1));
+			assertTrue(DbDriver.isLockTimeout(read), "the locking read's limit is recognized: " + read);
+			assertTrue(System.currentTimeMillis() - started < 30_000, "the database ended the wait");
+			con.rollback();
+			if (syntax == DatabaseSyntax.POSTGRES) {
+				// the transaction's lock_timeout also limits the guarded UPDATE
+				try (PreparedStatement ps = con.prepareStatement("SELECT set_config('lock_timeout', '1s', true)")) {
+					ps.executeQuery().close();
+				}
+				SQLException update = assertThrows(SQLException.class, () -> DbDriver.groupReplace(con, new PostgresKeyFactory(),
+						OWNER, VersionableType.BioModelMetaData, new KeyValue("40"), PRIVATE, SharingVisibility.PUBLIC, List.of()));
+				assertTrue(DbDriver.isLockTimeout(update), "the UPDATE's limit is recognized: " + update);
+				con.rollback();
+			}
+		} finally {
+			other.rollback();
+		}
+		assertVersion(con, "vc_biomodel", 40, PRIVATE, CURRENT, 1);
+		assertEquals(PRIVATE.longValue(), DocumentAccessRow.readForUpdate(con, syntax, VersionableType.BioModelMetaData,
+				new KeyValue("40"), 1).privacy().longValue(), "once the lock is released, the locking read returns the row");
+		assertNull(DocumentAccessRow.readForUpdate(con, syntax, VersionableType.BioModelMetaData, new KeyValue("41"), 1), "no row");
+		con.rollback();
+		assertThrows(IllegalArgumentException.class,
+				() -> DocumentAccessRow.readForUpdate(con, syntax, VersionableType.BioModelMetaData, new KeyValue("40"), 0));
 	}
 
 	/** New groups with RPC's rows and hash; an exact member set reused, an equal hash with other members not; unchanged writes nothing. */
@@ -365,8 +412,15 @@ public class GroupReplaceSqlTest {
 	private static GroupMember normal(User u) { return new GroupMember(key(u), false); }
 	private static GroupMember hidden(User u) { return new GroupMember(key(u), true); }
 
+	/** {@link GroupAccess#calculateHash}, the function RPC's group methods and reader use, computed here independently. */
 	private static BigDecimal hash(GroupMember... members) {
-		return DbDriver.hashOf(new HashSet<>(Arrays.asList(members)));
+		KeyValue[] refs = new KeyValue[members.length];
+		boolean[] hidden = new boolean[members.length];
+		for (int i = 0; i < members.length; i++) {
+			refs[i] = new KeyValue(Long.toString(members[i].userRef()));
+			hidden[i] = members[i].hiddenFromOwner();
+		}
+		return GroupAccess.calculateHash(refs, hidden);
 	}
 
 	private static int nextId = 100;
