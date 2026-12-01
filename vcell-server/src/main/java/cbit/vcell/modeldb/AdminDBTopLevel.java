@@ -32,6 +32,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Savepoint;
 import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.*;
@@ -45,6 +46,9 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
     private SimulationJobDbDriver jobDB = null;
     private SimulationJobQueryDbDriver jobQueryDB = null;
     private final SimRunRequestDbDriver runRequestDB = new SimRunRequestDbDriver();
+    private final EventLogDbDriver eventLogDB;
+    /** lost events, logged at ERROR at most once a minute per process (docs/sched-event-log-proposal.md §3.7) */
+    static final EventLossLog EVENT_LOSS_LOG = new EventLossLog(lg, 60_000L, System::currentTimeMillis);
     private static final int SQL_ERROR_CODE_BADCONNECTION = 1010; //??????????????????????????????????????
 
     /**
@@ -55,6 +59,7 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
         userDB = new UserDbDriver();
         jobDB = new SimulationJobDbDriver(aConFactory.getDatabaseSyntax());
         jobQueryDB = new SimulationJobQueryDbDriver(aConFactory.getDatabaseSyntax());
+        eventLogDB = new EventLogDbDriver(aConFactory.getDatabaseSyntax());
     }
 
 
@@ -1625,6 +1630,29 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
     }
 
     /**
+     * The ACCEPTED START request of simulation {@code simKey} that made run {@code runID} (any site), or null.
+     * vcell-rest's v2 stop reads it to tell a run made by a start it could not cancel (#2321).
+     */
+    public SimRunRequest getAcceptedStartOfRun(KeyValue simKey, int runID, boolean bEnableRetry) throws SQLException, DataAccessException{
+        Object lock = new Object();
+        Connection con = conFactory.getConnection(lock);
+        try {
+            return runRequestDB.getAcceptedStartOfRun(con, simKey, runID);
+        } catch(Throwable e){
+            lg.error("failure in getAcceptedStartOfRun()", e);
+            if(bEnableRetry && isBadConnection(con)){
+                conFactory.failed(con, lock);
+                return getAcceptedStartOfRun(simKey, runID, false);
+            } else {
+                handle_DataAccessException_SQLException(e);
+                return null; // never gets here
+            }
+        } finally {
+            conFactory.release(con, lock);
+        }
+    }
+
+    /**
      * Records sched's decision with a conditional update on {@code state = 'PENDING'}. Safe to retry: a second
      * attempt changes nothing, and it reports true when the first one did write this decision (a lost commit reply).
      *
@@ -1680,6 +1708,216 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
             if(bEnableRetry && isBadConnection(con)){
                 conFactory.failed(con, lock);
                 return deleteFinishedSimRunRequests(processedBefore, false);
+            } else {
+                handle_DataAccessException_SQLException(e);
+                return 0; // never gets here
+            }
+        } finally {
+            conFactory.release(con, lock);
+        }
+    }
+
+    // ---- vc_eventlog: events written with job-status changes, polled by v2 clients (docs/sched-event-log-proposal.md) ----
+
+    /**
+     * Inserts a job row and its {@code simulation-job} event in one transaction (proposal §3.2). The event insert is
+     * the last statement before the commit, behind a savepoint: if it fails, it is rolled back to the savepoint,
+     * counted in the rate-limited {@code ERROR} log, and the job row still commits (§3.7). An event never fails a
+     * status write. {@code event} null writes the row alone, exactly as {@link #insertSimulationJobStatus(SimulationJobStatusPersistent, boolean)}.
+     *
+     * <p>On a bad connection this behaves exactly as the event-less insert: the connection is reported failed, the insert
+     * is not repeated, and the failure is not rethrown.
+     */
+    public void insertSimulationJobStatus(SimulationJobStatusPersistent simulationJobStatus, JobEvent event, boolean bEnableRetry) throws SQLException, DataAccessException, UpdateSynchronizationException{
+
+        Object lock = new Object();
+        Connection con = conFactory.getConnection(lock);
+        try {
+            insertSimulationJobStatus(con, simulationJobStatus);
+            insertJobEventAtSavepoint(con, simulationJobStatus, event);
+            con.commit();
+        } catch(Throwable e){
+            lg.error("failure in insertSimulationJobStatus()", e);
+            try {
+                con.rollback();
+            } catch(Throwable rbe){
+                lg.error("exception during rollback, bEnableRetry = " + bEnableRetry, rbe);
+            }
+            if(bEnableRetry && isBadConnection(con)){
+                // Deliberately the same as insertSimulationJobStatus(status, bEnableRetry)'s existing behaviour: report the
+                // connection failed, do not retry, do not rethrow. Changing it changes sched's failure semantics, so it is
+                // tracked for the lead architect's sched review (#2334 pre-merge review), not changed here.
+                conFactory.failed(con, lock);
+            } else {
+                handle_DataAccessException_SQLException(e);
+            }
+        } finally {
+            conFactory.release(con, lock);
+        }
+    }
+
+    /**
+     * Updates a job row (the guarded update) and inserts its {@code simulation-job} event in one transaction
+     * (proposal §3.2). A refused update (the row is already done) throws {@link UpdateSynchronizationException} and
+     * writes no event. The event insert is behind a savepoint, as in
+     * {@link #insertSimulationJobStatus(SimulationJobStatusPersistent, JobEvent, boolean)}: its failure never fails the
+     * status write (§3.7). The retry on a bad connection repeats the whole unit, row and event, on a new connection.
+     * When the first attempt was rolled back, the retry writes one row change and one event. When the first commit's
+     * outcome is unknown (the connection broke during it) and it did commit, the retry can write a second, duplicate
+     * event (harmless: events are notifications), or, for a done status, throw {@link UpdateSynchronizationException}
+     * although the status was written, as the event-less method does. {@code event} null writes the row alone,
+     * exactly as {@link #updateSimulationJobStatus(SimulationJobStatusPersistent, boolean)}.
+     */
+    public void updateSimulationJobStatus(SimulationJobStatusPersistent newSimulationJobStatus, JobEvent event, boolean bEnableRetry) throws SQLException, DataAccessException{
+
+        Object lock = new Object();
+        Connection con = conFactory.getConnection(lock);
+        try {
+            updateSimulationJobStatus(con, newSimulationJobStatus);
+            insertJobEventAtSavepoint(con, newSimulationJobStatus, event);
+            con.commit();
+        } catch(UpdateSynchronizationException e){
+            // the row is already done; nothing was written, and no event. Expected when a writer's copy is stale.
+            try {
+                con.rollback();
+            } catch(Throwable rbe){
+                lg.error("exception during rollback", rbe);
+            }
+            throw e;
+        } catch(Throwable e){
+            lg.error("failure in updateSimulationJobStatus()", e);
+            try {
+                con.rollback();
+            } catch(Throwable rbe){
+                lg.error("exception during rollback, bEnableRetry = " + bEnableRetry, rbe);
+            }
+            if(bEnableRetry && isBadConnection(con)){
+                conFactory.failed(con, lock);
+                updateSimulationJobStatus(newSimulationJobStatus, event, false);
+            } else {
+                handle_DataAccessException_SQLException(e);
+            }
+        } finally {
+            conFactory.release(con, lock);
+        }
+    }
+
+    /**
+     * The event half of a status write: sets a savepoint, inserts the event with the owner read from
+     * {@code vc_simulation}, and on failure rolls back to the savepoint and logs (rate-limited). On PostgreSQL a failed
+     * statement aborts the whole transaction, so the savepoint is what lets the status commit; Oracle undoes a failed
+     * statement by itself, and the same code runs on both. {@code releaseSavepoint} is not called (Oracle's driver does
+     * not support it); the commit releases it. No event, no savepoint.
+     *
+     * <p>Only a failure of the rollback to the savepoint itself (a broken connection) propagates, and then the caller
+     * rolls back the whole transaction as for any other failure.
+     */
+    void insertJobEventAtSavepoint(Connection con, SimulationJobStatusPersistent status, JobEvent event) throws SQLException{
+        if(event == null){
+            return;
+        }
+        KeyValue simKey = status.getVCSimulationIdentifier().getSimulationKey();
+        Savepoint savepoint = con.setSavepoint();
+        try {
+            int rows = eventLogDB.insertJobEvent(con, conFactory.getKeyFactory(), simKey, status.getServerID(), event);
+            if(rows == 0 && lg.isDebugEnabled()){
+                lg.debug("no event for " + event.subject() + ": simulation " + simKey + " no longer exists");
+            }
+        } catch(SQLException | RuntimeException e){
+            con.rollback(savepoint);
+            EVENT_LOSS_LOG.lost(event.subject(), e);
+        }
+    }
+
+    /**
+     * Inserts an event with an explicit owner ({@code null}: every user), for writers whose receiver is not the
+     * simulation's owner (exports, announcements; step 7). Not retried on a bad connection: an insert whose commit
+     * failed may still have been written.
+     *
+     * @return the new event's id
+     */
+    public KeyValue insertEvent(KeyValue ownerKey, VCellServerID serverID, String eventType, String subject, String payload) throws SQLException, DataAccessException{
+        Object lock = new Object();
+        Connection con = conFactory.getConnection(lock);
+        try {
+            KeyValue key = conFactory.getKeyFactory().getNewKey(con);
+            eventLogDB.insertEvent(con, key, ownerKey, serverID, eventType, subject, payload);
+            con.commit();
+            return key;
+        } catch(Throwable e){
+            lg.error("failure in insertEvent()", e);
+            try {
+                con.rollback();
+            } catch(Throwable rbe){
+                lg.error("exception during rollback", rbe);
+            }
+            if(isBadConnection(con)){
+                conFactory.failed(con, lock);
+            }
+            handle_DataAccessException_SQLException(e);
+            return null; // never gets here
+        } finally {
+            conFactory.release(con, lock);
+        }
+    }
+
+    /**
+     * Up to {@code limit} events of site {@code serverID} after id {@code afterId} that user {@code ownerKey} receives
+     * (their own and every user's), in id order. See {@link EventLogDbDriver#getEventsAfter}.
+     */
+    public List<EventLogEntry> getEventsAfter(KeyValue ownerKey, VCellServerID serverID, long afterId, int limit, boolean bEnableRetry) throws SQLException, DataAccessException{
+        Object lock = new Object();
+        Connection con = conFactory.getConnection(lock);
+        try {
+            return eventLogDB.getEventsAfter(con, ownerKey, serverID, afterId, limit);
+        } catch(Throwable e){
+            lg.error("failure in getEventsAfter()", e);
+            try {
+                con.rollback(); // on PostgreSQL a failed statement aborts the transaction
+            } catch(Throwable rbe){
+                lg.error("exception during rollback", rbe);
+            }
+            if(bEnableRetry && isBadConnection(con)){
+                conFactory.failed(con, lock);
+                return getEventsAfter(ownerKey, serverID, afterId, limit, false);
+            } else {
+                handle_DataAccessException_SQLException(e);
+                return null; // never gets here
+            }
+        } finally {
+            conFactory.release(con, lock);
+        }
+    }
+
+    /**
+     * Cleanup: deletes site {@code serverID}'s events inserted before {@code insertedBefore}, in batches of
+     * {@code batchSize} rows, each batch its own transaction, until none remain (proposal §3.6). Never another site's
+     * rows. Safe to run from several replicas at once, and safe to retry: the deletes are idempotent.
+     *
+     * @return the number of rows deleted
+     */
+    public int deleteEventsBefore(VCellServerID serverID, java.time.Instant insertedBefore, int batchSize, boolean bEnableRetry) throws SQLException, DataAccessException{
+        Object lock = new Object();
+        Connection con = conFactory.getConnection(lock);
+        int deleted = 0;
+        try {
+            int batch;
+            do {
+                batch = eventLogDB.deleteEventsBefore(con, serverID, insertedBefore, batchSize);
+                con.commit();
+                deleted += batch;
+            } while(batch >= batchSize);
+            return deleted;
+        } catch(Throwable e){
+            lg.error("failure in deleteEventsBefore()", e);
+            try {
+                con.rollback();
+            } catch(Throwable rbe){
+                lg.error("exception during rollback, bEnableRetry = " + bEnableRetry, rbe);
+            }
+            if(bEnableRetry && isBadConnection(con)){
+                conFactory.failed(con, lock);
+                return deleted + deleteEventsBefore(serverID, insertedBefore, batchSize, false);
             } else {
                 handle_DataAccessException_SQLException(e);
                 return 0; // never gets here

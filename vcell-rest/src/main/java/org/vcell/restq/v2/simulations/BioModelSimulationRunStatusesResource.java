@@ -78,6 +78,9 @@ public class BioModelSimulationRunStatusesResource {
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: a token was sent but is invalid or expired.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "403", description = "Problem forbidden: a token was sent for a login linked to more than one "
+            + "VCell account. (A login with no linked account reads as anonymous.)",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "404", description = "Problem not-found: no such BioModel, or not one the caller can read.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error.",

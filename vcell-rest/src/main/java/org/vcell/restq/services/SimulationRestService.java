@@ -178,7 +178,10 @@ public class SimulationRestService {
 
     /**
      * The checks and the insert of a START request, shared by v1 and v2 (docs/api-v2-run-control-design.md §4.3):
-     * refused when a run is active on any site or a start is already pending, and, for a non-admin requester, when
+     * refused when a run is active on any site or a start is already pending; for a simulation whose data simulation
+     * is another key (a never-started child, design §2.9), also when that key's latest run is active or a start is
+     * pending on it, though the request is still recorded on the simulation's own key; and, for a non-admin
+     * requester, when
      * the scan count is above {@code vcell.server.maxJobsPerScan}. The caller has checked that {@code requester} may
      * start the simulation (its owner); the request records the owner from the database.
      *
@@ -200,14 +203,35 @@ public class SimulationRestService {
         if (isActive(status)) {
             throw new RunRequestRefusedException(PROBLEM_SIMULATION_RUNNING, "simulation " + simKey + " is running (" + status.getStatusString() + ")");
         }
+        // A never-started child's status, stop and run requests are its parent's (design §2.9). Its start is still
+        // recorded on its own key, but not while the run its status shows is active or a start is pending on that key,
+        // the same two checks as on the own key: otherwise a second run of the same math would start beside the
+        // parent's. A pending STOP there does not refuse: once this START is recorded the child is independent, and
+        // the STOP only stops the parent's run (default taken; the lead architect may overturn it).
+        KeyValue dataSimKey = dataSimulationKey(simKey);
+        if (!dataSimKey.equals(simKey)) {
+            for (SimRunRequest pending : adminDBTopLevel.getPendingSimRunRequestsOfSimulation(dataSimKey, true)) {
+                if (pending.kind() == SimRunRequest.Kind.START) {
+                    throw new RunRequestRefusedException(PROBLEM_SIMULATION_RUNNING, "simulation " + simKey
+                            + " shows the runs of simulation " + dataSimKey + ", a start of which is pending");
+                }
+            }
+            SimulationStatusPersistent dataStatus = databaseServerImpl.getSimulationStatus(dataSimKey);
+            if (isActive(dataStatus)) {
+                throw new RunRequestRefusedException(PROBLEM_SIMULATION_RUNNING, "simulation " + simKey
+                        + " shows the runs of simulation " + dataSimKey + ", which is running ("
+                        + dataStatus.getStatusString() + ")");
+            }
+        }
         int scanCount = simRep.getScanCount();
         int maxJobsPerScan = Integer.parseInt(PropertyLoader.getRequiredProperty(PropertyLoader.maxJobsPerScan));
         if (scanCount > maxJobsPerScan && !adminCheck.isAdmin(requester)) {
             throw new RunRequestRefusedException(PROBLEM_TOO_MANY_JOBS, "simulation " + simKey + " has " + scanCount
                     + " parameter-scan jobs, more than the limit of " + maxJobsPerScan);
         }
-        // Two concurrent starts can both pass the checks above. Sched then gives both requests the one run it
-        // creates (proposal §3.4), so at most one run starts.
+        // Two concurrent starts of this key can both pass the checks above. Sched then gives both requests the one run
+        // it creates (proposal §3.4), so at most one run starts per key. Not across keys: a parent's start does not
+        // check its children, so a child's start and its parent's can each make a run of the same math (design §2.9).
         raceHook.accept(RacePoint.START_BEFORE_INSERT);
         SimRunRequest request = adminDBTopLevel.insertSimRunRequest(simKey, VCellServerID.getSystemServerID(),
                 SimRunRequest.Kind.START, requester.getID(), null);
@@ -309,6 +333,11 @@ public class SimulationRestService {
     /** The simulation's newest request (highest id), of any kind, state and site; null if it has none. */
     public SimRunRequest getNewestRunRequest(KeyValue simKey) throws DataAccessException, SQLException {
         return adminDBTopLevel.getNewestSimRunRequestOfSimulation(simKey, true);
+    }
+
+    /** The ACCEPTED START request of the simulation that made run {@code runID} (any site), or null if there is none. */
+    public SimRunRequest getAcceptedStartOfRun(KeyValue simKey, int runID) throws DataAccessException, SQLException {
+        return adminDBTopLevel.getAcceptedStartOfRun(simKey, runID, true);
     }
 
     /** The request with this id, or null. */

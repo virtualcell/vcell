@@ -4,7 +4,7 @@ Status: **proposed** 2026-11-28; **in progress** 2026-11-30. Built so far: step 
 and D–G (#2283–#2287, #2294–#2296; [`sched-status-guard-proposal.md`](sched-status-guard-proposal.md),
 [`sched-stop-robustness-proposal.md`](sched-stop-robustness-proposal.md)); step 2 (2a #2298, 2b #2303, 2c #2302;
 DDL applied 2026-11-30; [`sched-run-request-proposal.md`](sched-run-request-proposal.md)); step 4 (#2299; §2.2
-"As built in step 4"); step 5a (#2316), run control #1, #3, #12 (§2.7), with §2.4's 403 for callers who can reach the simulation (#2319); step 5b (#2326), status reads #2, #4–#6 (§2.8); step 6 (#2317; §2.6 "As built in step 6"); D-16's capabilities endpoint (#2297). Step 3 is proposed in #2300. It designs plan Phase 5
+"As built in step 4"); step 5a (#2316), run control #1, #3, #12 (§2.7), with §2.4's 403 for callers who can reach the simulation (#2319); step 5b (#2326), status reads #2, #4–#6 (§2.8); step 6 (#2317; §2.6 "As built in step 6"); D-16's capabilities endpoint (#2297); child simulations resolved on the server (§2.9, #2328). Step 3 is decided in #2300 (2026-12-01). It designs plan Phase 5
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5) under the rules of
 [`api-style-guide.md`](api-style-guide.md), and follows the pilot's patterns (`GET`/`PUT
 /api/v2/users/me/preferences`, PR #2275: `org.vcell.restq.v2`, `vcell-api-dto`, `vcell-api-mapping`, the
@@ -309,7 +309,7 @@ New catalogue entries (`org.vcell.api.dto.problem.ProblemType`; additive, style 
 
 | Slug | Status | When |
 |---|---|---|
-| `simulation-running` | 409 | `POST …/runs` while the latest run has an active job. The `detail` names the run; the client reads #4 |
+| `simulation-running` | 409 | `POST …/runs` while the latest run has an active job (for a never-started child, the run its status shows, §2.9). The `detail` names the run; the client reads #4 |
 | `too-many-jobs` | 409 | the simulation's job count (its scan count) exceeds the per-scan limit for a non-admin |
 | `cursor-expired` | 410 | `after` is older than the retention window (§3.4). `410` was added to style §9.2's table by step 4 (P5-9) |
 | `wrong-site` | 409 | a stop of a run whose jobs belong to another site ([`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.2); added to the catalogue by step 4 |
@@ -364,7 +364,7 @@ database, never from the request.
 
 ### 2.5 Idempotency and retries
 
-- **Start** creates at most one run. While a run is active or a start is pending, `POST …/runs` answers
+- **Start** creates at most one run of a simulation's key (not across a child and its parent, §2.9). While a run is active or a start is pending, `POST …/runs` answers
   `409 simulation-running`. If two starts are both recorded before either is processed, sched makes one
   run and both requests end `accepted` with it
   ([`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.4). A client retrying after a lost response reads #4: a run submitted after its
@@ -426,10 +426,10 @@ than the list above:
 - **Dates.** `submittedFrom`/`submittedTo` are converted to the database's local time. On Oracle (`DATE`, whole
   seconds) a bound with a fraction of a second is rounded inward, which matches comparing exactly. PostgreSQL stores
   sched's submit dates at midnight (#2310), so tests use whole days and rely on the key for order within a day.
-- **Indexes.** None that the Java definitions declare serves this order, so each page costs what the RPC query costs
-  today (a scan and a top-N sort). Proposed, rehearsed and not applied: `simjob_submit_id` and `sim_ownerref` in
-  [`database-design-patterns.md`](database-design-patterns.md), "Shared-database DDL log"; the document lookup's
-  `bmsim_simref` and `mmsim_simref` come with AccessPolicy (#2315).
+- **Indexes.** Without `simjob_submit_id` and an index on `vc_simulation(ownerRef)`, each page costs what the RPC
+  query costs today (a scan and a top-N sort). Applied 2026-12-01 ([`database-design-patterns.md`](database-design-patterns.md),
+  "Shared-database DDL log"): `simjob_submit_id` was created; `sim_ownerref` already existed on prod as
+  `vc_simulation_ownerref`; the document lookup uses prod's `vc_biomodelsim_simref` and `vc_mathmodelsim_simref`.
 - **Admin check.** `Callers.requireAdmin` resolves the linked user and asks `Callers.isAdmin`, which delegates to
   `AccessPolicy.isAdmin` (#2315), the single admin check: the database's `admins`, never a token claim, cached per
   user for 60 s. Granting or revoking admin therefore takes effect within a minute, not on the next request.
@@ -457,17 +457,19 @@ path and its checks. Where it differs from §2.1–§2.5, or settles what they l
   start is still `403`); the caller can read the simulation's results (a group member of a linking document, anyone
   for a public one) → `403 forbidden`; otherwise `404 not-found`, so a simulation the caller cannot see is not
   revealed. Reachability is asked only of a caller who may not act. The access-matrix test covers each row.
-- **Admin.** Every admin check goes through `AccessPolicy.isAdmin` (#2315): listed in the database's `admins`
-  special users (lead architect, 2026-11-30: no elevation for now). v2 reaches it through `Callers.isAdmin`, and v1's
-  per-scan exemption through the same bean. Two checks outside `/api/v2` remain: sched's per-scan exemption
-  (`RunRequestProcessor.isAdmin`) and v1's usage summary (`AdminRestService`), until changed under the sched review
-  gate or retired with v1 (§2.4). An admin who is not the owner gets `403 forbidden` on a start,
+- **Admin.** Every `/api/v2` admin check goes through `AccessPolicy.isAdmin` (#2315): listed in the database's
+  `admins` special users (lead architect, 2026-11-30: no elevation for now). v2 reaches it through `Callers.isAdmin`,
+  and v1's per-scan exemption through the same bean. Admin checks outside `/api/v2` (sched's per-scan exemption, v1's
+  usage summary, and others listed in #2321) keep their own until changed under the sched review gate or retired
+  with v1 (§2.4). An admin who is not the owner gets `403 forbidden` on a start,
   may stop any run, and **may read any run request** (row 12 of §2.4 said `403`; the lead architect's instruction
   for 5a allows it).
 - **Stop of the latest run**, in v1's order: first the simulation's pending starts are cancelled (a cancelled start
   reads `cancelled` on #12), **then** the runs are read and the stop decided. If sched accepted a pending start
   before it could be cancelled, that start made a newer run, and **that run is stopped**, as a v1 stop would (it
-  targets the latest run read after the cancel); the answer is the named run, ended, `200`. A newer run made with no
+  targets the latest run read after the cancel). The start is found among all the simulation's requests (an ACCEPTED
+  START whose run is the newer run), not as the newest one, which a request recorded meanwhile, such as another
+  caller's stop, would hide (#2321); the answer is the named run, ended, `200`. A newer run made with no
   request (an RPC start) leaves the named run an older one. Otherwise a stop of the named run is recorded, unless one
   of it is already pending **for this site**. A stop is recorded **even when the run has ended**, so sched clears
   stray solver processes as RPC and v1 stops do ([`sched-run-request-proposal.md`](sched-run-request-proposal.md)
@@ -512,8 +514,12 @@ architect may overturn any):
 
 - **Access.** #2 and #4 ask `AccessPolicy.canReadResults`, #5 and #6 `canReadBioModel` / `canReadMathModel` once for
   the document and then list every simulation it links without asking per simulation (§2.4). No new access SQL. A
-  caller who may not read gets `404 not-found`, the same answer as for an id that does not exist; there is no `403` on
-  these reads, because every caller who can see the object may read its status (the §2.4 rows have none). Admins read
+  caller who may not read gets `404 not-found`, the same answer as for an id that does not exist; there is no `403` for
+  access on these reads, because every caller who can see the object may read its status (the §2.4 rows have none).
+  Their one `403` is not about access: a login linked to more than one VCell user is `403 forbidden` on every v2
+  endpoint, these reads included (`Callers`; #2321). It is not read as anonymous, which would silently hide the
+  caller's own private objects, and not a `500`, because the caller can unlink an account (v1 lets an already
+  linked login register a second user). Admins read
   every existing simulation and document (`AccessPolicy`'s admin branch). The access-matrix test
   (`SimulationRunStatusResourceTest`) covers anonymous and unlinked callers on public and private models, the owner, a
   group member, another user on public and private models, and an admin who is not the owner, for each endpoint.
@@ -582,9 +588,30 @@ no data.
   version (`ClientRequestManager`, the loop over the simulations to run that calls `clearVersion()` on any with a
   `parentSimRef`) and saves the document with those simulations in `independentSims`, for which
   `ServerDocumentManager.saveBioModel` skips the equivalence test. The run is therefore a new edition with no parent,
-  under its own key; the desktop never runs anything under a parent's key. The server cannot make a new edition, so v1
+  under its own key; the desktop never runs anything under a parent's key. pyvcell does the same: `save_and_start` saves
+  the simulation to run as independent (pyvcell #74), and clears the version of a simulation with a parent link before
+  saving (an open pyvcell PR). The server cannot make a new edition, so v1
   and v2 starts record the START on **the named simulation's own key**, as before this section, and never write into the
   parent's key. From then on, the child's own request and then its job rows make it independent (next point).
+- **A start is refused while the run its status shows is active (default taken; the lead architect may overturn).** The
+  start's checks are made on the named key, as before (a START pending there, or an active run), **and**, when the
+  simulation's data simulation is another key (a never-started child), on that key too, with the same two checks:
+  `409 simulation-running` while its latest run is active or a START is pending on it. Nothing is recorded on either key
+  then. The START, when accepted, is still recorded on the named key. Reason: the status of the child shows the parent's
+  run as running, so accepting the start contradicted the start's own documented `409` and started a second run of the
+  same math beside the parent's. A STOP pending on the parent does **not** refuse, as on the own key: once the child's
+  START is recorded the child is independent, and the STOP only stops the parent's run; refusing would make a v1 stop
+  then start of a child (v1 records a stop even of an ended run) answer `409` until sched decides the stop, and forever
+  if the stop waits on another site. A cross-owner parent is not the data simulation, so it never refuses. The problem
+  type is the existing one (§2.3); the check costs the one `dataSimulationKey` statement, plus the parent's pending
+  requests and job rows only for a never-started child. A child with runs or requests of its own is its own data
+  simulation and is judged by its own key only.
+
+  **Accepted limit of this default: the refusal is one-way.** The child waits for the parent, but a parent's start does
+  not check its children, and a child's start and its parent's start that both pass their checks before either is
+  recorded are not serialized. §2.5's "at most one run" holds per key only (sched gives concurrent starts of one key one
+  run). So two runs of the same math can result, one under each key: a duplicate run, costing compute, not corrupted
+  data, since each run's results are under its own key.
 - **Rule (the data simulation).** For stop, status, run requests and result reads, the **data simulation** of S is S's
   `parentSimRef` when all of these hold, otherwise S itself:
   1. the parent row exists (the foreign key requires it; old data could lack it);
@@ -621,11 +648,13 @@ no data.
     owner, so the document views make no lookup per simulation and check out no extra connection.
 
   Not cached: the answer changes when a child is started. One extra query on #2, #3, #4, #12 (only for a request recorded
-  on another key), v1 stop, status and export, and field data from a simulation; none on #5/#6.
+  on another key), #1 and v1 start (whose check reads the data simulation), v1 stop, status and export, and field data
+  from a simulation; none on #5/#6.
 - **Where it applies.** Access is decided on the simulation the caller **names**, exactly as before: the owner check
   for a start or stop, `canReadResults` for #2, #4 and for telling `403` from `404` on #1, #3 and #12, the document
   for #5/#6. Then:
-  - #1 start and v1 start: **the named key**, always (above);
+  - #1 start and v1 start: recorded on **the named key**, always (above), and refused while the data simulation's run
+    is active or a START is pending on it (above);
   - #3 stop and v1 stop read the data simulation's runs, cancel its pending starts and record the STOP on it, so a stop
     of a never-started child stops the parent's run it shows, and a stop of a started child reaches its own run;
   - #2 run, #4 run status, each linked simulation of #5/#6, and v1 status read the data simulation's runs and pending
@@ -684,14 +713,18 @@ no data.
   JOIN VCELL.vc_simulation p ON p.id = c.parentSimRef AND p.ownerRef = c.ownerRef
   JOIN VCELL.vc_simulationjob j ON j.simRef = c.id;
   ```
-- **Tests.** `ChildSimulationResolutionTest` (vcell-rest, 18): v2 and v1 start of a child record on the child with the
-  parent's rows and requests untouched, and status right after shows the child's pending start; a never-started child
+- **Tests.** `ChildSimulationResolutionTest` (vcell-rest, 24): v2 and v1 start of a child record on the child with the
+  parent's rows and requests untouched, and status right after shows the child's pending start; v2 and v1 starts of a
+  never-started child are refused, with nothing recorded, while the parent's run is active or a START is pending on the
+  parent, and accepted on the child (the parent untouched) once the parent's run has ended, while a STOP is pending on
+  the parent, or when the parent is another owner's; a child with runs of its own is judged by its own key only; a
+  never-started child
   follows the parent for #2, #4, #5, #6, #12, v1 status, v1 export, v2 and v1 stop; after a start (and for a child with
   its own job rows, or a pending START of its own) status, export and stop use the child, and a stop cancels that START;
   a cross-owner parent; a missing parent row; a reader through the child's document only; a reader of the parent only;
   an unrelated user; the desktop's status path and run path. `DataSimulationDbDriverSqlTest` (Oracle_IT): the rule and
   the document query on Oracle and PostgreSQL, including a chain, own job rows, own pending and decided requests, and the
-  PostgreSQL plans. Negative controls are recorded in #2328.
+  PostgreSQL plans. Negative controls are recorded in #2328 and, for the start refusal, in its own PR.
 
 ---
 
@@ -717,7 +750,7 @@ public final Field ownerRef   = new Field("ownerRef",   SQLDataType.integer,    
 public final Field serverID   = new Field("serverID",   SQLDataType.varchar2_20,   "NOT NULL");        // site, as vc_simulationjob
 public final Field eventType  = new Field("eventType",  SQLDataType.varchar2_64,   "NOT NULL");
 public final Field subject    = new Field("subject",    SQLDataType.varchar2_255,  "NOT NULL");        // "simulations/123/jobs/0"
-public final Field payload    = new Field("payload",    SQLDataType.clob_text,     "NOT NULL");        // the event DTO as JSON
+public final Field payload    = new Field("payload",    SQLDataType.varchar_4000,  "NOT NULL");        // the event body as JSON, <= 4,000 bytes
 public final Field insertDate = new Field("insertDate", SQLDataType.date,          "NOT NULL");        // database clock
 ```
 
@@ -727,14 +760,14 @@ Generated DDL (via `AdminCli db-create-script`; Oracle by hand for production):
 -- PostgreSQL (init.sql, generated section)
 CREATE TABLE vc_eventlog(id bigint PRIMARY KEY, ownerRef bigint REFERENCES vc_userinfo(id) ON DELETE CASCADE,
     serverID varchar(20) NOT NULL, eventType varchar(64) NOT NULL, subject varchar(255) NOT NULL,
-    payload text NOT NULL, insertDate timestamp NOT NULL);
+    payload varchar(4000) NOT NULL, insertDate timestamp NOT NULL);
 CREATE INDEX eventlog_owner_id ON vc_eventlog(ownerRef, id);
 CREATE INDEX eventlog_insertdate ON vc_eventlog(insertDate);
 
 -- Oracle (production migration)
 CREATE TABLE vc_eventlog(id NUMBER PRIMARY KEY, ownerRef NUMBER REFERENCES vc_userinfo(id) ON DELETE CASCADE,
     serverID VARCHAR2(20) NOT NULL, eventType VARCHAR2(64) NOT NULL, subject VARCHAR2(255) NOT NULL,
-    payload CLOB NOT NULL, insertDate DATE NOT NULL);
+    payload VARCHAR2(4000) NOT NULL, insertDate DATE NOT NULL);
 CREATE INDEX eventlog_owner_id ON vc_eventlog(ownerRef, id);
 CREATE INDEX eventlog_insertdate ON vc_eventlog(insertDate);
 ```
@@ -749,18 +782,26 @@ CREATE INDEX eventlog_insertdate ON vc_eventlog(insertDate);
 - **Composite index.** `SQLCreateAllTables.createIndex` (`:51-80`) takes one column; it gets a
   multi-column overload. Oracle indexes rows with a `NULL` `ownerRef` in `(ownerRef, id)` because `id` is
   never null, so announcements (`ownerRef IS NULL`) are found through the same index.
-- **Payload.** JSON, written with the DTO module's own Jackson mapper. Payloads are below 4,000 bytes in
-  practice, so Oracle keeps them in the row.
+- **Payload.** JSON, written with the DTO module's own Jackson mapper. **`VARCHAR2(4000)`, bounded by the writer**
+  (lead architect, 2026-12-01, #2334; not a CLOB): the store refuses a payload over 4,000 bytes of UTF-8 as a lost
+  event, and sched (3b) truncates the event's message (about 2,000 characters, then a final byte-length check) so the
+  serialized event fits. The job row keeps its own 4,000-character `statusMsg`.
 - **`serverID`** keeps sites apart, as the site-scoped JMS topics do today.
 - **No foreign key to `vc_simulation`.** `subject` is text, so deleting a simulation never waits on, or
   cascades into, the log; a row lives at most a day.
+
+Decided in #2300 ([`sched-event-log-proposal.md`](sched-event-log-proposal.md) §9): the second index is `(serverID, insertDate)`, not `(insertDate)`, because the cleanup deletes only its own
+site's rows (§3.4); the payload is the event body (for `simulation-job`, the `SimulationJob` record), and the
+envelope is built from the row; `EventLogTable` declares its indexes in `getCreateIndexSQL()` as
+`SimRunRequestTable` does, so `createIndex` gets no multi-column overload; the Oracle DDL runs through the
+SYSDBA route after a rehearsal on the Oracle test container (`database-design-patterns.md`, rule 4).
 
 ### 3.2 Writers
 
 | Event type | Written by | When | Notes |
 |---|---|---|---|
-| `simulation-job` | **sched**, in `SimulationStateMachine` wherever it calls `StatusMessage.sendToClient` today (start `:415`, worker events `:369-390`, dispatch `:514-536`, stop `:586-588`, system abort `:615-619`) | every state change; progress at most once per **30 s** per job | Written **in the same transaction as the `vc_simulationjob` update** (a new `AdminDBTopLevel` method that does both on one connection): a status change and its event commit together or not at all (transactional outbox). System aborts are addressed to the owner, not `All` (fixes §1.5). The JMS publish continues unchanged for v0 |
-| `simulation-job` (start) | sched's request processor (§4.3), when the engine inserts the new rows | on insert | the engine inserts rows in its own transactions, unchanged; how the start event commits together with them is decided in build step 3's proposal |
+| `simulation-job` | **sched**, inside `SimulationDatabaseDirect`'s two job-row write methods (insert and update), which every job-row write passes through; `SimulationStateMachine` does not change (#2300 Q1) | every state change; progress at most once per **30 s** per job | Written **in the same transaction as the `vc_simulationjob` write** (an `AdminDBTopLevel` method that does both on one connection). An event-insert failure is rolled back to a savepoint and logged; the status write still commits (#2300 Q2, §3.7). The owner comes from the database (`vc_simulation.ownerRef`), so v2 events, system aborts included, reach the owner. The v0 JMS publish is unchanged, so v0 system aborts stay addressed to `All` (#2300 Q3) |
+| `simulation-job` (start) | the same writer: each job's `waiting` event commits with that job's row insert | on insert | settled by #2300 (Q1) |
 | `export-job` | the **export pod** (`ServerExportEventController`, where it publishes to AMQP `client-status` today, `:67-68,112`) | start, progress (at most every 10 s), completion, failure | The legacy JMS export path in the data service (`SimDataServer.java:143-146`) gets a writer only if the pilot's open question (is `ExportRequestListenerMQ` still used?) says it is |
 | `announcement` | `PUT`/`DELETE /api/v2/admin/announcement` | on change | `ownerRef` NULL. The current text is also kept as a single row in a small `vc_announcement` table, so a client starting later reads it from #10 instead of the 24 h log |
 | `data-job` | the data service, with the Phase 3 port of background time series (D16) | | not in Phase 5 |
@@ -769,8 +810,11 @@ CREATE INDEX eventlog_insertdate ON vc_eventlog(insertDate);
   parameter scan has hundreds of jobs. The 30 s interval is a starting value to tune on dev against
   measured rows per minute (§5.4). The latest progress is also in `vc_simulationjob.statusMsg` (stored as
   `WORKEREVENT_PROGRESS|<value>`, `SimulationMessage.java:197-199,378-380`), which is where #4 reads it.
-- **Ordering per job.** One sched state machine per job (`synchronized`) does the update and the insert
-  in one transaction before releasing its lock. So for one job, id order is transition order.
+- **Ordering per job.** Each job's row write and its event commit in one transaction, under that job's state
+  machine lock, so for one job, id order is transition order. No order is promised across the jobs of a run
+  (#2300 Q8: none is needed).
+
+_Decided in #2300 (2026-12-01); the table above states the result._
 
 ### 3.3 Reading and the cursor
 
@@ -824,6 +868,9 @@ of a public model sees its runs' status through #4-#6, not through events.
   `concurrentExecution = SKIP`. It deletes `WHERE insertDate < :dbNow - 24 h` in batches of 10,000 rows
   until none remain.
 - Several replicas running it at once is harmless: the deletes are idempotent.
+
+- The job deletes only its own site's rows, `WHERE serverID = :site AND insertDate < :dbNow - 24 h`, so one
+  site's settings never delete another site's events on the shared database.
 - Retention (24 h), settle (5 s), progress interval (30 s) and batch size are runtime settings.
 
 ### 3.5 Multiple replicas and restarts
@@ -1027,7 +1074,7 @@ request, and sched carries it out. Built in step 2 (2c #2302 moved v1 and delete
   invisible.
 - **Cleanup** deletes only rows past retention, in batches.
 - **Oracle.** The DDL and the poll and cleanup queries run against Oracle in the existing `Oracle_IT`
-  group, so `DATE` precision, CLOB payloads and the `NULL`-in-composite-index plan are tested where
+  group, so `DATE` precision, the 4,000-byte payload limit and the `NULL`-in-composite-index plan are tested where
   production runs. `db-compare-schema` passes on dev.
 - **Volume measurement** before the release: on dev, rows per minute of `simulation-job` events under a
   real parameter scan, at progress intervals of 5 s and 30 s. Recorded in this document; it decides the
@@ -1065,7 +1112,7 @@ request, and sched carries it out. Built in step 2 (2c #2302 moved v1 and delete
 | P5-10 | No-route 404 under `/api/v2` | answer `about:blank` 404 (no catalogue type) for a path no resource matches; keep `not-found` for missing objects | makes "endpoint absent" distinguishable from "object absent" for every future client; the desktop's capability check does not depend on it: it reads `GET /api/v2/capabilities` (D-16, #2297; §4.1) |
 | P5-11 | Job-query pagination (D-11) | keyset, opaque `cursor`, `limit` 100 (max 500), `{items, nextCursor}` | rows change state while paging; offsets skip and repeat; same style as events |
 | P5-12 | Event table and keys | `vc_eventlog`, ids from `newSeq`, DB clock, `serverID` column | follows the database patterns; DB clock removes per-pod clocks |
-| P5-13 | Event write | same transaction as the status change (outbox), in sched; for starts, see the §3.2 table | no lost or phantom events, no second broker |
+| P5-13 | Event write | same transaction as the status change, inside `SimulationDatabaseDirect`; an event-insert failure loses the event, never the status (#2300 Q1, Q2) | no lost or phantom events, no second broker |
 | P5-14 | Late-commit safety | 5 s settle window on reads | portable across Oracle and PostgreSQL; cost is ≤ 5 s latency |
 | P5-15 | Cursor expiry | judged by the cursor's issue time; `410` with a head cursor | ids have gaps, so the table cannot tell a deleted row from one that never existed |
 | P5-16 | Progress events | at most one per job per 30 s (tuned by measurement); transitions always | solver progress is every 5 s per job; scans have hundreds of jobs |
@@ -1112,9 +1159,9 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
 |---|---|---|---|---|
 | 1 | Characterize today | the two §5.2 tests (v1 stop overwritten, `All`-addressed aborts), marked expected-to-fail where they fail | ~300 | built (#2281) |
 | 2 | Sched carries out requests | `vc_simrunrequest` (start and stop) + Oracle DDL; a request processor in sched's dispatch pass that calls the existing engine; v1 start/stop moved onto requests and vcell-rest's state-machine copy deleted (revised 2026-11-30). **Behind the §4.3 review gate:** proposal in [`sched-run-request-proposal.md`](sched-run-request-proposal.md) | ~750 added, ~800 deleted, ~800 test, in three PRs | built (2a #2298, 2b #2303, 2c #2302; DDL applied 2026-11-30) |
-| 3 | Event log store | `EventLogTable`, DbDriver/TopLevel methods (insert with the status update; poll; cleanup), multi-column index helper, `init.sql` regenerated, Oracle DDL, sched writes `simulation-job` events (with JMS unchanged), cleanup job; §5.4 store tests | ~700 | proposed (#2300) |
+| 3 | Event log store | `EventLogTable`, DbDriver/TopLevel methods (insert with the status update; poll; cleanup), multi-column index helper, `init.sql` regenerated, Oracle DDL, sched writes `simulation-job` events (with JMS unchanged), cleanup job; §5.4 store tests. **Decided in [`sched-event-log-proposal.md`](sched-event-log-proposal.md) (#2300, 2026-12-01).** | ~700 | decided (#2300); 3a built (#2334): `vc_eventlog` store, driver and `AdminDBTopLevel` row-and-event methods, nothing calls them yet; Oracle DDL rehearsed, not applied (database-design-patterns.md DDL log); 3b (sched writes) and 3c (cleanup job) not started |
 | 4 | DTOs and mappers | `org.vcell.api.dto.simulations`/`events` records, catalogue entries, mappers and round-trip tests; style guide amendments (§1.1 stop action, §9.2 `410`, D-11 rule) | ~700 | built (#2299) |
-| 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients. **Depends on:** #2 and #4–#6 need the reachability check of style §10.4 (`AccessPolicy.canReadResults`), which is built in its own step ahead of Phase 3 (plan §5, "AccessPolicy"; decided 2026-11-30). #1, #3 and #12 (start, stop, request) need only owner/admin checks and can be built before it | ~1,000 | 5a built (#2316): #1, #3, #12 (§2.7), their `403` for reachable callers added in #2319; 5b built (#2326): #2, #4–#6 on `AccessPolicy` (§2.8) |
+| 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients. **Depends on:** #2 and #4–#6 need the reachability check of style §10.4 (`AccessPolicy.canReadResults`), which is built in its own step ahead of Phase 3 (plan §5, "AccessPolicy"; decided 2026-11-30). #1, #3 and #12 (start, stop, request) need only owner/admin checks and can be built before it | ~1,000 | 5a built (#2316): #1, #3, #12 (§2.7), their `403` for reachable callers added in #2319; 5b built (#2326): #2, #4–#6 on `AccessPolicy` (§2.8); §2.9 (#2328) |
 | 6 | Job queries | #7, #8 with keyset paging and admin check; tests | ~500 | built (#2317); proposed indexes not applied (database-design-patterns.md DDL log) |
 | 7 | Events endpoint | #9 (cursor, settle, expiry), export pod writer, announcement #10/#11 and `vc_announcement`; tests | ~800 | not started |
 | 8 | Desktop | v2 `SimulationController` facade in vcell-apiclient, capability check, document-scoped preload, v2 events with v0 fallback, `410` resync; facade tests | ~800 | not started |

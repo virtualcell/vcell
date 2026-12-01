@@ -118,6 +118,7 @@ class SimulationsApi:
             '200': "SimulationRun",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -194,6 +195,7 @@ class SimulationsApi:
             '200': "SimulationRun",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -270,6 +272,7 @@ class SimulationsApi:
             '200': "SimulationRun",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -697,6 +700,7 @@ class SimulationsApi:
             '200': "SimulationRunStatus",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -769,6 +773,7 @@ class SimulationsApi:
             '200': "SimulationRunStatus",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -841,6 +846,7 @@ class SimulationsApi:
             '200': "SimulationRunStatus",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -972,6 +978,7 @@ class SimulationsApi:
             '200': "SimulationRunStatuses",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -1044,6 +1051,7 @@ class SimulationsApi:
             '200': "SimulationRunStatuses",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -1116,6 +1124,7 @@ class SimulationsApi:
             '200': "SimulationRunStatuses",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -1247,6 +1256,7 @@ class SimulationsApi:
             '200': "SimulationRunStatuses",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -1319,6 +1329,7 @@ class SimulationsApi:
             '200': "SimulationRunStatuses",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -1391,6 +1402,7 @@ class SimulationsApi:
             '200': "SimulationRunStatuses",
             '400': "Problem",
             '401': "Problem",
+            '403': "Problem",
             '404': "Problem",
             '500': "Problem"
             
@@ -1882,7 +1894,7 @@ class SimulationsApi:
     ) -> SimulationRunRequest:
         """Start a run of a simulation
 
-        Asks the server to start a new run of the simulation: one job per point of its parameter scan, counted by the server from the stored simulation. The scheduler carries the request out within a few seconds; the answer is the pending request, and the Location header names it. Read it (getSimulationRunRequest) until it is 'accepted' (with the new run's runId), 'rejected' (with a problem saying why) or 'cancelled' (a stop overtook it). Refused at once with 409 simulation-running while the simulation's latest run is active or a start of it is already pending, and with 409 too-many-jobs when its scan has more jobs than a non-administrator may run. Do not repeat a start after a lost response: read the simulation's requests and runs instead. Only the simulation's owner may start it; an administrator who is not the owner, or another user who can read the simulation's results (through a public or group-shared document), gets 403 (forbidden), and a caller who cannot see it 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
+        Asks the server to start a new run of the simulation: one job per point of its parameter scan, counted by the server from the stored simulation. The scheduler carries the request out within a few seconds; the answer is the pending request, and the Location header names it. Read it (getSimulationRunRequest) until it is 'accepted' (with the new run's runId), 'rejected' (with a problem saying why) or 'cancelled' (a stop overtook it). Refused at once with 409 simulation-running while the latest run its status shows is active or a start of it is already pending (for a simulation whose runs are another's, dataSimulationId in its status: also while a start is pending on that one; the start is still recorded on the simulation named), and with 409 too-many-jobs when its scan has more jobs than a non-administrator may run. Do not repeat a start after a lost response: read the simulation's requests and runs instead. Only the simulation's owner may start it; an administrator who is not the owner, or another user who can read the simulation's results (through a public or group-shared document), gets 403 (forbidden), and a caller who cannot see it 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
 
         :param simulation_id: The simulation. (required)
         :type simulation_id: str
@@ -1956,7 +1968,7 @@ class SimulationsApi:
     ) -> ApiResponse[SimulationRunRequest]:
         """Start a run of a simulation
 
-        Asks the server to start a new run of the simulation: one job per point of its parameter scan, counted by the server from the stored simulation. The scheduler carries the request out within a few seconds; the answer is the pending request, and the Location header names it. Read it (getSimulationRunRequest) until it is 'accepted' (with the new run's runId), 'rejected' (with a problem saying why) or 'cancelled' (a stop overtook it). Refused at once with 409 simulation-running while the simulation's latest run is active or a start of it is already pending, and with 409 too-many-jobs when its scan has more jobs than a non-administrator may run. Do not repeat a start after a lost response: read the simulation's requests and runs instead. Only the simulation's owner may start it; an administrator who is not the owner, or another user who can read the simulation's results (through a public or group-shared document), gets 403 (forbidden), and a caller who cannot see it 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
+        Asks the server to start a new run of the simulation: one job per point of its parameter scan, counted by the server from the stored simulation. The scheduler carries the request out within a few seconds; the answer is the pending request, and the Location header names it. Read it (getSimulationRunRequest) until it is 'accepted' (with the new run's runId), 'rejected' (with a problem saying why) or 'cancelled' (a stop overtook it). Refused at once with 409 simulation-running while the latest run its status shows is active or a start of it is already pending (for a simulation whose runs are another's, dataSimulationId in its status: also while a start is pending on that one; the start is still recorded on the simulation named), and with 409 too-many-jobs when its scan has more jobs than a non-administrator may run. Do not repeat a start after a lost response: read the simulation's requests and runs instead. Only the simulation's owner may start it; an administrator who is not the owner, or another user who can read the simulation's results (through a public or group-shared document), gets 403 (forbidden), and a caller who cannot see it 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
 
         :param simulation_id: The simulation. (required)
         :type simulation_id: str
@@ -2030,7 +2042,7 @@ class SimulationsApi:
     ) -> RESTResponseType:
         """Start a run of a simulation
 
-        Asks the server to start a new run of the simulation: one job per point of its parameter scan, counted by the server from the stored simulation. The scheduler carries the request out within a few seconds; the answer is the pending request, and the Location header names it. Read it (getSimulationRunRequest) until it is 'accepted' (with the new run's runId), 'rejected' (with a problem saying why) or 'cancelled' (a stop overtook it). Refused at once with 409 simulation-running while the simulation's latest run is active or a start of it is already pending, and with 409 too-many-jobs when its scan has more jobs than a non-administrator may run. Do not repeat a start after a lost response: read the simulation's requests and runs instead. Only the simulation's owner may start it; an administrator who is not the owner, or another user who can read the simulation's results (through a public or group-shared document), gets 403 (forbidden), and a caller who cannot see it 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
+        Asks the server to start a new run of the simulation: one job per point of its parameter scan, counted by the server from the stored simulation. The scheduler carries the request out within a few seconds; the answer is the pending request, and the Location header names it. Read it (getSimulationRunRequest) until it is 'accepted' (with the new run's runId), 'rejected' (with a problem saying why) or 'cancelled' (a stop overtook it). Refused at once with 409 simulation-running while the latest run its status shows is active or a start of it is already pending (for a simulation whose runs are another's, dataSimulationId in its status: also while a start is pending on that one; the start is still recorded on the simulation named), and with 409 too-many-jobs when its scan has more jobs than a non-administrator may run. Do not repeat a start after a lost response: read the simulation's requests and runs instead. Only the simulation's owner may start it; an administrator who is not the owner, or another user who can read the simulation's results (through a public or group-shared document), gets 403 (forbidden), and a caller who cannot see it 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
 
         :param simulation_id: The simulation. (required)
         :type simulation_id: str

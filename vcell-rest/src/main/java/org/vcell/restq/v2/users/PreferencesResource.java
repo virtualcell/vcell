@@ -74,7 +74,8 @@ public class PreferencesResource {
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = Preferences.class)))
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: no valid sign-in.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
-    @APIResponse(responseCode = "403", description = "Problem account-not-linked: the login has no linked VCell account.",
+    @APIResponse(responseCode = "403", description = "Problem account-not-linked: the login has no linked VCell account; "
+            + "or forbidden: the login is linked to more than one VCell account.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
@@ -101,7 +102,8 @@ public class PreferencesResource {
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: no valid sign-in.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
-    @APIResponse(responseCode = "403", description = "Problem account-not-linked: the login has no linked VCell account.",
+    @APIResponse(responseCode = "403", description = "Problem account-not-linked: the login has no linked VCell account; "
+            + "or forbidden: the login is linked to more than one VCell account.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "413", description = "Problem request-too-large: more than 500 preferences.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))

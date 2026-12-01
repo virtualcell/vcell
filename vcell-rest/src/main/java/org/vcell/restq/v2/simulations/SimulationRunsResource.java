@@ -89,8 +89,10 @@ public class SimulationRunsResource {
                     + "within a few seconds; the answer is the pending request, and the Location header names it. "
                     + "Read it (getSimulationRunRequest) until it is 'accepted' (with the new run's runId), "
                     + "'rejected' (with a problem saying why) or 'cancelled' (a stop overtook it). Refused at once "
-                    + "with 409 simulation-running while the simulation's latest run is active or a start of it is "
-                    + "already pending, and with 409 too-many-jobs when its scan has more jobs than a "
+                    + "with 409 simulation-running while the latest run its status shows is active or a start of it is "
+                    + "already pending (for a simulation whose runs are another's, dataSimulationId in its status: also "
+                    + "while a start is pending on that one; the start is still recorded on the simulation "
+                    + "named), and with 409 too-many-jobs when its scan has more jobs than a "
                     + "non-administrator may run. Do not repeat a start after a lost response: read the simulation's "
                     + "requests and runs instead. Only the simulation's owner may start it; an administrator who is "
                     + "not the owner, or another user who can read the simulation's results (through a public or "
@@ -106,11 +108,13 @@ public class SimulationRunsResource {
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: no valid sign-in.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "403", description = "Problem account-not-linked: the login has no linked VCell account; "
-            + "or forbidden: an administrator who is not the owner, or another user who can read the simulation's results.",
+            + "or forbidden: an administrator who is not the owner, or another user who can read the simulation's results, "
+            + "or a login linked to more than one VCell account.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "404", description = "Problem not-found: no such simulation, or not one the caller can see.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
-    @APIResponse(responseCode = "409", description = "Problem simulation-running (a run is active or a start is pending) "
+    @APIResponse(responseCode = "409", description = "Problem simulation-running (the simulation's latest run, or the run its status shows, is active, "
+            + "or a start is pending) "
             + "or too-many-jobs (the scan is over the per-scan limit).",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error.",
@@ -146,6 +150,9 @@ public class SimulationRunsResource {
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: a token was sent but is invalid or expired.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "403", description = "Problem forbidden: a token was sent for a login linked to more than one "
+            + "VCell account. (A login with no linked account reads as anonymous.)",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "404", description = "Problem not-found: no such simulation or run, or not one the caller can read.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error.",
@@ -179,6 +186,9 @@ public class SimulationRunsResource {
     @APIResponse(responseCode = "400", description = "Problem validation-failed: the simulation id is not a number (errors[] code invalid-id).",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: a token was sent but is invalid or expired.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "403", description = "Problem forbidden: a token was sent for a login linked to more than one "
+            + "VCell account. (A login with no linked account reads as anonymous.)",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "404", description = "Problem not-found: no such simulation, or not one the caller can read.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
@@ -217,7 +227,8 @@ public class SimulationRunsResource {
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: no valid sign-in.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "403", description = "Problem account-not-linked: the login has no linked VCell account; "
-            + "or forbidden: a user who can read the simulation's results but is neither its owner nor an administrator.",
+            + "or forbidden: a user who can read the simulation's results but is neither its owner nor an administrator, "
+            + "or a login linked to more than one VCell account.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "404", description = "Problem not-found: no such simulation or run, or not one the caller can see.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
@@ -256,7 +267,8 @@ public class SimulationRunsResource {
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: no valid sign-in.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "403", description = "Problem account-not-linked: the login has no linked VCell account; "
-            + "or forbidden: a user who can read the simulation's results but is neither its owner nor an administrator.",
+            + "or forbidden: a user who can read the simulation's results but is neither its owner nor an administrator, "
+            + "or a login linked to more than one VCell account.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "404", description = "Problem not-found: no such request of this simulation, or not one the caller can see.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))

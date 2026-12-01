@@ -97,7 +97,7 @@ public class Example {
 | **200** | One page of jobs, newest first. |  -  |
 | **400** | Problem validation-failed, with errors[] naming each invalid parameter: invalid-value (state, a date, an id, hasData, an empty site or computeHost), out-of-range (limit, or a date outside the years 1970 to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor (cursor). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
-| **403** | Problem account-not-linked (the login has no linked VCell account) or forbidden (the user is not a VCell administrator). |  -  |
+| **403** | Problem account-not-linked (the login has no linked VCell account) or forbidden (the user is not a VCell administrator, or the login is linked to more than one VCell account). |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
 ## listSimulationJobsWithHttpInfo
@@ -191,6 +191,6 @@ ApiResponse<[**org.vcell.api.dto.simulations.SimulationJobPage**](org.vcell.api.
 | **200** | One page of jobs, newest first. |  -  |
 | **400** | Problem validation-failed, with errors[] naming each invalid parameter: invalid-value (state, a date, an id, hasData, an empty site or computeHost), out-of-range (limit, or a date outside the years 1970 to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor (cursor). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
-| **403** | Problem account-not-linked (the login has no linked VCell account) or forbidden (the user is not a VCell administrator). |  -  |
+| **403** | Problem account-not-linked (the login has no linked VCell account) or forbidden (the user is not a VCell administrator, or the login is linked to more than one VCell account). |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
