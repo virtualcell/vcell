@@ -24,8 +24,9 @@ import java.util.Objects;
  *
  * <p>Plain SQL that runs unchanged on Oracle and PostgreSQL, except that a bound date is compared through
  * {@code CAST(? AS DATE)} on Oracle (as {@code SimulationJobQueryDbDriver} does), so the {@code DATE} column is not
- * converted and its index stays usable, and the database clock is read {@code FROM dual} on Oracle
- * ({@link #databaseNow}). Covered by {@code EventLogSqlTest} on both databases.
+ * converted and its index stays usable, the cleanup limits its batch with {@code ROWNUM} on Oracle (see
+ * {@link #deleteEventsBefore}), and the database clock is read {@code FROM dual} on Oracle ({@link #databaseNow}).
+ * Covered by {@code EventLogSqlTest} on both databases.
  *
  * <p>The payload is {@code VARCHAR2(4000)}: every insert first refuses a payload over
  * {@link EventLogTable#PAYLOAD_MAX_BYTES} bytes of UTF-8 ({@link EventPayloadTooLargeException}), before any SQL runs.
@@ -228,11 +229,18 @@ public class EventLogDbDriver {
 	/**
 	 * Cleanup, one batch: deletes up to {@code batchSize} events of site {@code serverID} inserted before
 	 * {@code insertedBefore} (proposal §3.6). Only this site's rows: a site's cleanup, with its own retention, never
-	 * deletes another site's events.
+	 * deletes another site's events. One statement per database:
 	 * <pre>
-	 * DELETE FROM vc_eventlog WHERE id IN
-	 *   (SELECT id FROM vc_eventlog WHERE serverID = ? AND insertDate &lt; ? FETCH FIRST ? ROWS ONLY)
+	 * Oracle:     DELETE FROM vc_eventlog WHERE serverID = ? AND insertDate &lt; CAST(? AS DATE) AND ROWNUM &lt;= ?
+	 * PostgreSQL: DELETE FROM vc_eventlog WHERE id IN
+	 *               (SELECT id FROM vc_eventlog WHERE serverID = ? AND insertDate &lt; ? FETCH FIRST ? ROWS ONLY)
 	 * </pre>
+	 * Measured on Oracle Free 23 with statistics, run with a 10,000-row batch (step 3c): the {@code ROWNUM} form finds its
+	 * rows in {@code eventlog_site_insertdate} alone under {@code COUNT STOPKEY}, as an {@code INDEX RANGE SCAN}, or as an
+	 * {@code INDEX FAST FULL SCAN} that stops at the batch when most of a small index is old; it never reads the table to
+	 * find them. The {@code id IN (…)} form, whenever a batch is full (a backlog), is a {@code HASH JOIN RIGHT SEMI}
+	 * against a {@code TABLE ACCESS FULL} of the whole table, on every batch. PostgreSQL has no {@code ROWNUM} and no
+	 * {@code DELETE … LIMIT}, so it keeps the {@code id IN (…)} form. {@code EventLogSqlTest} checks the Oracle plan.
 	 *
 	 * @return the number of rows deleted; fewer than {@code batchSize} means none are left
 	 */
@@ -242,17 +250,25 @@ public class EventLogDbDriver {
 		if (batchSize <= 0) {
 			throw new IllegalArgumentException("batchSize must be positive, was " + batchSize);
 		}
-		String sql = "DELETE FROM " + eventTable.getTableName()
-				+ " WHERE " + eventTable.id + " IN ("
-				+ "SELECT " + eventTable.id + " FROM " + eventTable.getTableName()
-				+ " WHERE " + eventTable.serverID + " = ? AND " + eventTable.insertDate + " < " + dateParam()
-				+ " FETCH FIRST ? ROWS ONLY)";
-		try (PreparedStatement ps = con.prepareStatement(sql)) {
+		try (PreparedStatement ps = con.prepareStatement(deleteEventsBeforeSql())) {
 			ps.setString(1, serverID.toString());
 			ps.setTimestamp(2, Timestamp.from(insertedBefore));
 			ps.setInt(3, batchSize);
 			return ps.executeUpdate();
 		}
+	}
+
+	/** The cleanup's statement; binds site, cutoff and batch size, in that order. Package-private for the plan test. */
+	String deleteEventsBeforeSql() {
+		String siteAndAge = eventTable.serverID + " = ? AND " + eventTable.insertDate + " < " + dateParam();
+		if (dbSyntax == DatabaseSyntax.ORACLE) {
+			return "DELETE FROM " + eventTable.getTableName() + " WHERE " + siteAndAge + " AND ROWNUM <= ?";
+		}
+		return "DELETE FROM " + eventTable.getTableName()
+				+ " WHERE " + eventTable.id + " IN ("
+				+ "SELECT " + eventTable.id + " FROM " + eventTable.getTableName()
+				+ " WHERE " + siteAndAge
+				+ " FETCH FIRST ? ROWS ONLY)";
 	}
 
 	/** A bound date, compared without converting the {@code DATE} column on Oracle. */

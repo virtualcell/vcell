@@ -598,6 +598,8 @@ tables, simulations and models included, are shared outright.
 5. **Inserts that reference shared rows can lose a race with prod's cleanup.** Prod's sweep may delete a
    simulation between a lookup and an insert that references it, the ORA-02291 pattern. Map that
    foreign-key failure to "not found", never to an internal error.
+6. **Retired features keep their tables and rows** (dictionary, testing framework; lead architect 2026-12-01);
+   retiring code never drops data.
 
 ### Cached VCML (vc_biomodelxml, vc_mathmodelxml)
 
@@ -621,7 +623,7 @@ against the version tables (`getVersionableInfos`).
 ### Event log (vc_eventlog)
 
 _Proposal #2300 (`docs/sched-event-log-proposal.md`), defaults approved by the lead architect 2026-12-01. Store built in
-step 3a (#2334); nothing writes or reads it until 3b (sched) and 3c (cleanup)._
+step 3a (#2334); the cleanup job in step 3c; nothing writes it until 3b (sched)._
 
 `vc_eventlog` (`EventLogTable`, `EventLogDbDriver`, `AdminDBTopLevel`) holds the notifications v2 clients poll
 (`docs/api-v2-run-control-design.md` §3). Events are notifications; the resources are the truth.
@@ -644,24 +646,35 @@ step 3a (#2334); nothing writes or reads it until 3b (sched) and 3c (cleanup)._
   event's message so the serialized event fits.
 - **Sites stay apart.** The poll filters on `serverID`, and the cleanup deletes only its own site's rows
   (`eventlog_site_insertdate`), so dev's retention never deletes prod's events.
+- **The cleanup (3c)** is vcell-rest's `EventLogCleanup`: every 15 minutes (`vcell.eventlog.cleanup.every`, `off`
+  disables it) it deletes this site's (`vcell.server.id`) events older than `vcell.eventlog.cleanup.retention` (24 h),
+  `vcell.eventlog.cleanup.batchSize` (10,000) rows per transaction, until none remain. **A batch limit on Oracle is
+  `ROWNUM`, not `id IN (SELECT ... FETCH FIRST n ROWS ONLY)`:** the `ROWNUM` form finds its rows in
+  `eventlog_site_insertdate` alone; the `IN` form, whenever a batch is full, hash-joins against a full scan of the whole
+  table on every batch (measured in 3c; plans in the 3c PR). PostgreSQL has no `ROWNUM` and keeps the `IN` form.
+  `EventLogSqlTest` checks the Oracle plan as Oracle runs it with production's binds (`V$SQL_PLAN`, not `EXPLAIN PLAN`,
+  which cannot see the batch size that decides the plan).
 - **One time zone for every writer and the cleaner: America/New_York.** `insertDate` is the database's
   `current_timestamp` in the writer's session time zone, stored as a zone-less wall-clock time; the cleanup cutoff is
   bound as a wall-clock time in the cleaner's JVM zone; both JDBC drivers take the session zone from the JVM's default.
   So all writers (sched, and later the export pod and vcell-rest) and the cleaner (vcell-rest) must run with the JVM
-  time zone America/New_York, or retention is off by the offset (`EventLogSqlTest` shows it). **Not met yet:** on dev
-  on 2026-12-01 the `rest` pod runs UTC and `sched` runs America/New_York, with no `TZ` set anywhere. To be fixed in
-  the deployment before 3b and 3c reach a site. **Fixed in the image by #2335** (vcell-rest's image, which the export
-  pod also uses, runs America/New_York), effective on a site once a release with it is deployed there. The reader
-  (step 7) is bound by it too: it compares `insertDate` with the database clock read in its JVM's zone
-  for the settle window, and `EventLogSqlTest` shows a UTC reader of a New York writer bypassing it.
+  time zone America/New_York, or retention is off by the offset (`EventLogSqlTest` shows it). Met since #2335
+  (8.3.7.02): the vcell-rest image sets `-Duser.timezone=America/New_York` and `TZ`; before it, dev's `rest` pod ran
+  UTC while `sched` ran America/New_York.
 - **The poll (step 7) is two index ranges.** `EventLogDbDriver.getEventsAfter` reads `ownerRef = ? AND id > ?` and
   `ownerRef IS NULL AND id > ?` as two `ORDER BY id FETCH FIRST n` branches of a `UNION ALL`, so each is a range of
   `eventlog_owner_id` that stops after `n` rows. The 3a form, `(ownerRef = ? OR ownerRef IS NULL)`, got a primary-key
   range with owner and site as filters (or, with other statistics, an OR-expansion without a per-branch stop: 10,201
   rows read for a page of 101 when one user owns 40% of the events). Bind the owner as a `long`: PostgreSQL compares a
   `bigint` column with a `numeric` parameter by casting the column, which uses no index.
+- **The reader and the cleaner use one clock** (step 7, review of #2340): the reader's settle window and cursor age and
+  the cleanup's cutoff (`EventLogCleanup`) are all measured on the database clock (`AdminDBTopLevel.databaseNow()`),
+  read in the JVM's zone as `insertDate` is. The reader's retention (`vcell.eventlog.retention`, 23 h 59 min) must stay
+  at least a minute under the cleanup's (`vcell.eventlog.cleanup.retention`, 24 h); vcell-rest refuses to start
+  otherwise (`EventLogSettingsCheck`).
 - **Other writers** (step 7): the export pod writes `export-job` events with an explicit owner (the requester) through
-  `AdminDBTopLevel.insertEvent`, each in its own transaction; the announcement endpoints write `announcement` events
+  `AdminDBTopLevel.insertEvent(..., logFailure = false)`, each in its own transaction, on one writer thread outside the
+  export controller's lock; the announcement endpoints write `announcement` events
   (owner `NULL`) in the same transaction as their `vc_announcement` change, strictly (both or neither).
 
 ### Announcement (vc_announcement)
@@ -1052,7 +1065,13 @@ EXIT
 Applied 2026-12-01: both are declared in `SQLCreateAllTables` (`simjob_submit_id`, and `sim_ownerref` under prod's
 name `vc_simulation_ownerref`) and `init.sql` is regenerated.
 
-### `vc_eventlog` (API v2 Phase 5 step 3a, #2334): **NOT APPLIED — needs the lead architect's go**
+### `vc_eventlog` (API v2 Phase 5 step 3a, #2334): **APPLIED 2026-12-01**
+
+Applied by the lead architect on 2026-12-01 (~06:23 UTC) through the SYSDBA route (`ORCLPDB1`, Oracle 19c SE2):
+created `VC_EVENTLOG` (`PAYLOAD VARCHAR2(4000) NOT NULL`, `INSERTDATE DATE NOT NULL`), its primary key, the foreign key
+to `VC_USERINFO` with `ON DELETE CASCADE`, `EVENTLOG_OWNER_ID (OWNERREF, ID)` and `EVENTLOG_SITE_INSERTDATE
+(SERVERID, INSERTDATE)`, all `VALID` in `USERS`; `SELECT, INSERT, UPDATE, DELETE` granted to `VCELL_ROLE`. The output
+matched the rehearsal. To undo (only before an image with 3b reaches a site): the undo script below.
 
 The event log's table, its two indexes and the grant (`docs/sched-event-log-proposal.md` §3.1, Q5; defaults approved
 2026-12-01). Java definition: `cbit.vcell.modeldb.EventLogTable`, registered in `SQLCreateAllTables` after
@@ -1074,7 +1093,7 @@ never refused or blocked by them. There is no foreign key to `vc_simulation`. Th
 table, so plain builds (prod is 19c SE2: no `ONLINE`). **Apply before any image with step 3b (sched writes events) or
 3c (the cleanup job) reaches a site.** An image with 3b that arrives first does no harm: every event insert fails,
 is rolled back to its savepoint and logged, and the status writes commit (proposal §3.7). **Before 3b and 3c reach a
-site, every writer and the cleaner must run in America/New_York** ("Event log" above); on dev today `rest` runs UTC.
+site, every writer and the cleaner must run in America/New_York** ("Event log" above); vcell-rest does since #2335.
 
 Rehearsed 2026-12-01 (again, after the change to `VARCHAR2(4000)`) on `gvenzl/oracle-free:23-slim-faststart`
 (banner: Oracle AI Database 26ai Free Release 23.26.4.0.0) as SYSDBA with `FREEPDB1`: stand-ins owned by `VCELL`
@@ -1095,7 +1114,8 @@ and PL/SQL valid on 19c.
   under `COUNT STOPKEY`, with owner and site as filters, not `eventlog_owner_id` (cheap for a cursor near the head,
   costly far back; step 7 rewrote the poll onto `eventlog_owner_id`, design §3.8). The cleanup batch (`DELETE ... WHERE id IN (SELECT ... FETCH FIRST
   n)`) is two full scans of the table with a hash semi-join (with the CLOB column it had used
-  `EVENTLOG_SITE_INSERTDATE` for the inner query); 3c revisits it.
+  `EVENTLOG_SITE_INSERTDATE` for the inner query). 3c replaced it on Oracle with `DELETE ... AND ROWNUM <= n`, which
+  reads only `EVENTLOG_SITE_INSERTDATE` to find the rows ("Event log" above); no index change.
 - **Undo**, exit 0: dropped `VC_EVENTLOG`, remaining 0. Run again: `absent`, exit 0.
 - **Apply after the undo** (the dropped table in the recycle bin) created all three again. After dropping
   `EVENTLOG_SITE_INSERTDATE` by hand (a run that stopped part-way), the apply skipped the table and the first index and

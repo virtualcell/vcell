@@ -28,8 +28,13 @@
             <version>${project.version}</version>
         </dependency>
 
-        <!-- Event-log payloads are stored as JSON (WireJson, EventLogPayloads), with the settings the server and the
-             generated client use (docs/sched-event-log-proposal.md §3.4, Q7). -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- WireJson: the one JSON configuration of the v2 records, used by sched for the event log payload
+             (docs/sched-event-log-proposal.md §3.4, Q7) and by the tests. -->
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
@@ -39,12 +44,6 @@
             <groupId>com.fasterxml.jackson.datatype</groupId>
             <artifactId>jackson-datatype-jsr310</artifactId>
             <version>${jackson-datatype.version}</version>
-        </dependency>
-
-        <dependency>
-            <groupId>org.junit.jupiter</groupId>
-            <artifactId>junit-jupiter</artifactId>
-            <scope>test</scope>
         </dependency>
     </dependencies>
 </project>

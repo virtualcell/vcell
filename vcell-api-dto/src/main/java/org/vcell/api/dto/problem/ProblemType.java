@@ -19,6 +19,11 @@ public enum ProblemType {
     ACCOUNT_NOT_LINKED("account-not-linked", "No VCell account is linked to this login", 403),
     FORBIDDEN("forbidden", "Not allowed", 403),
     NOT_FOUND("not-found", "Not found", 404),
+    /**
+     * The simulation and job exist and the caller can read them, but the job has no results: it never ran, or
+     * wrote nothing yet (docs/api-v2-dataset-metadata-design.md §2.4, DM-8). Distinct from {@link #NOT_FOUND}.
+     */
+    NO_RESULTS("no-results", "No results", 404),
     /** A start while the simulation's latest run is still active, or a start is already pending. */
     SIMULATION_RUNNING("simulation-running", "The simulation is already running", 409),
     /** The simulation's job count (its scan count) is over the per-scan limit for a non-administrator. */
@@ -45,7 +50,7 @@ public enum ProblemType {
      */
     public static final String CATALOGUE_DESCRIPTION =
             "bad-request (400), validation-failed (400), not-authenticated (401), account-not-linked (403), "
-                    + "forbidden (403), not-found (404), simulation-running (409), too-many-jobs (409), "
+                    + "forbidden (403), not-found (404), no-results (404), simulation-running (409), too-many-jobs (409), "
                     + "wrong-site (409), cursor-expired (410), request-too-large (413), internal-error (500), "
                     + "service-unavailable (503).";
 

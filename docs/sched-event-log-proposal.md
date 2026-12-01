@@ -307,6 +307,12 @@ at once are harmless.
 
 It is not in sched: the cleanup isn't on any job's path, and vcell-rest already hosts 2c's cleanup.
 
+_As built in 3c (#2338):_ `EventLogCleanup`, settings `vcell.eventlog.cleanup.{every,retention,batchSize}` (15m, 24h,
+10000; `every=off` disables it). The `id IN (… FETCH FIRST n ROWS ONLY)` batch does **not** work the same on both
+databases: on Oracle, whenever a batch is full, it hash-joins against a full scan of the whole table on every batch.
+Oracle's batch is `DELETE … WHERE serverID = ? AND insertDate < ? AND ROWNUM <= ?`, which finds its rows in
+`eventlog_site_insertdate` alone; PostgreSQL keeps the `IN` form (database-design-patterns.md, "Event log").
+
 ### 3.7 An event write never fails a status update (recommended)
 
 The outbox's promise is "commit together or not at all" (P5-13). I recommend keeping half of it:
@@ -344,8 +350,8 @@ status. It is simpler to state, but it brings the three failures above.
   `VCELL_EVENTLOG_PROGRESSINTERVALSECONDS`, in the UPPER_SNAKE environment form the config uses.
 - `insertDate` uses `current_timestamp`, as 2a does, and the reader (step 7) and the cleanup compare with the
   same expression. Oracle's JDBC driver sets the session time zone from the JVM's, so writer and reader agree
-  only if sched and vcell-rest run in the same zone. **Observed on dev, 2026-12-01: they do not.** The `rest` pod
-  runs UTC and `sched` runs EST (America/New_York), with no `TZ` set anywhere. The requirement, recorded in
+  only if sched and vcell-rest run in the same zone. **Observed on dev, 2026-12-01: they did not** (the `rest` pod
+  ran UTC and `sched` EST); fixed by #2335, which runs vcell-rest in America/New_York. The requirement, recorded in
   `database-design-patterns.md` ("Event log"): every writer and the cleaner run in America/New_York. 3a's
   `EventLogSqlTest` documents it (a cleaner in another zone deletes fresh events, or keeps old ones, by the offset);
   the deployment is fixed before 3b and 3c reach a site.
