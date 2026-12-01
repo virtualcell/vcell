@@ -34,8 +34,9 @@ public class ApiAreaSwitchTest {
     @Test
     public void bothAreasPassTheGate() {
         AreaSwitchSupport.assertAllowed("/api/v2/capabilities", "core", BOTH, metrics).statusCode(200);
-        // no data endpoint exists yet: the path passes the gate and finds no route (not the gate's refusal)
-        AreaSwitchSupport.assertAllowed("/api/v2/data/simulations/1/jobs/0/info", "data", BOTH, metrics).statusCode(404);
+        // the path passes the gate and reaches the endpoint, which answers that simulation 1 does not exist
+        AreaSwitchSupport.assertAllowed("/api/v2/data/simulations/1/jobs/0/info", "data", BOTH, metrics).statusCode(404)
+                .body("type", equalTo(ProblemType.NOT_FOUND.type()));
     }
 
     @Test
