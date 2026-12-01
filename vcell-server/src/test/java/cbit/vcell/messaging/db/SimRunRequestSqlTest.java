@@ -121,6 +121,7 @@ public class SimRunRequestSqlTest {
 		cascadeFromUser(con, driver, syntax);
 		cleanupNeverDeletesPending(con, driver, syntax);
 		missingSimulationOrRequesterIsNotFound(con, driver, syntax);
+		acceptedStartOfRunIsFoundUnderNewerRequests(con, driver, syntax);
 	}
 
 	private static void createTables(Connection con, DatabaseSyntax syntax) throws Exception {
@@ -242,6 +243,24 @@ public class SimRunRequestSqlTest {
 		assertThrows(IllegalArgumentException.class,
 				() -> driver.completeSimRunRequest(con, key(301), State.REJECTED, null, problem33Chars66Bytes, null), "problem over 64 bytes");
 		assertEquals(List.of(), ids(driver.getPendingSimRunRequests(con, SITE_A, 50)), syntax + ": decided rows are not pending");
+	}
+
+	/** #2321: the v2 stop's question "was this run made by an accepted start?", with newer requests recorded since. */
+	private static void acceptedStartOfRunIsFoundUnderNewerRequests(Connection con, SimRunRequestDbDriver driver, DatabaseSyntax syntax) throws Exception {
+		user(con, 80);
+		sim(con, 81, 80); sim(con, 82, 80);
+		driver.insertSimRunRequest(con, key(801), key(81), SITE_A, Kind.START, key(80), null);
+		driver.completeSimRunRequest(con, key(801), State.ACCEPTED, 5, null, null);
+		driver.insertSimRunRequest(con, key(802), key(81), SITE_A, Kind.STOP, key(80), 5);      // newer: a stop of that run
+		driver.completeSimRunRequest(con, key(802), State.ACCEPTED, null, null, null);
+		driver.insertSimRunRequest(con, key(803), key(81), SITE_B, Kind.START, key(80), null);  // newer still, rejected
+		driver.completeSimRunRequest(con, key(803), State.REJECTED, 6, "simulation-running", null);
+		driver.insertSimRunRequest(con, key(804), key(82), SITE_A, Kind.START, key(80), null);  // another simulation's
+		driver.completeSimRunRequest(con, key(804), State.ACCEPTED, 6, null, null);
+
+		assertEquals(key(801), driver.getAcceptedStartOfRun(con, key(81), 5).id(), syntax + ": found under newer requests");
+		assertNull(driver.getAcceptedStartOfRun(con, key(81), 6), syntax + ": a rejected start, or another simulation's");
+		assertNull(driver.getAcceptedStartOfRun(con, key(81), 4), syntax + ": no request made run 4");
 	}
 
 	private static void cascadeFromSimulation(Connection con, SimRunRequestDbDriver driver, DatabaseSyntax syntax) throws Exception {

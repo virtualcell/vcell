@@ -79,7 +79,7 @@ public class AdminSimulationJobsResource {
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: no valid sign-in.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "403", description = "Problem account-not-linked (the login has no linked VCell account) "
-            + "or forbidden (the user is not a VCell administrator).",
+            + "or forbidden (the user is not a VCell administrator, or the login is linked to more than one VCell account).",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
