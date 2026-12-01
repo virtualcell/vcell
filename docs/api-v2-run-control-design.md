@@ -435,6 +435,9 @@ than the list above:
   text with `CAST(? AS TIMESTAMP)` on PostgreSQL), never through `java.sql.Timestamp`, whose conversion through the
   JVM's zone moves a time in a daylight-saving gap by an hour (round 7; `SimulationJobQuerySqlTest` covers the gap
   under America/New_York).
+- **A last row no cursor can hold.** A page whose last row has a stored submit date outside 1970–9999 (old data, or
+  PostgreSQL's `±infinity`) is returned with `nextCursor` null and a WARN naming the job, not a `500`; older rows are
+  not reachable by paging (review default after round 7).
 - **Dates.** `submittedFrom`/`submittedTo` are converted to the database's local time. On Oracle (`DATE`, whole
   seconds) a bound with a fraction of a second is rounded inward, which matches comparing exactly. PostgreSQL stores
   sched's submit dates at midnight (#2310), so tests use whole days and rely on the key for order within a day.
@@ -843,10 +846,16 @@ SELECT … FROM vc_eventlog
 
 **The cursor is opaque** to clients: the fixed-width text `v2|<lastId, 19 digits>|<issuedAtMillis, 19 digits>`,
 sealed by `CursorCodec` (AES-GCM under the per-site key `vcell.api.cursor.key`, style §1.2) and bound to the
-caller's user key. A forged or altered cursor, or one issued to another user, is `400 invalid-cursor`; a genuine
-but expired one is `410 cursor-expired` (below). (Round 7, 2026-12-01; until then it was base64url of
-`v1.<lastId>.<issuedAtMillis>`, and a cursor held across that upgrade is refused once, with `400`; the client starts
-again without `after`.)
+caller's user key. (Round 7, 2026-12-01; until then it was base64url of `v1.<lastId>.<issuedAtMillis>`.)
+
+- **Malformed input** (not 1–400 characters of canonical base64url, `CursorCodec.wellFormed`) is
+  `400 invalid-cursor`, as is a cursor dated more than a minute in the future.
+- **A cursor of the right form that does not open** is `410 cursor-expired` with a head cursor for the caller, as an
+  expired one is (below): one sealed under an earlier key (the site's key changed, or a pod ran without it), one held
+  across the round-7 upgrade, another user's, altered or forged. A genuine one must not make the client restart at the
+  head on a `400` and silently lose the events in between; the `410` tells it to re-read what it follows. This is safe:
+  whoever sends a forged cursor receives only their own head. (Review default after round 7. The job and reference
+  listings keep `400`: restarting them loses nothing.)
 
 - `lastId` is the highest id returned, or the starting id if nothing was returned.
 - `issuedAt` is the database time of the response.
