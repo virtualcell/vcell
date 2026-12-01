@@ -27,8 +27,8 @@ users should see no change.
 
 ### Fixed
 - vcell-rest: run in America/New_York (`-Duser.timezone` and `TZ` in the image), so job and run times read from the
-  database agree with the scheduler that wrote them. `submittedAt`, `startedAt` and the `submittedFrom`/`submittedTo`
-  filters of `/api/v2` were five hours off; v1 responses that carry these times are corrected too. (#2335)
+  database agree with the scheduler that wrote them. In `/api/v2`, `submittedAt` and the `submittedFrom`/`submittedTo`
+  filters were five hours off. (#2335)
 - `/api/v2`: a login linked to more than one VCell account gets `403 forbidden` with a message asking to unlink all
   but one, instead of a `500`, on every endpoint including the public status reads. (#2333)
 - `/api/v2` stop: a stop that races another caller's stop now finds and stops the newer run it should stop. (#2333)
