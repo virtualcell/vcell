@@ -802,7 +802,7 @@ SYSDBA route after a rehearsal on the Oracle test container (`database-design-pa
 |---|---|---|---|
 | `simulation-job` | **sched**, inside `SimulationDatabaseDirect`'s two job-row write methods (insert and update), which every job-row write passes through; `SimulationStateMachine` does not change (#2300 Q1) | every state change; progress at most once per **30 s** per job | Written **in the same transaction as the `vc_simulationjob` write** (an `AdminDBTopLevel` method that does both on one connection). An event-insert failure is rolled back to a savepoint and logged; the status write still commits (#2300 Q2, §3.7). The owner comes from the database (`vc_simulation.ownerRef`), so v2 events, system aborts included, reach the owner. The v0 JMS publish is unchanged, so v0 system aborts stay addressed to `All` (#2300 Q3) |
 | `simulation-job` (start) | the same writer: each job's `waiting` event commits with that job's row insert | on insert | settled by #2300 (Q1) |
-| `export-job` | the **export pod** (`ServerExportEventController`, where it publishes to AMQP `client-status` today, `:67-68,112`) | start, progress (at most every 10 s), completion, failure | The legacy JMS export path in the data service (`SimDataServer.java:143-146`) gets a writer only if the pilot's open question (is `ExportRequestListenerMQ` still used?) says it is |
+| `export-job` | the **export pod** (`ServerExportEventController`, where it publishes to AMQP `client-status` today, `:67-68,112`) | start, progress (at most every 10 s), completion, failure | The legacy JMS export path in the data service (`SimDataServer.java:143-146`, `ExportRequestListenerMQ`) gets no writer: decided 2026-12-01, it is treated as unused by `/api/v2`, to be confirmed from telemetry before v0 retires (plan §3.5) |
 | `announcement` | `PUT`/`DELETE /api/v2/admin/announcement` | on change | `ownerRef` NULL. The current text is also kept as a single row in a small `vc_announcement` table, so a client starting later reads it from #10 instead of the 24 h log |
 | `data-job` | the data service, with the Phase 3 port of background time series (D16) | | not in Phase 5 |
 
@@ -954,7 +954,7 @@ leave open (defaults taken; the lead architect may overturn any):
   4,000 bytes: `location` is the free text (a URL when completed, the error message when failed), so it gives way: cut
   to 1,000 characters (never splitting a surrogate pair), then left out, then `dataId` too. Each event is its own
   transaction; a failure is logged at ERROR at most once a minute and never reaches the export. The legacy JMS export
-  path (`SimDataServer`) gets no writer (§3.2). `humanReadableData`, open since step 4, is still not carried.
+  path (`SimDataServer`) gets no writer: it is treated as unused by `/api/v2` (decided 2026-12-01; §3.2). `humanReadableData`, open since step 4, is still not carried.
 - **`vc_announcement`** (§3.2's `announcement` row): `id`, `serverID` (unique index `announcement_site`: one row per
   site, so dev's announcement never shows on prod), `message VARCHAR2(4000)`, `updateDate`; no foreign key, no author
   column (the request log records who). DDL: `database-design-patterns.md`, "Shared-database DDL log", **applied
