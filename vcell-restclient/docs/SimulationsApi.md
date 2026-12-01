@@ -4,8 +4,16 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 
 | Method | HTTP request | Description |
 |------------- | ------------- | -------------|
+| [**getSimulationRun**](SimulationsApi.md#getSimulationRun) | **GET** /api/v2/simulations/{simulationId}/runs/{runId} | Get a run of a simulation |
+| [**getSimulationRunWithHttpInfo**](SimulationsApi.md#getSimulationRunWithHttpInfo) | **GET** /api/v2/simulations/{simulationId}/runs/{runId} | Get a run of a simulation |
 | [**getSimulationRunRequest**](SimulationsApi.md#getSimulationRunRequest) | **GET** /api/v2/simulations/{simulationId}/run-requests/{requestId} | Get a run request |
 | [**getSimulationRunRequestWithHttpInfo**](SimulationsApi.md#getSimulationRunRequestWithHttpInfo) | **GET** /api/v2/simulations/{simulationId}/run-requests/{requestId} | Get a run request |
+| [**getSimulationRunStatus**](SimulationsApi.md#getSimulationRunStatus) | **GET** /api/v2/simulations/{simulationId}/run-status | Get a simulation&#39;s run status |
+| [**getSimulationRunStatusWithHttpInfo**](SimulationsApi.md#getSimulationRunStatusWithHttpInfo) | **GET** /api/v2/simulations/{simulationId}/run-status | Get a simulation&#39;s run status |
+| [**listBioModelSimulationRunStatuses**](SimulationsApi.md#listBioModelSimulationRunStatuses) | **GET** /api/v2/biomodels/{bioModelId}/simulation-run-statuses | List the run status of a BioModel&#39;s simulations |
+| [**listBioModelSimulationRunStatusesWithHttpInfo**](SimulationsApi.md#listBioModelSimulationRunStatusesWithHttpInfo) | **GET** /api/v2/biomodels/{bioModelId}/simulation-run-statuses | List the run status of a BioModel&#39;s simulations |
+| [**listMathModelSimulationRunStatuses**](SimulationsApi.md#listMathModelSimulationRunStatuses) | **GET** /api/v2/mathmodels/{mathModelId}/simulation-run-statuses | List the run status of a MathModel&#39;s simulations |
+| [**listMathModelSimulationRunStatusesWithHttpInfo**](SimulationsApi.md#listMathModelSimulationRunStatusesWithHttpInfo) | **GET** /api/v2/mathmodels/{mathModelId}/simulation-run-statuses | List the run status of a MathModel&#39;s simulations |
 | [**listMySimulationJobs**](SimulationsApi.md#listMySimulationJobs) | **GET** /api/v2/users/me/simulation-jobs | List your simulation jobs |
 | [**listMySimulationJobsWithHttpInfo**](SimulationsApi.md#listMySimulationJobsWithHttpInfo) | **GET** /api/v2/users/me/simulation-jobs | List your simulation jobs |
 | [**startSimulationRun**](SimulationsApi.md#startSimulationRun) | **POST** /api/v2/simulations/{simulationId}/runs | Start a run of a simulation |
@@ -15,13 +23,163 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 
 
 
+## getSimulationRun
+
+> org.vcell.api.dto.simulations.SimulationRun getSimulationRun(simulationId, runId)
+
+Get a run of a simulation
+
+Returns one run of the simulation: its state, aggregated over its jobs, and each job (one per point of the parameter scan) with its state, message, progress and times. stopRequested is true while a stop of the run is pending. A run&#39;s id is job 0&#39;s run, and every job reports it; each job&#39;s taskId is its own. Compute host and batch job id are filled only for the simulation&#39;s owner and administrators. Readable by whoever can read the simulation&#39;s results: its owner, administrators, members of a group a document linking it is shared with, and anyone, without signing in, when a document version linking it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a simulation that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationsApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+
+        SimulationsApi apiInstance = new SimulationsApi(defaultClient);
+        String simulationId = "301234567"; // String | The simulation.
+        String runId = "3"; // String | The run: a SimulationRun's runId, or an accepted start request's.
+        try {
+            org.vcell.api.dto.simulations.SimulationRun result = apiInstance.getSimulationRun(simulationId, runId);
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationsApi#getSimulationRun");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **simulationId** | **String**| The simulation. | |
+| **runId** | **String**| The run: a SimulationRun&#39;s runId, or an accepted start request&#39;s. | |
+
+### Return type
+
+[**org.vcell.api.dto.simulations.SimulationRun**](org.vcell.api.dto.simulations.SimulationRun.md)
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The run. |  -  |
+| **400** | Problem validation-failed: an id is not a number (errors[] code invalid-id). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+| **404** | Problem not-found: no such simulation or run, or not one the caller can read. |  -  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+
+## getSimulationRunWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.simulations.SimulationRun> getSimulationRun getSimulationRunWithHttpInfo(simulationId, runId)
+
+Get a run of a simulation
+
+Returns one run of the simulation: its state, aggregated over its jobs, and each job (one per point of the parameter scan) with its state, message, progress and times. stopRequested is true while a stop of the run is pending. A run&#39;s id is job 0&#39;s run, and every job reports it; each job&#39;s taskId is its own. Compute host and batch job id are filled only for the simulation&#39;s owner and administrators. Readable by whoever can read the simulation&#39;s results: its owner, administrators, members of a group a document linking it is shared with, and anyone, without signing in, when a document version linking it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a simulation that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationsApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+
+        SimulationsApi apiInstance = new SimulationsApi(defaultClient);
+        String simulationId = "301234567"; // String | The simulation.
+        String runId = "3"; // String | The run: a SimulationRun's runId, or an accepted start request's.
+        try {
+            ApiResponse<org.vcell.api.dto.simulations.SimulationRun> response = apiInstance.getSimulationRunWithHttpInfo(simulationId, runId);
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationsApi#getSimulationRun");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **simulationId** | **String**| The simulation. | |
+| **runId** | **String**| The run: a SimulationRun&#39;s runId, or an accepted start request&#39;s. | |
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.simulations.SimulationRun**](org.vcell.api.dto.simulations.SimulationRun.md)>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The run. |  -  |
+| **400** | Problem validation-failed: an id is not a number (errors[] code invalid-id). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+| **404** | Problem not-found: no such simulation or run, or not one the caller can read. |  -  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+
+
 ## getSimulationRunRequest
 
 > org.vcell.api.dto.simulations.SimulationRunRequest getSimulationRunRequest(simulationId, requestId)
 
 Get a run request
 
-Returns a start or stop request of the simulation and where it stands: &#39;pending&#39; until the scheduler carries it out (within a few seconds), then &#39;accepted&#39; (a start carries the run it created), &#39;rejected&#39; (with a problem: simulation-running, too-many-jobs, wrong-site, not-found or internal-error), or &#39;cancelled&#39; (a start that a stop overtook while it was pending). Decided requests are kept for about a day. The simulation&#39;s owner and administrators may read it; anyone else gets 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
+Returns a start or stop request of the simulation and where it stands: &#39;pending&#39; until the scheduler carries it out (within a few seconds), then &#39;accepted&#39; (a start carries the run it created), &#39;rejected&#39; (with a problem: simulation-running, too-many-jobs, wrong-site, not-found or internal-error), or &#39;cancelled&#39; (a start that a stop overtook while it was pending). Decided requests are kept for about a day. The simulation&#39;s owner and administrators may read it; another user who can read the simulation&#39;s results (through a public or group-shared document) gets 403 (forbidden), and a caller who cannot see it 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
 
 ### Example
 
@@ -85,8 +243,8 @@ public class Example {
 | **200** | The request. |  -  |
 | **400** | Problem validation-failed: an id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
-| **403** | Problem account-not-linked: the login has no linked VCell account. |  -  |
-| **404** | Problem not-found: no such request of this simulation, or not one the caller may read. |  -  |
+| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: a user who can read the simulation&#39;s results but is neither its owner nor an administrator. |  -  |
+| **404** | Problem not-found: no such request of this simulation, or not one the caller can see. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
 ## getSimulationRunRequestWithHttpInfo
@@ -95,7 +253,7 @@ public class Example {
 
 Get a run request
 
-Returns a start or stop request of the simulation and where it stands: &#39;pending&#39; until the scheduler carries it out (within a few seconds), then &#39;accepted&#39; (a start carries the run it created), &#39;rejected&#39; (with a problem: simulation-running, too-many-jobs, wrong-site, not-found or internal-error), or &#39;cancelled&#39; (a start that a stop overtook while it was pending). Decided requests are kept for about a day. The simulation&#39;s owner and administrators may read it; anyone else gets 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
+Returns a start or stop request of the simulation and where it stands: &#39;pending&#39; until the scheduler carries it out (within a few seconds), then &#39;accepted&#39; (a start carries the run it created), &#39;rejected&#39; (with a problem: simulation-running, too-many-jobs, wrong-site, not-found or internal-error), or &#39;cancelled&#39; (a start that a stop overtook while it was pending). Decided requests are kept for about a day. The simulation&#39;s owner and administrators may read it; another user who can read the simulation&#39;s results (through a public or group-shared document) gets 403 (forbidden), and a caller who cannot see it 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
 
 ### Example
 
@@ -162,8 +320,446 @@ ApiResponse<[**org.vcell.api.dto.simulations.SimulationRunRequest**](org.vcell.a
 | **200** | The request. |  -  |
 | **400** | Problem validation-failed: an id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
-| **403** | Problem account-not-linked: the login has no linked VCell account. |  -  |
-| **404** | Problem not-found: no such request of this simulation, or not one the caller may read. |  -  |
+| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: a user who can read the simulation&#39;s results but is neither its owner nor an administrator. |  -  |
+| **404** | Problem not-found: no such request of this simulation, or not one the caller can see. |  -  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+
+
+## getSimulationRunStatus
+
+> org.vcell.api.dto.simulations.SimulationRunStatus getSimulationRunStatus(simulationId)
+
+Get a simulation&#39;s run status
+
+Returns the state of the simulation&#39;s latest run, aggregated over its jobs, with that run (latestRun), or &#39;never-ran&#39; when it has none. latestRun.stopRequested is true while a stop of it is pending. A start that is still pending is not shown here (it has no run yet): after starting a run, read its request (getSimulationRunRequest) for the run&#39;s id and wait for that run, so an earlier run&#39;s &#39;completed&#39; is never taken for the new one&#39;s. Compute host and batch job id are filled only for the simulation&#39;s owner and administrators. Readable by whoever can read the simulation&#39;s results: its owner, administrators, members of a group a document linking it is shared with, and anyone, without signing in, when a document version linking it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a simulation that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationsApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+
+        SimulationsApi apiInstance = new SimulationsApi(defaultClient);
+        String simulationId = "301234567"; // String | The simulation.
+        try {
+            org.vcell.api.dto.simulations.SimulationRunStatus result = apiInstance.getSimulationRunStatus(simulationId);
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationsApi#getSimulationRunStatus");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **simulationId** | **String**| The simulation. | |
+
+### Return type
+
+[**org.vcell.api.dto.simulations.SimulationRunStatus**](org.vcell.api.dto.simulations.SimulationRunStatus.md)
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The simulation&#39;s run status. |  -  |
+| **400** | Problem validation-failed: the simulation id is not a number (errors[] code invalid-id). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+| **404** | Problem not-found: no such simulation, or not one the caller can read. |  -  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+
+## getSimulationRunStatusWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.simulations.SimulationRunStatus> getSimulationRunStatus getSimulationRunStatusWithHttpInfo(simulationId)
+
+Get a simulation&#39;s run status
+
+Returns the state of the simulation&#39;s latest run, aggregated over its jobs, with that run (latestRun), or &#39;never-ran&#39; when it has none. latestRun.stopRequested is true while a stop of it is pending. A start that is still pending is not shown here (it has no run yet): after starting a run, read its request (getSimulationRunRequest) for the run&#39;s id and wait for that run, so an earlier run&#39;s &#39;completed&#39; is never taken for the new one&#39;s. Compute host and batch job id are filled only for the simulation&#39;s owner and administrators. Readable by whoever can read the simulation&#39;s results: its owner, administrators, members of a group a document linking it is shared with, and anyone, without signing in, when a document version linking it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a simulation that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationsApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+
+        SimulationsApi apiInstance = new SimulationsApi(defaultClient);
+        String simulationId = "301234567"; // String | The simulation.
+        try {
+            ApiResponse<org.vcell.api.dto.simulations.SimulationRunStatus> response = apiInstance.getSimulationRunStatusWithHttpInfo(simulationId);
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationsApi#getSimulationRunStatus");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **simulationId** | **String**| The simulation. | |
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.simulations.SimulationRunStatus**](org.vcell.api.dto.simulations.SimulationRunStatus.md)>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The simulation&#39;s run status. |  -  |
+| **400** | Problem validation-failed: the simulation id is not a number (errors[] code invalid-id). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+| **404** | Problem not-found: no such simulation, or not one the caller can read. |  -  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+
+
+## listBioModelSimulationRunStatuses
+
+> org.vcell.api.dto.simulations.SimulationRunStatuses listBioModelSimulationRunStatuses(bioModelId)
+
+List the run status of a BioModel&#39;s simulations
+
+Returns the run status of every simulation this BioModel version links, one entry per simulation, in the shape getSimulationRunStatus returns for one (the latest run, or &#39;never-ran&#39;); an empty list when it links none. Compute host and batch job id are filled only for a simulation&#39;s owner and administrators. Readable by whoever can read the BioModel version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationsApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+
+        SimulationsApi apiInstance = new SimulationsApi(defaultClient);
+        String bioModelId = "201234567"; // String | The BioModel version.
+        try {
+            org.vcell.api.dto.simulations.SimulationRunStatuses result = apiInstance.listBioModelSimulationRunStatuses(bioModelId);
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationsApi#listBioModelSimulationRunStatuses");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **bioModelId** | **String**| The BioModel version. | |
+
+### Return type
+
+[**org.vcell.api.dto.simulations.SimulationRunStatuses**](org.vcell.api.dto.simulations.SimulationRunStatuses.md)
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The run status of each simulation the BioModel version links. |  -  |
+| **400** | Problem validation-failed: the BioModel id is not a number (errors[] code invalid-id). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+| **404** | Problem not-found: no such BioModel, or not one the caller can read. |  -  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+
+## listBioModelSimulationRunStatusesWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.simulations.SimulationRunStatuses> listBioModelSimulationRunStatuses listBioModelSimulationRunStatusesWithHttpInfo(bioModelId)
+
+List the run status of a BioModel&#39;s simulations
+
+Returns the run status of every simulation this BioModel version links, one entry per simulation, in the shape getSimulationRunStatus returns for one (the latest run, or &#39;never-ran&#39;); an empty list when it links none. Compute host and batch job id are filled only for a simulation&#39;s owner and administrators. Readable by whoever can read the BioModel version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationsApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+
+        SimulationsApi apiInstance = new SimulationsApi(defaultClient);
+        String bioModelId = "201234567"; // String | The BioModel version.
+        try {
+            ApiResponse<org.vcell.api.dto.simulations.SimulationRunStatuses> response = apiInstance.listBioModelSimulationRunStatusesWithHttpInfo(bioModelId);
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationsApi#listBioModelSimulationRunStatuses");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **bioModelId** | **String**| The BioModel version. | |
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.simulations.SimulationRunStatuses**](org.vcell.api.dto.simulations.SimulationRunStatuses.md)>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The run status of each simulation the BioModel version links. |  -  |
+| **400** | Problem validation-failed: the BioModel id is not a number (errors[] code invalid-id). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+| **404** | Problem not-found: no such BioModel, or not one the caller can read. |  -  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+
+
+## listMathModelSimulationRunStatuses
+
+> org.vcell.api.dto.simulations.SimulationRunStatuses listMathModelSimulationRunStatuses(mathModelId)
+
+List the run status of a MathModel&#39;s simulations
+
+Returns the run status of every simulation this MathModel version links, one entry per simulation, in the shape getSimulationRunStatus returns for one (the latest run, or &#39;never-ran&#39;); an empty list when it links none. Compute host and batch job id are filled only for a simulation&#39;s owner and administrators. Readable by whoever can read the MathModel version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a MathModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationsApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+
+        SimulationsApi apiInstance = new SimulationsApi(defaultClient);
+        String mathModelId = "211234567"; // String | The MathModel version.
+        try {
+            org.vcell.api.dto.simulations.SimulationRunStatuses result = apiInstance.listMathModelSimulationRunStatuses(mathModelId);
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationsApi#listMathModelSimulationRunStatuses");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **mathModelId** | **String**| The MathModel version. | |
+
+### Return type
+
+[**org.vcell.api.dto.simulations.SimulationRunStatuses**](org.vcell.api.dto.simulations.SimulationRunStatuses.md)
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The run status of each simulation the MathModel version links. |  -  |
+| **400** | Problem validation-failed: the MathModel id is not a number (errors[] code invalid-id). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+| **404** | Problem not-found: no such MathModel, or not one the caller can read. |  -  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+
+## listMathModelSimulationRunStatusesWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.simulations.SimulationRunStatuses> listMathModelSimulationRunStatuses listMathModelSimulationRunStatusesWithHttpInfo(mathModelId)
+
+List the run status of a MathModel&#39;s simulations
+
+Returns the run status of every simulation this MathModel version links, one entry per simulation, in the shape getSimulationRunStatus returns for one (the latest run, or &#39;never-ran&#39;); an empty list when it links none. Compute host and batch job id are filled only for a simulation&#39;s owner and administrators. Readable by whoever can read the MathModel version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a MathModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationsApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+
+        SimulationsApi apiInstance = new SimulationsApi(defaultClient);
+        String mathModelId = "211234567"; // String | The MathModel version.
+        try {
+            ApiResponse<org.vcell.api.dto.simulations.SimulationRunStatuses> response = apiInstance.listMathModelSimulationRunStatusesWithHttpInfo(mathModelId);
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationsApi#listMathModelSimulationRunStatuses");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **mathModelId** | **String**| The MathModel version. | |
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.simulations.SimulationRunStatuses**](org.vcell.api.dto.simulations.SimulationRunStatuses.md)>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The run status of each simulation the MathModel version links. |  -  |
+| **400** | Problem validation-failed: the MathModel id is not a number (errors[] code invalid-id). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+| **404** | Problem not-found: no such MathModel, or not one the caller can read. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
 
@@ -343,7 +939,7 @@ ApiResponse<[**org.vcell.api.dto.simulations.SimulationJobPage**](org.vcell.api.
 
 Start a run of a simulation
 
-Asks the server to start a new run of the simulation: one job per point of its parameter scan, counted by the server from the stored simulation. The scheduler carries the request out within a few seconds; the answer is the pending request, and the Location header names it. Read it (getSimulationRunRequest) until it is &#39;accepted&#39; (with the new run&#39;s runId), &#39;rejected&#39; (with a problem saying why) or &#39;cancelled&#39; (a stop overtook it). Refused at once with 409 simulation-running while the simulation&#39;s latest run is active or a start of it is already pending, and with 409 too-many-jobs when its scan has more jobs than a non-administrator may run. Do not repeat a start after a lost response: read the simulation&#39;s requests and runs instead. Only the simulation&#39;s owner may start it; an administrator who is not the owner gets 403 (forbidden), anyone else 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
+Asks the server to start a new run of the simulation: one job per point of its parameter scan, counted by the server from the stored simulation. The scheduler carries the request out within a few seconds; the answer is the pending request, and the Location header names it. Read it (getSimulationRunRequest) until it is &#39;accepted&#39; (with the new run&#39;s runId), &#39;rejected&#39; (with a problem saying why) or &#39;cancelled&#39; (a stop overtook it). Refused at once with 409 simulation-running while the simulation&#39;s latest run is active or a start of it is already pending, and with 409 too-many-jobs when its scan has more jobs than a non-administrator may run. Do not repeat a start after a lost response: read the simulation&#39;s requests and runs instead. Only the simulation&#39;s owner may start it; an administrator who is not the owner, or another user who can read the simulation&#39;s results (through a public or group-shared document), gets 403 (forbidden), and a caller who cannot see it 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
 
 ### Example
 
@@ -405,8 +1001,8 @@ public class Example {
 | **202** | The start request, pending. |  * Location - The request&#39;s path, to read it until it is decided. <br>  |
 | **400** | Problem validation-failed: the simulation id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
-| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: an administrator who is not the owner. |  -  |
-| **404** | Problem not-found: no such simulation, or not one the caller may start. |  -  |
+| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: an administrator who is not the owner, or another user who can read the simulation&#39;s results. |  -  |
+| **404** | Problem not-found: no such simulation, or not one the caller can see. |  -  |
 | **409** | Problem simulation-running (a run is active or a start is pending) or too-many-jobs (the scan is over the per-scan limit). |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
@@ -416,7 +1012,7 @@ public class Example {
 
 Start a run of a simulation
 
-Asks the server to start a new run of the simulation: one job per point of its parameter scan, counted by the server from the stored simulation. The scheduler carries the request out within a few seconds; the answer is the pending request, and the Location header names it. Read it (getSimulationRunRequest) until it is &#39;accepted&#39; (with the new run&#39;s runId), &#39;rejected&#39; (with a problem saying why) or &#39;cancelled&#39; (a stop overtook it). Refused at once with 409 simulation-running while the simulation&#39;s latest run is active or a start of it is already pending, and with 409 too-many-jobs when its scan has more jobs than a non-administrator may run. Do not repeat a start after a lost response: read the simulation&#39;s requests and runs instead. Only the simulation&#39;s owner may start it; an administrator who is not the owner gets 403 (forbidden), anyone else 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
+Asks the server to start a new run of the simulation: one job per point of its parameter scan, counted by the server from the stored simulation. The scheduler carries the request out within a few seconds; the answer is the pending request, and the Location header names it. Read it (getSimulationRunRequest) until it is &#39;accepted&#39; (with the new run&#39;s runId), &#39;rejected&#39; (with a problem saying why) or &#39;cancelled&#39; (a stop overtook it). Refused at once with 409 simulation-running while the simulation&#39;s latest run is active or a start of it is already pending, and with 409 too-many-jobs when its scan has more jobs than a non-administrator may run. Do not repeat a start after a lost response: read the simulation&#39;s requests and runs instead. Only the simulation&#39;s owner may start it; an administrator who is not the owner, or another user who can read the simulation&#39;s results (through a public or group-shared document), gets 403 (forbidden), and a caller who cannot see it 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
 
 ### Example
 
@@ -481,8 +1077,8 @@ ApiResponse<[**org.vcell.api.dto.simulations.SimulationRunRequest**](org.vcell.a
 | **202** | The start request, pending. |  * Location - The request&#39;s path, to read it until it is decided. <br>  |
 | **400** | Problem validation-failed: the simulation id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
-| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: an administrator who is not the owner. |  -  |
-| **404** | Problem not-found: no such simulation, or not one the caller may start. |  -  |
+| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: an administrator who is not the owner, or another user who can read the simulation&#39;s results. |  -  |
+| **404** | Problem not-found: no such simulation, or not one the caller can see. |  -  |
 | **409** | Problem simulation-running (a run is active or a start is pending) or too-many-jobs (the scan is over the per-scan limit). |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
@@ -493,7 +1089,7 @@ ApiResponse<[**org.vcell.api.dto.simulations.SimulationRunRequest**](org.vcell.a
 
 Stop a run of a simulation
 
-Asks the server to stop the run: its jobs are stopped and their batch jobs killed by the scheduler within a few seconds. The run, its partial results and its history are kept. Answers 202 with the run while it is still active (stopRequested is true), and 200 with the run if it had already ended; repeating a stop is harmless. A start of the simulation that is still pending is cancelled (its request reads &#39;cancelled&#39;). A stop of the latest run also asks the scheduler to clear any stray solver processes of the simulation, even when the run has ended. A run that belongs to another VCell site is refused with 409 wrong-site. The simulation&#39;s owner and administrators may stop a run; anyone else gets 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
+Asks the server to stop the run: its jobs are stopped and their batch jobs killed by the scheduler within a few seconds. The run, its partial results and its history are kept. Answers 202 with the run while it is still active (stopRequested is true), and 200 with the run if it had already ended; repeating a stop is harmless. A start of the simulation that is still pending is cancelled (its request reads &#39;cancelled&#39;). A stop of the latest run also asks the scheduler to clear any stray solver processes of the simulation, even when the run has ended. A run that belongs to another VCell site is refused with 409 wrong-site. The simulation&#39;s owner and administrators may stop a run; another user who can read the simulation&#39;s results (through a public or group-shared document) gets 403 (forbidden), and a caller who cannot see it 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
 
 ### Example
 
@@ -558,8 +1154,8 @@ public class Example {
 | **202** | The run, with its stop requested. |  -  |
 | **400** | Problem validation-failed: an id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
-| **403** | Problem account-not-linked: the login has no linked VCell account. |  -  |
-| **404** | Problem not-found: no such simulation or run, or not one the caller may stop. |  -  |
+| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: a user who can read the simulation&#39;s results but is neither its owner nor an administrator. |  -  |
+| **404** | Problem not-found: no such simulation or run, or not one the caller can see. |  -  |
 | **409** | Problem wrong-site: the run belongs to another VCell site. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
@@ -569,7 +1165,7 @@ public class Example {
 
 Stop a run of a simulation
 
-Asks the server to stop the run: its jobs are stopped and their batch jobs killed by the scheduler within a few seconds. The run, its partial results and its history are kept. Answers 202 with the run while it is still active (stopRequested is true), and 200 with the run if it had already ended; repeating a stop is harmless. A start of the simulation that is still pending is cancelled (its request reads &#39;cancelled&#39;). A stop of the latest run also asks the scheduler to clear any stray solver processes of the simulation, even when the run has ended. A run that belongs to another VCell site is refused with 409 wrong-site. The simulation&#39;s owner and administrators may stop a run; anyone else gets 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
+Asks the server to stop the run: its jobs are stopped and their batch jobs killed by the scheduler within a few seconds. The run, its partial results and its history are kept. Answers 202 with the run while it is still active (stopRequested is true), and 200 with the run if it had already ended; repeating a stop is harmless. A start of the simulation that is still pending is cancelled (its request reads &#39;cancelled&#39;). A stop of the latest run also asks the scheduler to clear any stray solver processes of the simulation, even when the run has ended. A run that belongs to another VCell site is refused with 409 wrong-site. The simulation&#39;s owner and administrators may stop a run; another user who can read the simulation&#39;s results (through a public or group-shared document) gets 403 (forbidden), and a caller who cannot see it 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
 
 ### Example
 
@@ -637,8 +1233,8 @@ ApiResponse<[**org.vcell.api.dto.simulations.SimulationRun**](org.vcell.api.dto.
 | **202** | The run, with its stop requested. |  -  |
 | **400** | Problem validation-failed: an id is not a number (errors[] code invalid-id). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
-| **403** | Problem account-not-linked: the login has no linked VCell account. |  -  |
-| **404** | Problem not-found: no such simulation or run, or not one the caller may stop. |  -  |
+| **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: a user who can read the simulation&#39;s results but is neither its owner nor an administrator. |  -  |
+| **404** | Problem not-found: no such simulation or run, or not one the caller can see. |  -  |
 | **409** | Problem wrong-site: the run belongs to another VCell site. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 

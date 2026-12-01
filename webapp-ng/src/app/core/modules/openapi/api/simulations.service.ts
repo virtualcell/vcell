@@ -28,6 +28,10 @@ import { SimulationJobPage } from '../model/simulation-job-page';
 import { SimulationRun } from '../model/simulation-run';
 // @ts-ignore
 import { SimulationRunRequest } from '../model/simulation-run-request';
+// @ts-ignore
+import { SimulationRunStatus } from '../model/simulation-run-status';
+// @ts-ignore
+import { SimulationRunStatuses } from '../model/simulation-run-statuses';
 
 // @ts-ignore
 import { BASE_PATH, COLLECTION_FORMATS }                     from '../variables';
@@ -103,8 +107,78 @@ export class SimulationsService implements SimulationsServiceInterface {
     }
 
     /**
+     * Get a run of a simulation
+     * Returns one run of the simulation: its state, aggregated over its jobs, and each job (one per point of the parameter scan) with its state, message, progress and times. stopRequested is true while a stop of the run is pending. A run\&#39;s id is job 0\&#39;s run, and every job reports it; each job\&#39;s taskId is its own. Compute host and batch job id are filled only for the simulation\&#39;s owner and administrators. Readable by whoever can read the simulation\&#39;s results: its owner, administrators, members of a group a document linking it is shared with, and anyone, without signing in, when a document version linking it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a simulation that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+     * @param simulationId The simulation.
+     * @param runId The run: a SimulationRun\&#39;s runId, or an accepted start request\&#39;s.
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public getSimulationRun(simulationId: string, runId: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<SimulationRun>;
+    public getSimulationRun(simulationId: string, runId: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<SimulationRun>>;
+    public getSimulationRun(simulationId: string, runId: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<SimulationRun>>;
+    public getSimulationRun(simulationId: string, runId: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (simulationId === null || simulationId === undefined) {
+            throw new Error('Required parameter simulationId was null or undefined when calling getSimulationRun.');
+        }
+        if (runId === null || runId === undefined) {
+            throw new Error('Required parameter runId was null or undefined when calling getSimulationRun.');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/json',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/simulations/${this.configuration.encodeParam({name: "simulationId", value: simulationId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/runs/${this.configuration.encodeParam({name: "runId", value: runId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}`;
+        return this.httpClient.request<SimulationRun>('get', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
      * Get a run request
-     * Returns a start or stop request of the simulation and where it stands: \&#39;pending\&#39; until the scheduler carries it out (within a few seconds), then \&#39;accepted\&#39; (a start carries the run it created), \&#39;rejected\&#39; (with a problem: simulation-running, too-many-jobs, wrong-site, not-found or internal-error), or \&#39;cancelled\&#39; (a start that a stop overtook while it was pending). Decided requests are kept for about a day. The simulation\&#39;s owner and administrators may read it; anyone else gets 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
+     * Returns a start or stop request of the simulation and where it stands: \&#39;pending\&#39; until the scheduler carries it out (within a few seconds), then \&#39;accepted\&#39; (a start carries the run it created), \&#39;rejected\&#39; (with a problem: simulation-running, too-many-jobs, wrong-site, not-found or internal-error), or \&#39;cancelled\&#39; (a start that a stop overtook while it was pending). Decided requests are kept for about a day. The simulation\&#39;s owner and administrators may read it; another user who can read the simulation\&#39;s results (through a public or group-shared document) gets 403 (forbidden), and a caller who cannot see it 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
      * @param simulationId The simulation.
      * @param requestId The request, from a start\&#39;s answer.
      * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
@@ -161,6 +235,204 @@ export class SimulationsService implements SimulationsServiceInterface {
 
         let localVarPath = `/api/v2/simulations/${this.configuration.encodeParam({name: "simulationId", value: simulationId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/run-requests/${this.configuration.encodeParam({name: "requestId", value: requestId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}`;
         return this.httpClient.request<SimulationRunRequest>('get', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
+     * Get a simulation\&#39;s run status
+     * Returns the state of the simulation\&#39;s latest run, aggregated over its jobs, with that run (latestRun), or \&#39;never-ran\&#39; when it has none. latestRun.stopRequested is true while a stop of it is pending. A start that is still pending is not shown here (it has no run yet): after starting a run, read its request (getSimulationRunRequest) for the run\&#39;s id and wait for that run, so an earlier run\&#39;s \&#39;completed\&#39; is never taken for the new one\&#39;s. Compute host and batch job id are filled only for the simulation\&#39;s owner and administrators. Readable by whoever can read the simulation\&#39;s results: its owner, administrators, members of a group a document linking it is shared with, and anyone, without signing in, when a document version linking it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a simulation that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+     * @param simulationId The simulation.
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public getSimulationRunStatus(simulationId: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<SimulationRunStatus>;
+    public getSimulationRunStatus(simulationId: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<SimulationRunStatus>>;
+    public getSimulationRunStatus(simulationId: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<SimulationRunStatus>>;
+    public getSimulationRunStatus(simulationId: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (simulationId === null || simulationId === undefined) {
+            throw new Error('Required parameter simulationId was null or undefined when calling getSimulationRunStatus.');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/json',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/simulations/${this.configuration.encodeParam({name: "simulationId", value: simulationId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/run-status`;
+        return this.httpClient.request<SimulationRunStatus>('get', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
+     * List the run status of a BioModel\&#39;s simulations
+     * Returns the run status of every simulation this BioModel version links, one entry per simulation, in the shape getSimulationRunStatus returns for one (the latest run, or \&#39;never-ran\&#39;); an empty list when it links none. Compute host and batch job id are filled only for a simulation\&#39;s owner and administrators. Readable by whoever can read the BioModel version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+     * @param bioModelId The BioModel version.
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public listBioModelSimulationRunStatuses(bioModelId: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<SimulationRunStatuses>;
+    public listBioModelSimulationRunStatuses(bioModelId: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<SimulationRunStatuses>>;
+    public listBioModelSimulationRunStatuses(bioModelId: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<SimulationRunStatuses>>;
+    public listBioModelSimulationRunStatuses(bioModelId: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (bioModelId === null || bioModelId === undefined) {
+            throw new Error('Required parameter bioModelId was null or undefined when calling listBioModelSimulationRunStatuses.');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/json',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/biomodels/${this.configuration.encodeParam({name: "bioModelId", value: bioModelId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/simulation-run-statuses`;
+        return this.httpClient.request<SimulationRunStatuses>('get', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
+     * List the run status of a MathModel\&#39;s simulations
+     * Returns the run status of every simulation this MathModel version links, one entry per simulation, in the shape getSimulationRunStatus returns for one (the latest run, or \&#39;never-ran\&#39;); an empty list when it links none. Compute host and batch job id are filled only for a simulation\&#39;s owner and administrators. Readable by whoever can read the MathModel version: its owner, administrators, members of the group it is shared with, and anyone, without signing in, when it is public. A login with no linked VCell account is treated as anonymous. Anyone else gets 404 (not-found), as for a MathModel that does not exist. A token that is sent but invalid or expired gets 401 (not-authenticated).
+     * @param mathModelId The MathModel version.
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public listMathModelSimulationRunStatuses(mathModelId: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<SimulationRunStatuses>;
+    public listMathModelSimulationRunStatuses(mathModelId: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<SimulationRunStatuses>>;
+    public listMathModelSimulationRunStatuses(mathModelId: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<SimulationRunStatuses>>;
+    public listMathModelSimulationRunStatuses(mathModelId: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (mathModelId === null || mathModelId === undefined) {
+            throw new Error('Required parameter mathModelId was null or undefined when calling listMathModelSimulationRunStatuses.');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/json',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/mathmodels/${this.configuration.encodeParam({name: "mathModelId", value: mathModelId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/simulation-run-statuses`;
+        return this.httpClient.request<SimulationRunStatuses>('get', `${this.configuration.basePath}${localVarPath}`,
             {
                 context: localVarHttpContext,
                 responseType: <any>responseType_,
@@ -276,7 +548,7 @@ export class SimulationsService implements SimulationsServiceInterface {
 
     /**
      * Start a run of a simulation
-     * Asks the server to start a new run of the simulation: one job per point of its parameter scan, counted by the server from the stored simulation. The scheduler carries the request out within a few seconds; the answer is the pending request, and the Location header names it. Read it (getSimulationRunRequest) until it is \&#39;accepted\&#39; (with the new run\&#39;s runId), \&#39;rejected\&#39; (with a problem saying why) or \&#39;cancelled\&#39; (a stop overtook it). Refused at once with 409 simulation-running while the simulation\&#39;s latest run is active or a start of it is already pending, and with 409 too-many-jobs when its scan has more jobs than a non-administrator may run. Do not repeat a start after a lost response: read the simulation\&#39;s requests and runs instead. Only the simulation\&#39;s owner may start it; an administrator who is not the owner gets 403 (forbidden), anyone else 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
+     * Asks the server to start a new run of the simulation: one job per point of its parameter scan, counted by the server from the stored simulation. The scheduler carries the request out within a few seconds; the answer is the pending request, and the Location header names it. Read it (getSimulationRunRequest) until it is \&#39;accepted\&#39; (with the new run\&#39;s runId), \&#39;rejected\&#39; (with a problem saying why) or \&#39;cancelled\&#39; (a stop overtook it). Refused at once with 409 simulation-running while the simulation\&#39;s latest run is active or a start of it is already pending, and with 409 too-many-jobs when its scan has more jobs than a non-administrator may run. Do not repeat a start after a lost response: read the simulation\&#39;s requests and runs instead. Only the simulation\&#39;s owner may start it; an administrator who is not the owner, or another user who can read the simulation\&#39;s results (through a public or group-shared document), gets 403 (forbidden), and a caller who cannot see it 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
      * @param simulationId The simulation.
      * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
      * @param reportProgress flag to report request and response progress.
@@ -342,7 +614,7 @@ export class SimulationsService implements SimulationsServiceInterface {
 
     /**
      * Stop a run of a simulation
-     * Asks the server to stop the run: its jobs are stopped and their batch jobs killed by the scheduler within a few seconds. The run, its partial results and its history are kept. Answers 202 with the run while it is still active (stopRequested is true), and 200 with the run if it had already ended; repeating a stop is harmless. A start of the simulation that is still pending is cancelled (its request reads \&#39;cancelled\&#39;). A stop of the latest run also asks the scheduler to clear any stray solver processes of the simulation, even when the run has ended. A run that belongs to another VCell site is refused with 409 wrong-site. The simulation\&#39;s owner and administrators may stop a run; anyone else gets 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
+     * Asks the server to stop the run: its jobs are stopped and their batch jobs killed by the scheduler within a few seconds. The run, its partial results and its history are kept. Answers 202 with the run while it is still active (stopRequested is true), and 200 with the run if it had already ended; repeating a stop is harmless. A start of the simulation that is still pending is cancelled (its request reads \&#39;cancelled\&#39;). A stop of the latest run also asks the scheduler to clear any stray solver processes of the simulation, even when the run has ended. A run that belongs to another VCell site is refused with 409 wrong-site. The simulation\&#39;s owner and administrators may stop a run; another user who can read the simulation\&#39;s results (through a public or group-shared document) gets 403 (forbidden), and a caller who cannot see it 404 (not-found). Requires a signed-in user with a linked VCell account: anonymous callers get 401 (not-authenticated), a login with no linked VCell account 403 (account-not-linked).
      * @param simulationId The simulation.
      * @param runId The run: a SimulationRun\&#39;s runId, or an accepted start request\&#39;s.
      * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.

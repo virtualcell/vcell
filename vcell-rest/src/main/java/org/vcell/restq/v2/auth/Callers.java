@@ -51,6 +51,25 @@ public class Callers {
     }
 
     /**
+     * The VCell user linked to the caller, for an endpoint that also admits anonymous callers (a public read): null for
+     * an anonymous caller and for a login with no linked VCell account, which such an endpoint treats as anonymous
+     * (docs/api-v2-run-control-design.md §2.4, "Unlinked login: as anonymous"). A token that is sent but invalid never
+     * gets here: proactive authentication refuses it with 401 first.
+     *
+     * @throws ProblemException {@code internal-error} if the identity mapping cannot be read
+     */
+    public User optionalLinkedUser(SecurityIdentity identity) {
+        if (identity == null || identity.isAnonymous()) {
+            return null;
+        }
+        try {
+            return userRestService.getUserOrAnonymousFromIdentity(identity);
+        } catch (DataAccessWebException e) {
+            throw new ProblemException(ProblemType.INTERNAL_ERROR, null, null, e);
+        }
+    }
+
+    /**
      * Whether {@code user} is a VCell administrator. Delegates to {@link AccessPolicy#isAdmin}, the single admin check
      * of the {@code /api/v2} authorization code (listed in the database's {@code admins} special users, cached briefly;
      * no elevation for now, lead architect 2026-11-30), so this class makes no admin query of its own. Kept as the

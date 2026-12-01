@@ -4,7 +4,7 @@ Status: **proposed** 2026-11-28; **in progress** 2026-11-30. Built so far: step 
 and D–G (#2283–#2287, #2294–#2296; [`sched-status-guard-proposal.md`](sched-status-guard-proposal.md),
 [`sched-stop-robustness-proposal.md`](sched-stop-robustness-proposal.md)); step 2 (2a #2298, 2b #2303, 2c #2302;
 DDL applied 2026-11-30; [`sched-run-request-proposal.md`](sched-run-request-proposal.md)); step 4 (#2299; §2.2
-"As built in step 4"); step 5a (#2316), run control #1, #3, #12 (§2.7); step 6 (#2317; §2.6 "As built in step 6"); D-16's capabilities endpoint (#2297). Step 3 is proposed in #2300. It designs plan Phase 5
+"As built in step 4"); step 5a (#2316), run control #1, #3, #12 (§2.7), with §2.4's 403 for callers who can reach the simulation (#2319); step 5b (#2326), status reads #2, #4–#6 (§2.8); step 6 (#2317; §2.6 "As built in step 6"); D-16's capabilities endpoint (#2297). Step 3 is proposed in #2300. It designs plan Phase 5
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5) under the rules of
 [`api-style-guide.md`](api-style-guide.md), and follows the pilot's patterns (`GET`/`PUT
 /api/v2/users/me/preferences`, PR #2275: `org.vcell.restq.v2`, `vcell-api-dto`, `vcell-api-mapping`, the
@@ -13,7 +13,8 @@ fallback in `LocalUserMetaDbServerMessaging`).
 It covers the plan's three §4 groups: **Simulation run control** (RPC S1, S2), **Simulation status and
 jobs** (S3, S4; v0 `/simstatus`, `/simtask`, `/admin/jobs`) and **Events** (v0 `/events`; D-13 is
 decided). §6 lists every decision with a recommended default, and the two questions the lead architect decided
-(2026-11-28: starts and stops go through a request table read by sched).
+(2026-11-28: starts and stops go through a request table read by sched). §6.1 defaults are in force unless the lead
+architect overturns them.
 
 Line numbers are from `master` at `8f8a7d1a57`, the pilot branch at `bd72c0f43d` and pyvcell's `main`. Where
 a behaviour was read from code and not run, the text says so.
@@ -291,6 +292,8 @@ the desktop's mapper rebuild what it shows today:
   `requestedAt`, `processedAt`. `cancelled` is a start that a stop overtook while it was pending
   ([`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.8, stored there as `REJECTED cancelled`):
   it never ran and is not an error, so it is a state with no problem rather than a rejection.
+- **`dataSimulationId`** on `SimulationRun`, `SimulationRunStatus` and `SimulationRunRequest`: the key that holds the
+  runs and results of a child simulation (§2.9).
 - **`UnknownEvent`** (client side only, hidden from the spec): what an old client reads for an event `type`
   it does not know; the mapper returns null for it and the desktop drops it.
 - Enum wire values are lowercase and kebab-case (`never-ran`); every DTO enum has `UNKNOWN` (style §2.2
@@ -353,9 +356,11 @@ database, never from the request.
   (style §8.3).
 - **#5/#6 check the document, not each simulation.** Reading the document version grants reach to every
   simulation it links, which is exactly the §10.4 rule, in one check.
-- **Admin role.** Until the `SecurityIdentityAugmentor` of style §10.7 exists, admin is checked in
-  `Callers` against the database's `admins` special users, like `DBTopLevel.mayRunTestSuiteOP`
-  (`docs/database-design-patterns.md`, "Administrative operations"), never from a token claim.
+- **Admin role.** Decided from the database's `admins` special users, never from a token claim. All `/api/v2`
+  admin checks go through `AccessPolicy.isAdmin` (#2315); `Callers.isAdmin` delegates to it. Admin status is
+  cached for 60 s, so granting or revoking admin takes effect within a minute (accepted by the lead architect
+  2026-11-30). Sched's per-scan exemption (`RunRequestProcessor.isAdmin`) and v1's usage summary
+  (`AdminRestService`) keep their own checks until changed under the sched review gate or retired with v1.
 
 ### 2.5 Idempotency and retries
 
@@ -371,55 +376,6 @@ database, never from the request.
   - stopping an ended run changes nothing and answers `200` with the run.
 - **Desktop fallback (§4.1):** never retries a start or stop over RPC after an ambiguous failure (timeout,
   5xx). Only an unambiguous "this server has no v2 run control" switches it to RPC.
-
-### 2.7 As built in step 5a (run control: #1, #3, #12; #2316)
-
-`org.vcell.restq.v2.simulations` (`SimulationRunsResource`, `SimulationRunsService`, `RunTasks`); mappers
-`RunRequestMapper` and `SimulationIds` in `vcell-api-mapping`. Starts and stops are recorded through v1's writer
-(`SimulationRestService.recordStartRequest`, `cancelPendingStarts`, `recordStopRequest`), so v1 and v2 share one write
-path and its checks. Where it differs from §2.1–§2.5, or settles what they leave open:
-
-- **Callers who may not act get `404`, reachable or not.** §2.4 answers `403` to a group member or to anyone for
-  a public model; telling them from callers who cannot see the simulation needs `AccessPolicy.canReadResults`
-  (style §10.4), built in its own step. Until then they are answered as callers who cannot see it, which reveals
-  nothing; the access-matrix test marks those rows.
-- **Admin.** Every admin check goes through `AccessPolicy.isAdmin` (#2315): listed in the database's `admins`
-  special users (lead architect, 2026-11-30: no elevation for now). v2 reaches it through `Callers.isAdmin`, and v1's
-  per-scan exemption through the same bean, so no other admin query remains. An admin who is not the owner gets `403 forbidden` on a start,
-  may stop any run, and **may read any run request** (row 12 of §2.4 said `403`; the lead architect's instruction
-  for 5a allows it).
-- **Stop of the latest run**, in v1's order: first the simulation's pending starts are cancelled (a cancelled start
-  reads `cancelled` on #12), **then** the runs are read and the stop decided. If sched accepted a pending start
-  before it could be cancelled, that start made a newer run, and **that run is stopped**, as a v1 stop would (it
-  targets the latest run read after the cancel); the answer is the named run, ended, `200`. A newer run made with no
-  request (an RPC start) leaves the named run an older one. Otherwise a stop of the named run is recorded, unless one
-  of it is already pending **for this site**. A stop is recorded **even when the run has ended**, so sched clears
-  stray solver processes as RPC and v1 stops do ([`sched-run-request-proposal.md`](sched-run-request-proposal.md)
-  §3.2); the answer is then `200`, with `stopRequested` true while that stop is pending. (Order and site filter: review
-  of #2316, findings 1 and 2.)
-- **Stop of an older run** answers `200` with that run and records nothing. Its members are found by P5-1a's rule:
-  job 0's task of the run, and for each other job its latest task submitted in the same second as job 0's or later
-  and before job 0's next start (`RunTasks`; the processor's rule, with its limits). PostgreSQL drops the time of
-  day from these dates (#2310), so the rule is tested by the Fast `RunTasksTest`.
-- **Another site's latest run** is `409 wrong-site` at request time, whether or not it has ended, and no stop is
-  recorded; the simulation's pending starts are still cancelled first (review of #2316, finding 3).
-- **A never-ran simulation's pending start cannot be cancelled through v2**: there is no run id to name. v1 stop
-  still cancels it.
-- **Malformed ids** (`simulationId`, `requestId` not a key; `runId` not a non-negative `int`) are
-  `400 validation-failed` with `errors[]` code `invalid-id` (new `FieldError` code).
-- Every record of `org.vcell.api.dto.simulations` and `org.vcell.api.dto.events` omits null members
-  (`@JsonInclude(NON_NULL)`, as `Problem`): absent means null (style §2.2 rule 2). Not `UnknownEvent`, which is
-  client side only and never serialized. `SimulationRun.ownerId` and `ownerName` stay required: the server fills them
-  from the database's owner, and the mapper refuses a run without them.
-- **A stored request of a kind or state this server does not know** (a newer writer's row) reads `unknown` on #12
-  instead of failing (style §2.2 rule 1). `unknown` is therefore listed in the `RunRequestKind` and
-  `RunRequestState` schemas: the server sends it, unlike the other enums' client-only `UNKNOWN`.
-- **The per-scan admin exemption is asked only for a scan over the limit** (`SimulationRestService.AdminCheck`), as
-  before the shared writer, so an ordinary start makes no admin query.
-- `SimulationStatusMapper.toRunDto` takes the run id from job 0 (P5-1a), not from the highest task.
-- `Location` on #1 is a path (`/api/v2/simulations/{id}/run-requests/{requestId}`).
-- Phase 5's feature group is **not** in `GET /api/v2/capabilities`: it is added by the PR that completes step 7
-  (§4.1).
 
 ### 2.6 Job queries and pagination (D-11)
 
@@ -487,6 +443,255 @@ than the list above:
   declared nullable and sent as `null`. Step 4's other records will need the same choice when their endpoints are
   built.
 - **Capabilities.** Not listed in `GET /api/v2/capabilities` yet: Phase 5's feature group is added with step 7 (§7).
+
+### 2.7 As built in step 5a (run control: #1, #3, #12; #2316)
+
+`org.vcell.restq.v2.simulations` (`SimulationRunsResource`, `SimulationRunsService`, `RunTasks`); mappers
+`RunRequestMapper` and `SimulationIds` in `vcell-api-mapping`. Starts and stops are recorded through v1's writer
+(`SimulationRestService.recordStartRequest`, `cancelPendingStarts`, `recordStopRequest`), so v1 and v2 share one write
+path and its checks. Where it differs from §2.1–§2.5, or settles what they leave open:
+
+- **Callers who may not act: `403` if they can reach the simulation, else `404`**, as §2.4 says. 5a first answered
+  `404` to both, until `AccessPolicy.canReadResults` (style §10.4, #2315) existed; #2319 tells them apart. Order on
+  #1, #3 and #12: no such simulation (on #12, no such request of it) → `404`; owner or admin → proceed (an admin's
+  start is still `403`); the caller can read the simulation's results (a group member of a linking document, anyone
+  for a public one) → `403 forbidden`; otherwise `404 not-found`, so a simulation the caller cannot see is not
+  revealed. Reachability is asked only of a caller who may not act. The access-matrix test covers each row.
+- **Admin.** Every admin check goes through `AccessPolicy.isAdmin` (#2315): listed in the database's `admins`
+  special users (lead architect, 2026-11-30: no elevation for now). v2 reaches it through `Callers.isAdmin`, and v1's
+  per-scan exemption through the same bean. Two checks outside `/api/v2` remain: sched's per-scan exemption
+  (`RunRequestProcessor.isAdmin`) and v1's usage summary (`AdminRestService`), until changed under the sched review
+  gate or retired with v1 (§2.4). An admin who is not the owner gets `403 forbidden` on a start,
+  may stop any run, and **may read any run request** (row 12 of §2.4 said `403`; the lead architect's instruction
+  for 5a allows it).
+- **Stop of the latest run**, in v1's order: first the simulation's pending starts are cancelled (a cancelled start
+  reads `cancelled` on #12), **then** the runs are read and the stop decided. If sched accepted a pending start
+  before it could be cancelled, that start made a newer run, and **that run is stopped**, as a v1 stop would (it
+  targets the latest run read after the cancel); the answer is the named run, ended, `200`. A newer run made with no
+  request (an RPC start) leaves the named run an older one. Otherwise a stop of the named run is recorded, unless one
+  of it is already pending **for this site**. A stop is recorded **even when the run has ended**, so sched clears
+  stray solver processes as RPC and v1 stops do ([`sched-run-request-proposal.md`](sched-run-request-proposal.md)
+  §3.2); the answer is then `200`, with `stopRequested` true while that stop is pending. (Order and site filter: review
+  of #2316, findings 1 and 2.)
+- **Stop of an older run** answers `200` with that run and records nothing. Its members are found by P5-1a's rule:
+  job 0's task of the run, and for each other job its latest task submitted in the same second as job 0's or later
+  and before job 0's next start (`RunTasks`; the processor's rule, with its limits). PostgreSQL drops the time of
+  day from these dates (#2310), so the rule is tested by the Fast `RunTasksTest`.
+- **Another site's latest run** is `409 wrong-site` at request time, whether or not it has ended, and no stop is
+  recorded; the simulation's pending starts are still cancelled first (review of #2316, finding 3).
+- **A never-ran simulation's pending start cannot be cancelled through v2**: there is no run id to name. v1 stop
+  still cancels it.
+- **Malformed ids** (`simulationId`, `requestId` not a key; `runId` not a non-negative `int`) are
+  `400 validation-failed` with `errors[]` code `invalid-id` (new `FieldError` code).
+- Every record of `org.vcell.api.dto.simulations` and `org.vcell.api.dto.events` omits null members
+  (`@JsonInclude(NON_NULL)`, as `Problem`): absent means null (style §2.2 rule 2). Not `UnknownEvent`, which is
+  client side only and never serialized. `SimulationRun.ownerId` and `ownerName` stay required: the server fills them
+  from the database's owner, and the mapper refuses a run without them.
+- **A stored request of a kind or state this server does not know** (a newer writer's row) reads `unknown` on #12
+  instead of failing (style §2.2 rule 1). `unknown` is therefore listed in the `RunRequestKind` and
+  `RunRequestState` schemas: the server sends it, unlike the other enums' client-only `UNKNOWN`.
+- **The per-scan admin exemption is asked only for a scan over the limit** (`SimulationRestService.AdminCheck`), as
+  before the shared writer, so an ordinary start makes no admin query.
+- `SimulationStatusMapper.toRunDto` takes the run id from job 0 (P5-1a), not from the highest task, and gives it to
+  every job of the run: `SimulationJobMapper.toDto` takes the run as an argument instead of deriving it from the job's
+  own task id, whose `taskId` stays visible (review round 4). `EventMapper.toDto` takes it too: an event carries one
+  job's status, so its writer (step 7) decides job 0's run.
+- A stop whose simulation is deleted, or whose run's rows disappear, between the first read and the re-read after the
+  cancel answers `404 not-found` (review round 4).
+- `Location` on #1 is a path (`/api/v2/simulations/{id}/run-requests/{requestId}`).
+- Phase 5's feature group is **not** in `GET /api/v2/capabilities`: it is added by the PR that completes step 7
+  (§4.1).
+
+### 2.8 As built in step 5b (status reads: #2, #4, #5, #6; #2326)
+
+`SimulationRunStatusService` in `org.vcell.restq.v2.simulations`; #2 and #4 in `SimulationRunsResource`, #5 and #6 in
+`BioModelSimulationRunStatusesResource` and `MathModelSimulationRunStatusesResource`; the document's links are read by
+`DocumentSimulationsDbDriver` (vcell-server). Runs and their members come from `RunTasks` (P5-1a), rows through the
+same store as 5a (`SimulationRestService`). Where it settles what §2.1–§2.4 leave open (defaults taken; the lead
+architect may overturn any):
+
+- **Access.** #2 and #4 ask `AccessPolicy.canReadResults`, #5 and #6 `canReadBioModel` / `canReadMathModel` once for
+  the document and then list every simulation it links without asking per simulation (§2.4). No new access SQL. A
+  caller who may not read gets `404 not-found`, the same answer as for an id that does not exist; there is no `403` on
+  these reads, because every caller who can see the object may read its status (the §2.4 rows have none). Admins read
+  every existing simulation and document (`AccessPolicy`'s admin branch). The access-matrix test
+  (`SimulationRunStatusResourceTest`) covers anonymous and unlinked callers on public and private models, the owner, a
+  group member, another user on public and private models, and an admin who is not the owner, for each endpoint.
+- **Anonymous and unlinked callers.** The four reads are `@PermitAll`; the caller is resolved with
+  `Callers.optionalLinkedUser`, which gives null both for an anonymous caller and for a login with no linked VCell
+  account, so an unlinked login is anonymous (§2.4, "as anonymous"). A token that is sent but invalid is still `401`
+  (proactive authentication). The spec declares the sign-in **optional**, `security: [{openId: []}, {}]`
+  (`@SecurityRequirementsSet` with `openId`, and an empty one), so generated clients send a token when they have one:
+  without it the Python and Angular clients sent none, and an owner reading their own private simulation got `404`
+  (review of #2326, finding 1; `RunStatusOptionalSecurityTest` checks the spec and the Python client). Each method of `SimulationRunsResource` now declares its own access (`@Authenticated` on
+  #1, #3, #12), not the class: SmallRye documents a `@PermitAll` method of an `@Authenticated` class as secured, with a
+  `403` and a security requirement it does not have.
+- **Validation comes first:** a malformed id is `400 validation-failed`, code `invalid-id` (field `simulationId`,
+  `runId`, `bioModelId` or `mathModelId`), for anonymous callers too; it reveals nothing.
+- **Owner-only fields.** `computeHost` and `batchJobId` are filled for the simulation's owner (`vc_simulation.ownerRef`,
+  read from the database) and admins. In #5/#6 this is decided per simulation by that simulation's owner, not the
+  document's.
+- **Pending requests in a status.** `stopRequested` (on #2, and on #4–#6's `latestRun`) is true while a `PENDING` stop
+  names that run, **on any site**, as v1's status reads pending requests from every site (2c's default). (5a's check
+  "a stop of it is already pending" stays filtered to this site; that decides whether to record one, not what to
+  show.) **A pending start is not shown**: the records of §2.2 have no field for it and it has no run yet, so the
+  status stays the latest run's, or `never-ran`, and is never a made-up state. A v2 client follows its start request
+  (#12) to the run id and then waits for that run (§4.2), which is what protects it from an earlier run's
+  `completed`; v1's `START_REQUESTED` exists because v1 clients have no run id. An additive `startRequested` on
+  `SimulationRunStatus` would show it if the desktop needs it (step 8). Pending requests are read **before** the job
+  rows, as v1's status does, so a stop carried out between the two reads shows as ended with `stopRequested`, never as
+  active without it.
+- **P5-1a.** #4–#6 report job 0's latest run with the members `RunTasks.membersOfRun` gives; #2 reads the named run the
+  same way, so an older run of a scan whose task counters diverged has job 0 alone when another job's task of that
+  start was never inserted. Every job carries the run's id; its `taskId` stays its own. A run job 0 never had is
+  `404`.
+- **#5/#6 order and contents.** One entry per simulation the version links, ascending by simulation key, including
+  those that never ran; an empty list when it links none. A BioModel id given to #6 (or the reverse) is `404`. A
+  document deleted after its "readable" decision was cached (60 s) is `404`: its existence is checked again where #2
+  and #4 re-read the simulation (review of #2326, finding 3). A simulation whose stored rows this software cannot read
+  (an unknown state, old data) is left out of the view and logged at WARN, so it does not fail the other simulations'
+  statuses; #4 for it still answers `500`. A database failure still fails the request.
+- **Queries.** #2 and #4 make, after the access decision: the simulation (`getSimulationRep`), its pending requests,
+  and every job row of it (`getSimulationJobStatusArray`), the reads 5a's stop makes. #5/#6 read the document's
+  existence and then, in **one** statement, its simulations with their owners (`DocumentSimulationsDbDriver`: the link
+  table joined to `vc_simulation` and `vc_userinfo`, by `biomodelRef` / `mathmodelRef`, bind parameters, the same SQL
+  on Oracle and PostgreSQL; no stored simulation text is read or parsed, review of #2326, finding 2), then two queries
+  per simulation (pending requests, job rows). No index is proposed: the link lookup is the one
+  `BioModelTable.attachChildKeys` already makes for the desktop's model listing; to measure on dev before the desktop
+  switches (step 8).
+- `Cache-Control: no-cache` on all four: a status changes.
+- **Spectral.** `run-status` joins `run-requests` in the verb rule's list of compound nouns (`vcell-path-no-verbs`):
+  "run" is its first word, not a verb.
+- **Equivalence with RPC** (§5.3): #4 and #5 give RPC's aggregate state, details and `hasData` for a scan with mixed
+  job states (`SimulationRunStatusResourceTest`).
+- As in 5a, the endpoints are not in `GET /api/v2/capabilities` until step 7, and D-20's anonymous rate tier does not
+  exist yet. No dev release carries them before `AccessPolicy`'s indexes are applied (plan, "AccessPolicy").
+
+### 2.9 Child simulations (`parentSimRef`)
+
+_Decided by the lead architect, 2026-11-30 (review of #2326): child simulations are resolved on the server. Corrected the
+same day (review of #2328): a start is never resolved._
+
+A simulation saved as mathematically equivalent to an earlier one has a `parentSimRef` (`vc_simulation`): it reuses the
+parent's results, and its status is the parent's. The desktop resolves this on the client
+(`SimulationInfo.getAuthoritativeVCSimulationIdentifier()`, used by `ClientRequestManager` for status). Before this
+section nothing on the server did, so the v2 status reads showed such a simulation as never-ran, and v1 export of it found
+no data.
+
+- **Running a child makes it independent; a start is never resolved.** Before running a child, the desktop clears its
+  version (`ClientRequestManager`, the loop over the simulations to run that calls `clearVersion()` on any with a
+  `parentSimRef`) and saves the document with those simulations in `independentSims`, for which
+  `ServerDocumentManager.saveBioModel` skips the equivalence test. The run is therefore a new edition with no parent,
+  under its own key; the desktop never runs anything under a parent's key. The server cannot make a new edition, so v1
+  and v2 starts record the START on **the named simulation's own key**, as before this section, and never write into the
+  parent's key. From then on, the child's own request and then its job rows make it independent (next point).
+- **Rule (the data simulation).** For stop, status, run requests and result reads, the **data simulation** of S is S's
+  `parentSimRef` when all of these hold, otherwise S itself:
+  1. the parent row exists (the foreign key requires it; old data could lack it);
+  2. the parent has the **same owner** (`ownerRef`) as S. A cross-owner parent is not followed: results are stored
+     under the owner, so the child's owner has nothing there to stop or read (the same condition as `AccessPolicy`'s
+     child rule, style §10.4);
+  3. **S was never started:** no `vc_simulationjob` row and no `vc_simrunrequest` row (any kind, any state) has S's key.
+     A child counts as independent once it has requests or runs of its own. A start recorded moments ago, still pending,
+     already counts, so status right after a start shows the child's own pending start (v1 `START_REQUESTED`, v2
+     `never-ran` with `dataSimulationId` the child), never the parent's last run. This gives the desktop's behaviour
+     without editing any row.
+- **Transition (default taken; the lead architect may overturn).** Rule 3 also covers children that v1 (pyvcell)
+  started before this section, whose runs and data are under their own keys, some possibly still running (SpringSaLaD
+  runs last up to 20 days): their own job rows keep them on their own key for status, stop and export, a second start is
+  refused while their run is active, and a START still pending on their own key is found and cancelled by a stop.
+  One corner: the request cleanup deletes decided requests after its retention, so a child whose only own requests
+  were rejected or cancelled (it never got a job row) falls back to its parent once they are deleted. It never ran,
+  so it again shows the results it had before its start.
+- **One hop; parents do not chain.** The save path (`SimulationDbDriver.insertVersionableInit` and
+  `updateVersionableInit`) points a new edition at the old one's `parentSimRef` when it has one, else at the old one
+  ("prior link is transitive"), and simulation rows are never updated, so a parent never has a parent of its own. A
+  chain could only come from a row written another way; it is resolved one hop, as the desktop and `AccessPolicy` do. No
+  depth cap is needed.
+- **One rule, one SQL expression.** `DataSimulationDbDriver` (vcell-server) holds the rule as one select-list expression
+  over a `LEFT JOIN` to the parent row: the join is by primary key with the owner condition, and rule 3 is two bounded
+  `NOT EXISTS` probes, on `vc_simulationjob.simRef` (the leading column of `sim_job_task_unique (simRef, jobIndex, taskID)`)
+  and `vc_simrunrequest.simRef` (`simrunreq_simref`). Both indexes are in the repository's DDL
+  (`SimulationJobTable`, `SimRunRequestTable.getCreateIndexSQL`, `init.sql`), and the PostgreSQL plan uses them
+  (`DataSimulationDbDriverSqlTest`). Keys are bound as numbers, no stored text (CLOB) is read, and the SQL is the same on
+  Oracle and PostgreSQL. Two users of the expression:
+  - `DataSimulationDbDriver.dataSimulationKey`, one statement for one simulation, which vcell-rest calls through
+    `SimulationRestService.dataSimulationKey`;
+  - `DocumentSimulationsDbDriver`, the one statement of #5/#6, which returns each linked simulation's data key with its
+    owner, so the document views make no lookup per simulation and check out no extra connection.
+
+  Not cached: the answer changes when a child is started. One extra query on #2, #3, #4, #12 (only for a request recorded
+  on another key), v1 stop, status and export, and field data from a simulation; none on #5/#6.
+- **Where it applies.** Access is decided on the simulation the caller **names**, exactly as before: the owner check
+  for a start or stop, `canReadResults` for #2, #4 and for telling `403` from `404` on #1, #3 and #12, the document
+  for #5/#6. Then:
+  - #1 start and v1 start: **the named key**, always (above);
+  - #3 stop and v1 stop read the data simulation's runs, cancel its pending starts and record the STOP on it, so a stop
+    of a never-started child stops the parent's run it shows, and a stop of a started child reaches its own run;
+  - #2 run, #4 run status, each linked simulation of #5/#6, and v1 status read the data simulation's runs and pending
+    requests;
+  - #12 run request: a request of the named simulation is one recorded on the named key **or** on its data simulation
+    (a stop made through a never-started child is recorded on the parent and read back through the child). The answer
+    is unchanged otherwise: the owner and admins read it; another caller is `403` if they can read the **named**
+    simulation's results, else `404`. A caller who may read a child may read its parent's results (style §10.4,
+    DM-3), so showing the parent's requests reveals nothing new. Request ids are the table's own;
+  - **result reads:** v1 export (`ExportService.createExportJobFromRequest`, pyvcell's `export_n5` after its start and
+    status) and field data from a simulation (`FieldDataService.saveFieldDataFromSimulation`) read the data simulation's
+    results, with the named simulation's owner, which the rule makes the parent's too.
+
+  Access is never decided on the parent: a caller who can read the parent (say, through a public version) but not the
+  child gets `404` on every endpoint of the child (`ChildSimulationResolutionTest.aReaderOfOnlyTheParentCannotReachTheChild`).
+- **Responses: `dataSimulationId`.** `SimulationRunStatus`, `SimulationRun` and `SimulationRunRequest` carry
+  `dataSimulationId`, the key that holds the runs and results, next to `simulationId`, which is now always the
+  simulation as named (or, in #5/#6, as the document links it). Each job keeps its own `simulationId`, the key it ran
+  under, so in a never-started child's status the jobs name the parent. **Always present** (required in the schema), equal
+  to `simulationId` when no parent is followed. Reasons: a client never needs a fallback rule ("absent means the same"),
+  which generated clients would not encode; the name and the always-present form match the dataset-metadata design's
+  `DatasetInfo.dataSimulationId` (#2279), so one id names the results in every area; and a caller who sees the status may
+  read those results anyway (style §10.4). Additive: no field changed type or was removed; the endpoints are not released
+  (§2.7, §2.8: not in capabilities, no dev release). A start's `dataSimulationId` is always its `simulationId`.
+- **v1.** v1 stop, status and export check the caller against the simulation named (owner; the BioModel and its link;
+  export as before), then act on and read the data simulation. v1 start records on the named key. v1's response shapes are
+  unchanged: no field was added.
+- **Not resolved, and why.**
+  - v0 (`vcell-api`, `RestDatabaseService`: start, stop, status, `/simdata`) builds `VCSimulationIdentifier` from the
+    requested key. It is retiring (plan Phase 8), its start and stop go to sched over RPC (outside this change), and neither
+    the desktop nor pyvcell uses it for these.
+  - The export pipeline after the request (`ExportRequestListenerMQ`, `ServerExportEventController`) carries the
+    identifier the request built, already resolved.
+  - v2 job lists (#7, #8) list job rows, which already carry the key they ran under.
+- **Sched is unchanged.** The request row already carries the key sched acts on. No DDL.
+- **Differences from the desktop**, all decided:
+  - the desktop follows a cross-owner parent and a missing parent row, pairing the parent's key with the child's owner;
+    the server follows neither;
+  - the desktop runs a child as a new, independent edition; the server runs it under its own key (it cannot make an
+    edition), and rule 3 then treats it as independent. Neither ever runs under the parent's key.
+
+  For the status path (a simulation with no parent, a never-started same-owner child, a one-hop chain) the two agree, and
+  for the run path both run under a key with no followed parent
+  (`ChildSimulationResolutionTest.theDataSimulationIsTheDesktopsStatusKeyExceptWhereDecided`,
+  `aRunIsNeverUnderTheParentsKeyOnTheDesktopOrTheServer`).
+- **For the lead architect: how many children already have runs of their own.** Read-only, as SYSDBA; it counts
+  same-owner children with job rows under their own key (rule 3 keeps them there), and how many of those have a job not
+  yet ended (`schedulerStatus` 0–3: waiting, queued, dispatched, running; an upper bound, since an old row of a retried
+  task counts too):
+
+  ```sql
+  SELECT COUNT(DISTINCT c.id) AS children_with_own_runs,
+         COUNT(DISTINCT CASE WHEN j.schedulerStatus IN (0, 1, 2, 3) THEN c.id END) AS of_which_active,
+         COUNT(DISTINCT c.ownerRef) AS owners
+  FROM VCELL.vc_simulation c
+  JOIN VCELL.vc_simulation p ON p.id = c.parentSimRef AND p.ownerRef = c.ownerRef
+  JOIN VCELL.vc_simulationjob j ON j.simRef = c.id;
+  ```
+- **Tests.** `ChildSimulationResolutionTest` (vcell-rest, 18): v2 and v1 start of a child record on the child with the
+  parent's rows and requests untouched, and status right after shows the child's pending start; a never-started child
+  follows the parent for #2, #4, #5, #6, #12, v1 status, v1 export, v2 and v1 stop; after a start (and for a child with
+  its own job rows, or a pending START of its own) status, export and stop use the child, and a stop cancels that START;
+  a cross-owner parent; a missing parent row; a reader through the child's document only; a reader of the parent only;
+  an unrelated user; the desktop's status path and run path. `DataSimulationDbDriverSqlTest` (Oracle_IT): the rule and
+  the document query on Oracle and PostgreSQL, including a chain, own job rows, own pending and decided requests, and the
+  PostgreSQL plans. Negative controls are recorded in #2328.
 
 ---
 
@@ -909,7 +1114,7 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
 | 2 | Sched carries out requests | `vc_simrunrequest` (start and stop) + Oracle DDL; a request processor in sched's dispatch pass that calls the existing engine; v1 start/stop moved onto requests and vcell-rest's state-machine copy deleted (revised 2026-11-30). **Behind the §4.3 review gate:** proposal in [`sched-run-request-proposal.md`](sched-run-request-proposal.md) | ~750 added, ~800 deleted, ~800 test, in three PRs | built (2a #2298, 2b #2303, 2c #2302; DDL applied 2026-11-30) |
 | 3 | Event log store | `EventLogTable`, DbDriver/TopLevel methods (insert with the status update; poll; cleanup), multi-column index helper, `init.sql` regenerated, Oracle DDL, sched writes `simulation-job` events (with JMS unchanged), cleanup job; §5.4 store tests | ~700 | proposed (#2300) |
 | 4 | DTOs and mappers | `org.vcell.api.dto.simulations`/`events` records, catalogue entries, mappers and round-trip tests; style guide amendments (§1.1 stop action, §9.2 `410`, D-11 rule) | ~700 | built (#2299) |
-| 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients. **Depends on:** #2 and #4–#6 need the reachability check of style §10.4 (`AccessPolicy.canReadResults`), which is built in its own step ahead of Phase 3 (plan §5, "AccessPolicy"; decided 2026-11-30). #1, #3 and #12 (start, stop, request) need only owner/admin checks and can be built before it | ~1,000 | 5a built (#2316): #1, #3, #12 (§2.7); #2, #4–#6 wait for `AccessPolicy` |
+| 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients. **Depends on:** #2 and #4–#6 need the reachability check of style §10.4 (`AccessPolicy.canReadResults`), which is built in its own step ahead of Phase 3 (plan §5, "AccessPolicy"; decided 2026-11-30). #1, #3 and #12 (start, stop, request) need only owner/admin checks and can be built before it | ~1,000 | 5a built (#2316): #1, #3, #12 (§2.7), their `403` for reachable callers added in #2319; 5b built (#2326): #2, #4–#6 on `AccessPolicy` (§2.8) |
 | 6 | Job queries | #7, #8 with keyset paging and admin check; tests | ~500 | built (#2317); proposed indexes not applied (database-design-patterns.md DDL log) |
 | 7 | Events endpoint | #9 (cursor, settle, expiry), export pod writer, announcement #10/#11 and `vc_announcement`; tests | ~800 | not started |
 | 8 | Desktop | v2 `SimulationController` facade in vcell-apiclient, capability check, document-scoped preload, v2 events with v0 fallback, `410` resync; facade tests | ~800 | not started |
@@ -917,7 +1122,11 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
 | 10 | pyvcell (its own repo) | spec additions, regeneration, run-id waits, stop, fallback | ~300 | not started |
 
 - **Steps 2 and 3 can ship before any v2 endpoint.** They fix v1 for pyvcell and make sched write the log.
+- **Built out of order:** steps 5a and 6 were built ahead of 3 and 5b (5b waited for `AccessPolicy`, #2315); 5b
+  (#2326) is built ahead of 3.
 - **Steps 5–7 reach a server release together, and step 7 adds Phase 5's feature group to
-  `/api/v2/capabilities`.**
+  `/api/v2/capabilities`.** "A server release" here means the prod release (R3, plan §5.1). Dev releases may carry
+  built steps before then, hidden because the feature group is not yet in `/capabilities` (default taken 2026-11-30;
+  the lead architect may overturn).
 - **Step 8 ships to prod only with that server release** (plan §5.1, rule 3).
 - **Retiring v0 `/events` and the S1-S4 handlers** follows plan Phases 7-8, on telemetry.

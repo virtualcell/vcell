@@ -941,9 +941,12 @@ it does not carry VCell roles.
    stays the source; the copy is only as fresh as the token.
 
 **Admin = the caller's VCell user is in the database's `admins` special users.** No separate elevation
-for now (decided 2026-11-30); administrators use a separate login identity for admin work. All admin
-checks go through `AccessPolicy.isAdmin` (`org.vcell.access.AccessPolicy`, vcell-server), so an elevation
-requirement can be added in one place later.
+for now (decided 2026-11-30); administrators use a separate login identity for admin work. All `/api/v2`
+admin checks go through `AccessPolicy.isAdmin` (`org.vcell.access.AccessPolicy`, vcell-server), so an
+elevation requirement can be added in one place later. Admin status is cached for 60 s, so granting or
+revoking admin takes effect within a minute (accepted by the lead architect 2026-11-30). Sched's per-scan
+exemption (`RunRequestProcessor.isAdmin`) and v1's usage summary (`AdminRestService`) keep their own checks
+until changed under the sched review gate or retired with v1.
 
 **No superuser role.** Auth0's `owner` role was apparently meant as a superuser above admin; a single
 all-powerful role is avoided. Roles stay narrow (least privilege), and an operation that needs more

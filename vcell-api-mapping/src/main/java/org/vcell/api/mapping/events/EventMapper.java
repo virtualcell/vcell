@@ -45,10 +45,14 @@ public final class EventMapper {
     /**
      * Domain to wire. Events go to the simulation's owner only (design §3.3), so compute host and batch job id
      * are included.
+     *
+     * @param run the run the job belongs to: job 0's run (design P5-1a). The event carries one job's status only, so
+     *            the writer decides it from job 0's task (for job 0, its own {@code taskID >> 4}); it is not derived
+     *            here from the job's own task, whose counter can differ from job 0's after a partial start
      */
-    public static SimulationJobEvent toDto(SimulationJobStatusEvent event, String eventId, OffsetDateTime occurredAt) {
+    public static SimulationJobEvent toDto(SimulationJobStatusEvent event, int run, String eventId, OffsetDateTime occurredAt) {
         return new SimulationJobEvent(eventId, occurredAt,
-                SimulationJobMapper.toDto(event.getJobStatus(), event.getProgress(), event.getEstimatedTime(), true));
+                SimulationJobMapper.toDto(event.getJobStatus(), run, event.getProgress(), event.getEstimatedTime(), true));
     }
 
     /** Domain to wire. */
