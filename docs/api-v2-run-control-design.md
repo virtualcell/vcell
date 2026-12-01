@@ -309,7 +309,7 @@ New catalogue entries (`org.vcell.api.dto.problem.ProblemType`; additive, style 
 
 | Slug | Status | When |
 |---|---|---|
-| `simulation-running` | 409 | `POST …/runs` while the latest run has an active job. The `detail` names the run; the client reads #4 |
+| `simulation-running` | 409 | `POST …/runs` while the latest run has an active job (for a never-started child, the run its status shows, §2.9). The `detail` names the run; the client reads #4 |
 | `too-many-jobs` | 409 | the simulation's job count (its scan count) exceeds the per-scan limit for a non-admin |
 | `cursor-expired` | 410 | `after` is older than the retention window (§3.4). `410` was added to style §9.2's table by step 4 (P5-9) |
 | `wrong-site` | 409 | a stop of a run whose jobs belong to another site ([`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.2); added to the catalogue by step 4 |
@@ -582,9 +582,22 @@ no data.
   version (`ClientRequestManager`, the loop over the simulations to run that calls `clearVersion()` on any with a
   `parentSimRef`) and saves the document with those simulations in `independentSims`, for which
   `ServerDocumentManager.saveBioModel` skips the equivalence test. The run is therefore a new edition with no parent,
-  under its own key; the desktop never runs anything under a parent's key. The server cannot make a new edition, so v1
+  under its own key; the desktop never runs anything under a parent's key. pyvcell does the same: `save_and_start` saves
+  the simulation to run as independent (pyvcell #74), and clears the version of a simulation with a parent link before
+  saving (an open pyvcell PR). The server cannot make a new edition, so v1
   and v2 starts record the START on **the named simulation's own key**, as before this section, and never write into the
   parent's key. From then on, the child's own request and then its job rows make it independent (next point).
+- **A start is refused while the run its status shows is active (default taken; the lead architect may overturn).** The
+  start's checks are made on the named key, as before (a START pending there, or an active run), **and**, when the
+  simulation's data simulation is another key (a never-started child), on that key too: `409 simulation-running` while
+  its latest run is active or a START **or STOP** is pending on it. Nothing is recorded on either key then. The START, when
+  accepted, is still recorded on the named key. Reasons: the status of the child shows the parent's run as running, so
+  accepting the start contradicted the start's own documented `409` and started a second run of the same math beside the
+  parent's; and a stop of the child resolves to the parent, so a start accepted while that stop is pending would race it.
+  The problem type is the existing one (§2.3); the check costs the one `dataSimulationKey` statement, plus the parent's
+  pending requests and job rows only for a never-started child. A child with runs or requests of its own is its own data
+  simulation and is judged by its own key only. Two starts or a start and a stop that both pass the checks before either
+  is recorded are not prevented, as for any simulation (§2.5).
 - **Rule (the data simulation).** For stop, status, run requests and result reads, the **data simulation** of S is S's
   `parentSimRef` when all of these hold, otherwise S itself:
   1. the parent row exists (the foreign key requires it; old data could lack it);
@@ -621,11 +634,13 @@ no data.
     owner, so the document views make no lookup per simulation and check out no extra connection.
 
   Not cached: the answer changes when a child is started. One extra query on #2, #3, #4, #12 (only for a request recorded
-  on another key), v1 stop, status and export, and field data from a simulation; none on #5/#6.
+  on another key), #1 and v1 start (whose check reads the data simulation), v1 stop, status and export, and field data
+  from a simulation; none on #5/#6.
 - **Where it applies.** Access is decided on the simulation the caller **names**, exactly as before: the owner check
   for a start or stop, `canReadResults` for #2, #4 and for telling `403` from `404` on #1, #3 and #12, the document
   for #5/#6. Then:
-  - #1 start and v1 start: **the named key**, always (above);
+  - #1 start and v1 start: recorded on **the named key**, always (above), and refused while the data simulation's run
+    is active or a request is pending on it (above);
   - #3 stop and v1 stop read the data simulation's runs, cancel its pending starts and record the STOP on it, so a stop
     of a never-started child stops the parent's run it shows, and a stop of a started child reaches its own run;
   - #2 run, #4 run status, each linked simulation of #5/#6, and v1 status read the data simulation's runs and pending
@@ -684,14 +699,17 @@ no data.
   JOIN VCELL.vc_simulation p ON p.id = c.parentSimRef AND p.ownerRef = c.ownerRef
   JOIN VCELL.vc_simulationjob j ON j.simRef = c.id;
   ```
-- **Tests.** `ChildSimulationResolutionTest` (vcell-rest, 18): v2 and v1 start of a child record on the child with the
-  parent's rows and requests untouched, and status right after shows the child's pending start; a never-started child
+- **Tests.** `ChildSimulationResolutionTest` (vcell-rest, 22): v2 and v1 start of a child record on the child with the
+  parent's rows and requests untouched, and status right after shows the child's pending start; v2 and v1 starts of a
+  never-started child are refused, with nothing recorded, while the parent's run is active or a START or STOP is pending
+  on the parent, accepted on the child once the parent's run has ended, and a child with runs of its own is judged by its
+  own key only; a never-started child
   follows the parent for #2, #4, #5, #6, #12, v1 status, v1 export, v2 and v1 stop; after a start (and for a child with
   its own job rows, or a pending START of its own) status, export and stop use the child, and a stop cancels that START;
   a cross-owner parent; a missing parent row; a reader through the child's document only; a reader of the parent only;
   an unrelated user; the desktop's status path and run path. `DataSimulationDbDriverSqlTest` (Oracle_IT): the rule and
   the document query on Oracle and PostgreSQL, including a chain, own job rows, own pending and decided requests, and the
-  PostgreSQL plans. Negative controls are recorded in #2328.
+  PostgreSQL plans. Negative controls are recorded in #2328 and, for the start refusal, in its own PR.
 
 ---
 
