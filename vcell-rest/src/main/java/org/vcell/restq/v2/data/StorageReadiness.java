@@ -19,8 +19,8 @@ import java.util.concurrent.TimeoutException;
  * readiness probe runs. Secondary storage is not probed (its stalls affect only old datasets). There is no liveness
  * check of storage: restarting a pod does not unstick NFS.
  *
- * <p>Self-contained until the area switch (#2279 step 2) adds {@code quarkus-smallrye-health}; that step registers
- * {@link #check()} as a {@code @Readiness} check on pods serving the {@code data} area.
+ * <p>Reported as the {@code simulation-storage} readiness check by {@code org.vcell.restq.health.StorageReadinessCheck}
+ * on pods serving the {@code data} area.
  */
 public final class StorageReadiness implements AutoCloseable {
 

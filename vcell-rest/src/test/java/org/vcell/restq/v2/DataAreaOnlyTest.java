@@ -57,7 +57,7 @@ public class DataAreaOnlyTest {
 
     @Test
     public void healthReadinessIsTheDatabaseAndLivenessIsTheProcess() {
-        AreaSwitchSupport.assertHealth();
+        AreaSwitchSupport.assertHealth(true);
     }
 
     @Test

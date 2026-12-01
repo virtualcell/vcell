@@ -6,6 +6,7 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 import cbit.vcell.modeldb.SimulationRep;
 import cbit.vcell.resource.PropertyLoader;
@@ -21,6 +22,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.eclipse.microprofile.config.ConfigProvider;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.eclipse.microprofile.metrics.Metadata;
 import org.eclipse.microprofile.metrics.MetricRegistry;
@@ -143,6 +145,12 @@ public class SimulationDataStore {
     private volatile DatasetStorage storage;
     private volatile StorageReadiness readiness;
     private volatile boolean metricsRegistered;
+    /**
+     * {@code vcell.primarySimdatadir.internal}, read when first needed from MicroProfile Config (the environment,
+     * system properties as tests set them, then {@code application.properties} with its profile), not through
+     * {@code PropertyLoader}, whose view of the configuration depends on a provider being installed first.
+     */
+    private volatile Supplier<String> primaryRootSetting = () -> setting(PropertyLoader.primarySimDataDirInternalProperty);
     private volatile long lastSaturationWarn;
 
     // ------------------------------------------------------------------ resolution (database only)
@@ -381,7 +389,7 @@ public class SimulationDataStore {
             synchronized (this) {
                 if (storage == null) {
                     File primary = primaryRoot();
-                    String secondary = PropertyLoader.getProperty(PropertyLoader.secondarySimDataDirInternalProperty, null);
+                    String secondary = setting(PropertyLoader.secondarySimDataDirInternalProperty);
                     try {
                         storage = new SimulationStorage(primary, secondary == null ? null : new File(secondary), cacheBytes);
                     } catch (FileNotFoundException e) {
@@ -396,8 +404,12 @@ public class SimulationDataStore {
         return s;
     }
 
-    private static File primaryRoot() {
-        String primary = PropertyLoader.getProperty(PropertyLoader.primarySimDataDirInternalProperty, null);
+    private static String setting(String name) {
+        return ConfigProvider.getConfig().getOptionalValue(name, String.class).filter(v -> !v.isBlank()).orElse(null);
+    }
+
+    private File primaryRoot() {
+        String primary = primaryRootSetting.get();
         if (primary == null || primary.isBlank()) {
             throw new IllegalStateException("the data area needs " + PropertyLoader.primarySimDataDirInternalProperty
                     + " (VCELL_PRIMARYSIMDATADIR_INTERNAL), the root of primary simulation storage");
@@ -454,6 +466,17 @@ public class SimulationDataStore {
             }
             readiness = null;
         }
+    }
+
+    /**
+     * Replaces where the primary root setting is read from (null: the configuration); returns nothing. Drops the
+     * readiness check built from the previous one.
+     */
+    public void setPrimaryRootSettingForTesting(Supplier<String> setting) {
+        synchronized (this) {
+            primaryRootSetting = setting != null ? setting : () -> setting(PropertyLoader.primarySimDataDirInternalProperty);
+        }
+        resetReadinessForTesting();
     }
 
     /** Empties the caches of this store (not the {@code Cachetable} or the access policy's). */

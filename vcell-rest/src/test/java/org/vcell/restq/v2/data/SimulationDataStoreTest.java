@@ -380,20 +380,27 @@ public class SimulationDataStoreTest {
 
     @Test
     public void readinessWithoutThePrimaryRootSettingIsDownWithTheReason() {
-        String property = PropertyLoader.primarySimDataDirInternalProperty;
-        String previous = System.getProperty(property);
-        System.clearProperty(property);
-        store.resetReadinessForTesting();
+        store.setPrimaryRootSettingForTesting(() -> null);
         try {
             StorageReadiness.Result r = store.storageReadiness();
             assertTrue(!r.up());
-            assertTrue(r.reason().contains(property), r.reason());
+            assertTrue(r.reason().contains(PropertyLoader.primarySimDataDirInternalProperty), r.reason());
         } finally {
-            if (previous != null) {
-                System.setProperty(property, previous);
-            }
-            store.resetReadinessForTesting();
+            store.setPrimaryRootSettingForTesting(null);
         }
+    }
+
+    @Test
+    public void readinessOfAnUnreachableRootIsDown() {
+        store.setPrimaryRootSettingForTesting(() -> "/no/such/simdata/root");
+        try {
+            StorageReadiness.Result r = store.storageReadiness();
+            assertTrue(!r.up());
+            assertTrue(r.reason().contains("not a readable directory"), r.reason());
+        } finally {
+            store.setPrimaryRootSettingForTesting(null);
+        }
+        assertTrue(store.storageReadiness().up(), "the test profile's root is a directory");
     }
 
     // ------------------------------------------------------------------ the DatasetInfo cache
