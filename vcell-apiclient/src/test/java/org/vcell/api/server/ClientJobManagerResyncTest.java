@@ -162,6 +162,27 @@ public class ClientJobManagerResyncTest {
         assertFalse(told.get(1).isNewFailureEvent(), "one popup per failure");
     }
 
+    /**
+     * Review of #2365, bug 1: a simulation that had failed before the gap (its failed status cached, from opening its
+     * document) is no news after the resync: no "Simulation failed" popup for every open document.
+     */
+    @Test
+    public void aFailureCachedBeforeTheGapIsNotAnnouncedAgain() throws Exception {
+        documentManager.setServerSimulationStatus(new VCSimulationIdentifier(A, OWNER), status(A, SchedulerStatus.FAILED, false));
+        server.put(A, status(A, SchedulerStatus.FAILED, false));
+        jobManager().resyncSimulationStatuses();
+        assertEquals(1, told.size(), "the windows are still told the status was read");
+        assertFalse(told.get(0).isNewFailureEvent(), "but not of a new failure");
+    }
+
+    @Test
+    public void dataThatWasThereBeforeTheGapIsNotNewData() throws Exception {
+        documentManager.setServerSimulationStatus(new VCSimulationIdentifier(A, OWNER), status(A, SchedulerStatus.COMPLETED, true));
+        server.put(A, status(A, SchedulerStatus.COMPLETED, true));
+        jobManager().resyncSimulationStatuses();
+        assertFalse(told.get(0).isNewDataEvent());
+    }
+
     @Test
     public void aStatusThatCannotBeReadIsDroppedSoItIsReadWhenNextShown() throws Exception {
         documentManager.setServerSimulationStatus(new VCSimulationIdentifier(C, OWNER), status(C, SchedulerStatus.RUNNING, false));

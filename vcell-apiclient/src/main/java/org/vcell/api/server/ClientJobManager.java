@@ -96,9 +96,11 @@ private SimulationController getSimulationController() {
 /**
  * The /api/v2 event cursor expired (run-control design §3.3, §4.1 point 4): status events may have been missed, so
  * the status of every simulation the desktop has cached (what it follows: the simulations of the documents it opened)
- * is read again and announced as a polled status is, a failure the windows have not been told of included. A status
- * that cannot be read is dropped from the cache, so the next look at it asks the server. Called on the event poll's
- * thread, before the events after the new cursor are delivered.
+ * is read again, cached and announced as a polled status is. Only what changed in the gap is news: a failure is
+ * announced only if the cached status did not already show that job and task failed (a simulation that had failed
+ * before the gap pops up nothing), and new data only if the cached status had none. A status that cannot be read is
+ * dropped from the cache, so the next look at it asks the server. Called on the event poll's thread, before the events
+ * after the new cursor are delivered.
  */
 public void resyncSimulationStatuses() {
 	DocumentManager dm = getDocumentManager();
@@ -106,12 +108,15 @@ public void resyncSimulationStatuses() {
 	int read = 0;
 	for (KeyValue key : dm.getCachedServerSimulationStatusKeys()) {
 		try {
+			SimulationStatus before = dm.getServerSimulationStatus(new VCSimulationIdentifier(key, null));   // cached
 			SimulationStatus status = controller.getSimulationStatus(key);
 			// a status made on the desktop has no jobs, and so no owner
 			VCSimulationIdentifier statusId = status == null || status.getJobStatus(0) == null ? null : status.getVCSimulationIdentifier();
 			SimulationJobStatus failedJob = status == null ? null : failedJobOf(status, -1);
+			boolean newFailure = failedJob != null && !failedBefore(before, failedJob);
+			boolean newData = status != null && status.getHasData() && (before == null || !before.getHasData());
 			simulationStatusPolled(new VCSimulationIdentifier(key, statusId == null ? null : statusId.getOwner()), status,
-					status != null && status.getHasData(), failedJob != null, failedJob == null ? 0 : failedJob.getJobIndex());
+					newData, newFailure, failedJob == null ? 0 : failedJob.getJobIndex());
 			read++;
 		} catch (Exception e) {
 			dm.forgetServerSimulationStatus(key);
@@ -119,6 +124,18 @@ public void resyncSimulationStatuses() {
 		}
 	}
 	lg.info("resync: read the status of " + read + " simulation(s) again after the event cursor expired");
+}
+
+/** True if the status cached before already showed this job, with this task, failed. */
+static boolean failedBefore(SimulationStatus before, SimulationJobStatus failedJob) {
+	for (int i = 0; before != null && before.getJobStatus(i) != null; i++) {
+		SimulationJobStatus job = before.getJobStatus(i);
+		if (job.getJobIndex() == failedJob.getJobIndex() && job.getTaskID() == failedJob.getTaskID()
+				&& job.getSchedulerStatus().isFailed()) {
+			return true;
+		}
+	}
+	return false;
 }
 
 
