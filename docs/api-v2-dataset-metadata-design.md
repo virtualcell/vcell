@@ -792,10 +792,12 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
   - **The data simulation and the latest job row** are read on every request (step 5 is not cached); the latest job
     row is the highest task id of (data simulation, job index), read with `AdminDBTopLevel.getSimulationJobStatusArray`.
   - **Validation of the path** (step 1) is step 6's: `resolve` takes a key and a non-negative job index.
-  - **Readiness** is self-contained (`StorageReadiness`, `SimulationDataStore.storageReadiness()`), and answers DOWN
-    with the reason when `vcell.primarySimdatadir.internal` is not set. Step 2 (#2344) adds `quarkus-smallrye-health`:
-    registering it as a `@Readiness` check on data pods, and the startup check of the storage roots, follow once both
-    are merged. Until then a missing root fails the first data read with a clear message, not startup.
+  - **Readiness** is `StorageReadinessCheck` (`simulation-storage`, beside step 2's `database`): on pods serving the
+    data area, `SimulationDataStore.storageReadiness()`, DOWN with the reason when the primary root is unreachable,
+    stalled or not configured (`vcell.primarySimdatadir.internal`); on core-only pods UP with `served: false`, without
+    touching storage. The test profile sets the root to `${java.io.tmpdir}`. **Not built:** the startup check of the
+    storage roots (§3.2): a pod serving data without the setting starts, is unready, and its first data read fails
+    with a clear message. Every rest deployment sets the roots today (§1.5); the startup check can come with stage B.
   - **Not fixed, on purpose:**
     - **The fingerprint and the read are not atomic.** A run can save a time between the `stat`s and the read, so one
       response can carry times newer than its `resultsVersion` says. Harmless: the next request computes a new
