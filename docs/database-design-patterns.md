@@ -676,6 +676,15 @@ step 3a (#2334); the cleanup job in step 3c; nothing writes it until 3b (sched).
   most once a minute (`EventLossLog`), and the status commits without it. The savepoint is what makes this work on
   PostgreSQL, where a failed statement aborts the transaction (without it the commit silently rolls the status back).
   A refused (done-row) update writes no event.
+- **A slow event insert fails too.** The job-event insert, and no other statement of the status write, has a query
+  timeout (`vcell.eventlog.insertTimeoutSeconds`, default 2 s; proposal §3.7, approved 2026-12-01), so a lock wait on
+  `vc_eventlog` or on the owner's `vc_userinfo` row (DDL, a cascading user delete) cannot hold the job row's lock and
+  sched's per-job monitor. A timeout is a lost event like any other. It surfaces as `ORA-01013`
+  (`SQLTimeoutException`) on Oracle, which undoes the statement alone, and as SQLState `57014` on PostgreSQL, which
+  aborts the transaction until the rollback to the savepoint (`SchedEventLogSqlTest` shows both). **On Oracle a
+  cancel interrupts a lock wait only as an out-of-band break**: with `DISABLE_OOB=ON` (server `sqlnet.ora`), the
+  client's `oracle.net.disableOob`, or a network path that drops TCP urgent data, the timeout never fires and the
+  insert waits as before (proposal §3.7).
 - **The owner comes from the database.** The job-event insert is one `INSERT ... SELECT` from `vc_simulation`, so the
   event reaches `vc_simulation.ownerRef` whatever user the status names, and a simulation deleted meanwhile inserts
   nothing (no foreign key to `vc_simulation`, so never ORA-02291). Other writers pass an explicit owner, or `NULL`
