@@ -413,16 +413,28 @@ than the list above:
 - **Validation codes** (`FieldError.code`, field = the parameter's name): `invalid-value` (a state, a date without an
   offset, a non-numeric id, `hasData` other than true/false, an empty `site` or `computeHost`), `out-of-range`
   (`limit` outside 1–500; a date whose UTC or database-local time, rounded up to a whole second, falls outside the
-  years 1970–9999), `too-long` (`site` or `computeHost` over 100 characters), `invalid-cursor` (including a cursor
-  whose date is outside that range). The caller is resolved first, so an anonymous request with bad parameters is
+  years 1970–9999), `too-long` (`site` or `computeHost` over 100 characters), `invalid-cursor` (a cursor this
+  endpoint did not issue for these filters; checked once the other parameters are valid). The caller is resolved first, so an anonymous request with bad parameters is
   `401`, and a non-administrator's is `403`.
 - **Unreadable rows.** A job row the shared row parser cannot read (an unknown `schedulerStatus`, a NULL `queueID`
   or `serverID` on old data) is left out of the page, logged at WARN at most once a minute, and paged past: the
   cursor is the last row *read*, not the last row returned. A page can therefore hold fewer than `limit` items, or
   none, with a non-null `nextCursor`; clients page until `nextCursor` is null. (A row can't be sent as `unknown`: the
   server never sends `UNKNOWN`.)
-- **The cursor** is base64url of a versioned `(submitDate, id)`; the date is the database's local wall-clock time.
-  A cursor is a position, not a permission: it only says where to start, and the owner filter still applies.
+- **The cursor** holds a versioned `(submitDate, id)` as fixed-width text,
+  `j2|uuuu-MM-dd'T'HH:mm:ss.SSSSSS|<19 digits>`, so every cursor has the same sealed length; the date is the
+  database's local wall-clock time. The text is sealed by `CursorCodec` (AES-GCM under the per-site key
+  `vcell.api.cursor.key`, style §1.2) and bound to the listing: the endpoint (own jobs or every user's), the owner and
+  every filter, but not `limit` (`SimulationJobQueryMapper.cursorContext`). A forged or altered cursor, another user's,
+  the other endpoint's or one sent with other filters is `400 invalid-cursor`. A cursor is still a position, not a
+  permission: the owner filter comes from the caller. (Round 7, 2026-12-01; until then the cursor was plain
+  base64url. Clients treat it as an opaque string, so only a cursor held across that upgrade is refused, and the
+  client restarts the listing.)
+- **Date binds.** The keyset position and the `submittedFrom`/`submittedTo` bounds are read as `LocalDateTime` and
+  bound as wall-clock values (`ReferencingDocumentsQuery.bindDate`: `setObject` with `CAST(? AS DATE)` on Oracle, the
+  text with `CAST(? AS TIMESTAMP)` on PostgreSQL), never through `java.sql.Timestamp`, whose conversion through the
+  JVM's zone moves a time in a daylight-saving gap by an hour (round 7; `SimulationJobQuerySqlTest` covers the gap
+  under America/New_York).
 - **Dates.** `submittedFrom`/`submittedTo` are converted to the database's local time. On Oracle (`DATE`, whole
   seconds) a bound with a fraction of a second is rounded inward, which matches comparing exactly. PostgreSQL stores
   sched's submit dates at midnight (#2310), so tests use whole days and rely on the key for order within a day.
@@ -829,7 +841,12 @@ SELECT … FROM vc_eventlog
  ORDER BY id FETCH FIRST :limit + 1 ROWS ONLY
 ```
 
-**The cursor is opaque** to clients: base64url of `v1.<lastId>.<issuedAtMillis>`.
+**The cursor is opaque** to clients: the fixed-width text `v2|<lastId, 19 digits>|<issuedAtMillis, 19 digits>`,
+sealed by `CursorCodec` (AES-GCM under the per-site key `vcell.api.cursor.key`, style §1.2) and bound to the
+caller's user key. A forged or altered cursor, or one issued to another user, is `400 invalid-cursor`; a genuine
+but expired one is `410 cursor-expired` (below). (Round 7, 2026-12-01; until then it was base64url of
+`v1.<lastId>.<issuedAtMillis>`, and a cursor held across that upgrade is refused once, with `400`; the client starts
+again without `after`.)
 
 - `lastId` is the highest id returned, or the starting id if nothing was returned.
 - `issuedAt` is the database time of the response.

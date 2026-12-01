@@ -600,7 +600,9 @@ compared with `info` mapped back by the desktop's mapper:
 - D14: equal;
 - the same `OutputContext` (two extra functions, one clashing with a stored name) both ways: same result, same
   failure;
-- D19 on the non-spatial fixture: `varNames` equal to `info`'s non-function names.
+- D19 on the non-spatial fixture: `varNames` equal to `info`'s non-function names. As built (round 7,
+  `DatasetInfoEquivalenceTest.d19VarNamesAreInfosNonFunctionNames`, on the ODE scan's jobs 0-2, NFSim and the
+  Langevin batch): equal, in order, after the data block's time column `t`, which `info` gives as `times`.
 
 ### 6.3 Area switch and storage
 

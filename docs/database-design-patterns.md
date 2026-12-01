@@ -187,6 +187,12 @@ public SimulationJobStatus getSimulationJobStatus(ResultSet rset) throws SQLExce
 - Convert BigDecimal → KeyValue for foreign keys
 - Convert int → enum via `fromDatabaseNumber()` static method
 - Nullable fields checked with `rset.wasNull()` or null reference check
+- A date that is compared again later (a keyset position, a date bound) is read with
+  `rset.getObject(col, LocalDateTime.class)` and bound with `ReferencingDocumentsQuery.bindDate` (`setObject` with
+  `CAST(? AS DATE)` on Oracle, its text with `CAST(? AS TIMESTAMP)` on PostgreSQL), never through
+  `java.sql.Timestamp`: its conversion through the JVM's zone (pods run with `-Duser.timezone=America/New_York`) moves
+  a wall-clock time in a daylight-saving gap by an hour, and paging then repeats or skips rows. The reference listing
+  (#2357) and the v2 job query (`SimulationJobQueryDbDriver`, round 7) do this; both have a gap test.
 
 ## DbDriver Layer
 
@@ -988,8 +994,8 @@ same answers without them, and each page then costs what the RPC's `getSimpleJob
 lookup uses `bmsim_simref` and `mmsim_simref`, which the AccessPolicy entry (#2315) proposes; they are not repeated here.
 
 - `simjob_submit_id (submitDate, id)`: the administrators' query, and any filter on state, site, host or date, walks
-  the newest-first order and stops after `limit + 1` rows. The keyset predicate binds dates as `CAST(? AS DATE)`, so
-  the column is not converted.
+  the newest-first order and stops after `limit + 1` rows. The keyset predicate binds dates as `CAST(? AS DATE)` on
+  Oracle, so the column is not converted.
 - `sim_ownerref (ownerRef)`: the own-jobs query reads the caller's simulations, then their jobs through the existing
   `sim_job_task_unique (simRef, jobIndex, taskID)`, and sorts only that user's jobs. It also indexes
   `vc_simulation`'s foreign key to `vc_userinfo` (rule 3).
