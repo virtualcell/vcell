@@ -25,6 +25,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.vcell.api.client.VCellApiClient;
 import org.vcell.api.messaging.RemoteProxyVCellConnectionFactory;
+import org.vcell.api.messaging.SimulationControllerV2Facade;
 import org.vcell.api.utils.Auth0ConnectionUtils;
 import org.vcell.util.Compare;
 import org.vcell.util.DataAccessException;
@@ -637,6 +638,16 @@ protected java.beans.PropertyChangeSupport getPropertyChange() {
 }
 
 /**
+ * The /api/v2 run-control facade follows runs by polling until the desktop reads v2 events (run-control design
+ * §4.1, step 8a); the job manager caches what it reads and tells the windows.
+ */
+private void listenForPolledStatus(SimulationController controller) {
+	if (controller instanceof SimulationControllerV2Facade facade && getJobManager() instanceof ClientJobManager clientJobManager) {
+		facade.setPolledStatusListener(clientJobManager);
+	}
+}
+
+/**
  * Insert the method's description here.
  * Creation date: (5/13/2004 1:54:04 PM)
  * @return UserMetaDbServer
@@ -650,12 +661,14 @@ public synchronized SimulationController getSimulationController() {
 	}else{
 		try {
 			simulationController = getVcellConnection().getSimulationController();
+			listenForPolledStatus(simulationController);
 			return simulationController;
 		} catch (RemoteProxyException rexc) {
 			lg.error(rexc);
 			try {
 				// one more time before we fail../
 				simulationController = getVcellConnection().getSimulationController();
+				listenForPolledStatus(simulationController);
 				return simulationController;
 			} catch (RemoteProxyException rexc2) {
 				throw new RuntimeException("RemoteProxyException: "+rexc2.getMessage(), rexc2);
@@ -853,6 +866,10 @@ private void setConnectionStatus(ClientConnectionStatus connectionStatus) {
  * @throws DataAccessException
  */
 private void setVcellConnection(VCellConnection newVcellConnection) {
+	if (newVcellConnection != vcellConnection && simulationController instanceof SimulationControllerV2Facade oldFacade) {
+		// the old connection's run-status poll stops with it (reconnect, logout, another user's login)
+		oldFacade.close();
+	}
 	vcellConnection = newVcellConnection;
 	user = null;
 	simulationController = null;

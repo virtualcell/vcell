@@ -24,16 +24,42 @@ import cbit.vcell.server.ExportJobStatus;
 import cbit.vcell.server.SimulationStatus;
 import cbit.vcell.simdata.OutputContext;
 import cbit.vcell.solver.VCSimulationIdentifier;
+import cbit.vcell.clientdb.DocumentManager;
+import cbit.vcell.server.SimulationJobStatus;
+import org.vcell.api.messaging.PolledSimulationStatusListener;
+import org.vcell.util.document.KeyValue;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.function.LongSupplier;
 /**
  * Insert the type's description here.
  * Creation date: (6/1/2004 11:07:51 PM)
  * @author: Ion Moraru
  */
-public class ClientJobManager implements JobManager {
+public class ClientJobManager implements JobManager, PolledSimulationStatusListener {
 	private final static Logger lg = LogManager.getLogger(ClientJobManager.class);
 
 	private ClientServerManager clientServerManager = null;
 	private EventListenerList listenerList = new EventListenerList();
+	/** Tests only: the document manager, instead of the server manager's. */
+	private DocumentManager documentManager = null;
+
+	/**
+	 * Failures already announced to the windows, so that one failure reaches the user once. While the desktop polls
+	 * /api/v2 (run-control step 8a), v0 events keep arriving for the same runs, and both paths report a failure.
+	 * A job's failure is known by its simulation, job and task; a refused start (sched's v0 refusal, jobIndex -1, or a
+	 * refused or rejected v2 start, which has no job) by its simulation, announced once within REFUSAL_WINDOW_MILLIS.
+	 * The most recent 1000 are kept.
+	 */
+	private final Map<String, Long> announcedFailures = new LinkedHashMap<>() {
+		@Override
+		protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
+			return size() > 1000;
+		}
+	};
+	static final long REFUSAL_WINDOW_MILLIS = 120_000;
+	private LongSupplier clock = System::currentTimeMillis;
 
 /**
  * Insert the method's description here.
@@ -42,6 +68,16 @@ public class ClientJobManager implements JobManager {
  */
 public ClientJobManager(ClientServerManager csm) {
 	clientServerManager = csm;
+}
+
+/** Tests: a job manager over this document manager, with this clock. */
+ClientJobManager(DocumentManager documentManager, LongSupplier clock) {
+	this.documentManager = documentManager;
+	this.clock = clock;
+}
+
+private DocumentManager getDocumentManager() {
+	return documentManager != null ? documentManager : getClientServerManager().getDocumentManager();
 }
 
 
@@ -115,7 +151,7 @@ public ExportJobStatus getExportJobStatus(ExportSpecs exportSpecs) throws org.vc
  * Creation date: (6/4/2004 3:22:42 PM)
  */
 public SimulationStatus getServerSimulationStatus(VCSimulationIdentifier vcSimulationIdentifier) throws org.vcell.util.DataAccessException {
-	return getClientServerManager().getDocumentManager().getServerSimulationStatus(vcSimulationIdentifier);
+	return getDocumentManager().getServerSimulationStatus(vcSimulationIdentifier);
 }
 
 
@@ -139,10 +175,69 @@ public synchronized void removeSimStatusListener(SimStatusListener listener) {
 
 public void simulationJobStatusChanged(cbit.rmi.event.SimulationJobStatusEvent simJobStatusEvent) {
 	try {
-		getClientServerManager().getDocumentManager().updateServerSimulationStatusFromJobEvent(simJobStatusEvent);
-		fireSimStatusEvent(new SimStatusEvent(this, simJobStatusEvent.getVCSimulationIdentifier(), simJobStatusEvent.getTimepoint() != null, simJobStatusEvent.getJobStatus().getSchedulerStatus().isFailed(), simJobStatusEvent.getJobStatus().getJobIndex()));
+		getDocumentManager().updateServerSimulationStatusFromJobEvent(simJobStatusEvent);
+		SimulationJobStatus jobStatus = simJobStatusEvent.getJobStatus();
+		boolean newFailure = jobStatus.getSchedulerStatus().isFailed()
+				&& firstAnnouncement(failureKey(simJobStatusEvent.getVCSimulationIdentifier().getSimulationKey(), jobStatus));
+		fireSimStatusEvent(new SimStatusEvent(this, simJobStatusEvent.getVCSimulationIdentifier(), simJobStatusEvent.getTimepoint() != null, newFailure, jobStatus.getJobIndex()));
 	} catch (Exception e) {
 		lg.error(e.getMessage(), e);
+	}
+}
+
+
+/**
+ * A status the /api/v2 run-control facade read by polling (run-control design §4.1, step 8a): cached and announced
+ * as a status event is, so the windows update the same way.
+ */
+@Override
+public void simulationStatusPolled(VCSimulationIdentifier vcSimulationIdentifier, SimulationStatus simulationStatus,
+		boolean newData, boolean newFailure, int jobIndex) {
+	try {
+		getDocumentManager().setServerSimulationStatus(vcSimulationIdentifier, simulationStatus);
+		boolean announce = newFailure && simulationStatus != null
+				&& firstAnnouncement(failureKey(vcSimulationIdentifier.getSimulationKey(), failedJobOf(simulationStatus, jobIndex)));
+		fireSimStatusEvent(new SimStatusEvent(this, vcSimulationIdentifier, newData, announce, jobIndex));
+	} catch (Exception e) {
+		lg.error(e.getMessage(), e);
+	}
+}
+
+/** The failure a job status reports: its job and task, or a refused start (no job, or sched's jobIndex -1). */
+static String failureKey(KeyValue simKey, SimulationJobStatus failedJob) {
+	if (failedJob == null || failedJob.getJobIndex() < 0) {
+		return simKey + "#refused";
+	}
+	return simKey + "#" + failedJob.getJobIndex() + "#" + failedJob.getTaskID();
+}
+
+/** The failed job the status reports: the job announced if it failed, else the first failed job; null if none. */
+private static SimulationJobStatus failedJobOf(SimulationStatus status, int jobIndex) {
+	SimulationJobStatus firstFailed = null;
+	for (int i = 0; status.getJobStatus(i) != null; i++) {
+		SimulationJobStatus job = status.getJobStatus(i);
+		if (job.getSchedulerStatus().isFailed()) {
+			if (job.getJobIndex() == jobIndex) {
+				return job;
+			}
+			if (firstFailed == null) {
+				firstFailed = job;
+			}
+		}
+	}
+	return firstFailed;
+}
+
+/** True the first time a failure is announced (a refused start: the first time within the refusal window). */
+private boolean firstAnnouncement(String failureKey) {
+	synchronized (announcedFailures) {
+		long now = clock.getAsLong();
+		Long previous = announcedFailures.get(failureKey);
+		if (previous != null && (!failureKey.endsWith("#refused") || now - previous < REFUSAL_WINDOW_MILLIS)) {
+			return false;
+		}
+		announcedFailures.put(failureKey, now);
+		return true;
 	}
 }
 
