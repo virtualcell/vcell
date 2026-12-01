@@ -215,7 +215,7 @@ private DurationDisplay getDurationDisplay(Simulation simulation) {
 
 // deliberately rough, easy to read duration: "3 days", "17 hours", "23 min", "< 1 min"
 // (a candidate for a shared utility later, see the langevin IOHelp.formatNanoseconds)
-private static String formatRoughDuration(int seconds) {
+public static String formatRoughDuration(int seconds) {
 	if (seconds >= 2 * 24 * 3600) {
 		return Math.round(seconds / (24 * 3600.0)) + " days";
 	} else if (seconds >= 2 * 3600) {

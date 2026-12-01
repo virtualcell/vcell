@@ -143,6 +143,10 @@ public final void setMessage(String message) {
 }
 protected abstract void setMessageImpl(String message);
 
+// an optional line under the progress bar; only dialogs that have one override this
+public void setDetail(String detail) {
+}
+
 
 /**
  * Insert the method's description here.
