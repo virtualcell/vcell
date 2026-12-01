@@ -398,7 +398,11 @@ one transaction and with bind parameters only: the same group rule (the current 
 target set; otherwise an exact match through `findGroupWithExactMembers`, or a new group with RPC's columns and hash),
 the hidden members of the group read kept by a `shared` replace, then `UPDATE … SET privacy = ? WHERE id = ? AND
 versionFlag <> Published AND privacy = <the value read> AND ownerRef = ?` with one row expected, then the delete of the
-version's cached VCML row. The reads behind it are `DocumentAccessRow` (the version row; a group's members with their
+version's cached VCML row. Before it, `/api/v2` takes the row lock with `DocumentAccessRow.readForUpdate` and confirms
+the row is as read. **A bounded row-lock wait is set in the database, not with a JDBC query timeout**: `SELECT … FOR
+UPDATE WAIT n` on Oracle (ORA-30006), `set_config('lock_timeout', ?, true)` for the transaction on PostgreSQL
+(SQLState `55P03`); `DbDriver.isLockTimeout` recognizes both. `setQueryTimeout` did not end an Oracle statement
+waiting for a row lock against the test container. The reads behind it are `DocumentAccessRow` (the version row; a group's members with their
 names, by group id; users by exact name), which bypasses `getGroupAccessFromGroupID`'s process-wide cache of every
 group. Tests: `GroupReplaceSqlTest` (Oracle_IT, Oracle and PostgreSQL), `DocumentAccessResourceTest` (vcell-rest, with
 the races and an equivalence run against the RPC calls).

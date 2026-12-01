@@ -386,6 +386,10 @@ claim.
   (style §6.2). A publication editor who owns the version is still refused `published` here.
 - **Readers see whether a document is shared, not with whom** (P4-4). v1 summaries still list members until v1
   retires; v1 may be tightened during the transition (style §6.2) if the lead architect wants it earlier.
+- **The `ETag` follows the same line** (step 3, after its pre-merge review). The owner and administrators get the full
+  tag of (key, `privacy`, curation state), which a replace's `If-Match` is compared with. Any other reader gets a tag
+  made only from what it is shown: the key, the visibility (`private`, `public` or `shared`, not the group) and the
+  curation state. A change of the members of a shared version alone does not change that reader's tag.
 - **#13 for non-owners** lists only readable versions; `unreadableCount` is given only to the owner (who needs it
   to know why a delete is refused) and admins. _Step 5 default:_ so is `hasUnlinkedReferences` (null for anyone
   else), because for another reader it would tell "only rows I cannot see" from "no rows".
@@ -1013,6 +1017,23 @@ _Taken while building step 3, where §2.4–§2.6 left a choice open. The lead a
   `DatabasePolicySQL.enforceOwnershipUpdate` writes with the owner's key inlined.
 - **A replace that changes nothing writes nothing**: the same visibility, or for `shared` a member set equal to the
   current group's rows (hidden members included), answers `200` without an `UPDATE`, and the cached VCML row stays.
+  Every replace, changing or not, first takes the version's row lock in its transaction with a locking read
+  (`SELECT … FOR UPDATE`, `DocumentAccessRow.readForUpdate`), which waits for any writer of the row, and confirms the
+  row is still what was read: a version deleted meanwhile is `404`; one whose `privacy` or curation state changed
+  meanwhile is handled as a lost compare-and-set (`409` if published, `412` with `If-Match`, otherwise read again and
+  retried), so a `200` never shows another writer's setting as this request's result. The guarded `UPDATE` keeps its
+  own conditions (not published, `privacy` as read, the owner's row) as a second line, tested in `GroupReplaceSqlTest`.
+- **Waiting for a row lock is bounded, by the database.** The locking read waits at most
+  `vcell.api.sharing.lock-timeout-seconds` (default 10) for a row lock another writer holds: `FOR UPDATE WAIT n` on
+  Oracle (ORA-30006), `lock_timeout` set for the transaction on PostgreSQL (SQLState `55P03`, which then also limits
+  the `UPDATE`). Past it, nothing is written and the answer is `503 service-unavailable` with `Retry-After` (a lock held
+  elsewhere is transient). `DbDriver.isLockTimeout` recognizes both (`GroupReplaceSqlTest`). A JDBC query timeout
+  (`setQueryTimeout`) was tried first and dropped: against the Oracle test container it did not end a statement waiting
+  for a row lock (the test hung until killed), so the limit is set where the wait happens.
+- **Groups v2 writes are the groups RPC writes.** The equivalence test also runs v2 first: RPC, reaching the same
+  member set one user at a time, reuses the group v2 wrote, and RPC's reader `DbDriver.getGroupAccessFromGroupID`
+  (which checks each group's stored hash against its rows) builds it. `GroupReplaceSqlTest` checks every stored hash
+  against `GroupAccess.calculateHash` computed in the test, not with v2's own helper.
 - **`public` and `private` drop hidden members**, as RPC's `groupSetPublic` and `groupSetPrivate` do and as step 2's
   mapper documents (`DocumentAccessMapper.toGroupAccess`); only a `shared` replace keeps them (§2.6 step 3, P4-3). A
   `private` that kept them would read back as `shared` to the owner. Dev has no hidden members (§7.1, count 1).
@@ -1022,8 +1043,22 @@ _Taken while building step 3, where §2.4–§2.6 left a choice open. The lead a
 - **Order of the checks**: the path id and the body's shape first (`400`, `413`), then readability (`404`), owner
   (`403`), published (`409`) and `If-Match` (`412`) on the row read, then the names (`400`, in the write's
   transaction, before anything is written).
-- **`ETag`**: a strong tag, the first 16 bytes of SHA-256 of `key|privacy|versionFlag`, in hex. `If-Match` follows RFC
-  9110: `*` matches any existing version, a list matches if any entry does, a weak tag never matches.
+- **`ETag`**: a strong tag, the first 16 bytes of SHA-256, in hex: of `key|privacy|versionFlag` for the owner and
+  administrators, of `key|visibility|versionFlag` for any other reader (§2.5). `If-Match` follows RFC 9110: `*`
+  matches any existing version, a list matches if any entry does, a weak tag never matches.
+- **Weak tags through the ingress: not an issue on dev (checked 2026-12-01, read-only).** nginx turns a strong `ETag`
+  weak when it compresses a response. Dev's ingress-nginx controller ConfigMap (`kube-system/rke2-ingress-nginx-controller`)
+  does not set `use-gzip`, which defaults to off, and no annotation on dev's ingress mentions gzip; a 166 KB
+  `application/json` response (`GET /api/v1/publications`) requested with `Accept-Encoding: gzip` came back with no
+  `Content-Encoding`. So `If-Match` keeps strict comparison. If compression is ever turned on, accepting `W/"x"` as
+  matching `"x"` here would be safe (the tag is computed from row state, not from the bytes sent), as a documented
+  deviation from RFC 9110.
+- **`unknown-user` names the entries it refuses** (`sharedWith[i].userName` and the name in the message): the same
+  information RPC's `groupAddUser` gives, one name at a time, to the owner who sent the names.
+- **A concurrent reader can put back a cached VCML row with the earlier access.** A reader that loaded the version
+  before the change commits, and writes the missing cache row after the change's delete, stores the VCML of the
+  earlier access. This is acceptable because the cached VCML is not authoritative for access (§2.6 step 6;
+  `docs/database-design-patterns.md`, "Cached VCML"), and `DbDriver.curate` has the same window.
 - **Members are read with their names straight from `vc_group` and `vc_userinfo`** (`DocumentAccessRow.access`,
   bind parameter), not through `DbDriver.getGroupAccessFromGroupID`, which loads every group into a process-wide
   cache. A group with no rows, or whose stored hash does not match its rows, is a `500`, as RPC's reader refuses it.
