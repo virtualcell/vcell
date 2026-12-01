@@ -1480,7 +1480,7 @@ class SimulationsApi:
     @validate_call
     def list_my_simulation_jobs(
         self,
-        cursor: Annotated[Optional[StrictStr], Field(description="Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.")] = None,
+        cursor: Annotated[Optional[StrictStr], Field(description="Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page.")] = None,
         has_data: Annotated[Optional[StrictBool], Field(description="Only jobs that have (true) or have not (false) written results that can be read.")] = None,
         limit: Annotated[Optional[Annotated[int, Field(le=500, strict=True, ge=1)]], Field(description="The most jobs on one page, from 1 to 500.")] = None,
         simulation_id: Annotated[Optional[StrictStr], Field(description="Only jobs of this simulation.")] = None,
@@ -1504,7 +1504,7 @@ class SimulationsApi:
 
         Returns the signed-in user's simulation jobs: one item per job (one point of a parameter scan of one run), with its simulation and the latest document that links it. Newest first, by submit date and then by job; a page holds at most 'limit' jobs (default 100, at most 500). To read the next page, pass the response's nextCursor as 'cursor' with the same filters; nextCursor is null on the last page. A page can hold fewer jobs than 'limit', even none, while nextCursor is not null (a stored job this server cannot read is left out), so page until nextCursor is null. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Requires a signed-in user with a linked VCell account, and returns only jobs of simulations that user owns; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
 
-        :param cursor: Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.
+        :param cursor: Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page.
         :type cursor: str
         :param has_data: Only jobs that have (true) or have not (false) written results that can be read.
         :type has_data: bool
@@ -1576,7 +1576,7 @@ class SimulationsApi:
     @validate_call
     def list_my_simulation_jobs_with_http_info(
         self,
-        cursor: Annotated[Optional[StrictStr], Field(description="Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.")] = None,
+        cursor: Annotated[Optional[StrictStr], Field(description="Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page.")] = None,
         has_data: Annotated[Optional[StrictBool], Field(description="Only jobs that have (true) or have not (false) written results that can be read.")] = None,
         limit: Annotated[Optional[Annotated[int, Field(le=500, strict=True, ge=1)]], Field(description="The most jobs on one page, from 1 to 500.")] = None,
         simulation_id: Annotated[Optional[StrictStr], Field(description="Only jobs of this simulation.")] = None,
@@ -1600,7 +1600,7 @@ class SimulationsApi:
 
         Returns the signed-in user's simulation jobs: one item per job (one point of a parameter scan of one run), with its simulation and the latest document that links it. Newest first, by submit date and then by job; a page holds at most 'limit' jobs (default 100, at most 500). To read the next page, pass the response's nextCursor as 'cursor' with the same filters; nextCursor is null on the last page. A page can hold fewer jobs than 'limit', even none, while nextCursor is not null (a stored job this server cannot read is left out), so page until nextCursor is null. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Requires a signed-in user with a linked VCell account, and returns only jobs of simulations that user owns; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
 
-        :param cursor: Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.
+        :param cursor: Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page.
         :type cursor: str
         :param has_data: Only jobs that have (true) or have not (false) written results that can be read.
         :type has_data: bool
@@ -1672,7 +1672,7 @@ class SimulationsApi:
     @validate_call
     def list_my_simulation_jobs_without_preload_content(
         self,
-        cursor: Annotated[Optional[StrictStr], Field(description="Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.")] = None,
+        cursor: Annotated[Optional[StrictStr], Field(description="Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page.")] = None,
         has_data: Annotated[Optional[StrictBool], Field(description="Only jobs that have (true) or have not (false) written results that can be read.")] = None,
         limit: Annotated[Optional[Annotated[int, Field(le=500, strict=True, ge=1)]], Field(description="The most jobs on one page, from 1 to 500.")] = None,
         simulation_id: Annotated[Optional[StrictStr], Field(description="Only jobs of this simulation.")] = None,
@@ -1696,7 +1696,7 @@ class SimulationsApi:
 
         Returns the signed-in user's simulation jobs: one item per job (one point of a parameter scan of one run), with its simulation and the latest document that links it. Newest first, by submit date and then by job; a page holds at most 'limit' jobs (default 100, at most 500). To read the next page, pass the response's nextCursor as 'cursor' with the same filters; nextCursor is null on the last page. A page can hold fewer jobs than 'limit', even none, while nextCursor is not null (a stored job this server cannot read is left out), so page until nextCursor is null. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Requires a signed-in user with a linked VCell account, and returns only jobs of simulations that user owns; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
 
-        :param cursor: Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.
+        :param cursor: Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page.
         :type cursor: str
         :param has_data: Only jobs that have (true) or have not (false) written results that can be read.
         :type has_data: bool

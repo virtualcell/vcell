@@ -20,15 +20,12 @@ import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 import org.jboss.resteasy.reactive.NoCache;
-import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.Problem;
-import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.api.dto.simulations.JobState;
 import org.vcell.api.dto.simulations.SimulationJobPage;
 import org.vcell.api.mapping.simulations.SimulationJobQueryMapper;
 import org.vcell.restq.v2.ApiV2;
 import org.vcell.restq.v2.auth.Callers;
-import org.vcell.restq.v2.problems.ProblemException;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.User;
 
@@ -102,12 +99,7 @@ public class MySimulationJobsResource {
             @QueryParam("cursor") String cursor) throws DataAccessException {
         User caller = callers.requireLinkedUser(securityIdentity);
         SimulationJobQueryMapper.Parameters parameters = new SimulationJobQueryMapper.Parameters(
-                state, submittedFrom, submittedTo, simulationId, hasData, null, null, null, null, limit, cursor);
-        List<FieldError> errors = SimulationJobQueryMapper.validate(parameters);
-        if (!errors.isEmpty()) {
-            throw new ProblemException(ProblemType.VALIDATION_FAILED, "Some query parameters are not valid.", errors);
-        }
-        return SimulationJobQueryMapper.toDto(
-                simulationJobsService.query(SimulationJobQueryMapper.toDomain(parameters, caller.getID())), false);
+                state, submittedFrom, submittedTo, simulationId, hasData, null, null, null, null, limit);
+        return simulationJobsService.page(parameters, caller.getID(), cursor);
     }
 }

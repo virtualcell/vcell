@@ -11,6 +11,13 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assumptions;
@@ -168,7 +175,8 @@ public class PublishDirectlySqlTest {
 	/**
 	 * {@link DbDriver#updatePrivacyUnlessPublished}, the final write of the RPC sharing calls: a version published
 	 * since {@code permissionInit} read it keeps its privacy (0 rows), as does another owner's; otherwise the group id
-	 * is written, including one above int range.
+	 * is written, including one above int range. The 0 rows of a version published meanwhile leads to the expected
+	 * refusal ({@link DbDriver#refuseIfPublished}), so nothing is logged at ERROR on the way to it.
 	 */
 	private static void checkSharingUnlessPublished(Connection con) throws SQLException {
 		org.vcell.util.document.User owner = new org.vcell.util.document.User("owner", new KeyValue(String.valueOf(OWNER)));
@@ -177,8 +185,33 @@ public class PublishDirectlySqlTest {
 		version(con, "vc_biomodel", 32, PUBLIC, ARCHIVED);
 		version(con, "vc_mathmodel", 31, PRIVATE, CURRENT);
 		con.commit();
-		assertEquals(0, DbDriver.updatePrivacyUnlessPublished(con, owner, BioModelTable.table, new KeyValue("31"),
-				java.math.BigDecimal.valueOf(PRIVATE)), "published: privacy not changed");
+		List<LogEvent> errors = new ArrayList<>();
+		AbstractAppender capture = new AbstractAppender("privacy-refusal-capture", null, null, true, Property.EMPTY_ARRAY) {
+			@Override
+			public void append(LogEvent event) {
+				if (event.getLevel().isMoreSpecificThan(Level.ERROR)) {
+					errors.add(event.toImmutable());
+				}
+			}
+		};
+		org.apache.logging.log4j.core.Logger logger = (org.apache.logging.log4j.core.Logger) DbDriver.lg;
+		Level previousLevel = logger.getLevel();
+		capture.start();
+		logger.setLevel(Level.INFO);
+		logger.addAppender(capture);
+		try {
+			assertEquals(0, DbDriver.updatePrivacyUnlessPublished(con, owner, BioModelTable.table, new KeyValue("31"),
+					java.math.BigDecimal.valueOf(PRIVATE)), "published: privacy not changed");
+			DataAccessException refused = assertThrows(DataAccessException.class,
+					() -> DbDriver.refuseIfPublished(con, BioModelTable.table, new KeyValue("31")));
+			assertEquals("Cannot change permission of PUBLISHED documents", refused.getMessage());
+			assertEquals(List.of(), errors.stream().map(e -> e.getMessage().getFormattedMessage()).toList(),
+					"the expected refusal is not logged as an error");
+		} finally {
+			logger.removeAppender(capture);
+			logger.setLevel(previousLevel);
+			capture.stop();
+		}
 		assertEquals(0, DbDriver.updatePrivacyUnlessPublished(con, other, BioModelTable.table, new KeyValue("32"),
 				java.math.BigDecimal.valueOf(PRIVATE)), "another owner's: not changed");
 		assertEquals(1, DbDriver.updatePrivacyUnlessPublished(con, owner, BioModelTable.table, new KeyValue("32"),

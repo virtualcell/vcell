@@ -60,7 +60,9 @@ import org.vcell.util.document.User;
  *   <li>D3: the same functions (name, infix expression, domain, type, category, error), in any order, with step 4's one
  *       known difference: a function D3 stores with type {@code Unknown} carries D1's resolved type (§8 step 4, "a
  *       function's kind is D1's type"); D3's {@code _INSIDE}/{@code _OUTSIDE} names, which D1 drops, are not listed;</li>
- *   <li>D14: equal.</li>
+ *   <li>D14: equal;</li>
+ *   <li>D19, on the non-spatial fixtures: {@code varNames} are {@code info}'s non-function names, after the time
+ *       column {@code t} ({@link #d19VarNamesAreInfosNonFunctionNames}).</li>
  * </ul>
  * One fixture goes through the endpoint over HTTP (the finite volume one, whose simulation the test database can hold
  * under its real key); every fixture, that one included, also goes through {@link SimulationDataStore#datasetInfo} and a
@@ -185,6 +187,39 @@ public class DatasetInfoEquivalenceTest {
                 .get(DatasetInfoResourceTest.info("597714292", 0)).then().statusCode(200).extract().asString();
         Fixture fv = fixtures().get(0);
         assertEquivalent(recording(fv, 0), objectMapper.readValue(json, DatasetInfo.class), "over HTTP");
+    }
+
+    /** The non-spatial fixtures: an ODE parameter scan, NFSim and a Langevin batch. Their D19 reads the non-spatial data block. */
+    static final List<String> NON_SPATIAL = List.of("scan_284673710", "nfsim_274642453", "langevin_batch_303404574");
+
+    static Stream<Arguments> nonSpatialJobs() {
+        return jobs().filter(a -> NON_SPATIAL.contains((String) a.get()[0]));
+    }
+
+    /**
+     * D19 (design §6.2): on the non-spatial fixtures, the recorded {@code getDataSetMetadata} {@code varNames} are
+     * {@code info}'s variables that are not functions, in the same order, after the data block's time column
+     * {@code t}, which {@code info} gives as {@code times} rather than as a variable.
+     */
+    @ParameterizedTest(name = "{0} job {1}")
+    @MethodSource("nonSpatialJobs")
+    public void d19VarNamesAreInfosNonFunctionNames(String name, int job, @TempDir Path root) throws Exception {
+        Fixture fixture = fixtures().stream().filter(f -> f.name().equals(name)).findFirst().orElseThrow();
+        install(fixture, root);
+        store.setStorageForTesting(new SimulationStorage(root.toFile(), null, 500_000));
+        KeyValue key = new KeyValue(fixture.simKey());
+        DatasetInfo info = objectMapper.readValue(objectMapper.writeValueAsString(
+                store.datasetInfo(new ResolvedDataset(key, job, key, OWNER, 16, true))), DatasetInfo.class);
+        List<String> d19 = recording(fixture, job).get("D19 getDataSetMetadata");
+        assertNotNull(d19, fixture + ": no D19");
+        assertFalse(d19.get(0).startsWith("!"), fixture + ": RPC failed D19: " + d19.get(0));
+        List<String> varNames = d19.subList(1, d19.size());
+        assertEquals(d19.get(0), varNames.size() + " varNames", fixture + ": D19 count line");
+        List<String> expected = new ArrayList<>();
+        expected.add("t");
+        info.variables().stream().filter(v -> !v.function()).map(v -> v.name()).forEach(expected::add);
+        assertTrue(varNames.size() > 1, fixture + ": D19 names more than the time column");
+        assertEquals(expected, varNames, fixture + " job " + job + ": D19");
     }
 
     /** The D3 allowance accepts D1's type for a function D3 stores as Unknown, and nothing else. */

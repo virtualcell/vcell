@@ -464,7 +464,7 @@ public class SimulationsApi {
   /**
    * List your simulation jobs
    * Returns the signed-in user&#39;s simulation jobs: one item per job (one point of a parameter scan of one run), with its simulation and the latest document that links it. Newest first, by submit date and then by job; a page holds at most &#39;limit&#39; jobs (default 100, at most 500). To read the next page, pass the response&#39;s nextCursor as &#39;cursor&#39; with the same filters; nextCursor is null on the last page. A page can hold fewer jobs than &#39;limit&#39;, even none, while nextCursor is not null (a stored job this server cannot read is left out), so page until nextCursor is null. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Requires a signed-in user with a linked VCell account, and returns only jobs of simulations that user owns; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
-   * @param cursor Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page. (optional)
+   * @param cursor Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page. (optional)
    * @param hasData Only jobs that have (true) or have not (false) written results that can be read. (optional)
    * @param limit The most jobs on one page, from 1 to 500. (optional, default to 100)
    * @param simulationId Only jobs of this simulation. (optional)
@@ -482,7 +482,7 @@ public class SimulationsApi {
   /**
    * List your simulation jobs
    * Returns the signed-in user&#39;s simulation jobs: one item per job (one point of a parameter scan of one run), with its simulation and the latest document that links it. Newest first, by submit date and then by job; a page holds at most &#39;limit&#39; jobs (default 100, at most 500). To read the next page, pass the response&#39;s nextCursor as &#39;cursor&#39; with the same filters; nextCursor is null on the last page. A page can hold fewer jobs than &#39;limit&#39;, even none, while nextCursor is not null (a stored job this server cannot read is left out), so page until nextCursor is null. Paging is by position, not by offset, so jobs that change state while you page are neither skipped nor repeated. Filters are combined with AND; a filter that matches nothing gives an empty page, not an error. Requires a signed-in user with a linked VCell account, and returns only jobs of simulations that user owns; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
-   * @param cursor Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page. (optional)
+   * @param cursor Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page. (optional)
    * @param hasData Only jobs that have (true) or have not (false) written results that can be read. (optional)
    * @param limit The most jobs on one page, from 1 to 500. (optional, default to 100)
    * @param simulationId Only jobs of this simulation. (optional)

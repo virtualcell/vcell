@@ -85,8 +85,15 @@ rate limiting rely on. Generated clients and users also assume a `POST` may chan
 - **Keyset paging, never offsets.** The cursor encodes the last row's position in a stable order (for
   example `(submitDate, id)`, newest first). Rows that change while a client pages neither skip nor repeat,
   where `startRow`-style offsets (v0) do.
-- The cursor is opaque to clients: they never build or parse one. A malformed cursor is
-  `400 validation-failed` with code `invalid-cursor`.
+- All `/api/v2` cursors are opaque and integrity-protected (sealed with the per-site key
+  `vcell.api.cursor.key`), bound to their listing; a forged or other-listing cursor is
+  `400 validation-failed` with code `invalid-cursor`. Clients never build or parse one, and pass it back
+  exactly as received, with the same parameters apart from `limit`. A cursor's sealed length does not
+  depend on its position. (Rule stated in round 7, 2026-12-01.) The event log differs in one respect: a cursor
+  of the right form that the server can no longer open (sealed under an earlier key, from before cursors were
+  sealed) is `410 cursor-expired` with a head cursor, so the client resynchronizes instead of silently
+  skipping events; only malformed input is `400`. Restarting a job or reference listing loses nothing, so
+  those stay `400`.
 - **The event log is the one exception in form** (D-13): it is polled with `after=<cursor>`, answers
   `{items, nextCursor, hasMore}`, and returns a fresh cursor on every response, even an empty one. A cursor
   older than the log's retention is `410 cursor-expired` (§9.2).

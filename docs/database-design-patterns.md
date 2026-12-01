@@ -187,6 +187,8 @@ public SimulationJobStatus getSimulationJobStatus(ResultSet rset) throws SQLExce
 - Convert BigDecimal → KeyValue for foreign keys
 - Convert int → enum via `fromDatabaseNumber()` static method
 - Nullable fields checked with `rset.wasNull()` or null reference check
+- A date that is compared again later (a keyset position, a date bound) is read and bound as `LocalDateTime`, never
+  through `java.sql.Timestamp` ("Wall-clock dates" under "Cross-database SQL patterns" below)
 
 ## DbDriver Layer
 
@@ -289,8 +291,9 @@ Introduced by `ReferencingDocumentsQuery` (#2357, API v2 Phase 4 step 5) and tes
   against `CAST(? AS TIMESTAMP)`, because pgjdbc sends a `LocalDateTime` with an offset taken from the JVM's zone
   (`ReferencingDocumentsQuery.bindDate`).
 
-The job-query cursors (`SimulationJobQueryDbDriver`, "Job-query indexes" below: `CAST(? AS DATE)`) still bind their
-dates through `Timestamp`. A round 7 fix PR moves them to the `LocalDateTime` pattern above.
+The v2 job query (`SimulationJobQueryDbDriver`) follows the same pattern since round 7 (#2367): its keyset position
+and its `submittedFrom`/`submittedTo` bounds are read as `LocalDateTime` and bound with `bindDate`.
+`SimulationJobQuerySqlTest` and `ReferencingDocumentsSqlTest` each have a daylight-saving-gap case.
 
 ## Connection & Transaction Management
 
@@ -1010,9 +1013,8 @@ same answers without them, and each page then costs what the RPC's `getSimpleJob
 lookup uses `bmsim_simref` and `mmsim_simref`, which the AccessPolicy entry (#2315) proposes; they are not repeated here.
 
 - `simjob_submit_id (submitDate, id)`: the administrators' query, and any filter on state, site, host or date, walks
-  the newest-first order and stops after `limit + 1` rows. The keyset predicate binds dates as `CAST(? AS DATE)`, so
-  the column is not converted. (The bound values still go through `java.sql.Timestamp`; a round 7 fix PR moves them
-  to the `LocalDateTime` binding of "Cross-database SQL patterns" above.)
+  the newest-first order and stops after `limit + 1` rows. The keyset predicate binds dates as `CAST(? AS DATE)` on
+  Oracle, so the column is not converted; the values are bound as `LocalDateTime` ("Cross-database SQL patterns").
 - `sim_ownerref (ownerRef)`: the own-jobs query reads the caller's simulations, then their jobs through the existing
   `sim_job_task_unique (simRef, jobIndex, taskID)`, and sorts only that user's jobs. It also indexes
   `vc_simulation`'s foreign key to `vc_userinfo` (rule 3).

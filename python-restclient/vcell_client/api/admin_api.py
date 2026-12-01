@@ -302,7 +302,7 @@ class AdminApi:
     def list_simulation_jobs(
         self,
         compute_host: Annotated[Optional[Annotated[str, Field(strict=True, max_length=100)]], Field(description="Only jobs that ran on this compute host, ignoring case.")] = None,
-        cursor: Annotated[Optional[StrictStr], Field(description="Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.")] = None,
+        cursor: Annotated[Optional[StrictStr], Field(description="Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page.")] = None,
         has_data: Annotated[Optional[StrictBool], Field(description="Only jobs that have (true) or have not (false) written results that can be read.")] = None,
         limit: Annotated[Optional[Annotated[int, Field(le=500, strict=True, ge=1)]], Field(description="The most jobs on one page, from 1 to 500.")] = None,
         simulation_id: Annotated[Optional[StrictStr], Field(description="Only jobs of this simulation.")] = None,
@@ -331,7 +331,7 @@ class AdminApi:
 
         :param compute_host: Only jobs that ran on this compute host, ignoring case.
         :type compute_host: str
-        :param cursor: Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.
+        :param cursor: Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page.
         :type cursor: str
         :param has_data: Only jobs that have (true) or have not (false) written results that can be read.
         :type has_data: bool
@@ -414,7 +414,7 @@ class AdminApi:
     def list_simulation_jobs_with_http_info(
         self,
         compute_host: Annotated[Optional[Annotated[str, Field(strict=True, max_length=100)]], Field(description="Only jobs that ran on this compute host, ignoring case.")] = None,
-        cursor: Annotated[Optional[StrictStr], Field(description="Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.")] = None,
+        cursor: Annotated[Optional[StrictStr], Field(description="Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page.")] = None,
         has_data: Annotated[Optional[StrictBool], Field(description="Only jobs that have (true) or have not (false) written results that can be read.")] = None,
         limit: Annotated[Optional[Annotated[int, Field(le=500, strict=True, ge=1)]], Field(description="The most jobs on one page, from 1 to 500.")] = None,
         simulation_id: Annotated[Optional[StrictStr], Field(description="Only jobs of this simulation.")] = None,
@@ -443,7 +443,7 @@ class AdminApi:
 
         :param compute_host: Only jobs that ran on this compute host, ignoring case.
         :type compute_host: str
-        :param cursor: Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.
+        :param cursor: Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page.
         :type cursor: str
         :param has_data: Only jobs that have (true) or have not (false) written results that can be read.
         :type has_data: bool
@@ -526,7 +526,7 @@ class AdminApi:
     def list_simulation_jobs_without_preload_content(
         self,
         compute_host: Annotated[Optional[Annotated[str, Field(strict=True, max_length=100)]], Field(description="Only jobs that ran on this compute host, ignoring case.")] = None,
-        cursor: Annotated[Optional[StrictStr], Field(description="Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.")] = None,
+        cursor: Annotated[Optional[StrictStr], Field(description="Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page.")] = None,
         has_data: Annotated[Optional[StrictBool], Field(description="Only jobs that have (true) or have not (false) written results that can be read.")] = None,
         limit: Annotated[Optional[Annotated[int, Field(le=500, strict=True, ge=1)]], Field(description="The most jobs on one page, from 1 to 500.")] = None,
         simulation_id: Annotated[Optional[StrictStr], Field(description="Only jobs of this simulation.")] = None,
@@ -555,7 +555,7 @@ class AdminApi:
 
         :param compute_host: Only jobs that ran on this compute host, ignoring case.
         :type compute_host: str
-        :param cursor: Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.
+        :param cursor: Where the page starts: the nextCursor of the previous page, exactly as received, with the same filters. Omit for the first page.
         :type cursor: str
         :param has_data: Only jobs that have (true) or have not (false) written results that can be read.
         :type has_data: bool

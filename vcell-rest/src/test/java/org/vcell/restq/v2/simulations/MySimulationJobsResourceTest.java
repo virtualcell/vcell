@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -281,6 +282,28 @@ public class MySimulationJobsResourceTest {
         assertEquals(true, emptyPageWithMore);
     }
 
+    /**
+     * A page whose last row has a submit date no cursor can hold (before 1970; PostgreSQL also stores -infinity) is
+     * served with nextCursor null and a WARN, not a 500. Negative control (recorded in the PR): with the cursor encoded
+     * outside the handled path, this request answers 500 and this test fails.
+     */
+    @Test
+    public void aLastRowNoCursorCanHoldEndsThePageInsteadOfFailingIt() throws Exception {
+        rows.insert(TestEndpointUtils.vcellNagiosUser, rows.nagiosSim, 1, 8, SimulationJobRows.DAY1, SchedulerStatus.COMPLETED,
+                SimulationJobRows.SITE, "nodeA", true);
+        rows.corrupt(rows.nagiosSim, 1, 8, "submitDate = TIMESTAMP '1960-01-01 00:00:00'");
+        rows.insert(TestEndpointUtils.vcellNagiosUser, rows.nagiosSim, 1, 4, SimulationJobRows.DAY1, SchedulerStatus.COMPLETED,
+                SimulationJobRows.SITE, "nodeA", true);
+        rows.corrupt(rows.nagiosSim, 1, 4, "submitDate = '-infinity'");
+        String s = rows.nagiosSim.toString();
+        // six rows fit, a seventh follows: the page ends at the 1960 job, whose date cannot be a cursor
+        Response page = as(Caller.LINKED_USER).queryParam("limit", 6).get(PATH);
+        page.then().statusCode(200).body("items", hasSize(6)).body("nextCursor", nullValue());
+        List<String> expected = new ArrayList<>(nagiosJobsNewestFirst());
+        expected.add(s + "/8/1");
+        assertEquals(expected, jobs(page));
+    }
+
     @Test
     public void aFullLastPageHasNoNextCursor() throws ApiException {
         Response response = as(Caller.LINKED_USER).queryParam("limit", 5).get(PATH);
@@ -323,6 +346,10 @@ public class MySimulationJobsResourceTest {
                 Arguments.of("submittedTo", "9999-12-31T23:59:59.5Z", FieldError.OUT_OF_RANGE),
                 Arguments.of("cursor", java.util.Base64.getUrlEncoder().withoutPadding()
                         .encodeToString("j1|+12000-01-01T00:00|123".getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                        FieldError.INVALID_CURSOR),
+                // a forged cursor: a valid position's text, not sealed by this server
+                Arguments.of("cursor", java.util.Base64.getUrlEncoder().withoutPadding()
+                        .encodeToString("j2|2026-11-30T00:00:00.000000|0000000000000000123".getBytes(java.nio.charset.StandardCharsets.UTF_8)),
                         FieldError.INVALID_CURSOR));
     }
 
@@ -335,16 +362,53 @@ public class MySimulationJobsResourceTest {
                 .body("errors[0].field", equalTo(parameter)).body("errors[0].code", equalTo(code));
     }
 
+    /**
+     * Style §1.2: a cursor is sealed and bound to its listing: the endpoint, the owner (here the caller) and the filters,
+     * not the limit. Another user's cursor, the same user's cursor with other filters, the administrators' listing's
+     * cursor and an altered cursor are 400 invalid-cursor. Negative control (recorded in the PR): with the filters left
+     * out of the cursor's context, alice's cursor opens with another state filter and this test fails.
+     */
     @Test
-    public void aCursorIsAPositionNotAPermission() throws ApiException {
-        // bob, given a cursor from alice's first page, pages from that position through his own jobs only
+    public void aCursorOpensOnlyInTheListingThatIssuedIt() throws ApiException {
         as(Caller.ADMIN);   // links bob
+        String bobToken = keycloakClient.getAccessToken(TestOIDCUsers.bob.name());
+        String aliceToken = keycloakClient.getAccessToken(TestOIDCUsers.alice.name());
         Response alicePage1 = as(Caller.LINKED_USER).queryParam("limit", 1).get(PATH);
         String alicesCursor = alicePage1.jsonPath().getString("nextCursor");
-        Response bobs = given().filter(RESPONSES_MATCH_THE_SPEC).auth().oauth2(keycloakClient.getAccessToken(TestOIDCUsers.bob.name()))
-                .queryParam("cursor", alicesCursor).get(PATH);
-        bobs.then().statusCode(200);
-        assertEquals(List.of(rows.adminSim + "/16/0"), jobs(bobs), "only bob's job (DAY2, older than the cursor's DAY3)");
+        Response filteredPage1 = given().filter(RESPONSES_MATCH_THE_SPEC).auth().oauth2(aliceToken)
+                .queryParam("state", "running").queryParam("state", "queued").queryParam("limit", 1).get(PATH);
+        String filteredCursor = filteredPage1.jsonPath().getString("nextCursor");
+        assertNotNull(filteredCursor, "two running or queued jobs: a second page");
+        String adminsCursor = given().filter(RESPONSES_MATCH_THE_SPEC).auth().oauth2(bobToken).queryParam("limit", 1)
+                .get("/api/v2/admin/simulation-jobs").then().statusCode(200).extract().jsonPath().getString("nextCursor");
+        char c = alicesCursor.charAt(10);
+        String altered = alicesCursor.substring(0, 10) + (c == 'A' ? 'B' : 'A') + alicesCursor.substring(11);
+
+        record Attempt(String what, String token, String cursor, String state) {
+        }
+        for (Attempt a : List.of(
+                new Attempt("bob replays alice's cursor", bobToken, alicesCursor, null),
+                new Attempt("alice's cursor with another filter", aliceToken, alicesCursor, "running"),
+                new Attempt("alice's filtered cursor without the filter", aliceToken, filteredCursor, null),
+                new Attempt("the administrators' listing's cursor", bobToken, adminsCursor, null),
+                new Attempt("an altered cursor", aliceToken, altered, null))) {
+            RequestSpecification request = given().filter(RESPONSES_MATCH_THE_SPEC).auth().oauth2(a.token()).queryParam("cursor", a.cursor());
+            if (a.state() != null) {
+                request.queryParam("state", a.state());
+            }
+            request.get(PATH).then().statusCode(400).contentType(Problem.MEDIA_TYPE)
+                    .body("type", equalTo(ProblemType.VALIDATION_FAILED.type()))
+                    .body("errors[0].field", equalTo("cursor")).body("errors[0].code", equalTo(FieldError.INVALID_CURSOR));
+        }
+        // the same listing with another page size: the limit is not part of it
+        given().filter(RESPONSES_MATCH_THE_SPEC).auth().oauth2(aliceToken).queryParam("cursor", alicesCursor).queryParam("limit", 3)
+                .get(PATH).then().statusCode(200);
+        // the same filters written another way (order, case)
+        given().filter(RESPONSES_MATCH_THE_SPEC).auth().oauth2(aliceToken).queryParam("cursor", filteredCursor)
+                .queryParam("state", "QUEUED").queryParam("state", "Running").get(PATH).then().statusCode(200);
+        // every cursor has the same length
+        assertEquals(alicesCursor.length(), filteredCursor.length());
+        assertEquals(alicesCursor.length(), adminsCursor.length());
     }
 
     @Test

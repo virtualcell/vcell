@@ -19,33 +19,46 @@ import org.vcell.api.dto.problem.FieldError;
 public class EventPollMapperTest {
 
     @Test
-    public void aCursorRoundTripsAndIsOpaqueBase64url() {
+    public void aCursorsTextRoundTripsAndHasOneWidth() {
         Instant issued = Instant.parse("2026-12-01T06:00:05.123Z");
-        String cursor = EventCursor.encode(123456789L, issued);
-        assertTrue(cursor.matches("[A-Za-z0-9_-]+"), cursor);
-        assertEquals(new EventCursor.Position(123456789L, issued), EventCursor.decode(cursor));
+        String text = EventCursor.encode(123456789L, issued);
+        assertEquals("v2|0000000000123456789|0000001796104805123", text);
+        assertEquals(new EventCursor.Position(123456789L, issued), EventCursor.decode(text));
         assertEquals(new EventCursor.Position(0L, Instant.EPOCH), EventCursor.decode(EventCursor.encode(0, Instant.EPOCH)));
+        // fixed width, so every sealed cursor has the same length
+        assertEquals(text.length(), EventCursor.encode(0, Instant.EPOCH).length());
+        assertEquals(text.length(), EventCursor.encode(Long.MAX_VALUE, Instant.ofEpochMilli(Long.MAX_VALUE)).length());
+        assertThrows(IllegalArgumentException.class, () -> EventCursor.encode(-1, issued));
+        assertThrows(IllegalArgumentException.class, () -> EventCursor.encode(1, Instant.EPOCH.minusMillis(1)));
     }
 
     @Test
-    public void anythingElseIsNotACursor() {
-        for (String bad : List.of("", "abc", "!!!", b64("v2.1.2"), b64("v1.1"), b64("v1.-1.2"), b64("v1.01.2"),
-                b64("v1.1.2.3"), b64("v1.99999999999999999999.1"), b64("v1. 1.2"), "x".repeat(101))) {
+    public void anythingElseIsNotACursorsText() {
+        String id = "0000000000000000001";
+        for (String bad : List.of("", "abc", "!!!", "v1.1.2", b64("v1.1.2"), "v2|" + id, "v1|" + id + "|" + id,
+                "v2|" + id + "|" + id + "|" + id, "v2|1|2", "v2|-000000000000000001|" + id, "v2| " + id.substring(1) + "|" + id,
+                "v2|9999999999999999999|" + id, "v2|" + id + "|" + id + "\n", "x".repeat(101))) {
             assertThrows(IllegalArgumentException.class, () -> EventCursor.decode(bad), bad);
         }
     }
 
     @Test
+    public void theCursorIsBoundToTheCaller() {
+        assertEquals("user-events|17", EventCursor.context("17"));
+        assertTrue(!EventCursor.context("17").equals(EventCursor.context("18")));
+    }
+
+    @Test
     public void pollParameters() {
-        assertTrue(EventPollMapper.validate(null, null).isEmpty());
-        assertTrue(EventPollMapper.validate(EventCursor.encode(5, Instant.now()), "1000").isEmpty());
+        assertTrue(EventPollMapper.validateLimit(null).isEmpty());
+        assertTrue(EventPollMapper.validateLimit("1000").isEmpty());
         assertEquals(EventPollMapper.DEFAULT_LIMIT, EventPollMapper.limitOf(null));
         assertEquals(7, EventPollMapper.limitOf("7"));
         assertEquals(List.of(new FieldError("limit", FieldError.OUT_OF_RANGE, "The limit is from 1 to 1000.")),
-                EventPollMapper.validate(null, "1001"));
-        assertEquals(FieldError.OUT_OF_RANGE, EventPollMapper.validate(null, "0").get(0).code());
-        assertEquals(FieldError.INVALID_VALUE, EventPollMapper.validate(null, "ten").get(0).code());
-        FieldError cursor = EventPollMapper.validate("not-a-cursor", null).get(0);
+                EventPollMapper.validateLimit("1001"));
+        assertEquals(FieldError.OUT_OF_RANGE, EventPollMapper.validateLimit("0").get(0).code());
+        assertEquals(FieldError.INVALID_VALUE, EventPollMapper.validateLimit("ten").get(0).code());
+        FieldError cursor = EventPollMapper.invalidCursor();
         assertEquals("after", cursor.field());
         assertEquals(FieldError.INVALID_CURSOR, cursor.code());
     }

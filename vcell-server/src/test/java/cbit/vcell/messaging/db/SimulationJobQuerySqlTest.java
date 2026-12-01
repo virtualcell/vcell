@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -51,6 +52,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * through {@code VersionTable.formatDateToOracle}, issue #2310). Tagged Oracle_IT because it needs the Oracle image.
  */
 @Tag("Oracle_IT")
+@ResourceLock("jvmDefaultTimeZone") // daylightSavingGap sets the JVM's default zone; tests that do take this lock
 public class SimulationJobQuerySqlTest {
 
 	private static final String ORACLE_IMAGE = "gvenzl/oracle-free:23-slim-faststart";
@@ -111,6 +113,50 @@ public class SimulationJobQuerySqlTest {
 		submitTimeBoundsWithFractions(con, driver);
 		latestDocumentPerSimulation(con, driver);
 		unreadableRowsAreLeftOutAndPagedPast(con, driver);
+		daylightSavingGap(con, driver);
+	}
+
+	/**
+	 * Pods run with -Duser.timezone=America/New_York (#2335). A job submitted at 02:30 on 2026-03-08, in New York's
+	 * spring-forward gap, keeps its stored wall-clock time: read and bound as LocalDateTime, never through
+	 * java.sql.Timestamp, which moves it to 03:30, so that paging repeats the job submitted at 03:15 and a bound at
+	 * 02:30 misses it.
+	 */
+	private static void daylightSavingGap(Connection con, SimulationJobQueryDbDriver driver) throws Exception {
+		update(con, "INSERT INTO vc_userinfo (id, userid) VALUES (3, 'carol')");
+		update(con, "INSERT INTO vc_simulation (id, name, ownerRef, mathRef) VALUES (30, 'sim thirty', 3, 300)");
+		job(con, 3001, 30, 0, 16, DAY1, SchedulerStatus.COMPLETED, "REL", "nodeA", true);
+		job(con, 3002, 30, 1, 16, DAY1, SchedulerStatus.COMPLETED, "REL", "nodeA", true);
+		job(con, 3003, 30, 2, 16, DAY1, SchedulerStatus.COMPLETED, "REL", "nodeA", true);
+		// wall-clock literals, whatever the JVM's zone
+		update(con, "UPDATE vc_simulationjob SET submitDate = TIMESTAMP '2026-03-08 03:15:00' WHERE id = 3001");
+		update(con, "UPDATE vc_simulationjob SET submitDate = TIMESTAMP '2026-03-08 02:30:00' WHERE id = 3002");
+		update(con, "UPDATE vc_simulationjob SET submitDate = TIMESTAMP '2026-03-08 01:45:00' WHERE id = 3003");
+		LocalDateTime gap = LocalDateTime.of(2026, 3, 8, 2, 30, 0);
+		KeyValue carol = new KeyValue("3");
+		java.util.TimeZone saved = java.util.TimeZone.getDefault();
+		java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"));
+		try {
+			SimulationJobQuery.Page all = driver.query(con, query(carol, null, null, 100));
+			assertEquals(List.of(3001L, 3002L, 3003L), keys(all), "order");
+			assertEquals(gap, all.rows().get(1).position().submitDate(), "the wall-clock time in the gap is kept");
+
+			List<Long> seen = new ArrayList<>();
+			SimulationJobQuery.Position after = null;
+			int pages = 0;
+			do {
+				SimulationJobQuery.Page page = driver.query(con, query(carol, null, after, 1));
+				seen.addAll(keys(page));
+				after = page.next();
+				assertTrue(++pages <= 4, "paging terminates");
+			} while (after != null);
+			assertEquals(List.of(3001L, 3002L, 3003L), seen, "pages of 1 neither repeat nor skip a job");
+
+			assertEquals(List.of(3002L), keys(driver.query(con,
+					new SimulationJobQuery(carol, null, gap, gap, null, null, null, null, null, null, 100))), "bounds in the gap");
+		} finally {
+			java.util.TimeZone.setDefault(saved);
+		}
 	}
 
 	private static void createTables(Connection con, DatabaseSyntax syntax) throws Exception {

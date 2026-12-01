@@ -6,6 +6,7 @@ import cbit.vcell.modeldb.BioModelTable;
 import cbit.vcell.modeldb.DatabaseConstants;
 import cbit.vcell.modeldb.MathModelSimulationLinkTable;
 import cbit.vcell.modeldb.MathModelTable;
+import cbit.vcell.modeldb.ReferencingDocumentsQuery;
 import cbit.vcell.modeldb.SimContextTable;
 import cbit.vcell.modeldb.SimulationTable;
 import cbit.vcell.modeldb.UserTable;
@@ -35,7 +36,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -61,10 +61,15 @@ import java.util.concurrent.atomic.AtomicLong;
  * (highest key). The RPC's query joins the document links into the job query, which returns one row per linking
  * document version, so a job can appear several times.
  *
- * <p><b>Dates.</b> {@code submitDate} is a local wall-clock time, as stored. On Oracle it is a {@code DATE} (whole
- * seconds), and bound values are compared through {@code CAST(? AS DATE)}, so an index on the column stays usable;
- * a {@code submittedFrom} with a fraction of a second is rounded up and a {@code submittedTo} down, which gives the
- * same answer as comparing exactly. Positions read from a {@code DATE} are whole seconds already.
+ * <p><b>Dates.</b> {@code submitDate} is a local wall-clock time, as stored, and is never converted through the JVM's
+ * zone: the positions are read as {@link LocalDateTime} ({@code getObject}), and the bounds and positions are bound by
+ * {@link ReferencingDocumentsQuery#bindDate} (Oracle: {@code setObject} of the {@code LocalDateTime}, compared through
+ * {@code CAST(? AS DATE)}; PostgreSQL: its text, through {@code CAST(? AS TIMESTAMP)}), never through
+ * {@code java.sql.Timestamp}, which moves a time in a daylight-saving gap by an hour (pods run with
+ * {@code -Duser.timezone=America/New_York}) and would make paging repeat or skip rows. On Oracle the column is a
+ * {@code DATE} (whole seconds), and the cast keeps an index on it usable; a {@code submittedFrom} with a fraction of a
+ * second is rounded up and a {@code submittedTo} down (on PostgreSQL, to the microsecond its {@code timestamp} keeps),
+ * which gives the same answer as comparing exactly. Positions read from a {@code DATE} are whole seconds already.
  *
  * <p><b>Indexes.</b> The tables' Java definitions declare none that serve this order (only the primary key and the
  * {@code (simRef, jobIndex, taskID)} unique constraint), so each page scans the job table and sorts the matches to keep
@@ -178,11 +183,11 @@ public class SimulationJobQueryDbDriver {
 		}
 		if (q.submittedFrom() != null) {
 			where.append(" AND ").append(submitDate).append(" >= ").append(dateParam());
-			params.add(Timestamp.valueOf(dbSyntax == DatabaseSyntax.ORACLE ? ceilToSecond(q.submittedFrom()) : q.submittedFrom()));
+			params.add(new WallClock(ceil(q.submittedFrom(), precision())));
 		}
 		if (q.submittedTo() != null) {
 			where.append(" AND ").append(submitDate).append(" <= ").append(dateParam());
-			params.add(Timestamp.valueOf(dbSyntax == DatabaseSyntax.ORACLE ? q.submittedTo().truncatedTo(ChronoUnit.SECONDS) : q.submittedTo()));
+			params.add(new WallClock(q.submittedTo().truncatedTo(precision())));
 		}
 		if (q.simulationKey() != null) {
 			where.append(" AND ").append(jobTable.simRef.getQualifiedColName()).append(" = ?");
@@ -209,7 +214,7 @@ public class SimulationJobQueryDbDriver {
 			where.append(" AND (").append(submitDate).append(" < ").append(dateParam())
 					.append(" OR (").append(submitDate).append(" = ").append(dateParam())
 					.append(" AND ").append(jobId).append(" < ?))");
-			Timestamp at = Timestamp.valueOf(q.after().submitDate());
+			WallClock at = new WallClock(q.after().submitDate());
 			params.add(at);
 			params.add(at);
 			params.add(key(q.after().jobKey()));
@@ -234,7 +239,8 @@ public class SimulationJobQueryDbDriver {
 
 	private static SimulationJobQuery.Position position(ResultSet rset) throws SQLException {
 		KeyValue jobKey = new KeyValue(rset.getBigDecimal(jobTable.id.getUnqualifiedColName()));
-		LocalDateTime submitted = rset.getTimestamp(jobTable.submitDate.getUnqualifiedColName()).toLocalDateTime();
+		// the stored wall-clock time, never through java.sql.Timestamp (see "Dates" above)
+		LocalDateTime submitted = rset.getObject(jobTable.submitDate.getUnqualifiedColName(), LocalDateTime.class);
 		return new SimulationJobQuery.Position(submitted, jobKey);
 	}
 
@@ -385,14 +391,29 @@ public class SimulationJobQueryDbDriver {
 
 	// ------------------------------------------------------------------ helpers
 
-	/** A placeholder for a date: on Oracle cast to {@code DATE}, so the column is not converted and an index stays usable. */
+	/**
+	 * A placeholder for a date, bound by {@link ReferencingDocumentsQuery#bindDate}: on Oracle cast to {@code DATE}, so
+	 * the column is not converted and an index stays usable; on PostgreSQL the text cast to {@code timestamp}.
+	 */
 	private String dateParam() {
-		return dbSyntax == DatabaseSyntax.ORACLE ? "CAST(? AS DATE)" : "?";
+		return dbSyntax == DatabaseSyntax.ORACLE ? "CAST(? AS DATE)" : "CAST(? AS TIMESTAMP)";
 	}
 
-	static LocalDateTime ceilToSecond(LocalDateTime t) {
-		LocalDateTime floor = t.truncatedTo(ChronoUnit.SECONDS);
-		return floor.equals(t) ? t : floor.plusSeconds(1);
+	/** A bind value that is a wall-clock date ({@link #dateParam}). */
+	private record WallClock(LocalDateTime value) {
+	}
+
+	/**
+	 * The finest time the column keeps: whole seconds in an Oracle {@code DATE}, microseconds in a PostgreSQL
+	 * {@code timestamp}. A bound is rounded to it (from: up, to: down), which gives the same answer as comparing exactly.
+	 */
+	private ChronoUnit precision() {
+		return dbSyntax == DatabaseSyntax.ORACLE ? ChronoUnit.SECONDS : ChronoUnit.MICROS;
+	}
+
+	static LocalDateTime ceil(LocalDateTime t, ChronoUnit unit) {
+		LocalDateTime floor = t.truncatedTo(unit);
+		return floor.equals(t) ? t : floor.plus(1, unit);
 	}
 
 	/** A database key as a number, so it binds as one (a numeric bind on a bigint column would defeat its index on PostgreSQL). */
@@ -404,9 +425,13 @@ public class SimulationJobQueryDbDriver {
 		return String.join(",", java.util.Collections.nCopies(n, "?"));
 	}
 
-	private static void bind(PreparedStatement ps, List<Object> params) throws SQLException {
+	private void bind(PreparedStatement ps, List<Object> params) throws SQLException {
 		for (int i = 0; i < params.size(); i++) {
-			ps.setObject(i + 1, params.get(i));
+			if (params.get(i) instanceof WallClock date) {
+				ReferencingDocumentsQuery.bindDate(ps, i + 1, date.value(), dbSyntax);
+			} else {
+				ps.setObject(i + 1, params.get(i));
+			}
 		}
 	}
 }
