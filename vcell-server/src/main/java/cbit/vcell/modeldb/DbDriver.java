@@ -2673,7 +2673,7 @@ public abstract class DbDriver {
                 while(rs.next()){
                     long groupId = rs.getLong(1);
                     candidates.computeIfAbsent(groupId, id -> new ArrayList<>())
-                            .add(new GroupMember(rs.getLong(2), rs.getLong(3) != 0));
+                            .add(new GroupMember(rs.getLong(2), rs.getInt(3) == 1));
                 }
             }
         }

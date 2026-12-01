@@ -60,7 +60,7 @@ Before dispatch, `RpcRestlet` replaces every top-level `User` argument with the 
   `privacy` column is `0` (public), `1` (private) or a group id in `vc_group`. A group is a set of rows
   `(groupid, userRef, isHiddenFromOwner, groupMemberHash)`. Groups are **shared between documents and never
   edited**: a change computes the hash of the new member set and reuses a group with that hash whose member rows
-  equal the new set exactly, or inserts a new group (`DbDriver.java:1936-2014`, `:2083-2154`), then points the
+  equal the new set exactly, or inserts a new group (`DbDriver.groupAddUser`, `groupRemoveUser`), then points the
   document's `privacy` at it. (Before the change described in §2.6 step 4, the first group with an equal hash was
   reused without comparing its members.)
 - **Authorization** (`DbDriver.permissionInit`, `:2438-2459`): only top-level types (BioModel, MathModel,

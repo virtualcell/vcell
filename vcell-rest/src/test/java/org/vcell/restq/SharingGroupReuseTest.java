@@ -163,19 +163,27 @@ public class SharingGroupReuseTest {
 
     @Test
     public void hiddenMembersArePartOfTheComparison() throws Exception {
-        // {R hidden} has the hash of {S}
-        long hiddenGroup = insertGroup(Member.of(R, true));
-
+        // {R hidden} has the hash of {S}. The {S} group is created first, so it has the lower group id and is the
+        // first group with that hash.
         KeyValue doc1 = document();
         databaseServer().groupAddUser(OWNER, VersionableType.BioModelMetaData, doc1, S.getName(), false);
-        assertNotEquals(hiddenGroup, privacy(doc1), "a group with the same hash and other members is not reused");
-        assertEquals(Set.of(Member.of(S, false)), members(privacy(doc1)));
+        long normalGroup = privacy(doc1);
+        assertEquals(Set.of(Member.of(S, false)), members(normalGroup));
+        long hiddenGroup = insertGroup(Member.of(R, true));   // doc1 references {S}, so it is kept
+        assertEquals(hash(Member.of(S, false)), hash(Member.of(R, true)));
+        assertEquals(true, normalGroup < hiddenGroup, "the {S} group comes first by group id");
 
-        // R added as a hidden member: two groups now have the hash ({R hidden} and doc1's {S}); the exact match is reused
+        // R added as a hidden member: the {S} group is not reused, the exact match {R hidden} is
         KeyValue doc2 = document();
         databaseServer().groupAddUser(OWNER, VersionableType.BioModelMetaData, doc2, R.getName(), true);
         assertEquals(hiddenGroup, privacy(doc2), "the group with exactly the hidden member is reused");
         assertEquals(Set.of(Member.of(R, true)), members(hiddenGroup));
+
+        // S added as a normal member: the {R hidden} group is not reused, the exact match {S} is
+        KeyValue doc3 = document();
+        databaseServer().groupAddUser(OWNER, VersionableType.BioModelMetaData, doc3, S.getName(), false);
+        assertEquals(normalGroup, privacy(doc3), "the group with exactly the normal member is reused");
+        assertEquals(Set.of(Member.of(S, false)), members(normalGroup));
     }
 
     @Test
