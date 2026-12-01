@@ -462,9 +462,11 @@ Any indexes it needs on shared tables go through rule 4 of `database-design-patt
 with the lead architect's OK.
 
 _Built 2026-11-30 (#2315):_ `org.vcell.access.AccessPolicy` (`canReadResults`, `canReadBioModel`, `canReadMathModel`,
-`isAdmin`). Its three indexes and step 6's two are rehearsed and NOT applied (database-design-patterns.md DDL log).
-**No dev release carries an endpoint that calls `AccessPolicy` for non-admins or the job queries until those indexes
-are applied to the shared database** (default taken 2026-11-30; the lead architect may overturn).
+`isAdmin`). _Indexes applied 2026-12-01_ (lead architect, on prod; database-design-patterns.md DDL log): prod already
+had equivalents of the policy's three (`VC_BIOMODELSIM_SIMREF`, `VC_MATHMODELSIM_SIMREF`, `VC_SIMULATION_PRNTSIMREF`)
+and of step 6's `sim_ownerref` (`VC_SIMULATION_OWNERREF`), so only `SIMJOB_SUBMIT_ID` was created; the Java
+declarations now use prod's names. The hold taken 2026-11-30 (no dev release with an endpoint that calls
+`AccessPolicy` for non-admins or the job queries until the indexes are applied) is **lifted**.
 
 ### Phase 3 — Simulation data reads
 
@@ -486,7 +488,7 @@ Events must land before the desktop can drop v0 entirely.
 
 Design: [`api-v2-run-control-design.md`](api-v2-run-control-design.md) (proposed 2026-11-28). _Decided 2026-11-28: starts and stops go through a request table (`vc_simrunrequest`) that sched reads on each dispatch pass; sched is the only writer of job rows; v2 start answers `202` with a request to poll._
 
-_Status 2026-11-30:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied), 4, 5a (#2316: start, stop, run request), 5b (#2326: run, run status and the document status views, on `AccessPolicy`) and 6 (#2317: job queries) built; child simulations (`parentSimRef`) resolved on the server for v1 and v2 stop, status and result reads, a start always on the simulation's own key (design §2.9, `dataSimulationId` on the responses; #2328; pyvcell #74 saves the simulation to run as independent), plus sched fixes A–G, the round-3 request-path fixes (#2309) and D-16's capabilities endpoint; 1, 2 and 4 on dev from 8.3.6.01. Everything merged since 8.3.6.02 (5a, 5b, 6, #2319, #2328) is held from dev until the AccessPolicy and job-query indexes are applied (database-design-patterns DDL log). Step 3 proposed in #2300; 7–10 not started.
+_Status 2026-12-01:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied), 4, 5a (#2316: start, stop, run request), 5b (#2326: run, run status and the document status views, on `AccessPolicy`) and 6 (#2317: job queries) built; child simulations (`parentSimRef`) resolved on the server for v1 and v2 stop, status and result reads, a start always on the simulation's own key (design §2.9, `dataSimulationId` on the responses; #2328; pyvcell #74 saves the simulation to run as independent), plus sched fixes A–G, the round-3 request-path fixes (#2309) and D-16's capabilities endpoint; 1, 2 and 4 on dev from 8.3.6.01. The AccessPolicy and job-query indexes are applied (2026-12-01; database-design-patterns DDL log), so the hold on dev releases is lifted: everything merged since 8.3.6.02 (5a, 5b, 6, #2319, #2328, #2330) can go to dev. Step 3 proposed in #2300; 7–10 not started.
 
 ### Phase 6 — Desktop cut-over and release
 
@@ -655,10 +657,10 @@ included); rounds run on the triggers below.
 | 2 | 2026-11-30 | request; catch-up (18 PRs incl. sched fixes) | since 2026-11-28 15:16Z (#2263–#2287; pyvcell #70, #72; vcell-fluxcd #71), plus proposals #2279 and #2288 | 5 correctness findings confirmed (2 bugs in sched: a stop regression from A, a dispatch race), 1 possible (preference byte length), 1 harmless; 13 conformance findings confirmed. Sched proposal #2290; docs corrections #2291; preference fix #2292; pyvcell release guard pyvcell #73; fixes folded into #2279 and #2288; this manifest; `api-contract` made a required check; deferred items in issue #2293. 0 refuted. Not covered: pyvcell #72 and vcell-fluxcd #71 by the correctness reviewer (its `gh` was blocked) |
 | 3 | 2026-11-30 | catch-up; phase 5 milestone (8.3.6.01 on dev) | #2289–#2305, proposals #2279, #2300 | docs corrections #2308; request-path fixes #2309; decisions #2312 (AccessPolicy as its own step, P5-1a); deferred items in #2307; 0 refuted |
 | 4 | 2026-11-30 | catch-up (#2308–#2318) and pre-merge review of #2319 | #2308, #2309, #2311–#2313, #2315–#2318; open #2319; proposals #2279, #2300, #2314 | 1 correctness bug in the DDL runbook (a merge interleaved two scripts; the job-query undo would have dropped the AccessPolicy indexes), repaired in #2320 before any index was applied; 2 code findings (per-job `runId` ignored P5-1a; stop 500 on a mid-request delete) fixed in #2324; #2319 reviewed, no defects, merged; 13 conformance findings, docs corrected in #2322, proposals #2279, #2300 and #2314 updated; the lead architect confirmed #2309's sched changes after the fact and kept the same-owner rule (#2323); deferred items in #2321; 0 refuted |
-| 5 | 2026-12-01 | catch-up (#2319–#2328) | #2319, #2320, #2322–#2328, pyvcell #74; proposals #2279, #2300, #2314 | in progress: docs corrections (this PR); start-while-active fix (open); pyvcell child-run fix (open); proposals #2279/#2300 updated |
+| 5 | 2026-12-01 | catch-up (#2319–#2328) | #2319, #2320, #2322–#2328, pyvcell #74; proposals #2279, #2300, #2314 | correctness: 0 bugs; the risks fixed in #2330 (a start refused while the run its status shows is active) and recorded. The pyvcell finding refuted: pyvcell sends no `<Version>` the server reads, so every `save_and_start` saves a new model (the lead architect keeps that for now; pyvcell #75 closed). Conformance: 12 findings, docs corrected in #2329, proposals #2279 and #2300 updated. Decisions: dataset-metadata Q-3, keep the access rule (lead architect, 2026-12-01); AccessPolicy and job-query indexes applied 2026-12-01 (only `SIMJOB_SUBMIT_ID` created; Java declarations renamed to prod's names). 1 refuted |
 
 Pre-merge correctness reviews of risky-area PRs are not rounds and are not logged here; each is listed in
-its PR's body or comments. #2294, #2295, #2296, #2298, #2302, #2303, #2309, #2315, #2316, #2317, #2319, #2326 and #2328 had one.
+its PR's body or comments. #2294, #2295, #2296, #2298, #2302, #2303, #2309, #2315, #2316, #2317, #2319, #2326, #2328 and #2330 had one.
 
 ---
 
