@@ -219,8 +219,8 @@ _Built 2026-11-30 (#2297):_ `GET /api/v2/capabilities` (`operationId` `getCapabi
 the `Capabilities` record (`vcell-api-dto`, `org.vcell.api.dto.meta`):
 `{"serverVersion": "Rel_Version_8.3.5_build_02", "areas": ["core"], "featureGroups": ["users.preferences"]}`.
 `serverVersion` is `vcell.softwareVersion`, the string `/api/v0/swversion` returns (`null` if not configured).
-`areas` is `core` only until the D-22 area switch exists (#2279 step 2, `vcell.api.areas`); it then replaces
-`CapabilitiesService.servedAreas()`. `featureGroups` names sets of v2 endpoints a client switches to together;
+`areas` is the D-22 area switch's `vcell.api.areas` (dataset-metadata design step 2, built 2026-12-01; default
+`core,data`). `featureGroups` names sets of v2 endpoints a client switches to together;
 each later group (Phase 5 run control, dataset metadata) adds its identifier in the PR that completes it. Both
 lists only grow, and clients ignore identifiers they do not know. Public (`@PermitAll`), `Cache-Control: no-cache`.
 
