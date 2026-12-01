@@ -1998,6 +1998,35 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
         }
     }
 
+    /**
+     * The database clock ({@code current_timestamp}), the clock {@code vc_eventlog.insertDate} is written with, read in
+     * this JVM's zone. The event log's reader and its cleanup both measure on it, so their windows agree whatever the
+     * pods' own clocks say (review of #2340, finding 1).
+     */
+    public java.time.Instant databaseNow(boolean bEnableRetry) throws SQLException, DataAccessException{
+        Object lock = new Object();
+        Connection con = conFactory.getConnection(lock);
+        try {
+            return eventLogDB.databaseNow(con);
+        } catch(Throwable e){
+            lg.error("failure in databaseNow()", e);
+            try {
+                con.rollback();
+            } catch(Throwable rbe){
+                lg.error("exception during rollback", rbe);
+            }
+            if(bEnableRetry && isBadConnection(con)){
+                conFactory.failed(con, lock);
+                return databaseNow(false);
+            } else {
+                handle_DataAccessException_SQLException(e);
+                return null; // never gets here
+            }
+        } finally {
+            conFactory.release(con, lock);
+        }
+    }
+
     // ---- vc_announcement: the current announcement of a site (docs/api-v2-run-control-design.md §3.2, #10, #11) ----
 
     /** The site's announcement, or null if it has none. */

@@ -110,14 +110,16 @@ public class EventLogDbDriver {
 
 	/**
 	 * The poll: up to {@code limit} events of site {@code serverID} with an id above {@code afterId} that user
-	 * {@code ownerKey} receives (their own, and those for every user, {@code ownerRef IS NULL}), in id order. No settle
+	 * {@code ownerKey} receives (their own, and the announcements every user receives: {@code ownerRef IS NULL} <em>and</em>
+	 * {@code eventType = 'announcement'}), in id order. No settle
 	 * window here: the caller cuts the result at the first event that is not yet settled
 	 * ({@link AdminDBTopLevel#pollEvents}).
 	 * <pre>
 	 * SELECT * FROM (
 	 *     SELECT * FROM (SELECT * FROM vc_eventlog WHERE ownerRef = ?   AND id &gt; ? AND serverID = ? ORDER BY id FETCH FIRST ? ROWS ONLY) mine
 	 *   UNION ALL
-	 *     SELECT * FROM (SELECT * FROM vc_eventlog WHERE ownerRef IS NULL AND id &gt; ? AND serverID = ? ORDER BY id FETCH FIRST ? ROWS ONLY) everyone
+	 *     SELECT * FROM (SELECT * FROM vc_eventlog WHERE ownerRef IS NULL AND id &gt; ? AND serverID = ? AND eventType = 'announcement'
+	 *                    ORDER BY id FETCH FIRST ? ROWS ONLY) everyone
 	 * ) e ORDER BY id FETCH FIRST ? ROWS ONLY
 	 * </pre>
 	 * Two branches instead of {@code (ownerRef = ? OR ownerRef IS NULL)}: each branch is one range of
@@ -127,6 +129,10 @@ public class EventLogDbDriver {
 	 * user's events after the cursor. Oracle indexes a {@code NULL} {@code ownerRef} because {@code id} is never null, so
 	 * the {@code IS NULL} branch is a range scan too. The same SQL runs on Oracle and PostgreSQL; {@code EventLogSqlTest}
 	 * checks the plan on both.
+	 *
+	 * <p>The every-user branch also requires {@code eventType = 'announcement'} (review of #2340): announcements are the
+	 * only events meant for everyone, so a writer that one day inserts another event with a null owner by mistake
+	 * reaches no one instead of every user.
 	 *
 	 * @param ownerKey the caller; never null (there is no "all users" poll)
 	 * @param limit    at most this many rows, at least 1
@@ -165,11 +171,13 @@ public class EventLogDbDriver {
 		String id = eventTable.id.getUnqualifiedColName();
 		String owner = eventTable.ownerRef.getUnqualifiedColName();
 		String site = eventTable.serverID.getUnqualifiedColName();
+		String type = eventTable.eventType.getUnqualifiedColName();
 		return "SELECT /* " + POLL_MARKER + " */ * FROM ("
 				+ "SELECT * FROM (SELECT * FROM " + table + " WHERE " + owner + " = ? AND " + id + " > ? AND " + site + " = ?"
 				+ " ORDER BY " + id + " FETCH FIRST ? ROWS ONLY) mine"
 				+ " UNION ALL "
 				+ "SELECT * FROM (SELECT * FROM " + table + " WHERE " + owner + " IS NULL AND " + id + " > ? AND " + site + " = ?"
+				+ " AND " + type + " = '" + AnnouncementDbDriver.EVENT_TYPE + "'"   // a constant, not caller input
 				+ " ORDER BY " + id + " FETCH FIRST ? ROWS ONLY) everyone"
 				+ ") e ORDER BY " + id + " FETCH FIRST ? ROWS ONLY";
 	}
@@ -194,19 +202,27 @@ public class EventLogDbDriver {
 	 * SELECT id FROM vc_eventlog WHERE insertDate &lt;= ? ORDER BY id DESC FETCH FIRST 1 ROWS ONLY
 	 * </pre>
 	 * Reads the primary key from its high end and stops at the first settled row, normally within the last few
-	 * seconds' events.
+	 * seconds' events: on Oracle an {@code INDEX FULL SCAN DESCENDING} of the primary key under {@code COUNT STOPKEY}, on
+	 * PostgreSQL an {@code Index Scan Backward} of it under {@code Limit} ({@code EventLogSqlTest}, the head's plan).
 	 */
 	public long getSettledHeadId(Connection con, Instant settledBefore) throws SQLException {
 		Objects.requireNonNull(settledBefore, "settledBefore");
-		String sql = "SELECT " + eventTable.id + " FROM " + eventTable.getTableName()
-				+ " WHERE " + eventTable.insertDate + " <= " + dateParam()
-				+ " ORDER BY " + eventTable.id + " DESC FETCH FIRST 1 ROWS ONLY";
-		try (PreparedStatement ps = con.prepareStatement(sql)) {
+		try (PreparedStatement ps = con.prepareStatement(headSql())) {
 			ps.setTimestamp(1, Timestamp.from(settledBefore));
 			try (ResultSet rset = ps.executeQuery()) {
 				return rset.next() ? rset.getLong(1) : 0L;
 			}
 		}
+	}
+
+	/** A comment carried by the head query's SQL, for its plan check. */
+	static final String HEAD_MARKER = "vcell-eventlog-head";
+
+	/** The head query's SQL, with one bind parameter (see {@link #getSettledHeadId}). Package-private for the plan test. */
+	String headSql() {
+		return "SELECT /* " + HEAD_MARKER + " */ " + eventTable.id + " FROM " + eventTable.getTableName()
+				+ " WHERE " + eventTable.insertDate + " <= " + dateParam()
+				+ " ORDER BY " + eventTable.id + " DESC FETCH FIRST 1 ROWS ONLY";
 	}
 
 	/**

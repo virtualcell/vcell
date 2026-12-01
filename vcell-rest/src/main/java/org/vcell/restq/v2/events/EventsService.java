@@ -36,7 +36,8 @@ import org.vcell.util.document.VCellServerID;
  *   <li><b>Settle window</b> ({@code vcell.eventlog.settle}, 5 s): only events inserted at least that long ago are
  *   returned, cut at the first one that is younger, so a cursor never passes an event whose transaction may still
  *   commit.</li>
- *   <li><b>Expiry</b> ({@code vcell.eventlog.retention}, 24 h, which must not exceed the cleanup's): a cursor older
+ *   <li><b>Expiry</b> ({@code vcell.eventlog.retention}, 23 h 59 min, at least a minute under the cleanup's, checked at
+ *   startup by {@link EventLogSettingsCheck}): a cursor older
  *   than the retention minus the settle window is {@code 410 cursor-expired} with a head cursor. While a client is
  *   catching up ({@code hasMore}), its next cursor keeps the old issue time, because the unread events after it are as
  *   old as that; once it has caught up, the next cursor is issued now.</li>
@@ -57,7 +58,7 @@ public class EventsService {
     @ConfigProperty(name = "vcell.eventlog.settle", defaultValue = "5s")
     Duration settle;
 
-    @ConfigProperty(name = "vcell.eventlog.retention", defaultValue = "24h")
+    @ConfigProperty(name = "vcell.eventlog.retention", defaultValue = "PT23H59M")
     Duration retention;
 
     public EventsService(AgroalConnectionFactory agroalConnectionFactory) throws SQLException {

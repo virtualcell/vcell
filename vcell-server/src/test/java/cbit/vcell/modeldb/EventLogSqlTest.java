@@ -149,6 +149,7 @@ public class EventLogSqlTest {
 			pollHeadLimitAndHasMore(con, adminDb, syntax);
 			settleNeedsWriterAndReaderInOneTimeZone(con, adminDb, syntax);
 			announcementWithItsEventInOneTransaction(con, adminDb, syntax);
+			aNullOwnerEventThatIsNotAnAnnouncementReachesNoOne(con, adminDb, syntax);
 			pollPlanUsesTheOwnerIndex(con, adminDb, syntax);
 			if (syntax == DatabaseSyntax.ORACLE) {
 				cleanupFindsItsRowsInTheSiteIndexOnOracle(con, driver);
@@ -619,14 +620,16 @@ public class EventLogSqlTest {
 		if (syntax == DatabaseSyntax.ORACLE) {
 			update(con, "INSERT INTO vc_eventlog (id, ownerRef, serverID, eventType, subject, payload, insertDate)"
 					+ " SELECT 1000000 + LEVEL, CASE WHEN MOD(LEVEL, 2525) = 0 THEN NULL ELSE 900 + MOD(LEVEL, 500) END,"
-					+ " CASE WHEN MOD(LEVEL, 2) = 0 THEN 'SITEA' ELSE 'SITEB' END, 'export-job', 'plan/' || LEVEL, '{}', SYSDATE"
+					+ " CASE WHEN MOD(LEVEL, 2) = 0 THEN 'SITEA' ELSE 'SITEB' END,"
+					+ " CASE WHEN MOD(LEVEL, 2525) = 0 THEN 'announcement' ELSE 'export-job' END, 'plan/' || LEVEL, '{}', SYSDATE - 1"
 					+ " FROM dual CONNECT BY LEVEL <= 50500");
 			update(con, "BEGIN DBMS_STATS.GATHER_TABLE_STATS(ownname => USER, tabname => 'VC_EVENTLOG', cascade => TRUE,"
 					+ " no_invalidate => FALSE); END;");
 		} else {
 			update(con, "INSERT INTO vc_eventlog (id, ownerRef, serverID, eventType, subject, payload, insertDate)"
 					+ " SELECT 1000000 + g, CASE WHEN g % 2525 = 0 THEN NULL ELSE 900 + g % 500 END,"
-					+ " CASE WHEN g % 2 = 0 THEN 'SITEA' ELSE 'SITEB' END, 'export-job', 'plan/' || g, '{}', now()"
+					+ " CASE WHEN g % 2 = 0 THEN 'SITEA' ELSE 'SITEB' END,"
+					+ " CASE WHEN g % 2525 = 0 THEN 'announcement' ELSE 'export-job' END, 'plan/' || g, '{}', now() - interval '1 day'"
 					+ " FROM generate_series(1, 50500) g");
 			update(con, "ANALYZE vc_eventlog");
 		}
@@ -673,6 +676,75 @@ public class EventLogSqlTest {
 				&& (l.contains("INDEX RANGE SCAN") || l.contains("Index Scan"))).count();
 		assertEquals(2, ownerIndexScans, syntax + ": both branches range-scan eventlog_owner_id:\n" + text);
 		assertTrue(!text.contains("TABLE ACCESS FULL") && !text.contains("Seq Scan"), syntax + ": no full scan:\n" + text);
+
+		headPlanIsADescendingPrimaryKeyScan(con, adminDb, syntax);
+		update(con, "DELETE FROM vc_eventlog");
+	}
+
+	/**
+	 * The head query (review of #2340, finding 3), on the same 50,500 rows plus a few seconds' worth of unsettled ones:
+	 * the primary key read from its high end under a stop key, with the date as a filter; never a full scan and a sort.
+	 * Oracle: the executed cursor's plan; PostgreSQL: {@code EXPLAIN} with the same bind.
+	 */
+	private static void headPlanIsADescendingPrimaryKeyScan(Connection con, AdminDBTopLevel adminDb, DatabaseSyntax syntax) throws Exception {
+		for (int i = 1; i <= 20; i++) {   // above every settled id, and younger than the window
+			update(con, "INSERT INTO vc_eventlog (id, ownerRef, serverID, eventType, subject, payload, insertDate) VALUES ("
+					+ (1050500 + i) + ", 902, 'SITEA', 'export-job', 'head/young/" + i + "', '{}', current_timestamp)");
+		}
+		Instant settledBefore = Instant.now().minus(Duration.ofMinutes(1));
+		EventLogDbDriver driver = new EventLogDbDriver(syntax);
+		List<String> plan = new ArrayList<>();
+		if (syntax == DatabaseSyntax.ORACLE) {
+			assertEquals(1050500L, driver.getSettledHeadId(con, settledBefore), "the newest settled event");
+			try (Statement stmt = con.createStatement();
+				 ResultSet rs = stmt.executeQuery("SELECT sql_id, child_number FROM v$sql WHERE sql_text LIKE 'SELECT /* "
+						 + EventLogDbDriver.HEAD_MARKER + " */%' ORDER BY last_active_time DESC FETCH FIRST 1 ROWS ONLY")) {
+				assertTrue(rs.next(), "the head query's cursor in v$sql");
+				try (PreparedStatement ps = con.prepareStatement("SELECT plan_table_output FROM TABLE(DBMS_XPLAN.DISPLAY_CURSOR(?, ?, 'TYPICAL'))")) {
+					ps.setString(1, rs.getString(1));
+					ps.setInt(2, rs.getInt(2));
+					try (ResultSet p = ps.executeQuery()) {
+						while (p.next()) {
+							plan.add(p.getString(1));
+						}
+					}
+				}
+			}
+		} else {
+			assertEquals(1050500L, driver.getSettledHeadId(con, settledBefore), "the newest settled event");
+			try (PreparedStatement ps = con.prepareStatement("EXPLAIN " + driver.headSql())) {
+				ps.setTimestamp(1, Timestamp.from(settledBefore));
+				try (ResultSet p = ps.executeQuery()) {
+					while (p.next()) {
+						plan.add(p.getString(1));
+					}
+				}
+			}
+		}
+		String text = String.join("\n", plan);
+		System.out.println("EventLogSqlTest " + syntax + " head plan:\n" + text);
+		if (syntax == DatabaseSyntax.ORACLE) {
+			assertTrue(text.contains("INDEX FULL SCAN DESCENDING") && text.contains("STOPKEY"), syntax + ": descending PK scan with a stop key:\n" + text);
+		} else {
+			assertTrue(text.contains("Index Scan Backward using vc_eventlog_pkey") && text.contains("Limit"), syntax + ": backward PK scan under Limit:\n" + text);
+		}
+		assertTrue(!text.contains("TABLE ACCESS FULL") && !text.contains("Seq Scan") && !text.contains("SORT ORDER BY")
+				&& !text.contains("Sort"), syntax + ": no full scan, no sort:\n" + text);
+	}
+
+	/**
+	 * Hardening (review of #2340, finding 4): the every-user branch returns announcements only. An event of another type
+	 * with a null owner, which no writer makes today, reaches no one. Negative control (recorded in the PR): without the
+	 * {@code eventType} condition it reaches both users.
+	 */
+	private static void aNullOwnerEventThatIsNotAnAnnouncementReachesNoOne(Connection con, AdminDBTopLevel adminDb, DatabaseSyntax syntax) throws Exception {
+		user(con, 96); user(con, 97);
+		long stray = id(adminDb.insertEvent(null, SITE_A, "export-job", "stray/null-owner", "{}"));
+		long announcement = id(adminDb.insertEvent(null, SITE_A, "announcement", "announcement", "{}"));
+		for (long u : List.of(96L, 97L)) {
+			List<Long> seen = ids(adminDb.getEventsAfter(key(u), SITE_A, 0, 100, true));
+			assertEquals(List.of(announcement), seen, syntax + ": user " + u + " receives the announcement, not the stray " + stray);
+		}
 		update(con, "DELETE FROM vc_eventlog");
 	}
 
