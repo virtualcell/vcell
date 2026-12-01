@@ -157,6 +157,7 @@ public class SchedEventLogSqlTest {
 		void all() throws Exception {
 			createTables();
 			lifecycleWritesOneEventPerTransitionAndCoalescesProgress();
+			eachEventHasTheDatesAndHostOfTheStoredRow();
 			clientMessagesAndJobRowsAreTheSameWithEventsOnAndOff();
 			aSystemAbortsEventReachesTheOwner();
 			aStopWritesStoppedAndAStopThatLosesToACompletionWritesNone();
@@ -199,6 +200,70 @@ public class SchedEventLogSqlTest {
 				assertEquals(0, e.job.jobIndex(), syntax.toString());
 			}
 			assertEquals(SchedulerStatus.COMPLETED, storedStatus(simKey, 0), syntax.toString());
+		}
+
+		/**
+		 * The event is the record a read of the row returns (§3.4): after each write, the event's dates and host agree
+		 * with the stored row's. Sched's real clock here, since the row's dates are the database's current_timestamp.
+		 * Dates the SQL takes from the status are compared on Oracle only: PostgreSQL stores them at midnight (#2310).
+		 */
+		private void eachEventHasTheDatesAndHostOfTheStoredRow() throws Exception {
+			KeyValue simKey = simulation(2081);
+			SchedDB db = new SchedDB(new AdminDBTopLevel(conFactory), new JobEventWriter.Settings(true, 0L), System::currentTimeMillis);
+			MockVCMessageSession session = new MockVCMessageSession();
+			SimulationStateMachine sm = new SimulationStateMachine(simKey, 0);
+			VCSimulationIdentifier vcSimID = new VCSimulationIdentifier(simKey, OWNER);
+
+			sm.onStartRequest(OWNER, vcSimID, db, session);
+			compareWithRow(simKey, "waiting", false, false);
+			sm.onDispatch(simulation, db.getLatestSimulationJobStatus(simKey, 0), db, session);
+			compareWithRow(simKey, "dispatched", true, false);  // startDate = current_timestamp
+			Thread.sleep(1_100);
+			sm.onWorkerEvent(new WorkerEvent(WorkerEvent.JOB_STARTING, simKey, vcSimID, 0, "Node-07.Cluster", 0, null, null,
+					SimulationMessage.MESSAGE_SOLVEREVENT_STARTING), db, session);
+			compareWithRow(simKey, "running", false, false);
+			Thread.sleep(1_100);
+			sm.onWorkerEvent(new WorkerEvent(WorkerEvent.JOB_PROGRESS, simKey, vcSimID, 0, "Node-07.Cluster", 0, 0.5, 1.0,
+					SimulationMessage.workerProgress(0.5)), db, session);
+			compareWithRow(simKey, "progress", false, false);
+			sm.onStopRequest(OWNER, db.getLatestSimulationJobStatus(simKey, 0), db, session);
+			compareWithRow(simKey, "stopped", false, true);    // endDate = current_timestamp
+			assertEquals("node-07.cluster", last(simKey).job.computeHost(), syntax + ": lowercased, as stored");
+		}
+
+		private StoredEvent last(KeyValue simKey) throws Exception {
+			List<StoredEvent> events = events(simKey);
+			return events.get(events.size() - 1);
+		}
+
+		private void compareWithRow(KeyValue simKey, String step, boolean startedByDatabase, boolean endedByDatabase) throws Exception {
+			SimulationJob event = last(simKey).job;
+			SimulationJobStatus stored = new SimulationDatabaseDirect(new AdminDBTopLevel(conFactory), null, false).getLatestSimulationJobStatus(simKey, 0);
+			SimulationJob row = org.vcell.api.mapping.simulations.SimulationJobMapper.toDto(stored, 0, null, null, true);
+			String at = syntax + " " + step + ": ";
+			assertClose(row.updatedAt(), event.updatedAt(), at + "updatedAt");
+			assertEquals(row.computeHost(), event.computeHost(), at + "computeHost");
+			assertEquals(row.endedAt() == null, event.endedAt() == null, at + "endedAt set " + row.endedAt() + " / " + event.endedAt());
+			assertEquals(row.startedAt() == null, event.startedAt() == null, at + "startedAt set " + row.startedAt() + " / " + event.startedAt());
+			if (startedByDatabase || syntax == DatabaseSyntax.ORACLE) {
+				assertClose(row.startedAt(), event.startedAt(), at + "startedAt");
+			}
+			if (endedByDatabase || syntax == DatabaseSyntax.ORACLE) {
+				assertClose(row.endedAt(), event.endedAt(), at + "endedAt");
+			}
+			if (syntax == DatabaseSyntax.ORACLE) {
+				assertClose(row.submittedAt(), event.submittedAt(), at + "submittedAt");
+			}
+		}
+
+		/** within 2 s: the JVM's now and the database's current_timestamp are taken a moment apart */
+		private static void assertClose(java.time.OffsetDateTime expected, java.time.OffsetDateTime actual, String what) {
+			if (expected == null || actual == null) {
+				assertEquals(expected, actual, what);
+				return;
+			}
+			long ms = Math.abs(java.time.Duration.between(expected, actual).toMillis());
+			assertTrue(ms <= 2_000, what + ": row " + expected + ", event " + actual);
 		}
 
 		private void clientMessagesAndJobRowsAreTheSameWithEventsOnAndOff() throws Exception {
@@ -531,7 +596,11 @@ public class SchedEventLogSqlTest {
 		volatile int scanCount = 1;
 
 		SchedDB(AdminDBTopLevel adminDb, JobEventWriter.Settings settings, AtomicLong clock) {
-			super(adminDb, null, true, settings, clock::get);
+			this(adminDb, settings, (java.util.function.LongSupplier) clock::get);
+		}
+
+		SchedDB(AdminDBTopLevel adminDb, JobEventWriter.Settings settings, java.util.function.LongSupplier clock) {
+			super(adminDb, null, true, settings, clock);
 			this.adminDb = adminDb;
 		}
 

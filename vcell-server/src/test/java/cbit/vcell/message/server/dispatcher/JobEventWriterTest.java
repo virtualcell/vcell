@@ -174,6 +174,12 @@ public class JobEventWriterTest {
 		assertTrue(JobEventWriter.Settings.parseEnabled("true"));
 		assertFalse(JobEventWriter.Settings.parseEnabled("false"));
 		assertFalse(JobEventWriter.Settings.parseEnabled(" FALSE "));
+		for (String off : List.of("0", "off", "OFF", "Off", "no", "NO", " No ")) {
+			assertFalse(JobEventWriter.Settings.parseEnabled(off), "'" + off + "' turns events off");
+		}
+		for (String on : List.of("1", "on", "yes", "TRUE")) {
+			assertTrue(JobEventWriter.Settings.parseEnabled(on), "'" + on + "' leaves events on");
+		}
 		assertEquals(30, JobEventWriter.Settings.parseIntervalSeconds(null));
 		assertEquals(30, JobEventWriter.Settings.parseIntervalSeconds(" "));
 		assertEquals(30, JobEventWriter.Settings.parseIntervalSeconds("-5"));
@@ -304,5 +310,103 @@ public class JobEventWriterTest {
 		assertEquals("ab" + JobEventWriter.CUT_MARK, JobEventWriter.cut("abc", 2));
 		assertNull(JobEventWriter.cut("abc", 0));
 		assertEquals("😀" + JobEventWriter.CUT_MARK, JobEventWriter.cut("😀😀", 1));
+	}
+
+	// ------------------------------------------------------------------ dates and host as the row SQL stores them
+
+	private static SimulationJobStatus withExe(SchedulerStatus state, SimulationExecutionStatus exe) {
+		return new SimulationJobStatus(SITE, new VCSimulationIdentifier(SIM, OWNER), 0, new Date(T0), state, 16,
+				SimulationMessage.workerProgress(0.5), null, exe);
+	}
+
+	private static java.time.OffsetDateTime at(long millis) {
+		return java.time.Instant.ofEpochMilli(millis).atOffset(java.time.ZoneOffset.UTC);
+	}
+
+	@Test
+	public void updatedAtIsTheWriteTimeInWholeSecondsAndAdvancesWithProgress() throws Exception {
+		JobEventWriter w = writer(true);
+		// sched's in-memory copy keeps an old latestUpdateDate; the row SQL writes current_timestamp
+		SimulationJobStatus running = withExe(SchedulerStatus.RUNNING, new SimulationExecutionStatus(new Date(T0), "host1", new Date(T0), null, false, null));
+		clock.set(T0 + 5_700);
+		JobEvent first = w.eventForUpdate(running, new RunningStateInfo(0.1, 1));
+		assertEquals(at(T0 + 5_000), parse(first).updatedAt(), "now, in whole seconds");
+		w.written(running, first);
+		clock.set(T0 + 35_700);
+		JobEvent later = w.eventForUpdate(running, new RunningStateInfo(0.2, 2));
+		assertEquals(at(T0 + 35_000), parse(later).updatedAt(), "advances with each write, though the status's date did not");
+	}
+
+	@Test
+	public void dispatchedSetsStartedAtWhenTheStatusHasNone() throws Exception {
+		JobEventWriter w = writer(true);
+		clock.set(T0 + 9_250);
+		// onDispatch: new SimulationExecutionStatus(null, null, new Date(), null, false, null)
+		SimulationJobStatus dispatched = withExe(SchedulerStatus.DISPATCHED, new SimulationExecutionStatus(null, null, new Date(T0), null, false, null));
+		assertEquals(at(T0 + 9_000), parse(w.eventForUpdate(dispatched, null)).startedAt(), "update, not waiting: current_timestamp");
+		SimulationJobStatus waiting = withExe(SchedulerStatus.WAITING, new SimulationExecutionStatus(null, null, new Date(T0), null, false, null));
+		assertNull(parse(writer(true).eventForUpdate(waiting, null)).startedAt(), "update, waiting: null");
+		assertNull(parse(writer(true).eventForInsert(waiting)).startedAt(), "insert, not completed: null");
+		SimulationJobStatus completed = withExe(SchedulerStatus.COMPLETED, new SimulationExecutionStatus(null, null, new Date(T0), null, true, null));
+		assertEquals(at(T0 + 9_000), parse(writer(true).eventForInsert(completed)).startedAt(), "insert, completed: current_timestamp");
+		SimulationJobStatus given = withExe(SchedulerStatus.RUNNING, new SimulationExecutionStatus(new Date(T0 + 1_500), null, new Date(T0), null, false, null));
+		assertEquals(at(T0 + 1_000), parse(writer(true).eventForUpdate(given, null)).startedAt(), "a given date, in whole seconds");
+	}
+
+	@Test
+	public void aStopSetsEndedAtWhenTheStatusHasNone() throws Exception {
+		JobEventWriter w = writer(true);
+		clock.set(T0 + 61_999);
+		// onStopRequest keeps the running job's execution status, whose end date is null
+		SimulationExecutionStatus runningExe = new SimulationExecutionStatus(new Date(T0), "host1", new Date(T0), null, false, null);
+		JobEvent stopped = w.eventForUpdate(withExe(SchedulerStatus.STOPPED, runningExe), null);
+		assertEquals(at(T0 + 61_000), parse(stopped).endedAt(), "done: current_timestamp");
+		assertEquals(at(T0 + 61_000), parse(writer(true).eventForUpdate(withExe(SchedulerStatus.FAILED, runningExe), null)).endedAt(),
+				"a memory-limit or system-abort FAILED too");
+		assertNull(parse(writer(true).eventForUpdate(withExe(SchedulerStatus.RUNNING, runningExe), null)).endedAt(), "not done: null");
+		SimulationJobStatus insertNoExe = withExe(SchedulerStatus.FAILED, null);
+		JobEvent inserted = writer(true).eventForInsert(insertNoExe);
+		assertNull(parse(inserted).endedAt(), "insert with no execution status: null, as the SQL writes");
+		assertNull(parse(inserted).startedAt());
+		assertEquals(at(T0 + 61_000), parse(inserted).updatedAt());
+		SimulationExecutionStatus ended = new SimulationExecutionStatus(new Date(T0), "host1", new Date(T0), new Date(T0 + 2_900), true, null);
+		assertEquals(at(T0 + 2_000), parse(writer(true).eventForUpdate(withExe(SchedulerStatus.COMPLETED, ended), null)).endedAt(),
+				"a given date, in whole seconds");
+	}
+
+	@Test
+	public void theComputeHostIsLowercasedAsStored() throws Exception {
+		SimulationJobStatus running = withExe(SchedulerStatus.RUNNING, new SimulationExecutionStatus(new Date(T0), "Node-07.CLUSTER.Example", new Date(T0), null, false, null));
+		assertEquals("node-07.cluster.example", parse(writer(true).eventForUpdate(running, null)).computeHost());
+		assertEquals("node-07.cluster.example", parse(writer(true).eventForInsert(running)).computeHost());
+	}
+
+	@Test
+	public void aLinkageErrorLosesTheEventAndNeverReachesTheStatusWrite() {
+		JobEventWriter w = new JobEventWriter(new JobEventWriter.Settings(true, 30_000L), clock::get, simKey -> job0Tasks,
+				(subject, cause) -> lost.add(subject + ": " + cause), job -> {
+					throw new NoClassDefFoundError("com/fasterxml/jackson/databind/ObjectMapper");
+				});
+		SimulationJobStatus waiting = status(0, 16, SchedulerStatus.WAITING, SimulationMessage.MESSAGE_JOB_WAITING, false, null, new Date(T0));
+		assertNull(w.eventForInsert(waiting), "no event, nothing thrown");
+		assertNull(w.eventForUpdate(status(SchedulerStatus.RUNNING, false, null), null));
+		assertEquals(2, lost.size(), String.valueOf(lost));
+		assertTrue(lost.get(0).contains("NoClassDefFoundError"), lost.get(0));
+	}
+
+	@Test
+	public void aFailedJob0ReadIsReportedOnlyThroughTheLossReporter() {
+		List<Throwable> reported = new ArrayList<>();
+		JobEventWriter w = new JobEventWriter(new JobEventWriter.Settings(true, 30_000L), clock::get,
+				simKey -> {
+					throw new org.vcell.util.DataAccessException("ORA-03113: end-of-file on communication channel");
+				},
+				(subject, cause) -> reported.add(cause));
+		for (int task = 0; task < 5; task++) {
+			SimulationJobStatus job1 = status(1, task << 4, SchedulerStatus.WAITING, SimulationMessage.MESSAGE_JOB_WAITING, false, null, new Date(T0));
+			assertNull(w.eventForInsert(job1));
+		}
+		assertEquals(5, reported.size(), "each loss goes to the (rate-limited) loss log, nothing else");
+		assertTrue(reported.stream().allMatch(t -> t instanceof org.vcell.util.DataAccessException));
 	}
 }
