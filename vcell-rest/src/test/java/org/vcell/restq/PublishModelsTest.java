@@ -399,6 +399,17 @@ public class PublishModelsTest {
         return errors;
     }
 
+    /** A caller without publicationEditors is refused with 403 (PermissionException), and nothing changes. */
+    @Test
+    public void aNonCuratorIsForbidden() throws Exception {
+        Doc bm = document(Kind.BIOMODEL, Prepared.ARCHIVED_PUBLIC);
+        KeyValue pub = publication(bm);
+        TestEndpointUtils.mapApiClientToNagios(TestEndpointUtils.createAuthenticatedAPIClient(keycloakClient, testPort, TestOIDCUsers.bob));
+        RequestSpecification bob = given().filter(RESPONSES_MATCH_THE_SPEC).auth().oauth2(keycloakClient.getAccessToken(TestOIDCUsers.bob.name()));
+        publishV1(bob, pub).then().statusCode(403).body("message", containsString("does not have permission to publish"));
+        assertUnchanged(bm, VersionFlag.Archived, 0);
+    }
+
     @Test
     public void anUnknownPublicationIsNotFound() throws Exception {
         curator().contentType(ContentType.JSON).body("{\"biomodelKeys\":[]}")

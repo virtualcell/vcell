@@ -286,8 +286,7 @@ public class PublicationApiTest {
             bobPubAPI.publishBioModels(pubKey, null);
             Assertions.fail("Expected ApiException for unauthorized user");
         } catch (ApiException e) {
-            Assertions.assertTrue(e.getCode() == 403 || e.getCode() == 500,
-                    "Expected 403 or 500 error, got " + e.getCode());
+            Assertions.assertEquals(403, e.getCode(), "a caller without publicationEditors");
         }
 
         // Cleanup

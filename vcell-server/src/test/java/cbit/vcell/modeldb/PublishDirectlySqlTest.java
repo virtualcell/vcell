@@ -49,6 +49,9 @@ public class PublishDirectlySqlTest {
 	private static final int PUBLISHED = VersionFlag.Published.getIntValue();
 	private static final int PUBLIC = 0;
 	private static final int PRIVATE = 1;
+	/** A group id above 2^31-1 whose low 32 bits are 0: read as an int it would be 0, "public". */
+	private static final long BIG_GROUP = 4294967296L;
+	private static final long OWNER = 101;
 
 	private static GenericContainer<?> oracle;
 	private static PostgreSQLContainer<?> postgres;
@@ -96,7 +99,7 @@ public class PublishDirectlySqlTest {
 		try (Statement stmt = con.createStatement()) {
 			for (String table : new String[]{"vc_biomodel", "vc_mathmodel"}) {
 				stmt.executeUpdate("CREATE TABLE " + table + " (id " + keyType + " PRIMARY KEY, name " + nameType
-						+ " NOT NULL, privacy " + keyType + " NOT NULL, versionFlag " + keyType + " NOT NULL)");
+						+ " NOT NULL, ownerRef " + keyType + " NOT NULL, privacy " + keyType + " NOT NULL, versionFlag " + keyType + " NOT NULL)");
 			}
 			stmt.executeUpdate("CREATE TABLE vc_biomodelxml (id " + keyType + " PRIMARY KEY, biomodelRef " + keyType + " NOT NULL)");
 			stmt.executeUpdate("CREATE TABLE vc_mathmodelxml (id " + keyType + " PRIMARY KEY, mathmodelRef " + keyType + " NOT NULL)");
@@ -126,13 +129,16 @@ public class PublishDirectlySqlTest {
 		version(con, "vc_biomodel", 22, PRIVATE, ARCHIVED);
 		version(con, "vc_biomodel", 23, 9001, ARCHIVED);
 		version(con, "vc_biomodel", 24, PUBLIC, ARCHIVED);
+		version(con, "vc_biomodel", 25, BIG_GROUP, ARCHIVED);
 		version(con, "vc_mathmodel", 21, PUBLIC, ARCHIVED);
-		publication(con, 2, new long[]{21, 22, 23, 24}, new long[0]);
+		publication(con, 2, new long[]{21, 22, 23, 24, 25}, new long[0]);
 		con.commit();
 
 		assertRefused(con, "2", keys("24", "21"), keys(), "\"v21\" (21) is not archived");
 		assertRefused(con, "2", keys("24", "22"), keys(), "\"v22\" (22) is not public");
 		assertRefused(con, "2", keys("24", "23"), keys(), "\"v23\" (23) is not public");
+		// a group id above 2^31-1 (ids come from the key sequence); read as an int it would wrap to 0, "public"
+		assertRefused(con, "2", keys("24", "25"), keys(), "\"v25\" (25) is not public");
 		assertRefused(con, "2", keys("24"), keys("21"), "MathModel 21 is not linked to publication 2");
 		assertRefused(con, "2", keys("24", "11"), keys(), "BioModel 11 is not linked to publication 2");
 		assertRefused(con, "2", keys("24", "99999999999999999999"), keys(), "BioModel 99999999999999999999 is not linked to publication 2");
@@ -140,6 +146,7 @@ public class PublishDirectlySqlTest {
 		assertVersion(con, "vc_biomodel", 22, PRIVATE, ARCHIVED, 1);
 		assertVersion(con, "vc_biomodel", 23, 9001, ARCHIVED, 1);
 		assertVersion(con, "vc_biomodel", 24, PUBLIC, ARCHIVED, 1);
+		assertVersion(con, "vc_biomodel", 25, BIG_GROUP, ARCHIVED, 1);
 		assertVersion(con, "vc_mathmodel", 21, PUBLIC, ARCHIVED, 1);
 
 		assertThrows(ObjectNotFoundException.class, () -> DbDriver.publishVersions(con, new KeyValue("99"), keys("24"), keys()));
@@ -154,6 +161,34 @@ public class PublishDirectlySqlTest {
 		assertEquals(1, publishUpdate(con, "vc_biomodel", 12), "already published: repeatable");
 		con.rollback();
 		assertTrue(DbDriver.publishVersionSql(BioModelTable.table).endsWith("IN (?, ?)"), "bind parameters");
+
+		checkSharingUnlessPublished(con);
+	}
+
+	/**
+	 * {@link DbDriver#updatePrivacyUnlessPublished}, the final write of the RPC sharing calls: a version published
+	 * since {@code permissionInit} read it keeps its privacy (0 rows), as does another owner's; otherwise the group id
+	 * is written, including one above int range.
+	 */
+	private static void checkSharingUnlessPublished(Connection con) throws SQLException {
+		org.vcell.util.document.User owner = new org.vcell.util.document.User("owner", new KeyValue(String.valueOf(OWNER)));
+		org.vcell.util.document.User other = new org.vcell.util.document.User("other", new KeyValue("102"));
+		version(con, "vc_biomodel", 31, PUBLIC, PUBLISHED);
+		version(con, "vc_biomodel", 32, PUBLIC, ARCHIVED);
+		version(con, "vc_mathmodel", 31, PRIVATE, CURRENT);
+		con.commit();
+		assertEquals(0, DbDriver.updatePrivacyUnlessPublished(con, owner, BioModelTable.table, new KeyValue("31"),
+				java.math.BigDecimal.valueOf(PRIVATE)), "published: privacy not changed");
+		assertEquals(0, DbDriver.updatePrivacyUnlessPublished(con, other, BioModelTable.table, new KeyValue("32"),
+				java.math.BigDecimal.valueOf(PRIVATE)), "another owner's: not changed");
+		assertEquals(1, DbDriver.updatePrivacyUnlessPublished(con, owner, BioModelTable.table, new KeyValue("32"),
+				java.math.BigDecimal.valueOf(BIG_GROUP)), "archived: a group id above int range is written");
+		assertEquals(1, DbDriver.updatePrivacyUnlessPublished(con, owner, MathModelTable.table, new KeyValue("31"),
+				java.math.BigDecimal.valueOf(PUBLIC)), "current: made public");
+		con.commit();
+		assertVersion(con, "vc_biomodel", 31, PUBLIC, PUBLISHED, 1);
+		assertVersion(con, "vc_biomodel", 32, BIG_GROUP, ARCHIVED, 1);
+		assertVersion(con, "vc_mathmodel", 31, PUBLIC, CURRENT, 1);
 	}
 
 	private static KeyValue[] keys(String... keys) {
@@ -164,12 +199,13 @@ public class PublishDirectlySqlTest {
 
 	private static int nextId = 100000;
 
-	private static void version(Connection con, String table, long key, int privacy, int flag) throws SQLException {
-		try (PreparedStatement ps = con.prepareStatement("INSERT INTO " + table + " VALUES (?, ?, ?, ?)")) {
+	private static void version(Connection con, String table, long key, long privacy, int flag) throws SQLException {
+		try (PreparedStatement ps = con.prepareStatement("INSERT INTO " + table + " VALUES (?, ?, ?, ?, ?)")) {
 			ps.setLong(1, key);
 			ps.setString(2, "v" + key);
-			ps.setInt(3, privacy);
-			ps.setInt(4, flag);
+			ps.setLong(3, OWNER);
+			ps.setLong(4, privacy);
+			ps.setInt(5, flag);
 			ps.executeUpdate();
 		}
 		String xmlTable = table + "xml";
@@ -217,12 +253,12 @@ public class PublishDirectlySqlTest {
 				PUBLISHED, key, PUBLIC, ARCHIVED, PUBLISHED);
 	}
 
-	private static void assertVersion(Connection con, String table, long key, int privacy, int flag, int cachedRows) throws SQLException {
+	private static void assertVersion(Connection con, String table, long key, long privacy, int flag, int cachedRows) throws SQLException {
 		try (PreparedStatement ps = con.prepareStatement("SELECT privacy, versionFlag FROM " + table + " WHERE id = ?")) {
 			ps.setLong(1, key);
 			try (ResultSet rs = ps.executeQuery()) {
 				assertTrue(rs.next(), table + " " + key);
-				assertEquals(privacy, rs.getInt(1), table + " " + key + " privacy");
+				assertEquals(privacy, rs.getLong(1), table + " " + key + " privacy");
 				assertEquals(flag, rs.getInt(2), table + " " + key + " versionFlag");
 			}
 		}
