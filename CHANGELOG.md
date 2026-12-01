@@ -79,7 +79,7 @@ server. Desktop users should see no change.
 - Database: the indexes the new code reads were recorded as applied to the shared database on 2026-12-01. Prod
   already had equivalents of all but one, and only `SIMJOB_SUBMIT_ID` on `vc_simulationjob(submitDate, id)`, used by
   the job queries, was created. The index declarations in `SQLCreateAllTables` and `init.sql` use prod's names. No
-  schema change ships in this release. (#2315, #2317, #TBD)
+  schema change ships in this release. (#2315, #2317, #2332)
 
 ### Changed (build and CI)
 - Spectral: `run-requests` and `run-status` are nouns, not verbs, and the named action `…/runs/{runId}/stop` is
@@ -87,7 +87,7 @@ server. Desktop users should see no change.
 - Docs: review rounds 4 and 5 of the API v2 migration (corrections, decisions and closing records) across the
   migration plan, run-control design, style guide, manifest, RPC inventory and `database-design-patterns.md`,
   including the decisions on `AccessPolicy` as its own step, run identity, cached VCML, immutable saved versions and
-  child simulations, and a repaired DDL runbook. (#2312, #2318, #2320, #2322, #2323, #2325, #2327, #2329, #TBD)
+  child simulations, and a repaired DDL runbook. (#2312, #2318, #2320, #2322, #2323, #2325, #2327, #2329, #2332)
 
 ### Notes for API consumers
 - No `/api/v1/` schema changes in this build. v1 behaviour changes for child simulations: status, stop and export of a
