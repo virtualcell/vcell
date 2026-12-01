@@ -1,6 +1,7 @@
 package org.vcell.api.server;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -121,6 +122,19 @@ public class AsynchMessageManagerV2PollTest {
         assertEquals(List.of("resync", "v0 job event", "v2 job event 1001"), order,
                 "resync first; v0's job events still delivered in a v2 session");
         assertEquals(3L, scheduledDelays.get(scheduledDelays.size() - 1), "nothing more waiting: the usual 3 s");
+    }
+
+    /**
+     * Second-pass review of #2365, 7: should the session go back to RPC, the v1 export-status poll asks from before the
+     * events the v2 log had not delivered yet (its settle window, 5 s), not from the time of the last poll.
+     */
+    @Test
+    public void aV2PollLeavesTheV1ExportCursorBeforeTheSettleWindow() {
+        AsynchMessageManager amm = pollingManager();
+        v2.pages.add(new EventPage(List.of(), "head", false));
+        long before = java.time.Instant.now().getEpochSecond();
+        amm.poll();
+        assertTrue(amm.v1ExportStatusSince() <= before - 5, "at least the settle window earlier");
     }
 
     @Test

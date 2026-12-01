@@ -216,6 +216,52 @@ public class V2EventSessionTest {
                 "a v0-only broadcast is shown");
     }
 
+    /**
+     * Second-pass review of #2365, 5: broadcast texts are remembered for a short window, not only the last one. One text
+     * sent both ways with another in between shows once; a deliberate repeat after the window shows.
+     */
+    @Test
+    public void broadcastsAreDeDuplicatedWithinAWindow() {
+        java.util.concurrent.atomic.AtomicLong nanos = new java.util.concurrent.atomic.AtomicLong(0);
+        session.setNanoClock(nanos::get);
+        assertEquals(2, session.merge(new MessageEvent[]{broadcast("A"), broadcast("B")}, List.of()).length);
+        assertEquals(0, session.merge(new MessageEvent[0], List.of(broadcast("A"), broadcast("B"))).length,
+                "the same two by the other feed, interleaved");
+        nanos.addAndGet(java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(V2EventSession.BROADCAST_WINDOW_MILLIS) + 1);
+        assertEquals(1, session.merge(new MessageEvent[]{broadcast("A")}, List.of()).length, "a deliberate repeat later shows");
+    }
+
+    @Test
+    public void onlyTheLastFewBroadcastsAreRemembered() {
+        for (int i = 0; i <= V2EventSession.REMEMBERED_BROADCASTS; i++) {
+            session.merge(new MessageEvent[]{broadcast("text " + i)}, List.of());
+        }
+        assertEquals(1, session.merge(new MessageEvent[]{broadcast("text 0")}, List.of()).length, "the oldest was forgotten");
+    }
+
+    /** Second-pass review of #2365, 5: an announcement cleared and set again with the same text is shown again. */
+    @Test
+    public void theSameTextAfterAClearIsShownAgain() {
+        assertEquals(1, session.merge(new MessageEvent[0], List.of(broadcast("maintenance"))).length);
+        assertEquals(1, session.merge(new MessageEvent[0],
+                List.of(V2EventSession.ANNOUNCEMENT_CLEARED, broadcast("maintenance"))).length, "the marker itself is not delivered");
+    }
+
+    /**
+     * Second-pass review of #2365, 7: completions delivered over RPC (v1 export status) are remembered, so a switch to
+     * v2 does not prompt again; completions v2 delivered are not delivered again over RPC after a switch back; an RPC
+     * session otherwise delivers what it read, as before.
+     */
+    @Test
+    public void exportCompletionsAreDeliveredOnceAcrossSessionSwitches() {
+        assertEquals(1, session.rpcSessionEvents(new MessageEvent[]{exportDone(21L)}).length);
+        assertEquals(0, session.merge(new MessageEvent[0], List.of(exportDone(21L))).length, "RPC to v2: not again");
+        assertEquals(1, session.merge(new MessageEvent[0], List.of(exportDone(22L))).length);
+        assertEquals(0, session.rpcSessionEvents(new MessageEvent[]{exportDone(22L)}).length, "v2 to RPC: not again");
+        assertEquals(1, session.rpcSessionEvents(new MessageEvent[]{exportDone(21L)}).length,
+                "an RPC session's own repeat is delivered as before 8b");
+    }
+
     /** Review of #2365, risk 4: an export's completion prompts one download, however often a feed brings it. */
     @Test
     public void anExportCompletionIsDeliveredOncePerExportJob() {

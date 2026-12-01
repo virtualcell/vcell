@@ -1,6 +1,10 @@
 package org.vcell.api.server;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +18,7 @@ import org.vcell.restclient.ApiException;
 import org.vcell.util.document.User;
 
 import cbit.rmi.event.ExportEvent;
+import cbit.rmi.event.MessageData;
 import cbit.rmi.event.MessageEvent;
 import cbit.rmi.event.SimulationJobStatusEvent;
 import cbit.rmi.event.VCellMessageEvent;
@@ -33,10 +38,12 @@ import cbit.vcell.server.SimulationController;
  *   switch {@code vcell.eventlog.enabled}); v0's keep a session's statuses moving where it does not. Applying one
  *   change twice is harmless: {@code SimulationStatus.updateFromJobEvent} ignores an older or superseded event, and
  *   {@code ClientJobManager} announces each failure once.</li>
- *   <li><b>Broadcasts from both are shown</b> until the old broadcast sender is retired, but a broadcast whose text is
- *   the one shown last is not shown again, so one announcement sent both ways pops up once.</li>
+ *   <li><b>Broadcasts from both are shown</b> until the old broadcast sender is retired, but a text shown in the last
+ *   {@value #BROADCAST_WINDOW_MILLIS} ms (of the last {@value #REMEMBERED_BROADCASTS} shown) is not shown again, so one
+ *   announcement sent both ways pops up once. A deliberate repeat after the window shows, and so does a text set again
+ *   after the announcement was cleared.</li>
  *   <li><b>An export's completion is delivered once</b> per export job (the download prompt), whichever feed brings it,
- *   also if a feed replays it.</li>
+ *   also if a feed replays it, and across a switch between v2 and RPC sessions ({@link #rpcSessionEvents}).</li>
  * </ul>
  *
  * <p><b>One feed per user, only while the session uses v2.</b> The cursor survives reconnects of the same user that stay
@@ -65,13 +72,45 @@ final class V2EventSession {
     private V2EventFeed feed = null;
     private String feedUser = null;
     private int consecutiveFailures = 0;
-    private String lastBroadcastText = null;
+    /** Broadcast texts remembered for de-duplication: at most this many ... */
+    static final int REMEMBERED_BROADCASTS = 10;
+    /** ... shown at most this long ago (the two feeds deliver one announcement seconds apart). */
+    static final long BROADCAST_WINDOW_MILLIS = 120_000;
+
+    /** A broadcast shown, with when (monotonic clock). */
+    private record Shown(String text, long nanos) {
+    }
+
+    private final Deque<Shown> recentBroadcasts = new ArrayDeque<>();
+    private LongSupplier nanoClock = System::nanoTime;
+
+    /**
+     * Export completions delivered, by export job id: true if a v2 session delivered it. A session merges against all
+     * of them; an RPC session drops only those a v2 session delivered (after a v2 to RPC switch), so it is otherwise
+     * unchanged.
+     */
     private final Map<Long, Boolean> completedExports = new LinkedHashMap<>() {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Long, Boolean> eldest) {
             return size() > REMEMBERED_EXPORTS;
         }
     };
+
+    /**
+     * Seconds before "now" that the v1 {@code /export/status} poll starts from after a v2 session: the v2 log delivers
+     * events only after the server's settle window (5 s, §3.8), so events of the last seconds of the v2 session were not
+     * delivered yet; this covers the window, with margin for the client's and export pod's clocks.
+     */
+    static final long V1_EXPORT_STATUS_OVERLAP_SECONDS = 10;
+
+    /** Marks, in one poll's events, where the announcement was cleared (never delivered). */
+    static final MessageEvent ANNOUNCEMENT_CLEARED = new VCellMessageEvent(V2EventSession.class, "announcement-cleared",
+            new MessageData(""), -1, null);
+
+    /** Tests: the monotonic clock (nanoseconds) of the broadcast window. */
+    synchronized void setNanoClock(LongSupplier nanoClock) {
+        this.nanoClock = nanoClock;
+    }
 
     /**
      * The facade whose v2 calls the session's events are read through, or null when the session reads v0 events: a
@@ -113,6 +152,11 @@ final class V2EventSession {
                 public void resync() {
                     resync[0] = true;
                 }
+
+                @Override
+                public void announcementCleared() {
+                    events.add(ANNOUNCEMENT_CLEARED);
+                }
             });
             consecutiveFailures = 0;
             if (events.stream().anyMatch(e -> e instanceof SimulationJobStatusEvent)) {
@@ -143,20 +187,64 @@ final class V2EventSession {
         }
         all.addAll(v2Events);
         for (MessageEvent event : all) {
+            if (event == ANNOUNCEMENT_CLEARED) {
+                recentBroadcasts.clear();   // the same text set again is a new announcement
+                continue;
+            }
             if (event instanceof VCellMessageEvent broadcast
                     && broadcast.getEventTypeID() == VCellMessageEvent.VCELL_MESSAGEEVENT_TYPE_BROADCAST) {
                 String text = broadcast.getMessageData() == null ? null : Objects.toString(broadcast.getMessageData().getData(), null);
-                if (text != null && text.equals(lastBroadcastText)) {
+                if (text != null && shownRecently(text)) {
                     continue;
                 }
-                lastBroadcastText = text;
+                remember(text);
             } else if (event instanceof ExportEvent export && export.getEventType() == ExportProgressType.EXPORT_COMPLETE) {
-                if (completedExports.put(export.getJobID(), Boolean.TRUE) != null) {
+                if (completedExports.containsKey(export.getJobID())) {
                     continue;
                 }
+                completedExports.put(export.getJobID(), Boolean.TRUE);
             }
             merged.add(event);
         }
         return merged.toArray(new MessageEvent[0]);
+    }
+
+    /**
+     * An RPC session's events (v0 and v1 {@code /export/status}), as delivered before 8b, except an export completion a
+     * v2 session of this connection already delivered (a v2 to RPC switch re-reads the last seconds). Each completion
+     * delivered here is recorded, so a later switch to v2 does not prompt for it again.
+     */
+    synchronized MessageEvent[] rpcSessionEvents(MessageEvent[] events) {
+        if (events == null) {
+            return null;
+        }
+        List<MessageEvent> kept = new ArrayList<>();
+        for (MessageEvent event : events) {
+            if (event instanceof ExportEvent export && export.getEventType() == ExportProgressType.EXPORT_COMPLETE) {
+                if (Boolean.TRUE.equals(completedExports.get(export.getJobID()))) {
+                    continue;
+                }
+                completedExports.putIfAbsent(export.getJobID(), Boolean.FALSE);
+            }
+            kept.add(event);
+        }
+        return kept.toArray(new MessageEvent[0]);
+    }
+
+    private boolean shownRecently(String text) {
+        long now = nanoClock.getAsLong();
+        long window = TimeUnit.MILLISECONDS.toNanos(BROADCAST_WINDOW_MILLIS);
+        recentBroadcasts.removeIf(shown -> now - shown.nanos() > window);
+        return recentBroadcasts.stream().anyMatch(shown -> shown.text().equals(text));
+    }
+
+    private void remember(String text) {
+        if (text == null) {
+            return;
+        }
+        recentBroadcasts.addLast(new Shown(text, nanoClock.getAsLong()));
+        while (recentBroadcasts.size() > REMEMBERED_BROADCASTS) {
+            recentBroadcasts.removeFirst();
+        }
     }
 }

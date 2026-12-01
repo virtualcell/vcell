@@ -93,6 +93,11 @@ public AsynchMessageManager(ClientServerManager csm) {
 	this.clientServerManager = csm;
 }
 
+/** Tests: the time (epoch seconds) the next v1 export-status poll asks from. */
+long v1ExportStatusSince() {
+	return lastPollEpochSecond;
+}
+
 /** Tests: polls are scheduled on this executor. */
 AsynchMessageManager(ClientServerManager csm, ScheduledExecutorService executorService) {
 	this.clientServerManager = csm;
@@ -172,12 +177,14 @@ void poll( )  {
 				if (v2.more()) {
 					nextPollSeconds = 0;   // hasMore: ask again at once
 				}
-				lastPollEpochSecond = Instant.now().getEpochSecond();
+				// should the session go back to RPC, v1 export status starts before the events v2 has not delivered yet
+				// (its settle window); a completion read twice is dropped (V2EventSession.rpcSessionEvents)
+				lastPollEpochSecond = Instant.now().getEpochSecond() - V2EventSession.V1_EXPORT_STATUS_OVERLAP_SECONDS;
 			} else try{
 				v2Events.reset();   // not a v2 session (now): a later v2 session starts at the head
 				List<org.vcell.restclient.model.ExportEvent> setOfExports = clientServerManager.getVCellApiClient().getExportApi().exportStatus(lastPollEpochSecond);
 				List<ExportEvent> exportEvents = setOfExports.stream().map(DtoModelTransforms::dtoToExportEvent).toList();
-				queuedEvents = Stream.concat(exportEvents.stream(), Stream.of(queuedEvents)).toArray(MessageEvent[]::new);
+				queuedEvents = v2Events.rpcSessionEvents(Stream.concat(exportEvents.stream(), Stream.of(queuedEvents)).toArray(MessageEvent[]::new));
 				lastPollEpochSecond = Instant.now().getEpochSecond();
 			} catch (ApiException ex){
 				throw ExceptionHandler.getProperException(ex);
