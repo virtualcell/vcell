@@ -14,6 +14,11 @@ info:
 servers:
 - url: https://vcell.cam.uchc.edu
 tags:
+- description: "BioModels: saved biological model documents, their curation state\
+    \ and settings."
+  name: BioModels
+- description: "MathModels: saved math model documents, their curation state and settings."
+  name: MathModels
 - description: "Simulations: start and stop runs, follow them, and list their jobs."
   name: Simulations
 - description: The signed-in user's account and own settings.
@@ -2639,6 +2644,166 @@ paths:
       tags:
       - Admin
       x-accepts: application/json
+  /api/v2/biomodels/{bioModelId}/curation-status:
+    get:
+      description: "Returns the curation state of this BioModel version: 'current',\
+        \ 'archived' or 'published'. Readable by whoever can read the version: its\
+        \ owner, administrators, members of the group it is shared with, and anyone,\
+        \ without signing in, when it is public. A login with no linked VCell account\
+        \ is treated as anonymous. Anyone else gets 404 (not-found), as for a BioModel\
+        \ that does not exist. A token that is sent but invalid or expired gets 401\
+        \ (not-authenticated)."
+      operationId: getBioModelCurationStatus
+      parameters:
+      - description: The BioModel version.
+        explode: false
+        in: path
+        name: bioModelId
+        required: true
+        schema:
+          example: "201234567"
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurationStatus'
+          description: The version's curation state.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: the BioModel id is not a number\
+            \ (errors[] code invalid-id)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account. (A login with no linked account reads as\
+            \ anonymous.)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such BioModel, or not one the caller\
+            \ can read."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+      security:
+      - openId: []
+      - {}
+      summary: Get a BioModel's curation state
+      tags:
+      - BioModels
+      x-accepts: application/json
+    put:
+      description: "Sets the curation state of this BioModel version. The owner may\
+        \ move it from 'current' to 'archived', which cannot be undone: an archived\
+        \ version is frozen and cannot be deleted. Sending the state the version already\
+        \ has changes nothing and answers 200. Any other change is refused with 409\
+        \ (curation-transition): a step back, and 'published' from any state, because\
+        \ a curator publishes a version through the publication workflow (/api/v1/publications),\
+        \ after its owner has shared it with everyone and archived it. Only the owner\
+        \ may call this: a caller who can read the version but does not own it, administrators\
+        \ included, gets 403 (forbidden); one who cannot read it gets 404 (not-found).\
+        \ Requires a signed-in user with a linked VCell account: anonymous callers\
+        \ get 401 (not-authenticated), a login with no linked account 403 (account-not-linked)."
+      operationId: replaceBioModelCurationStatus
+      parameters:
+      - description: The BioModel version.
+        explode: false
+        in: path
+        name: bioModelId
+        required: true
+        schema:
+          example: "201234567"
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CurationStatus'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurationStatus'
+          description: "The version's curation state, now stored."
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed (errors[] code invalid-id for the\
+            \ BioModel id; required or invalid-value for the state) or bad-request\
+            \ (unreadable body)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: no valid sign-in."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: the caller can read the BioModel but does\
+            \ not own it, or the login is linked to more than one VCell account; or\
+            \ account-not-linked: the login has no linked VCell account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such BioModel, or not one the caller\
+            \ can read."
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem curation-transition: a step back, or 'published';\
+            \ the detail names the allowed step."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request body is not application/json."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+      security:
+      - openId: []
+      summary: Set a BioModel's curation state
+      tags:
+      - BioModels
+      x-content-type: application/json
+      x-accepts: application/json
   /api/v2/biomodels/{bioModelId}/simulation-run-statuses:
     get:
       description: "Returns the run status of every simulation this BioModel version\
@@ -2744,6 +2909,166 @@ paths:
       summary: Get the server's capabilities
       tags:
       - Server
+      x-accepts: application/json
+  /api/v2/mathmodels/{mathModelId}/curation-status:
+    get:
+      description: "Returns the curation state of this MathModel version: 'current',\
+        \ 'archived' or 'published'. Readable by whoever can read the version: its\
+        \ owner, administrators, members of the group it is shared with, and anyone,\
+        \ without signing in, when it is public. A login with no linked VCell account\
+        \ is treated as anonymous. Anyone else gets 404 (not-found), as for a MathModel\
+        \ that does not exist. A token that is sent but invalid or expired gets 401\
+        \ (not-authenticated)."
+      operationId: getMathModelCurationStatus
+      parameters:
+      - description: The MathModel version.
+        explode: false
+        in: path
+        name: mathModelId
+        required: true
+        schema:
+          example: "301234567"
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurationStatus'
+          description: The version's curation state.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: the MathModel id is not a number\
+            \ (errors[] code invalid-id)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account. (A login with no linked account reads as\
+            \ anonymous.)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such MathModel, or not one the caller\
+            \ can read."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+      security:
+      - openId: []
+      - {}
+      summary: Get a MathModel's curation state
+      tags:
+      - MathModels
+      x-accepts: application/json
+    put:
+      description: "Sets the curation state of this MathModel version. The owner may\
+        \ move it from 'current' to 'archived', which cannot be undone: an archived\
+        \ version is frozen and cannot be deleted. Sending the state the version already\
+        \ has changes nothing and answers 200. Any other change is refused with 409\
+        \ (curation-transition): a step back, and 'published' from any state, because\
+        \ a curator publishes a version through the publication workflow (/api/v1/publications),\
+        \ after its owner has shared it with everyone and archived it. Only the owner\
+        \ may call this: a caller who can read the version but does not own it, administrators\
+        \ included, gets 403 (forbidden); one who cannot read it gets 404 (not-found).\
+        \ Requires a signed-in user with a linked VCell account: anonymous callers\
+        \ get 401 (not-authenticated), a login with no linked account 403 (account-not-linked)."
+      operationId: replaceMathModelCurationStatus
+      parameters:
+      - description: The MathModel version.
+        explode: false
+        in: path
+        name: mathModelId
+        required: true
+        schema:
+          example: "301234567"
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CurationStatus'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurationStatus'
+          description: "The version's curation state, now stored."
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed (errors[] code invalid-id for the\
+            \ MathModel id; required or invalid-value for the state) or bad-request\
+            \ (unreadable body)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: no valid sign-in."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: the caller can read the MathModel but does\
+            \ not own it, or the login is linked to more than one VCell account; or\
+            \ account-not-linked: the login has no linked VCell account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such MathModel, or not one the caller\
+            \ can read."
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem curation-transition: a step back, or 'published';\
+            \ the detail names the allowed step."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request body is not application/json."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+      security:
+      - openId: []
+      summary: Set a MathModel's curation state
+      tags:
+      - MathModels
+      x-content-type: application/json
       x-accepts: application/json
   /api/v2/mathmodels/{mathModelId}/simulation-run-statuses:
     get:
@@ -4095,6 +4420,33 @@ components:
       - swarmSize
       - tolerance
       type: string
+    CurationState:
+      description: "The curation state of a document version: 'current' (editable\
+        \ history), 'archived' (frozen by its owner, cannot be deleted) or 'published'\
+        \ (archived and published by a curator through the publication workflow).\
+        \ The owner can only archive; 'published' is never accepted in a request.\
+        \ A client must accept values it does not know."
+      enum:
+      - current
+      - archived
+      - published
+      type: string
+    CurationStatus:
+      description: "The curation state of a document version. A replace with the current\
+        \ state changes nothing; the owner may move 'current' to 'archived', which\
+        \ cannot be undone. Any other change, including to 'published', is refused\
+        \ with the problem type curation-transition."
+      example:
+        state: state
+      properties:
+        state:
+          allOf:
+          - $ref: '#/components/schemas/CurationState'
+          description: The version's curation state.
+          type: string
+      required:
+      - state
+      type: object
     Curve:
       discriminator:
         mapping:

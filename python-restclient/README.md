@@ -102,6 +102,8 @@ Class | Method | HTTP request | Description
 ------------ | ------------- | ------------- | -------------
 *AdminApi* | [**list_simulation_jobs**](docs/AdminApi.md#list_simulation_jobs) | **GET** /api/v2/admin/simulation-jobs | List all users&#39; simulation jobs
 *AdminResourceApi* | [**get_usage**](docs/AdminResourceApi.md#get_usage) | **GET** /api/v1/admin/usage | Get usage summary
+*BioModelsApi* | [**get_bio_model_curation_status**](docs/BioModelsApi.md#get_bio_model_curation_status) | **GET** /api/v2/biomodels/{bioModelId}/curation-status | Get a BioModel&#39;s curation state
+*BioModelsApi* | [**replace_bio_model_curation_status**](docs/BioModelsApi.md#replace_bio_model_curation_status) | **PUT** /api/v2/biomodels/{bioModelId}/curation-status | Set a BioModel&#39;s curation state
 *BioModelResourceApi* | [**delete_bio_model**](docs/BioModelResourceApi.md#delete_bio_model) | **DELETE** /api/v1/bioModel/{bioModelID} | Delete the BioModel from VCell&#39;s database.
 *BioModelResourceApi* | [**get_bio_model**](docs/BioModelResourceApi.md#get_bio_model) | **GET** /api/v1/bioModel/{bioModelID} | Get BioModel.
 *BioModelResourceApi* | [**get_bio_model_summaries**](docs/BioModelResourceApi.md#get_bio_model_summaries) | **GET** /api/v1/bioModel/summaries | Return BioModel summaries.
@@ -125,6 +127,8 @@ Class | Method | HTTP request | Description
 *GeometryResourceApi* | [**get_geometry_vcml**](docs/GeometryResourceApi.md#get_geometry_vcml) | **GET** /api/v1/geometry/{id} | 
 *GeometryResourceApi* | [**save_geometry**](docs/GeometryResourceApi.md#save_geometry) | **POST** /api/v1/geometry | 
 *HelloWorldApi* | [**get_hello_world**](docs/HelloWorldApi.md#get_hello_world) | **GET** /api/v1/helloworld | Get hello world message.
+*MathModelsApi* | [**get_math_model_curation_status**](docs/MathModelsApi.md#get_math_model_curation_status) | **GET** /api/v2/mathmodels/{mathModelId}/curation-status | Get a MathModel&#39;s curation state
+*MathModelsApi* | [**replace_math_model_curation_status**](docs/MathModelsApi.md#replace_math_model_curation_status) | **PUT** /api/v2/mathmodels/{mathModelId}/curation-status | Set a MathModel&#39;s curation state
 *MathModelResourceApi* | [**delete_math_model**](docs/MathModelResourceApi.md#delete_math_model) | **DELETE** /api/v1/mathModel/{id} | 
 *MathModelResourceApi* | [**get_summaries**](docs/MathModelResourceApi.md#get_summaries) | **GET** /api/v1/mathModel/summaries | 
 *MathModelResourceApi* | [**get_summary**](docs/MathModelResourceApi.md#get_summary) | **GET** /api/v1/mathModel/summary/{id} | 
@@ -194,6 +198,8 @@ Class | Method | HTTP request | Description
  - [CopasiOptimizationParameter](docs/CopasiOptimizationParameter.md)
  - [CopasiOptimizationParameterDataType](docs/CopasiOptimizationParameterDataType.md)
  - [CopasiOptimizationParameterParamType](docs/CopasiOptimizationParameterParamType.md)
+ - [CurationState](docs/CurationState.md)
+ - [CurationStatus](docs/CurationStatus.md)
  - [Curve](docs/Curve.md)
  - [CurveSelectionInfo](docs/CurveSelectionInfo.md)
  - [DataIdentifier](docs/DataIdentifier.md)

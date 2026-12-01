@@ -30,6 +30,8 @@ from vcell_client.models.copasi_optimization_method_optimization_method_type imp
 from vcell_client.models.copasi_optimization_parameter import CopasiOptimizationParameter
 from vcell_client.models.copasi_optimization_parameter_data_type import CopasiOptimizationParameterDataType
 from vcell_client.models.copasi_optimization_parameter_param_type import CopasiOptimizationParameterParamType
+from vcell_client.models.curation_state import CurationState
+from vcell_client.models.curation_status import CurationStatus
 from vcell_client.models.curve import Curve
 from vcell_client.models.curve_selection_info import CurveSelectionInfo
 from vcell_client.models.data_identifier import DataIdentifier

@@ -8,6 +8,8 @@ api/admin.serviceInterface.ts
 api/api.ts
 api/bio-model-resource.service.ts
 api/bio-model-resource.serviceInterface.ts
+api/bio-models.service.ts
+api/bio-models.serviceInterface.ts
 api/export-resource.service.ts
 api/export-resource.serviceInterface.ts
 api/field-data-resource.service.ts
@@ -18,6 +20,8 @@ api/hello-world.service.ts
 api/hello-world.serviceInterface.ts
 api/math-model-resource.service.ts
 api/math-model-resource.serviceInterface.ts
+api/math-models.service.ts
+api/math-models.serviceInterface.ts
 api/optimization-resource.service.ts
 api/optimization-resource.serviceInterface.ts
 api/publication-resource.service.ts
@@ -60,6 +64,8 @@ model/copasi-optimization-method.ts
 model/copasi-optimization-parameter-data-type.ts
 model/copasi-optimization-parameter-param-type.ts
 model/copasi-optimization-parameter.ts
+model/curation-state.ts
+model/curation-status.ts
 model/curve-selection-info.ts
 model/curve.ts
 model/data-identifier.ts

@@ -12,6 +12,7 @@ docs/BioModel.md
 docs/BioModelChildSummary.md
 docs/BioModelResourceApi.md
 docs/BioModelSummary.md
+docs/BioModelsApi.md
 docs/BiomodelRef.md
 docs/Capabilities.md
 docs/CompositeCurve.md
@@ -22,6 +23,8 @@ docs/CopasiOptimizationMethodOptimizationMethodType.md
 docs/CopasiOptimizationParameter.md
 docs/CopasiOptimizationParameterDataType.md
 docs/CopasiOptimizationParameterParamType.md
+docs/CurationState.md
+docs/CurationStatus.md
 docs/Curve.md
 docs/CurveSelectionInfo.md
 docs/DataIdentifier.md
@@ -57,6 +60,7 @@ docs/JobState.md
 docs/MathModelChildSummary.md
 docs/MathModelResourceApi.md
 docs/MathModelSummary.md
+docs/MathModelsApi.md
 docs/MathType.md
 docs/MathmodelRef.md
 docs/ModelType.md
@@ -136,10 +140,14 @@ docs/VcelloptStatus.md
 docs/VersionRep.md
 test/__init__.py
 test/test_admin_api.py
+test/test_bio_models_api.py
 test/test_capabilities.py
+test/test_curation_state.py
+test/test_curation_status.py
 test/test_document_link.py
 test/test_field_error.py
 test/test_job_state.py
+test/test_math_models_api.py
 test/test_preference.py
 test/test_preferences.py
 test/test_problem.py
@@ -162,11 +170,13 @@ vcell_client/api/__init__.py
 vcell_client/api/admin_api.py
 vcell_client/api/admin_resource_api.py
 vcell_client/api/bio_model_resource_api.py
+vcell_client/api/bio_models_api.py
 vcell_client/api/export_resource_api.py
 vcell_client/api/field_data_resource_api.py
 vcell_client/api/geometry_resource_api.py
 vcell_client/api/hello_world_api.py
 vcell_client/api/math_model_resource_api.py
+vcell_client/api/math_models_api.py
 vcell_client/api/optimization_resource_api.py
 vcell_client/api/publication_resource_api.py
 vcell_client/api/server_api.py
@@ -200,6 +210,8 @@ vcell_client/models/copasi_optimization_method_optimization_method_type.py
 vcell_client/models/copasi_optimization_parameter.py
 vcell_client/models/copasi_optimization_parameter_data_type.py
 vcell_client/models/copasi_optimization_parameter_param_type.py
+vcell_client/models/curation_state.py
+vcell_client/models/curation_status.py
 vcell_client/models/curve.py
 vcell_client/models/curve_selection_info.py
 vcell_client/models/data_identifier.py
