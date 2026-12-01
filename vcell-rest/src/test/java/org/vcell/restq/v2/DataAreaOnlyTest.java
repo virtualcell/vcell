@@ -40,8 +40,9 @@ public class DataAreaOnlyTest {
 
     @Test
     public void letsTheDataAreaThrough() {
-        // no data endpoint exists yet: the path passes the gate and finds no route
-        AreaSwitchSupport.assertAllowed("/api/v2/data/simulations/1/jobs/0/info", "data", "data", metrics).statusCode(404);
+        // the path passes the gate and reaches the endpoint, which answers that simulation 1 does not exist
+        AreaSwitchSupport.assertAllowed("/api/v2/data/simulations/1/jobs/0/info", "data", "data", metrics).statusCode(404)
+                .body("type", org.hamcrest.Matchers.equalTo(org.vcell.api.dto.problem.ProblemType.NOT_FOUND.type()));
     }
 
     @Test

@@ -37,6 +37,9 @@ from vcell_client.models.curation_status import CurationStatus
 from vcell_client.models.curve import Curve
 from vcell_client.models.curve_selection_info import CurveSelectionInfo
 from vcell_client.models.data_identifier import DataIdentifier
+from vcell_client.models.dataset_info import DatasetInfo
+from vcell_client.models.dataset_outputs import DatasetOutputs
+from vcell_client.models.dataset_variable import DatasetVariable
 from vcell_client.models.detailed_state import DetailedState
 from vcell_client.models.document_geometries import DocumentGeometries
 from vcell_client.models.document_geometry import DocumentGeometry
@@ -58,6 +61,7 @@ from vcell_client.models.field_data_saved_results import FieldDataSavedResults
 from vcell_client.models.field_data_shape import FieldDataShape
 from vcell_client.models.field_error import FieldError
 from vcell_client.models.function_category import FunctionCategory
+from vcell_client.models.function_origin import FunctionOrigin
 from vcell_client.models.geometry_mode import GeometryMode
 from vcell_client.models.geometry_spec_dto import GeometrySpecDTO
 from vcell_client.models.geometry_summary import GeometrySummary
@@ -94,6 +98,7 @@ from vcell_client.models.reference_variable import ReferenceVariable
 from vcell_client.models.reference_variable_reference_variable_type import ReferenceVariableReferenceVariableType
 from vcell_client.models.referencing_document import ReferencingDocument
 from vcell_client.models.referencing_document_page import ReferencingDocumentPage
+from vcell_client.models.results_format import ResultsFormat
 from vcell_client.models.run_request_kind import RunRequestKind
 from vcell_client.models.run_request_state import RunRequestState
 from vcell_client.models.specialclaim import SPECIALCLAIM
@@ -135,6 +140,7 @@ from vcell_client.models.vc_info_container_summary import VCInfoContainerSummary
 from vcell_client.models.vc_simulation_identifier import VCSimulationIdentifier
 from vcell_client.models.v_cell_http_error import VCellHTTPError
 from vcell_client.models.variable_domain import VariableDomain
+from vcell_client.models.variable_kind import VariableKind
 from vcell_client.models.variable_mode import VariableMode
 from vcell_client.models.variable_specs import VariableSpecs
 from vcell_client.models.variable_type import VariableType

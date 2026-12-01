@@ -30,6 +30,9 @@ docs/CurationStatus.md
 docs/Curve.md
 docs/CurveSelectionInfo.md
 docs/DataIdentifier.md
+docs/DatasetInfo.md
+docs/DatasetOutputs.md
+docs/DatasetVariable.md
 docs/DetailedState.md
 docs/DocumentGeometries.md
 docs/DocumentGeometry.md
@@ -54,6 +57,7 @@ docs/FieldDataSavedResults.md
 docs/FieldDataShape.md
 docs/FieldError.md
 docs/FunctionCategory.md
+docs/FunctionOrigin.md
 docs/GeometriesApi.md
 docs/GeometryMode.md
 docs/GeometryResourceApi.md
@@ -97,12 +101,14 @@ docs/ReferenceVariable.md
 docs/ReferenceVariableReferenceVariableType.md
 docs/ReferencingDocument.md
 docs/ReferencingDocumentPage.md
+docs/ResultsFormat.md
 docs/RunRequestKind.md
 docs/RunRequestState.md
 docs/SPECIALCLAIM.md
 docs/SampledCurve.md
 docs/SchedulerStatus.md
 docs/ServerApi.md
+docs/SimulationDataApi.md
 docs/SimulationExecutionStatusRecord.md
 docs/SimulationJob.md
 docs/SimulationJobEvent.md
@@ -146,6 +152,7 @@ docs/VCInfoContainerSummary.md
 docs/VCSimulationIdentifier.md
 docs/VCellHTTPError.md
 docs/VariableDomain.md
+docs/VariableKind.md
 docs/VariableMode.md
 docs/VariableSpecs.md
 docs/VariableType.md
@@ -196,6 +203,7 @@ vcell_client/api/math_models_api.py
 vcell_client/api/optimization_resource_api.py
 vcell_client/api/publication_resource_api.py
 vcell_client/api/server_api.py
+vcell_client/api/simulation_data_api.py
 vcell_client/api/simulation_resource_api.py
 vcell_client/api/simulations_api.py
 vcell_client/api/solver_resource_api.py
@@ -233,6 +241,9 @@ vcell_client/models/curation_status.py
 vcell_client/models/curve.py
 vcell_client/models/curve_selection_info.py
 vcell_client/models/data_identifier.py
+vcell_client/models/dataset_info.py
+vcell_client/models/dataset_outputs.py
+vcell_client/models/dataset_variable.py
 vcell_client/models/detailed_state.py
 vcell_client/models/document_geometries.py
 vcell_client/models/document_geometry.py
@@ -254,6 +265,7 @@ vcell_client/models/field_data_saved_results.py
 vcell_client/models/field_data_shape.py
 vcell_client/models/field_error.py
 vcell_client/models/function_category.py
+vcell_client/models/function_origin.py
 vcell_client/models/geometry_mode.py
 vcell_client/models/geometry_spec_dto.py
 vcell_client/models/geometry_summary.py
@@ -290,6 +302,7 @@ vcell_client/models/reference_variable.py
 vcell_client/models/reference_variable_reference_variable_type.py
 vcell_client/models/referencing_document.py
 vcell_client/models/referencing_document_page.py
+vcell_client/models/results_format.py
 vcell_client/models/run_request_kind.py
 vcell_client/models/run_request_state.py
 vcell_client/models/sampled_curve.py
@@ -328,6 +341,7 @@ vcell_client/models/user_registration_info.py
 vcell_client/models/user_rep.py
 vcell_client/models/v_cell_http_error.py
 vcell_client/models/variable_domain.py
+vcell_client/models/variable_kind.py
 vcell_client/models/variable_mode.py
 vcell_client/models/variable_specs.py
 vcell_client/models/variable_type.py
