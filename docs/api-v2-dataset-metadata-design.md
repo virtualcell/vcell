@@ -297,9 +297,10 @@ document version (BioModel or MathModel) that links the simulation.
   linked VCell account** (anonymous here, DM-15) then get `401 not-authenticated` with `WWW-Authenticate: Bearer`,
   before the path is validated or storage is touched. For the unlinked login that `401` is not a token problem: signing
   in again gives the same answer, so **clients must not loop on a token refresh** after it (step 8b's desktop facade,
-  pyvcell). The pod logs the switch's value once at startup. **Production's value is pending** the lead architect's
-  answer on whether to wait for D-20's rate limits (plan §9: "D-20 before any public data endpoint ships"); no
-  vcell-fluxcd setting is changed by step 6.
+  pyvcell). The pod logs the switch's value once at startup. **Production keeps it off until D-20's rate limits
+  exist** (lead architect, 2026-12-01; plan §9: "D-20 before any public data endpoint ships"); dev and stage use the
+  default (on). So **vcell-fluxcd's prod configuration must set `VCELL_API_DATA_ANONYMOUS=false` before any prod release
+  carries this endpoint**; step 6 changes no vcell-fluxcd setting.
 
 ### 2.6 Functions (D-9)
 
@@ -437,7 +438,7 @@ are unaffected. Secondary storage is not probed (its stalls affect only old data
 | `vcell.secondarySimdatadir.internal` (`VCELL_SECONDARYSIMDATADIR_INTERNAL`) | the primary | — | `/simdata_secondary` |
 | `vcell.simdataCacheSize` (`VCELL_SIMDATACACHESIZE`) | 10,000,000 (5,000 datasets, §1.1) | — | sized to the pod's memory (DM-19) |
 | `vcell.api.data.workers` / `.timeout` / `.health-timeout` | 16 / 30 s / 2 s | — | tuned on dev |
-| `vcell.api.data.anonymous` (`VCELL_API_DATA_ANONYMOUS`) | `true` | — | prod: pending the lead architect's answer on waiting for D-20 (DM-22) |
+| `vcell.api.data.anonymous` (`VCELL_API_DATA_ANONYMOUS`) | `true` (dev, stage) | — | prod: `false` until D-20's rate limits exist, set in vcell-fluxcd's prod config before any prod release carries the endpoint (DM-22) |
 | `mp.messaging.incoming.subscriber-opt-status.enabled` | `true` | `true` | `false` |
 
 **Two stages** (DM-18):
@@ -533,7 +534,7 @@ the same problem as "no such dataset", and there is no id-free endpoint to probe
 5. **Guests.** A desktop guest calls v2 without a token (the pilot: "a guest without a token gets 401" for an
    authenticated endpoint, `LocalUserMetaDbServerMessaging.java:1002-1004`), so it reads public datasets
    anonymously, and now also sees their functions (D3 is not in today's guest allowlist). Where
-   `vcell.api.data.anonymous` is turned off (§2.5) it gets `401` and falls back per call, as the pilot's guest
+   `vcell.api.data.anonymous` is turned off (§2.5; production until D-20) it gets `401` and falls back per call, as the pilot's guest
    does. A signed-in login with no linked VCell account gets the same `401`; the facade must not retry it after a
    token refresh.
 
@@ -660,7 +661,7 @@ compared with `info` mapped back by the desktop's mapper:
 | DM-19 | Cache size in data pods | an entry budget sized to the pod's heap (start with 500 entries on a 2 GiB pod, then measure) | the `Cachetable` counts every dataset as 2,000 B whatever its mesh |
 | DM-20 | Core pods and `/simdata` | keep the mounts until v1 field data leaves core | `FieldDataService` writes there from core today |
 | DM-21 | Size limits | none on `info`; `times` stay JSON numbers | finite, metadata, default 1,000 times ≈ 20 KB; revisit if dev shows over 100,000 |
-| DM-22 | Anonymous reads | `vcell.api.data.anonymous` on by default: anonymous callers read public datasets; private ones stay 404. A deployment may turn it off (`401` with `WWW-Authenticate: Bearer` for anonymous and unlinked callers). _Decided by the lead architect 2026-12-01 (the step 6 review's fail-closed default reverted)._ **Production's value is pending** the lead architect's answer on whether to wait for D-20's rate limits | anonymous reads of public data are the point of public models; plan §9 asks for D-20 before a public data endpoint ships, hence the open prod question |
+| DM-22 | Anonymous reads | `vcell.api.data.anonymous` on by default: anonymous callers read public datasets; private ones stay 404. A deployment may turn it off (`401` with `WWW-Authenticate: Bearer` for anonymous and unlinked callers). **Dev and stage: the default (on). Production: off until D-20's rate limits exist**, so vcell-fluxcd's prod config sets `VCELL_API_DATA_ANONYMOUS=false` before any prod release carries the endpoint. _Decided by the lead architect 2026-12-01 (the step 6 review's fail-closed default reverted; prod off until D-20)_ | anonymous reads of public data are the point of public models; plan §9 asks for D-20 before a public data endpoint ships on prod |
 | DM-23 | Health | readiness: database (all), primary storage (data, bounded); liveness: process only | a restart does not fix NFS; core must not go unready with storage |
 
 ### 7.2 Open questions (no defensible default)
@@ -823,7 +824,8 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
     dataset reads: enabled|disabled"). Switched off, an anonymous caller **and an unlinked login** (anonymous here,
     DM-15) get `401 not-authenticated` with `WWW-Authenticate: Bearer`, checked before the path is validated and before
     `If-None-Match` (a malformed id is 401, not 400; `If-None-Match: *` is 401, not 304); a linked user is unaffected.
-    Production's value is pending (DM-22); no vcell-fluxcd change.
+    Production keeps it off until D-20 (DM-22): vcell-fluxcd's prod config must set `VCELL_API_DATA_ANONYMOUS=false`
+    before any prod release carries the endpoint; this PR changes no vcell-fluxcd setting.
   - **Path validation:** `simulationId` a database key (`SimulationIds`), `jobIndex` `0` or up to 9 digits with no
     leading zero; anything else `400 validation-failed`, code `invalid-id`, field named.
   - **`If-None-Match`** is compared weakly (RFC 9110 §13.1.2), as a list, over every `If-None-Match` line of the
@@ -846,7 +848,8 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
   use the same `AccessPolicy.canReadResults` ([`api-v2-run-control-design.md`](api-v2-run-control-design.md)
   §7 row 5).
 - **Steps 5-7 reach a server release together**, and step 7 ships to prod only with that server release (plan
-  §5.1, rule 3); production's `vcell.api.data.anonymous` is pending the lead architect's answer on D-20 (DM-22).
+  §5.1, rule 3); production runs with `vcell.api.data.anonymous=false` until D-20's rate limits exist, set in
+  vcell-fluxcd's prod config before that release (DM-22).
 - **vcell-fluxcd** changes nothing for stage A on dev and stage (§3.5); prod's `/api/v2/` route and the stage B
   split are separate vcell-fluxcd PRs, each with the lead architect's permission for prod.
 - **Retiring the RPC handlers** of D1-D3, D14, D19, D24 follows plan Phases 7-8, on telemetry.
