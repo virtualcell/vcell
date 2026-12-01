@@ -34,7 +34,6 @@ import org.vcell.api.dto.problem.Problem;
 import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.api.dto.simulations.JobState;
 import org.vcell.api.dto.simulations.SimulationJob;
-import org.vcell.api.mapping.events.EventCursor;
 import org.vcell.api.mapping.events.EventLogPayloads;
 import org.vcell.api.mapping.events.EventMapper;
 import org.vcell.api.mapping.events.WireJson;
@@ -75,6 +74,9 @@ public class MyEventsDesktopClientTest {
 
     @Inject
     AgroalConnectionFactory agroalConnectionFactory;
+
+    @Inject
+    EventsService eventsService;
 
     final KeycloakTestClient keycloakClient = new KeycloakTestClient();
 
@@ -179,7 +181,7 @@ public class MyEventsDesktopClientTest {
     public void anExpiredCursorCarriesAHeadCursorTheDesktopCanRead() throws Exception {
         long before = event(NAGIOS, "simulation-job", "simulations/1001/jobs/0", jobPayload(JobState.COMPLETED));
         UsersAccountsApi api = alice();
-        String expired = EventCursor.encode(0, Instant.now().minus(retention).minusSeconds(60));
+        String expired = eventsService.sealCursor(NAGIOS, 0, Instant.now().minus(retention).minusSeconds(60));
 
         ApiException gone = assertThrows(ApiException.class, () -> api.listMyEvents(expired, 500));
         assertEquals(410, gone.getCode());
@@ -187,11 +189,43 @@ public class MyEventsDesktopClientTest {
         Problem problem = new CustomObjectMapper().readValue(gone.getResponseBody(), Problem.class);
         assertEquals(ProblemType.CURSOR_EXPIRED, ProblemType.fromType(problem.type()));
         assertNotNull(problem.cursor());
-        assertEquals(before, EventCursor.decode(problem.cursor()).lastId());
+        assertEquals(before, eventsService.openCursor(NAGIOS, problem.cursor()).lastId());
 
         long after = event(NAGIOS, "simulation-job", "simulations/1001/jobs/0", jobPayload(JobState.WAITING));
         EventPage resumed = api.listMyEvents(problem.cursor(), 500);
         assertEquals(List.of(String.valueOf(after)), resumed.items().stream().map(Event::eventId).toList(),
                 "the desktop continues from the problem's cursor");
+    }
+
+    /**
+     * #2367: a cursor of the right form that this server cannot open for this caller (sealed for another user here; in
+     * practice one issued before a server change) is 410 with a head cursor, not 400, so the desktop takes its expiry
+     * path: it resyncs and continues from the problem's cursor instead of retrying a cursor that never opens.
+     */
+    @Test
+    public void aCursorThatDoesNotOpenIs410WithAHeadCursorTheDesktopContinuesFrom() throws Exception {
+        long before = event(NAGIOS, "simulation-job", "simulations/1001/jobs/0", jobPayload(JobState.COMPLETED));
+        UsersAccountsApi api = alice();
+        String someoneElses = eventsService.sealCursor(TestEndpointUtils.administratorUser.getID(), 0, Instant.now());
+
+        ApiException gone = assertThrows(ApiException.class, () -> api.listMyEvents(someoneElses, 500));
+        assertEquals(410, gone.getCode(), "not 400: the desktop must resync, not retry");
+        Problem problem = new CustomObjectMapper().readValue(gone.getResponseBody(), Problem.class);
+        assertEquals(ProblemType.CURSOR_EXPIRED, ProblemType.fromType(problem.type()));
+        assertNotNull(problem.cursor());
+        assertEquals(before, eventsService.openCursor(NAGIOS, problem.cursor()).lastId(), "a head cursor for this caller");
+
+        long after = event(NAGIOS, "simulation-job", "simulations/1001/jobs/0", jobPayload(JobState.WAITING));
+        EventPage resumed = api.listMyEvents(problem.cursor(), 500);
+        assertEquals(List.of(String.valueOf(after)), resumed.items().stream().map(Event::eventId).toList());
+    }
+
+    @Test
+    public void aMalformedCursorIsStill400InvalidCursor() throws Exception {
+        UsersAccountsApi api = alice();
+        ApiException refused = assertThrows(ApiException.class, () -> api.listMyEvents("not a cursor", 500));
+        assertEquals(400, refused.getCode(), "the desktop's invalid-cursor path: resync, then the head");
+        Problem problem = new CustomObjectMapper().readValue(refused.getResponseBody(), Problem.class);
+        assertTrue(problem.errors().stream().anyMatch(e -> "invalid-cursor".equals(e.code())));
     }
 }
