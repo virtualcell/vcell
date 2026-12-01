@@ -106,7 +106,7 @@ As design §3.1, built like `vc_simrunrequest` in 2a (#2298): `cbit.vcell.modeld
 | `serverID` | `varchar2(20) NOT NULL` | the job's site, as `vc_simulationjob.serverID` |
 | `eventType` | `varchar2(64) NOT NULL` | `simulation-job` (later `export-job`, `announcement`) |
 | `subject` | `varchar2(255) NOT NULL` | `simulations/<simKey>/jobs/<jobIndex>` |
-| `payload` | `clob_text NOT NULL` | the event body as JSON (§3.4) |
+| `payload` | `varchar_4000 NOT NULL` | the event body as JSON (§3.4), at most 4,000 bytes of UTF-8, bounded by the writer. **Amended 2026-12-01 (lead architect, in #2334):** `VARCHAR2(4000)`, not a CLOB |
 | `insertDate` | `date NOT NULL` | database clock, `current_timestamp` (as 2a) |
 
 ```sql
@@ -118,7 +118,7 @@ CREATE TABLE vc_eventlog(
     serverID   varchar2(20)   NOT NULL,
     eventType  varchar2(64)   NOT NULL,
     subject    varchar2(255)  NOT NULL,
-    payload    CLOB           NOT NULL,
+    payload    VARCHAR2(4000) NOT NULL,   -- amended 2026-12-01: not CLOB (#2334)
     insertDate date           NOT NULL
 );
 CREATE INDEX eventlog_owner_id        ON vc_eventlog(ownerRef, id);
@@ -258,8 +258,12 @@ SELECT <newSeq next value>, s.ownerRef, ?, 'simulation-job', ?, ?, current_times
 - **The reader (step 7) parses the stored JSON back into `SimulationJob`** and builds the `SimulationJobEvent`
   envelope from the row, so the wire format is always produced by vcell-rest. The stored form is internal,
   and a field added later is simply absent from older rows.
-- **Size.** About 450 bytes for a running job (17 fields, ISO dates, host and batch id), so Oracle keeps it in
-  the row. A long failure message can exceed 4,000 bytes (`statusMsg` is `varchar2(4000)`); hence a CLOB.
+- **Size.** About 450 bytes for a running job (17 fields, ISO dates, host and batch id). **Amended 2026-12-01 (lead architect, in #2334):** the
+  payload is `VARCHAR2(4000)`, not a CLOB (CLOBs are expensive when not needed), and it is **bounded by the writer**.
+  The store (3a) refuses a payload over 4,000 bytes of UTF-8 before it reaches the database, as a lost event (§3.7).
+  So **3b truncates the event's message** so the serialized event fits: about 2,000 characters for the message,
+  then a final check of the serialized payload's byte length (truncating further, or dropping the message, if a
+  multi-byte message still overflows). The job row is unaffected: it keeps its own 4,000-character `statusMsg`.
 - **New dependency:** `vcell-server` → `vcell-api-mapping` (→ `vcell-api-dto`, `vcell-core`). There is no cycle.
   `jackson-datatype-jsr310` moves from test to compile scope in `vcell-api-mapping`. This is Q7.
 
@@ -340,8 +344,11 @@ status. It is simpler to state, but it brings the three failures above.
   `VCELL_EVENTLOG_PROGRESSINTERVALSECONDS`, in the UPPER_SNAKE environment form the config uses.
 - `insertDate` uses `current_timestamp`, as 2a does, and the reader (step 7) and the cleanup compare with the
   same expression. Oracle's JDBC driver sets the session time zone from the JVM's, so writer and reader agree
-  only if sched and vcell-rest run in the same zone. I believe both run in UTC (the container default). The 3a
-  store test pins it, and the PR checks both pods' `TZ`.
+  only if sched and vcell-rest run in the same zone. **Observed on dev, 2026-12-01: they do not.** The `rest` pod
+  runs UTC and `sched` runs EST (America/New_York), with no `TZ` set anywhere. The requirement, recorded in
+  `database-design-patterns.md` ("Event log"): every writer and the cleaner run in America/New_York. 3a's
+  `EventLogSqlTest` documents it (a cleaner in another zone deletes fresh events, or keeps old ones, by the offset);
+  the deployment is fixed before 3b and 3c reach a site.
 
 ## 4. What changes, and what stays
 
@@ -380,7 +387,7 @@ is recorded). Reverting the change it covers makes it fail again.
 | the event insert fails (payload `NULL`, and separately the table renamed): the status commits, no event, no exception, one `ERROR` | savepoint removed: on PostgreSQL the status is lost too |
 | the owner is `vc_simulation.ownerRef`, even when the status carries another user; a missing simulation inserts nothing and raises nothing | owner taken from the status's `User` |
 | deleting a user removes their events (cascade); neighbours untouched | |
-| a payload over 4,000 bytes round-trips (CLOB) | |
+| a payload of exactly 4,000 bytes (ASCII and multi-byte UTF-8) round-trips; one of 4,001 bytes is refused as a lost event and the status commits (amended 2026-12-01: `VARCHAR2(4000)`) | byte check removed: Oracle refuses it (ORA-12899) behind the savepoint; PostgreSQL accepts a multi-byte 4,001-byte payload |
 | poll: two connections, insert *n* and hold, insert and commit *n*+1; inside the settle window nothing, after it both, in order (design §5.4) | settle filter removed |
 | cleanup deletes only this site's rows older than retention, in batches; never newer rows, never another site's | site filter removed |
 | **isolation** (design §5.4): the poll for user A never returns user B's events; another site's rows are invisible; announcements (`ownerRef IS NULL`) reach both A and B | the `ownerRef` filter, and separately the `serverID` filter, removed |

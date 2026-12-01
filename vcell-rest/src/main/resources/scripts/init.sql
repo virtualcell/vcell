@@ -1,4 +1,5 @@
 CREATE TABLE vc_userinfo(id bigint PRIMARY KEY,USERID varchar(255) UNIQUE NOT NULL,PASSWORD varchar(255) NOT NULL,EMAIL varchar(255) NOT NULL,FIRSTNAME varchar(255) NOT NULL,LASTNAME varchar(255) ,TITLE varchar(255) ,COMPANYNAME varchar(255) ,ADDRESS1 varchar(255) ,ADDRESS2 varchar(255) ,CITY varchar(255) ,STATE varchar(255) ,COUNTRY varchar(255) ,ZIP varchar(255) ,NOTIFY varchar(255) NOT NULL,insertDate timestamp NOT NULL,DIGESTPW varchar(255) NOT NULL);
+CREATE TABLE vc_eventlog(id bigint PRIMARY KEY,ownerRef bigint REFERENCES vc_userinfo(id) ON DELETE CASCADE,serverID varchar(20) NOT NULL,eventType varchar(64) NOT NULL,subject varchar(255) NOT NULL,payload varchar(4000) NOT NULL,insertDate timestamp NOT NULL);
 CREATE TABLE vc_group(id bigint PRIMARY KEY,groupid bigint NOT NULL,userRef bigint NOT NULL REFERENCES vc_userinfo(id) ON DELETE CASCADE,isHiddenFromOwner bigint NOT NULL,groupMemberHash numeric NOT NULL);
 CREATE TABLE vc_model(id bigint PRIMARY KEY,name varchar(255) NOT NULL,ownerRef bigint NOT NULL REFERENCES vc_userinfo(id),privacy bigint NOT NULL,versionPRef bigint REFERENCES vc_model(id),versionDate timestamp NOT NULL,versionFlag bigint NOT NULL,versionAnnot varchar(4000) ,versionBranchID bigint NOT NULL,unitSystemXML varchar(4000) ,rbmLRG text ,rbmSML varchar(4000) );
 CREATE TABLE vc_celltype(id bigint PRIMARY KEY,name varchar(255) NOT NULL,annotation varchar(255) NOT NULL);
@@ -100,6 +101,8 @@ CREATE INDEX simrunreq_poll ON vc_simrunrequest(serverID,state,id);
 CREATE INDEX simrunreq_simref ON vc_simrunrequest(simRef);
 CREATE INDEX simrunreq_ownerref ON vc_simrunrequest(ownerRef);
 CREATE INDEX simrunreq_requesterref ON vc_simrunrequest(requesterRef);
+CREATE INDEX eventlog_owner_id ON vc_eventlog(ownerRef,id);
+CREATE INDEX eventlog_site_insertdate ON vc_eventlog(serverID,insertDate);
 
 
 INSERT INTO vc_userinfo VALUES ( 0,'void','1700596370242','void@example.com','empty','empty','empty','empty','empty','empty','empty','empty','empty','empty','empty',CURRENT_TIMESTAMP,'B9BDD75BC5382CA83D5AB82172A98D869555899C' );

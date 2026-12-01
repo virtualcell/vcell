@@ -750,7 +750,7 @@ public final Field ownerRef   = new Field("ownerRef",   SQLDataType.integer,    
 public final Field serverID   = new Field("serverID",   SQLDataType.varchar2_20,   "NOT NULL");        // site, as vc_simulationjob
 public final Field eventType  = new Field("eventType",  SQLDataType.varchar2_64,   "NOT NULL");
 public final Field subject    = new Field("subject",    SQLDataType.varchar2_255,  "NOT NULL");        // "simulations/123/jobs/0"
-public final Field payload    = new Field("payload",    SQLDataType.clob_text,     "NOT NULL");        // the event DTO as JSON
+public final Field payload    = new Field("payload",    SQLDataType.varchar_4000,  "NOT NULL");        // the event body as JSON, <= 4,000 bytes
 public final Field insertDate = new Field("insertDate", SQLDataType.date,          "NOT NULL");        // database clock
 ```
 
@@ -760,14 +760,14 @@ Generated DDL (via `AdminCli db-create-script`; Oracle by hand for production):
 -- PostgreSQL (init.sql, generated section)
 CREATE TABLE vc_eventlog(id bigint PRIMARY KEY, ownerRef bigint REFERENCES vc_userinfo(id) ON DELETE CASCADE,
     serverID varchar(20) NOT NULL, eventType varchar(64) NOT NULL, subject varchar(255) NOT NULL,
-    payload text NOT NULL, insertDate timestamp NOT NULL);
+    payload varchar(4000) NOT NULL, insertDate timestamp NOT NULL);
 CREATE INDEX eventlog_owner_id ON vc_eventlog(ownerRef, id);
 CREATE INDEX eventlog_insertdate ON vc_eventlog(insertDate);
 
 -- Oracle (production migration)
 CREATE TABLE vc_eventlog(id NUMBER PRIMARY KEY, ownerRef NUMBER REFERENCES vc_userinfo(id) ON DELETE CASCADE,
     serverID VARCHAR2(20) NOT NULL, eventType VARCHAR2(64) NOT NULL, subject VARCHAR2(255) NOT NULL,
-    payload CLOB NOT NULL, insertDate DATE NOT NULL);
+    payload VARCHAR2(4000) NOT NULL, insertDate DATE NOT NULL);
 CREATE INDEX eventlog_owner_id ON vc_eventlog(ownerRef, id);
 CREATE INDEX eventlog_insertdate ON vc_eventlog(insertDate);
 ```
@@ -782,8 +782,10 @@ CREATE INDEX eventlog_insertdate ON vc_eventlog(insertDate);
 - **Composite index.** `SQLCreateAllTables.createIndex` (`:51-80`) takes one column; it gets a
   multi-column overload. Oracle indexes rows with a `NULL` `ownerRef` in `(ownerRef, id)` because `id` is
   never null, so announcements (`ownerRef IS NULL`) are found through the same index.
-- **Payload.** JSON, written with the DTO module's own Jackson mapper. Payloads are below 4,000 bytes in
-  practice, so Oracle keeps them in the row.
+- **Payload.** JSON, written with the DTO module's own Jackson mapper. **`VARCHAR2(4000)`, bounded by the writer**
+  (lead architect, 2026-12-01, #2334; not a CLOB): the store refuses a payload over 4,000 bytes of UTF-8 as a lost
+  event, and sched (3b) truncates the event's message (about 2,000 characters, then a final byte-length check) so the
+  serialized event fits. The job row keeps its own 4,000-character `statusMsg`.
 - **`serverID`** keeps sites apart, as the site-scoped JMS topics do today.
 - **No foreign key to `vc_simulation`.** `subject` is text, so deleting a simulation never waits on, or
   cascades into, the log; a row lives at most a day.
@@ -1072,7 +1074,7 @@ request, and sched carries it out. Built in step 2 (2c #2302 moved v1 and delete
   invisible.
 - **Cleanup** deletes only rows past retention, in batches.
 - **Oracle.** The DDL and the poll and cleanup queries run against Oracle in the existing `Oracle_IT`
-  group, so `DATE` precision, CLOB payloads and the `NULL`-in-composite-index plan are tested where
+  group, so `DATE` precision, the 4,000-byte payload limit and the `NULL`-in-composite-index plan are tested where
   production runs. `db-compare-schema` passes on dev.
 - **Volume measurement** before the release: on dev, rows per minute of `simulation-job` events under a
   real parameter scan, at progress intervals of 5 s and 30 s. Recorded in this document; it decides the
@@ -1157,7 +1159,7 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
 |---|---|---|---|---|
 | 1 | Characterize today | the two §5.2 tests (v1 stop overwritten, `All`-addressed aborts), marked expected-to-fail where they fail | ~300 | built (#2281) |
 | 2 | Sched carries out requests | `vc_simrunrequest` (start and stop) + Oracle DDL; a request processor in sched's dispatch pass that calls the existing engine; v1 start/stop moved onto requests and vcell-rest's state-machine copy deleted (revised 2026-11-30). **Behind the §4.3 review gate:** proposal in [`sched-run-request-proposal.md`](sched-run-request-proposal.md) | ~750 added, ~800 deleted, ~800 test, in three PRs | built (2a #2298, 2b #2303, 2c #2302; DDL applied 2026-11-30) |
-| 3 | Event log store | `EventLogTable`, DbDriver/TopLevel methods (insert with the status update; poll; cleanup), multi-column index helper, `init.sql` regenerated, Oracle DDL, sched writes `simulation-job` events (with JMS unchanged), cleanup job; §5.4 store tests. **Decided in [`sched-event-log-proposal.md`](sched-event-log-proposal.md) (#2300, 2026-12-01).** | ~700 | decided (#2300); building 3a |
+| 3 | Event log store | `EventLogTable`, DbDriver/TopLevel methods (insert with the status update; poll; cleanup), multi-column index helper, `init.sql` regenerated, Oracle DDL, sched writes `simulation-job` events (with JMS unchanged), cleanup job; §5.4 store tests. **Decided in [`sched-event-log-proposal.md`](sched-event-log-proposal.md) (#2300, 2026-12-01).** | ~700 | decided (#2300); 3a built (#2334): `vc_eventlog` store, driver and `AdminDBTopLevel` row-and-event methods, nothing calls them yet; Oracle DDL rehearsed, not applied (database-design-patterns.md DDL log); 3b (sched writes) and 3c (cleanup job) not started |
 | 4 | DTOs and mappers | `org.vcell.api.dto.simulations`/`events` records, catalogue entries, mappers and round-trip tests; style guide amendments (§1.1 stop action, §9.2 `410`, D-11 rule) | ~700 | built (#2299) |
 | 5 | Run control and status endpoints | #1-#6 with access-matrix, error and equivalence tests; regenerated spec and clients. **Depends on:** #2 and #4–#6 need the reachability check of style §10.4 (`AccessPolicy.canReadResults`), which is built in its own step ahead of Phase 3 (plan §5, "AccessPolicy"; decided 2026-11-30). #1, #3 and #12 (start, stop, request) need only owner/admin checks and can be built before it | ~1,000 | 5a built (#2316): #1, #3, #12 (§2.7), their `403` for reachable callers added in #2319; 5b built (#2326): #2, #4–#6 on `AccessPolicy` (§2.8); §2.9 (#2328) |
 | 6 | Job queries | #7, #8 with keyset paging and admin check; tests | ~500 | built (#2317); proposed indexes not applied (database-design-patterns.md DDL log) |
