@@ -152,6 +152,92 @@ public class UsersAccountsApi {
     return localVarRequestBuilder;
   }
   /**
+   * Poll your events
+   * Returns the signed-in user&#39;s events after a cursor, oldest first: changes of their simulation jobs and export jobs, and announcements to all users. Events are notifications; the resources they name are the truth. Start without &#39;after&#39;: the answer has no events and a cursor at the head of the log. Then poll with &#39;after&#39; set to the last answer&#39;s nextCursor, which every answer carries, even an empty one; when hasMore is true, poll again at once. Events appear a few seconds after they happen (the server holds the newest back until they are settled). A cursor older than the log&#39;s retention (about a day) is refused with 410 (cursor-expired): re-read the resources you follow (simulation run statuses, export jobs) and continue from the cursor the problem carries. Requires a signed-in user with a linked VCell account, and returns only that user&#39;s events and announcements; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
+   * @param after The cursor to continue from: nextCursor of the previous answer, exactly as received. Omit it to start at the head of the log. (optional)
+   * @param limit At most this many events, from 1 to 1000; default 500. (optional, default to 500)
+   * @return org.vcell.api.dto.events.EventPage
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.events.EventPage listMyEvents(String after, Integer limit) throws ApiException {
+    ApiResponse<org.vcell.api.dto.events.EventPage> localVarResponse = listMyEventsWithHttpInfo(after, limit);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Poll your events
+   * Returns the signed-in user&#39;s events after a cursor, oldest first: changes of their simulation jobs and export jobs, and announcements to all users. Events are notifications; the resources they name are the truth. Start without &#39;after&#39;: the answer has no events and a cursor at the head of the log. Then poll with &#39;after&#39; set to the last answer&#39;s nextCursor, which every answer carries, even an empty one; when hasMore is true, poll again at once. Events appear a few seconds after they happen (the server holds the newest back until they are settled). A cursor older than the log&#39;s retention (about a day) is refused with 410 (cursor-expired): re-read the resources you follow (simulation run statuses, export jobs) and continue from the cursor the problem carries. Requires a signed-in user with a linked VCell account, and returns only that user&#39;s events and announcements; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
+   * @param after The cursor to continue from: nextCursor of the previous answer, exactly as received. Omit it to start at the head of the log. (optional)
+   * @param limit At most this many events, from 1 to 1000; default 500. (optional, default to 500)
+   * @return ApiResponse&lt;org.vcell.api.dto.events.EventPage&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.events.EventPage> listMyEventsWithHttpInfo(String after, Integer limit) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = listMyEventsRequestBuilder(after, limit);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("listMyEvents", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.events.EventPage>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.events.EventPage>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder listMyEventsRequestBuilder(String after, Integer limit) throws ApiException {
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/users/me/events";
+
+    List<Pair> localVarQueryParams = new ArrayList<>();
+    StringJoiner localVarQueryStringJoiner = new StringJoiner("&");
+    String localVarQueryParameterBaseName;
+    localVarQueryParameterBaseName = "after";
+    localVarQueryParams.addAll(ApiClient.parameterToPairs("after", after));
+    localVarQueryParameterBaseName = "limit";
+    localVarQueryParams.addAll(ApiClient.parameterToPairs("limit", limit));
+
+    if (!localVarQueryParams.isEmpty() || localVarQueryStringJoiner.length() != 0) {
+      StringJoiner queryJoiner = new StringJoiner("&");
+      localVarQueryParams.forEach(p -> queryJoiner.add(p.getName() + '=' + p.getValue()));
+      if (localVarQueryStringJoiner.length() != 0) {
+        queryJoiner.add(localVarQueryStringJoiner.toString());
+      }
+      localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath + '?' + queryJoiner.toString()));
+    } else {
+      localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+    }
+
+    localVarRequestBuilder.header("Accept", "application/json, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
    * Replace your preferences
    * Replaces all preferences of the signed-in user with the ones sent, in one transaction, and returns what is now stored (sorted by key). Preferences not in the request are removed; an empty list removes them all. Keys must be unique; keys and values must be non-empty and at most 128 and 4000 characters as stored (a single quote is stored as 6 characters); at most 500 preferences. Requires a signed-in user with a linked VCell account, and acts on that user&#39;s own preferences only. Anonymous callers get 401 (not-authenticated): anonymous desktop users keep preferences locally. A login with no linked VCell account gets 403 (account-not-linked).
    * @param orgVcellApiDtoUsersPreferences  (required)

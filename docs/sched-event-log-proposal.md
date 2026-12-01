@@ -110,7 +110,7 @@ As design §3.1, built like `vc_simrunrequest` in 2a (#2298): `cbit.vcell.modeld
 | `insertDate` | `date NOT NULL` | database clock, `current_timestamp` (as 2a) |
 
 ```sql
--- Oracle, on the shared database. NOT applied; needs the lead architect's OK. Shown unqualified for
+-- Oracle, on the shared database. APPLIED 2026-12-01 (database-design-patterns.md DDL log). Shown unqualified for
 -- reading; the apply script uses the SYSDBA route (VCELL.-qualified names, PDB as an argument).
 CREATE TABLE vc_eventlog(
     id         integer        PRIMARY KEY,

@@ -24,8 +24,9 @@ import java.util.Objects;
  *
  * <p>Plain SQL that runs unchanged on Oracle and PostgreSQL, except that a bound date is compared through
  * {@code CAST(? AS DATE)} on Oracle (as {@code SimulationJobQueryDbDriver} does), so the {@code DATE} column is not
- * converted and its index stays usable, and the cleanup limits its batch with {@code ROWNUM} on Oracle (see
- * {@link #deleteEventsBefore}). Covered by {@code EventLogSqlTest} on both databases.
+ * converted and its index stays usable, the cleanup limits its batch with {@code ROWNUM} on Oracle (see
+ * {@link #deleteEventsBefore}), and the database clock is read {@code FROM dual} on Oracle ({@link #databaseNow}).
+ * Covered by {@code EventLogSqlTest} on both databases.
  *
  * <p>The payload is {@code VARCHAR2(4000)}: every insert first refuses a payload over
  * {@link EventLogTable#PAYLOAD_MAX_BYTES} bytes of UTF-8 ({@link EventPayloadTooLargeException}), before any SQL runs.
@@ -104,39 +105,57 @@ public class EventLogDbDriver {
 		}
 	}
 
+	/** A comment carried by the poll's SQL, so a DBA (and {@code EventLogSqlTest}'s plan check) can find it in {@code v$sql}. */
+	public static final String POLL_MARKER = "vcell-eventlog-poll";
+
 	/**
 	 * The poll: up to {@code limit} events of site {@code serverID} with an id above {@code afterId} that user
-	 * {@code ownerKey} receives (their own, and those for every user, {@code ownerRef IS NULL}), in id order.
+	 * {@code ownerKey} receives (their own, and the announcements every user receives: {@code ownerRef IS NULL} <em>and</em>
+	 * {@code eventType = 'announcement'}), in id order. No settle
+	 * window here: the caller cuts the result at the first event that is not yet settled
+	 * ({@link AdminDBTopLevel#pollEvents}).
 	 * <pre>
-	 * SELECT * FROM vc_eventlog WHERE (ownerRef = ? OR ownerRef IS NULL) AND serverID = ? AND id > ?
-	 *  ORDER BY id FETCH FIRST ? ROWS ONLY
+	 * SELECT * FROM (
+	 *     SELECT * FROM (SELECT * FROM vc_eventlog WHERE ownerRef = ?   AND id &gt; ? AND serverID = ? ORDER BY id FETCH FIRST ? ROWS ONLY) mine
+	 *   UNION ALL
+	 *     SELECT * FROM (SELECT * FROM vc_eventlog WHERE ownerRef IS NULL AND id &gt; ? AND serverID = ? AND eventType = 'announcement'
+	 *                    ORDER BY id FETCH FIRST ? ROWS ONLY) everyone
+	 * ) e ORDER BY id FETCH FIRST ? ROWS ONLY
 	 * </pre>
-	 * Measured on Oracle Free 23 (50,500 rows with statistics, the 3a DDL rehearsal): the plan is an {@code INDEX RANGE
-	 * SCAN} of the primary key on {@code id > :afterId} under {@code COUNT STOPKEY}, with the owner and the site applied
-	 * as filters; it does <em>not</em> use {@code eventlog_owner_id}. That is cheap for a cursor near the head and
-	 * costly for one far back. Step 7's reader has to revisit the plan. The settle window and the cursor (design §3.3)
-	 * belong to that reader too, not to this query.
+	 * Two branches instead of {@code (ownerRef = ? OR ownerRef IS NULL)}: each branch is one range of
+	 * {@code eventlog_owner_id (ownerRef, id)}, read in id order and stopped after {@code limit} rows, so its cost
+	 * depends on the caller's own events after the cursor, not on everyone's. With the {@code OR}, Oracle range-scanned
+	 * the primary key on {@code id > :afterId} and filtered owner and site row by row (3a's rehearsal), reading every
+	 * user's events after the cursor. Oracle indexes a {@code NULL} {@code ownerRef} because {@code id} is never null, so
+	 * the {@code IS NULL} branch is a range scan too. The same SQL runs on Oracle and PostgreSQL; {@code EventLogSqlTest}
+	 * checks the plan on both.
+	 *
+	 * <p>The every-user branch also requires {@code eventType = 'announcement'} (review of #2340): announcements are the
+	 * only events meant for everyone, so a writer that one day inserts another event with a null owner by mistake
+	 * reaches no one instead of every user.
 	 *
 	 * @param ownerKey the caller; never null (there is no "all users" poll)
 	 * @param limit    at most this many rows, at least 1
 	 */
 	public List<EventLogEntry> getEventsAfter(Connection con, KeyValue ownerKey, VCellServerID serverID, long afterId, int limit) throws SQLException {
 		Objects.requireNonNull(ownerKey, "ownerKey");
+		Objects.requireNonNull(serverID, "serverID");
 		if (limit <= 0) {
 			throw new IllegalArgumentException("limit must be positive, was " + limit);
 		}
-		String sql = "SELECT * FROM " + eventTable.getTableName()
-				+ " WHERE (" + eventTable.ownerRef + " = ? OR " + eventTable.ownerRef + " IS NULL)"
-				+ " AND " + eventTable.serverID + " = ?"
-				+ " AND " + eventTable.id + " > ?"
-				+ " ORDER BY " + eventTable.id
-				+ " FETCH FIRST ? ROWS ONLY";
+		String sql = pollSql();
 		List<EventLogEntry> events = new ArrayList<>();
 		try (PreparedStatement ps = con.prepareStatement(sql)) {
-			ps.setBigDecimal(1, toBigDecimal(ownerKey));
-			ps.setString(2, serverID.toString());
-			ps.setLong(3, afterId);
+			// bound as a long, not a BigDecimal: PostgreSQL compares a bigint column with a numeric parameter by casting
+			// the column (ownerref::numeric = $1), which cannot use the index
+			ps.setLong(1, Long.parseLong(ownerKey.toString()));
+			ps.setLong(2, afterId);
+			ps.setString(3, serverID.toString());
 			ps.setInt(4, limit);
+			ps.setLong(5, afterId);
+			ps.setString(6, serverID.toString());
+			ps.setInt(7, limit);
+			ps.setInt(8, limit);
 			try (ResultSet rset = ps.executeQuery()) {
 				while (rset.next()) {
 					events.add(eventTable.getEventLogEntry(rset));
@@ -144,6 +163,83 @@ public class EventLogDbDriver {
 			}
 		}
 		return events;
+	}
+
+	/** The poll's SQL, with eight bind parameters (see {@link #getEventsAfter}). Package-private for the plan test. */
+	static String pollSql() {
+		String table = eventTable.getTableName();
+		String id = eventTable.id.getUnqualifiedColName();
+		String owner = eventTable.ownerRef.getUnqualifiedColName();
+		String site = eventTable.serverID.getUnqualifiedColName();
+		String type = eventTable.eventType.getUnqualifiedColName();
+		return "SELECT /* " + POLL_MARKER + " */ * FROM ("
+				+ "SELECT * FROM (SELECT * FROM " + table + " WHERE " + owner + " = ? AND " + id + " > ? AND " + site + " = ?"
+				+ " ORDER BY " + id + " FETCH FIRST ? ROWS ONLY) mine"
+				+ " UNION ALL "
+				+ "SELECT * FROM (SELECT * FROM " + table + " WHERE " + owner + " IS NULL AND " + id + " > ? AND " + site + " = ?"
+				+ " AND " + type + " = '" + AnnouncementDbDriver.EVENT_TYPE + "'"   // a constant, not caller input
+				+ " ORDER BY " + id + " FETCH FIRST ? ROWS ONLY) everyone"
+				+ ") e ORDER BY " + id + " FETCH FIRST ? ROWS ONLY";
+	}
+
+	/**
+	 * The database clock now ({@code current_timestamp}), the clock {@code insertDate} is written with. Read through the
+	 * JDBC session, whose time zone is the JVM's, as every {@code insertDate} write and read is.
+	 */
+	public Instant databaseNow(Connection con) throws SQLException {
+		String sql = dbSyntax == DatabaseSyntax.ORACLE ? "SELECT current_timestamp FROM dual" : "SELECT current_timestamp";
+		try (PreparedStatement ps = con.prepareStatement(sql); ResultSet rset = ps.executeQuery()) {
+			rset.next();
+			return rset.getTimestamp(1).toInstant();
+		}
+	}
+
+	/**
+	 * The head of the log, for a new cursor: the highest event id, of any site and owner, inserted at or before
+	 * {@code settledBefore}; 0 when there is none. Ids are allocated in insert order, so an event a reader could still
+	 * be waiting for (its transaction not yet committed) is above it, unless it is older than the settle window.
+	 * <pre>
+	 * SELECT id FROM vc_eventlog WHERE insertDate &lt;= ? ORDER BY id DESC FETCH FIRST 1 ROWS ONLY
+	 * </pre>
+	 * Reads the primary key from its high end and stops at the first settled row, normally within the last few
+	 * seconds' events: on Oracle an {@code INDEX FULL SCAN DESCENDING} of the primary key under {@code COUNT STOPKEY}, on
+	 * PostgreSQL an {@code Index Scan Backward} of it under {@code Limit} ({@code EventLogSqlTest}, the head's plan).
+	 */
+	public long getSettledHeadId(Connection con, Instant settledBefore) throws SQLException {
+		Objects.requireNonNull(settledBefore, "settledBefore");
+		try (PreparedStatement ps = con.prepareStatement(headSql())) {
+			ps.setTimestamp(1, Timestamp.from(settledBefore));
+			try (ResultSet rset = ps.executeQuery()) {
+				return rset.next() ? rset.getLong(1) : 0L;
+			}
+		}
+	}
+
+	/** A comment carried by the head query's SQL, for its plan check. */
+	static final String HEAD_MARKER = "vcell-eventlog-head";
+
+	/** The head query's SQL, with one bind parameter (see {@link #getSettledHeadId}). Package-private for the plan test. */
+	String headSql() {
+		return "SELECT /* " + HEAD_MARKER + " */ " + eventTable.id + " FROM " + eventTable.getTableName()
+				+ " WHERE " + eventTable.insertDate + " <= " + dateParam()
+				+ " ORDER BY " + eventTable.id + " DESC FETCH FIRST 1 ROWS ONLY";
+	}
+
+	/**
+	 * The settled prefix of a poll's rows (design §3.3): the rows, in id order, up to (not including) the first one
+	 * inserted after {@code settledBefore}. Cutting at the first unsettled row, rather than filtering each row by its
+	 * date, keeps a cursor from passing an event that is not settled yet: a lower id with a later date (two inserts
+	 * around a second's boundary, stored as whole seconds) is never skipped.
+	 */
+	static List<EventLogEntry> settledPrefix(List<EventLogEntry> rows, Instant settledBefore) {
+		List<EventLogEntry> prefix = new ArrayList<>();
+		for (EventLogEntry row : rows) {
+			if (row.insertDate() == null || row.insertDate().isAfter(settledBefore)) {
+				break;
+			}
+			prefix.add(row);
+		}
+		return prefix;
 	}
 
 	/**

@@ -73,7 +73,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   and committed, the event absent, no exception, and one rate-limited ERROR;</li>
  *   <li>a row update and its event commit together (seen from a second connection at the commit);</li>
  *   <li>retention is right only when the writer and the cleaner share a time zone (a documented requirement);</li>
- *   <li>deleting a user removes their events and leaves everyone else's.</li>
+ *   <li>deleting a user removes their events and leaves everyone else's;</li>
+ *   <li>step 7's reader ({@link AdminDBTopLevel#pollEvents}): the settle window never lets a cursor pass an event whose
+ *   transaction commits late, nor one with a lower id and a later date; the head and {@code hasMore}; the poll's plan
+ *   uses {@code eventlog_owner_id} on both databases; the settle window holds only when writer and reader share a time
+ *   zone (a documented requirement);</li>
+ *   <li>{@code vc_announcement}: replace, update, delete, each with its event in the same transaction; sites apart.</li>
  * </ul>
  *
  * <p>{@code vc_userinfo} and {@code vc_simulation} are stand-ins with only the columns the SQL reads; the stand-in
@@ -139,6 +144,13 @@ public class EventLogSqlTest {
 			deletingAUserCascades(con, adminDb, syntax);
 			rowUpdateAndEventCommitTogether(con, conFactory, adminDb, syntax);
 			retentionNeedsWriterAndCleanerInOneTimeZone(con, adminDb, syntax);
+			settleWindowNeverLetsACursorPassALateCommit(con, conFactory, adminDb, syntax);
+			aLowerIdWithALaterDateHoldsTheCursor(con, adminDb, syntax);
+			pollHeadLimitAndHasMore(con, adminDb, syntax);
+			settleNeedsWriterAndReaderInOneTimeZone(con, adminDb, syntax);
+			announcementWithItsEventInOneTransaction(con, adminDb, syntax);
+			aNullOwnerEventThatIsNotAnAnnouncementReachesNoOne(con, adminDb, syntax);
+			pollPlanUsesTheOwnerIndex(con, adminDb, syntax);
 			if (syntax == DatabaseSyntax.ORACLE) {
 				cleanupFindsItsRowsInTheSiteIndexOnOracle(con, driver);
 			}
@@ -155,6 +167,10 @@ public class EventLogSqlTest {
 			stmt.executeUpdate(SimulationJobTable.table.getCreateSQL(syntax));
 			stmt.executeUpdate(EventLogTable.table.getCreateSQL(syntax));
 			for (String indexSql : EventLogTable.table.getCreateIndexSQL()) {
+				stmt.executeUpdate(indexSql);
+			}
+			stmt.executeUpdate(AnnouncementTable.table.getCreateSQL(syntax));
+			for (String indexSql : AnnouncementTable.table.getCreateIndexSQL()) {
 				stmt.executeUpdate(indexSql);
 			}
 		}
@@ -422,6 +438,312 @@ public class EventLogSqlTest {
 					syntax + ": cleaner behind the writer's zone keeps events too long by the offset");
 		} finally {
 			TimeZone.setDefault(original);
+		}
+		update(con, "DELETE FROM vc_eventlog");
+	}
+
+	// ---- step 7: the reader (AdminDBTopLevel.pollEvents), the announcement, the poll's plan ----
+
+	private static final Duration SETTLE = Duration.ofSeconds(2);
+
+	/**
+	 * Design §3.3 and §5.4, "late commits": event n is inserted and its transaction held open; n+1 is inserted and
+	 * committed. Inside the settle window the poll returns nothing (n is invisible, n+1 too young). n commits; after the
+	 * window both arrive, in order. Negative control in the same test: with no settle window the same sequence returns
+	 * n+1 at once, its cursor passes n, and n is never returned.
+	 */
+	private static void settleWindowNeverLetsACursorPassALateCommit(Connection con, TestConnectionFactory conFactory,
+																	 AdminDBTopLevel adminDb, DatabaseSyntax syntax) throws Exception {
+		user(con, 90);
+		for (Duration settle : List.of(SETTLE, Duration.ZERO)) {
+			long start = adminDb.pollEvents(key(90), SITE_A, null, 10, Duration.ZERO, true).lastId();
+			long n;
+			long n1;
+			List<Long> seen = new ArrayList<>();
+			try (Connection held = conFactory.open()) {
+				held.setAutoCommit(false);
+				KeyValue nKey = conFactory.getKeyFactory().getNewKey(held);
+				new EventLogDbDriver(syntax).insertEvent(held, nKey, key(90), SITE_A, "export-job", "late/n", "{}");
+				n = id(nKey);
+				n1 = id(adminDb.insertEvent(key(90), SITE_A, "export-job", "late/n+1", "{}"));
+				assertTrue(n < n1, syntax + ": n's id is allocated first");
+
+				EventLogPoll inside = adminDb.pollEvents(key(90), SITE_A, start, 10, settle, true);
+				inside.events().forEach(e -> seen.add(id(e.id())));
+				long cursor = inside.lastId();
+				held.commit();
+				Thread.sleep(SETTLE.toMillis() + 1500);   // DATE keeps whole seconds
+				EventLogPoll after = adminDb.pollEvents(key(90), SITE_A, cursor, 10, settle, true);
+				after.events().forEach(e -> seen.add(id(e.id())));
+			}
+			if (settle.equals(SETTLE)) {
+				assertEquals(List.of(n, n1), seen, syntax + ": with the settle window, both, in order, nothing skipped");
+			} else {
+				assertEquals(List.of(n1), seen, syntax + ": negative control, no settle window: n+1 at once, n lost");
+			}
+			update(con, "DELETE FROM vc_eventlog");
+		}
+	}
+
+	/**
+	 * Why the reader cuts at the first young row instead of filtering each row by date: two inserts around a second's
+	 * boundary can store a lower id with a later date. The poll must not return the older-dated, higher id (and move the
+	 * cursor past the lower one) while the lower id is still inside the window.
+	 */
+	private static void aLowerIdWithALaterDateHoldsTheCursor(Connection con, AdminDBTopLevel adminDb, DatabaseSyntax syntax) throws Exception {
+		user(con, 91);
+		long start = adminDb.pollEvents(key(91), SITE_A, null, 10, Duration.ZERO, true).lastId();
+		KeyValue n = adminDb.insertEvent(key(91), SITE_A, "export-job", "order/n", "{}");
+		KeyValue n1 = adminDb.insertEvent(key(91), SITE_A, "export-job", "order/n+1", "{}");
+		setInsertDate(con, n1, Instant.now().minus(1, ChronoUnit.MINUTES));   // n+1 settled, n (just now) not
+
+		EventLogPoll poll = adminDb.pollEvents(key(91), SITE_A, start, 10, Duration.ofSeconds(30), true);
+		assertEquals(List.of(), ids(poll.events()), syntax + ": n+1 is held back behind the unsettled n");
+		assertEquals(start, poll.lastId(), syntax + ": the cursor does not move");
+
+		setInsertDate(con, n, Instant.now().minus(2, ChronoUnit.MINUTES));
+		poll = adminDb.pollEvents(key(91), SITE_A, start, 10, Duration.ofSeconds(30), true);
+		assertEquals(List.of(id(n), id(n1)), ids(poll.events()), syntax + ": once n is settled, both in id order");
+		update(con, "DELETE FROM vc_eventlog");
+	}
+
+	/** The head of a new cursor excludes young events; a poll returns at most limit and says whether more wait. */
+	private static void pollHeadLimitAndHasMore(Connection con, AdminDBTopLevel adminDb, DatabaseSyntax syntax) throws Exception {
+		user(con, 92); user(con, 93);
+		Instant old = Instant.now().minus(1, ChronoUnit.MINUTES);
+		List<Long> mine = new ArrayList<>();
+		for (int i = 0; i < 3; i++) {
+			KeyValue k = adminDb.insertEvent(key(92), SITE_A, "export-job", "page/" + i, "{}");
+			setInsertDate(con, k, old);
+			mine.add(id(k));
+		}
+		KeyValue others = adminDb.insertEvent(key(93), SITE_B, "export-job", "page/other", "{}");
+		setInsertDate(con, others, old);
+		KeyValue young = adminDb.insertEvent(key(93), SITE_A, "export-job", "page/young", "{}");
+
+		EventLogPoll head = adminDb.pollEvents(key(92), SITE_A, null, 10, Duration.ofSeconds(30), true);
+		assertEquals(List.of(), head.events(), syntax + ": a head poll returns no events");
+		assertEquals(id(others), head.lastId(), syntax + ": the head is the newest settled id of any owner and site");
+		assertTrue(head.lastId() < id(young), syntax + ": a young event is above the head");
+		assertNotNull(head.databaseNow(), syntax.toString());
+
+		EventLogPoll first = adminDb.pollEvents(key(92), SITE_A, 0L, 2, Duration.ofSeconds(30), true);
+		assertEquals(mine.subList(0, 2), ids(first.events()), syntax + ": at most limit");
+		assertTrue(first.hasMore(), syntax + ": a third is waiting");
+		assertEquals((long) mine.get(1), first.lastId(), syntax.toString());
+		EventLogPoll second = adminDb.pollEvents(key(92), SITE_A, first.lastId(), 2, Duration.ofSeconds(30), true);
+		assertEquals(mine.subList(2, 3), ids(second.events()), syntax.toString());
+		assertTrue(!second.hasMore(), syntax + ": nothing more");
+		EventLogPoll empty = adminDb.pollEvents(key(92), SITE_A, second.lastId(), 2, Duration.ofSeconds(30), true);
+		assertEquals(second.lastId(), empty.lastId(), syntax + ": an empty poll keeps the position");
+		update(con, "DELETE FROM vc_eventlog");
+	}
+
+	/**
+	 * Documents the reader's half of the time-zone requirement (proposal §3.8): {@code insertDate} is the writer's
+	 * session wall-clock time, read back in the reader's JVM zone, and the settle window is measured against the database
+	 * clock read as an instant. In one zone a fresh event is held for the window; a reader in UTC reading a New York
+	 * writer's event sees it 5 hours old (in December) and releases it at once: the settle window is bypassed.
+	 */
+	private static void settleNeedsWriterAndReaderInOneTimeZone(Connection con, AdminDBTopLevel adminDb, DatabaseSyntax syntax) throws Exception {
+		user(con, 94);
+		TimeZone original = TimeZone.getDefault();
+		try {
+			TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
+			long start = adminDb.pollEvents(key(94), SITE_C, null, 10, Duration.ZERO, true).lastId();
+			long fresh = id(adminDb.insertEvent(key(94), SITE_C, "export-job", "tz/poll", "{}"));
+
+			assertEquals(List.of(), ids(adminDb.pollEvents(key(94), SITE_C, start, 10, Duration.ofSeconds(30), true).events()),
+					syntax + ": same zone: a fresh event is held for the settle window");
+
+			TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+			assertEquals(List.of(fresh), ids(adminDb.pollEvents(key(94), SITE_C, start, 10, Duration.ofSeconds(30), true).events()),
+					syntax + ": reader in UTC, writer in New York: the event looks hours old and the window is bypassed");
+		} finally {
+			TimeZone.setDefault(original);
+		}
+		update(con, "DELETE FROM vc_eventlog");
+	}
+
+	/**
+	 * {@code vc_announcement}: a replace inserts or updates the site's one row and writes an every-user event in the same
+	 * transaction; a delete removes it with its clearing event; deleting nothing writes nothing; another site's
+	 * announcement is untouched. If the event cannot be written, the announcement does not change either.
+	 */
+	private static void announcementWithItsEventInOneTransaction(Connection con, AdminDBTopLevel adminDb, DatabaseSyntax syntax) throws Exception {
+		user(con, 95);
+		assertNull(adminDb.getAnnouncement(SITE_A, true), syntax + ": none yet");
+		AnnouncementDbDriver.AnnouncementEntry first = adminDb.replaceAnnouncement(SITE_A, "maintenance at 5", "{\"message\":\"maintenance at 5\"}");
+		assertEquals("maintenance at 5", first.message(), syntax.toString());
+		assertNotNull(first.updateDate(), syntax.toString());
+		adminDb.replaceAnnouncement(SITE_B, "site B", "{\"message\":\"site B\"}");
+		AnnouncementDbDriver.AnnouncementEntry second = adminDb.replaceAnnouncement(SITE_A, "maintenance at 6 – ünïcode", "{\"message\":\"6\"}");
+		assertEquals("maintenance at 6 – ünïcode", adminDb.getAnnouncement(SITE_A, true).message(), syntax + ": replaced");
+		assertEquals(second.message(), adminDb.getAnnouncement(SITE_A, true).message(), syntax.toString());
+		assertEquals(1, count(con, "SELECT COUNT(*) FROM vc_announcement WHERE serverID = 'SITEA'"), syntax + ": one row per site");
+		assertEquals("site B", adminDb.getAnnouncement(SITE_B, true).message(), syntax + ": the other site's is untouched");
+
+		List<EventLogEntry> events = adminDb.getEventsAfter(key(95), SITE_A, 0, 100, true);
+		assertEquals(2, events.size(), syntax + ": one event per change, for every user");
+		for (EventLogEntry e : events) {
+			assertNull(e.ownerKey(), syntax + ": every user's");
+			assertEquals(AnnouncementDbDriver.EVENT_TYPE, e.eventType(), syntax.toString());
+		}
+
+		// an event that cannot be written: the change is refused and nothing changes
+		assertThrows(DataAccessException.class, () -> adminDb.replaceAnnouncement(SITE_A, "not stored", payloadOfBytes(4001, "x")), syntax.toString());
+		assertEquals(second.message(), adminDb.getAnnouncement(SITE_A, true).message(), syntax + ": not changed without its event");
+		assertEquals(2, adminDb.getEventsAfter(key(95), SITE_A, 0, 100, true).size(), syntax.toString());
+
+		assertTrue(adminDb.deleteAnnouncement(SITE_A, "{}"), syntax + ": deleted");
+		assertNull(adminDb.getAnnouncement(SITE_A, true), syntax.toString());
+		assertEquals(3, adminDb.getEventsAfter(key(95), SITE_A, 0, 100, true).size(), syntax + ": with its clearing event");
+		assertTrue(!adminDb.deleteAnnouncement(SITE_A, "{}"), syntax + ": nothing to delete");
+		assertEquals(3, adminDb.getEventsAfter(key(95), SITE_A, 0, 100, true).size(), syntax + ": and no event for it");
+		assertEquals("site B", adminDb.getAnnouncement(SITE_B, true).message(), syntax.toString());
+		update(con, "DELETE FROM vc_announcement");
+		update(con, "DELETE FROM vc_eventlog");
+	}
+
+	/**
+	 * The poll's plan (design §3.1, §5.4; proposal §5): on a table of 50,500 rows with statistics (500 users with about
+	 * 100 events each, 20 every-user rows, two sites), with a cursor at the oldest event, both branches are range scans of
+	 * {@code eventlog_owner_id}, never a full scan, and not the primary-key range the 3a form
+	 * ({@code ownerRef = ? OR ownerRef IS NULL}) got, which reads every user's events after the cursor. Oracle: the plan
+	 * of the executed cursor ({@code DBMS_XPLAN.DISPLAY_CURSOR}, with bind peeking); PostgreSQL: {@code EXPLAIN} with the
+	 * same binds.
+	 */
+	private static void pollPlanUsesTheOwnerIndex(Connection con, AdminDBTopLevel adminDb, DatabaseSyntax syntax) throws Exception {
+		for (int u = 0; u < 500; u++) {
+			user(con, 900 + u);
+		}
+		if (syntax == DatabaseSyntax.ORACLE) {
+			update(con, "INSERT INTO vc_eventlog (id, ownerRef, serverID, eventType, subject, payload, insertDate)"
+					+ " SELECT 1000000 + LEVEL, CASE WHEN MOD(LEVEL, 2525) = 0 THEN NULL ELSE 900 + MOD(LEVEL, 500) END,"
+					+ " CASE WHEN MOD(LEVEL, 2) = 0 THEN 'SITEA' ELSE 'SITEB' END,"
+					+ " CASE WHEN MOD(LEVEL, 2525) = 0 THEN 'announcement' ELSE 'export-job' END, 'plan/' || LEVEL, '{}', SYSDATE - 1"
+					+ " FROM dual CONNECT BY LEVEL <= 50500");
+			update(con, "BEGIN DBMS_STATS.GATHER_TABLE_STATS(ownname => USER, tabname => 'VC_EVENTLOG', cascade => TRUE,"
+					+ " no_invalidate => FALSE); END;");
+		} else {
+			update(con, "INSERT INTO vc_eventlog (id, ownerRef, serverID, eventType, subject, payload, insertDate)"
+					+ " SELECT 1000000 + g, CASE WHEN g % 2525 = 0 THEN NULL ELSE 900 + g % 500 END,"
+					+ " CASE WHEN g % 2 = 0 THEN 'SITEA' ELSE 'SITEB' END,"
+					+ " CASE WHEN g % 2525 = 0 THEN 'announcement' ELSE 'export-job' END, 'plan/' || g, '{}', now() - interval '1 day'"
+					+ " FROM generate_series(1, 50500) g");
+			update(con, "ANALYZE vc_eventlog");
+		}
+		List<String> plan;
+		if (syntax == DatabaseSyntax.ORACLE) {
+			// execute the real poll, then read the plan of its cursor
+			assertEquals(101, adminDb.getEventsAfter(key(902), SITE_A, 1000000, 101, true).size(), syntax.toString());
+			plan = new ArrayList<>();
+			try (Statement stmt = con.createStatement();
+				 ResultSet rs = stmt.executeQuery("SELECT sql_id, child_number FROM v$sql WHERE sql_text LIKE 'SELECT /* "
+						 + EventLogDbDriver.POLL_MARKER + " */%' ORDER BY last_active_time DESC FETCH FIRST 1 ROWS ONLY")) {
+				assertTrue(rs.next(), "the poll's cursor in v$sql");
+				try (PreparedStatement ps = con.prepareStatement("SELECT plan_table_output FROM TABLE(DBMS_XPLAN.DISPLAY_CURSOR(?, ?, 'TYPICAL'))")) {
+					ps.setString(1, rs.getString(1));
+					ps.setInt(2, rs.getInt(2));
+					try (ResultSet p = ps.executeQuery()) {
+						while (p.next()) {
+							plan.add(p.getString(1));
+						}
+					}
+				}
+			}
+		} else {
+			plan = new ArrayList<>();
+			try (PreparedStatement ps = con.prepareStatement("EXPLAIN " + EventLogDbDriver.pollSql())) {
+				ps.setLong(1, 902L);
+				ps.setLong(2, 1000000);
+				ps.setString(3, SITE_A.toString());
+				ps.setInt(4, 101);
+				ps.setLong(5, 1000000);
+				ps.setString(6, SITE_A.toString());
+				ps.setInt(7, 101);
+				ps.setInt(8, 101);
+				try (ResultSet p = ps.executeQuery()) {
+					while (p.next()) {
+						plan.add(p.getString(1));
+					}
+				}
+			}
+		}
+		String text = String.join("\n", plan);
+		System.out.println("EventLogSqlTest " + syntax + " poll plan:\n" + text);
+		long ownerIndexScans = plan.stream().filter(l -> l.toLowerCase().contains("eventlog_owner_id")
+				&& (l.contains("INDEX RANGE SCAN") || l.contains("Index Scan"))).count();
+		assertEquals(2, ownerIndexScans, syntax + ": both branches range-scan eventlog_owner_id:\n" + text);
+		assertTrue(!text.contains("TABLE ACCESS FULL") && !text.contains("Seq Scan"), syntax + ": no full scan:\n" + text);
+
+		headPlanIsADescendingPrimaryKeyScan(con, adminDb, syntax);
+		update(con, "DELETE FROM vc_eventlog");
+	}
+
+	/**
+	 * The head query (review of #2340, finding 3), on the same 50,500 rows plus a few seconds' worth of unsettled ones:
+	 * the primary key read from its high end under a stop key, with the date as a filter; never a full scan and a sort.
+	 * Oracle: the executed cursor's plan; PostgreSQL: {@code EXPLAIN} with the same bind.
+	 */
+	private static void headPlanIsADescendingPrimaryKeyScan(Connection con, AdminDBTopLevel adminDb, DatabaseSyntax syntax) throws Exception {
+		for (int i = 1; i <= 20; i++) {   // above every settled id, and younger than the window
+			update(con, "INSERT INTO vc_eventlog (id, ownerRef, serverID, eventType, subject, payload, insertDate) VALUES ("
+					+ (1050500 + i) + ", 902, 'SITEA', 'export-job', 'head/young/" + i + "', '{}', current_timestamp)");
+		}
+		Instant settledBefore = Instant.now().minus(Duration.ofMinutes(1));
+		EventLogDbDriver driver = new EventLogDbDriver(syntax);
+		List<String> plan = new ArrayList<>();
+		if (syntax == DatabaseSyntax.ORACLE) {
+			assertEquals(1050500L, driver.getSettledHeadId(con, settledBefore), "the newest settled event");
+			try (Statement stmt = con.createStatement();
+				 ResultSet rs = stmt.executeQuery("SELECT sql_id, child_number FROM v$sql WHERE sql_text LIKE 'SELECT /* "
+						 + EventLogDbDriver.HEAD_MARKER + " */%' ORDER BY last_active_time DESC FETCH FIRST 1 ROWS ONLY")) {
+				assertTrue(rs.next(), "the head query's cursor in v$sql");
+				try (PreparedStatement ps = con.prepareStatement("SELECT plan_table_output FROM TABLE(DBMS_XPLAN.DISPLAY_CURSOR(?, ?, 'TYPICAL'))")) {
+					ps.setString(1, rs.getString(1));
+					ps.setInt(2, rs.getInt(2));
+					try (ResultSet p = ps.executeQuery()) {
+						while (p.next()) {
+							plan.add(p.getString(1));
+						}
+					}
+				}
+			}
+		} else {
+			assertEquals(1050500L, driver.getSettledHeadId(con, settledBefore), "the newest settled event");
+			try (PreparedStatement ps = con.prepareStatement("EXPLAIN " + driver.headSql())) {
+				ps.setTimestamp(1, Timestamp.from(settledBefore));
+				try (ResultSet p = ps.executeQuery()) {
+					while (p.next()) {
+						plan.add(p.getString(1));
+					}
+				}
+			}
+		}
+		String text = String.join("\n", plan);
+		System.out.println("EventLogSqlTest " + syntax + " head plan:\n" + text);
+		if (syntax == DatabaseSyntax.ORACLE) {
+			assertTrue(text.contains("INDEX FULL SCAN DESCENDING") && text.contains("STOPKEY"), syntax + ": descending PK scan with a stop key:\n" + text);
+		} else {
+			assertTrue(text.contains("Index Scan Backward using vc_eventlog_pkey") && text.contains("Limit"), syntax + ": backward PK scan under Limit:\n" + text);
+		}
+		assertTrue(!text.contains("TABLE ACCESS FULL") && !text.contains("Seq Scan") && !text.contains("SORT ORDER BY")
+				&& !text.contains("Sort"), syntax + ": no full scan, no sort:\n" + text);
+	}
+
+	/**
+	 * Hardening (review of #2340, finding 4): the every-user branch returns announcements only. An event of another type
+	 * with a null owner, which no writer makes today, reaches no one. Negative control (recorded in the PR): without the
+	 * {@code eventType} condition it reaches both users.
+	 */
+	private static void aNullOwnerEventThatIsNotAnAnnouncementReachesNoOne(Connection con, AdminDBTopLevel adminDb, DatabaseSyntax syntax) throws Exception {
+		user(con, 96); user(con, 97);
+		long stray = id(adminDb.insertEvent(null, SITE_A, "export-job", "stray/null-owner", "{}"));
+		long announcement = id(adminDb.insertEvent(null, SITE_A, "announcement", "announcement", "{}"));
+		for (long u : List.of(96L, 97L)) {
+			List<Long> seen = ids(adminDb.getEventsAfter(key(u), SITE_A, 0, 100, true));
+			assertEquals(List.of(announcement), seen, syntax + ": user " + u + " receives the announcement, not the stray " + stray);
 		}
 		update(con, "DELETE FROM vc_eventlog");
 	}

@@ -65,10 +65,10 @@ public class EventLogTable extends Table {
 	 * The indexes this table needs, as {@code CREATE INDEX} statements valid on Oracle and PostgreSQL:
 	 * <ul>
 	 *   <li>{@code eventlog_owner_id (ownerRef, id)}: indexes the foreign key (a user delete never scans or locks this
-	 *   table), and is meant for the poll by owner after an id (Oracle indexes a {@code NULL} {@code ownerRef} too,
-	 *   because {@code id} is never null). As measured in the 3a rehearsal, Oracle's plan for the current poll does not
-	 *   use it: it range-scans the primary key on {@code id > :afterId} and filters owner and site. Step 7's reader has
-	 *   to revisit that;</li>
+	 *   table), and serves the poll by owner after an id (Oracle indexes a {@code NULL} {@code ownerRef} too, because
+	 *   {@code id} is never null). The poll is written as two ranges of it, one per owner value
+	 *   ({@link EventLogDbDriver#getEventsAfter}, step 7): the 3a form, {@code (ownerRef = ? OR ownerRef IS NULL)}, got a
+	 *   primary-key range on {@code id > :afterId} with owner and site as filters in the 3a rehearsal;</li>
 	 *   <li>{@code eventlog_site_insertdate (serverID, insertDate)}: the cleanup, which deletes only its own site's rows.</li>
 	 * </ul>
 	 */

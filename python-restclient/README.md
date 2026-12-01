@@ -72,25 +72,12 @@ configuration = vcell_client.Configuration(
 with vcell_client.ApiClient(configuration) as api_client:
     # Create an instance of the API class
     api_instance = vcell_client.AdminApi(api_client)
-    compute_host = 'compute_host_example' # str | Only jobs that ran on this compute host, ignoring case. (optional)
-    cursor = 'cursor_example' # str | Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page. (optional)
-    has_data = True # bool | Only jobs that have (true) or have not (false) written results that can be read. (optional)
-    limit = 100 # int | The most jobs on one page, from 1 to 500. (optional) (default to 100)
-    simulation_id = 'simulation_id_example' # str | Only jobs of this simulation. (optional)
-    site = 'REL' # str | Only jobs of this VCell site, ignoring case. (optional)
-    state = [vcell_client.JobState()] # List[JobState] | Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states. (optional)
-    submitted_from = '2013-10-20T19:20:30+01:00' # datetime | Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds. (optional)
-    submitted_to = '2013-10-20T19:20:30+01:00' # datetime | Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999). (optional)
-    task_id = 'task_id_example' # str | Only jobs with this task id. (optional)
-    user_id = 'user_id_example' # str | Only jobs of simulations this user owns: the user's VCell id (key). (optional)
 
     try:
-        # List all users' simulation jobs
-        api_response = api_instance.list_simulation_jobs(compute_host=compute_host, cursor=cursor, has_data=has_data, limit=limit, simulation_id=simulation_id, site=site, state=state, submitted_from=submitted_from, submitted_to=submitted_to, task_id=task_id, user_id=user_id)
-        print("The response of AdminApi->list_simulation_jobs:\n")
-        pprint(api_response)
+        # Clear the announcement
+        api_instance.delete_announcement()
     except ApiException as e:
-        print("Exception when calling AdminApi->list_simulation_jobs: %s\n" % e)
+        print("Exception when calling AdminApi->delete_announcement: %s\n" % e)
 
 ```
 
@@ -100,7 +87,9 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 
 Class | Method | HTTP request | Description
 ------------ | ------------- | ------------- | -------------
+*AdminApi* | [**delete_announcement**](docs/AdminApi.md#delete_announcement) | **DELETE** /api/v2/admin/announcement | Clear the announcement
 *AdminApi* | [**list_simulation_jobs**](docs/AdminApi.md#list_simulation_jobs) | **GET** /api/v2/admin/simulation-jobs | List all users&#39; simulation jobs
+*AdminApi* | [**replace_announcement**](docs/AdminApi.md#replace_announcement) | **PUT** /api/v2/admin/announcement | Replace the announcement
 *AdminResourceApi* | [**get_usage**](docs/AdminResourceApi.md#get_usage) | **GET** /api/v1/admin/usage | Get usage summary
 *BioModelsApi* | [**get_bio_model_curation_status**](docs/BioModelsApi.md#get_bio_model_curation_status) | **GET** /api/v2/biomodels/{bioModelId}/curation-status | Get a BioModel&#39;s curation state
 *BioModelsApi* | [**replace_bio_model_curation_status**](docs/BioModelsApi.md#replace_bio_model_curation_status) | **PUT** /api/v2/biomodels/{bioModelId}/curation-status | Set a BioModel&#39;s curation state
@@ -144,6 +133,7 @@ Class | Method | HTTP request | Description
 *PublicationResourceApi* | [**get_publications**](docs/PublicationResourceApi.md#get_publications) | **GET** /api/v1/publications | Get all publications
 *PublicationResourceApi* | [**publish_bio_models**](docs/PublicationResourceApi.md#publish_bio_models) | **PUT** /api/v1/publications/{id}/publish | Publish selected BioModels and MathModels associated with a publication
 *PublicationResourceApi* | [**update_publication**](docs/PublicationResourceApi.md#update_publication) | **PUT** /api/v1/publications | Update publication
+*ServerApi* | [**get_announcement**](docs/ServerApi.md#get_announcement) | **GET** /api/v2/announcement | Get the announcement
 *ServerApi* | [**get_capabilities**](docs/ServerApi.md#get_capabilities) | **GET** /api/v2/capabilities | Get the server&#39;s capabilities
 *SimulationResourceApi* | [**get_simulation_status**](docs/SimulationResourceApi.md#get_simulation_status) | **GET** /api/v1/Simulation/{simID}/simulationStatus | Get the status of simulation running
 *SimulationResourceApi* | [**start_simulation**](docs/SimulationResourceApi.md#start_simulation) | **POST** /api/v1/Simulation/{simID}/startSimulation | Start a simulation.
@@ -169,6 +159,7 @@ Class | Method | HTTP request | Description
 *UsersResourceApi* | [**request_recovery_email**](docs/UsersResourceApi.md#request_recovery_email) | **POST** /api/v1/users/requestRecoveryEmail | request a recovery email to link a VCell account.
 *UsersResourceApi* | [**unmap_user**](docs/UsersResourceApi.md#unmap_user) | **PUT** /api/v1/users/unmapUser/{userName} | remove vcell identity mapping
 *UsersAccountsApi* | [**get_my_preferences**](docs/UsersAccountsApi.md#get_my_preferences) | **GET** /api/v2/users/me/preferences | Get your preferences
+*UsersAccountsApi* | [**list_my_events**](docs/UsersAccountsApi.md#list_my_events) | **GET** /api/v2/users/me/events | Poll your events
 *UsersAccountsApi* | [**replace_my_preferences**](docs/UsersAccountsApi.md#replace_my_preferences) | **PUT** /api/v2/users/me/preferences | Replace your preferences
 *VCImageResourceApi* | [**delete_image_vcml**](docs/VCImageResourceApi.md#delete_image_vcml) | **DELETE** /api/v1/image/{id} | 
 *VCImageResourceApi* | [**get_image_summaries**](docs/VCImageResourceApi.md#get_image_summaries) | **GET** /api/v1/image/summaries | 
@@ -183,6 +174,8 @@ Class | Method | HTTP request | Description
  - [AccesTokenRepresentationRecord](docs/AccesTokenRepresentationRecord.md)
  - [AnalyticCurve](docs/AnalyticCurve.md)
  - [AnnotatedFunctionDTO](docs/AnnotatedFunctionDTO.md)
+ - [Announcement](docs/Announcement.md)
+ - [AnnouncementEvent](docs/AnnouncementEvent.md)
  - [ApplicationInfo](docs/ApplicationInfo.md)
  - [BatchSystemType](docs/BatchSystemType.md)
  - [BioModel](docs/BioModel.md)
@@ -206,7 +199,11 @@ Class | Method | HTTP request | Description
  - [DetailedState](docs/DetailedState.md)
  - [DocumentLink](docs/DocumentLink.md)
  - [Domain](docs/Domain.md)
+ - [Event](docs/Event.md)
+ - [EventPage](docs/EventPage.md)
  - [ExportEvent](docs/ExportEvent.md)
+ - [ExportJobEvent](docs/ExportJobEvent.md)
+ - [ExportJobState](docs/ExportJobState.md)
  - [ExportProgressType](docs/ExportProgressType.md)
  - [ExportableDataType](docs/ExportableDataType.md)
  - [Extent](docs/Extent.md)
@@ -258,6 +255,7 @@ Class | Method | HTTP request | Description
  - [SchedulerStatus](docs/SchedulerStatus.md)
  - [SimulationExecutionStatusRecord](docs/SimulationExecutionStatusRecord.md)
  - [SimulationJob](docs/SimulationJob.md)
+ - [SimulationJobEvent](docs/SimulationJobEvent.md)
  - [SimulationJobPage](docs/SimulationJobPage.md)
  - [SimulationJobStatusRecord](docs/SimulationJobStatusRecord.md)
  - [SimulationJobSummary](docs/SimulationJobSummary.md)

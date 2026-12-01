@@ -49,6 +49,8 @@ index.ts
 model/acces-token-representation-record.ts
 model/analytic-curve.ts
 model/annotated-function-dto.ts
+model/announcement-event.ts
+model/announcement.ts
 model/application-info.ts
 model/batch-system-type.ts
 model/bio-model-child-summary.ts
@@ -72,7 +74,11 @@ model/data-identifier.ts
 model/detailed-state.ts
 model/document-link.ts
 model/domain.ts
+model/event-page.ts
+model/event.ts
 model/export-event.ts
+model/export-job-event.ts
+model/export-job-state.ts
 model/export-progress-type.ts
 model/exportable-data-type.ts
 model/extent.ts
@@ -123,6 +129,7 @@ model/run-request-state.ts
 model/sampled-curve.ts
 model/scheduler-status.ts
 model/simulation-execution-status-record.ts
+model/simulation-job-event.ts
 model/simulation-job-page.ts
 model/simulation-job-status-record.ts
 model/simulation-job-summary.ts

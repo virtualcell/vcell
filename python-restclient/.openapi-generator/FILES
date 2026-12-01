@@ -6,6 +6,8 @@ docs/AdminApi.md
 docs/AdminResourceApi.md
 docs/AnalyticCurve.md
 docs/AnnotatedFunctionDTO.md
+docs/Announcement.md
+docs/AnnouncementEvent.md
 docs/ApplicationInfo.md
 docs/BatchSystemType.md
 docs/BioModel.md
@@ -31,7 +33,11 @@ docs/DataIdentifier.md
 docs/DetailedState.md
 docs/DocumentLink.md
 docs/Domain.md
+docs/Event.md
+docs/EventPage.md
 docs/ExportEvent.md
+docs/ExportJobEvent.md
+docs/ExportJobState.md
 docs/ExportProgressType.md
 docs/ExportResourceApi.md
 docs/ExportableDataType.md
@@ -92,6 +98,7 @@ docs/SchedulerStatus.md
 docs/ServerApi.md
 docs/SimulationExecutionStatusRecord.md
 docs/SimulationJob.md
+docs/SimulationJobEvent.md
 docs/SimulationJobPage.md
 docs/SimulationJobStatusRecord.md
 docs/SimulationJobSummary.md
@@ -195,6 +202,8 @@ vcell_client/models/__init__.py
 vcell_client/models/acces_token_representation_record.py
 vcell_client/models/analytic_curve.py
 vcell_client/models/annotated_function_dto.py
+vcell_client/models/announcement.py
+vcell_client/models/announcement_event.py
 vcell_client/models/application_info.py
 vcell_client/models/batch_system_type.py
 vcell_client/models/bio_model.py
@@ -218,7 +227,11 @@ vcell_client/models/data_identifier.py
 vcell_client/models/detailed_state.py
 vcell_client/models/document_link.py
 vcell_client/models/domain.py
+vcell_client/models/event.py
+vcell_client/models/event_page.py
 vcell_client/models/export_event.py
+vcell_client/models/export_job_event.py
+vcell_client/models/export_job_state.py
 vcell_client/models/export_progress_type.py
 vcell_client/models/exportable_data_type.py
 vcell_client/models/extent.py
@@ -269,6 +282,7 @@ vcell_client/models/sampled_curve.py
 vcell_client/models/scheduler_status.py
 vcell_client/models/simulation_execution_status_record.py
 vcell_client/models/simulation_job.py
+vcell_client/models/simulation_job_event.py
 vcell_client/models/simulation_job_page.py
 vcell_client/models/simulation_job_status_record.py
 vcell_client/models/simulation_job_summary.py

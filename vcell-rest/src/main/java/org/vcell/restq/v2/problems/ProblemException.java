@@ -15,6 +15,7 @@ public class ProblemException extends RuntimeException {
     private final ProblemType type;
     private final String detail;
     private final List<FieldError> errors;
+    private final String cursor;
 
     public ProblemException(ProblemType type, String detail) {
         this(type, detail, null, null);
@@ -25,10 +26,23 @@ public class ProblemException extends RuntimeException {
     }
 
     public ProblemException(ProblemType type, String detail, List<FieldError> errors, Throwable cause) {
+        this(type, detail, errors, cause, null);
+    }
+
+    private ProblemException(ProblemType type, String detail, List<FieldError> errors, Throwable cause, String cursor) {
         super(type.slug() + (detail == null ? "" : ": " + detail), cause);
         this.type = type;
         this.detail = detail;
         this.errors = errors == null ? List.of() : List.copyOf(errors);
+        this.cursor = cursor;
+    }
+
+    /**
+     * {@code 410 cursor-expired} with the head cursor the client continues from, sent as the problem's {@code cursor}
+     * extension member (docs/api-v2-run-control-design.md §3.3, style §9.2).
+     */
+    public static ProblemException cursorExpired(String detail, String headCursor) {
+        return new ProblemException(ProblemType.CURSOR_EXPIRED, detail, null, null, headCursor);
     }
 
     public ProblemType type() {
@@ -41,5 +55,10 @@ public class ProblemException extends RuntimeException {
 
     public List<FieldError> errors() {
         return errors;
+    }
+
+    /** The {@code cursor} extension member, for {@code cursor-expired}; otherwise null. */
+    public String cursor() {
+        return cursor;
     }
 }

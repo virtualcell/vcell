@@ -76,9 +76,9 @@ public class SimulationControllerV2Facade implements SimulationController {
 
     /**
      * The Phase 5 feature group in {@code GET /api/v2/capabilities}: run control, status, jobs and events, switched
-     * to together (§4.1). TODO switch to {@code Capabilities.FEATURE_SIMULATIONS_RUNS} once step 7 adds it.
+     * to together (§4.1): {@link Capabilities#FEATURE_SIMULATIONS_RUNS}, which step 7's server lists.
      */
-    public static final String FEATURE_GROUP = "simulations.runs";
+    public static final String FEATURE_GROUP = Capabilities.FEATURE_SIMULATIONS_RUNS;
 
     /** Developer override of the capability check: {@code v2}/{@code true} or {@code rpc}/{@code false}. */
     public static final String OVERRIDE_PROPERTY = "vcell.api.v2.runControl";

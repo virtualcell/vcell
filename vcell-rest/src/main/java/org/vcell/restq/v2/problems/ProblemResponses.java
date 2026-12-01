@@ -43,9 +43,14 @@ public class ProblemResponses {
 
     /** The response for a problem of a catalogued type. */
     public Response of(ProblemType type, String detail, List<FieldError> errors, Throwable cause) {
+        return of(type, detail, errors, cause, null);
+    }
+
+    /** The response for a problem of a catalogued type, with the {@code cursor} extension member if not null. */
+    private Response of(ProblemType type, String detail, List<FieldError> errors, Throwable cause, String cursor) {
         String requestId = requestId(routingContext);
         log(type.status(), type.slug(), requestId, cause);
-        return build(ProblemMapper.problem(type, detail, path(), requestId, errors));
+        return build(ProblemMapper.problem(type, detail, path(), requestId, errors, cursor));
     }
 
     /**
@@ -54,8 +59,11 @@ public class ProblemResponses {
      * vcell-api-mapping. No exception message is put on the wire (§9.1); it goes to the log.
      */
     public Response ofThrowable(Throwable e) {
+        if (e instanceof ServiceUnavailableException su) {
+            return withRetryAfter(of(su.type(), su.detail(), su.errors(), su.getCause()), su.retryAfterSeconds());
+        }
         if (e instanceof ProblemException pe) {
-            return of(pe.type(), pe.detail(), pe.errors(), pe.getCause());
+            return of(pe.type(), pe.detail(), pe.errors(), pe.getCause(), pe.cursor());
         }
         if (e instanceof WebApplicationException wae && wae.getResponse() != null && wae.getResponse().getStatus() >= 400) {
             Response.StatusType status = wae.getResponse().getStatusInfo();
@@ -91,6 +99,11 @@ public class ProblemResponses {
 
     static Response build(Problem problem) {
         return Response.status(problem.status()).type(Problem.MEDIA_TYPE).entity(problem).build();
+    }
+
+    /** The response with {@code Retry-After: <seconds>} (RFC 9110 §10.2.3), for a transient {@code 503}. */
+    static Response withRetryAfter(Response response, int retryAfterSeconds) {
+        return Response.fromResponse(response).header("Retry-After", Integer.toString(retryAfterSeconds)).build();
     }
 
     private String path() {

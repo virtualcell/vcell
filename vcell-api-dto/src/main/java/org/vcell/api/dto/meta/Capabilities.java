@@ -32,7 +32,7 @@ public record Capabilities(
                 description = "Feature groups this server offers, sorted. Each names a set of /api/v2 "
                         + "endpoints that a client switches to together, such as users.preferences "
                         + "(GET and PUT /api/v2/users/me/preferences).",
-                example = "[\"users.preferences\"]")
+                example = "[\"simulations.runs\", \"users.preferences\"]")
         List<String> featureGroups) {
 
     /** Area of every {@code /api/v2} path outside the other areas: documents, simulations, users, ... (D-22). */
@@ -42,6 +42,13 @@ public record Capabilities(
 
     /** {@code GET} and {@code PUT /api/v2/users/me/preferences} (the Phase 2 pilot). */
     public static final String FEATURE_USERS_PREFERENCES = "users.preferences";
+
+    /**
+     * API v2 Phase 5, as one group (docs/api-v2-run-control-design.md §4.1, added with step 7): simulation run control
+     * and run requests, run status (one simulation and a document's simulations), job lists, the event log
+     * ({@code /api/v2/users/me/events}) and the announcement. A client uses all of them, or none, for a session.
+     */
+    public static final String FEATURE_SIMULATIONS_RUNS = "simulations.runs";
 
     /**
      * {@code GET} and {@code PUT /api/v2/biomodels/{bioModelId}/curation-status} and the same for MathModels

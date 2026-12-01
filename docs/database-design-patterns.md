@@ -373,8 +373,26 @@ children (`parentSimRef`, with the same owner: results are stored under the owne
 claim in `vc_specialusers` (`AccessPolicy.isAdmin`, the single admin check). A `vc_group` row for group 1
 (private) grants nothing there. Decisions are cached per (caller, object) for 60 s. Its queries use the
 `vc_biomodelsim_simref`, `vc_mathmodelsim_simref` and `vc_simulation_prntsimref` indexes (prod's names; DDL log
-below). Tests: `AccessPolicySqlTest`
-(Oracle_IT, Oracle and PostgreSQL), `AccessPolicyWiringTest` (vcell-rest, `init.sql`). After the policy allows a
+below).
+
+Geometries and images (`canReadGeometry`, `canReadImage`; Phase 4 design Q-1) are read by their own owner, privacy
+and group, or by reach through a readable document version:
+- BioModel → `vc_biomodelsimcontext` → `vc_simcontext.geometryRef`;
+- MathModel → `vc_mathmodel.mathRef` → `vc_math.geometryRef`;
+- an image through `vc_geometry.imageRef`, either from a geometry readable by its own access or from one of those
+  chains.
+
+These are the legacy links (`GeometryTable.getParentsPermissionSQL`). Each rule runs in two steps, with bind
+parameters:
+1. the object's own row, a primary-key lookup;
+2. only if that says no, one `UNION ALL` reach statement.
+
+The reach statement uses the declared `geom_imageref` and `mathdesc_geomref` indexes. Three of its lookups have **no
+declared index**: `vc_simcontext(geometryRef)`, `vc_biomodelsimcontext(simContextRef)` and `vc_mathmodel(mathRef)`.
+Whether prod has equivalents is unknown. Oracle runs every branch of the union, and scans those tables when they are
+unindexed. **No endpoint may use these rules before the read-only check in the DDL log below has run on prod.** Tests: `AccessPolicySqlTest`
+(Oracle_IT, Oracle and PostgreSQL; with PostgreSQL plans and a comparison with the legacy geometry check),
+`AccessPolicyWiringTest` (vcell-rest, `init.sql`). After the policy allows a
 document, the v2 document status views list the simulations it links, with their owners, with `DocumentSimulationsDbDriver`
 (one statement: `vc_biomodelsim` / `vc_mathmodelsim` by document key joined to `vc_simulation` and `vc_userinfo`, bind
 parameters, no CLOB read); that read decides nothing about access.
@@ -670,6 +688,31 @@ step 3a (#2334); the cleanup job in step 3c; nothing writes it until 3b (sched).
   time zone America/New_York, or retention is off by the offset (`EventLogSqlTest` shows it). Met since #2335
   (8.3.7.02): the vcell-rest image sets `-Duser.timezone=America/New_York` and `TZ`; before it, dev's `rest` pod ran
   UTC while `sched` ran America/New_York.
+- **The poll (step 7) is two index ranges.** `EventLogDbDriver.getEventsAfter` reads `ownerRef = ? AND id > ?` and
+  `ownerRef IS NULL AND id > ?` as two `ORDER BY id FETCH FIRST n` branches of a `UNION ALL`, so each is a range of
+  `eventlog_owner_id` that stops after `n` rows. The 3a form, `(ownerRef = ? OR ownerRef IS NULL)`, got a primary-key
+  range with owner and site as filters (or, with other statistics, an OR-expansion without a per-branch stop: 10,201
+  rows read for a page of 101 when one user owns 40% of the events). Bind the owner as a `long`: PostgreSQL compares a
+  `bigint` column with a `numeric` parameter by casting the column, which uses no index.
+- **The reader and the cleaner use one clock** (step 7, review of #2340): the reader's settle window and cursor age and
+  the cleanup's cutoff (`EventLogCleanup`) are all measured on the database clock (`AdminDBTopLevel.databaseNow()`),
+  read in the JVM's zone as `insertDate` is. The reader's retention (`vcell.eventlog.retention`, 23 h 59 min) must stay
+  at least a minute under the cleanup's (`vcell.eventlog.cleanup.retention`, 24 h); vcell-rest refuses to start
+  otherwise (`EventLogSettingsCheck`).
+- **Other writers** (step 7): the export pod writes `export-job` events with an explicit owner (the requester) through
+  `AdminDBTopLevel.insertEvent(..., logFailure = false)`, each in its own transaction, on one writer thread outside the
+  export controller's lock; the announcement endpoints write `announcement` events
+  (owner `NULL`) in the same transaction as their `vc_announcement` change, strictly (both or neither).
+
+### Announcement (vc_announcement)
+
+_Step 7 of the run-control design (§3.2, §3.8)._ `vc_announcement` (`AnnouncementTable`, `AnnouncementDbDriver`,
+`AdminDBTopLevel.replaceAnnouncement` / `deleteAnnouncement`) keeps each site's current announcement to all users, at
+most one row per site (`announcement_site`, unique on `serverID`), so a client that starts later than the event log
+reaches back still reads it. No foreign key. The message is limited by the writer to 1,000 characters without control
+characters (other than tab and line breaks), at most 3,000 bytes of UTF-8, so it fits `VARCHAR2(4000)` and its event.
+A replace is an `UPDATE` of the site's row, or an `INSERT` when there is none; two concurrent first inserts for one site
+are refused by the unique index, which fails the second request.
 
 ## Shared-database DDL log
 
@@ -1066,7 +1109,8 @@ Oracle and PostgreSQL) and `EventLossLogTest` (Fast). `init.sql` is regenerated.
   when not needed, and events are bounded by their writer. The driver refuses a payload over 4,000 bytes of UTF-8
   before it reaches the database ("Event log" above).
 - `eventlog_owner_id (ownerRef, id)`: indexes the foreign key (rule 3), and is meant for the poll by owner. The
-  rehearsal's plan for the current poll does not use it (below); step 7's reader revisits that.
+  rehearsal's plan for the 3a poll did not use it (below). Step 7 rewrote the poll as two ranges of it, one per owner
+  value, and its plans use it on Oracle and PostgreSQL ("Event log" above; design §3.8).
 - `eventlog_site_insertdate (serverID, insertDate)`: the cleanup, which deletes only its own site's rows. This
   replaces design §3.1's `insertDate` index (proposal §3.1, first departure).
 
@@ -1095,7 +1139,7 @@ and PL/SQL valid on 19c.
   removed its events; user 2's event and the announcement stayed.
 - **Plans**, 50,500 rows with statistics: the poll is an `INDEX RANGE SCAN` of the primary key on `id > :afterId`
   under `COUNT STOPKEY`, with owner and site as filters, not `eventlog_owner_id` (cheap for a cursor near the head,
-  costly far back; step 7's reader revisits it). The cleanup batch (`DELETE ... WHERE id IN (SELECT ... FETCH FIRST
+  costly far back; step 7 rewrote the poll onto `eventlog_owner_id`, design §3.8). The cleanup batch (`DELETE ... WHERE id IN (SELECT ... FETCH FIRST
   n)`) is two full scans of the table with a hash semi-join (with the CLOB column it had used
   `EVENTLOG_SITE_INSERTDATE` for the inner query). 3c replaced it on Oracle with `DELETE ... AND ROWNUM <= n`, which
   reads only `EVENTLOG_SITE_INSERTDATE` to find the rows ("Event log" above); no index change.
@@ -1222,5 +1266,283 @@ SELECT (SELECT COUNT(*) FROM dba_tables  WHERE owner = 'VCELL' AND table_name = 
      + (SELECT COUNT(*) FROM dba_indexes WHERE owner = 'VCELL' AND index_name IN ('EVENTLOG_OWNER_ID', 'EVENTLOG_SITE_INSERTDATE')
                                            AND dropped = 'NO') AS remaining
   FROM dual;
+EXIT
+```
+
+### `vc_announcement` (API v2 Phase 5 step 7): **NOT APPLIED — needs the lead architect's go**
+
+The announcement's table, its unique index and the grant (design §3.2's `announcement` row, §3.8). Java definition:
+`cbit.vcell.modeldb.AnnouncementTable`, registered in `SQLCreateAllTables` after `EventLogTable`; SQL:
+`AnnouncementDbDriver`; writes with their event: `AdminDBTopLevel.replaceAnnouncement` / `deleteAnnouncement`; tests:
+`EventLogSqlTest.announcementWithItsEventInOneTransaction` (Oracle_IT, Oracle and PostgreSQL) and
+`AnnouncementResourceTest` (`@QuarkusTest`). `init.sql` is regenerated.
+
+- `id`, `serverID varchar2(20) NOT NULL`, `message VARCHAR2(4000) NOT NULL`, `updateDate date NOT NULL`. No CLOB: the
+  writer bounds the message to 1,000 characters, at most 3,000 bytes. No author column: the request log records who.
+- `announcement_site (serverID)`, unique: one announcement per site, so dev's never shows on prod.
+
+A new table, so additive (rule 1); prod's release never reads or writes it, and `db-compare-schema` does not report
+extra tables. It has no foreign key, so it can neither block nor be blocked by a delete prod makes (rule 3). The index
+is built on an empty table, so a plain build (prod is 19c SE2: no `ONLINE`). **Apply before any image with step 7 serves #9–#11
+on a site** (`vc_eventlog` above is already applied); without it `GET /api/v2/announcement` and the admin
+endpoints answer `500`.
+
+Rehearsed 2026-12-01 on `gvenzl/oracle-free:23-slim-faststart` (banner: Oracle AI Database 26ai Free Release
+23.26.4.0.0) as SYSDBA with `FREEPDB1`: `vcell_role` and a `vcell_service` holding only that role, with the README's
+logon trigger. Free 23 has Enterprise features, so it cannot show an SE2-only failure; the script uses only plain
+`CREATE TABLE` / `CREATE UNIQUE INDEX` / `GRANT` / `DROP TABLE` and PL/SQL valid on 19c.
+- **Apply**, exit 0: created `VC_ANNOUNCEMENT` (owned by `VCELL`, tablespace `USERS`; `ID NUMBER`, `SERVERID
+  VARCHAR2(20)`, `MESSAGE VARCHAR2(4000)`, `UPDATEDATE DATE`, all `NOT NULL`), the primary key, `ANNOUNCEMENT_SITE`
+  (`UNIQUE` on `SERVERID`, `VALID`); `SELECT`, `INSERT`, `UPDATE`, `DELETE` to `VCELL_ROLE`.
+- **Re-apply**, exit 0: skipped both, grant repeated.
+- **As `vcell_service`** (session user `VCELL_SERVICE`, current schema `VCELL`): `AnnouncementDbDriver`'s statements
+  with unqualified names: an `UPDATE` of a site with no row (0 rows), `INSERT`s for two sites (one with multi-byte
+  text), an `UPDATE`, a second `INSERT` for the same site refused with ORA-00001 on `ANNOUNCEMENT_SITE`, a read, a
+  `DELETE`.
+- **Undo**, exit 0: dropped `VC_ANNOUNCEMENT`, remaining 0. Run again: `absent`, exit 0.
+- **Apply after the undo** created both again; `vcell_service` passed the same checks through the re-granted role; the
+  undo dropped it.
+- A run with a PDB that doesn't exist stopped at the first statement (ORA-65011), exit 1.
+
+Re-rehearsed 2026-12-01 after review of #2340 (finding 6), on a fresh `gvenzl/oracle-free:23-slim-faststart`, with the
+script above: its index check now matches `ANNOUNCEMENT_SITE` by name **and** table (`VC_ANNOUNCEMENT`), as the
+undo's post-check does. Negative case first: with an index of that name on another `VCELL` table, the apply created the
+table and then stopped at the index with ORA-00955, exit 1, instead of reporting the index skipped; the undo dropped the
+table and reported 0 remaining. Then the full sequence above again: apply (created both, exit 0), re-apply (skipped
+both), `vcell_service` checks (ORA-00001 on a second row for one site), undo (0 remaining), undo again (`absent`),
+apply after undo, `vcell_service` again, undo, and an unknown PDB (ORA-65011, exit 1); every step as before.
+
+Run as SYSDBA inside the `oracle-database` container (rule 4):
+`sudo docker exec -it oracle-database sqlplus / as sysdba @/tmp/vc_announcement_apply_sysdba.sql ORCLPDB1`
+
+```sql
+-- vc_announcement (API v2 Phase 5 step 7) on the shared VCELL schema.
+-- Run as SYSDBA inside the oracle-database container:  sqlplus / as sysdba @/tmp/vc_announcement_apply_sysdba.sql ORCLPDB1
+-- (rehearsal: FREEPDB1). docs/database-design-patterns.md, "Shared database", rule 4; docs/api-v2-run-control-design.md §3.2.
+-- Re-runnable: the table and the index are created only if absent (by name and owner VCELL; the index also by its
+-- table, VC_ANNOUNCEMENT); the grant is idempotent.
+-- Plain CREATE UNIQUE INDEX on a new, empty table (prod is 19c SE2: no ONLINE). No foreign key; no CLOB.
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+SET LINESIZE 200
+ALTER SESSION SET CONTAINER = &1;
+SET SERVEROUTPUT ON
+-- Edition and version (read-only)
+COLUMN banner FORMAT A100
+SELECT banner FROM v$version;
+
+-- Pre-check (read-only): vc_announcement and its index, if a run already created them
+COLUMN owner FORMAT A6
+COLUMN table_name FORMAT A16
+COLUMN index_name FORMAT A20
+SELECT owner, table_name FROM dba_tables
+ WHERE owner = 'VCELL' AND table_name = 'VC_ANNOUNCEMENT' AND dropped = 'NO';
+SELECT index_name, table_name FROM dba_indexes
+ WHERE owner = 'VCELL' AND index_name = 'ANNOUNCEMENT_SITE' AND table_name = 'VC_ANNOUNCEMENT' AND dropped = 'NO';
+
+DECLARE
+  PROCEDURE create_if_absent(p_kind VARCHAR2, p_name VARCHAR2, p_ddl VARCHAR2) IS
+    n INTEGER;
+  BEGIN
+    IF p_kind = 'TABLE' THEN
+      SELECT COUNT(*) INTO n FROM dba_tables WHERE owner = 'VCELL' AND table_name = p_name AND dropped = 'NO';
+    ELSE
+      -- by name AND table: an index of that name on another table is not taken for ours (the CREATE then stops at
+      -- ORA-00955 instead of reporting it skipped)
+      SELECT COUNT(*) INTO n FROM dba_indexes
+       WHERE owner = 'VCELL' AND index_name = p_name AND table_name = 'VC_ANNOUNCEMENT' AND dropped = 'NO';
+    END IF;
+    IF n > 0 THEN
+      DBMS_OUTPUT.PUT_LINE('skipped ' || p_name || ': it already exists');
+    ELSE
+      EXECUTE IMMEDIATE p_ddl;
+      DBMS_OUTPUT.PUT_LINE('created ' || p_name);
+    END IF;
+  END;
+BEGIN
+  create_if_absent('TABLE', 'VC_ANNOUNCEMENT',
+    'CREATE TABLE VCELL.vc_announcement('
+    || ' id integer PRIMARY KEY,'
+    || ' serverID varchar2(20) NOT NULL,'
+    || ' message VARCHAR2(4000) NOT NULL,'
+    || ' updateDate date NOT NULL)');
+  create_if_absent('INDEX', 'ANNOUNCEMENT_SITE',
+    'CREATE UNIQUE INDEX VCELL.announcement_site ON VCELL.vc_announcement(serverID)');
+END;
+/
+GRANT SELECT, INSERT, UPDATE, DELETE ON VCELL.vc_announcement TO vcell_role;
+
+-- Post-check (read-only): owner, tablespace, columns, the primary key, the index, the grant
+COLUMN tablespace_name FORMAT A16
+COLUMN column_name FORMAT A12
+COLUMN data_type FORMAT A10
+COLUMN nullable FORMAT A8
+COLUMN constraint_name FORMAT A20
+COLUMN status FORMAT A8
+COLUMN uniqueness FORMAT A10
+COLUMN grantee FORMAT A10
+COLUMN privilege FORMAT A10
+SELECT owner, table_name, tablespace_name FROM dba_tables
+ WHERE owner = 'VCELL' AND table_name = 'VC_ANNOUNCEMENT' AND dropped = 'NO';
+SELECT column_name, data_type, data_length, nullable FROM dba_tab_columns
+ WHERE owner = 'VCELL' AND table_name = 'VC_ANNOUNCEMENT' ORDER BY column_id;
+SELECT constraint_name, constraint_type, status FROM dba_constraints
+ WHERE owner = 'VCELL' AND table_name = 'VC_ANNOUNCEMENT' AND constraint_type IN ('P', 'R', 'U')
+ ORDER BY constraint_type;
+SELECT i.index_name, i.uniqueness, c.column_name, c.column_position, i.status, i.tablespace_name
+  FROM dba_indexes i JOIN dba_ind_columns c ON c.index_owner = i.owner AND c.index_name = i.index_name
+ WHERE i.owner = 'VCELL' AND i.table_name = 'VC_ANNOUNCEMENT'
+ ORDER BY i.index_name, c.column_position;
+SELECT grantee, privilege FROM dba_tab_privs
+ WHERE owner = 'VCELL' AND table_name = 'VC_ANNOUNCEMENT' ORDER BY grantee, privilege;
+EXIT
+```
+
+Undo (`vc_announcement_undo_sysdba.sql`, same route), only before any image with step 7 reaches a site:
+
+```sql
+-- Undo of vc_announcement_apply_sysdba.sql, as SYSDBA:  sqlplus / as sysdba @/tmp/vc_announcement_undo_sysdba.sql ORCLPDB1
+-- (rehearsal: FREEPDB1). Only before any image that reads or writes vc_announcement reaches a site (step 7).
+-- Drops the table (its index, primary key and grants go with it), only if it exists; run again, it reports it absent.
+-- DROP TABLE without PURGE: the table goes to the recycle bin; re-run the apply rather than FLASHBACK it.
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+ALTER SESSION SET CONTAINER = &1;
+SET SERVEROUTPUT ON
+DECLARE
+  n INTEGER;
+BEGIN
+  SELECT COUNT(*) INTO n FROM dba_tables WHERE owner = 'VCELL' AND table_name = 'VC_ANNOUNCEMENT' AND dropped = 'NO';
+  IF n > 0 THEN
+    EXECUTE IMMEDIATE 'DROP TABLE VCELL.vc_announcement';
+    DBMS_OUTPUT.PUT_LINE('dropped VC_ANNOUNCEMENT');
+  ELSE
+    DBMS_OUTPUT.PUT_LINE('absent VC_ANNOUNCEMENT');
+  END IF;
+END;
+/
+-- Post-check (read-only): nothing of it is left outside the recycle bin
+SELECT (SELECT COUNT(*) FROM dba_tables  WHERE owner = 'VCELL' AND table_name = 'VC_ANNOUNCEMENT' AND dropped = 'NO')
+     + (SELECT COUNT(*) FROM dba_indexes WHERE owner = 'VCELL' AND index_name = 'ANNOUNCEMENT_SITE'
+                                           AND table_name = 'VC_ANNOUNCEMENT' AND dropped = 'NO') AS remaining
+  FROM dual;
+EXIT
+```
+
+### AccessPolicy geometry and image lookups: **index check PENDING — no DDL proposed yet**
+
+`AccessPolicy.canReadGeometry` / `canReadImage` (Phase 4 design Q-1, step 2b) decide in two steps:
+1. **The object's own row.** One primary-key lookup on `vc_geometry` or `vc_image`, readable by its own owner, privacy
+   or group.
+2. **The reach query.** Runs only if step 1 says no. It is a `UNION ALL` over the documents that link the geometry
+   (for an image: the geometries with `imageRef` = the image, then their documents).
+
+The common case (the caller's own objects, public objects) never runs step 2. Three of step 2's lookups have no
+index in `SQLCreateAllTables`:
+
+| Lookup | Branch |
+|---|---|
+| `vc_simcontext(geometryRef)` | the BioModel applications that use a geometry |
+| `vc_biomodelsimcontext(simContextRef)` | the BioModel versions that link those applications |
+| `vc_mathmodel(mathRef)` | the MathModel versions that use a math description |
+
+The other two lookups, `vc_geometry(imageRef)` and `vc_math(geometryRef)`, are declared (`geom_imageref`,
+`mathdesc_geomref`), but prod's copies have never been checked. The legacy server runs the same joins
+(`getParentsPermissionSQL`, and "find models using this geometry"), so prod may already have equivalents. Without
+them the policy is correct, but step 2 scans:
+- **PostgreSQL** (`AccessPolicySqlTest`: 20,000 unrelated rows per table, analyzed, sequential scans off). The
+  declared indexes alone leave exactly those three tables read without an index condition. With the three added,
+  every table is read through one. Step 1 is a primary-key lookup.
+- **Oracle** (the rehearsal below, run through JDBC exactly as `AccessPolicy.exists` runs it, `DISPLAY_CURSOR
+  ALLSTATS LAST`):
+  - Step 1 is an `INDEX UNIQUE SCAN` on the primary key, 3 buffers.
+  - In step 2, with the three lookups unindexed, each is a `TABLE ACCESS FULL`. At the rehearsal sizes that was
+    `VC_SIMCONTEXT` 400,000 rows (878 buffers), `VC_BIOMODELSIMCONTEXT` 600,000 rows (1,703 buffers) and
+    `VC_MATHMODEL` 50,000 rows (190 buffers): about 2,700 buffers and roughly 0.1 s per check on the container.
+    Prod's tables are larger.
+  - **Oracle runs every branch of the `UNION ALL` even when the first branch has a row.** `setMaxRows(1)` limits
+    what the driver returns, not what the server executes: the server fills the driver's first fetch, so in a run
+    where the BioModel branch found the row, the MathModel branch still started (`Starts` 1, statement `A-Rows` 2).
+    Step 1 keeps this off the common path; a no-row check runs every branch to the end in any case.
+
+**Hard precondition: no endpoint may use `canReadGeometry` or `canReadImage` (Phase 4 steps 3 and 5, endpoints
+#5–#8 and #13) before this check has run on prod.** Every lookup it reports as `0` then needs an index, applied
+with the lead architect's OK (rule 4).
+
+The check is the read-only script below. For each of the five columns it lists every `VCELL` index leading with that
+column, under any name, with its status and visibility. It counts only usable indexes (`VALID` and `VISIBLE`) per
+lookup, and prints the table sizes. It creates nothing. A lookup that shows `0` gets an index proposed as its own
+entry here, with a rehearsed create-if-absent script like the ones above.
+
+Rehearsed 2026-12-01 on `gvenzl/oracle-free:23-slim-faststart`, as SYSDBA with `FREEPDB1`.
+- **Stand-ins** owned by `VCELL`, with gathered statistics: `vc_simcontext` 400,000 rows, `vc_biomodelsimcontext`
+  600,000, `vc_math` 500,000, `vc_geometry` 300,000, `vc_biomodel` 150,000, `vc_mathmodel` 50,000, `vc_image`
+  30,000, `vc_group` 20,000.
+- **Indexes:** `geom_imageref`, `mathdesc_geomref`, and an equivalent `vc_mathmodel(mathRef, id)` under another
+  name, all `VALID` and `VISIBLE`. Also an **`UNUSABLE`** index on `vc_simcontext(geometryRef)` and an
+  **`INVISIBLE`** one on `vc_biomodelsimcontext(simContextRef)`.
+- **Result:** the check listed all five indexes with their status and visibility. It counted `0` for
+  `VC_SIMCONTEXT.GEOMETRYREF` and `VC_BIOMODELSIMCONTEXT.SIMCONTEXTREF`, so the `UNUSABLE` and `INVISIBLE` indexes
+  were not counted, and `1` for the other three. It printed the table sizes and exited 0.
+- **Wrong PDB name:** it stopped at `ORA-65011` and exited 1.
+- **Plans:** the Oracle plans above came from the same container. The `vc_mathmodel` plan was taken after making
+  its equivalent index `INVISIBLE`.
+
+Run as SYSDBA inside the `oracle-database` container (rule 4):
+`sudo docker exec -it oracle-database sqlplus / as sysdba @/tmp/geometry_reach_indexes_check.sql ORCLPDB1`
+
+```sql
+-- AccessPolicy geometry/image reachability: which VCELL indexes serve its lookups (READ-ONLY; creates nothing).
+-- Run as SYSDBA inside the oracle-database container:
+--   sqlplus / as sysdba @/tmp/geometry_reach_indexes_check.sql ORCLPDB1     (rehearsal: FREEPDB1)
+-- docs/database-design-patterns.md, "Shared database", rule 4; Phase 4 design Q-1.
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+SET LINESIZE 200
+SET PAGESIZE 100
+ALTER SESSION SET CONTAINER = &1;
+COLUMN banner FORMAT A80
+SELECT banner FROM v$version;
+
+-- Every VCELL index whose LEADING column is one the policy looks up by. The first three are not declared in
+-- SQLCreateAllTables; the last two are (geom_imageref, mathdesc_geomref) but prod's copies were never checked.
+COLUMN index_name FORMAT A30
+COLUMN table_name FORMAT A22
+COLUMN column_name FORMAT A14
+COLUMN status FORMAT A8
+COLUMN visibility FORMAT A10
+SELECT c.table_name, c.column_name, c.index_name, i.status, i.visibility, i.uniqueness
+  FROM dba_ind_columns c JOIN dba_indexes i ON i.owner = c.index_owner AND i.index_name = c.index_name
+ WHERE c.index_owner = 'VCELL' AND c.table_owner = 'VCELL' AND c.column_position = 1
+   AND ((c.table_name = 'VC_SIMCONTEXT'         AND c.column_name = 'GEOMETRYREF')
+     OR (c.table_name = 'VC_BIOMODELSIMCONTEXT' AND c.column_name = 'SIMCONTEXTREF')
+     OR (c.table_name = 'VC_MATHMODEL'          AND c.column_name = 'MATHREF')
+     OR (c.table_name = 'VC_GEOMETRY'           AND c.column_name = 'IMAGEREF')
+     OR (c.table_name = 'VC_MATH'               AND c.column_name = 'GEOMETRYREF'))
+ ORDER BY c.table_name, c.index_name;
+
+-- The same five lookups, one row each, with the number of USABLE indexes: status VALID and visibility VISIBLE.
+-- 0 = the lookup scans that table. An UNUSABLE or INVISIBLE index is listed above but not counted here, and neither
+-- is a partitioned index (status N/A; check DBA_IND_PARTITIONS by hand if one is listed above).
+SELECT t.table_name, t.column_name,
+       (SELECT COUNT(*) FROM dba_ind_columns c
+          JOIN dba_indexes i ON i.owner = c.index_owner AND i.index_name = c.index_name
+         WHERE c.index_owner = 'VCELL' AND c.table_owner = 'VCELL' AND c.column_position = 1
+           AND c.table_name = t.table_name AND c.column_name = t.column_name
+           AND i.status = 'VALID' AND i.visibility = 'VISIBLE') AS usable_leading_indexes
+  FROM (SELECT 'VC_SIMCONTEXT' table_name, 'GEOMETRYREF' column_name FROM dual
+        UNION ALL SELECT 'VC_BIOMODELSIMCONTEXT', 'SIMCONTEXTREF' FROM dual
+        UNION ALL SELECT 'VC_MATHMODEL', 'MATHREF' FROM dual
+        UNION ALL SELECT 'VC_GEOMETRY', 'IMAGEREF' FROM dual
+        UNION ALL SELECT 'VC_MATH', 'GEOMETRYREF' FROM dual) t
+ ORDER BY t.table_name;
+
+-- Table sizes (statistics; read-only), to judge the cost of a scan and of a plain index build.
+COLUMN num_rows FORMAT 999,999,999
+COLUMN mb FORMAT 999,999
+SELECT t.table_name, t.num_rows, t.last_analyzed,
+       (SELECT ROUND(SUM(s.bytes) / 1024 / 1024) FROM dba_segments s
+         WHERE s.owner = 'VCELL' AND s.segment_name = t.table_name) AS mb
+  FROM dba_tables t
+ WHERE t.owner = 'VCELL'
+   AND t.table_name IN ('VC_SIMCONTEXT', 'VC_BIOMODELSIMCONTEXT', 'VC_MATHMODEL', 'VC_GEOMETRY', 'VC_MATH', 'VC_IMAGE')
+ ORDER BY t.table_name;
 EXIT
 ```

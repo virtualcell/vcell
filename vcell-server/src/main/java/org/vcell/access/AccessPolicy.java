@@ -1,12 +1,18 @@
 package org.vcell.access;
 
+import cbit.vcell.modeldb.BioModelSimContextLinkTable;
 import cbit.vcell.modeldb.BioModelSimulationLinkTable;
 import cbit.vcell.modeldb.BioModelTable;
+import cbit.vcell.modeldb.GeometryTable;
 import cbit.vcell.modeldb.GroupTable;
+import cbit.vcell.modeldb.ImageTable;
+import cbit.vcell.modeldb.MathDescTable;
 import cbit.vcell.modeldb.MathModelSimulationLinkTable;
 import cbit.vcell.modeldb.MathModelTable;
+import cbit.vcell.modeldb.SimContextTable;
 import cbit.vcell.modeldb.SimulationTable;
 import cbit.vcell.modeldb.SpecialUsersTable;
+import cbit.vcell.modeldb.VersionTable;
 import com.google.common.base.Ticker;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
@@ -30,8 +36,9 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 /**
- * The object-level authorization policy of {@code /api/v2} (docs/api-style-guide.md §10.2), first part: who may
- * read a simulation's results, and who may read a model document (§10.3, §10.4).
+ * The object-level authorization policy of {@code /api/v2} (docs/api-style-guide.md §10.2): who may read a
+ * simulation's results, a model document, a geometry or an image (§10.3, §10.4), and whether a caller is an admin
+ * (§10.7).
  *
  * <p>A shared library, not a service: it queries the database directly, so an area never calls another to decide
  * access (plan §3.5, condition 2). Every value reaches SQL as a bind parameter.
@@ -47,17 +54,34 @@ import java.util.concurrent.TimeUnit;
  *       (S's children, which reuse S's results) and has the same owner as S: results are stored under the owner,
  *       so a cross-owner parent link has no usable data. The simulation's own {@code privacy} column is not used: it is
  *       not maintained when a document is shared or published.</li>
+ *   <li><b>Geometry</b> (style §10.4, Phase 4 design Q-1): readable when the caller can read the geometry itself
+ *       (its own owner, {@code privacy} and group, as a document), <b>or</b> a document version that links it: a
+ *       BioModel version through one of its applications ({@code vc_biomodelsimcontext} → {@code vc_simcontext.geometryRef})
+ *       or a MathModel version through its math description ({@code vc_mathmodel.mathRef} →
+ *       {@code vc_math.geometryRef}). These are the links the legacy server follows
+ *       ({@code GeometryTable.getParentsPermissionSQL}).</li>
+ *   <li><b>Image</b>: no document links an image directly; the chain is document version → geometry
+ *       ({@code vc_geometry.imageRef}) → image. An image is readable when the caller can read the image itself,
+ *       <b>or</b> a geometry that uses it, by that geometry's own access, <b>or</b> a BioModel or MathModel version
+ *       that links such a geometry as above (document version → application or math description → geometry →
+ *       image). The geometry-own-access branch follows the legacy server, which loads a readable geometry's image
+ *       with no check of its own ({@code GeomDbDriver.getGeometry}).</li>
+ *   <li><b>Owners along the chain don't matter</b> (style §10.4: reach is through the document version): a readable
+ *       document makes the geometry it links, and that geometry's image, readable whoever owns them.</li>
+ *   <li>A geometry or image is decided in two steps: its own row first (one primary-key lookup), and only if that
+ *       does not allow the read, the reach query, so the common case (own and public objects) never runs the joins.</li>
+ *   <li>Reaching a geometry or image grants <b>read</b> only; changing one is decided on the object and its owner.</li>
  *   <li>The <b>simulation's owner</b> ({@code vc_simulation.ownerRef}) can always read its results, whichever
  *       documents link it (decided 2026-11-30). So a simulation that no document links is readable by its owner
  *       (and admins) only.</li>
  *   <li>No support-staff read path: the legacy {@code vcellSupport} access to documents shared with the VCellSupport
  *       account is not carried over (decided 2026-11-30).</li>
- *   <li><b>Admins</b> read every existing document and simulation. Admin comes from the database's special users
- *       (the {@code admins} claim in {@code vc_specialusers}), never from a claim on the {@link User} object or in a
- *       token (style §10.7; docs/database-design-patterns.md, "Administrative operations").</li>
+ *   <li><b>Admins</b> read every existing document, simulation, geometry and image. Admin comes from the database's
+ *       special users (the {@code admins} claim in {@code vc_specialusers}), never from a claim on the {@link User}
+ *       object or in a token (style §10.7; docs/database-design-patterns.md, "Administrative operations").</li>
  *   <li><b>Anonymous callers</b> ({@code caller == null}) match public documents only. A login with no linked VCell
  *       user is anonymous here.</li>
- *   <li>An unknown simulation or document is not readable ({@code false}, which the endpoint answers as 404).</li>
+ *   <li>An unknown simulation, document, geometry or image is not readable ({@code false}, which the endpoint answers as 404).</li>
  * </ul>
  *
  * <p>The {@code caller} must be the VCell user resolved from the database's identity mapping
@@ -74,7 +98,8 @@ public class AccessPolicy {
 	public static final Duration DEFAULT_TTL = Duration.ofSeconds(60);
 	public static final long DEFAULT_MAX_ENTRIES = 10_000;
 
-	private enum Kind { RESULTS, BIOMODEL, MATHMODEL, ADMIN, SIMULATION_EXISTS, BIOMODEL_EXISTS, MATHMODEL_EXISTS }
+	private enum Kind { RESULTS, BIOMODEL, MATHMODEL, GEOMETRY, IMAGE, ADMIN,
+		SIMULATION_EXISTS, BIOMODEL_EXISTS, MATHMODEL_EXISTS, GEOMETRY_EXISTS, IMAGE_EXISTS }
 
 	/** {@code caller} is null for anonymous and for the *_EXISTS kinds (admin reads); {@code object} is null for {@link Kind#ADMIN}. */
 	private record Key(Kind kind, KeyValue caller, KeyValue object) { }
@@ -143,15 +168,49 @@ public class AccessPolicy {
 	}
 
 	/**
+	 * May {@code caller} read geometry {@code geometryKey}? Its own access, or a readable BioModel or MathModel version
+	 * that links it (style §10.4). Read only: changing a geometry is decided on the geometry and its owner.
+	 *
+	 * @return false also when the geometry does not exist
+	 */
+	public boolean canReadGeometry(User caller, KeyValue geometryKey) throws DataAccessException {
+		Objects.requireNonNull(geometryKey, "geometryKey");
+		if (toLong(geometryKey) == null) {
+			return false; // not a key any row can have
+		}
+		if (isAdmin(caller)) {
+			return decide(new Key(Kind.GEOMETRY_EXISTS, null, geometryKey));
+		}
+		return decide(new Key(Kind.GEOMETRY, callerKey(caller), geometryKey));
+	}
+
+	/**
+	 * May {@code caller} read image {@code imageKey}? Its own access, a geometry that uses it and is readable by its own
+	 * access, or a readable BioModel or MathModel version that reaches such a geometry (style §10.4).
+	 *
+	 * @return false also when the image does not exist
+	 */
+	public boolean canReadImage(User caller, KeyValue imageKey) throws DataAccessException {
+		Objects.requireNonNull(imageKey, "imageKey");
+		if (toLong(imageKey) == null) {
+			return false; // not a key any row can have
+		}
+		if (isAdmin(caller)) {
+			return decide(new Key(Kind.IMAGE_EXISTS, null, imageKey));
+		}
+		return decide(new Key(Kind.IMAGE, callerKey(caller), imageKey));
+	}
+
+	/**
 	 * Is {@code caller} an admin? Admin means the caller's VCell user is listed in the database's {@code admins}
 	 * special users ({@code vc_specialusers}; the old value {@code special0} is read as {@code admins}). Claims on
 	 * the {@link User} object or in a token are never used. False for anonymous.
 	 *
 	 * <p><b>This is the single admin check</b> of the {@code /api/v2} authorization code: every admin decision,
-	 * including the admin branches of {@link #canReadResults}, {@link #canReadBioModel} and
-	 * {@link #canReadMathModel}, goes through this method. There is no separate elevation (step-up) for now
-	 * (decided 2026-11-30, docs/api-style-guide.md §10.7); if one is required later ("eligible AND elevated"), it
-	 * is added here, in one place. Cached like every decision ({@link #DEFAULT_TTL}).
+	 * including the admin branches of {@link #canReadResults}, {@link #canReadBioModel}, {@link #canReadMathModel},
+	 * {@link #canReadGeometry} and {@link #canReadImage}, goes through this method. There is no separate elevation
+	 * (step-up) for now (decided 2026-11-30, docs/api-style-guide.md §10.7); if one is required later ("eligible AND
+	 * elevated"), it is added here, in one place. Cached like every decision ({@link #DEFAULT_TTL}).
 	 */
 	public boolean isAdmin(User caller) throws DataAccessException {
 		KeyValue callerKey = callerKey(caller);
@@ -197,6 +256,12 @@ public class AccessPolicy {
 				case SIMULATION_EXISTS -> exists(con, SIMULATION_EXISTS, key.object());
 				case BIOMODEL_EXISTS -> exists(con, BIOMODEL_EXISTS, key.object());
 				case MATHMODEL_EXISTS -> exists(con, MATHMODEL_EXISTS, key.object());
+				case GEOMETRY -> queryCanReadInnerObject(con, key.caller(), key.object(),
+						GEOMETRY_OWN_ANONYMOUS, GEOMETRY_OWN, GEOMETRY_REACH_ANONYMOUS, GEOMETRY_REACH, GEOMETRY_REACH_BRANCHES);
+				case IMAGE -> queryCanReadInnerObject(con, key.caller(), key.object(),
+						IMAGE_OWN_ANONYMOUS, IMAGE_OWN, IMAGE_REACH_ANONYMOUS, IMAGE_REACH, IMAGE_REACH_BRANCHES);
+				case GEOMETRY_EXISTS -> exists(con, GEOMETRY_EXISTS, key.object());
+				case IMAGE_EXISTS -> exists(con, IMAGE_EXISTS, key.object());
 			};
 		} catch (SQLException e) {
 			lg.error("access check failed for " + key.kind() + " " + key.object() + ": " + e.getMessage(), e);
@@ -223,6 +288,11 @@ public class AccessPolicy {
 	private static final MathModelSimulationLinkTable mmsim = MathModelSimulationLinkTable.table;
 	private static final GroupTable grp = GroupTable.table;
 	private static final SpecialUsersTable special = SpecialUsersTable.table;
+	private static final GeometryTable geom = GeometryTable.table;
+	private static final ImageTable img = ImageTable.table;
+	private static final MathDescTable math = MathDescTable.table;
+	private static final SimContextTable sc = SimContextTable.table;
+	private static final BioModelSimContextLinkTable bmsc = BioModelSimContextLinkTable.table;
 
 	private static final String PUBLIC = GroupAccess.GROUPACCESS_ALL.toString();
 	private static final String PRIVATE = GroupAccess.GROUPACCESS_NONE.toString();
@@ -301,6 +371,86 @@ public class AccessPolicy {
 	private static final String MATHMODEL_EXISTS =
 			"SELECT 1 FROM " + mm.getTableName() + " WHERE " + mm.id.getUnqualifiedColName() + " = ?";
 
+	// ---- geometries and images (style §10.4, Phase 4 design Q-1) ------------------------------------------------
+
+	/**
+	 * Object {@code t} itself, by primary key, readable by its own owner, privacy and group. Checked first, on its own:
+	 * the common case (the caller's own geometries and images, public ones) never runs the reach query.
+	 */
+	private static String ownRowReadable(VersionTable t, String readable) {
+		return "SELECT 1 FROM " + t.getTableName() + " d WHERE d." + t.id.getUnqualifiedColName() + " = ? AND " + readable;
+	}
+
+	/**
+	 * Reach to geometry G (run only when G's own row is not readable): the BioModel and MathModel versions that link G,
+	 * as the legacy server walks them ({@code GeometryTable.getParentsPermissionSQL}): a BioModel version through an
+	 * application ({@code vc_simcontext.geometryRef}, then {@code vc_biomodelsimcontext}), a MathModel version through
+	 * its math description ({@code vc_math.geometryRef}, then {@code vc_mathmodel.mathRef}). Each branch binds G, then
+	 * the readable clause's binds.
+	 */
+	private static String geometryReach(String bmReadable, String mmReadable) {
+		// the link branches compare G with the link column; they need no geometry row
+		String scGeom = "a." + sc.geometryRef.getUnqualifiedColName();
+		String mGeom = "m." + math.geometryRef.getUnqualifiedColName();
+		String viaBioModel = "SELECT 1 FROM " + sc.getTableName() + " a"
+				+ " JOIN " + bmsc.getTableName() + " l ON l." + bmsc.simContextRef.getUnqualifiedColName() + " = a." + sc.id.getUnqualifiedColName()
+				+ " JOIN " + bm.getTableName() + " d ON d." + bm.id.getUnqualifiedColName() + " = l." + bmsc.bioModelRef.getUnqualifiedColName()
+				+ " WHERE " + scGeom + " = ? AND " + bmReadable;
+		String viaMathModel = "SELECT 1 FROM " + math.getTableName() + " m"
+				+ " JOIN " + mm.getTableName() + " d ON d." + mm.mathRef.getUnqualifiedColName() + " = m." + math.id.getUnqualifiedColName()
+				+ " WHERE " + mGeom + " = ? AND " + mmReadable;
+		return viaBioModel + " UNION ALL " + viaMathModel;
+	}
+
+	/**
+	 * Reach to image I (run only when I's own row is not readable). No document links an image directly, so every reach
+	 * goes through a geometry {@code gm} with {@code gm.imageRef = I}. Branches: such a geometry readable by its own
+	 * access; a BioModel version → {@code vc_biomodelsimcontext} → {@code vc_simcontext} → gm → I; a MathModel version
+	 * → {@code vc_math} → gm → I. Each branch binds I, then the readable clause's binds. ({@code gm}, not {@code g}:
+	 * the readable clause's {@code EXISTS} uses {@code g} for {@code vc_group}.)
+	 */
+	private static String imageReach(String geomReadable, String bmReadable, String mmReadable) {
+		String gImage = "gm." + geom.imageRef.getUnqualifiedColName();
+		String gId = "gm." + geom.id.getUnqualifiedColName();
+		String viaGeometry = "SELECT 1 FROM " + geom.getTableName() + " d WHERE d." + geom.imageRef.getUnqualifiedColName() + " = ? AND " + geomReadable;
+		String viaBioModel = "SELECT 1 FROM " + geom.getTableName() + " gm"
+				+ " JOIN " + sc.getTableName() + " a ON a." + sc.geometryRef.getUnqualifiedColName() + " = " + gId
+				+ " JOIN " + bmsc.getTableName() + " l ON l." + bmsc.simContextRef.getUnqualifiedColName() + " = a." + sc.id.getUnqualifiedColName()
+				+ " JOIN " + bm.getTableName() + " d ON d." + bm.id.getUnqualifiedColName() + " = l." + bmsc.bioModelRef.getUnqualifiedColName()
+				+ " WHERE " + gImage + " = ? AND " + bmReadable;
+		String viaMathModel = "SELECT 1 FROM " + geom.getTableName() + " gm"
+				+ " JOIN " + math.getTableName() + " m ON m." + math.geometryRef.getUnqualifiedColName() + " = " + gId
+				+ " JOIN " + mm.getTableName() + " d ON d." + mm.mathRef.getUnqualifiedColName() + " = m." + math.id.getUnqualifiedColName()
+				+ " WHERE " + gImage + " = ? AND " + mmReadable;
+		return viaGeometry + " UNION ALL " + viaBioModel + " UNION ALL " + viaMathModel;
+	}
+
+	private static String readableBy(VersionTable t) {
+		return readableBy(t.ownerRef.getUnqualifiedColName(), t.privacy.getUnqualifiedColName());
+	}
+
+	private static String readableByAnonymous(VersionTable t) {
+		return readableByAnonymous(t.privacy.getUnqualifiedColName());
+	}
+
+	static final int GEOMETRY_REACH_BRANCHES = 2;
+	static final int IMAGE_REACH_BRANCHES = 3;
+
+	static final String GEOMETRY_OWN = ownRowReadable(geom, readableBy(geom));
+	static final String GEOMETRY_OWN_ANONYMOUS = ownRowReadable(geom, readableByAnonymous(geom));
+	static final String IMAGE_OWN = ownRowReadable(img, readableBy(img));
+	static final String IMAGE_OWN_ANONYMOUS = ownRowReadable(img, readableByAnonymous(img));
+
+	static final String GEOMETRY_REACH = geometryReach(readableBy(bm), readableBy(mm));
+	static final String GEOMETRY_REACH_ANONYMOUS = geometryReach(readableByAnonymous(bm), readableByAnonymous(mm));
+	static final String IMAGE_REACH = imageReach(readableBy(geom), readableBy(bm), readableBy(mm));
+	static final String IMAGE_REACH_ANONYMOUS = imageReach(readableByAnonymous(geom), readableByAnonymous(bm), readableByAnonymous(mm));
+
+	private static final String GEOMETRY_EXISTS =
+			"SELECT 1 FROM " + geom.getTableName() + " WHERE " + geom.id.getUnqualifiedColName() + " = ?";
+	private static final String IMAGE_EXISTS =
+			"SELECT 1 FROM " + img.getTableName() + " WHERE " + img.id.getUnqualifiedColName() + " = ?";
+
 	private static final String SPECIAL_CLAIMS =
 			"SELECT " + special.special.getUnqualifiedColName() + " FROM " + special.getTableName()
 					+ " WHERE " + special.userRef.getUnqualifiedColName() + " = ?";
@@ -326,6 +476,36 @@ public class AccessPolicy {
 		}
 		long c = toLong(callerKey);
 		return exists(con, sql, d, c, c);
+	}
+
+	/**
+	 * A geometry or image: first its own row (one primary-key lookup), and only if that does not allow the read, the
+	 * reach union of {@code branches} branches, each binding the object key and then (logged in) the readable clause's
+	 * owner and group-member keys.
+	 */
+	private static boolean queryCanReadInnerObject(Connection con, KeyValue callerKey, KeyValue objectKey,
+												   String ownAnonymousSql, String ownSql,
+												   String reachAnonymousSql, String reachSql, int branches) throws SQLException {
+		long o = toLong(objectKey);
+		if (callerKey == null) {
+			return exists(con, ownAnonymousSql, o) || exists(con, reachAnonymousSql, reachBinds(branches, o, null));
+		}
+		long c = toLong(callerKey);
+		return exists(con, ownSql, o, c, c) || exists(con, reachSql, reachBinds(branches, o, c));
+	}
+
+	/** The binds of a reach union: per branch the object key, then (if {@code caller} is not null) the caller twice. */
+	static long[] reachBinds(int branches, long object, Long caller) {
+		int per = caller == null ? 1 : 3;
+		long[] binds = new long[branches * per];
+		for (int b = 0; b < branches; b++) {
+			binds[b * per] = object;
+			if (caller != null) {
+				binds[b * per + 1] = caller;
+				binds[b * per + 2] = caller;
+			}
+		}
+		return binds;
 	}
 
 	/** The admin query; called only for {@link #isAdmin}'s cache entry. */

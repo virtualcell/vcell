@@ -22,11 +22,20 @@ public final class ProblemMapper {
     /** A problem of a catalogued type. {@code detail} must be safe to show to a user (§9.1). */
     public static Problem problem(ProblemType type, String detail, String instance, String requestId,
                                   List<FieldError> errors) {
+        return problem(type, detail, instance, requestId, errors, null);
+    }
+
+    /**
+     * A problem of a catalogued type with the {@code cursor} extension member: the head cursor that
+     * {@code cursor-expired} carries (docs/api-v2-run-control-design.md §3.3); null for every other type.
+     */
+    public static Problem problem(ProblemType type, String detail, String instance, String requestId,
+                                  List<FieldError> errors, String cursor) {
         if (type == ProblemType.UNKNOWN) {
             throw new IllegalArgumentException("the server never sends " + ProblemType.UNKNOWN);
         }
         return new Problem(type.type(), type.title(), type.status(), detail, instance, requestId,
-                errors == null || errors.isEmpty() ? null : List.copyOf(errors));
+                errors == null || errors.isEmpty() ? null : List.copyOf(errors), cursor);
     }
 
     /**

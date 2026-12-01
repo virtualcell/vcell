@@ -84,22 +84,10 @@ public class AdminApiExample {
         // Configure clients using the `defaultClient` object, such as
         // overriding the host and port, timeout, etc.
         AdminApi apiInstance = new AdminApi(defaultClient);
-        String computeHost = "computeHost_example"; // String | Only jobs that ran on this compute host, ignoring case.
-        String cursor = "cursor_example"; // String | Where the page starts: the nextCursor of the previous page, exactly as received. Omit for the first page.
-        Boolean hasData = true; // Boolean | Only jobs that have (true) or have not (false) written results that can be read.
-        Integer limit = 100; // Integer | The most jobs on one page, from 1 to 500.
-        String simulationId = "simulationId_example"; // String | Only jobs of this simulation.
-        String site = "REL"; // String | Only jobs of this VCell site, ignoring case.
-        List<org.vcell.api.dto.simulations.JobState> state = Arrays.asList(); // List<org.vcell.api.dto.simulations.JobState> | Only jobs in one of these states; repeat the parameter for several (state=running&state=queued). Default: all states.
-        OffsetDateTime submittedFrom = OffsetDateTime.now(); // OffsetDateTime | Only jobs submitted at or after this time (RFC 3339, with an offset, in the years 1970 to 9999). Submit times are kept in whole seconds.
-        OffsetDateTime submittedTo = OffsetDateTime.now(); // OffsetDateTime | Only jobs submitted at or before this time (RFC 3339, with an offset, in the years 1970 to 9999).
-        String taskId = "taskId_example"; // String | Only jobs with this task id.
-        String userId = "userId_example"; // String | Only jobs of simulations this user owns: the user's VCell id (key).
         try {
-            org.vcell.api.dto.simulations.SimulationJobPage result = apiInstance.listSimulationJobs(computeHost, cursor, hasData, limit, simulationId, site, state, submittedFrom, submittedTo, taskId, userId);
-            System.out.println(result);
+            apiInstance.deleteAnnouncement();
         } catch (ApiException e) {
-            System.err.println("Exception when calling AdminApi#listSimulationJobs");
+            System.err.println("Exception when calling AdminApi#deleteAnnouncement");
             System.err.println("Status code: " + e.getCode());
             System.err.println("Reason: " + e.getResponseBody());
             System.err.println("Response headers: " + e.getResponseHeaders());
@@ -116,8 +104,12 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 
 Class | Method | HTTP request | Description
 ------------ | ------------- | ------------- | -------------
+*AdminApi* | [**deleteAnnouncement**](docs/AdminApi.md#deleteAnnouncement) | **DELETE** /api/v2/admin/announcement | Clear the announcement
+*AdminApi* | [**deleteAnnouncementWithHttpInfo**](docs/AdminApi.md#deleteAnnouncementWithHttpInfo) | **DELETE** /api/v2/admin/announcement | Clear the announcement
 *AdminApi* | [**listSimulationJobs**](docs/AdminApi.md#listSimulationJobs) | **GET** /api/v2/admin/simulation-jobs | List all users&#39; simulation jobs
 *AdminApi* | [**listSimulationJobsWithHttpInfo**](docs/AdminApi.md#listSimulationJobsWithHttpInfo) | **GET** /api/v2/admin/simulation-jobs | List all users&#39; simulation jobs
+*AdminApi* | [**replaceAnnouncement**](docs/AdminApi.md#replaceAnnouncement) | **PUT** /api/v2/admin/announcement | Replace the announcement
+*AdminApi* | [**replaceAnnouncementWithHttpInfo**](docs/AdminApi.md#replaceAnnouncementWithHttpInfo) | **PUT** /api/v2/admin/announcement | Replace the announcement
 *AdminResourceApi* | [**getUsage**](docs/AdminResourceApi.md#getUsage) | **GET** /api/v1/admin/usage | Get usage summary
 *AdminResourceApi* | [**getUsageWithHttpInfo**](docs/AdminResourceApi.md#getUsageWithHttpInfo) | **GET** /api/v1/admin/usage | Get usage summary
 *BioModelResourceApi* | [**deleteBioModel**](docs/BioModelResourceApi.md#deleteBioModel) | **DELETE** /api/v1/bioModel/{bioModelID} | Delete the BioModel from VCell&#39;s database.
@@ -204,6 +196,8 @@ Class | Method | HTTP request | Description
 *PublicationResourceApi* | [**publishBioModelsWithHttpInfo**](docs/PublicationResourceApi.md#publishBioModelsWithHttpInfo) | **PUT** /api/v1/publications/{id}/publish | Publish selected BioModels and MathModels associated with a publication
 *PublicationResourceApi* | [**updatePublication**](docs/PublicationResourceApi.md#updatePublication) | **PUT** /api/v1/publications | Update publication
 *PublicationResourceApi* | [**updatePublicationWithHttpInfo**](docs/PublicationResourceApi.md#updatePublicationWithHttpInfo) | **PUT** /api/v1/publications | Update publication
+*ServerApi* | [**getAnnouncement**](docs/ServerApi.md#getAnnouncement) | **GET** /api/v2/announcement | Get the announcement
+*ServerApi* | [**getAnnouncementWithHttpInfo**](docs/ServerApi.md#getAnnouncementWithHttpInfo) | **GET** /api/v2/announcement | Get the announcement
 *ServerApi* | [**getCapabilities**](docs/ServerApi.md#getCapabilities) | **GET** /api/v2/capabilities | Get the server&#39;s capabilities
 *ServerApi* | [**getCapabilitiesWithHttpInfo**](docs/ServerApi.md#getCapabilitiesWithHttpInfo) | **GET** /api/v2/capabilities | Get the server&#39;s capabilities
 *SimulationResourceApi* | [**getSimulationStatus**](docs/SimulationResourceApi.md#getSimulationStatus) | **GET** /api/v1/Simulation/{simID}/simulationStatus | Get the status of simulation running
@@ -234,6 +228,8 @@ Class | Method | HTTP request | Description
 *SolverResourceApi* | [**getFVSolverInputFromVCMLWithHttpInfo**](docs/SolverResourceApi.md#getFVSolverInputFromVCMLWithHttpInfo) | **POST** /api/v1/solver/getFVSolverInputFromVCML | Retrieve finite volume input from SBML spatial model.
 *UsersAccountsApi* | [**getMyPreferences**](docs/UsersAccountsApi.md#getMyPreferences) | **GET** /api/v2/users/me/preferences | Get your preferences
 *UsersAccountsApi* | [**getMyPreferencesWithHttpInfo**](docs/UsersAccountsApi.md#getMyPreferencesWithHttpInfo) | **GET** /api/v2/users/me/preferences | Get your preferences
+*UsersAccountsApi* | [**listMyEvents**](docs/UsersAccountsApi.md#listMyEvents) | **GET** /api/v2/users/me/events | Poll your events
+*UsersAccountsApi* | [**listMyEventsWithHttpInfo**](docs/UsersAccountsApi.md#listMyEventsWithHttpInfo) | **GET** /api/v2/users/me/events | Poll your events
 *UsersAccountsApi* | [**replaceMyPreferences**](docs/UsersAccountsApi.md#replaceMyPreferences) | **PUT** /api/v2/users/me/preferences | Replace your preferences
 *UsersAccountsApi* | [**replaceMyPreferencesWithHttpInfo**](docs/UsersAccountsApi.md#replaceMyPreferencesWithHttpInfo) | **PUT** /api/v2/users/me/preferences | Replace your preferences
 *UsersResourceApi* | [**forgotLegacyPassword**](docs/UsersResourceApi.md#forgotLegacyPassword) | **POST** /api/v1/users/forgotLegacyPassword | The end user has forgotten the legacy password they used for VCell, so they will be emailed it.
