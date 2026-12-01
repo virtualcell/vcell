@@ -89,8 +89,10 @@ public class SimulationRunsResource {
                     + "within a few seconds; the answer is the pending request, and the Location header names it. "
                     + "Read it (getSimulationRunRequest) until it is 'accepted' (with the new run's runId), "
                     + "'rejected' (with a problem saying why) or 'cancelled' (a stop overtook it). Refused at once "
-                    + "with 409 simulation-running while the simulation's latest run is active or a start of it is "
-                    + "already pending, and with 409 too-many-jobs when its scan has more jobs than a "
+                    + "with 409 simulation-running while the latest run its status shows is active or a start of it is "
+                    + "already pending (for a simulation whose runs are another's, dataSimulationId in its status: also "
+                    + "while a start or stop is pending on that one; the start is still recorded on the simulation "
+                    + "named), and with 409 too-many-jobs when its scan has more jobs than a "
                     + "non-administrator may run. Do not repeat a start after a lost response: read the simulation's "
                     + "requests and runs instead. Only the simulation's owner may start it; an administrator who is "
                     + "not the owner, or another user who can read the simulation's results (through a public or "
@@ -110,7 +112,7 @@ public class SimulationRunsResource {
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "404", description = "Problem not-found: no such simulation, or not one the caller can see.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
-    @APIResponse(responseCode = "409", description = "Problem simulation-running (a run is active or a start is pending) "
+    @APIResponse(responseCode = "409", description = "Problem simulation-running (the run the status shows is active, or a request is pending) "
             + "or too-many-jobs (the scan is over the per-scan limit).",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error.",
