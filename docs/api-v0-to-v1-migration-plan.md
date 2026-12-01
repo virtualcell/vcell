@@ -6,7 +6,7 @@
 > All of this initiative's documents are listed in [`api-v2-migration-manifest.md`](api-v2-migration-manifest.md). The style guide is
 > [`api-style-guide.md`](api-style-guide.md).
 
-Status: **in progress**, updated 2026-11-30. Decisions are recorded where they are made: their status in §3.0,
+Status: **in progress**, updated 2026-12-01. Decisions are recorded where they are made: their status in §3.0,
 the rules in the style guide, the release plan in §5.1. Anything marked **PROPOSED** is still open.
 Inventory and evidence:
 [`api-v0-rpc-inventory.md`](api-v0-rpc-inventory.md) (section numbers below like "inv §3.1" refer
@@ -27,7 +27,7 @@ before any is built. So this plan:
 
 **Goals**
 
-1. Every capability the desktop reaches through `/api/v0/rpc` (46 live methods, inv §3.4) is
+1. Every capability the desktop reaches through `/api/v0/rpc` (44 live methods, inv §3.4) is
    available from `/api/v1`, in a form usable by the desktop, webapp-ng, pyvcell and a hosted 3D
    field viewer, not only the desktop.
 2. No Java serialization crosses the public network. Domain objects are translated at the API
@@ -45,7 +45,8 @@ before any is built. So this plan:
 - Redesigning the backend services (data, db, sched) beyond what the API needs. Where the plan needs
   a backend change (e.g. a new way for vcell-rest to reach the data service), it is called out as a
   decision, not assumed.
-- Porting the admin testing framework (B5, B16, B17) unless agreed; see D-21.
+- Porting the testing framework (B5, B16, B17) or B15: delayed indefinitely or discarded (D-21, amended
+  2026-12-01); their data is retained.
 - Moving ActiveMQ Classic machinery forward. Per `docs/MESSAGING.md`, Artemis is the destination.
 
 ---
@@ -276,6 +277,10 @@ Rules:
 - **One version for the whole API** (`/api/v2/<area>/…`), not per area.
 - **Areas link to each other:** the simulation resource (core) carries a link to its results (data), so
   clients do not assemble the second URL.
+- **The `field-data` resource family is split by what is read** (recorded 2026-12-01). Field-data **info**, a read
+  of the stored data, is the data area (`/api/v2/data/field-data/{fieldDataId}/info`, Phase 3 design #2);
+  field-data **references**, a database query, are core (`/api/v2/field-data/{fieldDataId}/referencing-documents`,
+  Phase 4 design #14).
 - **All areas share one contract** (`tools/openapi.yaml`), the DTO and mapping modules, the
   `AccessPolicy` and auth. A CI check compares the ingress prefix rules with the spec so routing and
   contract cannot drift.
@@ -376,11 +381,11 @@ would replace and the design questions it depends on.
 | **Document sharing** | B19–B22 | D-19, D-5 | Applies to biomodel, mathmodel, geometry, image alike |
 | **Curation** | B2 | D-19 | Relation to `publications/{id}/publish` |
 | **Preferences** | B11, B23 | D-18 (anonymous → local only, per #2220) | Small, low-risk; good pilot candidate |
-| **Simulation document** | B15 | D-8 | VCML of one simulation |
+| **Simulation document** | B15 | D-8 | VCML of one simulation; **deferred 2026-12-01 (Phase 4 design §2.9, Q-3–Q-5)** |
 | **References** | B6 | D-2 | "What uses this", before delete |
-| **Species and reaction dictionary** | B8, B9, B10, B12, B13, B18 | D-11, D-5 | Search endpoints |
+| **Species and reaction dictionary** | B8, B9, B10, B12, B13, B18 | D-11, D-5 | Search endpoints; **deferred 2026-12-01 (Phase 4 design §2.9, Q-3–Q-5)** |
 | **Identity and roles** | B1; `/api/v0/swversion` | D-16, D-19 | Possibly folded into `/users/me` and a version endpoint; the capabilities endpoint `GET /api/v2/capabilities` (D-16) is built (#2297) |
-| **Testing framework** | B5, B16, B17 | D-21 | Drop, admin-only, or keep on a non-public path |
+| **Testing framework** | B5, B16, B17 | D-21 | Drop, admin-only, or keep on a non-public path; **deferred 2026-12-01 (Phase 4 design §2.9, Q-3–Q-5)** (the geometry lookup inside B5 is ported, Phase 4 #15/#16) |
 | **Public model pages and downloads** | v0 `/biomodel…`, `/publication…`, `/modelbrick` | D-8, D-20 | Finish the 501 stubs; decide on redirects for ~850 external links per URL pattern |
 | **Health** | v0 `/health` | — | Rehome `HealthService` (into vcell-rest or a small service); keep the monitor URL stable or move monitors |
 | **Field viewer data** | the field viewer's routes (§7) | D-4, D-6, D-7, D-20 | Overlaps Dataset metadata / Field values / Mesh / Time series |
@@ -479,7 +484,9 @@ series and derived data → bulk results. Measure payload size and latency again
 for the desktop's data viewer and the field viewer before switching the desktop. This phase also
 delivers what the hosted field viewer needs (§7).
 
-Design of the first group (dataset metadata, and the D-22 area runtime switch): [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) (proposed 2026-11-28).
+Design of the first group (dataset metadata, and the D-22 area runtime switch): [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) (proposed 2026-11-28, decided 2026-12-01).
+
+_Status 2026-12-01:_ steps 1 (#2343), 3 (#2315) and 4 (#2342) built; step 2 open (#2344); step 5 open (#2345).
 
 ### Phase 4 — Database families
 
@@ -497,7 +504,7 @@ Events must land before the desktop can drop v0 entirely.
 
 Design: [`api-v2-run-control-design.md`](api-v2-run-control-design.md) (proposed 2026-11-28). _Decided 2026-11-28: starts and stops go through a request table (`vc_simrunrequest`) that sched reads on each dispatch pass; sched is the only writer of job rows; v2 start answers `202` with a request to poll._
 
-_Status 2026-12-01:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied), 4, 5a (#2316: start, stop, run request), 5b (#2326: run, run status and the document status views, on `AccessPolicy`) and 6 (#2317: job queries) built; child simulations (`parentSimRef`) resolved on the server for v1 and v2 stop, status and result reads, a start always on the simulation's own key (design §2.9, `dataSimulationId` on the responses; #2328; pyvcell #74 saves the simulation to run as independent), plus sched fixes A–G, the round-3 request-path fixes (#2309) and D-16's capabilities endpoint; 1, 2 and 4 on dev from 8.3.6.01. The AccessPolicy and job-query indexes are applied (2026-12-01; database-design-patterns DDL log), so the hold on dev releases is lifted: everything merged since 8.3.6.02 (5a, 5b, 6, #2319, #2328, #2330) can go to dev. Step 3 decided (#2300): 3a built (#2334, the `vc_eventlog` store), 3b built (#2339: sched writes `simulation-job` events with each job-row write, inside `SimulationDatabaseDirect`; state machine and engine unchanged), 3c built (#2338: vcell-rest `EventLogCleanup`, this site's rows older than 24 h every 15 min); 3b and 3c reach dev together. 7–10 not started.
+_Status 2026-12-01:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied), 4, 5a (#2316: start, stop, run request), 5b (#2326: run, run status and the document status views, on `AccessPolicy`) and 6 (#2317: job queries) built; child simulations (`parentSimRef`) resolved on the server for v1 and v2 stop, status and result reads, a start always on the simulation's own key (design §2.9, `dataSimulationId` on the responses; #2328; pyvcell #74 saves the simulation to run as independent), plus sched fixes A–G, the round-3 request-path fixes (#2309) and D-16's capabilities endpoint; 1, 2 and 4 on dev from 8.3.6.01. The AccessPolicy and job-query indexes are applied (2026-12-01; database-design-patterns DDL log), so the hold on dev releases is lifted: everything merged since 8.3.6.02 (5a, 5b, 6, #2319, #2328, #2330) can go to dev. Step 3 decided (#2300): 3a built (#2334, the `vc_eventlog` store), 3b built (#2339: sched writes `simulation-job` events with each job-row write, inside `SimulationDatabaseDirect`; state machine and engine unchanged), 3c built (#2338: vcell-rest `EventLogCleanup`, this site's rows older than 24 h every 15 min); 3b and 3c reach dev together. 8.3.7.01 is on dev; 8.3.7.02 (on dev) carries the time-zone fix, 3b and 3c. Step 8a built (#2341): the desktop's v2 `SimulationController` facade (run control, status, document-scoped preload, polling in place of events), gated on the `simulations.runs` feature group with a developer override (`-Dvcell.api.v2.runControl`), so inactive until step 7 lists the group; 8b (v2 events, the jobs dialog, v0 fallback, `410` resync) follows step 7. Step 9 built (#2336: vcell-admin `showjobs`), step 10 built (pyvcell #76, on pyvcell `main`, not released); step 7 (#2340) open.
 
 ### Phase 6 — Desktop cut-over and release
 
@@ -667,9 +674,10 @@ included); rounds run on the triggers below.
 | 3 | 2026-11-30 | catch-up; phase 5 milestone (8.3.6.01 on dev) | #2289–#2305, proposals #2279, #2300 | docs corrections #2308; request-path fixes #2309; decisions #2312 (AccessPolicy as its own step, P5-1a); deferred items in #2307; 0 refuted |
 | 4 | 2026-11-30 | catch-up (#2308–#2318) and pre-merge review of #2319 | #2308, #2309, #2311–#2313, #2315–#2318; open #2319; proposals #2279, #2300, #2314 | 1 correctness bug in the DDL runbook (a merge interleaved two scripts; the job-query undo would have dropped the AccessPolicy indexes), repaired in #2320 before any index was applied; 2 code findings (per-job `runId` ignored P5-1a; stop 500 on a mid-request delete) fixed in #2324; #2319 reviewed, no defects, merged; 13 conformance findings, docs corrected in #2322, proposals #2279, #2300 and #2314 updated; the lead architect confirmed #2309's sched changes after the fact and kept the same-owner rule (#2323); deferred items in #2321; 0 refuted |
 | 5 | 2026-12-01 | catch-up (#2319–#2328) | #2319, #2320, #2322–#2328, pyvcell #74; proposals #2279, #2300, #2314 | correctness: 0 bugs; the risks fixed in #2330 (a start refused while the run its status shows is active) and recorded. The pyvcell finding refuted: pyvcell sends no `<Version>` the server reads, so every `save_and_start` saves a new model (the lead architect keeps that for now; pyvcell #75 closed). Conformance: 12 findings, docs corrected in #2329, proposals #2279 and #2300 updated. Decisions: dataset-metadata Q-3, keep the access rule (lead architect, 2026-12-01); AccessPolicy and job-query indexes applied 2026-12-01 (only `SIMJOB_SUBMIT_ID` created; Java declarations renamed to prod's names). 1 refuted |
+| 6 | 2026-12-01 | request; catch-up (#2329–#2344) | #2329–#2344, focus on the dataset and database APIs | in progress: docs corrections (#2349); follow-up fixes; decisions to the lead architect |
 
 Pre-merge correctness reviews of risky-area PRs are not rounds and are not logged here; each is listed in
-its PR's body or comments. #2294, #2295, #2296, #2298, #2302, #2303, #2309, #2315, #2316, #2317, #2319, #2326, #2328 and #2330 had one.
+its PR's body or comments. #2294, #2295, #2296, #2298, #2302, #2303, #2309, #2315, #2316, #2317, #2319, #2326, #2328, #2330, #2334, #2338 and #2339 had one.
 
 ---
 

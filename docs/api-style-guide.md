@@ -542,6 +542,8 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
   ([`database-design-patterns.md`](database-design-patterns.md), "Shared database"). Each v1 endpoint gets a v2 equivalent when its area is worked on; v1 is
   retired by telemetry (§6.3), as v0 is. v1 and v2 run side by side in vcell-rest during the
   transition.
+  _Also (2026-12-01):_ the lead architect may change v1 behaviour on its own merits; the v1 publish precondition
+  (Phase 4 Q-2) is the first case.
 - The `/api/v0` RPC functionality (the migration plan) is built directly in `/api/v2`.
 
 ### 6.3 Long-lived clients
@@ -560,6 +562,16 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
   older server (prod lags master). _Built:_ `GET /api/v2/capabilities` (plan D-16) answers the server
   version, the API areas served and the feature groups offered; a group of v2 endpoints adds its identifier
   there when it is complete.
+- **Feature-group identifiers** are `<resource-family>.<feature>`, where the family is the first path segment after
+  `/api/v2/`, or, for data-area groups, the first segment after `/api/v2/data/`, prefixed `data.`
+  (`data.<resource-family>.<feature>`). _Existing names against the rule (2026-12-01):_ `users.preferences`
+  (`/api/v2/users/me/preferences`) and `simulations.runs` (`/api/v2/simulations/{simulationId}/runs`) follow it.
+  `data.dataset-info` (`/api/v2/data/simulations/…/info`) and the planned `data.field-data-info`
+  (`/api/v2/data/field-data/{fieldDataId}/info`) have no family segment (the rule gives `data.simulations.…` and
+  `data.field-data.…`). The planned `documents.access`, `documents.curation`, `documents.references` and
+  `documents.geometries` (Phase 4) use `documents`, which is not a path segment: their endpoints span `biomodels`,
+  `mathmodels`, `geometries`, `images` and `field-data`. None of these is on a server yet except
+  `users.preferences`; renaming them is the lead architect's call.
 
 ## 7. Observability
 
@@ -764,12 +776,15 @@ each cause maps to its own problem type and status.
 - The catalogue on 2026-12-01 (`org.vcell.api.dto.problem.ProblemType`): `bad-request` (400),
   `validation-failed` (400), `not-authenticated` (401), `account-not-linked` (403), `forbidden` (403),
   `not-found` (404), `no-results` (404), `simulation-running` (409), `too-many-jobs` (409), `wrong-site` (409),
-  `cursor-expired` (410), `request-too-large` (413), `internal-error` (500), `service-unavailable` (503).
+  `document-published` (409), `curation-transition` (409), `cursor-expired` (410), `precondition-failed` (412),
+  `request-too-large` (413), `internal-error` (500), `service-unavailable` (503).
   The four Phase 5 types are defined in
   [`api-v2-run-control-design.md`](api-v2-run-control-design.md) §2.3 and
   [`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.2 (`wrong-site`); `no-results` (a
   readable simulation job with no results yet, distinct from `not-found`) in
-  [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) §2.4 (DM-8). Clients map a slug they do not know to `unknown` and fall back on the status.
+  [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) §2.4 (DM-8); `document-published`,
+  `curation-transition` (also an owner asking for `published`, which only a curator sets) and `precondition-failed`
+  (a stale `If-Match`) in [`api-v2-database-families-design.md`](api-v2-database-families-design.md) §2.4. Clients map a slug they do not know to `unknown` and fall back on the status.
 - **A `4xx` the framework produces with no catalogue type** (`405`, `406`, `415`, …) is answered as
   problems with `type: "about:blank"` (RFC 9457 §4.2.1) and the standard reason phrase as title, not
   given catalogue entries.
