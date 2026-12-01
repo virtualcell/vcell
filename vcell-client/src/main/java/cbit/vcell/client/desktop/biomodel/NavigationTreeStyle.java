@@ -31,6 +31,8 @@ import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.TreeCellRenderer;
 import javax.swing.tree.TreePath;
 import cbit.vcell.client.laf.VCellFonts;
+import cbit.vcell.resource.VCellConfiguration;
+import java.awt.Window;
 
 /**
  * The navigation column's look: each row a rounded rectangle the column's full width, rather than a tree line with
@@ -47,6 +49,37 @@ public final class NavigationTreeStyle {
 	static final int CHEVRON_WIDTH = 22; // the strip at a row's right end that folds without choosing
 	static final int ACTION_WIDTH = 22; // just left of it: a row's action (e.g. Applications' "+"), when it has one
 	private static final String ROW_ACTION = "NavigationTreeStyle.rowAction";
+	private static final String SECTION_ICONS_KEY = "vcell.client.navigatorSectionIcons";
+	private static Boolean sectionIcons = null; // null: not read from the configuration yet
+
+	/**
+	 * Whether Physiology's sections (Reactions, Structures, Species, Molecules, Observables) each show an icon of their
+	 * own in the navigator, rather than the table icon they share. Off unless chosen in the Window menu, while it's tried.
+	 */
+	public static boolean usesSectionIcons() {
+		if (null == NavigationTreeStyle.sectionIcons) NavigationTreeStyle.sectionIcons = NavigationTreeStyle.savedSectionIcons();
+		return NavigationTreeStyle.sectionIcons;
+	}
+
+	// the choice saved in the VCell configuration; off when there is none, or it can't be read
+	private static boolean savedSectionIcons() {
+		try {
+			return Boolean.parseBoolean(VCellConfiguration.getValue(SECTION_ICONS_KEY, null));
+		} catch (Exception e) {
+			return false;
+		}
+	}
+
+	/** Chooses the section icons (or the shared table icon), remembers the choice, and repaints every window. */
+	public static void setUsesSectionIcons(boolean use) {
+		NavigationTreeStyle.sectionIcons = use;
+		try {
+			VCellConfiguration.putValue(SECTION_ICONS_KEY, Boolean.toString(use));
+		} catch (Exception e) {
+			// unsaved: it applies until VCell closes
+		}
+		for (Window window : Window.getWindows()) window.repaint();
+	}
 
 	/**
 	 * A row's own button, drawn in the row just left of its chevron: "+" on Applications, to add one, say.

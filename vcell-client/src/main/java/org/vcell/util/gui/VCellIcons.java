@@ -205,6 +205,16 @@ public abstract class VCellIcons {
     public final static Icon pathwayLookupIcon = getScaledIcon(makeIcon("/icons/search_icon.gif"));
     public final static Icon structureIcon = getScaledIcon(makeIcon("/images/bioModel_16x16.gif"));
     public final static Icon diagramIcon = getScaledIcon(makeIcon("/icons/diagram_icon.gif"));
+
+    // a BioModel window's navigator: one icon per section, all 16x16 so the rows' text lines up
+    public final static Icon bioModelIcon = VCellIcons.getScaledIcon(VCellIcons.makeIcon("/icons/biomodel.png")); // as the welcome window shows a BioModel
+    public final static Icon parametersIcon = VCellIcons.getScaledIcon(VCellIcons.makeIcon("/icons/parameter.gif"));
+    public final static Icon reactionsIcon = VCellIcons.getScaledIcon(VCellIcons.makeIcon("/icons/kineticLaw2.gif"));
+    public final static Icon structuresIcon = VCellIcons.getScaledIcon(VCellIcons.makeIcon("/icons/spatial_volume.png"));
+    public final static Icon speciesIcon = VCellIcons.getScaledIcon(VCellIcons.makeIcon("/icons/rbm_species_green.png"));
+    public final static Icon moleculesIcon = VCellIcons.getScaledIcon(VCellIcons.makeIcon("/icons/rbm_molecule.png"));
+    public final static Icon observablesIcon = VCellIcons.getScaledIcon(VCellIcons.makeIcon("/icons/rbm_observable.gif"));
+    public final static Icon applicationsIcon = VCellIcons.getScaledIcon(VCellIcons.makeIcon("/images/simulations.gif"));
     public final static Icon modelCuratedIcon = makeIcon("/icons/curatedComponent.png");
     public final static Icon modelCuratedBadIcon = makeIcon("/icons/curatedComponentBad.png");
 
