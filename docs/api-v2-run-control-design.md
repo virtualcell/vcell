@@ -426,10 +426,10 @@ than the list above:
 - **Dates.** `submittedFrom`/`submittedTo` are converted to the database's local time. On Oracle (`DATE`, whole
   seconds) a bound with a fraction of a second is rounded inward, which matches comparing exactly. PostgreSQL stores
   sched's submit dates at midnight (#2310), so tests use whole days and rely on the key for order within a day.
-- **Indexes.** None that the Java definitions declare serves this order, so each page costs what the RPC query costs
-  today (a scan and a top-N sort). Proposed, rehearsed and not applied: `simjob_submit_id` and `sim_ownerref` in
-  [`database-design-patterns.md`](database-design-patterns.md), "Shared-database DDL log"; the document lookup's
-  `bmsim_simref` and `mmsim_simref` come with AccessPolicy (#2315).
+- **Indexes.** Without `simjob_submit_id` and an index on `vc_simulation(ownerRef)`, each page costs what the RPC
+  query costs today (a scan and a top-N sort). Applied 2026-12-01 ([`database-design-patterns.md`](database-design-patterns.md),
+  "Shared-database DDL log"): `simjob_submit_id` was created; `sim_ownerref` already existed on prod as
+  `vc_simulation_ownerref`; the document lookup uses prod's `vc_biomodelsim_simref` and `vc_mathmodelsim_simref`.
 - **Admin check.** `Callers.requireAdmin` resolves the linked user and asks `Callers.isAdmin`, which delegates to
   `AccessPolicy.isAdmin` (#2315), the single admin check: the database's `admins`, never a token claim, cached per
   user for 60 s. Granting or revoking admin therefore takes effect within a minute, not on the next request.
