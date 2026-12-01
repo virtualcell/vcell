@@ -237,6 +237,11 @@ private static void destroyAndRecreateTables(ConnectionFactory conFactory, KeyFa
 							indexStmt.executeUpdate(indexSql);
 						}
 					}
+					for (String indexSql : AnnouncementTable.table.getCreateIndexSQL()){
+						try (Statement indexStmt = con.createStatement()){
+							indexStmt.executeUpdate(indexSql);
+						}
+					}
 				}
 				con.commit();
 			} catch (SQLException exc) {
@@ -330,6 +335,7 @@ public static Table[] getVCellTables() {
 	Table tables[] = {
 		cbit.vcell.modeldb.UserTable.table,
 		cbit.vcell.modeldb.EventLogTable.table,
+		cbit.vcell.modeldb.AnnouncementTable.table,
 		cbit.vcell.modeldb.GroupTable.table,
 		cbit.vcell.modeldb.ModelTable.table,
 		cbit.vcell.modeldb.CellTypeTable.table,
@@ -448,6 +454,9 @@ public static void writeScript(DatabaseSyntax dbSyntax, boolean bootstrapData, W
 		scriptWriter.write(indexSql + ";\n");
 	}
 	for (String indexSql : EventLogTable.table.getCreateIndexSQL()) {
+		scriptWriter.write(indexSql + ";\n");
+	}
+	for (String indexSql : AnnouncementTable.table.getCreateIndexSQL()) {
 		scriptWriter.write(indexSql + ";\n");
 	}
 	scriptWriter.write("\n");

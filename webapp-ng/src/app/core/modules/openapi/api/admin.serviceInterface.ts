@@ -13,6 +13,7 @@ import { HttpHeaders }                                       from '@angular/comm
 
 import { Observable }                                        from 'rxjs';
 
+import { Announcement } from '../model/models';
 import { JobState } from '../model/models';
 import { Problem } from '../model/models';
 import { SimulationJobPage } from '../model/models';
@@ -25,6 +26,12 @@ import { Configuration }                                     from '../configurat
 export interface AdminServiceInterface {
     defaultHeaders: HttpHeaders;
     configuration: Configuration;
+
+    /**
+     * Clear the announcement
+     * Removes the announcement this server shows to all users. Every user receives an \&#39;announcement\&#39; event with no message. Clearing when there is none changes nothing and also answers 204. VCell administrators only (listed in VCell\&#39;s database; a role in the token is not consulted). Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked); any other user 403 (forbidden).
+     */
+    deleteAnnouncement(extraHttpRequestParams?: any): Observable<{}>;
 
     /**
      * List all users\&#39; simulation jobs
@@ -42,5 +49,12 @@ export interface AdminServiceInterface {
      * @param userId Only jobs of simulations this user owns: the user\&#39;s VCell id (key).
      */
     listSimulationJobs(computeHost?: string, cursor?: string, hasData?: boolean, limit?: number, simulationId?: string, site?: string, state?: Array<JobState>, submittedFrom?: string, submittedTo?: string, taskId?: string, userId?: string, extraHttpRequestParams?: any): Observable<SimulationJobPage>;
+
+    /**
+     * Replace the announcement
+     * Sets the announcement this server shows to all users, replacing any earlier one, and returns what is now stored. Every user receives an \&#39;announcement\&#39; event. The message is required, not blank, at most 1000 characters, and has no control characters other than tab and line breaks; updatedAt is set by the server and ignored if sent. VCell administrators only (listed in VCell\&#39;s database; a role in the token is not consulted). Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked); any other user 403 (forbidden).
+     * @param announcement 
+     */
+    replaceAnnouncement(announcement: Announcement, extraHttpRequestParams?: any): Observable<Announcement>;
 
 }

@@ -52,6 +52,8 @@ from vcell_client.exceptions import ApiException
 from vcell_client.models.acces_token_representation_record import AccesTokenRepresentationRecord
 from vcell_client.models.analytic_curve import AnalyticCurve
 from vcell_client.models.annotated_function_dto import AnnotatedFunctionDTO
+from vcell_client.models.announcement import Announcement
+from vcell_client.models.announcement_event import AnnouncementEvent
 from vcell_client.models.application_info import ApplicationInfo
 from vcell_client.models.batch_system_type import BatchSystemType
 from vcell_client.models.bio_model import BioModel
@@ -73,7 +75,11 @@ from vcell_client.models.data_identifier import DataIdentifier
 from vcell_client.models.detailed_state import DetailedState
 from vcell_client.models.document_link import DocumentLink
 from vcell_client.models.domain import Domain
+from vcell_client.models.event import Event
+from vcell_client.models.event_page import EventPage
 from vcell_client.models.export_event import ExportEvent
+from vcell_client.models.export_job_event import ExportJobEvent
+from vcell_client.models.export_job_state import ExportJobState
 from vcell_client.models.export_progress_type import ExportProgressType
 from vcell_client.models.exportable_data_type import ExportableDataType
 from vcell_client.models.extent import Extent
@@ -125,6 +131,7 @@ from vcell_client.models.sampled_curve import SampledCurve
 from vcell_client.models.scheduler_status import SchedulerStatus
 from vcell_client.models.simulation_execution_status_record import SimulationExecutionStatusRecord
 from vcell_client.models.simulation_job import SimulationJob
+from vcell_client.models.simulation_job_event import SimulationJobEvent
 from vcell_client.models.simulation_job_page import SimulationJobPage
 from vcell_client.models.simulation_job_status_record import SimulationJobStatusRecord
 from vcell_client.models.simulation_job_summary import SimulationJobSummary

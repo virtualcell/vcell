@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The {@code vc_eventlog} cleanup job (docs/sched-event-log-proposal.md §3.6, §5 "Cleanup job"), on the PostgreSQL test
@@ -72,6 +73,46 @@ public class EventLogCleanupTest {
 	@AfterEach
 	public void removeRows() throws Exception {
 		deleteTestRows(connectionFactory);
+	}
+
+	/**
+	 * Review of #2340, finding 1: the cutoff is the database clock minus the retention, the clock the events endpoint
+	 * measures on, not this JVM's. Events dated on the database clock just inside and just outside the retention are
+	 * kept and deleted.
+	 */
+	@Test
+	public void theCutoffIsTheDatabaseClockMinusTheRetention() throws Exception {
+		Instant databaseNow;
+		Connection con = connectionFactory.getConnection(new Object());
+		try (ResultSet rs = con.prepareStatement("SELECT current_timestamp").executeQuery()) {
+			rs.next();
+			databaseNow = rs.getTimestamp(1).toInstant();
+		} finally {
+			con.close();
+		}
+		Instant cutoff = eventLogCleanup.cutoff(Duration.ofHours(24));
+		long offByMillis = Math.abs(Duration.between(databaseNow.minus(Duration.ofHours(24)), cutoff).toMillis());
+		assertTrue(offByMillis < 5_000, "cutoff " + cutoff + " vs database clock " + databaseNow + " minus 24 h");
+
+		insertEvents(adminDb, connectionFactory, THIS_SITE, "inside", 1, null);
+		insertEvents(adminDb, connectionFactory, THIS_SITE, "outside", 1, null);
+		sql("UPDATE vc_eventlog SET insertDate = current_timestamp - interval '23 hours 58 minutes' WHERE subject LIKE '"
+				+ SUBJECT_PREFIX + THIS_SITE + "/inside/%'");
+		sql("UPDATE vc_eventlog SET insertDate = current_timestamp - interval '24 hours 2 minutes' WHERE subject LIKE '"
+				+ SUBJECT_PREFIX + THIS_SITE + "/outside/%'");
+		assertEquals(1, eventLogCleanup.deleteExpiredEvents(Duration.ofHours(24), 10_000));
+		assertEquals(1, count(connectionFactory, THIS_SITE, "inside"), "inside the retention on the database clock: kept");
+		assertEquals(0, count(connectionFactory, THIS_SITE, "outside"), "outside it: deleted");
+	}
+
+	private void sql(String statement) throws Exception {
+		Connection con = connectionFactory.getConnection(new Object());
+		try {
+			con.prepareStatement(statement).executeUpdate();
+			con.commit();
+		} finally {
+			con.close();
+		}
 	}
 
 	@Test
