@@ -71,6 +71,16 @@ public class ProblemResponses {
         return of(ProblemMapper.typeOf(e), null, null, e);
     }
 
+    /**
+     * The {@code about:blank} response for a plain HTTP status: a path no endpoint here serves, such as a path of
+     * an API area this server does not serve ({@link org.vcell.restq.v2.ApiAreaGate}).
+     */
+    public Response aboutBlank(int status, String reasonPhrase) {
+        String requestId = requestId(routingContext);
+        log(status, "status " + status, requestId, null);
+        return build(ProblemMapper.aboutBlank(status, reasonPhrase, path(), requestId));
+    }
+
     /** The problem body for an error status the framework produced (no route, unreadable body, refused login). */
     public Problem forStatus(int status, String reasonPhrase) {
         return forStatus(status, reasonPhrase, null);

@@ -22,7 +22,9 @@ _(Release-manager scratchpad. Populated at release-cut time.)_
 pods ran in UTC while the scheduler ran in New York time. The database stores dates as wall-clock time with no zone,
 so times that the scheduler wrote and vcell-rest read, such as the submit and start times of simulation jobs, were
 shown and filtered five hours off. A login linked to more than one VCell account now gets a clear `403` from
-`/api/v2` instead of a server error. The event log store for `/api/v2` events is in place but not used yet. Desktop
+`/api/v2` instead of a server error. The event log store for `/api/v2` events is in place. The scheduler now also writes each simulation job's status change into the `/api/v2` event log, in the
+same transaction as the job row, and vcell-rest deletes events older than a day; nothing reads them until a later
+release adds the events endpoint. Desktop
 users should see no change.
 
 ### Fixed
@@ -40,8 +42,15 @@ users should see no change.
   (#2334)
 - vcell-admin CLI: `showjobs` lists simulation jobs through `/api/v2/admin/simulation-jobs`, with filters, paging and
   `--json`; it takes an admin bearer token from `VCELL_API_TOKEN`. (#2336)
+- Scheduler: every simulation-job status write also records a `simulation-job` event in `vc_eventlog`, in the same
+  transaction; an event failure is logged and never fails the status write. Progress events are limited to one per
+  job every 30 s; transitions are never dropped. `vcell.eventlog.enabled` turns it off. (#2339)
+- vcell-rest: a cleanup job deletes this site's events older than 24 h every 15 minutes
+  (`vcell.eventlog.cleanup.*`). (#2338)
 
 ### Changed (build and CI)
+- API v2 Phase 3 groundwork, not used by any endpoint yet: dataset DTOs and mappers (#2342) and a characterization
+  harness for the data service's answers (#2343). Docs: the Phase 4 database-families design decided (#2314).
 - Docs: the event log DDL recorded as applied; the time-zone requirement recorded as met. (this release)
 
 ### Notes for API consumers

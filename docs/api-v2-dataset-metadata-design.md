@@ -1,7 +1,8 @@
 # API v2 Phase 3: dataset metadata and the area switch (design)
 
 Status: **decided 2026-12-01** (lead architect: the §7.1 defaults DM-1 to DM-23; Q-1 and Q-3 decided; Q-2 open, it
-concerns FEniCSx bundles only and waits on the hosted field viewer's option). Steps 4 (DTOs and mappers) and 5 (data store) are built (§8); the rest is not. It designs the first group of plan Phase 3
+concerns FEniCSx bundles only and waits on the hosted field viewer's option). Built so far (§8): steps 1
+(characterization, #2343), 2 (the area switch), 3 (#2315), 4 (DTOs and mappers, #2342) and 5 (data store, #2345); the rest is not. It designs the first group of plan Phase 3
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5), **Dataset metadata** (RPC D1, D2,
 D3, D14, D19, D23, D24, and the metadata part of D25), and the **area runtime switch** that D-22 decided
 ("API areas, one image configured at run time"), which every Phase 3 group depends on. It follows
@@ -386,7 +387,7 @@ process.
 | **Area gate** (one `@PreMatching` JAX-RS filter in `org.vcell.restq.v2`) | maps `/api/v2/data/…` to `data` and every other `/api/v2/…` path to `core`. A request for an area the pod does not serve gets `404` with `type: about:blank` (the no-route answer, Phase 5 P5-10), a `WARN` log line with the area, and a counter, so a misrouted request fails loudly and is visible. `/api/v1` and `/api/v0` paths are not gated |
 | **`VCell-Api-Areas` response header** | the gate adds the areas the pod serves (`core,data`) to **every** `/api/v2` response, problems included, so operations can see which pod answered. It is for operations only: clients decide by `GET /api/v2/capabilities` (D-16, #2297; §5.1), whose `areas` `CapabilitiesService` reports from the same `vcell.api.areas` |
 | **Data-area beans** | `@ApplicationScoped`, so Quarkus creates them on first use: a core-only pod never builds the `DataSetControllerImpl`, its `Cachetable` or the worker pool. At startup, when `data` is enabled, required settings (the simulation-storage roots) are checked and a missing one fails startup with a clear message |
-| **Background work** | each consumer and scheduler checks its own runtime setting. Data-only pods turn off rest's AMQP consumer `subscriber-opt-status` (`mp.messaging.incoming.subscriber-opt-status.enabled=false`; the `enabled` attribute of SmallRye Reactive Messaging, to verify on vcell-rest's Quarkus version in §8 step 2) |
+| **Background work** | each consumer and scheduler checks its own runtime setting. Data-only pods turn off rest's AMQP consumer `subscriber-opt-status` (`mp.messaging.incoming.subscriber-opt-status.enabled=false`; the `enabled` attribute of SmallRye Reactive Messaging, verified on Quarkus 3.5.2 in §8 step 2) |
 | **Build-time switch** | not used. The exporter's `@IfBuildProperty(vcell.exporter)` stays until the exporter moves to this model (plan §3.5, after this group) |
 
 **Startup tests per production configuration** (D-22 condition 1): `@QuarkusTest` profiles `CoreAreaOnly` and
@@ -695,8 +696,8 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
 
 | # | PR | Contents | Size |
 |---|---|---|---|
-| 1 | Characterize today | an equivalence harness recording `DataServerImpl` answers for the fixtures (§6.2), new fixtures (NFSim `.species`, a scan with `.log`s, a FEniCSx bundle's D1/D2 answer); the two dev-database counts of §6.4 as a gated test | ~300 |
-| 2 | Area switch | `vcell.api.areas`, the gate and `VCell-Api-Areas` header (operations only); `CapabilitiesService` reports the areas from `vcell.api.areas` (replacing its fixed `servedAreas()`); `quarkus-smallrye-health` with the database check, startup tests per configuration, the `enabled` setting for the AMQP consumer verified; no endpoint | ~400 |
+| 1 | Characterize today | **Built in #2343.** An equivalence harness recording `DataServerImpl` answers for the fixtures (§6.2), new fixtures (NFSim `.species`, a scan with `.log`s, a FEniCSx bundle's D1/D2 answer); the two dev-database counts of §6.4 as a gated test | ~300 |
+| 2 | Area switch | `vcell.api.areas`, the gate and `VCell-Api-Areas` header (operations only); `CapabilitiesService` reports the areas from `vcell.api.areas` (replacing its fixed `servedAreas()`); `quarkus-smallrye-health` with the database check, startup tests per configuration, the `enabled` setting for the AMQP consumer verified; no endpoint. **Built 2026-12-01** (step 2 PR): `ApiAreas`, `ApiAreaGate` (counter `vcell_api_area_refused`, tag `area`), `ApiAreaHeader` (a Vert.x filter ahead of authentication, so the header is also on the 401 refused before JAX-RS), `DatabaseReadinessCheck` (the data source the application uses; Quarkus's data-source and messaging health checks are off, see below); tests `ApiAreasTest`, `ApiAreaSwitchTest`, `CoreAreaOnlyTest`, `DataAreaOnlyTest`. Default `core,data`: no vcell-fluxcd change | ~400 |
 | 3 | Access policy (results) | **Done in #2315**: this design uses `AccessPolicy.canReadResults` as merged. Its indexes were checked on 2026-12-01: prod already had equivalents (`VC_BIOMODELSIM_SIMREF`, `VC_MATHMODELSIM_SIMREF`, `VC_SIMULATION_PRNTSIMREF`), so nothing was created (`docs/database-design-patterns.md` DDL log; #2332) | done |
 | 4 | DTOs and mappers | **Built in #2342**: `org.vcell.api.dto.data`, `no-results` in the catalogue (and `ProblemMapper`: a plain `DataAccessException`, §5.1), `org.vcell.api.mapping.data` (`DatasetInfoMapper`, `DatasetVariableMapper`) with round trips; style guide amendments (§10.3 field data, DM-17; §10.4 for Q-1 (A) with the same-owner condition of §2.8, which #2279 already carried, plus Q-3). No endpoint, so the spec changes only in the `Problem` description. Shape defaults taken: below | ~500 |
 | 5 | Data store | the data-area bean (`DataSetControllerImpl` + `Cachetable`), worker pool, timeout → 503, storage readiness, resolution (§2.7 steps 2-5), the `DatasetInfo` cache. **Built (step 5 PR)**: `org.vcell.restq.v2.data` (`SimulationDataStore`, `SimulationStorage`, `DataStorageWorkers`, `StorageReadiness`, `ResolvedDataset`) and `ServiceUnavailableException` (`Retry-After` on the problem response). No endpoint. Defaults taken, and what was left as is: below | ~600 |
@@ -705,6 +706,19 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
 | 8 | Field-data info | #2 and its tests; `FieldDataWindowManager` through the facade; add the feature group `data.field-data-info` (area `data`) to `/api/v2/capabilities` | ~300 |
 | 9 | pyvcell (its repository) | spec, `get_dataset_info`, `export_n5` with real times, variables and job index | ~200 |
 
+- **Step 2 as built (2026-12-01).** The gate answers a refused area before routing; a path of a served area that
+  matches no endpoint still gets the framework's no-route `404` (today `not-found`; P5-10's `about:blank` for it is
+  not built), so the `WARN` line and the counter, not the body, tell a misrouted request apart. The channel
+  attribute `mp.messaging.incoming.subscriber-opt-status.enabled=false` works on vcell-rest's Quarkus 3.5.2
+  (SmallRye Reactive Messaging 4.10.2): the pod starts with the `@Incoming` method present and the channel absent
+  (`DataAreaOnlyTest`). Two built-in health checks are turned off: Quarkus's data-source check, which checks both
+  configured data sources while only one exists per profile, and Reactive Messaging's, which would put the AMQP
+  broker into liveness against DM-23. The storage readiness check of §3.4 and the data-area startup check of the
+  storage roots come with the data-area beans in step 5. **Open point for stage B:** `GET /api/v2/capabilities`
+  is a core path, so after the split it is answered by a core pod, whose `areas` is `core` alone, although
+  `rest-data` serves `data`. Before stage B, either the capabilities answer lists the areas the *deployment*
+  serves (a setting naming every area routed to some pod), or clients learn the data area another way; stage A
+  is unaffected.
 - **Step 4's shape defaults** (where §2.2 left a field open; review in step 6, when the spec shows them):
   - **A function's `kind` is D1's type.** D1 resolves a function stored with an unknown type through field
     data (DSI:2050-2056); D3 does not. One `kind` cannot carry both, so the desktop's D3 mapped back gets D1's

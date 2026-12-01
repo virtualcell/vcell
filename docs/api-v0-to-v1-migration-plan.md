@@ -219,8 +219,8 @@ _Built 2026-11-30 (#2297):_ `GET /api/v2/capabilities` (`operationId` `getCapabi
 the `Capabilities` record (`vcell-api-dto`, `org.vcell.api.dto.meta`):
 `{"serverVersion": "Rel_Version_8.3.5_build_02", "areas": ["core"], "featureGroups": ["users.preferences"]}`.
 `serverVersion` is `vcell.softwareVersion`, the string `/api/v0/swversion` returns (`null` if not configured).
-`areas` is `core` only until the D-22 area switch exists (#2279 step 2, `vcell.api.areas`); it then replaces
-`CapabilitiesService.servedAreas()`. `featureGroups` names sets of v2 endpoints a client switches to together;
+`areas` is the D-22 area switch's `vcell.api.areas` (dataset-metadata design step 2, built 2026-12-01; default
+`core,data`). `featureGroups` names sets of v2 endpoints a client switches to together;
 each later group (Phase 5 run control, dataset metadata) adds its identifier in the PR that completes it. Both
 lists only grow, and clients ignore identifiers they do not know. Public (`@PermitAll`), `Cache-Control: no-cache`.
 
@@ -247,7 +247,7 @@ Also the role source: Auth0 `roles` claim
 cost limits (mesh size, rows, points); `Cache-Control`/`ETag` for immutable results (a finished
 simulation's data does not change; a running one does); robots policy for the new public URLs.
 
-**D-21. Scope cuts.** _Decided 2026-11-28: `getSpecialUsers` is not ported (roles on `/users/me` replace it); the dead stubs are deleted; the testing framework (B5, B16, B17) is left out of the migration, and is dropped if prod telemetry shows no calls for 30 days, otherwise it gets an admin-only endpoint later._ Which RPC families are not worth a public API? Candidates to drop or keep
+**D-21. Scope cuts.** _Decided 2026-11-28: `getSpecialUsers` is not ported (roles on `/users/me` replace it); the dead stubs are deleted; the testing framework (B5, B16, B17) is left out of the migration, and is dropped if prod telemetry shows no calls for 30 days, otherwise it gets an admin-only endpoint later. Amended 2026-12-01 (Phase 4 design Q-3–Q-5): the testing framework is delayed indefinitely or discarded, with no telemetry test, and B15 goes with it; the species and reaction dictionary (B8–B10, B12, B13, B18) is deferred out of Phase 4; the RPC handlers of both stay until RPC retires, and their tables and rows are retained._ Which RPC families are not worth a public API? Candidates to drop or keep
 admin-only: testing framework (B5, B16, B17); `getSpecialUsers` (replaceable by roles on
 `/users/me`); dead stubs (inv §2.4).
 
@@ -483,8 +483,11 @@ Design of the first group (dataset metadata, and the D-22 area runtime switch): 
 
 ### Phase 4 — Database families
 
-Sharing, curation, simulation document, references, dictionary, (testing framework if kept).
-Mostly CRUD/search over `DatabaseServerImpl`, which vcell-rest already embeds.
+Sharing, curation, references, and the geometry lookup of a model (decided 2026-12-01: the dictionary and the
+testing framework, with the simulation document B15, are deferred). Mostly CRUD over `DatabaseServerImpl`, which
+vcell-rest already embeds.
+
+Design: [`api-v2-database-families-design.md`](api-v2-database-families-design.md) (proposed 2026-11-30, decided 2026-12-01, PR #2314).
 
 ### Phase 5 — Dispatch and events
 
@@ -494,7 +497,7 @@ Events must land before the desktop can drop v0 entirely.
 
 Design: [`api-v2-run-control-design.md`](api-v2-run-control-design.md) (proposed 2026-11-28). _Decided 2026-11-28: starts and stops go through a request table (`vc_simrunrequest`) that sched reads on each dispatch pass; sched is the only writer of job rows; v2 start answers `202` with a request to poll._
 
-_Status 2026-12-01:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied), 4, 5a (#2316: start, stop, run request), 5b (#2326: run, run status and the document status views, on `AccessPolicy`) and 6 (#2317: job queries) built; child simulations (`parentSimRef`) resolved on the server for v1 and v2 stop, status and result reads, a start always on the simulation's own key (design §2.9, `dataSimulationId` on the responses; #2328; pyvcell #74 saves the simulation to run as independent), plus sched fixes A–G, the round-3 request-path fixes (#2309) and D-16's capabilities endpoint; 1, 2 and 4 on dev from 8.3.6.01. The AccessPolicy and job-query indexes are applied (2026-12-01; database-design-patterns DDL log), so the hold on dev releases is lifted: everything merged since 8.3.6.02 (5a, 5b, 6, #2319, #2328, #2330) can go to dev. Step 3 decided (#2300): 3a built (#2334, the `vc_eventlog` store), 3b built (#2339: sched writes `simulation-job` events with each job-row write, inside `SimulationDatabaseDirect`; state machine and engine unchanged; PR pending its pre-merge correctness review), 3c (cleanup job) not started; 7–10 not started.
+_Status 2026-12-01:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied), 4, 5a (#2316: start, stop, run request), 5b (#2326: run, run status and the document status views, on `AccessPolicy`) and 6 (#2317: job queries) built; child simulations (`parentSimRef`) resolved on the server for v1 and v2 stop, status and result reads, a start always on the simulation's own key (design §2.9, `dataSimulationId` on the responses; #2328; pyvcell #74 saves the simulation to run as independent), plus sched fixes A–G, the round-3 request-path fixes (#2309) and D-16's capabilities endpoint; 1, 2 and 4 on dev from 8.3.6.01. The AccessPolicy and job-query indexes are applied (2026-12-01; database-design-patterns DDL log), so the hold on dev releases is lifted: everything merged since 8.3.6.02 (5a, 5b, 6, #2319, #2328, #2330) can go to dev. Step 3 decided (#2300): 3a built (#2334, the `vc_eventlog` store), 3b built (#2339: sched writes `simulation-job` events with each job-row write, inside `SimulationDatabaseDirect`; state machine and engine unchanged), 3c built (#2338: vcell-rest `EventLogCleanup`, this site's rows older than 24 h every 15 min); 3b and 3c reach dev together. 7–10 not started.
 
 ### Phase 6 — Desktop cut-over and release
 

@@ -66,7 +66,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   inserts nothing and raises nothing; a refused (done-row) update writes no event;</li>
  *   <li>the poll returns the caller's events and everyone's ({@code ownerRef IS NULL}) of its site, in id order, after
  *   the given id, at most {@code limit};</li>
- *   <li>cleanup deletes only this site's rows older than the cutoff, in batches;</li>
+ *   <li>cleanup deletes only this site's rows older than the cutoff, in batches; on Oracle each batch finds its rows in
+ *   {@code eventlog_site_insertdate} without reading the table (step 3c);</li>
  *   <li>a payload of exactly 4,000 bytes of UTF-8 (ASCII, and multi-byte) round-trips;</li>
  *   <li>a failing event insert (a null payload; a payload over 4,000 bytes; the table missing) leaves the status written
  *   and committed, the event absent, no exception, and one rate-limited ERROR;</li>
@@ -138,6 +139,9 @@ public class EventLogSqlTest {
 			deletingAUserCascades(con, adminDb, syntax);
 			rowUpdateAndEventCommitTogether(con, conFactory, adminDb, syntax);
 			retentionNeedsWriterAndCleanerInOneTimeZone(con, adminDb, syntax);
+			if (syntax == DatabaseSyntax.ORACLE) {
+				cleanupFindsItsRowsInTheSiteIndexOnOracle(con, driver);
+			}
 		}
 	}
 
@@ -420,6 +424,74 @@ public class EventLogSqlTest {
 			TimeZone.setDefault(original);
 		}
 		update(con, "DELETE FROM vc_eventlog");
+	}
+
+	/**
+	 * Step 3c: on Oracle, a cleanup batch finds its rows in {@code eventlog_site_insertdate} and never reads the whole table.
+	 * 50,000 events over two days and two sites, payloads of 300-900 bytes, with gathered statistics. The plan is the one
+	 * Oracle chose when running the statement with production's binds (a 10,000-row batch, a 24 h cutoff), read from
+	 * {@code V$SQL_PLAN}: {@code EXPLAIN PLAN} cannot see the binds, and the batch size decides the plan (unbound, 3a's
+	 * form explains as nested loops). The control is 3a's {@code id IN (SELECT … FETCH FIRST ? ROWS ONLY)} form, which on
+	 * the same data and binds reads the whole table for every batch: the check would catch a return to it.
+	 */
+	private static void cleanupFindsItsRowsInTheSiteIndexOnOracle(Connection con, EventLogDbDriver driver) throws Exception {
+		update(con, "INSERT INTO vc_eventlog (id, ownerRef, serverID, eventType, subject, payload, insertDate)"
+				+ " SELECT 1000000 + level, NULL, CASE WHEN MOD(level, 4) = 0 THEN 'SITEB' ELSE 'SITEA' END, 'simulation-job',"
+				+ " 'simulations/' || MOD(level, 5000) || '/jobs/0',"
+				+ " '{\"message\":\"' || RPAD('x', 300 + MOD(level * 7, 600), 'x') || '\"}',"
+				+ " SYSDATE - 2 + level / 25000"
+				+ " FROM dual CONNECT BY level <= 50000");
+		update(con, "BEGIN DBMS_STATS.GATHER_TABLE_STATS(USER, 'VC_EVENTLOG', cascade => TRUE); END;");
+		try {
+			List<String> plan = executedPlan(con, driver.deleteEventsBeforeSql());
+			// the rows are found in the index alone, under COUNT STOPKEY: a range scan, or (with many old rows in a small
+			// index, as here) a fast full scan of the index that stops at the batch size; the table is never read to find them
+			assertTrue(plan.contains("COUNT STOPKEY"), "cleanup plan: " + plan);
+			assertTrue(plan.contains("INDEX RANGE SCAN EVENTLOG_SITE_INSERTDATE")
+					|| plan.contains("INDEX FAST FULL SCAN EVENTLOG_SITE_INSERTDATE"), "cleanup plan: " + plan);
+			assertTrue(plan.stream().noneMatch(step -> step.startsWith("TABLE ACCESS")), "cleanup plan: " + plan);
+
+			String step3aForm = "DELETE FROM vc_eventlog WHERE vc_eventlog.id IN (SELECT vc_eventlog.id FROM vc_eventlog"
+					+ " WHERE vc_eventlog.serverID = ? AND vc_eventlog.insertDate < CAST(? AS DATE) FETCH FIRST ? ROWS ONLY)";
+			List<String> controlPlan = executedPlan(con, step3aForm);
+			assertTrue(controlPlan.contains("TABLE ACCESS FULL VC_EVENTLOG"), "control: 3a's form reads the whole table: " + controlPlan);
+		} finally {
+			update(con, "DELETE FROM vc_eventlog");
+			update(con, "BEGIN DBMS_STATS.DELETE_TABLE_STATS(USER, 'VC_EVENTLOG', cascade_indexes => TRUE); END;");
+		}
+	}
+
+	/**
+	 * Runs the cleanup statement {@code sql} once on Oracle with production's binds (site A, a 24 h cutoff, 10,000 rows),
+	 * rolls it back, and returns the plan Oracle ran, each step as "OPERATION OPTIONS OBJECT" in plan order. A marker
+	 * comment makes the cursor new, so its plan is chosen with these binds and these statistics.
+	 */
+	private static List<String> executedPlan(Connection con, String sql) throws Exception {
+		String marker = "eventlog3c-" + java.util.UUID.randomUUID();
+		con.setAutoCommit(false);
+		try (PreparedStatement ps = con.prepareStatement(sql + " /* " + marker + " */")) {
+			ps.setString(1, SITE_A.toString());
+			ps.setTimestamp(2, Timestamp.from(Instant.now().minus(1, ChronoUnit.DAYS)));
+			ps.setInt(3, 10_000);
+			assertEquals(10_000, ps.executeUpdate(), "a full batch");
+		} finally {
+			con.rollback();
+			con.setAutoCommit(true);
+		}
+		List<String> steps = new ArrayList<>();
+		try (PreparedStatement ps = con.prepareStatement("SELECT p.operation, p.options, p.object_name FROM v$sql_plan p"
+				+ " WHERE p.sql_id = (SELECT s.sql_id FROM v$sql s WHERE s.sql_text LIKE ? AND s.sql_text LIKE 'DELETE%' AND ROWNUM = 1)"
+				+ " AND p.child_number = 0 ORDER BY p.id")) {
+			ps.setString(1, "%" + marker + "%");
+			try (ResultSet rs = ps.executeQuery()) {
+				while (rs.next()) {
+					steps.add((rs.getString(1) + " " + (rs.getString(2) == null ? "" : rs.getString(2)) + " "
+							+ (rs.getString(3) == null ? "" : rs.getString(3))).replaceAll("\\s+", " ").trim());
+				}
+			}
+		}
+		assertTrue(!steps.isEmpty(), "found the plan of " + marker);
+		return steps;
 	}
 
 	// ---- helpers ----

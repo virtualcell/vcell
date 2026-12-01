@@ -24,9 +24,9 @@ public record Capabilities(
         String serverVersion,
         @Schema(required = true,
                 description = "API areas this server serves (migration plan D-22), sorted: core (/api/v2/...) "
-                        + "and, later, data (/api/v2/data/...). Paths of an area not listed are not served "
+                        + "and data (/api/v2/data/...). Paths of an area not listed are not served "
                         + "here.",
-                example = "[\"core\"]")
+                example = "[\"core\", \"data\"]")
         List<String> areas,
         @Schema(required = true,
                 description = "Feature groups this server offers, sorted. Each names a set of /api/v2 "
