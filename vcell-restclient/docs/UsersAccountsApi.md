@@ -217,7 +217,7 @@ public class Example {
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | The events after the cursor, with the next cursor. |  -  |
-| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;after&#39; (invalid-cursor: not a cursor from this endpoint), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
+| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;after&#39; (invalid-cursor: not a cursor this endpoint issued to you), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
 | **410** | Problem cursor-expired: the cursor is older than the log&#39;s retention. Its &#39;cursor&#39; member is a head cursor: re-read the resources you follow, then poll with it. |  -  |
@@ -294,7 +294,7 @@ ApiResponse<[**org.vcell.api.dto.events.EventPage**](org.vcell.api.dto.events.Ev
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | The events after the cursor, with the next cursor. |  -  |
-| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;after&#39; (invalid-cursor: not a cursor from this endpoint), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
+| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;after&#39; (invalid-cursor: not a cursor this endpoint issued to you), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
 | **410** | Problem cursor-expired: the cursor is older than the log&#39;s retention. Its &#39;cursor&#39; member is a head cursor: re-read the resources you follow, then poll with it. |  -  |
