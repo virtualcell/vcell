@@ -148,7 +148,7 @@ public class NavigationTreeStyleTest {
 		assertEquals(0, NavigationTreeStyle.insetFor(1), "the model's sections span the column");
 		assertTrue(NavigationTreeStyle.insetFor(2) > 0, "their rows start a little in");
 		assertTrue(NavigationTreeStyle.insetFor(3) > NavigationTreeStyle.insetFor(2), "and theirs a little further");
-		assertTrue(NavigationTreeStyle.insetFor(2) <= 8, "just enough to see");
+		assertTrue(NavigationTreeStyle.insetFor(2) <= 12, "a little: enough to read the nesting, no more");
 	}
 
 	@Test

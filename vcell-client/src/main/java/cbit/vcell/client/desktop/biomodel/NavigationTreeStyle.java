@@ -426,7 +426,7 @@ public final class NavigationTreeStyle {
 
 	/** A level's tab before its rectangle: each level below the model's sections starts slightly further in. */
 	static int insetFor(int level) {
-		return Math.max(0, level - 1) * 6; // just enough to see: a section's rows 6 pixels in, theirs 12
+		return Math.max(0, level - 1) * 10; // enough to read the nesting at a glance: a section's rows 10 pixels in, theirs 20
 	}
 
 	/** A level's space above and below its text, so rows shorten as they go deeper. */
