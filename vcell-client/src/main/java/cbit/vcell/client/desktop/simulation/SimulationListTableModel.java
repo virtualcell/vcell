@@ -195,7 +195,7 @@ private DurationDisplay getDurationDisplay(Simulation simulation) {
 		if (seconds == null) {
 			return new DurationDisplay("", "Estimate not available yet");
 		}
-		return new DurationDisplay(formatRoughDuration(seconds), "Estimate");
+		return new DurationDisplay(formatRoughDuration(seconds) + " (estimated)", "Estimate");
 	}
 	if (simStatus.isCompleted() || simStatus.isFailed() || simStatus.isStopped()) {
 		// actual duration, from the hand-off to slurm until completion, failure or stop: it includes the time
@@ -206,7 +206,7 @@ private DurationDisplay getDurationDisplay(Simulation simulation) {
 		SimulationJobStatus jobStatus = simStatus.getJobStatus(0);
 		if (jobStatus != null && jobStatus.getStartDate() != null && jobStatus.getEndDate() != null) {
 			int seconds = (int)((jobStatus.getEndDate().getTime() - jobStatus.getStartDate().getTime()) / 1000);
-			return new DurationDisplay(formatRoughDuration(seconds), simStatus.isFailed() ? "Failed after" : simStatus.isStopped() ? "Stopped after" : "Actual");
+			return new DurationDisplay(formatRoughDuration(seconds) + " (actual)", simStatus.isFailed() ? "Failed after" : simStatus.isStopped() ? "Stopped after" : "Actual");
 		}
 	}
 	return null;
