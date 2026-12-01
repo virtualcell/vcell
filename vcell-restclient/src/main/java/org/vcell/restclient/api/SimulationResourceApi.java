@@ -184,7 +184,7 @@ public class SimulationResourceApi {
   }
   /**
    * Start a simulation.
-   * Records a start request and returns an empty list; the scheduler starts the jobs within seconds. Until it does, the simulation status is START_REQUESTED. 409 when a run is active or a start is already pending (simulation-running), or when the parameter scan has more jobs than allowed (too-many-jobs).
+   * Records a start request and returns an empty list; the scheduler starts the jobs within seconds. Until it does, the simulation status is START_REQUESTED. 409 when the run its status shows is active or a start is already pending (simulation-running; for a never-started child that shows its parent&#39;s runs, also a start pending on the parent), or when the parameter scan has more jobs than allowed (too-many-jobs).
    * @param simID  (required)
    * @return List&lt;StatusMessage&gt;
    * @throws ApiException if fails to make API call
@@ -196,7 +196,7 @@ public class SimulationResourceApi {
 
   /**
    * Start a simulation.
-   * Records a start request and returns an empty list; the scheduler starts the jobs within seconds. Until it does, the simulation status is START_REQUESTED. 409 when a run is active or a start is already pending (simulation-running), or when the parameter scan has more jobs than allowed (too-many-jobs).
+   * Records a start request and returns an empty list; the scheduler starts the jobs within seconds. Until it does, the simulation status is START_REQUESTED. 409 when the run its status shows is active or a start is already pending (simulation-running; for a never-started child that shows its parent&#39;s runs, also a start pending on the parent), or when the parameter scan has more jobs than allowed (too-many-jobs).
    * @param simID  (required)
    * @return ApiResponse&lt;List&lt;StatusMessage&gt;&gt;
    * @throws ApiException if fails to make API call
