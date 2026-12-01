@@ -116,8 +116,14 @@ public class SchedEventLogSqlTest {
 
 	/** a status write that is still blocked after this long fails the slow-insert check (the negative control) */
 	private static final long GUARD_MILLIS = 10_000;
-	/** the slow-insert check's margin over the 2 s timeout */
-	private static final long MARGIN_MILLIS = 3_000;
+	/** the slow-insert check's margin over the 2 s timeout: Oracle's timeout thread polls about once a second */
+	private static final long PG_MARGIN_MILLIS = 3_000;
+	private static final long ORACLE_MARGIN_MILLIS = 6_000;
+	/** status writes per race check; raise it for a longer stress run ({@code -DschedEventLogSqlTest.raceWrites=300}) */
+	private static final int RACE_WRITES = Integer.getInteger("schedEventLogSqlTest.raceWrites", 30);
+	private static final String TIMEOUT_PROPERTY = "vcell.eventlog.insertTimeoutSeconds";
+	/** the client's switch for out-of-band breaks */
+	private static final String DISABLE_OOB = "oracle.net.disableOob";
 
 	private static GenericContainer<?> oracle;
 	private static PostgreSQLContainer<?> postgres;
@@ -132,26 +138,28 @@ public class SchedEventLogSqlTest {
 				.waitingFor(Wait.forLogMessage(".*DATABASE IS READY TO USE!.*\\n", 1)
 						.withStartupTimeout(Duration.ofMinutes(10)));
 		oracle.start();
-		enableOutOfBandBreaks(oracle);
 		postgres =new PostgreSQLContainer<>(POSTGRES_IMAGE)
 				.withUsername("vcell").withPassword(PASSWORD).withDatabaseName("vcelltest");
 		postgres.start();
 	}
 
 	/**
-	 * The image's {@code sqlnet.ora} has {@code DISABLE_OOB=ON} and {@code BREAK_POLL_SKIP=1000}
-	 * (gvenzl/oci-oracle-xe#43): with them the server never sees a JDBC cancel while it waits for a lock, so a query
-	 * timeout cannot fire. An Oracle server's default is out-of-band breaks on, as here after this. The server process
-	 * of each new connection reads the file, so this applies to every connection the checks open.
+	 * Turns the Oracle server's out-of-band breaks on or off for new connections (the server process of each new
+	 * connection reads {@code sqlnet.ora}). The image ships {@code DISABLE_OOB=ON} and {@code BREAK_POLL_SKIP=1000}
+	 * (gvenzl/oci-oracle-xe#43): with them the server never sees a JDBC cancel while it waits for a lock. An Oracle
+	 * server's default is on. Each file gets exactly one {@code DISABLE_OOB} line, whatever it had before (none, or
+	 * either value); {@code BREAK_POLL_SKIP} is removed.
 	 */
-	private static void enableOutOfBandBreaks(GenericContainer<?> oracle) throws Exception {
+	private static void setOracleOutOfBandBreaks(boolean on) throws Exception {
+		String value = on ? "OFF" : "ON";
 		var result = oracle.execInContainer("bash", "-c",
-				"for f in $(find / -name sqlnet.ora 2>/dev/null); do"
-						+ " sed -i -e 's/^DISABLE_OOB=ON/DISABLE_OOB=OFF/' -e '/^BREAK_POLL_SKIP/d' \"$f\"; done;"
-						+ " cat $(find / -name sqlnet.ora 2>/dev/null)");
-		assertEquals(0, result.getExitCode(), result.getStderr());
-		assertTrue(result.getStdout().contains("DISABLE_OOB=OFF") && !result.getStdout().contains("DISABLE_OOB=ON"),
-				"out-of-band breaks enabled:\n" + result.getStdout());
+				"files=$(find / -name sqlnet.ora 2>/dev/null); [ -n \"$files\" ] || exit 3; for f in $files; do"
+						+ " sed -i -e '/^DISABLE_OOB/d' -e '/^BREAK_POLL_SKIP/d' \"$f\"; echo 'DISABLE_OOB=" + value + "' >> \"$f\"; done;"
+						+ " cat $files");
+		assertEquals(0, result.getExitCode(), "sqlnet.ora: " + result.getStdout() + result.getStderr());
+		String other = on ? "DISABLE_OOB=ON" : "DISABLE_OOB=OFF";
+		assertTrue(result.getStdout().contains("DISABLE_OOB=" + value) && !result.getStdout().contains(other),
+				"out-of-band breaks " + (on ? "on" : "off") + ":\n" + result.getStdout());
 	}
 
 	@AfterAll
@@ -163,15 +171,58 @@ public class SchedEventLogSqlTest {
 
 	@Test
 	public void oracle() throws Exception {
+		setOracleOutOfBandBreaks(true);
 		String direct = directOracleUrl();
-		String url = direct != null ? direct
-				: "jdbc:oracle:thin:@//" + oracle.getHost() + ":" + oracle.getMappedPort(1521) + "/FREEPDB1";
-		new Checks(new TestConnectionFactory(url, "system", DatabaseSyntax.ORACLE, new OracleKeyFactory()), direct != null).all();
+		String mapped = "jdbc:oracle:thin:@//" + oracle.getHost() + ":" + oracle.getMappedPort(1521) + "/FREEPDB1";
+		String url = direct != null ? direct : mapped;
+		Checks checks = new Checks(oracleFactory(url, false), direct != null);
+		checks.all();
+
+		// Out-of-band breaks off, in each way they can be: the JDBC cancel then goes in band, and the server may act on
+		// it only after the lock is released. None of them may ever fail a status write.
+		if (reachable(oracle.getHost(), oracle.getMappedPort(1521))) {
+			checks.with(oracleFactory(mapped, false))
+					.aLockHeldPastTheTimeoutNeverFailsTheStatusWrite("the mapped port (a forwarded route on Docker Desktop)", 3001);
+		} else {
+			System.out.println("ORACLE: the mapped-port check SKIPPED: the mapped port is unreachable from here (a JVM in a container)");
+		}
+		checks.with(oracleFactory(url, true))
+				.aLockHeldPastTheTimeoutNeverFailsTheStatusWrite("client " + DISABLE_OOB + "=true", 3002);
+		checks.with(oracleFactory(url, true))
+				.aTimeoutRacingTheInsertNeverFailsAStatusWrite("client " + DISABLE_OOB + "=true", 40_000, 700, 2_600);
+		setOracleOutOfBandBreaks(false);
+		try {
+			checks.with(oracleFactory(url, false))
+					.aLockHeldPastTheTimeoutNeverFailsTheStatusWrite("server DISABLE_OOB=ON", 3003);
+			checks.with(oracleFactory(url, false))
+					.aTimeoutRacingTheInsertNeverFailsAStatusWrite("server DISABLE_OOB=ON", 50_000, 700, 2_600);
+		} finally {
+			setOracleOutOfBandBreaks(true);
+		}
+		// out-of-band breaks on: the timeout fires; the race is between the break and the insert's completion
+		if (direct != null) {
+			checks.with(oracleFactory(direct, false))
+					.aTimeoutRacingTheInsertNeverFailsAStatusWrite("out-of-band breaks on", 30_000, 700, 2_600);
+		} else {
+			System.out.println("ORACLE: race check with out-of-band breaks on SKIPPED: no direct route to the container");
+		}
+	}
+
+	private static TestConnectionFactory oracleFactory(String url, boolean disableOob) {
+		java.util.Properties props = new java.util.Properties();
+		if (disableOob) {
+			props.setProperty(DISABLE_OOB, "true");
+		}
+		return new TestConnectionFactory(url, "system", DatabaseSyntax.ORACLE, new OracleKeyFactory(), props);
 	}
 
 	@Test
 	public void postgres() throws Exception {
-		new Checks(new TestConnectionFactory(postgres.getJdbcUrl(), "vcell", DatabaseSyntax.POSTGRES, new PostgresKeyFactory()), true).all();
+		Checks checks = new Checks(new TestConnectionFactory(postgres.getJdbcUrl(), "vcell", DatabaseSyntax.POSTGRES,
+				new PostgresKeyFactory(), new java.util.Properties()), true);
+		checks.all();
+		// pgjdbc's timeout fires at 1.0 s: holds around it
+		checks.aTimeoutRacingTheInsertNeverFailsAStatusWrite("pgjdbc cancel", 30_000, 800, 1_300);
 	}
 
 	/**
@@ -190,11 +241,15 @@ public class SchedEventLogSqlTest {
 		if (ip == null) {
 			return null;
 		}
+		return reachable(ip, 1521) ? "jdbc:oracle:thin:@//" + ip + ":1521/FREEPDB1" : null;
+	}
+
+	private static boolean reachable(String host, int port) {
 		try (java.net.Socket socket = new java.net.Socket()) {
-			socket.connect(new java.net.InetSocketAddress(ip, 1521), 2_000);
-			return "jdbc:oracle:thin:@//" + ip + ":1521/FREEPDB1";
+			socket.connect(new java.net.InetSocketAddress(host, port), 2_000);
+			return true;
 		} catch (java.io.IOException e) {
-			return null;
+			return false;
 		}
 	}
 
@@ -212,6 +267,11 @@ public class SchedEventLogSqlTest {
 			this.cancelReachesServer = cancelReachesServer;
 			this.syntax = conFactory.getDatabaseSyntax();
 			this.simulation = DispatcherTestUtils.createMockSimulation(10, 10, 10, OWNER);
+		}
+
+		/** the same database's checks over another connection factory (another route or client setting) */
+		Checks with(TestConnectionFactory other) throws Exception {
+			return new Checks(other, cancelReachesServer);
 		}
 
 		void all() throws Exception {
@@ -560,7 +620,8 @@ public class SchedEventLogSqlTest {
 					+ log.toString().lines().filter(l -> l.startsWith("ERROR") || l.contains("Exception")).limit(3).toList());
 			for (long millis : new long[]{startMillis, dispatchMillis}) {
 				assertTrue(millis >= 1_500, syntax + ": the insert waited for the lock (" + millis + " ms)");
-				assertTrue(millis <= 2_000 + MARGIN_MILLIS, syntax + ": the status write took the timeout, not the lock (" + millis + " ms)");
+				long margin = syntax == DatabaseSyntax.ORACLE ? ORACLE_MARGIN_MILLIS : PG_MARGIN_MILLIS;
+				assertTrue(millis <= 2_000 + margin, syntax + ": the status write took the timeout, not the lock (" + millis + " ms)");
 			}
 			assertEquals(0, events(simKey).size(), syntax + ": both events lost, none written later");
 			assertEquals(2, EventLossLogs.lostTotal() - lostBefore, syntax + ": both losses counted");
@@ -573,12 +634,166 @@ public class SchedEventLogSqlTest {
 			assertEquals(List.of("running"), events(simKey).stream().map(e -> e.job.state().value()).toList(), syntax.toString());
 		}
 
+		/**
+		 * Out-of-band breaks off (review R1): the event insert waits for a lock held 5 s, past the 2 s timeout, then
+		 * released. The JDBC cancel goes in band and the server may act on it late, after the lock is released, possibly
+		 * against the next call (the rollback to the savepoint, the commit, the next transaction's first statement).
+		 * Whatever happens to the event, the start's status commits, no status write fails (none reaches
+		 * AdminDBTopLevel's "failure in ...SimulationJobStatus()" path, where an ORA-01013 would land), and the next two
+		 * writes on the same pooled connection commit with their events.
+		 */
+		void aLockHeldPastTheTimeoutNeverFailsTheStatusWrite(String mode, long simId) throws Exception {
+			assertEquals(2, EventLogDbDriver.insertTimeoutSecondsFromProperties(), "the default timeout, 2 s");
+			KeyValue simKey = simulation(simId);
+			VCSimulationIdentifier vcSimID = new VCSimulationIdentifier(simKey, OWNER);
+			SchedDB db = new SchedDB(new AdminDBTopLevel(conFactory), new JobEventWriter.Settings(true, 0L), clock);
+			MockVCMessageSession session = new MockVCMessageSession();
+			SimulationStateMachine sm = new SimulationStateMachine(simKey, 0);
+			StringWriter log = new StringWriter();
+			long lostBefore = EventLossLogs.lostTotal();
+			ExecutorService schedThread = Executors.newSingleThreadExecutor();
+			java.util.concurrent.ScheduledExecutorService releaser = Executors.newSingleThreadScheduledExecutor();
+			Connection locker = conFactory.open();
+			long startMillis;
+			try (LogCapture ignored = new LogCapture(log, syntax)) {
+				locker.setAutoCommit(false);
+				try (Statement stmt = locker.createStatement()) {
+					stmt.execute("LOCK TABLE vc_eventlog IN EXCLUSIVE MODE");
+				}
+				Future<?> released = releaser.schedule(() -> {
+					locker.rollback();
+					return null;
+				}, 5_000, TimeUnit.MILLISECONDS);
+				startMillis = timed(schedThread, "start", () -> {
+					sm.onStartRequest(OWNER, vcSimID, db, session);
+					return null;
+				});
+				released.get();
+				assertEquals(SchedulerStatus.WAITING, storedStatus(simKey, 0), mode + ": the start committed");
+				timed(schedThread, "dispatch", () -> {
+					sm.onDispatch(simulation, db.getLatestSimulationJobStatus(simKey, 0), db, session);
+					return null;
+				});
+				assertEquals(SchedulerStatus.DISPATCHED, storedStatus(simKey, 0), mode + ": the next write committed");
+				timed(schedThread, "worker event", () -> {
+					sm.onWorkerEvent(worker(WorkerEvent.JOB_STARTING, simKey, null, null, SimulationMessage.MESSAGE_SOLVEREVENT_STARTING), db, session);
+					return null;
+				});
+				assertEquals(SchedulerStatus.RUNNING, storedStatus(simKey, 0), mode + ": the write after it committed");
+			} finally {
+				locker.close();
+				schedThread.shutdown();
+				releaser.shutdown();
+			}
+			List<String> states = events(simKey).stream().map(e -> e.job.state().value()).toList();
+			long lost = EventLossLogs.lostTotal() - lostBefore;
+			System.out.println(syntax + " (" + mode + "): lock held 5 s: start " + startMillis + " ms, events " + states
+					+ ", lost " + lost + "; " + log.toString().lines().filter(l -> l.contains("ORA-") || l.startsWith("ERROR")).limit(3).toList());
+			assertNoStatusWriteFailed(log, mode);
+			assertTrue(states.containsAll(List.of("dispatched", "running")), mode + ": the next writes have their events: " + states);
+			assertEquals(1, states.size() - 2 + lost, mode + ": the start's event is written or counted lost, never both: " + states);
+		}
+
+		/**
+		 * A timeout racing the insert's completion (review R2): {@code writes} starts, each with the event insert
+		 * waiting for a lock released after a hold drawn from [{@code minHold}, {@code maxHold}) ms, with the timeout
+		 * at 1 s, so the cancel fires before, around and after the lock goes away. Each start's status commits, and the
+		 * next write (a dispatch, no lock, on the same pooled connection) commits with its event: a cancel that lands on
+		 * the rollback to the savepoint, the commit or the next statement would show here. No status write reaches the
+		 * "failure in" path.
+		 */
+		void aTimeoutRacingTheInsertNeverFailsAStatusWrite(String mode, long firstSimId, long minHold, long maxHold) throws Exception {
+			String before = System.getProperty(TIMEOUT_PROPERTY);
+			SchedDB db;
+			System.setProperty(TIMEOUT_PROPERTY, "1");
+			try {
+				assertEquals(1, EventLogDbDriver.insertTimeoutSecondsFromProperties());
+				db = new SchedDB(new AdminDBTopLevel(conFactory), new JobEventWriter.Settings(true, 0L), clock);
+			} finally {
+				if (before == null) {
+					System.clearProperty(TIMEOUT_PROPERTY);
+				} else {
+					System.setProperty(TIMEOUT_PROPERTY, before);
+				}
+			}
+			java.util.Random random = new java.util.Random(firstSimId);
+			MockVCMessageSession session = new MockVCMessageSession();
+			StringWriter log = new StringWriter();
+			ExecutorService schedThread = Executors.newSingleThreadExecutor();
+			java.util.concurrent.ScheduledExecutorService releaser = Executors.newSingleThreadScheduledExecutor();
+			Connection locker = conFactory.open();
+			int lostEvents = 0;
+			long minMillis = Long.MAX_VALUE;
+			long maxMillis = 0;
+			long closestLoss = Long.MAX_VALUE;   // how close a lost event's write came to the lock's release
+			try (LogCapture ignored = new LogCapture(log, syntax)) {
+				locker.setAutoCommit(false);
+				for (int i = 0; i < RACE_WRITES; i++) {
+					KeyValue simKey = simulation(firstSimId + i);
+					VCSimulationIdentifier vcSimID = new VCSimulationIdentifier(simKey, OWNER);
+					SimulationStateMachine sm = new SimulationStateMachine(simKey, 0);
+					try (Statement stmt = locker.createStatement()) {
+						stmt.execute("LOCK TABLE vc_eventlog IN EXCLUSIVE MODE");
+					}
+					long hold = minHold + random.nextInt((int) (maxHold - minHold));
+					long lostBefore = EventLossLogs.lostTotal();
+					Future<?> released = releaser.schedule(() -> {
+						locker.rollback();
+						return null;
+					}, hold, TimeUnit.MILLISECONDS);
+					long millis = timed(schedThread, "start " + i, () -> {
+						sm.onStartRequest(OWNER, vcSimID, db, session);
+						return null;
+					});
+					released.get();
+					String what = mode + ": write " + i + " (lock held " + hold + " ms, write " + millis + " ms)";
+					assertEquals(SchedulerStatus.WAITING, storedStatus(simKey, 0), what + ": the start committed");
+					timed(schedThread, "dispatch " + i, () -> {
+						sm.onDispatch(simulation, db.getLatestSimulationJobStatus(simKey, 0), db, session);
+						return null;
+					});
+					assertEquals(SchedulerStatus.DISPATCHED, storedStatus(simKey, 0), what + ": the next write committed");
+					List<String> states = events(simKey).stream().map(e -> e.job.state().value()).toList();
+					assertTrue(states.contains("dispatched"), what + ": the next write has its event: " + states);
+					boolean lost = EventLossLogs.lostTotal() - lostBefore > 0;
+					assertEquals(states.contains("waiting"), !lost, what + ": the start's event is written or lost: " + states);
+					if (lost) {
+						lostEvents++;
+						closestLoss = Math.min(closestLoss, Math.abs(hold - millis));
+					}
+					minMillis = Math.min(minMillis, millis);
+					maxMillis = Math.max(maxMillis, millis);
+				}
+			} finally {
+				locker.close();
+				schedThread.shutdown();
+				releaser.shutdown();
+			}
+			System.out.println(syntax + " (" + mode + "): race, " + RACE_WRITES + " writes, holds " + minHold + "-" + maxHold
+					+ " ms, timeout 1 s: every status committed; start events lost " + lostEvents + ", written "
+					+ (RACE_WRITES - lostEvents) + "; start writes " + minMillis + "-" + maxMillis + " ms; closest lost write to its release "
+					+ (lostEvents == 0 ? "n/a" : closestLoss + " ms") + "; causes logged "
+					+ log.toString().lines().filter(l -> l.contains("Exception")).map(String::trim).distinct().limit(5).toList());
+			assertNoStatusWriteFailed(log, mode);
+		}
+
+		/** No status write reached AdminDBTopLevel's failure path (where a stray ORA-01013 would land). */
+		private void assertNoStatusWriteFailed(StringWriter log, String mode) {
+			List<String> failures = log.toString().lines()
+					.filter(l -> l.contains("failure in insertSimulationJobStatus") || l.contains("failure in updateSimulationJobStatus")
+							|| l.contains("exception during rollback"))
+					.toList();
+			assertEquals(List.of(), failures, syntax + " (" + mode + "): a status write failed:\n" + log);
+		}
+
 		/** Runs a status write on sched's thread and returns how long it took; fails after {@value #GUARD_MILLIS} ms. */
 		private long timed(ExecutorService schedThread, String what, java.util.concurrent.Callable<?> write) throws Exception {
 			long t0 = System.nanoTime();
 			Future<?> done = schedThread.submit(write);
 			try {
 				done.get(GUARD_MILLIS, TimeUnit.MILLISECONDS);
+			} catch (java.util.concurrent.ExecutionException e) {
+				throw new AssertionError(syntax + ": the " + what + " threw", e.getCause());
 			} catch (TimeoutException e) {
 				fail(syntax + ": the " + what + " was still blocked after " + GUARD_MILLIS + " ms: the event insert has no timeout");
 			}
@@ -803,18 +1018,23 @@ public class SchedEventLogSqlTest {
 		private final String dbUser;
 		private final DatabaseSyntax syntax;
 		private final KeyFactory keyFactory;
+		private final java.util.Properties props = new java.util.Properties();
 		private final java.util.Deque<Connection> idle = new java.util.ArrayDeque<>();
 
-		TestConnectionFactory(String url, String dbUser, DatabaseSyntax syntax, KeyFactory keyFactory) {
+		/** {@code clientProperties}: driver settings for every connection (e.g. {@code oracle.net.disableOob}) */
+		TestConnectionFactory(String url, String dbUser, DatabaseSyntax syntax, KeyFactory keyFactory, java.util.Properties clientProperties) {
 			this.url = url;
 			this.dbUser = dbUser;
 			this.syntax = syntax;
 			this.keyFactory = keyFactory;
+			this.props.putAll(clientProperties);
+			this.props.setProperty("user", dbUser);
+			this.props.setProperty("password", PASSWORD);
 		}
 
 		/** a new connection, outside the pool, closed by the caller */
 		Connection open() throws SQLException {
-			return DriverManager.getConnection(url, dbUser, PASSWORD);
+			return DriverManager.getConnection(url, props);
 		}
 
 		/** a connection for the test's own SQL, committed by the caller and returned on close */
@@ -825,7 +1045,7 @@ public class SchedEventLogSqlTest {
 		@Override public synchronized Connection getConnection(Object lock) throws SQLException {
 			Connection con = idle.poll();
 			if (con == null || con.isClosed()) {
-				con = DriverManager.getConnection(url, dbUser, PASSWORD);
+				con = DriverManager.getConnection(url, props);
 			}
 			con.setAutoCommit(false);
 			return con;
