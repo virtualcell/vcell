@@ -88,6 +88,24 @@ public class CursorCodec {
     }
 
     /**
+     * Whether {@code cursor} has a cursor's form: 1 to {@value #MAX_CURSOR_LENGTH} characters of base64url without
+     * padding, written the way this server writes it. Says nothing about whether it opens: a cursor sealed under another
+     * key, for another listing, or before cursors were sealed has this form too. An endpoint that treats an unopenable
+     * cursor differently from malformed input (the event poll, {@code 410}) uses this to tell them apart.
+     */
+    public static boolean wellFormed(String cursor) {
+        if (cursor == null || cursor.isEmpty() || cursor.length() > MAX_CURSOR_LENGTH) {
+            return false;
+        }
+        try {
+            byte[] bytes = Base64.getUrlDecoder().decode(cursor);
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes).equals(cursor);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /**
      * The text sealed in {@code cursor}.
      *
      * @throws IllegalArgumentException if this server did not issue it for {@code context}

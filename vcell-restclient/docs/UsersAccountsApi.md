@@ -155,7 +155,7 @@ ApiResponse<[**org.vcell.api.dto.users.Preferences**](org.vcell.api.dto.users.Pr
 
 Poll your events
 
-Returns the signed-in user&#39;s events after a cursor, oldest first: changes of their simulation jobs and export jobs, and announcements to all users. Events are notifications; the resources they name are the truth. Start without &#39;after&#39;: the answer has no events and a cursor at the head of the log. Then poll with &#39;after&#39; set to the last answer&#39;s nextCursor, which every answer carries, even an empty one; when hasMore is true, poll again at once. Events appear a few seconds after they happen (the server holds the newest back until they are settled). A cursor older than the log&#39;s retention (about a day) is refused with 410 (cursor-expired): re-read the resources you follow (simulation run statuses, export jobs) and continue from the cursor the problem carries. Requires a signed-in user with a linked VCell account, and returns only that user&#39;s events and announcements; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
+Returns the signed-in user&#39;s events after a cursor, oldest first: changes of their simulation jobs and export jobs, and announcements to all users. Events are notifications; the resources they name are the truth. Start without &#39;after&#39;: the answer has no events and a cursor at the head of the log. Then poll with &#39;after&#39; set to the last answer&#39;s nextCursor, which every answer carries, even an empty one; when hasMore is true, poll again at once. Events appear a few seconds after they happen (the server holds the newest back until they are settled). A cursor older than the log&#39;s retention (about a day), or one the server can no longer read (for example after a server change), is refused with 410 (cursor-expired): re-read the resources you follow (simulation run statuses, export jobs) and continue from the cursor the problem carries. Requires a signed-in user with a linked VCell account, and returns only that user&#39;s events and announcements; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
 
 ### Example
 
@@ -217,10 +217,10 @@ public class Example {
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | The events after the cursor, with the next cursor. |  -  |
-| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;after&#39; (invalid-cursor: not a cursor from this endpoint), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
+| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;after&#39; (invalid-cursor: not in a cursor&#39;s form, or dated in the future), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
-| **410** | Problem cursor-expired: the cursor is older than the log&#39;s retention. Its &#39;cursor&#39; member is a head cursor: re-read the resources you follow, then poll with it. |  -  |
+| **410** | Problem cursor-expired: the cursor is older than the log&#39;s retention, or this server can no longer read it (it was issued before a server change, or not issued to you). Its &#39;cursor&#39; member is a head cursor: re-read the resources you follow, then poll with it. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
 ## listMyEventsWithHttpInfo
@@ -229,7 +229,7 @@ public class Example {
 
 Poll your events
 
-Returns the signed-in user&#39;s events after a cursor, oldest first: changes of their simulation jobs and export jobs, and announcements to all users. Events are notifications; the resources they name are the truth. Start without &#39;after&#39;: the answer has no events and a cursor at the head of the log. Then poll with &#39;after&#39; set to the last answer&#39;s nextCursor, which every answer carries, even an empty one; when hasMore is true, poll again at once. Events appear a few seconds after they happen (the server holds the newest back until they are settled). A cursor older than the log&#39;s retention (about a day) is refused with 410 (cursor-expired): re-read the resources you follow (simulation run statuses, export jobs) and continue from the cursor the problem carries. Requires a signed-in user with a linked VCell account, and returns only that user&#39;s events and announcements; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
+Returns the signed-in user&#39;s events after a cursor, oldest first: changes of their simulation jobs and export jobs, and announcements to all users. Events are notifications; the resources they name are the truth. Start without &#39;after&#39;: the answer has no events and a cursor at the head of the log. Then poll with &#39;after&#39; set to the last answer&#39;s nextCursor, which every answer carries, even an empty one; when hasMore is true, poll again at once. Events appear a few seconds after they happen (the server holds the newest back until they are settled). A cursor older than the log&#39;s retention (about a day), or one the server can no longer read (for example after a server change), is refused with 410 (cursor-expired): re-read the resources you follow (simulation run statuses, export jobs) and continue from the cursor the problem carries. Requires a signed-in user with a linked VCell account, and returns only that user&#39;s events and announcements; there is no way to name another user. Anonymous callers get 401 (not-authenticated); a login with no linked VCell account gets 403 (account-not-linked).
 
 ### Example
 
@@ -294,10 +294,10 @@ ApiResponse<[**org.vcell.api.dto.events.EventPage**](org.vcell.api.dto.events.Ev
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | The events after the cursor, with the next cursor. |  -  |
-| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;after&#39; (invalid-cursor: not a cursor from this endpoint), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
+| **400** | Problem validation-failed, with errors[] naming each invalid parameter: &#39;after&#39; (invalid-cursor: not in a cursor&#39;s form, or dated in the future), &#39;limit&#39; (invalid-value, out-of-range). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
-| **410** | Problem cursor-expired: the cursor is older than the log&#39;s retention. Its &#39;cursor&#39; member is a head cursor: re-read the resources you follow, then poll with it. |  -  |
+| **410** | Problem cursor-expired: the cursor is older than the log&#39;s retention, or this server can no longer read it (it was issued before a server change, or not issued to you). Its &#39;cursor&#39; member is a head cursor: re-read the resources you follow, then poll with it. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
 

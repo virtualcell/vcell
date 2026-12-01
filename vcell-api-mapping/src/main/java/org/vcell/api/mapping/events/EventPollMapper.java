@@ -22,11 +22,12 @@ public final class EventPollMapper {
     }
 
     /**
-     * The validation errors of a poll's parameters, empty if they are valid: {@code limit} a whole number from 1 to
-     * {@value #MAX_LIMIT} ({@code invalid-value}, {@code out-of-range}); {@code after} a cursor this server made
-     * ({@code invalid-cursor}). An expired cursor is valid here: its age is judged against the database clock.
+     * The validation errors of a poll's {@code limit}, empty if it is valid: a whole number from 1 to
+     * {@value #MAX_LIMIT} ({@code invalid-value}, {@code out-of-range}). The cursor ({@code after}) is checked where
+     * the server opens it ({@link #invalidCursor}); an expired cursor is valid there, its age is judged against the
+     * database clock.
      */
-    public static List<FieldError> validate(String after, String limit) {
+    public static List<FieldError> validateLimit(String limit) {
         List<FieldError> errors = new ArrayList<>();
         if (limit != null) {
             Integer n = parseInt(limit);
@@ -36,17 +37,10 @@ public final class EventPollMapper {
                 errors.add(new FieldError("limit", FieldError.OUT_OF_RANGE, "The limit is from 1 to " + MAX_LIMIT + "."));
             }
         }
-        if (after != null) {
-            try {
-                EventCursor.decode(after);
-            } catch (IllegalArgumentException e) {
-                errors.add(invalidCursor());
-            }
-        }
         return errors;
     }
 
-    /** The error for a cursor this server did not make (also for one dated in the future). */
+    /** The error for a cursor this server did not issue to this caller (also for one dated in the future). */
     public static FieldError invalidCursor() {
         return new FieldError("after", FieldError.INVALID_CURSOR,
                 "Not a cursor from this endpoint. Pass back nextCursor exactly as received, or omit 'after' to start at the head.");

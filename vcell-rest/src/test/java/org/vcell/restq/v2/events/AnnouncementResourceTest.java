@@ -34,7 +34,6 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.Problem;
 import org.vcell.api.dto.problem.ProblemType;
-import org.vcell.api.mapping.events.EventCursor;
 import org.vcell.restclient.ApiException;
 import org.vcell.restq.TestEndpointUtils;
 import org.vcell.restq.TestEndpointUtils.TestOIDCUsers;
@@ -68,6 +67,9 @@ public class AnnouncementResourceTest {
 
     @Inject
     AgroalConnectionFactory agroalConnectionFactory;
+
+    @Inject
+    EventsService eventsService;
 
     final KeycloakTestClient keycloakClient = new KeycloakTestClient();
 
@@ -254,7 +256,7 @@ public class AnnouncementResourceTest {
         // a non-administrator's invalid body is 403, not 400: the caller is checked first
         assertProblem(put(Caller.NON_ADMIN, ""), 403, ProblemType.FORBIDDEN);
         // the event the longest message wrote is a readable announcement event
-        String cursor = EventCursor.encode(0, Instant.now());
+        String cursor = eventsService.sealCursor(TestEndpointUtils.vcellNagiosUser.getID(), 0, Instant.now());
         sql("UPDATE vc_eventlog SET insertDate = insertDate - interval '1 minute'");
         as(Caller.NON_ADMIN).queryParam("after", cursor).get(EVENTS).then().statusCode(200)
                 .body("items[0].message", equalTo("€".repeat(1000)));

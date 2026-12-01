@@ -239,9 +239,10 @@ public final class ReferencingDocumentsQuery {
 	 * Binds a wall-clock time exactly. Oracle: {@code setObject} of the {@link LocalDateTime}. PostgreSQL: its text,
 	 * cast to {@code timestamp} in the SQL, because pgjdbc sends a {@code LocalDateTime} with an offset taken from the
 	 * JVM's zone (42.6 {@code TimestampUtils.toString(LocalDateTime)} uses {@code atZone}), which moves a time in a
-	 * daylight-saving gap by an hour.
+	 * daylight-saving gap by an hour. The SQL casts the placeholder: {@code CAST(? AS DATE)} on Oracle,
+	 * {@code CAST(? AS TIMESTAMP)} on PostgreSQL. Also used by the v2 job query ({@code SimulationJobQueryDbDriver}).
 	 */
-	static void bindDate(PreparedStatement ps, int index, LocalDateTime value, DatabaseSyntax syntax) throws SQLException {
+	public static void bindDate(PreparedStatement ps, int index, LocalDateTime value, DatabaseSyntax syntax) throws SQLException {
 		if (syntax == DatabaseSyntax.POSTGRES) {
 			ps.setString(index, value.format(PG_TIMESTAMP));
 		} else {
