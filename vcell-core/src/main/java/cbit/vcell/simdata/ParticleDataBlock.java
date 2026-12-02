@@ -52,10 +52,6 @@ public ParticleDataBlock(User user, String simIdentifier, double time, File file
 }
 
 /**
- * set of species in data block
- * @return unmodifiable Set
- */
-/**
  * A block from positions already read, per species in the given order (the /api/v2 particles mapper rebuilds the
  * desktop's block with it; docs/api-v2-field-values-mesh-design.md section 2.5). The lists are copied.
  */
@@ -68,6 +64,10 @@ public ParticleDataBlock(User user, String simIdentifier, double time, long time
 	this.particleDataInfo = new ParticleDataInfo(user,simIdentifier,time,timeStamp);
 }
 
+/**
+ * set of species in data block
+ * @return unmodifiable Set
+ */
 public Set<String> getSpecies( ) {
 	return Collections.unmodifiableSet( cMap.keySet() );
 }

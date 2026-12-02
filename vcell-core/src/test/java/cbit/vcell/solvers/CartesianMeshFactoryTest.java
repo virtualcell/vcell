@@ -126,6 +126,62 @@ public class CartesianMeshFactoryTest {
         }
     }
 
+    /**
+     * The data service shares one cached mesh between requests, and RPC's writeObject leaves its compressed bytes
+     * beside its fields. Taking such a mesh apart must not inflate it again: that would replace the fields other
+     * threads are reading.
+     */
+    @Test
+    public void aMeshWithItsFieldsIsNeverInflatedAgain() throws Exception {
+        CartesianMesh mesh = read("/simdata/MembraneFrap3D/SimID_956955326_0_");
+        serializeAndBack(mesh);   // as RPC writes the cached mesh
+        org.junit.jupiter.api.Assertions.assertNotNull(mesh.compressedBytes, "writeObject kept the compressed bytes");
+        MeshRegionInfo info = mesh.meshRegionInfo;
+        MembraneElement[] elements = mesh.membraneElements;
+        SubdomainInfo subdomains = mesh.subdomainInfo;
+        ISize size = mesh.size;
+        String expected = CartesianMeshFactory.describe(mesh);
+        rebuild(mesh);
+        CartesianMeshFactory.isRepresentable(mesh);
+        CartesianMeshFactory.subdomainInfo(mesh);
+        org.junit.jupiter.api.Assertions.assertSame(info, mesh.meshRegionInfo);
+        org.junit.jupiter.api.Assertions.assertSame(elements, mesh.membraneElements);
+        org.junit.jupiter.api.Assertions.assertSame(subdomains, mesh.subdomainInfo);
+        org.junit.jupiter.api.Assertions.assertSame(size, mesh.size);
+        assertEquals(expected, CartesianMeshFactory.describe(mesh));
+
+        // mapped from several threads at once, the fields stay the same objects and every description agrees
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        try {
+            List<java.util.concurrent.Future<String>> answers = new java.util.ArrayList<>();
+            for (int i = 0; i < 64; i++) {
+                answers.add(pool.submit(() -> CartesianMeshFactory.describe(mesh)));
+            }
+            for (java.util.concurrent.Future<String> a : answers) {
+                assertEquals(expected, a.get());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        org.junit.jupiter.api.Assertions.assertSame(info, mesh.meshRegionInfo);
+
+        // negative control: an unconditional inflate, as the factory first did, replaces the fields
+        mesh.inflate();
+        org.junit.jupiter.api.Assertions.assertNotSame(info, mesh.meshRegionInfo);
+    }
+
+    /** A mesh that holds only its compressed bytes (what the desktop receives) is inflated once, by the getters. */
+    @Test
+    public void aSerializedMeshIsInflatedOnUse() throws Exception {
+        CartesianMesh original = read("/simdata/n5/ezequiel23/SimID_597714292_0_");
+        CartesianMesh copy = serializeAndBack(original);
+        assertTrue(copy.size == null && copy.meshRegionInfo == null, "only compressed bytes before use");
+        assertTrue(CartesianMeshFactory.isRepresentable(copy));
+        MeshRegionInfo info = copy.meshRegionInfo;
+        assertEquals(CartesianMeshFactory.describe(original), CartesianMeshFactory.describe(copy));
+        org.junit.jupiter.api.Assertions.assertSame(info, copy.meshRegionInfo);
+    }
+
     @Test
     public void regionIdsAbove255AreKept() {
         int[] regions = new int[300];

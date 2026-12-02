@@ -41,9 +41,20 @@ public final class CartesianMeshFactory {
      * regions and without contour elements.
      */
     public static boolean isRepresentable(CartesianMesh mesh) {
-        mesh.inflate();
+        inflated(mesh);
         return mesh.getClass() == CartesianMesh.class && mesh.meshRegionInfo != null
                 && (mesh.contourElements == null || mesh.contourElements.length == 0);
+    }
+
+    /**
+     * The mesh with its fields readable. A mesh read back from Java serialization holds only its compressed bytes
+     * until a getter inflates it; one that has its fields (read from files, or already inflated) is never inflated
+     * again. CartesianMesh.writeObject keeps the compressed bytes beside the fields, so inflating
+     * unconditionally would replace the fields of a mesh that the data service shares between requests while RPC
+     * may be writing it; the getters inflate only when a field is null, and so does this.
+     */
+    private static void inflated(CartesianMesh mesh) {
+        mesh.getISize();
     }
 
     /** The volume regions, in the mesh's order. */
@@ -80,16 +91,28 @@ public final class CartesianMeshFactory {
     /** The membrane region of every membrane element, in element index order. */
     public static int[] membraneElementRegions(CartesianMesh mesh) {
         regionInfo(mesh);
-        int[] regions = new int[mesh.getNumMembraneElements()];
+        MembraneElement[] elements = membraneElements(mesh);
+        int[] regions = new int[elements == null ? 0 : elements.length];
         for (int i = 0; i < regions.length; i++) {
             regions[i] = mesh.getMembraneRegionIndex(i);
         }
         return regions;
     }
 
+    /**
+     * The membrane elements, element {@code i} at index {@code i}; null when the mesh has none. Read from the field:
+     * {@link CartesianMesh#getMembraneElements} (and {@code getContourElements}) inflate again whenever their field is
+     * null, and on a mesh that keeps its compressed bytes beside its fields, as RPC leaves the data service's cached
+     * one, that replaces the fields other threads are reading.
+     */
+    public static MembraneElement[] membraneElements(CartesianMesh mesh) {
+        inflated(mesh);
+        return mesh.membraneElements;
+    }
+
     /** The subdomain names and handles read from the {@code .subdomains} file; null when there was none. */
     public static SubdomainInfo subdomainInfo(CartesianMesh mesh) {
-        mesh.inflate();
+        inflated(mesh);
         return mesh.subdomainInfo;
     }
 
@@ -185,7 +208,7 @@ public final class CartesianMeshFactory {
         }
         b.append("volume element regions ").append(java.util.Arrays.toString(volumeElementRegions(mesh))).append('\n');
         b.append("membrane element regions ").append(java.util.Arrays.toString(membraneElementRegions(mesh))).append('\n');
-        MembraneElement[] elements = mesh.getMembraneElements();
+        MembraneElement[] elements = membraneElements(mesh);
         b.append(elements == null ? "membrane elements null" : "membrane elements " + elements.length).append('\n');
         for (int i = 0; elements != null && i < elements.length; i++) {
             MembraneElement e = elements[i];
@@ -211,7 +234,7 @@ public final class CartesianMeshFactory {
                         .append(' ').append(m.getOutsideCompartmentSubdomainInfo().getHandle()).append('\n');
             }
         }
-        b.append("contour elements ").append(mesh.getContourElements() == null ? "null" : mesh.getContourElements().length);
+        b.append("contour elements ").append(mesh.contourElements == null ? "null" : mesh.contourElements.length);
         return b.toString();
     }
 
