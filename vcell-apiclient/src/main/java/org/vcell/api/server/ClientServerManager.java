@@ -291,7 +291,7 @@ void signInLost(InteractiveClientServerContext requester) {
  * Insert the method's description here.
  * Creation date: (5/12/2004 4:48:13 PM)
  */
-private void changeConnection(InteractiveClientServerContext requester, VCellConnection newVCellConnection) {
+void changeConnection(InteractiveClientServerContext requester, VCellConnection newVCellConnection) {
 	VCellThreadChecker.checkRemoteInvocation();
 
 	VCellConnection lastVCellConnection = getVcellConnection();
@@ -303,8 +303,8 @@ private void changeConnection(InteractiveClientServerContext requester, VCellCon
 			// preload the document manager cache
 			((ClientDocumentManager)getDocumentManager()).initAllDatabaseInfos();
 
-			// load user preferences
-			getUserPreferences().resetFromSaved(getDocumentManager().getPreferences());
+			// load user preferences: they never gate the connection (a failure keeps the defaults)
+			loadPreferences(requester);
 
 			setConnectionStatus(new ClientConnectionStatus(getClientServerInfo().getUsername(), getClientServerInfo().getApihost(), getClientServerInfo().getApiport(), ConnectionStatus.CONNECTED));
 			connected();
@@ -320,6 +320,29 @@ private void changeConnection(InteractiveClientServerContext requester, VCellCon
 		setConnectionStatus(new ClientConnectionStatus(getClientServerInfo().getUsername(), getClientServerInfo().getApihost(), getClientServerInfo().getApiport(),  ConnectionStatus.DISCONNECTED));
 	} else {
 		setConnectionStatus(new ClientConnectionStatus(null, null, null, ConnectionStatus.NOT_CONNECTED));
+	}
+}
+
+/** What the user is told, without blocking the login, when the saved preferences could not be read ({@link #loadPreferences}). */
+public static final String PREFERENCES_NOT_LOADED_MESSAGE = "VCell could not read your saved preferences, so the "
+		+ "defaults are used for this session. You are logged in, and everything else works as usual.";
+
+/**
+ * Reads the user's saved preferences (a guest's are local; #2387 AA-10). A failure to read them (a v2 preferences
+ * 5xx or 4xx, or an answer that cannot be read) does not gate the connection: it is logged, the defaults are kept,
+ * the session stays connected, and the user is told on a thread of its own, so the login does not wait on the notice.
+ */
+void loadPreferences(InteractiveClientServerContext requester) {
+	try {
+		getUserPreferences().resetFromSaved(getDocumentManager().getPreferences());
+	} catch (DataAccessException | RuntimeException e) {
+		lg.warn("could not read the user's saved preferences; using the defaults for this session", e);
+		getUserPreferences().resetFromSaved(null);
+		if (requester != null) {
+			Thread t = new Thread(() -> requester.showWarningDialog(PREFERENCES_NOT_LOADED_MESSAGE), "vcell-preferences-notice");
+			t.setDaemon(true);
+			t.start();
+		}
 	}
 }
 
