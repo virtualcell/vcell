@@ -176,8 +176,9 @@ existing `buildGrid` (VJS:518) unchanged, so smoothing stays bit-identical to th
 - **Loopback credential (HV-8).** A random 256-bit token per server start. `viewerUrl` (FVS:474-480) puts it in the URL
   **fragment** (`#token=…`), which the browser never sends to a server or in `Referer`; the viewer sends it as
   `Authorization: Bearer`. v2 routes refuse a missing or wrong token with `401 not-authenticated`. As built in L1 (#2375),
-  today's routes answer a non-loopback `Host` with `403`, the page's own files included; the v2 routes' code for it
-  is pending the lead architect's decision (default `403`). v2 routes send no CORS headers except for the configured developer viewer origin
+  today's routes answer a non-loopback `Host` with `403`, the page's own files included. _Decided 2026-12-02 (lead
+  architect): the local server answers `403` for a non-loopback `Host` on **all** routes, the v2 routes of step L2
+  included._ (This said before: "the v2 routes' code for it is pending the lead architect's decision (default `403`)".) v2 routes send no CORS headers except for the configured developer viewer origin
   (`PropertyLoader.fieldViewerUrl`, FVS:476). The static page needs no token. The page keeps the token per API origin
   and sends it only to the origin it was issued for. When the browser is launched through `xdg-open` or a similar
   helper, the URL, fragment included, can briefly appear in the process list, where other local users of a shared
@@ -273,7 +274,7 @@ follows the release plan (plan §5.1) and DM-22: anonymous hosted viewing on pro
 | HV-5 | Body-fitted meshes | an additive `unstructured` `MeshKind` (#2371 FM-3): `points` (float64 x,y,z) and `cells` (VTK connectivity, offsets, types) tables; `location` (`cell`/`point`) on field values; ALE coordinates per time | one representation for FEniCSx, MovingBoundary, Chombo; it is what the viewer already draws | decided (default) |
 | HV-6 | FEniCSx (DM Q-2) | `info` describes bundles (meshes per segment, `location: point`); no raw bundle file access in v2; saved functions evaluated server-side from the stored MathDescription, cached per simulation | one `info` for every dataset; the bundle layout stays a writer detail; TS P-5.1 | decided (default) |
 | HV-7 | VTU families remotely | deferred to R5, built in memory, never via D21's file writes; the hosted viewer says "open in VCell" until then | FM-8, FM-9; read-only data pods (DM-18 stage B) | decided (default) |
-| HV-8 | Local credential | per-start random token in the URL fragment, `Bearer` header, loopback `Host` check, no wildcard CORS on v2 routes | the v2 routes carry the user's data; a credential costs one header | decided (default) |
+| HV-8 | Local credential | per-start random token in the URL fragment, `Bearer` header, loopback `Host` check (`403` for a non-loopback `Host` on all routes, v2 included; decided 2026-12-02), no wildcard CORS on v2 routes | the v2 routes carry the user's data; a credential costs one header | decided (default) |
 | HV-9 | Old local routes | kept until V2, removed one release later | page and server ship together | decided (default) |
 | HV-10 | Hosting | webapp nginx, `/viewer/`, same origin; wasm immutable-cached | no CORS; no Angular build cost | decided (default) |
 | HV-11 | Remote sign-in | auth0-spa-js PKCE with the webapp's SPA client; anonymous by default | the Swagger UI precedent; one Auth0 callback added | decided (default) |

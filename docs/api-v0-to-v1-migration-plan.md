@@ -629,6 +629,10 @@ users. Two constraints shape it:
 6. Prod fixes land on the prod-line branch (`vc8.1-prod` today) as well as master. A release built
    from a side branch is merged into the prod-line branch straight away, so the next prod release
    can't drop it (8.1.9.02 was built from `security/rpc-dispatch-8.1` and merged later in #2257).
+   _Exception decided 2026-12-02 (lead architect): no production backports._ The authorization hardening and
+   correctness fixes #2356, #2375, #2382 and #2388 stay on master only and are not backported to the prod-line
+   branch; they reach prod when prod moves to the master line. Until then prod's 8.1 code keeps its existing
+   behaviour, including its sharing-group reuse on the shared database (#2356).
 
 **Stage is not syncing (recorded 2026-12-01).** Stage's Flux sync has been failing since 2026-09-27. vcell-fluxcd
 #71 (the `/api/v2/` ingress route) and #72 (the paging-cursor key `VCELL_API_CURSOR_KEY`) are merged but **not

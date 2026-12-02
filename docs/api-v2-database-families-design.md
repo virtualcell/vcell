@@ -417,6 +417,9 @@ One transaction (build step 3 adds `DbDriver.groupReplace`, beside the existing 
    The legacy RPC methods `groupAddUser` and `groupRemoveUser` follow the same rule
    (`DbDriver.findGroupWithExactMembers`): every group with the hash is compared row for row with the target set,
    and the lowest matching group id is reused. Before that change they reused the first group with an equal hash.
+   That change (#2356) is on master only: it is not backported to the prod line (plan §5.1 rule 6, exception decided
+   2026-12-02), so prod's 8.1 code keeps its existing group reuse on the shared database until prod moves to the
+   master line.
    `vc_group` has no index on `groupMemberHash` in the repository's DDL (only `grp_grpid` on `groupid`), so this
    lookup scans the table, as the previous lookup did.
 5. Update the version's `privacy` with `enforceOwnershipUpdate`. The `If-Match` precondition and the "not published"

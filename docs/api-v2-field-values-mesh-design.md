@@ -544,8 +544,10 @@ so a job change or a function edit no longer re-reads the mesh.
   in the first design §2.6.
 - **Arrow on the desktop.** The facade reads Arrow with `arrow-vector`, which needs
   `--add-opens=java.base/java.nio=ALL-UNNAMED` (style §2.5 rule 5): added to the install4j vmoptions and the dev
-  launch scripts in step 2. Without it the facade falls back to JSON under the cap and RPC above it, and logs once
-  (_the RPC part is superseded 2026-12-02 by D-25; what the desktop does above the cap without Arrow is open_): it
+  launch scripts in step 2. _Decided 2026-12-02 (lead architect): a desktop JVM without the flag is misconfigured._
+  Arrow reads then fail with one clear message saying how to fix it (add the flag); there is no JSON or RPC fallback.
+  (This said before: "Without it the facade falls back to JSON under the cap and RPC above it, and logs once"; the
+  RPC part was superseded by D-25, and what the desktop did above the cap without Arrow was left open.) The facade
   asks `ArrowStream.available()` (vcell-api-mapping), which answers false instead of throwing, because Arrow's
   allocator is created on first use, not when the class loads. It reads every stream through `ArrowStream.read`, which
   checks `vcell.rowCount` (§2.3).
@@ -662,7 +664,7 @@ blocks step 9 and is brought to the lead architect with the numbers.
 | FM-13 | Field cache | a separate weighed cache (64 MB), functions included; DSI's block caching off in v2 | the shared `Cachetable` cannot hold fields over 62,500 values on v2's budget and evicts datasets for smaller ones (§1.1) | decided (default) |
 | FM-14 | Field `ETag` | per time's data file, not the dataset's `resultsVersion` | a live run changes `.log` at every save; earlier fields do not change | decided (default) |
 | FM-15 | Anonymous and guests | as DM-22 (on by default; prod off until D-20); guests gain D13 | the same results, the same rule; D-20 must weight field reads by cost | decided (default) |
-| FM-16 | Arrow dependency | `arrow-vector` + `arrow-memory-unsafe` (not `-netty`, which couples to Quarkus's Netty) in vcell-rest and vcell-apiclient; `--add-opens java.base/java.nio` in the rest image and the desktop launcher. _Amended 2026-12-01 (review round 8): Arrow is declared by **vcell-api-mapping**, which holds the Arrow encoder both servers share (hosted viewer design §6.1), and so reaches vcell-rest and vcell-apiclient through it; vcell-rest keeps only a thin JAX-RS `MessageBodyWriter` adapter_ | Arrow Java needs it (style §2.5 rule 5); the facade falls back without it | decided (default) |
+| FM-16 | Arrow dependency | `arrow-vector` + `arrow-memory-unsafe` (not `-netty`, which couples to Quarkus's Netty) in vcell-rest and vcell-apiclient; `--add-opens java.base/java.nio` in the rest image and the desktop launcher. _Amended 2026-12-01 (review round 8): Arrow is declared by **vcell-api-mapping**, which holds the Arrow encoder both servers share (hosted viewer design §6.1), and so reaches vcell-rest and vcell-apiclient through it; vcell-rest keeps only a thin JAX-RS `MessageBodyWriter` adapter_ | Arrow Java needs it (style §2.5 rule 5). _Amended 2026-12-02 (lead architect): without it the desktop is misconfigured; Arrow reads fail with one clear message saying how to fix it, with no JSON or RPC fallback (§6.1). This said before: "the facade falls back without it"_ | decided (default) |
 | FM-17 | Feature groups | `data.mesh`, `data.field-values`, `data.particles` (area `data`) | the desktop switches each independently (DM-12) | decided (default) |
 
 ### 8.2 Open questions (no defensible default)
