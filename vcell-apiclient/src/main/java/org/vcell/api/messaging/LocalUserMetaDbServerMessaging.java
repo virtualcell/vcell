@@ -62,15 +62,30 @@ public class LocalUserMetaDbServerMessaging implements UserMetaDbServer {
 	 * (docs/api-v2-database-families-design.md §4.1, build step 7; decision of 2026-12-02).
 	 */
 	private final DocumentFamiliesV2Facade documentsV2;
+	/** A guest's preferences: local, never sent (#2387 AA-10). */
+	private final LocalPreferencesStore localPreferences;
+	/** Milliseconds before the one v2 retry of a preference read that failed on the way or with a server error. */
+	private final long preferencesRetryDelayMillis;
+
+	/** The pause before a preference read is asked again once (a transient failure while logging in or reconnecting). */
+	public static final long PREFERENCES_RETRY_DELAY_MILLIS = 2000;
 
 /**
  * This method was created in VisualAge.
  */
 public LocalUserMetaDbServerMessaging(UserLoginInfo userLoginInfo, RpcSender rpcSender, VCellApiClient vCellApiClient) {
+	this(userLoginInfo, rpcSender, vCellApiClient, LocalPreferencesStore.inVCellHome(), PREFERENCES_RETRY_DELAY_MILLIS);
+}
+
+/** Tests: with this store of a guest's preferences and this pause before a preference read is retried. */
+LocalUserMetaDbServerMessaging(UserLoginInfo userLoginInfo, RpcSender rpcSender, VCellApiClient vCellApiClient,
+		LocalPreferencesStore localPreferences, long preferencesRetryDelayMillis) {
 	this.dbServerProxy = new RpcDbServerProxy(userLoginInfo, rpcSender);
 	this.vCellApiClient = vCellApiClient;
 	this.userLoginInfo = userLoginInfo;
 	this.documentsV2 = new DocumentFamiliesV2Facade(new LegacyDocumentCalls(), DocumentsClient.of(vCellApiClient));
+	this.localPreferences = localPreferences;
+	this.preferencesRetryDelayMillis = preferencesRetryDelayMillis;
 }
 
 public TreeMap<SpecialUser.SPECIAL_CLAIM,TreeMap<User,String>> getSpecialUsers() throws DataAccessException{
@@ -469,24 +484,42 @@ public BigString getMathModelXML(KeyValue mathModelKey) throws DataAccessExcepti
 public org.vcell.util.Preference[] getPreferences() throws DataAccessException {
 
 	if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.getPreferences()");
-	if (!isGuest()) {
-		// /api/v2 only (decision of 2026-12-02): a failure is reported, never repeated over RPC
+	if (isGuest()) {
+		// not signed in: local preferences, no server call of any kind (#2387 AA-10)
+		return localPreferences.read();
+	}
+	// /api/v2 only (decision of 2026-12-02): a failure is reported, never repeated over RPC. A read that failed on the
+	// way or with a server error is asked again once, over v2, after a short pause (a reconnect meeting a server that
+	// is still starting, say); the read is safe to repeat
+	for (int attempt = 1; ; attempt++) {
 		try {
 			return PreferenceMapper.toDomain(vCellApiClient.getUsersAccountsApi().getMyPreferences());
 		} catch (ApiException e) {
+			if (attempt == 1 && isTransient(e)) {
+				lg.info("preferences: GET /api/v2/users/me/preferences failed (" + (e.getCode() == 0 ? "no answer" : "HTTP " + e.getCode())
+						+ "); asking again in " + preferencesRetryDelayMillis + " ms");
+				pause(preferencesRetryDelayMillis);
+				continue;
+			}
+			throw preferencesFailed("Reading your preferences", e);
+		} catch (RuntimeException e) {
+			// an answer this client cannot map, or a sign-in that could not be renewed
 			throw preferencesFailed("Reading your preferences", e);
 		}
 	}
-	// a guest has no account for /api/v2/users/me: its preferences stay on the guest's RPC call (see isGuest)
+}
+
+/** A failure a second attempt may not meet: no answer (or a timeout), or a server error. */
+private static boolean isTransient(ApiException e) {
+	return e.getCode() == 0 || e.getCode() >= 500 || e.getCause() instanceof IOException;
+}
+
+private static void pause(long millis) throws DataAccessException {
 	try {
-		org.vcell.util.Preference[] preferences = dbServerProxy.getPreferences();
-		return preferences;
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage());
+		Thread.sleep(millis);
+	} catch (InterruptedException e) {
+		Thread.currentThread().interrupt();
+		throw new DataAccessException("Reading your preferences was interrupted", e);
 	}
 }
 
@@ -765,27 +798,23 @@ public org.vcell.util.document.VersionInfo groupSetPublic(org.vcell.util.documen
 public void replacePreferences(org.vcell.util.Preference[] preferences) throws DataAccessException {
 
 	if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.replacePreferences()");
-	if (!isGuest()) {
-		// /api/v2 only (decision of 2026-12-02): a failure is reported, never repeated over RPC
+	if (isGuest()) {
+		// not signed in: kept on this computer, never sent (#2387 AA-10)
 		try {
-			vCellApiClient.getUsersAccountsApi().replaceMyPreferences(PreferenceMapper.toDto(preferences));
+			localPreferences.write(preferences);
 			return;
-		} catch (ApiException e) {
-			throw preferencesFailed("Saving your preferences", e);
+		} catch (IOException e) {
+			throw new DataAccessException("Saving your preferences on this computer failed: " + e.getMessage(), e);
 		}
 	}
-	// a guest has no account for /api/v2/users/me: its preferences stay on the guest's RPC call (see isGuest)
+	// /api/v2 only (decision of 2026-12-02): a failure is reported, never repeated over RPC (a write is not retried)
 	try {
-		dbServerProxy.replacePreferences(preferences);
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage());
+		vCellApiClient.getUsersAccountsApi().replaceMyPreferences(PreferenceMapper.toDto(preferences));
+	} catch (ApiException e) {
+		throw preferencesFailed("Saving your preferences", e);
+	} catch (RuntimeException e) {
+		throw preferencesFailed("Saving your preferences", e);
 	}
-
-
 }
 
 
@@ -954,12 +983,9 @@ public BigString saveVCImageAs(BigString vcImageXML, String newName) throws Data
 }
 
 /**
- * True for the desktop's guest session (no sign-in, no token). {@code GET}/{@code PUT /api/v2/users/me/preferences}
- * need a signed-in account, so a guest has no v2 preferences endpoint, and its preferences stay on the RPC calls the
- * guest account is allowed ({@code getPreferences}; the RPC refuses a guest's {@code replacePreferences}, as before).
- * This route is chosen by the session before any call, never after a v2 failure; it keeps today's guest login
- * working, which reads the preferences and fails the login if that read fails. The guest's retirement is a separate
- * proposal (#2387).
+ * True for the desktop's guest session (not signed in). Its preferences are local ({@link LocalPreferencesStore}),
+ * never read from or sent to a server, over v2 or RPC (#2387 AA-10, accepted by the lead architect 2026-12-02). This
+ * route is chosen by the session before any call, never after a v2 failure.
  */
 private boolean isGuest() {
 	return userLoginInfo != null && User.isGuest(userLoginInfo.getUserName());
@@ -970,6 +996,11 @@ private boolean isGuest() {
  * preference read and the preference save already handle) with the problem's text, a refused sign-in (401) included,
  * or the HTTP status, or what went wrong on the way when there was no answer. Never answered over RPC instead.
  */
+private static DataAccessException preferencesFailed(String what, RuntimeException e) {
+	return new DataAccessException(what + " failed: " + e.getClass().getSimpleName()
+			+ (e.getMessage() == null ? "" : ": " + e.getMessage()), e);
+}
+
 private static DataAccessException preferencesFailed(String what, ApiException e) {
 	org.vcell.api.dto.problem.Problem problem = problemOf(e);
 	if (problem != null && problem.type() != null) {
