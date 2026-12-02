@@ -16,6 +16,168 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 _(Release-manager scratchpad. Populated at release-cut time.)_
 
+## [8.3.7.08] - 2026-12-02
+
+**Highlights.** A new sign-in experience in the desktop: the welcome window offers **"Sign in / Sign up"** or
+**"Continue without signing in"**, and a session that continues without signing in can browse and open public models,
+then sign in at any time from the "Not signed in — Sign in" control or any "Sign in to …" prompt **without losing its
+open models**. "Login as Guest" is gone from the desktop: a desktop that is not signed in sends no token, makes no RPC
+or `/api/v0` calls, and uses the `/api/v2` announcement as its heartbeat. **Desktops must match the server's version**:
+at connect the desktop reads the new `GET /api/v2/version`; below the site's minimum client version it shows a
+blocking "You must update VCell to continue" dialog with the download page (and the server answers its `/api/v2`
+requests `426 client-too-old`), and it refuses to connect to a server of an older release. SpringSaLaD (Langevin)
+simulations show an estimated duration for local runs and single runs as well as batches, with the solver moved to
+Langevin 1.4.18, and the Duration column says "(estimated)" or "(actual)", including for failed and stopped runs.
+Sched keeps the slurm job id of a newly submitted job, and two desktop exceptions on opening a model are fixed.
+**Before deploying**, see the operator notes under Notes for API consumers: new vcell-rest settings, the desktop's
+refusal of older servers, and the 1.4.18 batch image.
+
+### Added
+- `GET /api/v2/version` (`getVersion`, tag Server, public, `Cache-Control: max-age=60`; #2402): answers `VersionInfo`
+  with `serverVersion` (`vcell.softwareVersion`, as in `/api/v2/capabilities` and `/api/v0/swversion`),
+  `minimumClientVersion` (null for none), `currentClientVersion` and `downloadUrl`. Never refused by the `426` filter
+  below. New vcell-rest settings `VCELL_CLIENT_MINIMUM_VERSION`, `VCELL_CLIENT_CURRENT_VERSION` and
+  `VCELL_CLIENT_DOWNLOAD_URL` (see Notes for API consumers).
+- vcell-rest, forced update (`ClientVersionGate`, #2402): an `/api/v2` request with `VCell-Client: vcell-desktop` and a
+  `VCell-Client-Version` below the site's minimum gets `426` with the new problem type `client-too-old`, whose detail
+  reads "This version of VCell is no longer supported. Please download the current version from <download URL>."
+  `GET /api/v2/version`, other clients (pyvcell, the webapp, scripts), requests without the headers and unreadable
+  versions are never refused, nor is anything while no minimum is set; `/api/v1` and `/api/v0` are not gated. Each
+  refusal is counted (`vcell_api_client_too_old`); the first per client version is logged at INFO. Versions compare
+  by MAJOR.MINOR.PATCH.BUILD (`ClientVersions`, vcell-api-mapping, shared with the desktop); `Rel_Version_8.3.7_build_01`
+  and `8.3.7.01` are both accepted.
+- Desktop client, version check at connect (#2402): the desktop reads `GET /api/v2/version`, without a token, at
+  connect and at each automatic reconnect, instead of `/api/v0/swversion`:
+  - below the minimum client version: no connection, and a blocking "You must update VCell to continue." dialog with
+    the download URL in a selectable field and an "Open Download Page" button; offline work goes on;
+  - a server of an older release (MAJOR.MINOR.PATCH), or one that answers `404` for the endpoint: no connection, and
+    a blocking "The VCell server hasn't been updated to this version yet, so VCell can't connect.";
+  - at or above the minimum but of an older release than the current version: connects with the existing
+    non-blocking "newer version available" notice (a newer BUILD of the same release gives none);
+  - the endpoint failing otherwise (`5xx`, the network): connects, as the `/swversion` check did; logged.
+  A `426` to an `/api/v2` request mid-session (`ClientTooOldWatch`) disconnects the session it came on and shows the
+  must-update dialog once per connection.
+- Desktop client, welcome window (anonymous-access steps 5 and 6, #2404): two choices, **"Sign in / Sign up"** (the
+  default button) and **"Continue without signing in"**, which replaces "Try as Guest" and "Use Offline" (the session
+  is offline only if the server cannot be reached). Continuing is never remembered: the next start offers the two
+  choices again, and a saved login still logs in without them. The start-up dialog shown when VCell starts with a model
+  to open offers the same two choices; closing it continues without signing in.
+- Desktop client, a persistent sign-in control (#2404): the welcome window's account button reads "Not signed in —
+  Sign in" (or "Offline — Sign in", which retries the connection first), and every document window's status bar has
+  the same button until the user signs in. The Account menu's "Login" becomes "Sign in...".
+- Desktop client, signing in keeps open models (AA-11, #2404): signing in mid-session runs the browser sign-in and
+  replaces the session's connection; nothing is logged out or closed, so open models stay open and become savable. The
+  new connection is committed only once the user's identity mapping is found; a sign-in that fails leaves the session
+  as it was, and the automatic reconnector keeps running. An automatic reconnect for the earlier session never
+  overrides a sign-in that lands meanwhile, and the welcome window's lists (Recent Models) are rebuilt on signing in.
+- Desktop client, sign-in prompts (#2401, #2404): every refusal for want of a sign-in (Save, Save As, saving a new
+  model, running on the VCell servers, results reached over RPC, other server features with no anonymous endpoint) says
+  what signing in allows ("Sign in to save models to the VCell database.", "Sign in to run simulations on the VCell
+  servers.", "Sign in to view these results.", "Sign in to use this feature of the VCell server.") and offers a **Sign in** button ("Signing in keeps your open models.").
+- Desktop client, `429` retry (#2404): every REST client sends a request answered `429` once more after its
+  `Retry-After` (1 s without one; a wait over 10 s is not taken), only for replayable requests (no body, or a body held
+  in memory) and never on the Swing event thread. A second `429` reads "The server is busy; try again shortly."
+- Langevin (SpringSaLaD) estimated duration for local and single runs (#2373): with solver 1.4.18 the progress line
+  carries the estimate (`progress:45.1%,estimatedTotalTime:120s`); a local run's progress dialog shows "Estimated
+  duration 3 min" under the bar, and single runs on the server now show the estimate in the Duration column, as batch
+  runs already did. `LangevinSolver` reads both the old and the new progress line (the old parser would have failed a
+  1.4.18 run at its first progress message); an estimate it cannot read is ignored and never fails the run.
+
+### Changed
+- Desktop client, a session that is not signed in (anonymous-access steps 3 and 4, #2401, #2403):
+  - it connects with no token and no user: no legacy token is requested, every RPC is refused locally
+    (`SignInRequiredException`), and no `/api/v0` request is made at all, `/events` and `/swversion` included;
+  - its heartbeat is `GET /api/v2/announcement` on the existing poll loop (a `404` is "no announcement"); failed polls
+    count toward the automatic reconnect as the v0 poll's do;
+  - a request answered `401`, or `302` to the OIDC provider (a site still on the `hybrid` application type), marks that
+    operation sign-in-only for the session, so it is refused locally afterwards; the heartbeat and the version check
+    are never marked, and every (re)connect clears the marks before connecting;
+  - Save, Save As, saving on close, saving a new model and running on the VCell servers are refused before any
+    request; View Jobs, Field Data, Manage User and the testing framework are disabled in document windows;
+  - the database lists, the Model Explorer and the welcome window show public models only, with no Personal tab, no
+    own folders and no Recent Models; preferences stay local (#2390).
+- Desktop client, identity (#2401, #2403): whether the desktop is signed in is one value, "connected with a user"
+  (`isSignedIn()`), read by every login-only gate, list and menu instead of the guest account's name. The desktop no
+  longer names or uses the guest account, and "Login as Guest" is removed.
+- Desktop client, "not found" wording (#2404): when not signed in, a model, math model or geometry that cannot be read
+  is "not found, or not public. If it was shared with you, sign in to open it."; when signed in, "not found, or not
+  shared with you".
+- Desktop client, the Duration column of SpringSaLaD applications (#2373): "3 min (estimated)" while running, "4 min
+  (actual)" once ended; failed and stopped runs now show their actual duration too, with the tooltips "Failed after"
+  and "Stopped after".
+- Langevin solver 1.4.17 → **1.4.18** (cam-center/LangevinNoVis01#48), with the sha256 of the three release assets.
+  (#2373)
+- Sched (`SimulationStateMachine`, #2373): stopping an active simulation records the stop time as its end date, as a
+  failure already did; and an ACCEPTED event that arrives while the job is DISPATCHED is applied (it was ignored), so
+  the slurm job id it carries is kept. The start date is left unset until the job really starts, so the actual
+  duration excludes the slurm queue wait.
+- REST client (`CustomObjectMapper`, #2405): the signed-in client ignores JSON fields it does not know (plan D-15), as
+  the generated client's own mapper always has; this also covers v1 error bodies and v2 problem bodies, and
+  `CopasiOptimizationSolverRemote`'s JSON conversion. A v1 error body with neither `message` nor `exceptionType` shows
+  the problem's `detail`, else its `title`, else the raw body.
+- `tools/debug-bridge/launch-client.sh` defaults the client version to the target server's own (`/api/v2/version`,
+  else `/api/v0/swversion`). (#2402)
+
+### Removed
+- Desktop client: "Login as Guest", "Try as Guest" and "Use Offline" (#2403, #2404); the guest sign-up path, which
+  ended the guest session and closed every window (#2404); the client code for `/api/v0/swversion` and for requesting
+  the guest token (`VCellApiClient.getGuestLegacyToken`) (#2402, #2403). The server keeps both endpoints for 8.1
+  desktops.
+
+### Fixed
+- Desktop client: a public model could not be opened or its reaction diagram drawn without signing in, because the
+  client without credentials read the `text/xml` VCML as JSON. It now reads text answers as text. (#2401)
+- Desktop client: selecting a simulation right after a model was loaded threw a `NullPointerException` in the
+  simulation summary and left the overrides table empty. (#2373)
+- Desktop client: opening a model could throw a `NullPointerException` in the reaction diagram's size before the pane
+  was on screen. (#2373)
+
+### Changed (build and CI)
+- Tests: `ProblemTypeTest`, `ClientVersionsTest`, `VersionInfoMapperTest`, `ClientVersionGateUnitTest`,
+  `VersionResourceTest`, `ClientVersionGateTest`, `ClientVersionCheckTest`, `VersionCheckAtConnectTest` and
+  `ClientTooOldWatchTest` (#2402); `SignedInSessionTest`, `SignInGateTest`, `DefaultClientReadsVcmlTest` and new
+  `DatabaseModelsPanelTest` and `ModelExplorerTreeTest` cases (#2401); `NoTokenSessionHttpTest`,
+  `SignInOnlyOperationsTest`, `AsynchMessageManagerV2PollTest` and `ReconnectAfterSignInOnlyMarkTest` (#2403);
+  `WelcomeSignInTest`, `NotFoundWordingTest`, `RetryAfterHttpClientTest`, `SignInCommitTest`, `ReconnectRaceTest`,
+  `StaleSignInDroppedOnConnectTest` and a `ProblemMapperTest` case (#2404); `SignedInClientIgnoresUnknownFieldsTest`
+  and `ExceptionHandlerTest` cases (#2405); `LangevinSolverTest` and a `SimulationStateMachineTest` case (#2373).
+- Docs: `RELEASING.md` gains "The minimum client version" (the three settings, and when to raise the minimum) and
+  marks prerequisite 10 built, leaving prod's settings; the migration plan's D-16, the style guide (`426`,
+  `client-too-old`) and the anonymous-access design record the version endpoint (#2402). User documentation:
+  `Introduction/Login.md` and `Introduction/Account.md` describe the two choices, the sign-in control and the menu
+  (#2404); the screenshots `VCellLoginPopup.png` and `AccountMenu.png` still show the old dialog and menu.
+
+### Notes for API consumers
+- **New endpoint `GET /api/v2/version`** (#2402): public, the same answer for every caller (a token that is sent but
+  invalid still gets `401`), cached for 60 s. Schema `VersionInfo` (`serverVersion`, `minimumClientVersion`,
+  `currentClientVersion`, `downloadUrl`) and `ServerApi.getVersion` in the Java, Python and Angular clients.
+- **New problem type `client-too-old` (`426`)**: sent only to `VCell-Client: vcell-desktop` requests below the
+  site's minimum; pyvcell and other clients are never refused. **Every `/api/v2` operation but `GET /api/v2/version`
+  now lists `426` in `tools/openapi.yaml`** (added by an OpenAPI build filter, `ClientTooOldResponsesFilter`), so the
+  regenerated clients' docs change for every v2 operation. Additive; no `/api/v1` schema changes.
+- **New settings, vcell-rest** (per site in vcell-fluxcd `kustomize/config/<site>/rest.env`; see `docs/RELEASING.md`,
+  "The minimum client version"):
+  - `VCELL_CLIENT_MINIMUM_VERSION`: the oldest desktop the site accepts. **Unset (the default): no minimum**, nothing
+    is refused. Raise it only in the same change as the server rollout and after the installers are published;
+  - `VCELL_CLIENT_CURRENT_VERSION`: unset means the server's own version (lockstep); leave it unset;
+  - `VCELL_CLIENT_DOWNLOAD_URL`: unset means `https://vcell.org`;
+  - a version setting that is not a VCell version is logged at WARN at startup and ignored. Check
+    `GET /api/v2/version` after a rollout: it shows the values in force.
+- **The desktop refuses an older server**: a desktop from this build does not connect to a server of an older
+  release, and **treats a `404` from `/api/v2/version` as an older server**, so it refuses every server before
+  8.3.7.08. Publish this build's installers only after its server rollout on that site is verified (decision B).
+- **Langevin 1.4.18 needs the matching batch image**: the server-side single-run estimate needs the vcell-batch image
+  built from this release. With the current slurm batch template 1.4.18 behaves as before (`postprocess` gets no
+  messaging option, and the script's curl calls still report completion); the template change that lets `postprocess`
+  report completion comes later, to be deployed only after that image is live. The stop end date has not yet been
+  verified on a deployment.
+- **Guest token endpoint kept**: the desktop no longer requests a guest token or calls `/api/v0` when not signed in,
+  but the server's guest token endpoint and its guest handling are unchanged and stay for 8.1 desktops.
+- **Viewing results without signing in** is not available yet: results are RPC-only, so a session that is not signed
+  in is told "Sign in to view these results." until the v2 dataset and field reads reach the desktop.
+- Desktop error mapping: a v1 or v2 `429` that persists after one retry is shown as "The server is busy; try again
+  shortly." (`ExceptionHandler`, `ProblemMapper`).
+
 ## [8.3.7.07] - 2026-12-02
 
 **Highlights.** The desktop now uses `/api/v2` for every feature that has a v2 endpoint, with no RPC fallback and
