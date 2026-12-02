@@ -150,7 +150,11 @@ public class ClientRequestManager
 		getClientServerManager().addPropertyChangeListener(this);
 		getClientServerManager().getAsynchMessageManager().addExportListener(this);
 		getClientServerManager().getAsynchMessageManager().addVCellMessageEventListener(this);
-
+		// the Sign in button of a refusal for want of a sign-in: signs in from the window in front, keeping every window
+		SignInGate.setSignIn(() -> {
+			TopLevelWindowManager active = TopLevelWindowManager.activeManager();
+			this.signIn(active != null ? active : this.getMdiManager().getWindowManager(ClientMDIManager.WELCOME_WINDOW_ID));
+		});
 	}
 
 	private static final String GEOMETRY_KEY = "geometry";
@@ -674,34 +678,33 @@ public class ClientRequestManager
 	}
 
 
-	/** Logs in when no one is, through the browser or as the guest user: the steps VCell starts with, without asking how. */
-	public void logIn(final TopLevelWindowManager requester, boolean guest) {
+	/**
+	 * Connects through the browser's sign-in, or without signing in ({@code notSignedIn}): the steps VCell starts with,
+	 * without asking how. The new connection replaces the current one; no window is closed.
+	 */
+	public void logIn(final TopLevelWindowManager requester, boolean notSignedIn) {
 		Auth0ConnectionUtils auth0ConnectionUtils = getClientServerManager().auth0ConnectionUtils;
 		Hashtable<String, Object> hash = new Hashtable<>();
 		hash.put("currWindowManager", requester);
 		hash.put("login", true);
-		hash.put(ClientLogin.NOT_SIGNED_IN, guest);
+		hash.put(ClientLogin.NOT_SIGNED_IN, notSignedIn);
 		ClientTaskDispatcher.dispatch(requester.getComponent(), hash, new AsynchClientTask[] {
 				ClientLogin.loginWithAuth0(auth0ConnectionUtils), ClientLogin.connectToServer(auth0ConnectionUtils, getClientServerInfo()) });
 	}
 
-	public void logOut(final TopLevelWindowManager requester){
-		logOut(requester, false);
-	}
-
 	/**
-	 * Ends a guest session, as logging out does, then signs up in the browser (Auth0's sign-up screen) and logs in with
-	 * the new account.
+	 * Signs in (or up, on Auth0's page) from a session that is not signed in, or offline: the open windows and their
+	 * unsaved models stay open, and take the new identity, since the signed-in connection replaces the anonymous one in
+	 * the session every window shares (anonymous-access design AA-11). Nothing is logged out or closed first.
 	 */
-	public void signUpFromGuest(final TopLevelWindowManager requester){
-		logOut(requester, true);
+	public void signIn(final TopLevelWindowManager requester) {
+		logIn(requester, false);
 	}
 
-	// Logs out (from the browser too, unless a guest), back to the welcome window; then, if signing up, signs up and logs in
-	private void logOut(final TopLevelWindowManager requester, boolean thenSignUp){
+	// Logs out (from the browser too, when signed in), back to the welcome window
+	public void logOut(final TopLevelWindowManager requester){
 		StringBuilder dialogMessage = new StringBuilder();
-		dialogMessage.append(thenSignUp ? "Signing up ends your guest session; any open models will close.\n\n"
-				: "You are about to log out of the VCell client.\n\n");
+		dialogMessage.append("You are about to log out of the VCell client.\n\n");
 		boolean signedIn = getClientServerManager().isSignedIn();
 		if(signedIn){
 			dialogMessage.append("""
@@ -714,7 +717,7 @@ public class ClientRequestManager
 		dialogMessage.append("Do you wish to continue?");
 
 		// logical-window-owned confirm dialog instead of a throw-away always-on-top JDialog
-		String confirm = DialogUtils.showWarningDialog(requester.getComponent(), thenSignUp ? "Sign Up" : "Logout", dialogMessage.toString(),
+		String confirm = DialogUtils.showWarningDialog(requester.getComponent(), "Logout", dialogMessage.toString(),
 				new String[] { "Continue", "Cancel" }, "Continue");
 		if ("Continue".equals(confirm))  {
 			closeAllWindows(false);
@@ -796,13 +799,6 @@ public class ClientRequestManager
 			tasks.add(0, waitTask);
 			tasks.add(task0);
 			tasks.add(refresh);
-			if (thenSignUp) { // the welcome window, now showing, is the one logging in
-				hash.put("login", true);
-				hash.put(ClientLogin.NOT_SIGNED_IN, false);
-				hash.put("signUp", true);
-				tasks.add(ClientLogin.loginWithAuth0(auth0ConnectionUtils));
-				tasks.add(ClientLogin.connectToServer(auth0ConnectionUtils, getClientServerInfo()));
-			}
 
 			ClientTaskDispatcher.dispatch(null, hash, tasks.toArray(new AsynchClientTask[0]));
 		}

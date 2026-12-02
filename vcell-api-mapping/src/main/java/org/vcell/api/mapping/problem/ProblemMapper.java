@@ -101,6 +101,10 @@ public final class ProblemMapper {
      * it; the desktop also notices the {@code 426} itself and asks the user to update (migration plan D-16).
      */
     public static Exception toDomainException(Problem problem) {
+        if (problem != null && problem.status() == 429) {
+            // still too many requests after the one retry the client makes (RetryAfterHttpClient)
+            return new DataAccessException(SERVER_BUSY);
+        }
         ProblemType type = problem == null ? ProblemType.UNKNOWN : ProblemType.fromType(problem.type());
         String message = message(problem);
         return switch (type) {
@@ -113,6 +117,12 @@ public final class ProblemMapper {
                     new DataAccessException(message);
         };
     }
+
+    /**
+     * What a {@code 429 Too Many Requests} is reported as, once the client's one retry after {@code Retry-After} was
+     * answered {@code 429} too (docs/api-v2-anonymous-access-design.md §4.3; plan D-20).
+     */
+    public static final String SERVER_BUSY = "The server is busy; try again shortly.";
 
     private static String message(Problem problem) {
         if (problem == null) {

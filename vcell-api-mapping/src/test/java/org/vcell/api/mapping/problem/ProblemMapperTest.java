@@ -33,6 +33,17 @@ public class ProblemMapperTest {
     }
 
     @Test
+    public void tooManyRequestsSaysTheServerIsBusy() {
+        // after the client's one retry (anonymous-access design §4.3), whatever its type URI
+        Exception busy = ProblemMapper.toDomainException(new Problem("/api/problems/rate-limited", "Too many requests", 429, null, null, null, null));
+        assertInstanceOf(DataAccessException.class, busy);
+        assertEquals(ProblemMapper.SERVER_BUSY, busy.getMessage());
+        // the control: another status keeps its own message
+        Exception other = ProblemMapper.toDomainException(new Problem("/api/problems/service-unavailable", "Unavailable", 503, null, null, null, null));
+        assertTrue(!ProblemMapper.SERVER_BUSY.equals(other.getMessage()));
+    }
+
+    @Test
     public void theServerNeverSendsUnknown() {
         assertThrows(IllegalArgumentException.class, () -> ProblemMapper.problem(ProblemType.UNKNOWN, null, null, null, null));
     }

@@ -702,6 +702,24 @@ public void connectNewServer(InteractiveClientServerContext requester, ClientSer
  * Creation date: (5/17/2004 6:26:14 PM)
  */
 public void connect(InteractiveClientServerContext requester) {
+	connect(requester, true);
+}
+
+/**
+ * Connects ({@link #connect(InteractiveClientServerContext)}). Any automatic reconnect still in flight is made stale
+ * first (the connection generation moves on, so {@link #reconnect()} will not install what it was building: a
+ * sign-in is never followed by a connection built for the session before, with no user). If {@code stopReconnecting}
+ * (a sign-in, a login, a new server: anything but Server > Reconnect, which keeps the reconnector going until it
+ * succeeds), the reconnector is stopped once the new connection is installed; if this connect fails where a connection
+ * had been, the reconnector is started, so a failed sign-in is retried rather than left disconnected.
+ */
+private void connect(InteractiveClientServerContext requester, boolean stopReconnecting) {
+	synchronized (connectionChangeLock) {
+		// an automatic reconnect in flight is stale from now on: it cannot install over this connect
+		connectionGeneration.incrementAndGet();
+	}
+	// a sign-in in progress that was never committed (its dispatch cancelled, say) is dropped
+	abandonPendingSignIn();
 	clearSignInOnlyMarks();
 	asynchMessageManager.stopPolling();
 	reconnectStat = ReconnectStatus.NOT;
@@ -724,9 +742,24 @@ public void connect(InteractiveClientServerContext requester) {
 	synchronized (connectionChangeLock) {
 		changeConnection(requester, newVCellConnection);
 		if (fieldConnectionStatus.getStatus() == ConnectionStatus.CONNECTED) {
+			// connected: only now is the reconnector no longer needed (a sign-in, a login, a new server)
+			if (stopReconnecting && reconnector != null) {
+				reconnector.stop();
+			}
 			//start polling if haven't already
 			asynchMessageManager.startPolling();
+		} else if (stopReconnecting && fieldConnectionStatus.getStatus() == ConnectionStatus.DISCONNECTED) {
+			// the connect failed where a connection had been (a sign-in with v0 down, say): keep trying, as after any
+			// lost connection, rather than leave the session disconnected with nothing retrying
+			getReconnector().start();
 		}
+	}
+}
+
+/** Drops a browser sign-in that was begun but never committed ({@link org.vcell.api.client.VCellApiClient#abandonSignIn}). */
+private void abandonPendingSignIn() {
+	if (vcellConnectionFactory instanceof RemoteProxyVCellConnectionFactory remote) {
+		remote.getVCellApiClient().abandonSignIn();
 	}
 }
 
@@ -739,7 +772,7 @@ public void reconnect(InteractiveClientServerContext requester) {
 	try {
 		rc.start();
 		rc.notificationPause(true);
-		connect(requester);
+		connect(requester, false);
 		// the check and the start together: a lost sign-in either came first (not connected, no polling) or comes after
 		// (and stops the polling)
 		synchronized (connectionChangeLock) {
@@ -1140,6 +1173,8 @@ void reconnect() {
 	Reconnector rc = getReconnector();
 	rc.notificationPause(true);
 	clearSignInOnlyMarks();
+	// a connect made meanwhile (a sign-in, a logout) moves the generation on: this attempt then installs nothing
+	long generation = connectionGeneration.get();
 	try {
 		switch (reconnectStat) {
 		case NOT:
@@ -1164,6 +1199,10 @@ void reconnect() {
 				return;
 			}
 			synchronized (connectionChangeLock) {
+				if (generation != connectionGeneration.get()) {
+					lg.info("an automatic reconnect finished after a newer connect or a logout; its connection is dropped");
+					return;
+				}
 				changeConnection(requester,connection);
 				if (fieldConnectionStatus.getStatus() == ConnectionStatus.CONNECTED) {
 					rc.stop();
@@ -1173,7 +1212,12 @@ void reconnect() {
 			}
 			return;
 		}
-		setConnectionStatus(new ClientConnectionStatus(getClientServerInfo().getUsername(), getClientServerInfo().getApihost(), getClientServerInfo().getApiport(), ConnectionStatus.DISCONNECTED));
+		synchronized (connectionChangeLock) {
+			if (generation != connectionGeneration.get()) {
+				return; // a newer connect owns the status now
+			}
+			setConnectionStatus(new ClientConnectionStatus(getClientServerInfo().getUsername(), getClientServerInfo().getApihost(), getClientServerInfo().getApiport(), ConnectionStatus.DISCONNECTED));
+		}
 	} finally {
 		rc.notificationPause(false);
 	}

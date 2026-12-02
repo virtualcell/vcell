@@ -315,16 +315,67 @@ public class VCellApiClient implements AutoCloseable {
 		this.authenticate(ignoreSSLCertProblems, false);
 	}
 
-	/** As {@link #authenticate(boolean)}, but opening the browser on the sign-up screen if {@code signUp}. */
+	/**
+	 * As {@link #authenticate(boolean)}, but opening the browser on the sign-up screen if {@code signUp}. The signed-in
+	 * client is kept apart ({@link #beginSignIn}) until its VCell identity is confirmed ({@link #commitSignIn}); the
+	 * session's current client, signed in or not, stays as it is meanwhile, and stays if the sign-in is abandoned.
+	 */
 	public void authenticate(boolean ignoreSSLCertProblems, boolean signUp) throws URISyntaxException, IOException, ParseException, ApiException {
-		apiClient = InteractiveLogin.login(new URI(InteractiveLogin.authDomain + "/authorize"),
+		ApiClient signedIn = InteractiveLogin.login(new URI(InteractiveLogin.authDomain + "/authorize"),
 				this.quarkusURL.toURI(), ignoreSSLCertProblems, signUp);
-		apiClient.setScheme(this.quarkusURL.getProtocol());
-		identify(apiClient);
+		signedIn.setScheme(this.quarkusURL.getProtocol());
+		beginSignIn(signedIn);
+	}
+
+	/** A sign-in's client, until its identity mapping is confirmed; the identity mapping is read through it. */
+	private volatile ApiClient pendingSignIn = null;
+
+	/**
+	 * Holds {@code signedIn} apart until {@link #commitSignIn} (tests give their own client). A sign-in begun before and
+	 * never committed (its dispatch cancelled, say) is abandoned by this one.
+	 */
+	void beginSignIn(ApiClient signedIn) {
+		identify(signedIn);
+		pendingUserName = null;
+		pendingSignIn = signedIn;
+	}
+
+	/**
+	 * The sign-in's VCell identity is confirmed: its client becomes the session's, watched for a lost sign-in and for
+	 * a refused version. A sign-in from a session that was not signed in replaces that session's client only now.
+	 */
+	public synchronized void commitSignIn() {
+		ApiClient signedIn = pendingSignIn;
+		if (signedIn == null) {
+			return;
+		}
+		pendingSignIn = null;
+		apiClient = signedIn;
+		if (pendingUserName != null) {
+			this.username = pendingUserName;   // the identity the sign-in was committed on
+		}
+		pendingUserName = null;
 		signInOnlyOperations = null;   // a signed-in client marks nothing
 		signInWatch.watch(apiClient, true);
 		signInWatch.signedIn();
 		clientTooOldWatch.watch(apiClient);
+	}
+
+	/**
+	 * The sign-in did not complete (no VCell identity mapped in time, or the mapping failed): its client is dropped, and
+	 * the session's client, with what it has marked sign-in-only, is unchanged.
+	 */
+	public synchronized void abandonSignIn() {
+		pendingSignIn = null;
+		pendingUserName = null;
+	}
+
+	/** The user name a pending sign-in's identity lookup found; the session's only once committed. */
+	private volatile String pendingUserName = null;
+
+	/** The client the session uses now (tests). */
+	ApiClient currentClient() {
+		return apiClient;
 	}
 
 	public void logOut(){
@@ -410,11 +461,26 @@ public class VCellApiClient implements AutoCloseable {
 	}
 
 	public String getVCellUserNameFromAuth0Mapping() throws ApiException {
+		// a sign-in in progress asks with its own client, and its answer is its own: the session's client and the
+		// session's cached user name are untouched until the sign-in is committed
+		ApiClient pending = pendingSignIn;
+		if (pending != null) {
+			String mapped = mappedUserName(pending);
+			pendingUserName = mapped;
+			return mapped;
+		}
+		String mapped = mappedUserName(apiClient);
+		if (mapped != null) {
+			this.username = mapped;
+		}
+		return mapped;
+	}
+
+	/** The VCell user name {@code client}'s sign-in is mapped to; null if none (404). */
+	private static String mappedUserName(ApiClient client) throws ApiException {
 		try {
-			UsersResourceApi usersResourceApi = new UsersResourceApi(apiClient);
-			UserIdentityJSONSafe vcellIdentity = usersResourceApi.getMappedUser();
-			this.username = vcellIdentity.getUserName();
-			return this.username;
+			UserIdentityJSONSafe vcellIdentity = new UsersResourceApi(client).getMappedUser();
+			return vcellIdentity.getUserName();
 		}catch (ApiException e){
 			if (e.getCode() == 404){
 				return null;

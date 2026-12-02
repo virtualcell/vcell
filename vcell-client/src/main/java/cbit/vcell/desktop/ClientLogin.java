@@ -23,27 +23,30 @@ public class ClientLogin {
 
     public enum LoginOptions {
         FULL_DIALOG,
-        STANDARD_LOGIN,
-        GUEST_LOGIN
+        STANDARD_LOGIN
     }
 
+    /** The two choices (anonymous-access design §4.4, AA-1): the first is the default. */
+    public static final String SIGN_IN = "Sign in / Sign up", CONTINUE = "Continue without signing in";
 
+    /**
+     * Asks whether to sign in, at a start with a model to open: "Sign in / Sign up" (the default) or "Continue without
+     * signing in", which is not remembered (AA-2); closing the dialog continues without signing in.
+     */
     public static String showFullLoginPanel(){
-        String SKIP = "Skip", GUEST = "Guest", LOGIN = "Login";
-        String[] options = new String[] {SKIP, GUEST, LOGIN};
+        String[] options = new String[] {SIGN_IN, CONTINUE};
         int result = JOptionPane.showOptionDialog(null,
                 """
                         Welcome to The Virtual Cell!
-                        
-                        For non-guest logins, VCell now uses `Auth0`,
-                        a browser based way to securely login to VCell.
 
-                        (Note: If you do not log out, `Auth0` will
-                        automatically log you in when you reopen VCell)
-                        
-                        Please select one of the following login options.""","Login to VCell",
-                JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.INFORMATION_MESSAGE, VCellIcons.makeIcon("/icons/vcell.png"), options, "Login");
-        return result < 0 ? SKIP : options[result];
+                        Sign in to save models to the VCell database and run simulations
+                        on the VCell servers. VCell signs you in through your browser,
+                        and keeps you signed in until you log out.
+
+                        Without signing in, you can browse and open public models
+                        and run them on your computer.""","Sign in to VCell",
+                JOptionPane.YES_NO_OPTION, JOptionPane.INFORMATION_MESSAGE, VCellIcons.makeIcon("/icons/vcell.png"), options, SIGN_IN);
+        return result < 0 ? CONTINUE : options[result];
     }
 
     public static String showAcceptLoginPanel(){
@@ -54,18 +57,17 @@ public class ClientLogin {
         return result < 0 ? CANCEL : options[result];
     }
 
+    /** Whether to connect: signing in, or continuing without (AA-1: continuing connects too; offline only if it can't). */
     public static boolean doesTheUserWantToLogin(String answer){
         return switch (answer) {
-            case "Guest", "Login", "Okay" -> true;
+            case SIGN_IN, CONTINUE, "Okay" -> true;
             default -> false;
         };
     }
 
-    public static boolean doesTheUserWantToBeGuest(String answer){
-        return switch (answer) {
-            case "Guest" -> true;
-            default -> false;
-        };
+    /** Whether the user chose to continue without signing in. */
+    public static boolean continuesWithoutSigningIn(String answer){
+        return CONTINUE.equals(answer);
     }
 
     public static AsynchClientTask popupLogin(){
@@ -80,12 +82,9 @@ public class ClientLogin {
                 hashTable.put("login", true);
                 hashTable.put(NOT_SIGNED_IN, false);
                 if (!showPopupMenu) return;
-                String result = LoginOptions.FULL_DIALOG.equals(loginOption) ?
-                        ClientLogin.showFullLoginPanel() : LoginOptions.STANDARD_LOGIN.equals(loginOption) ?
-                        "Login" : LoginOptions.GUEST_LOGIN.equals(loginOption) ?
-                        "Guest" : "Skip";
+                String result = LoginOptions.FULL_DIALOG.equals(loginOption) ? ClientLogin.showFullLoginPanel() : SIGN_IN;
                 hashTable.put("login", ClientLogin.doesTheUserWantToLogin(result));
-                hashTable.put(NOT_SIGNED_IN, ClientLogin.doesTheUserWantToBeGuest(result));
+                hashTable.put(NOT_SIGNED_IN, ClientLogin.continuesWithoutSigningIn(result));
             }
         };
         return task;
@@ -135,18 +134,30 @@ public class ClientLogin {
                 boolean notSignedIn = (boolean)hashTable.get(NOT_SIGNED_IN);
                 if (login) {
                     if (!notSignedIn){
-                        int numberOfPolls = 0;
-                        while(!auth0ConnectionUtils.isVCellIdentityMapped()){
-                            if (numberOfPolls==100) {
-                                String message = "Please restart the VCell application for we can't find your UserID. " +
-                                        "If you have not created/claimed " +
-                                        "a UserID on the website https://" + hostname + "/profile, please do so.";
-                                JOptionPane.showMessageDialog(null, message,
-                                        "Restart the Application", JOptionPane.ERROR_MESSAGE, null);
-                                return;
+                        // the sign-in becomes the session's only once its VCell identity is found; until then, and if
+                        // it never is, the session (not signed in, say) keeps its own client unchanged
+                        boolean mapped = false;
+                        try {
+                            int numberOfPolls = 0;
+                            while(!auth0ConnectionUtils.isVCellIdentityMapped()){
+                                if (numberOfPolls==100) {
+                                    String message = "Please restart the VCell application for we can't find your UserID. " +
+                                            "If you have not created/claimed " +
+                                            "a UserID on the website https://" + hostname + "/profile, please do so.";
+                                    JOptionPane.showMessageDialog(null, message,
+                                            "Restart the Application", JOptionPane.ERROR_MESSAGE, null);
+                                    return;
+                                }
+                                numberOfPolls++;
+                                Thread.sleep(5000); // Poll every 5 seconds
                             }
-                            numberOfPolls++;
-                            Thread.sleep(5000); // Poll every 5 seconds
+                            mapped = true;
+                        } finally {
+                            if (mapped) {
+                                auth0ConnectionUtils.commitSignIn();
+                            } else {
+                                auth0ConnectionUtils.abandonSignIn();
+                            }
                         }
                         Auth0ConnectionUtils.setShowLoginPopUp(false);
                     }

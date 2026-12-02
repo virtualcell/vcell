@@ -58,6 +58,16 @@ public final class Auth0ConnectionUtils {
         }
     }
 
+    /** The browser sign-in's VCell identity is confirmed: it becomes the session's ({@link VCellApiClient#commitSignIn}). */
+    public void commitSignIn() {
+        vcellApiClient.commitSignIn();
+    }
+
+    /** The sign-in did not complete: the session's client stays as it was ({@link VCellApiClient#abandonSignIn}). */
+    public void abandonSignIn() {
+        vcellApiClient.abandonSignIn();
+    }
+
     public String getAuth0MappedUser() throws ApiException {
         try {
             return vcellApiClient.getVCellUserNameFromAuth0Mapping();
