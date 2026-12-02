@@ -558,3 +558,14 @@ jobs:
           ./tools/validate-openapi-spec.sh
           cd vcell-rest
           mvn test
+
+      # The job log is too long for GitHub to keep in full, so a failing test's
+      # name and message are often cut off; the reports carry them.
+      - name: Upload Quarkus surefire reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports-quarkus
+          path: 'vcell-rest/target/surefire-reports/*.xml'
+          retention-days: 14
+          if-no-files-found: warn
