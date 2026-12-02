@@ -482,11 +482,21 @@ so a job change or a function edit no longer re-reads the mesh.
 
 ### 6.1 Desktop (D-24)
 
+> **Amended 2026-12-02 (plan D-25, the lead architect): the desktop has no RPC fallback.** It never retries a failed
+> v2 call over RPC (not on transport errors, `5xx` or `401`, in any session, signed in or not), and it does not read
+> `GET /api/v2/capabilities` to choose between v2 and RPC: it uses v2 for every call that has a v2 endpoint. What
+> has none (Chombo meshes, post-processing and contour variables, merged datasets, the VTU calls) stays on RPC as its
+> only path. Desktop installers ship in lockstep with the server version. The capability and fallback text below is
+> superseded; step 9 (§9) is not built, so it is built to D-25. pyvcell and the hosted viewer may still read the
+> feature groups.
+
 - **Capability:** once per session from `GET /api/v2/capabilities` (DM-12), feature groups `data.mesh`,
-  `data.field-values`, `data.particles`, each switched independently.
+  `data.field-values`, `data.particles`, each switched independently. _Superseded for the desktop 2026-12-02 (D-25):
+  no capability check; the groups stay listed for other clients._
 - **Facade:** LDSCM's `getMesh`, `getSimDataBlock`, `getParticleDataBlock` for `VCSimulationDataIdentifier` and
   `ExternalDataIdentifier` call v2 and map back (§2.5), with the group 1 rules: 404 final, per-call fallback to RPC on
-  transport errors, `5xx` and `503`, `400` reported. Chombo meshes, post-processing and contour variables, merged
+  transport errors, `5xx` and `503`, `400` reported. _Amended 2026-12-02 (D-25): no per-call fallback; those failures
+  are reported._ Chombo meshes, post-processing and contour variables, merged
   datasets (DM-16) and all VTU calls stay on RPC; the facade decides from the cached `DatasetInfo` (`format`, variable
   `kind`, `functionOrigin`).
 - **Functions.** If the requested variable is one of the `OutputContext`'s functions and not stored with the results
@@ -494,7 +504,8 @@ so a job change or a function edit no longer re-reads the mesh.
   in the first design §2.6.
 - **Arrow on the desktop.** The facade reads Arrow with `arrow-vector`, which needs
   `--add-opens=java.base/java.nio=ALL-UNNAMED` (style §2.5 rule 5): added to the install4j vmoptions and the dev
-  launch scripts in step 2. Without it the facade falls back to JSON under the cap and RPC above it, and logs once: it
+  launch scripts in step 2. Without it the facade falls back to JSON under the cap and RPC above it, and logs once
+  (_the RPC part is superseded 2026-12-02 by D-25; what the desktop does above the cap without Arrow is open_): it
   asks `ArrowStream.available()` (vcell-api-mapping), which answers false instead of throwing, because Arrow's
   allocator is created on first use, not when the class loads. It reads every stream through `ArrowStream.read`, which
   checks `vcell.rowCount` (§2.3).
