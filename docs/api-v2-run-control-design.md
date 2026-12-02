@@ -1080,11 +1080,17 @@ leave open (defaults taken; the lead architect may overturn any):
 > - an unavailable status is never cached (`ClientDocumentManager`): the desktop answers it for 30 s without asking
 >   the server again (the windows' look right after the preload), then reads it again, so a simulation that was gone
 >   (`404`/`403`) is not shown unavailable until the next reconnect;
-> - a `401` to a signed-in v2 request, or a token refresh the token endpoint refuses (an error response, or no
->   refresh token), means the sign-in is lost: the desktop disconnects without automatic reconnects and asks once to
->   log in again (`SignInWatch`, `ClientServerManager.signInLost`). A refresh that cannot reach the token endpoint (a
->   network blip) fails only that call. Every successful connect, Server > Reconnect included, re-arms the watch. The
->   token refresh is single-flight, so concurrent requests do not each send the refresh token;
+> - a `401` to a signed-in v2 request, or a token refresh the token endpoint refuses (a `400`/`401` with an OAuth
+>   refusal code such as `invalid_grant`, or no refresh token), means the sign-in is lost: the desktop disconnects
+>   without automatic reconnects and asks once to log in again (`SignInWatch`, `ClientServerManager.signInLost`).
+>   Anything else that fails the refresh (no answer, a timeout, a `5xx`, a `429`, a proxy's error page) is transient
+>   and fails only that call. Every successful connect, Server > Reconnect included, re-arms the watch. The token
+>   refresh is single-flight, has a 10 s connect and 15 s read timeout, and after a transient failure the requests
+>   waiting behind it fail with it for 5 s instead of each trying again; a request that fails this way before it is
+>   answered is treated as no answer (status unavailable, the 60 s back-off);
+> - a simulation still not readable after about an hour of retries (`MAX_RETRYING_FAILURES`; a status this client can
+>   never map, say) is no longer followed; it stays shown as unavailable, which is not cached, so the next look at it
+>   reads it again;
 > - **known gap: export completions.** The desktop no longer reads v1 `/export/status`; export completions reach it
 >   only as v2 `export` events (the export pod's `ExportEventLogWriter`) or v0 events (the legacy JMS path). The
 >   writer can drop an event (it logs and goes on when the event log cannot be written), and then no download prompt
