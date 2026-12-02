@@ -87,7 +87,11 @@ public class LocalUserMetaDbServerMessagingPreferencesTest {
                 return new MessageEvent[0];
             }
         };
-        return new LocalUserMetaDbServerMessaging(new UserLoginInfo(userName), rpc, apiClient,
+        UserLoginInfo login = new UserLoginInfo(userName);
+        if (userName != null) {
+            login.setUser(new org.vcell.util.document.User(userName, new org.vcell.util.document.KeyValue("17")));   // signed in
+        }
+        return new LocalUserMetaDbServerMessaging(login, rpc, apiClient,
                 new LocalPreferencesStore(home.resolve(LocalPreferencesStore.FILE_NAME).toFile()), 10);
     }
 
@@ -188,13 +192,13 @@ public class LocalUserMetaDbServerMessagingPreferencesTest {
     }
 
     /**
-     * #2387 AA-10 (accepted 2026-12-02): a guest login reads its preferences locally, the defaults at first, and makes
-     * no preference call of any kind; a guest's changes stay on this computer and are never sent.
+     * #2387 AA-10 (accepted 2026-12-02): a session that is not signed in (no user) reads its preferences locally, the
+     * defaults at first, and makes no preference call of any kind; its changes stay on this computer and are never sent.
      */
     @Test
-    public void aGuestsPreferencesAreLocalWithNoServerCall() throws Exception {
+    public void preferencesNotSignedInAreLocalWithNoServerCall() throws Exception {
         LocalUserMetaDbServerMessaging f = facade(200, "{\"preferences\":[{\"key\":\"WARN3\",\"value\":\"true\"}]}",
-                org.vcell.util.document.User.VCELL_GUEST_NAME);
+                null);
         assertArrayEquals(new Preference[0], f.getPreferences(), "the defaults");
         f.replacePreferences(new Preference[]{new Preference("WARN1", "false")});
         Preference[] again = f.getPreferences();

@@ -80,7 +80,7 @@ public class ClientServerManager implements ClientServerInterface {
 				case INITIALIZING:
 				case CONNECTED:
 				case DISCONNECTED: {
-					if (userName == null) throw new RuntimeException("userName should be non-null unless NOT_CONNECTED");
+					// null: connected without signing in (docs/api-v2-anonymous-access-design.md §4.1)
 					setUserName(userName);
 					setApihost(apihost);
 					setApiport(apiport);
@@ -595,7 +595,8 @@ private VCellConnection connectToServer(InteractiveClientServerContext requester
 			String apihost = getClientServerInfo().getApihost();
 			Integer apiport = getClientServerInfo().getApiport();
 
-			String username = User.isGuest(getClientServerInfo().getUsername()) ? getClientServerInfo().getUsername() : auth0ConnectionUtils.getAuth0MappedUser();
+			// no user name: a session that is not signed in, which has no Auth0 mapping to ask for
+			String username = getClientServerInfo().getUsername() == null ? null : auth0ConnectionUtils.getAuth0MappedUser();
 			setConnectionStatus(new ClientConnectionStatus(username, apihost, apiport, ConnectionStatus.INITIALIZING));
 			newVCellConnection = vcellConnectionFactory.createVCellConnection(getClientServerInfo().getUserLoginInfo());
 			requester.clearConnectWarning();
@@ -822,7 +823,8 @@ public synchronized User getUser() {
 	}else if (getVcellConnection()==null){
 		return null;
 	}else{
-		VCellThreadChecker.checkRemoteInvocation();
+		// the connection's own record, no call to a server: asked often (on the event thread too) while not signed in,
+		// when it is null
 		try {
 			user = getVcellConnection().getUserLoginInfo().getUser();
 			return user;
@@ -840,13 +842,13 @@ public synchronized User getUser() {
  */
 /**
  * A VCell user is signed in to this session, with its credentials (docs/api-v2-anonymous-access-design.md §4.1):
- * connected with a user, and not the shared guest account, which is not a sign-in. The one place the session's
- * identity is decided; every login-only feature is gated on it, never on a name.
+ * connected with a user. A session that is not signed in is connected with none (no token, no user), and offline
+ * has no connection. The one place the session's identity is decided; every login-only feature is gated on it,
+ * never on a name.
  */
 @Override
 public boolean isSignedIn() {
-	User u = getUser();
-	return u != null && !User.isGuest(u.getName());
+	return getUser() != null;
 }
 
 
