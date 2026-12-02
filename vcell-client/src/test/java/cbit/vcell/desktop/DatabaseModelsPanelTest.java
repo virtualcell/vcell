@@ -126,6 +126,23 @@ public class DatabaseModelsPanelTest {
 	}
 
 	@Test
+	public void listsThePublicModelsWithNoUser() throws Exception {
+		// connected without signing in: no user at all, and the public models are listed (anonymous-access design §3)
+		this.bioModels.add(this.bioModel("Public", SOMEONE_ELSE, new GroupAccessAll(), VersionFlag.Current, false));
+		this.bioModels.add(this.bioModel("Tutorial", TUTORIAL, new GroupAccessAll(), VersionFlag.Current, false));
+
+		DatabaseModelsPanel panel = this.get(DatabaseModelsPanel::new);
+		this.onEdt(() -> panel.setDocumentManager(this.documentManager(null, false)));
+		assertEquals(List.of("Published (0)", "Curated (0)", "Uncurated (1)", "Tutorials (1)"), this.get(panel::getTabTitles));
+		assertEquals(EnumSet.noneOf(ModelList.class),
+				DatabaseModelsPanel.listsFor(this.bioModel("Shared", SOMEONE_ELSE, this.sharedWithMe(), VersionFlag.Current, false), null),
+				"nothing is anyone's own, or shared, with no user");
+
+		this.onEdt(() -> panel.setDocumentManager(null)); // the control: offline, nothing is listed
+		assertEquals(List.of("Personal", "Published", "Curated", "Uncurated", "Tutorials"), this.get(panel::getTabTitles));
+	}
+
+	@Test
 	public void tutorialsCanBeShownElsewhereStillCounted() throws Exception {
 		this.bioModels.add(this.bioModel("Tutorial", TUTORIAL, new GroupAccessAll(), VersionFlag.Current, false));
 		this.bioModels.add(this.bioModel("Other", SOMEONE_ELSE, new GroupAccessAll(), VersionFlag.Current, false));

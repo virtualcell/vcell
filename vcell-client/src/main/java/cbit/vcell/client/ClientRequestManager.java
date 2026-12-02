@@ -680,7 +680,7 @@ public class ClientRequestManager
 		Hashtable<String, Object> hash = new Hashtable<>();
 		hash.put("currWindowManager", requester);
 		hash.put("login", true);
-		hash.put("guest", guest);
+		hash.put(ClientLogin.NOT_SIGNED_IN, guest);
 		ClientTaskDispatcher.dispatch(requester.getComponent(), hash, new AsynchClientTask[] {
 				ClientLogin.loginWithAuth0(auth0ConnectionUtils), ClientLogin.connectToServer(auth0ConnectionUtils, getClientServerInfo()) });
 	}
@@ -702,7 +702,8 @@ public class ClientRequestManager
 		StringBuilder dialogMessage = new StringBuilder();
 		dialogMessage.append(thenSignUp ? "Signing up ends your guest session; any open models will close.\n\n"
 				: "You are about to log out of the VCell client.\n\n");
-		if(!User.isGuest(getClientServerInfo().getUsername())){
+		boolean signedIn = getClientServerManager().isSignedIn();
+		if(signedIn){
 			dialogMessage.append("""
                     Because VCell uses a browser-based login,
                     you'll be redirected to a logout page to
@@ -724,7 +725,7 @@ public class ClientRequestManager
 			Hashtable<String, Object> hash = new Hashtable<String, Object>();
 
 			Auth0ConnectionUtils auth0ConnectionUtils = getClientServerManager().auth0ConnectionUtils;
-			if (!getClientServerInfo().getUsername().equals(User.VCELL_GUEST_NAME)){
+			if (signedIn){ // a session that is not signed in has no browser sign-in to end
 				auth0ConnectionUtils.logOut();
 			}
 			Auth0ConnectionUtils.setShowLoginPopUp(true);
@@ -797,7 +798,7 @@ public class ClientRequestManager
 			tasks.add(refresh);
 			if (thenSignUp) { // the welcome window, now showing, is the one logging in
 				hash.put("login", true);
-				hash.put("guest", false);
+				hash.put(ClientLogin.NOT_SIGNED_IN, false);
 				hash.put("signUp", true);
 				tasks.add(ClientLogin.loginWithAuth0(auth0ConnectionUtils));
 				tasks.add(ClientLogin.connectToServer(auth0ConnectionUtils, getClientServerInfo()));

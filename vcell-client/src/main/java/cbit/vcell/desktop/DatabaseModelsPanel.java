@@ -143,16 +143,18 @@ public class DatabaseModelsPanel extends JPanel {
 
 	/** Lists the models again, from what the document manager knows now. */
 	public void refresh() {
+		// a session that is not signed in has no user, and still lists the public models (anonymous-access design §3)
 		User user = null == this.documentManager ? null : this.documentManager.getUser();
+		boolean listed = null != this.documentManager;
 		List<VCDocumentInfo> infos = new ArrayList<>();
-		if (null != user) {
+		if (listed) {
 			if (this.documentTypes.contains(VCDocumentType.BIOMODEL_DOC)) infos.addAll(Arrays.asList(this.documentManager.getBioModelInfos()));
 			if (this.documentTypes.contains(VCDocumentType.MATHMODEL_DOC)) infos.addAll(Arrays.asList(this.documentManager.getMathModelInfos()));
 			if (this.documentTypes.contains(VCDocumentType.GEOMETRY_DOC)) infos.addAll(Arrays.asList(this.documentManager.getGeometryInfos()));
 		}
-		this.allModels = null == user ? new EnumMap<>(ModelList.class) : DatabaseModelsPanel.sortIntoLists(infos, user);
-		this.counted = null != user;
-		this.showPersonalTab(null == user || this.documentManager.isSignedIn());
+		this.allModels = !listed ? new EnumMap<>(ModelList.class) : DatabaseModelsPanel.sortIntoLists(infos, user);
+		this.counted = listed;
+		this.showPersonalTab(!listed || this.documentManager.isSignedIn());
 		this.showSearched();
 	}
 
@@ -274,7 +276,7 @@ public class DatabaseModelsPanel extends JPanel {
 	static Set<ModelList> listsFor(VCDocumentInfo info, User user) {
 		Version version = info.getVersion();
 		String owner = version.getOwner().getName();
-		boolean mine = user.compareEqual(version.getOwner());
+		boolean mine = null != user && user.compareEqual(version.getOwner()); // no user: not signed in, nothing is mine
 		BigDecimal access = null == version.getGroupAccess() ? GroupAccess.GROUPACCESS_NONE : version.getGroupAccess().getGroupid();
 		boolean isPublic = GroupAccess.GROUPACCESS_ALL.equals(access);
 		boolean isShared = !isPublic && !GroupAccess.GROUPACCESS_NONE.equals(access);
@@ -290,11 +292,11 @@ public class DatabaseModelsPanel extends JPanel {
 		}
 		if (VCDocumentDbTreeModel.USER_modelBricks.equals(owner)) {
 			if (isPublic) lists.add(ModelList.CURATED);
-			if (isShared) lists.add(ModelList.MINE);
+			if (isShared && null != user) lists.add(ModelList.MINE);
 			return lists;
 		}
 		if (isPublic && !hasPublication) lists.add(ModelList.UNCURATED);
-		if (isShared) lists.add(ModelList.MINE);
+		if (isShared && null != user) lists.add(ModelList.MINE);
 		return lists;
 	}
 

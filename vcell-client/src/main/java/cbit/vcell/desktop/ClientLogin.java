@@ -8,13 +8,18 @@ import org.vcell.api.utils.Auth0ConnectionUtils;
 import com.google.inject.Inject;
 import com.google.inject.name.Named;
 import org.vcell.DependencyConstants;
-import org.vcell.util.document.User;
 import org.vcell.util.gui.VCellIcons;
 
 import javax.swing.*;
 import java.util.Hashtable;
 
 public class ClientLogin {
+
+    /**
+     * The task hashtable's key: true to connect without signing in (docs/api-v2-anonymous-access-design.md §4.2), with
+     * no token and no user; false to sign in through the browser.
+     */
+    public static final String NOT_SIGNED_IN = "notSignedIn";
 
     public enum LoginOptions {
         FULL_DIALOG,
@@ -73,14 +78,14 @@ public class ClientLogin {
             public void run(Hashtable<String, Object> hashTable) throws Exception {
                 boolean showPopupMenu = Auth0ConnectionUtils.shouldWeShowLoginPopUp();
                 hashTable.put("login", true);
-                hashTable.put("guest", false);
+                hashTable.put(NOT_SIGNED_IN, false);
                 if (!showPopupMenu) return;
                 String result = LoginOptions.FULL_DIALOG.equals(loginOption) ?
                         ClientLogin.showFullLoginPanel() : LoginOptions.STANDARD_LOGIN.equals(loginOption) ?
                         "Login" : LoginOptions.GUEST_LOGIN.equals(loginOption) ?
                         "Guest" : "Skip";
                 hashTable.put("login", ClientLogin.doesTheUserWantToLogin(result));
-                hashTable.put("guest", ClientLogin.doesTheUserWantToBeGuest(result));
+                hashTable.put(NOT_SIGNED_IN, ClientLogin.doesTheUserWantToBeGuest(result));
             }
         };
         return task;
@@ -94,7 +99,7 @@ public class ClientLogin {
             @Override
             public void run(Hashtable<String, Object> hashTable) throws Exception {
                 hashTable.put("login", !Auth0ConnectionUtils.shouldWeShowLoginPopUp());
-                hashTable.put("guest", false);
+                hashTable.put(NOT_SIGNED_IN, false);
             }
         };
     }
@@ -104,9 +109,9 @@ public class ClientLogin {
             @Override
             public void run(Hashtable<String, Object> hashTable) throws Exception {
                 if ((boolean)hashTable.get("login")) {
-                    boolean isGuest = (boolean)hashTable.get("guest");
-                    // a sign-up (from a guest session, say) opens the browser on the sign-up screen, then logs in
-                    auth0ConnectionUtils.auth0SignIn(isGuest, Boolean.TRUE.equals(hashTable.get("signUp")));
+                    boolean notSignedIn = (boolean)hashTable.get(NOT_SIGNED_IN);
+                    // a sign-up (from a session not signed in, say) opens the browser on the sign-up screen, then logs in
+                    auth0ConnectionUtils.auth0SignIn(notSignedIn, Boolean.TRUE.equals(hashTable.get("signUp")));
                 }
             }
         };
@@ -127,9 +132,9 @@ public class ClientLogin {
 //                String hostname = VCellClientMain.injector.getInstance(Key.get(String.class, Names.named(DependencyConstants.VCELL_QUARKUS_API_HOST)));
                 // try server connection
                 boolean login = (boolean)hashTable.get("login");
-                boolean isGuest = (boolean)hashTable.get("guest");
+                boolean notSignedIn = (boolean)hashTable.get(NOT_SIGNED_IN);
                 if (login) {
-                    if (!isGuest){
+                    if (!notSignedIn){
                         int numberOfPolls = 0;
                         while(!auth0ConnectionUtils.isVCellIdentityMapped()){
                             if (numberOfPolls==100) {
@@ -146,8 +151,9 @@ public class ClientLogin {
                         Auth0ConnectionUtils.setShowLoginPopUp(false);
                     }
                     TopLevelWindowManager currWindowManager = (TopLevelWindowManager)hashTable.get("currWindowManager");
-                    ClientServerInfo newClientServerInfo = isGuest ?
-                            VCellClient.createClientServerInfo(clientServerInfo, User.VCELL_GUEST_NAME)
+                    // not signed in: no user name, so the connection asks for no token and has no user (§4.2)
+                    ClientServerInfo newClientServerInfo = notSignedIn ?
+                            VCellClient.createClientServerInfo(clientServerInfo, null)
                             : VCellClient.createClientServerInfo(clientServerInfo, auth0ConnectionUtils.getAuth0MappedUser());
                     VCellClient.getInstance().getRequestManager().connectToServer(currWindowManager, newClientServerInfo);
                 }
