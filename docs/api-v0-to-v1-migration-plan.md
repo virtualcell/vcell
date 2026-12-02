@@ -479,8 +479,10 @@ and low-risk first; keep the old server path until telemetry says it is unused.
 3. **Small v0 fixes** found in the inventory (inv §8): reconcile the guest allowlists, drop dead
    client stubs, fix the dead webapp-ng `/mathmodel` link, bound the event deque. Each independent.
    _Updated 2026-12-03 (lead architect):_ the guest allowlists are partly done (#2388 decided the guest-allowlist
-   difference; the client side goes with anonymous-access step 4). The dead client stubs move to Phase 6. Fixing
-   webapp-ng's `/api/v0/mathmodel` link and bounding the v0 `/events` in-memory deque are in progress in one small PR.
+   difference; the client side goes with anonymous-access step 4). The dead client stubs move to Phase 6. #2399 bounds
+   the v0 `/events` in-memory deque (20,000 events, 24 h; the broadcast kept apart). The webapp-ng `/api/v0/mathmodel`
+   link is left as it is: nothing serves a math model to a plain, unauthenticated link (no v0 route; anonymous v1 model
+   reads return 500, recorded on #2321).
 4. **Correct #2220's table** (v1 SBML/OMEX/BNGL/diagram downloads are 501 stubs). _Closed 2026-12-03: overtaken by
    the anonymous-access design (#2387); a pointer is on issue #2220._
 
