@@ -114,12 +114,12 @@ The options available are:
 
 - **Publish** - models are published by a VCell curator, together with the publication that reports
   them; the desktop does not publish a model itself. **Publish** explains the steps for the selected
-  version and offers to open the **Publications** pages of the VCell website in your browser:
+  version:
 
   1. Make the version public: **Permissions...**, then **Public**.
   2. Archive the version: **Archive** (this cannot be undone).
-  3. Ask a VCell curator to publish it with its publication, on the Publications pages of the VCell
-     website.
+  3. Contact VCell support (vcell_support@uchc.edu, or **Help > Contact VCell Support**) with the
+     publication's reference and the model's ID, and ask for it to be published.
 
   A curator can publish only versions that are both public and archived. Once published, the model
   is listed in the **Published** folder and on the VCell "Published Models" web page, and its
