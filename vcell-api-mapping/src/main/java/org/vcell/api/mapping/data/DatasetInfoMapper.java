@@ -29,6 +29,13 @@ import cbit.vcell.solvers.CartesianMesh;
  */
 public final class DatasetInfoMapper {
 
+    /**
+     * The results formats indexed by a mesh, whose {@code DatasetInfo} carries the spatial fields ({@link #withMesh}):
+     * finite volume (field data included), Chombo and moving boundary. COMSOL (dead) and non-spatial results have none.
+     */
+    public static final java.util.Set<ResultsFormat> MESH_FORMATS = java.util.Collections.unmodifiableSet(
+            java.util.EnumSet.of(ResultsFormat.FINITE_VOLUME, ResultsFormat.CHOMBO, ResultsFormat.MOVING_BOUNDARY));
+
     private DatasetInfoMapper() {
     }
 

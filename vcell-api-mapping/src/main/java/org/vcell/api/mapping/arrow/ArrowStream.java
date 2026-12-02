@@ -326,6 +326,11 @@ public final class ArrowStream {
         return new Field(column, FieldType.nullable(new ArrowType.FloatingPoint(FloatingPointPrecision.DOUBLE)), null);
     }
 
+    /** A non-nullable int32 column (an element table's index columns, docs/api-v2-field-values-mesh-design.md §2.3). */
+    public static Field int32Field(String column) {
+        return new Field(column, FieldType.notNullable(new ArrowType.Int(32, true)), null);
+    }
+
     // ------------------------------------------------------------------ reading
 
     /**

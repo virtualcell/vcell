@@ -81,6 +81,13 @@ public record Capabilities(
      */
     public static final String FEATURE_DATA_DATASET_INFO = "data.dataset-info";
 
+    /**
+     * {@code GET …/jobs/{jobIndex}/meshes/{meshId}} with its {@code volume-elements} and {@code membrane-elements}
+     * tables, and the spatial fields of {@code info}: a dataset's mesh (area {@code data};
+     * docs/api-v2-field-values-mesh-design.md §2.1 #4-#6, FM-17, §9 step 5).
+     */
+    public static final String FEATURE_DATA_MESH = "data.mesh";
+
     /** True if this server serves the given area. */
     public boolean servesArea(String area) {
         return areas != null && areas.contains(area);
