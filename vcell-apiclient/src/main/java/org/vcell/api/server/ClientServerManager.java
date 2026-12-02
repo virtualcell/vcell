@@ -37,6 +37,7 @@ import org.vcell.util.document.VCellSoftwareVersion.VCellSite;
 
 import java.io.IOException;
 import java.net.URL;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Insert the type's description here.
@@ -236,10 +237,12 @@ public ClientServerManager(VCellConnectionFactory vcellConnectionFactory, Client
 	this.auth0ConnectionUtils = auth0ConnectionUtils;
 	if (vcellConnectionFactory instanceof RemoteProxyVCellConnectionFactory remote) {
 		// a signed-in session whose /api/v2 calls are refused (401, or a refused token refresh) has lost its sign-in:
-		// the user is told once, on a thread of its own (the failing call may be the status poll, or a dialog's task)
+		// the user is told once, on a thread of its own (the failing call may be the status poll, or a dialog's task),
+		// for the connection it was lost on
 		watchSignIn(remote.getVCellApiClient().getSignInWatch(), () -> {
+			long generation = connectionGeneration.get();
 			Thread t = new Thread(() -> signInLost(defaultInteractiveContextProvider == null ? null
-					: defaultInteractiveContextProvider.getInteractiveContext()), "vcell-sign-in-lost");
+					: defaultInteractiveContextProvider.getInteractiveContext(), generation), "vcell-sign-in-lost");
 			t.setDaemon(true);
 			t.start();
 		});
@@ -248,6 +251,21 @@ public ClientServerManager(VCellConnectionFactory vcellConnectionFactory, Client
 
 /** The watch on the session's sign-in (null for a local connection). */
 private SignInWatch signInWatch = null;
+
+/**
+ * Serializes the connection's changes: a connect or reconnect ({@link #changeConnection}, with the polling it starts)
+ * and a lost sign-in's disconnect ({@link #signInLost}), which runs on a thread of its own. Never taken on the EDT,
+ * and never held while a lost sign-in's dialog is up.
+ */
+private final Object connectionChangeLock = new Object();
+
+/** Counts the connections made and dropped: a sign-in lost on one connection never disconnects a later one. */
+private final AtomicLong connectionGeneration = new AtomicLong();
+
+/** Tests: the current connection's count. */
+long connectionGeneration() {
+	return connectionGeneration.get();
+}
 
 /** Listens to this watch (production: the API client's; tests: their own). */
 void watchSignIn(SignInWatch watch, Runnable onLost) {
@@ -279,9 +297,25 @@ public static final String SIGN_IN_LOST_MESSAGE = "Your VCell sign-in has expire
  * once per sign-in, so this neither loops nor repeats.
  */
 void signInLost(InteractiveClientServerContext requester) {
-	lg.warn("the session's sign-in was lost; disconnecting and asking the user to log in again");
-	getAsynchMessageManager().stopPolling();
-	cleanup();
+	signInLost(requester, connectionGeneration.get());
+}
+
+/**
+ * As {@link #signInLost(InteractiveClientServerContext)}, for the connection {@code generation} counted: serialized
+ * with {@link #changeConnection}, so a connect in progress is not undone half-way, and a sign-in lost on a connection
+ * that has since been replaced (a new login) or dropped changes nothing.
+ */
+void signInLost(InteractiveClientServerContext requester, long generation) {
+	synchronized (connectionChangeLock) {
+		if (generation != connectionGeneration.get()) {
+			lg.info("a sign-in was lost on a connection that has since been replaced or dropped; nothing to do");
+			return;
+		}
+		lg.warn("the session's sign-in was lost; disconnecting and asking the user to log in again");
+		getAsynchMessageManager().stopPolling();
+		cleanup();
+	}
+	// outside the lock: the dialog waits for the user
 	if (requester != null) {
 		requester.showWarningDialog(SIGN_IN_LOST_MESSAGE);
 	}
@@ -292,6 +326,13 @@ void signInLost(InteractiveClientServerContext requester) {
  * Creation date: (5/12/2004 4:48:13 PM)
  */
 void changeConnection(InteractiveClientServerContext requester, VCellConnection newVCellConnection) {
+	synchronized (connectionChangeLock) {
+		connectionGeneration.incrementAndGet();
+		changeConnectionSerialized(requester, newVCellConnection);
+	}
+}
+
+private void changeConnectionSerialized(InteractiveClientServerContext requester, VCellConnection newVCellConnection) {
 	VCellThreadChecker.checkRemoteInvocation();
 
 	VCellConnection lastVCellConnection = getVcellConnection();
@@ -352,6 +393,7 @@ void loadPreferences(InteractiveClientServerContext requester) {
  * @return int
  */
 public void cleanup() {
+	connectionGeneration.incrementAndGet();
 	// logged out: no reconnecting, which would log the user back in
 	if (reconnector != null) reconnector.stop();
 	setVcellConnection(null);
@@ -468,11 +510,13 @@ public void connect(InteractiveClientServerContext requester) {
 
 	// get new server connection
 	VCellConnection newVCellConnection = connectToServer(requester,true);
-	// update managers, status, etc.
-	changeConnection(requester, newVCellConnection);
-	if (fieldConnectionStatus.getStatus() == ConnectionStatus.CONNECTED) {
-		//start polling if haven't already
-		asynchMessageManager.startPolling();
+	// update managers, status, etc.; a lost sign-in waits until the polling is started, then stops it
+	synchronized (connectionChangeLock) {
+		changeConnection(requester, newVCellConnection);
+		if (fieldConnectionStatus.getStatus() == ConnectionStatus.CONNECTED) {
+			//start polling if haven't already
+			asynchMessageManager.startPolling();
+		}
 	}
 }
 
@@ -880,9 +924,11 @@ void reconnect() {
 		InteractiveClientServerContext requester = defaultInteractiveContextProvider.getInteractiveContext();
 		VCellConnection connection = connectToServer(requester,false);
 		if (connection != null) { //success
-			changeConnection(requester,connection);
-			rc.stop();
-			asynchMessageManager.startPolling();
+			synchronized (connectionChangeLock) {
+				changeConnection(requester,connection);
+				rc.stop();
+				asynchMessageManager.startPolling();
+			}
 			//
 			// Only once the reconnect has succeeded -- a failed attempt says nothing about
 			// the server's version, and this check makes an HTTP call of its own that the
