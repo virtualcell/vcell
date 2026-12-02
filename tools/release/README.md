@@ -15,6 +15,7 @@ be able to disappear underneath it.
 | `watch-regression.sh <sha> [--dispatch]` | wait for `regression.yml` to pass on exactly that commit |
 | `release-and-deploy.sh <version> <site> <notes>` | regression → tag → CI-full (`tag-and-push` gate) → `site_deploy` |
 | `verify-deploy.sh <version> <site>` | fluxcd commit, image tags, pod readiness, node placement, site HTTP |
+| `send-broadcast.sh <namespace> "<text>"\|clear` | send one broadcast message to every running desktop on a site, or clear it (prod needs the lead architect's permission) |
 
 All take `REPO` from the environment (default `virtualcell/vcell`), and
 `verify-deploy.sh` takes `LOKI_KUBECONFIG` (default `~/.kube/kubeconfig_vxrails.yaml`).
