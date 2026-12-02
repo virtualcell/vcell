@@ -578,7 +578,7 @@ Each step is one PR. Sizes are rough, hand-written lines excluding generated cli
 | # | PR | Contents | Size |
 |---|---|---|---|
 | 1 | Characterize | §7.1: `DataServerAnswers` extended to D5, D13, D15, D21-D23 with new fixtures; the payload harness as a test; the gated dev counts (mesh sizes, families). The counts are recorded here before step 6 | ~500 |
-| 2 | Arrow plumbing | Arrow dependencies (FM-16), a JAX-RS writer for `application/vnd.apache.arrow.stream` with streaming batches, compression media types, `too-large` in the catalogue and `ProblemMapper`, the spec's binary-response declaration (and a Spectral rule that every Arrow response also offers JSON), `--add-opens` in the image; a spike endpoint in tests only | ~400 |
+| 2 | Arrow plumbing | Arrow dependencies (FM-16), a JAX-RS writer for `application/vnd.apache.arrow.stream` with streaming batches, compression media types, `too-large` in the catalogue and `ProblemMapper`, the spec's binary-response declaration (and a Spectral rule that every Arrow response also offers JSON), `--add-opens` in the image; a spike endpoint in tests only. _PR #2379: the encoder is in vcell-api-mapping (FM-16 amended), the writer a thin adapter in vcell-rest; `--add-opens` also in the desktop launchers_ | ~400 |
 | 3 | DTOs and mappers | §2.2 records; `DatasetInfo` additions; mappers `CartesianMesh` ↔ DTO (a vcell-core factory), `SimDataBlock` ↔ field, `ParticleDataBlock`; round-trip tests | ~700 |
 | 4 | Data store | field reads on the workers, byte reservations and limits (§4.3), the field cache and DSI flag (§5.1), versions (§5.2), Chombo sentinel → missing, FM-5 domain masking | ~600 |
 | 5 | Mesh | #4-#6 and `info`'s additions; access, error, 304, equivalence tests; `data.mesh` | ~600 |
