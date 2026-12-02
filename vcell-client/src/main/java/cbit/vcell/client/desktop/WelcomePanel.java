@@ -223,6 +223,7 @@ public class WelcomePanel extends JPanel {
 		});
 		// a login that failed to connect offers the choices again, to try once more
 		this.loggedOut = ConnectionStatus.NOT_CONNECTED == state || ConnectionStatus.DISCONNECTED == state && !reconnecting;
+		boolean wasNotSignedIn = this.notSignedIn;
 		if (ConnectionStatus.CONNECTED == state) this.notSignedIn = !signedIn; // and while reconnecting
 		if (this.loggedOut) this.notSignedIn = false;
 		// not signed in, or offline: the way to sign in, in view for as long as that lasts; it says why itself
@@ -234,7 +235,10 @@ public class WelcomePanel extends JPanel {
 		this.showAccountCard(this.loggedOut && !this.loginOptionsDismissed ? LOGIN_OPTIONS : ACCOUNT_STATUS);
 		this.suggestNextStep(); // the sign-in control comes and goes with the card unchanged
 		DocumentManager current = ConnectionStatus.CONNECTED == state ? documentManager : reconnecting ? this.documentManager : null;
-		if (current != this.documentManager) { // status updates come often; only a new login changes the lists
+		// signing in from a session that was not signed in keeps the session's document manager: the lists (and Recent
+		// Models) follow the change of identity all the same
+		boolean identityChanged = ConnectionStatus.CONNECTED == state && null != current && wasNotSignedIn != this.notSignedIn;
+		if (current != this.documentManager || identityChanged) { // status updates come often; only a new login changes the lists
 			this.documentManager = current;
 			this.bioModelLoader.clear();
 			this.recentModels.setDocumentManager(current);

@@ -161,6 +161,37 @@ public class WelcomeSignInTest {
 	}
 
 	@Test
+	public void signingInFromNotSignedInBringsRecentModelsBack() throws Exception {
+		Object[] w = this.welcome();
+		WelcomePanel panel = (WelcomePanel) w[0];
+		javax.swing.JTabbedPane tabs = find(panel, javax.swing.JTabbedPane.class, "WelcomeModelTabs");
+		// one session, one document manager: signing in changes its identity, not the manager (AA-11)
+		boolean[] signedIn = {false};
+		User[] user = {null};
+		DocumentManager session = (DocumentManager) Proxy.newProxyInstance(DocumentManager.class.getClassLoader(), new Class<?>[] {DocumentManager.class},
+				(proxy, method, args) -> switch (method.getName()) {
+					case "getUser" -> user[0];
+					case "isSignedIn" -> signedIn[0];
+					case "getBioModelInfos" -> new org.vcell.util.document.BioModelInfo[0];
+					case "getMathModelInfos" -> new org.vcell.util.document.MathModelInfo[0];
+					case "getGeometryInfos" -> new cbit.vcell.geometry.GeometryInfo[0];
+					case "addDatabaseListener", "removeDatabaseListener" -> null;
+					case "hashCode" -> System.identityHashCode(proxy);
+					case "equals" -> proxy == args[0];
+					default -> throw new UnsupportedOperationException(method.getName());
+				});
+
+		onEdt(() -> { panel.updateConnectionStatus(status(ConnectionStatus.CONNECTED, null), session); return null; });
+		assertEquals(-1, (int) onEdt(() -> tabs.indexOfTab("Recent Models")), "not signed in: no Recent Models");
+
+		onEdt(() -> { panel.updateConnectionStatus(status(ConnectionStatus.INITIALIZING, null), session); return null; });
+		signedIn[0] = true;
+		user[0] = new User("me", new KeyValue("1"));
+		onEdt(() -> { panel.updateConnectionStatus(status(ConnectionStatus.CONNECTED, "me"), session); return null; });
+		assertEquals(0, (int) onEdt(() -> tabs.indexOfTab("Recent Models")), "signed in on the same session: Recent Models, first");
+	}
+
+	@Test
 	public void offlineAfterContinuingOffersToSignIn() throws Exception {
 		Object[] w = this.welcome();
 		WelcomePanel panel = (WelcomePanel) w[0];
