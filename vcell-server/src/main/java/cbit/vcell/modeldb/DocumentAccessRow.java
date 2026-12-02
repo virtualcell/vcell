@@ -74,8 +74,10 @@ public final class DocumentAccessRow {
 	 * cancel (which did not stop an Oracle lock wait in testing):
 	 * <ul>
 	 *   <li>Oracle: {@code FOR UPDATE WAIT <lockWaitSeconds>} (ORA-30006 when it expires);</li>
-	 *   <li>PostgreSQL: {@code lock_timeout} set for the rest of the transaction ({@code set_config(…, true)}, a bind
-	 *       parameter), so every later statement of the transaction is limited too (SQLState 55P03).</li>
+	 *   <li>PostgreSQL: {@code FOR NO KEY UPDATE} (it excludes every writer of the row, but not the {@code FOR KEY SHARE}
+	 *       a child-row insert takes), with {@code lock_timeout} set for the rest of the transaction
+	 *       ({@code set_config(…, true)}, a bind parameter), so every later statement of the transaction is limited too
+	 *       (SQLState 55P03).</li>
 	 * </ul>
 	 * {@code DbDriver.isLockTimeout} recognizes both. The caller's connection must not be in auto-commit mode.
 	 *
@@ -99,7 +101,10 @@ public final class DocumentAccessRow {
 					ps.setString(1, lockWaitSeconds + "s");
 					ps.executeQuery().close();
 				}
-				return sql(type) + " FOR UPDATE";
+				// FOR NO KEY UPDATE, not FOR UPDATE: it still excludes every other writer of the row, but not the FOR KEY
+				// SHARE that inserting a child row takes (a cached VCML row of this version, a new version whose
+				// versionPRef is this one), so a concurrent cache write or save neither waits for nor deadlocks with it
+				return sql(type) + " FOR NO KEY UPDATE";
 			default:
 				throw new IllegalArgumentException("unexpected database syntax " + syntax);
 		}

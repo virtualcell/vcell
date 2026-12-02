@@ -2805,6 +2805,19 @@ public abstract class DbDriver {
     }
 
     /**
+     * True for a deadlock the database broke by failing this transaction: PostgreSQL SQLState {@code 40P01}, Oracle
+     * ORA-00060. Transient: the caller may retry.
+     */
+    public static boolean isDeadlock(SQLException e){
+        for(Throwable t = e; t != null; t = t.getCause()){
+            if(t instanceof SQLException se && ("40P01".equals(se.getSQLState()) || se.getErrorCode() == 60)){
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * True for the error a database gives when a row-lock wait reaches its server-side limit
      * ({@link DocumentAccessRow#readForUpdate}): Oracle ORA-30006 ({@code FOR UPDATE WAIT n} expired) or ORA-00054
      * ({@code NOWAIT}); PostgreSQL SQLState {@code 55P03} ({@code lock_not_available}, {@code lock_timeout}).

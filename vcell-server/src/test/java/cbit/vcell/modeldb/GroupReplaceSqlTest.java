@@ -1,6 +1,7 @@
 package cbit.vcell.modeldb;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -140,7 +141,8 @@ public class GroupReplaceSqlTest {
 				stmt.executeUpdate("CREATE TABLE " + table + " (id " + keyType + " PRIMARY KEY, ownerRef " + keyType
 						+ " NOT NULL, privacy " + keyType + " NOT NULL, versionFlag " + keyType + " NOT NULL)");
 			}
-			stmt.executeUpdate("CREATE TABLE vc_biomodelxml (id " + keyType + " PRIMARY KEY, biomodelRef " + keyType + " NOT NULL)");
+			stmt.executeUpdate("CREATE TABLE vc_biomodelxml (id " + keyType + " PRIMARY KEY, biomodelRef " + keyType
+					+ " NOT NULL REFERENCES vc_biomodel(id) ON DELETE CASCADE)");   // as init.sql: inserting a row locks its version (KEY SHARE)
 			stmt.executeUpdate("CREATE TABLE vc_mathmodelxml (id " + keyType + " PRIMARY KEY, mathmodelRef " + keyType + " NOT NULL)");
 		}
 		for (User u : List.of(OWNER, OTHER_OWNER, U1, U2, HIDDEN, P, Q)) {
@@ -197,6 +199,33 @@ public class GroupReplaceSqlTest {
 		con.rollback();
 		assertThrows(IllegalArgumentException.class,
 				() -> DocumentAccessRow.readForUpdate(con, syntax, VersionableType.BioModelMetaData, new KeyValue("40"), 0));
+
+		// a child-row insert in another transaction (a cached VCML row of the version: on PostgreSQL it takes FOR KEY
+		// SHARE on the version's row) does not block the locking read, which on PostgreSQL is FOR NO KEY UPDATE
+		try (PreparedStatement ps = con.prepareStatement("DELETE FROM vc_biomodelxml WHERE biomodelRef = ?")) {
+			ps.setLong(1, 40);
+			ps.executeUpdate();
+		}
+		con.commit();
+		try (PreparedStatement ps = other.prepareStatement("INSERT INTO vc_biomodelxml VALUES (?, ?)")) {
+			ps.setLong(1, 990040);
+			ps.setLong(2, 40);
+			assertEquals(1, ps.executeUpdate());
+		}
+		try {
+			assertEquals(PRIVATE.longValue(), DocumentAccessRow.readForUpdate(con, syntax, VersionableType.BioModelMetaData,
+					new KeyValue("40"), 1).privacy().longValue(), "a concurrent child-row insert does not block the locking read");
+			con.rollback();
+		} finally {
+			other.rollback();
+		}
+
+		// a deadlock the database broke is recognized (the service answers it 503), and is not a lock timeout
+		assertTrue(DbDriver.isDeadlock(new SQLException("deadlock detected", "40P01")));
+		assertTrue(DbDriver.isDeadlock(new SQLException("ORA-00060: deadlock detected", "61000", 60)));
+		assertTrue(DbDriver.isDeadlock(new SQLException("wrapped", "XX000", 0, new SQLException("deadlock detected", "40P01"))));
+		assertFalse(DbDriver.isDeadlock(new SQLException("lock timeout", "55P03")));
+		assertFalse(DbDriver.isLockTimeout(new SQLException("deadlock detected", "40P01")));
 	}
 
 	/** New groups with RPC's rows and hash; an exact member set reused, an equal hash with other members not; unchanged writes nothing. */
