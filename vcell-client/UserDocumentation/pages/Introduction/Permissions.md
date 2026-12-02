@@ -41,7 +41,7 @@ On current servers, the whole setting in the dialog is applied as one change, or
   nothing, and opens the dialog again showing the current permissions, so you can make your change
   again.
 - If no user is left in the list of a shared model (or you choose **Private** for it), VCell asks
-  before making it private, since everyone it was shared with loses access.
+  before making it private, since everyone it was shared with loses access (within a minute).
 - If the server is busy with another change of the same model, VCell asks you to try again in a
   moment; nothing was changed.
 - If the change was made but the model list could not be updated, VCell says so; use

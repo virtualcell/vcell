@@ -92,8 +92,10 @@ import java.util.concurrent.TimeUnit;
  *
  * <h2>Cache</h2>
  * Decisions, and whether a caller is an admin, are cached per (caller, object) for {@link #DEFAULT_TTL}, at most
- * {@link #DEFAULT_MAX_ENTRIES} entries, invalidated by time only: revoking a share, unpublishing or removing an admin
- * takes effect within the TTL. A database failure is thrown, never cached and never turned into a decision.
+ * {@link #DEFAULT_MAX_ENTRIES} entries, invalidated by time: revoking a share, unpublishing or removing an admin
+ * takes effect within the TTL. A change of a version's access made through this process ({@code PUT …/access}) also
+ * calls {@link #accessChanged}, so it takes effect at once here; other processes (other vcell-rest pods) keep their
+ * cached decisions for up to the TTL. A database failure is thrown, never cached and never turned into a decision.
  */
 public class AccessPolicy {
 	private static final Logger lg = LogManager.getLogger(AccessPolicy.class);
@@ -102,7 +104,13 @@ public class AccessPolicy {
 	public static final long DEFAULT_MAX_ENTRIES = 10_000;
 
 	private enum Kind { RESULTS, BIOMODEL, MATHMODEL, GEOMETRY, IMAGE, FIELD_DATA, ADMIN,
-		SIMULATION_EXISTS, BIOMODEL_EXISTS, MATHMODEL_EXISTS, GEOMETRY_EXISTS, IMAGE_EXISTS, FIELD_DATA_EXISTS }
+		SIMULATION_EXISTS, BIOMODEL_EXISTS, MATHMODEL_EXISTS, GEOMETRY_EXISTS, IMAGE_EXISTS, FIELD_DATA_EXISTS;
+
+		/** Decisions that can reach through another object's access: a document version, or a geometry's own. */
+		boolean reachesThroughOthers() {
+			return this == RESULTS || this == GEOMETRY || this == IMAGE;
+		}
+	}
 
 	/** {@code caller} is null for anonymous and for the *_EXISTS kinds (admin reads); {@code object} is null for {@link Kind#ADMIN}. */
 	private record Key(Kind kind, KeyValue caller, KeyValue object) { }
@@ -122,6 +130,23 @@ public class AccessPolicy {
 				.maximumSize(maxEntries)
 				.ticker(ticker)
 				.build();
+	}
+
+	/**
+	 * Forgets, in this process, the cached decisions that a change of the access of version {@code objectKey} (a
+	 * BioModel, MathModel, geometry or image) can change, so the change takes effect here at once rather than within
+	 * the TTL. Called after the change commits. That is every decision about the object itself, for any caller, and
+	 * every decision that can reach through another object's access (results through the documents that link the
+	 * simulation, a geometry through those documents, an image through those and its geometries): which of those reach
+	 * through {@code objectKey} is not known here, and an access change is rare, so they are all forgotten. Admin
+	 * status and the existence checks of admin reads do not depend on access and stay.
+	 *
+	 * <p>Other processes keep their decisions until the TTL. A decision being computed concurrently, from a read made
+	 * before the change committed, can still be stored after this call; it then stands for at most the TTL.
+	 */
+	public void accessChanged(KeyValue objectKey) {
+		Objects.requireNonNull(objectKey, "objectKey");
+		decisions.asMap().keySet().removeIf(k -> objectKey.equals(k.object()) || k.kind().reachesThroughOthers());
 	}
 
 	/**

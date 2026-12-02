@@ -2,6 +2,7 @@ package cbit.vcell.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -41,6 +42,7 @@ public class AccessPermissionsChangeTest {
 
     final List<String> sent = new ArrayList<>();
     final List<String> ui = new ArrayList<>();
+    final List<String> messages = new ArrayList<>();
     boolean oneChange = true;
     boolean confirmAnswer = true;
     Exception failure = null;
@@ -65,6 +67,7 @@ public class AccessPermissionsChangeTest {
         @Override
         public void showError(String message) {
             ui.add("error");
+            messages.add(message);
         }
 
         @Override
@@ -75,6 +78,7 @@ public class AccessPermissionsChangeTest {
         @Override
         public boolean confirm(String message) {
             ui.add("confirm");
+            messages.add(message);
             return confirmAnswer;
         }
 
@@ -162,6 +166,18 @@ public class AccessPermissionsChangeTest {
             accept(read(Visibility.PRIVATE), ACLState.PUBLIC_TYPE);
             assertEquals(List.of("error"), ui, e.getMessage());
         }
+    }
+
+    /**
+     * Round 8, fix 4: the confirmation does not promise more than the server does: other vcell-rest pods can serve the
+     * old access decision for up to a minute.
+     */
+    @Test
+    public void theConfirmationSaysOthersLoseAccessWithinAMinute() throws Exception {
+        DocumentAccessSetting shared = read(Visibility.SHARED, "asmith");
+        accept(shared, ACLState.PRIVATE_TYPE);
+        assertEquals(List.of(AccessPermissionsChange.CONFIRM_PRIVATE), messages);
+        assertTrue(messages.get(0).contains("lose access within a minute"), messages.get(0));
     }
 
     @Test

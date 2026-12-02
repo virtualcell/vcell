@@ -915,6 +915,22 @@ public class DocumentAccessResourceTest {
     }
 
     /**
+     * Round 8, fix 4: revoking a share takes effect at once on the pod that made the change. The member's read is
+     * cached by {@code AccessPolicy} (60 s); the replace forgets this pod's decisions about the version, so the next
+     * read is 404, not the cached allow. (Other pods keep theirs for up to the TTL.)
+     */
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    public void aRevokedShareTakesEffectAtOnceOnThisPod(Kind kind) throws Exception {
+        KeyValue key = document(kind, ADMIN);
+        put(Caller.ALICE, kind, key, body("shared", NAGIOS.getName())).then().statusCode(200);
+        as(Caller.BOB).get(kind.path(key)).then().statusCode(200).body("visibility", equalTo("shared"));   // cached: allowed
+
+        put(Caller.ALICE, kind, key, "{\"visibility\":\"private\"}").then().statusCode(200);
+        assertProblem(as(Caller.BOB).get(kind.path(key)), 404, ProblemType.NOT_FOUND);
+    }
+
+    /**
      * PUTs {@code body} as the owner while another transaction holds the version's row with an uncommitted
      * {@code column = value}; commits that transaction once the PUT's update is waiting for the row lock (PostgreSQL's
      * pg_stat_activity), and returns the PUT's response.

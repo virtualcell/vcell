@@ -335,6 +335,7 @@ public class AccessPolicySqlTest {
 		assertTrue(failures.isEmpty(), label + ": " + failures.size() + " rows wrong:\n  " + String.join("\n  ", failures));
 
 		cacheKeepsADecisionForTheTtlOnly(db);
+		accessChangedForgetsTheDecisionsItCanChange(db);
 		databaseFailureIsThrownAndNotCached(db);
 	}
 
@@ -702,6 +703,49 @@ public class AccessPolicySqlTest {
 		assertTrue(fresh.canReadGeometry(MEMBER, geometryInShared), label + "member, geometry");
 		assertFalse(fresh.canReadGeometry(OTHER, geometryInShared), label + "another caller, same geometry");
 		assertFalse(fresh.canReadImage(ANONYMOUS, imageInShared), label + "anonymous, same image");
+	}
+
+	/**
+	 * Round 8, fix 4: {@link AccessPolicy#accessChanged} (called by vcell-rest after a {@code PUT …/access} commits)
+	 * forgets the changed version's decisions and those that reach through it (results, geometry, image), so a revoked
+	 * share takes effect at once in this process; admin status stays cached.
+	 */
+	private static void accessChangedForgetsTheDecisionsItCanChange(TestConnections db) throws Exception {
+		Ticker frozen = new Ticker() {
+			@Override public long read() { return 0; }
+		};
+		AccessPolicy policy = new AccessPolicy(db, Duration.ofSeconds(60), 100, frozen);
+		KeyValue sharedBioModel = new KeyValue("2002");
+		KeyValue shared = new KeyValue(Integer.toString(S_SHARED));
+		KeyValue geometryInShared = new KeyValue(Integer.toString(G_IN_SHARED_BM));
+		KeyValue imageInShared = new KeyValue(Integer.toString(I_IN_SHARED_BM));
+		String label = db.syntax + ": ";
+
+		assertTrue(policy.canReadBioModel(MEMBER, sharedBioModel), label + "member reads the shared BioModel");
+		assertTrue(policy.canReadResults(MEMBER, shared), label + "and its simulation's results");
+		assertTrue(policy.canReadGeometry(MEMBER, geometryInShared), label + "and its geometry");
+		assertTrue(policy.canReadImage(MEMBER, imageInShared), label + "and its image");
+		assertTrue(policy.isAdmin(ADMIN), label + "admin");
+		try (Connection con = db.open(); Statement stmt = con.createStatement()) {
+			// make the BioModel private, as a PUT …/access does; and remove the admin claim
+			stmt.executeUpdate("UPDATE vc_biomodel SET privacy = 1 WHERE id = 2002");
+			stmt.executeUpdate("DELETE FROM vc_specialusers WHERE userRef = 104");
+		}
+		try {
+			assertTrue(policy.canReadBioModel(MEMBER, sharedBioModel), label + "before accessChanged the cached decision stands");
+			policy.accessChanged(sharedBioModel);
+			assertFalse(policy.canReadBioModel(MEMBER, sharedBioModel), label + "after accessChanged the share is revoked at once");
+			assertFalse(policy.canReadResults(MEMBER, shared), label + "results reached through it too");
+			assertFalse(policy.canReadGeometry(MEMBER, geometryInShared), label + "the geometry reached through it too");
+			assertFalse(policy.canReadImage(MEMBER, imageInShared), label + "the image reached through it too");
+			assertTrue(policy.canReadBioModel(OWNER, sharedBioModel), label + "the owner still reads it");
+			assertTrue(policy.isAdmin(ADMIN), label + "admin status does not depend on a document's access: still cached");
+		} finally {
+			try (Connection con = db.open(); Statement stmt = con.createStatement()) {
+				stmt.executeUpdate("UPDATE vc_biomodel SET privacy = 500 WHERE id = 2002");
+				stmt.executeUpdate("INSERT INTO vc_specialusers VALUES (60, 'admins', 104)");
+			}
+		}
 	}
 
 	/**

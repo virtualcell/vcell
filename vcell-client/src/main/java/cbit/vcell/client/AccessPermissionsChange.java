@@ -45,7 +45,8 @@ public final class AccessPermissionsChange {
     }
 
     static final String CONFIRM_PRIVATE = "No user is left in the list, so this version will become private: only you "
-            + "will be able to open it. Users it was shared with whom the list does not show lose access too.\n\n"
+            + "will be able to open it. The users it was shared with, including any the list does not show, lose access "
+            + "within a minute.\n\n"
             + "Make it private?";
 
     private AccessPermissionsChange() {
