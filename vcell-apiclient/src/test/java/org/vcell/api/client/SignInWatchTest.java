@@ -9,6 +9,7 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -28,6 +29,8 @@ public class SignInWatchTest {
 
     private HttpServer server;
     private final AtomicInteger requests = new AtomicInteger();
+    /** The tokens the server accepts (answered 404, not 401); every other request is answered 401. */
+    private final java.util.Set<String> accepted = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final AtomicInteger told = new AtomicInteger();
     private final SignInWatch watch = new SignInWatch();
 
@@ -37,9 +40,11 @@ public class SignInWatchTest {
         server.createContext("/", exchange -> {
             requests.incrementAndGet();
             exchange.getRequestBody().readAllBytes();
-            byte[] body = "{\"type\":\"/api/problems/not-authenticated\",\"title\":\"t\",\"status\":401}".getBytes(StandardCharsets.UTF_8);
+            String token = exchange.getRequestHeaders().getFirst("Authorization");
+            int status = token != null && accepted.contains(token) ? 404 : 401;
+            byte[] body = ("{\"type\":\"/api/problems/not-authenticated\",\"title\":\"t\",\"status\":" + status + "}").getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/problem+json");
-            exchange.sendResponseHeaders(401, body.length);
+            exchange.sendResponseHeaders(status, body.length);
             try (OutputStream out = exchange.getResponseBody()) {
                 out.write(body);
             }
@@ -67,6 +72,90 @@ public class SignInWatchTest {
         return client;
     }
 
+    /** A signed-in client whose token is {@code token} and whose forced refresh is {@code refresher}. */
+    private SimulationsApi signedIn(AtomicReference<String> token, SignInWatch.Refresher refresher) {
+        ApiClient client = new ApiClient();
+        client.setScheme("http");
+        client.setHost("localhost");
+        client.setPort(server.getAddress().getPort());
+        client.setBasePath("");
+        client.setRequestInterceptor(builder -> builder.header("Authorization", "Bearer " + token.get()));
+        watch.watch(client, true, refresher);
+        return new SimulationsApi(client);
+    }
+
+    /**
+     * Round 9, 2: a single 401 (vcell-rest briefly unable to verify tokens) forces one token refresh; the next request,
+     * with the refreshed token, is answered: the sign-in is not lost.
+     */
+    @Test
+    public void aSingle401ForcesARefreshAndIsNotALostSignIn() {
+        AtomicReference<String> token = new AtomicReference<>("t0");
+        AtomicInteger refreshes = new AtomicInteger();
+        accepted.add("Bearer t1");   // the blip: the server could not verify t0, the one request that carried it
+        SimulationsApi api = signedIn(token, () -> {
+            refreshes.incrementAndGet();
+            token.set("t1");
+            return "t1";
+        });
+        assertEquals(401, assertThrows(ApiException.class, () -> api.getSimulationRunStatus("1001")).getCode(),
+                "the request that got the 401 fails as before");
+        assertEquals(1, refreshes.get(), "one forced refresh");
+        assertEquals(404, assertThrows(ApiException.class, () -> api.getSimulationRunStatus("1001")).getCode());
+        assertEquals(0, told.get(), "not a lost sign-in");
+        assertFalse(watch.isLost());
+    }
+
+    /** Round 9, 2: the next request after a forced refresh is answered 401 too: the sign-in is lost, once. */
+    @Test
+    public void a401AfterAForcedRefreshIsALostSignIn() {
+        AtomicReference<String> token = new AtomicReference<>("t0");
+        AtomicInteger refreshes = new AtomicInteger();
+        SimulationsApi api = signedIn(token, () -> {
+            token.set("t" + refreshes.incrementAndGet());
+            return token.get();
+        });
+        assertThrows(ApiException.class, () -> api.getSimulationRunStatus("1001"));
+        assertEquals(0, told.get(), "one 401 is not yet a lost sign-in");
+        assertThrows(ApiException.class, () -> api.getSimulationRunStatus("1001"));
+        assertEquals(1, told.get(), "the refreshed token refused as well");
+        for (int i = 0; i < 4; i++) {
+            assertThrows(ApiException.class, () -> api.getSimulationRunStatus("1001"));
+        }
+        assertEquals(1, told.get(), "told once");
+        assertEquals(1, refreshes.get(), "no loop of refreshes");
+    }
+
+    /** Round 9, 2: the forced refresh refused: the sign-in is lost at once. */
+    @Test
+    public void a401WhoseForcedRefreshIsRefusedIsALostSignIn() {
+        SimulationsApi api = signedIn(new AtomicReference<>("t0"), () -> {
+            throw new org.vcell.restclient.auth.TokenRefreshRefusedException("the sign-in could not be renewed: invalid_grant");
+        });
+        assertThrows(ApiException.class, () -> api.getSimulationRunStatus("1001"));
+        assertEquals(1, told.get());
+        assertTrue(watch.isLost());
+    }
+
+    /**
+     * Round 9, 2: the 401s of one burst (requests already sent with the old token) force one refresh, not one each; a
+     * forced refresh that fails on the way is not a lost sign-in.
+     */
+    @Test
+    public void aBurstOf401sForcesOneRefresh() {
+        AtomicInteger refreshes = new AtomicInteger();
+        SimulationsApi api = signedIn(new AtomicReference<>("t0"), () -> {
+            refreshes.incrementAndGet();
+            throw new java.io.IOException("connect timed out");
+        });
+        for (int i = 0; i < 5; i++) {
+            assertThrows(ApiException.class, () -> api.getSimulationRunStatus("1001"));
+        }
+        assertEquals(1, refreshes.get(), "one forced refresh for the burst");
+        assertEquals(0, told.get(), "a refresh that could not reach the server is not a lost sign-in");
+    }
+
+    /** A signed-in client that cannot refresh its token (no {@link SignInWatch.Refresher}): a 401 is a lost sign-in. */
     @Test
     public void aSignedInSessionsV2401IsReportedOnceNotPerCall() {
         SimulationsApi api = new SimulationsApi(client(true));
