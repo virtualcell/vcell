@@ -1024,8 +1024,7 @@ private XMLHolder<BioModel> getBioModelXML(KeyValue vKey) throws DataAccessExcep
 			return new XMLHolder<BioModel>(xmlString);
 		}
 	}catch (ObjectNotFoundException e){
-		throw new DataAccessException("BioModel (id=" + vKey + ") does not exist. It either " +
-			"has been deleted or its reference is outdated. Please use menu 'Server->Reconnect' to update document references.");
+		throw new DataAccessException(notFoundMessage("BioModel", vKey));
 	}catch(Exception e){
 		lg.error(e.getMessage(), e);
 		throw FailToLoadDocumentExc.createException(e, vKey, this);
@@ -1209,8 +1208,7 @@ private String getGeometryXML(KeyValue vKey) throws DataAccessException {
 			return xmlString;
 		}
 	}catch (ObjectNotFoundException e){
-		throw new DataAccessException("Geometry (id=" + vKey + ") does not exist. It either " +
-			"has been deleted or its reference is outdated. Please use menu 'Server->Reconnect' to update document references.");
+		throw new DataAccessException(notFoundMessage("Geometry", vKey));
 	}catch(Exception e){
 		lg.error(e.getMessage(), e);
 		throw FailToLoadDocumentExc.createException(e, vKey, this);
@@ -1365,8 +1363,7 @@ private XMLHolder<MathModel> getMathModelXML(KeyValue vKey) throws DataAccessExc
 			return new XMLHolder<MathModel>(xmlString);
 		}
 	}catch (ObjectNotFoundException e){
-		throw new DataAccessException("MathModel (id=" + vKey + ") does not exist. It either " +
-			"has been deleted or its reference is outdated. Please use menu 'Server->Reconnect' to update document references.");
+		throw new DataAccessException(notFoundMessage("MathModel", vKey));
 	}catch(Exception e){
 		lg.error(e.getMessage(), e);
 		throw FailToLoadDocumentExc.createException(e, vKey, this);
@@ -1587,6 +1584,18 @@ public User getUser() {
 
 public boolean isSignedIn() {
 	return sessionManager.isSignedIn();
+}
+
+
+/**
+ * What a document that could not be found is reported as (docs/api-v2-anonymous-access-design.md §4.3): the server
+ * answers "not found" for a document that does not exist and for one the caller may not read alike, so a session that
+ * is not signed in is told that signing in may open it.
+ */
+String notFoundMessage(String kind, KeyValue key) {
+	return kind + " (id=" + key + "): " + (isSignedIn()
+			? "not found, or not shared with you. If it was deleted or its reference is outdated, use Server > Reconnect to update document references."
+			: "not found, or not public. If it was shared with you, sign in to open it.");
 }
 
 
