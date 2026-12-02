@@ -23,6 +23,7 @@ import org.vcell.rest.admin.AdminStatsRestlet;
 import org.vcell.rest.auth.AuthenticationTokenRestlet;
 import org.vcell.rest.auth.BearerTokenVerifier;
 import org.vcell.rest.auth.CookieVerifier;
+import org.vcell.rest.auth.GuestReadOnlyFilter;
 import org.vcell.rest.events.EventsRestlet;
 import org.vcell.rest.events.RestEventService;
 import org.vcell.rest.health.HealthRestlet;
@@ -328,7 +329,9 @@ public class VCellApiApplication extends WadlApplication {
 
 	    rootRouter.attach(PATH_PREFIX+"/"+HEALTH, new HealthRestlet(getContext()));
 
-		rootRouter.attach(PATH_PREFIX+"/"+ N5DATA + "/{" + N5_SIMID + "}/" + N5_EXPORT, new N5ExportRestlet(getContext()));
+		// an export is started by a GET: the guest is refused on this route whatever the method
+		rootRouter.attach(PATH_PREFIX+"/"+ N5DATA + "/{" + N5_SIMID + "}/" + N5_EXPORT, new GuestReadOnlyFilter(getContext(), this,
+				GuestReadOnlyFilter.Mode.REFUSE_GUEST, Set.of(), new N5ExportRestlet(getContext())));
 		rootRouter.attach(PATH_PREFIX+"/" + N5DATA + "/{" + N5_SIMID + "}/" + N5_INFO, new N5GetInfoRestlet(getContext()));
 
 		rootRouter.attach(PATH_PREFIX+"/"+ADMIN+"/"+ADMIN_JOBS, new AdminJobsRestlet(getContext()));
@@ -374,7 +377,11 @@ public class VCellApiApplication extends WadlApplication {
 		cookieAuthenticator.setRedirectQueryName(REDIRECTURL_FORMNAME);
 		cookieAuthenticator.setMaxCookieAge(15*60); // 15 minutes (in units of seconds).
 
-		bearerTokenAuthenticator.setNext(rootRouter);
+		// The guest account is read-only: after authentication, before any route, refuse the guest's writes. The RPC
+		// endpoint is exempt because it authorizes the guest per method itself (RpcRestlet's allowlist).
+		GuestReadOnlyFilter guestReadOnlyFilter = new GuestReadOnlyFilter(getContext(), this,
+				GuestReadOnlyFilter.Mode.REFUSE_GUEST_WRITES, Set.of(PATH_PREFIX+"/"+RPC), rootRouter);
+		bearerTokenAuthenticator.setNext(guestReadOnlyFilter);
 		cookieAuthenticator.setNext(bearerTokenAuthenticator);
 		// One request log line per non-RPC v0 request (the RPC endpoint logs its own "rpc call" line);
 		// the desktop polls /events every 3 s, so those lines are aggregated per client version and window
