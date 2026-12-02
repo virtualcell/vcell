@@ -625,10 +625,19 @@ Phase 4**. It may come back in a later phase, or never be ported. Until then:
 
 ### 4.1 Desktop (D-24)
 
-**Facade.** `LocalUserMetaDbServerMessaging` (vcell-apiclient) switches the methods below to v2, keeping the RPC
-call as fallback until Phase 6.
+> **Superseded in part, 2026-12-02 (plan D-25, the lead architect): the desktop has no RPC fallback.** It never
+> retries a failed v2 call over RPC (not on transport errors, `5xx` or `401`, in any session, signed in or not), and
+> it no longer reads `GET /api/v2/capabilities` to choose between v2 and RPC per group: it uses v2 for #1–#16. RPC
+> stays only for what has no v2 endpoint (the dictionary and the testing framework, below), as its only path.
+> Desktop installers ship in lockstep with the server version, so a desktop never meets a server without these
+> endpoints. The capability check, the per-call read fallback, "Guests" and "Compatibility" below record what was
+> designed and built in step 7 (#2377); the code that removes them comes in a separate PR.
 
-**Capability check (D-16, decided 2026-11-30; plan §3.0).** Once per session the desktop reads
+**Facade.** `LocalUserMetaDbServerMessaging` (vcell-apiclient) switches the methods below to v2, keeping the RPC
+call as fallback until Phase 6 (_superseded 2026-12-02, D-25: no fallback_).
+
+**Capability check (D-16, decided 2026-11-30; plan §3.0).** _Superseded for the desktop 2026-12-02 (D-25): no
+capability check; the groups below stay listed for other clients._ Once per session the desktop reads
 `GET /api/v2/capabilities` (#2297) and uses v2 for a group only if its feature group is listed:
 
 | Feature group | Endpoints | Added by build step |
@@ -641,7 +650,8 @@ call as fallback until Phase 6.
 A missing endpoint, or a group not listed, means RPC for that group for the session. An unknown v2 path answers
 `404`, the same as "no such document" (Phase 5 §4.1), so the facade never infers a missing endpoint from a `404`.
 
-**Rules per call.**
+**Rules per call.** _Amended 2026-12-02 (D-25): no call falls back to RPC. Reads and writes alike report the failure;
+the read rule below is superseded, the write rule and the status mappings stand._
 
 - **Reads** (#9, 13–16) fall back to RPC per call on a transport failure, `5xx` or `401` (a guest); #1 (the access
   read) never falls back (no RPC read carries a tag). A `404` or `403` is final
@@ -667,8 +677,11 @@ A missing endpoint, or a group not listed, means RPC for that group for the sess
 
 **Guests.** A desktop guest calls v2 without a token. #1, #9, #15, #16 answer public documents; the others answer
 `401`, and the guest stays on RPC for them, which refuses them too (none is in the guest allowlist).
+_Superseded 2026-12-02 (D-25): the `401` is reported; the guest does not go to RPC._
 
 **Compatibility.** A new desktop against an older server (prod lags master) finds no feature group and uses RPC.
+(_Superseded 2026-12-02, D-25: a desktop is never deployed against a server older than its own version; lockstep,
+`RELEASING.md`._)
 An old desktop against a new server keeps using RPC, which keeps working (plan §6). The RPC handlers stay until
 telemetry by client version shows no calls (D-24, Phase 7).
 
@@ -725,7 +738,7 @@ telemetry by client version shows no calls (D-24, Phase 7).
 - **Flat references.** `DocumentManager.findReferencingDocuments` answers `cbit.vcell.server.ReferencingDocuments`
   (rows, `hasUnlinkedReferences`, `unreadableCount` summed over the pages). Over v2 it reads every page of #13/#14
   (500 a page; a guard stops after 10,000 pages); a transport failure, `5xx` or `401` on any page reads the whole list
-  over RPC instead, flattened by `ReferencingDocumentMapper.toPage`, the helper the server's rows are checked
+  over RPC instead (_superseded 2026-12-02, D-25: the failure is reported_), flattened by `ReferencingDocumentMapper.toPage`, the helper the server's rows are checked
   against. Both dialogs show the rows newest first. _Defaults:_ the field-data dialog lists one row per application,
   as §7's step 2 allows; when the owner is told of versions it cannot read (`unreadableCount`), the dialogs say how
   many and that they keep the object from being deleted.
@@ -824,7 +837,8 @@ telemetry by client version shows no calls (D-24, Phase 7).
 
 - Java, Python and TypeScript clients regenerated; `mvn compile test-compile -pl vcell-rest -am`; webapp-ng builds.
 - Facade tests mirroring `LocalUserMetaDbServerMessagingPreferencesTest`: v2 path, each feature group missing →
-  RPC, `404` final, per-call fallback on `5xx` for reads only, `If-Match` sent on access writes.
+  RPC, `404` final, per-call fallback on `5xx` for reads only, `If-Match` sent on access writes. (_The feature-group
+  and fallback cases are superseded 2026-12-02 by plan D-25._)
 - The permissions dialog, archive, the Publish menu (it sends no B2 `PUBLISH`; it explains the curator workflow and names VCell support),
   "find models using geometry" and field-data references checked in the running client against dev through the
   debug bridge (`tools/debug-bridge/`).

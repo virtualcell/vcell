@@ -37,9 +37,19 @@ final class StageTimer {
 		lap = now;
 	}
 
+	/**
+	 * Receives every finished request's line, whatever the log level; null in production. For tests, which cannot
+	 * rely on capturing the shared Log4j configuration while other test classes run in parallel.
+	 */
+	static volatile java.util.function.Consumer<String> listener;
+
 	/** Logs the stages, with {@code detail} (e.g. the size of the result) when not null. */
 	void done(String detail) {
 		long total = millis(System.nanoTime() - start);
+		java.util.function.Consumer<String> l = listener;
+		if (l != null) {
+			l.accept(what + " total " + total + " ms: " + stages + (detail == null ? "" : " (" + detail + ")"));
+		}
 		if (total > SLOW_MILLIS ? logger.isWarnEnabled() : logger.isDebugEnabled()) {
 			String line = what + " total " + total + " ms: " + stages + (detail == null ? "" : " (" + detail + ")");
 			if (total > SLOW_MILLIS) {

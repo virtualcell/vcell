@@ -515,15 +515,24 @@ revalidation (§5.1).
 
 **The facade.** `LocalDataSetControllerMessaging` (vcell-apiclient) already holds the `VCellApiClient`. Its
 D1, D2, D3, D14 and D24 methods call `getDatasetInfo` for `VCSimulationDataIdentifier`s, map the result with
-`vcell-api-mapping` (§2.3), and keep the RPC proxy as fallback (removed in Phase 6). D19, D23 and D25 stay on
+`vcell-api-mapping` (§2.3), and keep the RPC proxy as fallback (removed in Phase 6; _superseded 2026-12-02, plan
+D-25: no fallback_). D19, D23 and D25 stay on
 RPC. `MergedDataInfo` identifiers stay on RPC (DM-16); `ExternalDataIdentifier`s move to #2 when it ships. The
 `VCSimulationDataIdentifier` carries the authoritative key (§1.2), which DM-3 accepts.
+
+> **Superseded in part, 2026-12-02 (plan D-25, the lead architect): the desktop has no RPC fallback.** It never
+> retries a failed v2 call over RPC (not on transport errors, `5xx` or `401`, in any session, signed in or not), and
+> it no longer reads `GET /api/v2/capabilities` to choose between v2 and RPC: it uses v2 for every method that has a
+> v2 endpoint. RPC stays only for what has none (D19, D23, D25, merged datasets), as its only path. Desktop
+> installers ship in lockstep with the server version. Items 1, 3 and 5 and "Compatibility" below are superseded
+> where they choose or fall back to RPC; items 2 and 4 stand. Step 7 (§8) is not built, so it is built to D-25.
+> pyvcell keeps its capability check (§5.2).
 
 **How the desktop decides v2 or RPC.** The pilot's rule cannot be reused: an unknown v2 route answers `404
 not-found` on the pilot's servers (`ProblemMapper.forStatus`, `vcell-api-mapping/.../ProblemMapper.java:37-52`),
 the same problem as "no such dataset", and there is no id-free endpoint to probe.
 
-1. **Once per session, the capabilities endpoint decides** (DM-12). D-16 was decided on 2026-11-30 (plan
+1. _Superseded 2026-12-02 (D-25): no capability check; the desktop uses v2._ **Once per session, the capabilities endpoint decides** (DM-12). D-16 was decided on 2026-11-30 (plan
    §3.0): one `GET /api/v2/capabilities`, built before the first desktop step that needs it. The desktop
    reads it once per session. If it lists the `data` area and the feature group `data.dataset-info` (added
    by §8 step 6), the session uses v2 for these methods. Any other answer (an older server, an ingress without the route, a pilot-era
@@ -532,10 +541,10 @@ the same problem as "no such dataset", and there is no id-free endpoint to probe
 2. **A 404 from the data area is final.** `not-found` and `no-results` map to the `DataAccessException` the
    viewers already handle for missing data. The facade never repeats a read over RPC that the v2 access policy
    refused, so both paths give one answer for the same caller.
-3. **Other failures fall back per call** (reads are safe and repeatable; the pilot's rule): transport errors,
+3. _Superseded 2026-12-02 (D-25): no per-call fallback; these failures are reported._ **Other failures fall back per call** (reads are safe and repeatable; the pilot's rule): transport errors,
    `5xx`, `503`. `400` is reported, never retried over RPC.
 4. **`ETag` revalidation** as §4.3; `getDataSetTimes` on a live run sends `If-None-Match`.
-5. **Guests.** A desktop guest calls v2 without a token (the pilot: "a guest without a token gets 401" for an
+5. _Amended 2026-12-02 (D-25): the guest's `401` is reported, never retried over RPC._ **Guests.** A desktop guest calls v2 without a token (the pilot: "a guest without a token gets 401" for an
    authenticated endpoint, `LocalUserMetaDbServerMessaging.java:1002-1004`), so it reads public datasets
    anonymously, and now also sees their functions (D3 is not in today's guest allowlist). Where
    `vcell.api.data.anonymous` is turned off (§2.5; production until D-20) it gets `401` and falls back per call, as the pilot's guest
@@ -543,7 +552,8 @@ the same problem as "no such dataset", and there is no id-free endpoint to probe
    token refresh.
 
 **Compatibility.** A new desktop against an older server finds no `GET /api/v2/capabilities`, or one that
-lacks the `data` area or `data.dataset-info`, and uses RPC as today. An old desktop
+lacks the `data` area or `data.dataset-info`, and uses RPC as today. (_Superseded 2026-12-02, D-25: a desktop is never
+deployed against a server older than its own version; lockstep, `RELEASING.md`._) An old desktop
 against a new server keeps using RPC, which keeps working (plan §6). The RPC handlers stay until telemetry by
 client version shows no calls (D-24, Phase 7).
 
@@ -664,7 +674,8 @@ compared with `info` mapped back by the desktop's mapper:
   builds; pyvcell `make check`.
 - Facade tests mirroring `LocalUserMetaDbServerMessagingPreferencesTest`: v2 path, capability from
   `GET /api/v2/capabilities` (missing endpoint, missing area, missing feature group → RPC), 404 final,
-  per-call fallback on 5xx, `If-None-Match`.
+  per-call fallback on 5xx, `If-None-Match`. (_The capability and fallback cases are superseded 2026-12-02 by plan
+  D-25._)
 - An old-client check (plan §8): a released 8.1 desktop opens results against the new server (RPC).
 
 ---
@@ -686,7 +697,7 @@ compared with `info` mapped back by the desktop's mapper:
 | DM-9 | Storage stall | bounded worker pool + timeout → `503` + `Retry-After` | a hard-mounted NFS stall cannot be interrupted (`c74bd5d23f`); it is transient by construction |
 | DM-10 | How data is reached | in-process `DataSetControllerImpl` in pods serving the data area | already done by the exporter and `FieldDataService`; no JMS from vcell-rest |
 | DM-11 | Gate | `@PreMatching` filter; refused area → `404 about:blank` + `WARN` + counter; `VCell-Api-Areas` on every v2 response | D-22's loud failure; the header serves operations (clients use `/api/v2/capabilities`, DM-12) |
-| DM-12 | Desktop capability | D-16's `GET /api/v2/capabilities`, once per session (D-16 decided 2026-11-30); the `VCell-Api-Areas` header stays for operations only | one mechanism for every desktop facade; a v2 `404` is ambiguous on pilot servers |
+| DM-12 | Desktop capability | D-16's `GET /api/v2/capabilities`, once per session (D-16 decided 2026-11-30); the `VCell-Api-Areas` header stays for operations only. _Superseded for the desktop 2026-12-02 by plan D-25: no capability check; pyvcell keeps it_ | one mechanism for every desktop facade; a v2 `404` is ambiguous on pilot servers |
 | DM-13 | HTTP caching | strong `ETag` from `resultsVersion`; `Cache-Control: private, no-cache`; `304` | revalidation re-checks access; a live run's times change per step |
 | DM-14 | Admin | reads any dataset | support work; matches Phase 5 (#2, #4) |
 | DM-15 | Unlinked login | reads as anonymous | it is a read of possibly public data; no account is needed to read public data |
@@ -752,7 +763,7 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
 | 4 | DTOs and mappers | **Built in #2342**: `org.vcell.api.dto.data`, `no-results` in the catalogue (and `ProblemMapper`: a plain `DataAccessException`, §5.1), `org.vcell.api.mapping.data` (`DatasetInfoMapper`, `DatasetVariableMapper`) with round trips; style guide amendments (§10.3 field data, DM-17; §10.4 for Q-1 (A) with the same-owner condition of §2.8, which #2279 already carried, plus Q-3). No endpoint, so the spec changes only in the `Problem` description. Shape defaults taken: below | ~500 |
 | 5 | Data store | the data-area bean (`DataSetControllerImpl` + `Cachetable`), worker pool, timeout → 503, storage readiness, resolution (§2.7 steps 2-5), the `DatasetInfo` cache. **Built (#2345)**: `org.vcell.restq.v2.data` (`SimulationDataStore`, `SimulationStorage`, `DataStorageWorkers`, `StorageReadiness`, `ResolvedDataset`) and `ServiceUnavailableException` (`Retry-After` on the problem response). No endpoint. Defaults taken, and what was left as is: below | ~600 |
 | 6 | Dataset info endpoint | #1 with access-matrix, error, 304 and equivalence tests; regenerated spec and clients; add the feature group `data.dataset-info` (area `data`) to `/api/v2/capabilities`; the `/api/v2` no-route answer (Phase 5 P5-10: `about:blank` 404 for a path no resource matches, `not-found` kept for missing objects), not built before this step. **Built (#2352)**: `DatasetInfoResource`, P5-10 in `ProblemResponses`; defaults taken: below | ~700 |
-| 7 | Desktop | facade switch for D1, D2, D3, D14, D24; capability via D-16's `GET /api/v2/capabilities` (#2297: the `data` area and `data.dataset-info`); 404 final; ETag revalidation; facade tests; the dev-gated live test of §6.4 (`info` equals RPC; the largest `times` and `variables` counts, DM-21), deferred to this step from step 6 | ~500 |
+| 7 | Desktop | facade switch for D1, D2, D3, D14, D24; capability via D-16's `GET /api/v2/capabilities` (#2297: the `data` area and `data.dataset-info`) (_superseded 2026-12-02, plan D-25: no capability check, no RPC fallback_); 404 final; ETag revalidation; facade tests; the dev-gated live test of §6.4 (`info` equals RPC; the largest `times` and `variables` counts, DM-21), deferred to this step from step 6 | ~500 |
 | 8 | Field-data info | #2 and its tests; `FieldDataWindowManager` through the facade; add the feature group `data.field-data-info` (area `data`) to `/api/v2/capabilities` | ~300 |
 | 9 | pyvcell (its repository) | spec, `get_dataset_info`, `export_n5` with real times, variables and job index | ~200 |
 

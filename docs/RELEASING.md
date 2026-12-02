@@ -225,6 +225,11 @@ plan in [`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5.1
 prod; prod only with the lead architect's explicit permission; prod-line fixes on `vc8.1-prod` and
 master).
 
+**Desktops must not be deployed against a server older than their own version.** Each site's desktop installers
+are built (clientgen) in the same CD run as its server, and the two ship in lockstep. Since 2026-12-02 this is
+load-bearing: the desktop has no RPC fallback and no capability check for `/api/v2` (plan D-25), so a desktop
+installed against an older server would call v2 endpoints that server does not have, and fail.
+
 When a new build is tagged (`MAJOR.MINOR.PATCH.BUILD`), the release
 manager performs the following steps. All steps happen in the `vcell`
 repo unless otherwise noted.

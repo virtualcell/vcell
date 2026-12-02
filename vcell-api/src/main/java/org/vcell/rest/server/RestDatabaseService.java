@@ -73,6 +73,10 @@ public class RestDatabaseService {
 
 	}
 
+	/** A service with no database or messaging behind it, for a test double that overrides what a test calls. */
+	protected RestDatabaseService() {
+	}
+
 	private record CachedRpcCaller(SpecialUser user, long expiresAtMS) {}
 	private static final long RPC_CALLER_CACHE_MS = 60_000;
 	private final ConcurrentHashMap<KeyValue, CachedRpcCaller> rpcCallerCache = new ConcurrentHashMap<>();

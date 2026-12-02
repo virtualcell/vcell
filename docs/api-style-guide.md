@@ -577,7 +577,11 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
   API versions and optional capabilities the server offers, so a new client can fall back against an
   older server (prod lags master). _Built:_ `GET /api/v2/capabilities` (plan D-16) answers the server
   version, the API areas served and the feature groups offered; a group of v2 endpoints adds its identifier
-  there when it is complete.
+  there when it is complete. _Decided 2026-12-02 (plan D-25):_ **the desktop does not use it and has no RPC
+  fallback.** Its installers ship in lockstep with the server version, so it never meets an older server; it never
+  retries a failed v2 call over RPC (transport errors, `5xx`, `401`; every session), and it uses v2 for every feature
+  that has a v2 endpoint. RPC stays only for features with no v2 endpoint yet, as their only path. Clients that
+  release independently of the server, such as pyvcell, and the hosted viewer use this endpoint.
 - **Feature-group identifiers** are `<domain>.<feature>`, lower case, words joined by hyphens. `<domain>` names the
   part of the API the group belongs to: the resource family (the first path segment after `/api/v2/`) when all the
   group's endpoints are under one family (`users.preferences`: `/api/v2/users/me/preferences`; `simulations.runs`:

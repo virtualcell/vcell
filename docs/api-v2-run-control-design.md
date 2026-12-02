@@ -376,7 +376,8 @@ database, never from the request.
   - repeating it while the request is pending answers `202` again;
   - stopping an ended run changes nothing and answers `200` with the run.
 - **Desktop fallback (§4.1):** never retries a start or stop over RPC after an ambiguous failure (timeout,
-  5xx). Only an unambiguous "this server has no v2 run control" switches it to RPC.
+  5xx). Only an unambiguous "this server has no v2 run control" switches it to RPC. _Superseded 2026-12-02 (plan
+  D-25): the desktop has no RPC fallback and no capability check; it never retries any call over RPC._
 
 ### 2.6 Job queries and pagination (D-11)
 
@@ -1049,10 +1050,19 @@ leave open (defaults taken; the lead architect may overturn any):
 
 ### 4.1 Desktop (D-24)
 
+> **Superseded in part, 2026-12-02 (plan D-25, the lead architect): the desktop has no RPC fallback.** The desktop
+> never retries a failed v2 call over RPC (not on transport errors, `5xx` or `401`, in any session, signed in or
+> not), and it no longer reads `GET /api/v2/capabilities` to choose between v2 and RPC: it uses v2 for every feature
+> that has a v2 endpoint. RPC stays only for what has no v2 endpoint yet, as its only path (here: the jobs queries
+> #7 cannot say, and v0 `/events` for what v2 events do not carry). Desktop installers ship in lockstep with the
+> server version, so a desktop never meets a server without these endpoints. Below, the rules marked
+> _superseded_ (the capability check, the per-call fallbacks and the compatibility paragraph) record what was designed and built in 8a and 8b; the code that removes
+> them comes in a separate PR. pyvcell keeps its own capability check (§4.2).
+
 **A new facade in vcell-apiclient.** `LocalSimulationControllerMessaging` lives in vcell-core, which has no
 REST client. A v2-aware `SimulationController` goes in vcell-apiclient next to `LocalUserMetaDbServerMessaging`,
 built by `LocalVCellConnectionMessaging.getSimulationController()` (`:64-70`) with the `VCellApiClient`. It
-keeps the RPC proxy as fallback (removed in Phase 6). The same mappers (`vcell-api-mapping`) turn DTOs back
+keeps the RPC proxy as fallback (removed in Phase 6; _superseded 2026-12-02, D-25: no fallback_). The same mappers (`vcell-api-mapping`) turn DTOs back
 into domain `SimulationStatus` / `SimulationJobStatus` / `SimpleJobStatus`, so callers do not change.
 
 **How the desktop decides v2 or RPC.** The pilot's rule cannot be reused as is.
@@ -1065,7 +1075,7 @@ into domain `SimulationStatus` / `SimulationJobStatus` / `SimpleJobStatus`, so c
 
 So:
 
-1. **Once per session, a capability check** decides v2 or RPC for run control, status, jobs and events
+1. _Superseded 2026-12-02 (D-25): no capability check; v2 always._ **Once per session, a capability check** decides v2 or RPC for run control, status, jobs and events
    together. The desktop reads `GET /api/v2/capabilities` (D-16, #2297). Phase 5 adds its feature group,
    **`simulations.runs`**, there in the PR that completes step 7 (done: §3.8), because Phase 5's endpoints ship in one
    server release (§7). A
@@ -1078,7 +1088,7 @@ So:
    Start answers `202`: the facade returns a "start requested" `SimulationStatus` to `RunSims` at once (the
    desktop already shows a waiting state), and the run's real status follows through events; a `rejected`
    request (#12) is reported like an RPC start failure.
-3. **Status reads may fall back per call** on a transport failure (they are safe and repeatable). `400`
+3. _Superseded 2026-12-02 (D-25): no per-call fallback; the failure is reported._ **Status reads may fall back per call** on a transport failure (they are safe and repeatable). `400`
    and `413` are reported, never retried over RPC (the pilot's rule).
 4. **Events.** The session uses v2 events **or** v0 `/events` plus v1 `/export/status`, never both, so
    nothing is delivered twice. On `410 cursor-expired` the desktop clears `ClientDocumentManager`'s status
@@ -1094,7 +1104,7 @@ So:
 vcell-apiclient's `org.vcell.api.messaging`; built by `LocalVCellConnectionMessaging.getSimulationController()` around
 the RPC `LocalSimulationControllerMessaging`). Rows #1–#6 and #12; jobs (#7) stay on RPC, and events (8b) wait for step 7.
 
-- **The capability check** is made on the facade's first call and holds for the connection: v2 only if
+- _Superseded 2026-12-02 (D-25): no capability check._ **The capability check** is made on the facade's first call and holds for the connection: v2 only if
   `GET /api/v2/capabilities` serves `core` and lists the Phase 5 feature group **`simulations.runs`** (named by the lead
   architect, 2026-12-01; step 7 adds it as `Capabilities.FEATURE_SIMULATIONS_RUNS`, and pyvcell #76 checks the same
   string). A `404` (no endpoint), a list without the group, or no answer at all means RPC for the session. Until step 7
@@ -1114,7 +1124,7 @@ the RPC `LocalSimulationControllerMessaging`). Rows #1–#6 and #12; jobs (#7) s
 - **Status** asks #4 with the key the caller gives and returns the server's answer, whose jobs carry the data simulation
   (`dataSimulationId`); the facade does not resolve a parent itself. Never ran and not visible (`404`) are null, as RPC
   answers for a simulation with no jobs. A transport failure, 5xx or `401` falls back to RPC for that call; other
-  problems are reported.
+  problems are reported. _Superseded 2026-12-02 (D-25): no per-call fallback; every failure is reported._
 - **Problems without an RFC 9457 body** (a proxy's page, an empty answer) name the HTTP status in the user's message
   ("HTTP 502"); no answer at all names what went wrong ("no answer from the server (HttpTimeoutException ...)").
 - **Document-scoped preload** (§4.1 point 5): `ClientDocumentManager.getBioModel`/`getMathModel` read #5/#6 once per
@@ -1177,7 +1187,8 @@ the RPC `LocalSimulationControllerMessaging`). Rows #1–#6 and #12; jobs (#7) s
 `org.vcell.api.server`, called from `AsynchMessageManager`'s existing 3 s poll; the jobs query in
 `SimulationControllerV2Facade.getSimpleJobStatus`). Events (#9, #10) and jobs (#7), behind the same capability decision
 as 8a. Against a server without `simulations.runs` the desktop does exactly what it did before: v0 `/events`, v1
-`/export/status`, RPC jobs. Defaults taken (the lead architect may overturn any):
+`/export/status`, RPC jobs. _Superseded 2026-12-02 (D-25): no capability decision; every session uses v2 events and
+#7._ Defaults taken (the lead architect may overturn any):
 
 - **Where events are read.** In the event poll the desktop already has (`AsynchMessageManager`, every 3 s, its failure
   count deciding reconnects), not on a thread of its own, so one loop keeps the connection's heartbeat and the order of
@@ -1215,7 +1226,7 @@ as 8a. Against a server without `simulations.runs` the desktop does exactly what
   nothing after it is skipped; if that start fails, the next successful start at the head resyncs once more, since the
   events between the resync and that head were not read), and the poll then, before delivering the events after that cursor, has
   `ClientJobManager.resyncSimulationStatuses` read every simulation status the desktop has cached again (#4 per key,
-  through the facade with its per-call RPC fallback), cache it and announce it as a polled status. **Only what changed
+  through the facade with its per-call RPC fallback, _superseded 2026-12-02 by D-25_), cache it and announce it as a polled status. **Only what changed
   in the gap is news** (review of #2365, bug 1, and its second pass): the failure announced is the first failed job
   that the cached status did not already show failed with that task (a simulation that failed before the gap pops up
   nothing; a scan whose job 0 failed before and job 3 in the gap announces job 3), and new data is announced when the
@@ -1259,7 +1270,8 @@ as 8a. Against a server without `simulations.runs` the desktop does exactly what
   compute host, job or task id, start or end time, and the first row. The dialog's own queries always can; anything
   else stays on RPC. States map to `state` (all or none checked means no filter, as RPC adds no condition then), the
   past day/month/year to `submittedFrom`/`submittedTo`, `maxRows` (200) to pages of at most 500 followed by
-  `nextCursor`. A transport failure, 5xx or `401` falls back to RPC for that call; other problems are reported. A row
+  `nextCursor`. A transport failure, 5xx or `401` falls back to RPC for that call; other problems are reported
+  (_superseded 2026-12-02, D-25: no per-call fallback; queries #7 cannot say stay on RPC as their only path_). A row
   in a state this client does not know is left out. The generated client sends `state` as the enum's name
   (`WAITING`); the server reads it in any case (`SimulationJobQueryMapper.stateOf`, `SimulationJobsApiTest`).
 - **Status cache (review round 7).** `ClientDocumentManager.simulationStatusHash` was a `HashMap` written by the
@@ -1280,7 +1292,8 @@ as 8a. Against a server without `simulations.runs` the desktop does exactly what
 **Compatibility with prod.**
 
 - A new desktop against an older server (prod lags master) fails the capability check and uses RPC and
-  v0 as today.
+  v0 as today. _Superseded 2026-12-02 (D-25): a desktop is never deployed against a server older than its own
+  version (lockstep, `RELEASING.md`); there is no capability check._
 - An old desktop against a new server keeps using RPC and v0, which keep working (plan §6).
 - The RPC handlers for S1-S4 stay until telemetry by client version shows no calls (D-24, plan Phase 7).
 - The RPC start and stop handlers in sched use the same shared code as v2 (§4.3), so they get the event
@@ -1414,7 +1427,7 @@ request, and sched carries it out. Built in step 2 (2c #2302 moved v1 and delete
 
 - Java, Python and TypeScript clients regenerated; `mvn compile test-compile -pl vcell-rest -am`; webapp-ng
   builds.
-- The desktop facade's tests mirror `LocalUserMetaDbServerMessagingPreferencesTest`: v2 path, fallback when
+- (_The capability and fallback cases are superseded 2026-12-02 by plan D-25._) The desktop facade's tests mirror `LocalUserMetaDbServerMessagingPreferencesTest`: v2 path, fallback when
   `GET /api/v2/capabilities` is missing or lacks Phase 5's feature group (D-16), no per-call fallback for
   start/stop.
 - pyvcell's `make check` with the regenerated client.
@@ -1451,7 +1464,7 @@ request, and sched carries it out. Built in step 2 (2c #2302 moved v1 and delete
 | P5-19 | Broadcasts | an `Announcement` singleton (#10/#11) plus an event on change | a client starting after 24 h still sees the current message, as v0 does today |
 | P5-20 | Cleanup | Quarkus `@Scheduled` in vcell-rest, 15 min, batched deletes | idempotent, so multiple replicas need no lock |
 | P5-21 | v1 start/stop | ~~decided 2026-11-28: unchanged~~ **revised 2026-11-30: v1 may change; v1 start/stop go through the request table and the copied state machine is deleted** ([`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.8) | the transition is fast and dev-only, so compatibility matters less; pyvcell needs no change because v1 status shows `START_REQUESTED` while a request is pending |
-| P5-22 | Desktop fallback | one capability decision per session for all Phase 5 calls; start/stop never fall back per call | a 404 is ambiguous for id paths (§4.1); a repeated start or stop is not harmless |
+| P5-22 | Desktop fallback | one capability decision per session for all Phase 5 calls; start/stop never fall back per call. _Superseded 2026-12-02 by plan D-25: no capability decision and no RPC fallback for any call_ | a 404 is ambiguous for id paths (§4.1); a repeated start or stop is not harmless |
 | P5-23 | v0 `/events` during transition | sched keeps publishing on JMS; the api pod keeps collecting | released desktops keep working until telemetry retires v0 |
 
 ### 6.2 Questions decided by the lead architect
@@ -1505,6 +1518,7 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
 - **Steps 5–7 reach a server release together, and step 7 adds Phase 5's feature group to
   `/api/v2/capabilities`.** "A server release" here means the prod release (R3, plan §5.1). Dev releases may carry
   built steps before then, hidden because the feature group is not yet in `/capabilities` (default taken 2026-11-30;
-  the lead architect may overturn).
+  the lead architect may overturn). _Since 2026-12-02 (plan D-25) the desktop does not read `/capabilities`, so the
+  group hides endpoints only from clients that check it (pyvcell)._
 - **Step 8 ships to prod only with that server release** (plan §5.1, rule 3).
 - **Retiring v0 `/events` and the S1-S4 handlers** follows plan Phases 7-8, on telemetry.
