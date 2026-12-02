@@ -74,4 +74,7 @@ as `java -cp <that classpath> org.vcell.client.viz.FieldViewerFixtureServer weba
 loopback port. To look at the fixtures by hand, start it the same way and open the
 `http://127.0.0.1:<port>/?sim=<sim>&job=0` it prints.
 
-The tests are not in CI yet. Run them by hand before merging a change to the viewer.
+The browser tests are not in CI. Run them by hand before merging a change to the viewer. The CI job
+`webapp-viewer` (`.github/workflows/ci.yml`, not a required check) runs what needs no browser: `npm test`, the
+grid parity test (it compiles vcell-client's tests and runs `GridGoldenWriter` first), and
+`scripts/check-installer-files.mjs`, which fails when the installer image leaves out a file the page loads.
