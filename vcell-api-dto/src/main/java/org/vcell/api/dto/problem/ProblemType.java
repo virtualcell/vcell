@@ -49,6 +49,13 @@ public enum ProblemType {
      */
     PRECONDITION_FAILED("precondition-failed", "The resource has changed since it was read", 412),
     REQUEST_TOO_LARGE("request-too-large", "The request is over the size limit", 413),
+    /**
+     * The <em>result</em> is over a size limit (distinct from {@link #REQUEST_TOO_LARGE}, a request body over the
+     * limit): the JSON form of a bulk array over its cap, whose {@code detail} names the Arrow media type to ask for
+     * instead, or any form over the hard limit, whose {@code detail} points to an export
+     * (docs/api-v2-field-values-mesh-design.md §2.6, FM-2, FM-12; style guide §2.4 rule 4).
+     */
+    TOO_LARGE("too-large", "The result is over the size limit", 413),
     INTERNAL_ERROR("internal-error", "Unexpected server error", 500),
     SERVICE_UNAVAILABLE("service-unavailable", "A service the server depends on is unavailable", 503),
     /** Client side only: a type this client does not know. Never sent by the server. */
@@ -68,7 +75,7 @@ public enum ProblemType {
             "bad-request (400), validation-failed (400), not-authenticated (401), account-not-linked (403), "
                     + "forbidden (403), not-found (404), no-results (404), simulation-running (409), too-many-jobs (409), "
                     + "wrong-site (409), document-published (409), curation-transition (409), cursor-expired (410), "
-                    + "precondition-failed (412), request-too-large (413), internal-error (500), "
+                    + "precondition-failed (412), request-too-large (413), too-large (413), internal-error (500), "
                     + "service-unavailable (503).";
 
     private final String slug;
