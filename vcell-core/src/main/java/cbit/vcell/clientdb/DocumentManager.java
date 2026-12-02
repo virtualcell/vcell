@@ -29,6 +29,8 @@ import cbit.vcell.numericstest.TestSuiteNew;
 import cbit.vcell.numericstest.TestSuiteOP;
 import cbit.vcell.numericstest.TestSuiteOPResults;
 import cbit.vcell.parser.ExpressionException;
+import cbit.vcell.server.DocumentAccessSetting;
+import cbit.vcell.server.ReferencingDocuments;
 import cbit.vcell.server.SessionManager;
 import cbit.vcell.server.SimulationStatus;
 import cbit.vcell.solver.VCSimulationIdentifier;
@@ -168,6 +170,34 @@ public TestSuiteOPResults doTestSuiteOP(TestSuiteOP tsop) throws DataAccessExcep
  * @param key cbit.sql.KeyValue
  */
 ReferenceQueryResult findReferences(ReferenceQuerySpec sqs) throws DataAccessException;
+
+
+/**
+ * The saved document versions that use a geometry or a field data, as one flat list (what the "Models Using
+ * Geometry" and field-data references dialogs show; docs/api-v2-database-families-design.md §4.1): over /api/v2 when
+ * the server offers it, otherwise RPC's reference graph flattened by the same rule.
+ */
+ReferencingDocuments findReferencingDocuments(ReferenceQuerySpec rqs) throws DataAccessException;
+
+
+/**
+ * The access setting of a version, as the permissions dialog shows it when it opens. Over /api/v2 (the server offers
+ * {@code documents.access}) it is read from the server and carries the read's {@code ETag}; otherwise it is the
+ * version's summary as this session holds it, without a tag.
+ */
+DocumentAccessSetting getAccess(VersionInfo versionInfo) throws DataAccessException;
+
+
+/**
+ * Replaces the access setting of a version with the one the permissions dialog shows when it is accepted
+ * (design §4.1, P4-22). Over /api/v2 it is one change, conditional on the tag of {@link #getAccess}'s read; otherwise
+ * the users to add and remove are changed one at a time over RPC, as the dialog always did. Answers the version's
+ * new summary, which replaces the cached one.
+ *
+ * @throws cbit.vcell.server.AccessChangeRefusedException over /api/v2, when the server refused the change and changed
+ *         nothing (changed elsewhere since the read, published, busy, or an invalid user list)
+ */
+VersionInfo replaceAccess(VersionInfo versionInfo, DocumentAccessSetting requested) throws DataAccessException;
 
 	public void generatePDF(BioModel biomodel, java.io.FileOutputStream fos) throws Exception;
 
