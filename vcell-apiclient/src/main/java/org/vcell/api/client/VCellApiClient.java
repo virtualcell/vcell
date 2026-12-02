@@ -309,6 +309,12 @@ public class VCellApiClient implements AutoCloseable {
 	public UsersAccountsApi getUsersAccountsApi(java.time.Duration readTimeout){return new UsersAccountsApi(withReadTimeout(apiClient, readTimeout));}
 
 	/**
+	 * The shared client with its own read timeout ({@link #withReadTimeout}), for building any generated API class:
+	 * the /api/v2 document calls (docs/api-v2-database-families-design.md §4.1) build theirs from it.
+	 */
+	public ApiClient getApiClient(java.time.Duration readTimeout){return withReadTimeout(apiClient, readTimeout);}
+
+	/**
 	 * The shared client as a generated API class sees it (HTTP client, mapper, base URI, interceptors, so the same
 	 * sign-in and identification headers), but with its own read timeout. A generated API copies these when it is
 	 * built, so the shared client itself is never changed.

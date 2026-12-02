@@ -38,7 +38,11 @@ import cbit.vcell.numericstest.TestSuiteOP;
 import cbit.vcell.numericstest.TestSuiteOPResults;
 import cbit.vcell.parser.ExpressionException;
 import cbit.vcell.publish.ITextWriter;
+import cbit.vcell.server.AccessChangeRefusedException;
+import cbit.vcell.server.ChangedButNotRefreshedException;
+import cbit.vcell.server.DocumentAccessSetting;
 import cbit.vcell.server.DocumentSimulationStatus;
+import cbit.vcell.server.ReferencingDocuments;
 import cbit.vcell.server.SessionManager;
 import cbit.vcell.server.SimulationController;
 import cbit.vcell.server.SimulationStatus;
@@ -285,8 +289,17 @@ private void cacheSimulations(Simulation[] sims) throws DataAccessException{
 
 public void curate(CurateSpec curateSpec) throws DataAccessException{
 	
+	VCDocumentInfo newVCDocumentInfo;
 	try{
-		VCDocumentInfo newVCDocumentInfo = getSessionManager().getUserMetaDbServer().curate(curateSpec);
+		newVCDocumentInfo = getSessionManager().getUserMetaDbServer().curate(curateSpec);
+	}catch(ChangedButNotRefreshedException e){
+		// archived, but the summary could not be read again: drop the cached one so the next read fetches it
+		forgetCachedInfo(curateSpec.getVCDocumentInfo());
+		throw e;
+	}catch(Exception e){
+		throw new DataAccessException(e.getClass().getName()+" "+e.getMessage(), e);
+	}
+	try{
 		
 		xmlHash.remove(curateSpec.getVCDocumentInfo().getVersion().getVersionKey());
 		
@@ -474,6 +487,199 @@ public ReferenceQueryResult findReferences(ReferenceQuerySpec rqs) throws DataAc
 	}catch(Exception e){
 		throw new DataAccessException(e.getClass().getName()+" "+e.getMessage(), e);
 	}
+}
+
+
+public ReferencingDocuments findReferencingDocuments(ReferenceQuerySpec rqs) throws DataAccessException {
+	try{
+		// /api/v2 when the server offers documents.references, RPC's graph flattened otherwise (design §4.1)
+		return getSessionManager().getUserMetaDbServer().listReferencingDocuments(rqs);
+	}catch(RemoteProxyException e){
+		handleRemoteProxyException(e);
+		throw new DataAccessException(e.getMessage(), e);
+	}
+}
+
+
+public DocumentAccessSetting getAccess(VersionInfo versionInfo) throws DataAccessException {
+	try{
+		UserMetaDbServer dbServer = sessionManager.getUserMetaDbServer();
+		if (dbServer.replacesDocumentAccess()){
+			// read from the server with its ETag, which the replace sends back as If-Match (design §2.6, §4.1)
+			return dbServer.getDocumentAccess(versionInfo.getVersionType(), versionInfo.getVersion().getVersionKey());
+		}
+		return DocumentAccessSetting.fromGroupAccess(versionInfo.getVersion().getGroupAccess());
+	}catch(RemoteProxyException e){
+		handleRemoteProxyException(e);
+		throw new DataAccessException(e.getMessage(), e);
+	}
+}
+
+
+public boolean replacesAccessInOneChange() throws DataAccessException {
+	return sessionManager.getUserMetaDbServer().replacesDocumentAccess();
+}
+
+
+public VersionInfo replaceAccess(VersionInfo versionInfo, DocumentAccessSetting read, DocumentAccessSetting requested) throws DataAccessException {
+	UserMetaDbServer dbServer = sessionManager.getUserMetaDbServer();
+	if (!dbServer.replacesDocumentAccess()){
+		return replaceAccessOneChangeAtATime(versionInfo, requested);
+	}
+	KeyValue key = versionInfo.getVersion().getVersionKey();
+	VersionInfo newVersionInfo;
+	try{
+		// never a v2 change without If-Match: a read without a tag (this session's summary, read before a reconnect
+		// switched to v2, or an answer that lost its ETag) is read again, and the change is sent only if the access is
+		// still what the dialog was built from
+		String tag = read == null ? null : read.eTag();
+		if (tag == null){
+			DocumentAccessSetting fresh = dbServer.getDocumentAccess(versionInfo.getVersionType(), key);
+			if (read == null || !fresh.sameAccess(read)){
+				throw new AccessChangeRefusedException(AccessChangeRefusedException.Reason.CHANGED_ELSEWHERE,
+						"The access of " + versionInfo.getVersion().getName() + " is not what this dialog was opened with: it was "
+						+ "changed elsewhere, or the list was out of date. Nothing was changed; the dialog shows the current "
+						+ "access, make your change again.", null);
+			}
+			tag = fresh.eTag();
+		}
+		// one PUT with If-Match (design §4.1, P4-22); a refusal changes nothing and is never repeated over RPC
+		newVersionInfo = dbServer.replaceDocumentAccess(versionInfo.getVersionType(), key, requested.withETag(tag));
+	}catch(ChangedButNotRefreshedException e){
+		forgetCachedInfo(versionInfo);
+		throw e;
+	}catch(RemoteProxyException e){
+		handleRemoteProxyException(e);
+		throw new DataAccessException(e.getMessage(), e);
+	}
+	if (versionInfo instanceof BioModelInfo){
+		bioModelInfoHash.remove(key);
+		bioModelInfoHash.put(newVersionInfo.getVersion().getVersionKey(), (BioModelInfo)newVersionInfo);
+	}else if (versionInfo instanceof MathModelInfo){
+		mathModelInfoHash.remove(key);
+		mathModelInfoHash.put(newVersionInfo.getVersion().getVersionKey(), (MathModelInfo)newVersionInfo);
+	}else if (versionInfo instanceof GeometryInfo){
+		geoInfoHash.remove(key);
+		geoInfoHash.put(newVersionInfo.getVersion().getVersionKey(), (GeometryInfo)newVersionInfo);
+	}else if (versionInfo instanceof VCImageInfo){
+		imgInfoHash.remove(key);
+		imgInfoHash.put(newVersionInfo.getVersion().getVersionKey(), (VCImageInfo)newVersionInfo);
+	}
+	// the cached document carries the access of its read in its <Version>; the server deleted its own cached copy too
+	xmlHash.remove(key);
+	fireDatabaseUpdate(new DatabaseEvent(this, DatabaseEvent.UPDATE, versionInfo, newVersionInfo));
+	return newVersionInfo;
+}
+
+
+/** Drops what this session cached for a version whose summary could not be read again after a change. */
+private void forgetCachedInfo(VersionInfo versionInfo){
+	KeyValue key = versionInfo.getVersion().getVersionKey();
+	bioModelInfoHash.remove(key);
+	mathModelInfoHash.remove(key);
+	geoInfoHash.remove(key);
+	imgInfoHash.remove(key);
+	xmlHash.remove(key);
+}
+
+
+/**
+ * The permissions dialog's change on servers without {@code documents.access}, unchanged from the dialog's own loop
+ * (design §4.1): private or public in one RPC call; a shared list as the users to add, then the users to remove,
+ * compared with the version's normal members, one RPC call each. Failures of single users are collected, and the
+ * rest are still made, as before; their lines are thrown together at the end
+ * ({@link AccessChangeRefusedException.Reason#INVALID}), so the dialog shows them and opens again.
+ */
+private VersionInfo replaceAccessOneChangeAtATime(VersionInfo selectedVersionInfo, DocumentAccessSetting requested) throws DataAccessException {
+	if (requested.visibility() == DocumentAccessSetting.Visibility.PRIVATE){
+		if (selectedVersionInfo instanceof BioModelInfo bmi) {
+			return setGroupPrivate(bmi);
+		} else if (selectedVersionInfo instanceof MathModelInfo mmi) {
+			return setGroupPrivate(mmi);
+		} else if (selectedVersionInfo instanceof GeometryInfo gi) {
+			return setGroupPrivate(gi);
+		} else if (selectedVersionInfo instanceof VCImageInfo vcii) {
+			return setGroupPrivate(vcii);
+		}
+		return selectedVersionInfo;
+	}
+	if (requested.visibility() == DocumentAccessSetting.Visibility.PUBLIC){
+		if (selectedVersionInfo instanceof BioModelInfo bmi) {
+			return setGroupPublic(bmi);
+		} else if (selectedVersionInfo instanceof MathModelInfo mmi) {
+			return setGroupPublic(mmi);
+		} else if (selectedVersionInfo instanceof GeometryInfo gi) {
+			return setGroupPublic(gi);
+		} else if (selectedVersionInfo instanceof VCImageInfo vcii) {
+			return setGroupPublic(vcii);
+		}
+		return selectedVersionInfo;
+	}
+	GroupAccess groupAccess = selectedVersionInfo.getVersion().getGroupAccess();
+	List<String> newGroupAccessNameList = requested.memberNames();
+	List<String> originalGroupAccessNameList = new ArrayList<>();
+	//Turn User[] into String[]
+	if (groupAccess instanceof GroupAccessSome gas) {
+		for (User originalUser : gas.getNormalGroupMembers()) {
+			originalGroupAccessNameList.add(originalUser.getName());
+		}
+	}
+	//Determine users needing adding
+	List<String> needToAddUserList = new ArrayList<>();
+	for (String aclUserName : newGroupAccessNameList) {
+		if (originalGroupAccessNameList.contains(aclUserName)) continue;
+		lg.info("Added user: \"" + aclUserName + "\"");
+		needToAddUserList.add(aclUserName);
+	}
+	//Determine users needing removing
+	List<String> needtoRemoveUserList = new ArrayList<>();
+	for (String originalGroupAccessName : originalGroupAccessNameList) {
+		if (newGroupAccessNameList.contains(originalGroupAccessName)) continue;
+		lg.info("Removed user: \"" + originalGroupAccessName + "\"");
+		needtoRemoveUserList.add(originalGroupAccessName);
+	}
+
+	VersionInfo vInfo = selectedVersionInfo;
+	StringBuilder errorNames = new StringBuilder();
+	//Add Users to Group Access List
+	for (String needToAddUser : needToAddUserList) {
+		try {
+			if (selectedVersionInfo instanceof BioModelInfo bmi) {
+				vInfo = addUserToGroup(bmi, needToAddUser);
+			} else if (selectedVersionInfo instanceof MathModelInfo mmi) {
+				vInfo = addUserToGroup(mmi, needToAddUser);
+			} else if (selectedVersionInfo instanceof GeometryInfo gi) {
+				vInfo = addUserToGroup(gi, needToAddUser);
+			} else if (selectedVersionInfo instanceof VCImageInfo vcii) {
+				vInfo = addUserToGroup(vcii, needToAddUser);
+			}
+		} catch (ObjectNotFoundException e) {
+			errorNames.append("Error changing permissions.\n").append(selectedVersionInfo.getVersionType().getTypeName()).append(" \"").append(selectedVersionInfo.getVersion().getName()).append("\" edition (").append(selectedVersionInfo.getVersion().getDate()).append(")\nnot found, ").append("your model list may be out of date, please go to menu Server->Reconnect to refresh the model list").append("\n");
+			break;
+		} catch (DataAccessException e) {
+			errorNames.append("Error adding user '").append(needToAddUser).append("' : ").append(e.getMessage()).append("\n");
+		}
+	}
+	// Remove users from Group Access List
+	for (String needToRemoveUser : needtoRemoveUserList) {
+		try {
+			if (selectedVersionInfo instanceof BioModelInfo) {
+				vInfo = removeUserFromGroup((BioModelInfo) selectedVersionInfo, needToRemoveUser);
+			} else if (selectedVersionInfo instanceof MathModelInfo) {
+				vInfo = removeUserFromGroup((MathModelInfo) selectedVersionInfo, needToRemoveUser);
+			} else if (selectedVersionInfo instanceof GeometryInfo) {
+				vInfo = removeUserFromGroup((GeometryInfo) selectedVersionInfo, needToRemoveUser);
+			} else if (selectedVersionInfo instanceof VCImageInfo) {
+				vInfo = removeUserFromGroup((VCImageInfo) selectedVersionInfo, needToRemoveUser);
+			}
+		} catch (DataAccessException e) {
+			errorNames.append("Error Removing user '").append(needToRemoveUser).append("'\n  -----").append(e.getMessage()).append("\n");
+		}
+	}
+	if (!errorNames.isEmpty()) {
+		throw new AccessChangeRefusedException(AccessChangeRefusedException.Reason.INVALID, errorNames.toString(), null);
+	}
+	return vInfo;
 }
 
 
