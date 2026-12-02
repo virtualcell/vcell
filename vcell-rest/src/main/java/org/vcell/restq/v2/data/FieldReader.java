@@ -49,7 +49,9 @@ import org.vcell.util.DataAccessException;
  *       over {@code vcell.api.data.json-max-values} too, <b>before the block is read</b>;</li>
  *   <li>the field's version from {@code stat}s of that time's data files (§5.2, FM-14);</li>
  *   <li>the memory reservation ({@link ByteReservations}, §4.3): {@code 503} with {@code Retry-After} at once when the
- *       budget is spent;</li>
+ *       budget is spent; a field whose size the mesh does not give before the read (Chombo and moving boundary
+ *       non-volume kinds) is reserved at its upper bound ({@code field-max-values}), and the reservation shrunk to
+ *       the size read;</li>
  *   <li>the field cache, or storage: a stored variable's block as stored, a stored function evaluated; Chombo's
  *       sentinel and FM-5's outside-the-domain values become missing; the result cached for the next request.</li>
  * </ol>
@@ -227,8 +229,19 @@ public final class FieldReader {
         if (fromCache) {
             int n = field.values.length;
             reservation.resize(reservedBytes(n, sub ? selected : n, sub, form));
-        } else {
+        } else if (sizeKnown) {
             reservation.resize(reservedBytes(whole, selected, sub, form) + evaluationBytes(arguments));
+        } else {
+            // a size not known before the read (Chombo, moving boundary non-volume): the most the read may hold, which
+            // field-max-values bounds (checked after the read), and json-max-values for the JSON form; capped at the
+            // budget, which then refuses with 503 while other reads hold any of it. Shrunk to the size read below.
+            int bound = (int) Math.min(fieldMaxValues, Integer.MAX_VALUE);
+            int selectedBound = sub && selected >= 0 ? selected
+                    : (form == BulkRepresentations.Form.JSON ? (int) Math.min(bound, jsonMaxValues) : bound);
+            reservation.resize(Math.min(reservations.capacity(),
+                    reservedBytes(bound, selectedBound, sub, form) + evaluationBytes(arguments)));
+        }
+        if (!fromCache) {
             // a read its request gave up on (the worker timeout) still caches what it read, within the cache's own
             // budget: the client's retry is then answered from the cache instead of waiting on slow storage again
             Callable<CachedField> load = () -> load(store, id, v, time, mesh, info.format(), whole);
@@ -242,7 +255,8 @@ public final class FieldReader {
             }
         }
         if (!sizeKnown) {
-            // a mesh that does not give the size up front (Chombo, moving boundary): the checks after the read
+            // a mesh that does not give the size up front (Chombo, moving boundary): the checks after the read, which
+            // was reserved at its upper bound
             requireWithinFieldMax(field.values.length);
             selected = sub ? selected : field.values.length;
             requireWithinJsonCap(form, selected);

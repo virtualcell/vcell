@@ -1050,6 +1050,54 @@ public class FieldReaderTest {
         assertEquals(0, small.reservations.reservedBytes());
     }
 
+    /**
+     * Round 9, 5: a field whose size the mesh does not give before the read (Chombo and moving boundary non-volume
+     * kinds) is reserved at its upper bound before the block is read, so the in-flight budget refuses it (503) when
+     * other reads hold too much of it, instead of reading the whole block first; then shrunk to the size read.
+     */
+    @Test
+    public void aFieldOfUnknownSizeIsReservedAtItsUpperBoundBeforeItIsRead() throws Exception {
+        String[] fixture = null;
+        DatasetVariable unknown = null;
+        int n = -1;
+        for (String[] f : List.of(MOVING_BOUNDARY, CHOMBO)) {
+            Rig probe = rig(f);
+            DatasetInfo info = probe.info();
+            CartesianMesh mesh = probe.storage.mesh(probe.id());
+            for (DatasetVariable v : fieldVariables(info, false)) {
+                if (FieldReader.expectedValues(mesh, v.kind()) < 0) {
+                    try (FieldRead read = probe.read(v.name(), 0, null, Form.ARROW)) {
+                        fixture = f;
+                        unknown = v;
+                        n = read.size();
+                    }
+                    break;
+                }
+            }
+            if (unknown != null) {
+                break;
+            }
+        }
+        assertNotNull(unknown, "a fixture has a field of a size not known before the read");
+        long actual = heap(n) + FieldReader.arrowBatchBytes(n, ArrowStream.DEFAULT_BATCH_VALUES);
+        long maxValues = 64L * n;
+        Rig r = new Rig(fixture, BIG, 64L << 20, maxValues, 100_000, ArrowStream.DEFAULT_BATCH_VALUES,
+                Duration.ofSeconds(30), Duration.ofMinutes(5));
+        // other reads hold all of the budget but room for this field as it turns out to be, not for its upper bound
+        ByteReservations.Reservation others = r.reservations.open("other reads");
+        others.resize(BIG - actual - 1024);
+        String name = unknown.name();
+        ServiceUnavailableException e = assertThrows(ServiceUnavailableException.class,
+                () -> r.read(name, 0, null, Form.ARROW));
+        assertEquals(SimulationDataStore.FIELD_RETRY_AFTER_SECONDS, e.retryAfterSeconds());
+        assertEquals(0, r.reader.storageReads(), "refused before the block was read");
+        assertEquals(BIG - actual - 1024, r.reservations.reservedBytes(), "the refused read holds nothing");
+        others.close();
+        try (FieldRead read = r.read(name, 0, null, Form.ARROW)) {
+            assertEquals(actual, read.reservedBytes(), "shrunk to the size read");
+        }
+    }
+
     // ------------------------------------------------------------------ the shared mesh (row 3 (a))
 
     private static final String[] MESH_FIELDS = {"size", "meshRegionInfo", "membraneElements", "subdomainInfo"};
