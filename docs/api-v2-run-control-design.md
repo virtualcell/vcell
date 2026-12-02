@@ -1082,18 +1082,33 @@ leave open (defaults taken; the lead architect may overturn any):
 >   (`404`/`403`) is not shown unavailable until the next reconnect. A job event for such a simulation within the
 >   30 s is skipped, not read for on the shared event-poll thread (a hung status endpoint would stall every event);
 >   the controller's follow of the simulation reads it over v2 at its back-off;
-> - a `401` to a signed-in v2 request, or a token refresh the token endpoint refuses (a `4xx` other than `429` with an
->   OAuth refusal code: Auth0 answers an expired, revoked or reused refresh token with `403 invalid_grant`; or no
->   refresh token), means the sign-in is lost: the desktop disconnects
->   without automatic reconnects and asks once to log in again (`SignInWatch`, `ClientServerManager.signInLost`).
+> - a token refresh the token endpoint refuses (a `4xx` other than `429` with an OAuth refusal code: Auth0 answers an
+>   expired, revoked or reused refresh token with `403 invalid_grant`; or no refresh token) means the sign-in is
+>   lost: the desktop disconnects without automatic reconnects and asks once to log in again (`SignInWatch`,
+>   `ClientServerManager.signInLost`). The refusal is remembered (`AuthApiClient`): later requests fail with it
+>   without sending the refresh token again, until a new sign-in replaces the client. A `401` to a signed-in v2
+>   request is not taken as a lost sign-in on its own (round 9; vcell-rest may briefly fail to verify tokens while it
+>   fetches the provider's keys): it forces one token refresh, and the sign-in is lost only if that refresh is refused
+>   or the next request with the refreshed token is answered `401` too. The `401`s of the same burst force no further
+>   refresh (at most one forced refresh per 30 s), and the request that got the `401` is not retried; it fails as
+>   before. The disconnect runs on a thread of its own, serialized with connects and reconnects, and only for the
+>   connection the loss was seen on, so it neither undoes a connect half-way nor ends a newer login.
 >   Anything else that fails the refresh (no answer, a timeout, a `5xx`, a `429`, a proxy's error page) is transient
 >   and fails only that call. Every successful connect, Server > Reconnect included, re-arms the watch. The token
 >   refresh is single-flight, has a 10 s connect and 15 s read timeout, and after a transient failure the requests
 >   waiting behind it fail with it for 5 s instead of each trying again; a request that fails this way before it is
 >   answered is treated as no answer (status unavailable, the 60 s back-off);
+> - reading the user's saved preferences never gates the connection (round 9): a v2 preferences `5xx`, `4xx` or an
+>   answer that cannot be read is logged, the defaults are kept for the session, the session stays connected, and the
+>   user is told without the login waiting on it. A guest's preferences stay local (AA-10);
 > - a simulation still not readable after about an hour of retries (`MAX_RETRYING_FAILURES`; a status this client can
 >   never map, say) is no longer followed; it stays shown as unavailable, which is not cached, so the next look at it
 >   reads it again;
+> - **known limitation: run changes made elsewhere when sched's event log is off.** The desktop drops v0 job events
+>   (v2 events carry them). If sched's event log is switched off (`vcell.eventlog.enabled=false`), no v2 job events
+>   are written, so a run started or stopped from another client (another desktop, pyvcell, the web) is not seen
+>   until something reads that simulation's status again (opening it, a reconnect, or the facade's own follow of a
+>   run this client started);
 > - **known gap: export completions.** The desktop no longer reads v1 `/export/status`; export completions reach it
 >   only as v2 `export` events (the export pod's `ExportEventLogWriter`) or v0 events (the legacy JMS path). The
 >   writer can drop an event (it logs and goes on when the event log cannot be written), and then no download prompt
