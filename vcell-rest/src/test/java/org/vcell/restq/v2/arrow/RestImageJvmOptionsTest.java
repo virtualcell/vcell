@@ -22,7 +22,8 @@ import org.junit.jupiter.api.Test;
  * The rest image's JVM options let Arrow run (docs/api-v2-field-values-mesh-design.md FM-16; style guide §2.5 rule 5):
  * {@code JAVA_DEFAULT_OPTS} in {@code src/main/docker/Dockerfile.jvm} is read from the file, and a JVM started with
  * exactly those options (as the image's entrypoint does) writes and reads an Arrow stream. Negative control: the same
- * options without {@code --add-opens} fail, so the probe really depends on the option.
+ * options without {@code --add-opens} fail, so the probe really depends on the option, and fail catchably:
+ * {@code ArrowStream.available()} answers false rather than throwing, so the desktop can fall back to JSON.
  *
  * <p>Deployments set {@code JAVA_OPTS} (vcell-fluxcd's rest.yaml), not {@code JAVA_DEFAULT_OPTS}, so the option belongs
  * in the latter.
@@ -46,7 +47,8 @@ public class RestImageJvmOptionsTest {
         command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
         command.addAll(options);
         command.add("-cp");
-        command.add(System.getProperty("java.class.path"));
+        // surefire's own record of the test classpath: java.class.path can be rewritten once a @QuarkusTest has run
+        command.add(System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")));
         command.add(ArrowJvmProbe.class.getName());
         return new ProcessBuilder(command).redirectErrorStream(true).start();
     }
@@ -67,7 +69,7 @@ public class RestImageJvmOptionsTest {
         Process p = probe(javaDefaultOpts());
         String output = run(p);
         assertEquals(0, p.exitValue(), output);
-        assertTrue(output.contains("arrow ok"), output);
+        assertTrue(output.contains("available=true") && output.contains("arrow ok"), output);
     }
 
     @Test
@@ -77,6 +79,8 @@ public class RestImageJvmOptionsTest {
         Process p = probe(without);
         String output = run(p);
         assertNotEquals(0, p.exitValue(), "Arrow ran without " + ADD_OPENS + "; the probe no longer tests it: " + output);
-        assertTrue(output.contains("java.nio.DirectByteBuffer"), output);
+        // and the failure is catchable: ArrowStream.available() answers false instead of throwing (lazy allocator)
+        assertEquals(3, p.exitValue(), output);
+        assertTrue(output.contains("available=false"), output);
     }
 }

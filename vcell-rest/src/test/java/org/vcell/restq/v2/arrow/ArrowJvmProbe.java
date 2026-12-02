@@ -11,7 +11,8 @@ import org.vcell.api.mapping.arrow.ArrowStream;
 
 /**
  * Run in a child JVM by {@link RestImageJvmOptionsTest}: writes an Arrow stream with the shared encoder and reads it
- * back. Exits 0 and prints {@code arrow ok} when Arrow works under the JVM options it was started with.
+ * back. Prints {@code available=<ArrowStream.available()>}; then exits 0 and prints {@code arrow ok} when Arrow works
+ * under the JVM options it was started with, or exits 3 when the probe says it does not.
  */
 public final class ArrowJvmProbe {
 
@@ -19,6 +20,12 @@ public final class ArrowJvmProbe {
     }
 
     public static void main(String[] args) throws Exception {
+        // the capability probe a client uses to fall back to JSON (design §6.1): it must answer, never throw
+        boolean available = ArrowStream.available();
+        System.out.println("available=" + available);
+        if (!available) {
+            System.exit(3);
+        }
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ArrowStream.float64Column("value", new double[]{1.5, Double.NaN, -2}, null, null, 2).writeTo(out);
         double sum = 0;

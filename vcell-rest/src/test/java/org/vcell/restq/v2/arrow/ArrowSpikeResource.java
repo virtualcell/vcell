@@ -2,6 +2,7 @@ package org.vcell.restq.v2.arrow;
 
 import java.io.IOException;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -30,7 +31,9 @@ import org.vcell.restq.v2.ApiV2;
 
 /**
  * Test-only endpoint exercising the Arrow plumbing (docs/api-v2-field-values-mesh-design.md §9 step 2: "a spike endpoint
- * in tests only"). It is in test sources, so it is never in the built application or in {@code tools/openapi.yaml}.
+ * in tests only"). It is in test sources, so it is never in the built application; and the test profile stores its
+ * generated spec in {@code target/generated-test}, so a test run never puts it into {@code target/generated/openapi.yaml},
+ * the file {@code tools/validate-openapi-spec.sh} and {@code tools/openapi-clients.sh} copy into {@code tools/openapi.yaml}.
  * Its OpenAPI annotations are the pattern a bulk-array endpoint follows: one {@code 200} with both media types, Arrow
  * as {@code type: string, format: binary}, and {@code 413 too-large}.
  *
@@ -83,18 +86,18 @@ public class ArrowSpikeResource {
             body.put("values", array);
             return Response.ok(body, MediaType.APPLICATION_JSON_TYPE).build();
         }
-        ArrowStream template = ArrowStream.float64Column("value", new double[0], null, Map.of("vcell.spike", "true"), 1);
-        ArrowStream stream = new ArrowStream(template.schema(), (root, sink) -> {
+        org.apache.arrow.vector.types.pojo.Schema schema =
+                new org.apache.arrow.vector.types.pojo.Schema(List.of(ArrowStream.float64Field("value")), Map.of("vcell.spike", "true"));
+        ArrowStream stream = new ArrowStream(schema, values, (root, sink) -> {
             Float8Vector vector = (Float8Vector) root.getVector(0);
+            vector.allocateNew(Math.min(batch, values));
             int written = 0;
             int batches = 0;
-            while (written < values) {
+            do {
                 if (batches == failAfter) {
                     throw new IOException("spike failure after " + batches + " batches");
                 }
                 int n = Math.min(batch, values - written);
-                vector.reset();
-                vector.allocateNew(n);
                 for (int i = 0; i < n; i++) {
                     vector.set(i, written + i);
                 }
@@ -113,7 +116,7 @@ public class ArrowSpikeResource {
                         throw new IOException(e);
                     }
                 }
-            }
+            } while (written < values);
         });
         return Response.ok(stream, BulkRepresentations.ARROW).build();
     }

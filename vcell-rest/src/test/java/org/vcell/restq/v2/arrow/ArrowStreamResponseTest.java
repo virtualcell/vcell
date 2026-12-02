@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -28,11 +29,9 @@ import java.util.zip.GZIPInputStream;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.path.json.JsonPath;
-import org.apache.arrow.memory.BufferAllocator;
-import org.apache.arrow.memory.RootAllocator;
 import org.apache.arrow.vector.Float8Vector;
 import org.apache.arrow.vector.VectorSchemaRoot;
-import org.apache.arrow.vector.ipc.ArrowStreamReader;
+import org.apache.arrow.vector.types.pojo.Schema;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.vcell.api.dto.problem.Problem;
@@ -41,10 +40,11 @@ import org.vcell.api.mapping.arrow.ArrowStream;
 
 /**
  * The Arrow plumbing over HTTP (docs/api-v2-field-values-mesh-design.md §9 step 2), through the test-only
- * {@link ArrowSpikeResource}: a multi-batch stream read back by Arrow Java's reader; batches reaching the client while
- * the server is still producing (streamed, not buffered); gzip by {@code Accept-Encoding}; the JSON form's
- * {@code 413 too-large}; a failure mid-stream surfacing as a transport error; and the OpenAPI declaration of a
- * two-representation response.
+ * {@link ArrowSpikeResource}, read with the checking reader every v2 Arrow consumer uses ({@link ArrowStream#read}): a
+ * multi-batch stream; batches reaching the client while the server is still producing (streamed, not buffered); gzip
+ * by {@code Accept-Encoding}; the JSON form's {@code 413 too-large}; {@code Accept} negotiation with {@code q=0}; a
+ * {@code 503} when Arrow memory is exhausted before anything is sent; a failure mid-stream surfacing as an error; and
+ * the OpenAPI declaration of a two-representation response.
  *
  * <p>Raw {@link HttpClient}, not RestAssured, for the streams: RestAssured reads a whole body before returning it, and
  * {@code HttpClient} neither asks for nor undoes compression unless told to.
@@ -75,14 +75,10 @@ public class ArrowStreamResponseTest {
         return HttpRequest.newBuilder(URI.create(spike + "?" + query)).timeout(TIMEOUT).header("Accept", accept);
     }
 
-    /** Reads every batch of a stream; each batch's values. */
+    /** Reads a whole stream with the checking reader; each batch's values. */
     private static List<double[]> readAll(InputStream in) throws IOException {
         List<double[]> batches = new ArrayList<>();
-        try (BufferAllocator allocator = new RootAllocator(); ArrowStreamReader reader = new ArrowStreamReader(in, allocator)) {
-            while (reader.loadNextBatch()) {
-                batches.add(values(reader.getVectorSchemaRoot()));
-            }
-        }
+        ArrowStream.read(in, root -> batches.add(values(root)));
         return batches;
     }
 
@@ -113,16 +109,12 @@ public class ArrowStreamResponseTest {
         assertEquals(200, response.statusCode());
         assertEquals(ARROW, response.headers().firstValue("Content-Type").orElse(null));
         assertTrue(response.headers().firstValue("Content-Length").isEmpty(), "streamed (chunked), not sized up front");
-        try (InputStream body = response.body();
-             BufferAllocator allocator = new RootAllocator();
-             ArrowStreamReader reader = new ArrowStreamReader(body, allocator)) {
-            assertEquals(Map.of("vcell.spike", "true"), reader.getVectorSchemaRoot().getSchema().getCustomMetadata());
-            List<double[]> batches = new ArrayList<>();
-            while (reader.loadNextBatch()) {
-                batches.add(values(reader.getVectorSchemaRoot()));
-            }
-            assertCounting(batches, 1000, 1000, 500);
+        List<double[]> batches = new ArrayList<>();
+        try (InputStream body = response.body()) {
+            Schema schema = ArrowStream.read(body, root -> batches.add(values(root)));
+            assertEquals(Map.of("vcell.spike", "true", ArrowStream.ROW_COUNT_KEY, "2500"), schema.getCustomMetadata());
         }
+        assertCounting(batches, 1000, 1000, 500);
     }
 
     /**
@@ -135,29 +127,29 @@ public class ArrowStreamResponseTest {
         if (gzip) {
             req.header("Accept-Encoding", "gzip");
         }
-        CompletableFuture<HttpResponse<InputStream>> sent = http.sendAsync(req.build(), HttpResponse.BodyHandlers.ofInputStream());
         try {
-            HttpResponse<InputStream> response = sent.get(10, TimeUnit.SECONDS);
+            HttpResponse<InputStream> response = http.sendAsync(req.build(), HttpResponse.BodyHandlers.ofInputStream())
+                    .get(10, TimeUnit.SECONDS);
             assertEquals(gzip ? "gzip" : null, response.headers().firstValue("Content-Encoding").orElse(null));
             InputStream body = gzip ? new GZIPInputStream(response.body()) : response.body();
-            try (body; BufferAllocator allocator = new RootAllocator(); ArrowStreamReader reader = new ArrowStreamReader(body, allocator)) {
-                CompletableFuture<double[]> first = CompletableFuture.supplyAsync(() -> {
-                    try {
-                        return reader.loadNextBatch() ? values(reader.getVectorSchemaRoot()) : null;
-                    } catch (IOException e) {
-                        throw new RuntimeException(e);
-                    }
-                });
-                double[] batch0 = first.get(10, TimeUnit.SECONDS);
-                assertEquals(1000, batch0.length);
-                assertEquals(1, ArrowSpikeResource.held.getCount(), "read while the producer was still held");
-                ArrowSpikeResource.release();
-                List<double[]> rest = new ArrayList<>();
-                while (reader.loadNextBatch()) {
-                    rest.add(values(reader.getVectorSchemaRoot()));
+            long[] heldAtFirstBatch = {-1};
+            List<Integer> sizes = new ArrayList<>();
+            CompletableFuture<Void> read = CompletableFuture.runAsync(() -> {
+                try (body) {
+                    ArrowStream.read(body, root -> {
+                        if (sizes.isEmpty()) {
+                            heldAtFirstBatch[0] = ArrowSpikeResource.held.getCount();
+                            ArrowSpikeResource.release();
+                        }
+                        sizes.add(root.getRowCount());
+                    });
+                } catch (IOException e) {
+                    throw new RuntimeException(e);
                 }
-                assertEquals(2, rest.size());
-            }
+            });
+            read.get(20, TimeUnit.SECONDS);
+            assertEquals(1, heldAtFirstBatch[0], "the first batch was read while the producer was still held");
+            assertEquals(List.of(1000, 1000, 1000), sizes);
         } finally {
             ArrowSpikeResource.release();
         }
@@ -175,7 +167,6 @@ public class ArrowStreamResponseTest {
 
     @Test
     public void gzipOnlyWhenAsked() throws Exception {
-        // a smooth field compresses well; ask for it with and without Accept-Encoding
         HttpResponse<byte[]> plain = http.send(request("values=200000", ARROW).build(), HttpResponse.BodyHandlers.ofByteArray());
         HttpResponse<byte[]> zipped = http.send(request("values=200000", ARROW).header("Accept-Encoding", "gzip").build(),
                 HttpResponse.BodyHandlers.ofByteArray());
@@ -183,8 +174,8 @@ public class ArrowStreamResponseTest {
         assertEquals("gzip", zipped.headers().firstValue("Content-Encoding").orElse(null));
         assertTrue(zipped.body().length < plain.body().length,
                 "gzipped " + zipped.body().length + " bytes vs " + plain.body().length);
-        assertCounting(readAll(new GZIPInputStream(new java.io.ByteArrayInputStream(zipped.body()))), 200000);
-        assertCounting(readAll(new java.io.ByteArrayInputStream(plain.body())), 200000);
+        assertCounting(readAll(new GZIPInputStream(new ByteArrayInputStream(zipped.body()))), 200000);
+        assertCounting(readAll(new ByteArrayInputStream(plain.body())), 200000);
     }
 
     @Test
@@ -202,7 +193,7 @@ public class ArrowStreamResponseTest {
     }
 
     @Test
-    public void wildcardAcceptGetsJsonAndAnUnofferedTypeIs406() {
+    public void acceptNegotiation() {
         given().accept("*/*").queryParam("values", 3).get(spike.getPath())
                 .then().statusCode(200).contentType("application/json").body("values.size()", equalTo(3));
         // what the generated Java client sends (all of the operation's types, JSON first): JSON; Arrow named first: Arrow
@@ -210,12 +201,35 @@ public class ArrowStreamResponseTest {
                 .then().statusCode(200).contentType("application/json");
         given().accept(ARROW + ", application/json").queryParam("values", 3).get(spike.getPath())
                 .then().statusCode(200).contentType(ARROW);
+        // q=0 excludes JSON even behind a wildcard
+        given().accept("*/*, application/json;q=0").queryParam("values", 3).get(spike.getPath())
+                .then().statusCode(200).contentType(ARROW);
         given().accept("text/csv").get(spike.getPath())
                 .then().statusCode(406).contentType(Problem.MEDIA_TYPE).body("type", equalTo(ProblemType.ABOUT_BLANK));
+        given().accept("application/json;q=0, " + ARROW + ";q=0, */*").get(spike.getPath())
+                .then().statusCode(406).contentType(Problem.MEDIA_TYPE);
     }
 
     @Test
-    public void aFailureMidStreamIsATransportErrorNotAShortStream() throws Exception {
+    public void exhaustedArrowMemoryBeforeAnythingIsSentIs503WithRetryAfter() {
+        long limit = ArrowStream.maxBytes();
+        ArrowStream.setMaxBytes(64 * 1024);
+        try {
+            // one 100,000-value batch needs 800 KB off-heap
+            given().accept(ARROW).queryParam("values", 100_000).queryParam("batch", 100_000).get(spike.getPath())
+                    .then().statusCode(503).contentType(Problem.MEDIA_TYPE)
+                    .header("Retry-After", String.valueOf(ArrowStreamBodyWriter.RETRY_AFTER_SECONDS))
+                    .body("type", equalTo(ProblemType.SERVICE_UNAVAILABLE.type()));
+            // control: the same values in 1,000-value batches fit under the same limit
+            given().accept(ARROW).queryParam("values", 100_000).queryParam("batch", 1_000).get(spike.getPath())
+                    .then().statusCode(200).contentType(ARROW);
+        } finally {
+            ArrowStream.setMaxBytes(limit);
+        }
+    }
+
+    @Test
+    public void aFailureMidStreamIsAnErrorNotAShortResult() throws Exception {
         HttpResponse<InputStream> response = http.send(request("values=3000&batch=1000&failAfter=1", ARROW).build(),
                 HttpResponse.BodyHandlers.ofInputStream());
         assertEquals(200, response.statusCode(), "the status was sent with the first batch");
