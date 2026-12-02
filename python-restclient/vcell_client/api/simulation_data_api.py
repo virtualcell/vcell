@@ -118,6 +118,7 @@ class SimulationDataApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -201,6 +202,7 @@ class SimulationDataApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -284,6 +286,7 @@ class SimulationDataApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem",
             '503': "Problem"
             
