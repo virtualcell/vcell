@@ -93,10 +93,20 @@ public final class ArrowStream {
      * deadline, docs/api-v2-field-values-mesh-design.md §4.3).
      */
     public interface WriteGuard {
+        /**
+         * Called when {@link #writeTo} starts, before anything is allocated or written; throwing refuses the write (a
+         * stream already written, or whose memory was released).
+         */
+        default void started() throws IOException {
+        }
+
         /** Called before each record batch is written; throwing aborts the stream, unterminated. */
         void beforeBatch() throws IOException;
 
-        /** Called once when {@link #writeTo} returns or throws; {@code complete} when the whole stream was written. */
+        /**
+         * Called once when {@link #writeTo} returns or throws after {@link #started} accepted it; {@code complete} when
+         * the whole stream was written.
+         */
         void finished(boolean complete);
     }
 
@@ -239,6 +249,9 @@ public final class ArrowStream {
         long[] rowsWritten = {0};
         boolean[] flushed = {false};
         boolean complete = false;
+        if (guard != null) {
+            guard.started();   // a refused write is not this stream's: the guard is not told it finished
+        }
         try (BufferAllocator allocator = root().newChildAllocator("arrow-stream", 0, Long.MAX_VALUE);
              VectorSchemaRoot root = VectorSchemaRoot.create(schema, allocator)) {
             // not closed: closing it would close the channel; it holds no buffers of its own beyond the root's

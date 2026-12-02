@@ -199,7 +199,7 @@ public class ArrowStreamTest {
     }
 
     /** A recording guard: what the data store's reservation and write deadline hang on (design §4.3). */
-    private static final class RecordingGuard implements ArrowStream.WriteGuard {
+    private static class RecordingGuard implements ArrowStream.WriteGuard {
         final List<String> events = new ArrayList<>();
         int failBeforeBatch = -1;
         int batches;
@@ -239,6 +239,22 @@ public class ArrowStreamTest {
         assertEquals(List.of("batch", "deadline", "finished:false:allocated=0"), guard.events);
         assertNoEos(out.toByteArray());
         assertThrows(ShortArrowStreamException.class, () -> readBatches(out.toByteArray(), new BitSet(), null));
+    }
+
+    @Test
+    public void aGuardRefusingTheStartWritesNothingAndIsNotToldItFinished() {
+        RecordingGuard guard = new RecordingGuard() {
+            @Override
+            public void started() throws IOException {
+                events.add("refused");
+                throw new IOException("already written");
+            }
+        };
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ArrowStream s = ArrowStream.float64Column("value", new double[]{1, 2}, null, null, 2).guardedBy(guard);
+        assertThrows(IOException.class, () -> s.writeTo(out));
+        assertEquals(0, out.size());
+        assertEquals(List.of("refused"), guard.events, "the stream that owns the guard's resource is not ended by a refused one");
     }
 
     @Test
