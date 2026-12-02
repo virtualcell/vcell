@@ -79,6 +79,8 @@ from vcell_client.models.math_model_child_summary import MathModelChildSummary
 from vcell_client.models.math_model_summary import MathModelSummary
 from vcell_client.models.math_type import MathType
 from vcell_client.models.mathmodel_ref import MathmodelRef
+from vcell_client.models.mesh_kind import MeshKind
+from vcell_client.models.mesh_summary import MeshSummary
 from vcell_client.models.model_type import ModelType
 from vcell_client.models.n5_export_request import N5ExportRequest
 from vcell_client.models.opt_job_status import OptJobStatus

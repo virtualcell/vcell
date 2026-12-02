@@ -87,6 +87,19 @@ public class CartesianMeshMovingBoundary extends CartesianMesh {
         return mesh;
     }
 
+    /**
+     * A moving boundary mesh from its four values, as {@link #readMeshFile} reads them (the /api/v2 mesh mapper
+     * rebuilds the desktop's mesh with it; docs/api-v2-field-values-mesh-design.md section 2.5).
+     */
+    public static CartesianMeshMovingBoundary create(int dimension, ISize size, Origin origin, Extent extent){
+        CartesianMeshMovingBoundary mesh = new CartesianMeshMovingBoundary();
+        mesh.dimension = dimension;
+        mesh.size = size;
+        mesh.origin = origin;
+        mesh.extent = extent;
+        return mesh;
+    }
+
     public int getDimension(){
         return dimension;
     }

@@ -81,6 +81,8 @@ docs/MathModelSummary.md
 docs/MathModelsApi.md
 docs/MathType.md
 docs/MathmodelRef.md
+docs/MeshKind.md
+docs/MeshSummary.md
 docs/ModelType.md
 docs/N5ExportRequest.md
 docs/OptJobStatus.md
@@ -176,6 +178,8 @@ test/test_field_error.py
 test/test_images_api.py
 test/test_job_state.py
 test/test_math_models_api.py
+test/test_mesh_kind.py
+test/test_mesh_summary.py
 test/test_preference.py
 test/test_preferences.py
 test/test_problem.py
@@ -292,6 +296,8 @@ vcell_client/models/math_model_child_summary.py
 vcell_client/models/math_model_summary.py
 vcell_client/models/math_type.py
 vcell_client/models/mathmodel_ref.py
+vcell_client/models/mesh_kind.py
+vcell_client/models/mesh_summary.py
 vcell_client/models/model_type.py
 vcell_client/models/n5_export_request.py
 vcell_client/models/opt_job_status.py
