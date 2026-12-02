@@ -29,7 +29,9 @@ import org.eclipse.microprofile.metrics.MetricRegistry;
 import org.vcell.access.AccessPolicy;
 import org.vcell.api.dto.data.DatasetInfo;
 import org.vcell.api.dto.problem.ProblemType;
+import org.vcell.api.mapping.arrow.ArrowStream;
 import org.vcell.api.mapping.data.DatasetInfoMapper;
+import org.vcell.restq.v2.arrow.BulkRepresentations;
 import org.vcell.restq.services.SimulationRestService;
 import org.vcell.restq.v2.problems.ProblemException;
 import org.vcell.util.DataAccessException;
@@ -68,8 +70,14 @@ import org.vcell.util.document.User;
  * ({@code vcell.api.data.info-cache-bytes}), loaded once for concurrent misses; access decisions are
  * {@link AccessPolicy}'s own (60 s).
  *
+ * <p><b>Fields</b> (docs/api-v2-field-values-mesh-design.md §4.3, §5; build step 4): {@link #fieldValues} and
+ * {@link #fieldValuesVersion}, read by a {@link FieldReader} on the same workers, with byte reservations
+ * ({@code vcell.api.data.inflight-bytes}, released at {@code vcell.api.data.write-timeout} at the latest), size limits
+ * ({@code vcell.api.data.field-max-values}, {@code vcell.api.data.json-max-values}) and a field cache
+ * ({@code vcell.api.data.field-cache-bytes}).
+ *
  * <p>The data area's storage objects (the {@code DataSetControllerImpl}, its {@code Cachetable}, the worker pool and its
- * metrics) are built on first use, so a pod that never serves the data area never builds them (§3.2).
+ * metrics, the field reader) are built on first use, so a pod that never serves the data area never builds them (§3.2).
  */
 @ApplicationScoped
 public class SimulationDataStore {
@@ -86,6 +94,9 @@ public class SimulationDataStore {
     static final int INFO_OVERHEAD_BYTES = 1_024;
     static final int INFO_BYTES_PER_TIME = 24;
     static final int INFO_BYTES_PER_VARIABLE = 256;
+
+    /** {@code Retry-After} of a {@code 503} for a spent memory budget: reservations are released as responses end. */
+    public static final int FIELD_RETRY_AFTER_SECONDS = 10;
 
     /** How long a saturation {@code WARN} is not repeated. */
     static final Duration SATURATION_WARN_EVERY = Duration.ofMinutes(5);
@@ -126,6 +137,26 @@ public class SimulationDataStore {
     @ConfigProperty(name = "vcell.api.data.info-cache-bytes", defaultValue = "16000000")
     long infoCacheBytes;
 
+    /** The most values of a field one response reads (design §4.3): 2^24, 128 MB of float64. */
+    @ConfigProperty(name = "vcell.api.data.field-max-values", defaultValue = "16777216")
+    long fieldMaxValues;
+
+    /** The JSON form's cap (FM-2), as {@link BulkRepresentations} applies it. */
+    @ConfigProperty(name = "vcell.api.data.json-max-values", defaultValue = "100000")
+    long jsonMaxValues;
+
+    /** The memory field reads in flight may hold (design §4.3, FM-12): 256 MB. */
+    @ConfigProperty(name = "vcell.api.data.inflight-bytes", defaultValue = "268435456")
+    long inflightBytes;
+
+    /** The field cache's budget (design §5.1, FM-13): 64 MB. */
+    @ConfigProperty(name = "vcell.api.data.field-cache-bytes", defaultValue = "67108864")
+    long fieldCacheBytes;
+
+    /** The longest a field response holds its memory reservation (design §4.3). */
+    @ConfigProperty(name = "vcell.api.data.write-timeout", defaultValue = "5m")
+    Duration writeTimeout;
+
     /** The simulation's owner and scan count: what resolution needs of its row. */
     private static final class SimulationRow {
         final User owner;
@@ -144,6 +175,7 @@ public class SimulationDataStore {
     private volatile DataStorageWorkers workers;
     private volatile DatasetStorage storage;
     private volatile StorageReadiness readiness;
+    private volatile FieldReader fieldReader;
     private volatile boolean metricsRegistered;
     /**
      * {@code vcell.primarySimdatadir.internal}, read when first needed from MicroProfile Config (the environment,
@@ -204,23 +236,64 @@ public class SimulationDataStore {
      */
     public DatasetInfo datasetInfo(ResolvedDataset dataset) throws DataAccessException {
         DatasetStorage store = storage();
+        return onStorage(store, dataset, "dataset info of " + dataset, () -> infoOnWorker(store, dataset));
+    }
+
+    /** {@link #datasetInfo}'s read, on the calling storage worker: also the field reader's view of the dataset. */
+    private DatasetInfo infoOnWorker(DatasetStorage store, ResolvedDataset dataset) throws DataAccessException {
         Cache<String, DatasetInfo> infos = datasetInfos();
-        return onStorage(store, dataset, "dataset info of " + dataset, () -> {
-            String version = version(store, dataset);
-            String cacheKey = dataset.simulationKey() + "/" + version;
-            try {
-                // single flight: concurrent misses of one key wait for the one load
-                return infos.get(cacheKey, () -> {
-                    DatasetStorage.StoredMetadata stored = store.read(dataset.dataIdentifier());
-                    return DatasetInfoMapper.toDto(dataset.simulationKey().toString(), dataset.jobIndex(),
-                            dataset.dataSimulationKey().toString(), version, dataset.resultsFinal(), stored.format,
-                            stored.times, stored.identifiers, stored.functions, stored.particles,
-                            stored.nfsimMolecularConfigurations);
-                });
-            } catch (ExecutionException | UncheckedExecutionException | ExecutionError e) {
-                throw unwrap(e);
+        String version = version(store, dataset);
+        String cacheKey = dataset.simulationKey() + "/" + version;
+        try {
+            // single flight: concurrent misses of one key wait for the one load
+            return infos.get(cacheKey, () -> {
+                DatasetStorage.StoredMetadata stored = store.read(dataset.dataIdentifier());
+                return DatasetInfoMapper.toDto(dataset.simulationKey().toString(), dataset.jobIndex(),
+                        dataset.dataSimulationKey().toString(), version, dataset.resultsFinal(), stored.format,
+                        stored.times, stored.identifiers, stored.functions, stored.particles,
+                        stored.nfsimMolecularConfigurations);
+            });
+        } catch (ExecutionException | UncheckedExecutionException | ExecutionError e) {
+            Exception cause = unwrap(e);
+            if (cause instanceof DataAccessException dae) {
+                throw dae;
             }
-        });
+            if (cause instanceof RuntimeException re) {
+                throw re;
+            }
+            throw new DataAccessException("could not read the metadata of " + dataset + ": " + cause.getMessage(), cause);
+        }
+    }
+
+    /**
+     * The values of {@code variable} at {@code timeIndex} for a response in {@code form} (field-values design §4.2), of
+     * the whole mesh or of {@code subdomain}, holding the response's memory reservation, which the response releases
+     * ({@link FieldRead}).
+     *
+     * @throws ProblemException {@code validation-failed}, {@code too-large}, {@code no-results}, or {@code 503} with
+     *                          {@code Retry-After} (storage busy or slow, or no memory reservation free)
+     */
+    public FieldRead fieldValues(ResolvedDataset dataset, String variable, int timeIndex, String subdomain,
+                                 BulkRepresentations.Form form) throws DataAccessException {
+        return fieldReader().read(dataset, variable, timeIndex, subdomain, form);
+    }
+
+    /** The {@code valuesVersion} {@link #fieldValues} would answer, from {@code stat}s only (a conditional request). */
+    public String fieldValuesVersion(ResolvedDataset dataset, String variable, int timeIndex, String subdomain,
+                                     BulkRepresentations.Form form) throws DataAccessException {
+        return fieldReader().valuesVersion(dataset, variable, timeIndex, subdomain, form);
+    }
+
+    /**
+     * Releases the memory reservations of field responses past {@code vcell.api.data.write-timeout} (a slow or stalled
+     * client, or a reservation its endpoint forgot to release) and closes their responses.
+     */
+    @Scheduled(identity = "data-field-write-deadline", every = "5s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    void expireOverdueFieldReads() {
+        FieldReader r = fieldReader;
+        if (r != null) {
+            r.reservations().expireOverdue();
+        }
     }
 
     /**
@@ -350,6 +423,27 @@ public class SimulationDataStore {
         return c;
     }
 
+    private FieldReader fieldReader() {
+        FieldReader r = fieldReader;
+        if (r == null) {
+            synchronized (this) {
+                if (fieldReader == null) {
+                    fieldReader = newFieldReader(inflightBytes, fieldCacheBytes, fieldMaxValues, ArrowStream.DEFAULT_BATCH_VALUES);
+                    lg.info("data area: field reads with {} bytes in flight, a {} byte field cache, at most {} values a field, "
+                            + "write deadline {} s", inflightBytes, fieldCacheBytes, fieldMaxValues, writeTimeout.toSeconds());
+                }
+                r = fieldReader;
+            }
+        }
+        return r;
+    }
+
+    private FieldReader newFieldReader(long inflight, long cacheBytes, long maxValues, int batchValues) {
+        return new FieldReader(this::storage, this::workers,
+                new ByteReservations(inflight, writeTimeout, FIELD_RETRY_AFTER_SECONDS),
+                dataset -> infoOnWorker(storage(), dataset), maxValues, jsonMaxValues, cacheBytes, batchValues);
+    }
+
     private DataStorageWorkers workers() {
         DataStorageWorkers w = workers;
         if (w == null) {
@@ -381,6 +475,12 @@ public class SimulationDataStore {
         metrics.gauge(Metadata.builder().withName("vcell_api_data_workers_saturated_seconds")
                         .withDescription("Seconds every simulation storage worker has been busy; 0 when one is free.").build(),
                 () -> workers == null ? 0 : workers.saturatedFor().toSeconds());
+        metrics.gauge(Metadata.builder().withName("vcell_api_data_inflight_bytes")
+                        .withDescription("Bytes reserved by field reads in flight (vcell.api.data.inflight-bytes).").build(),
+                () -> fieldReader == null ? 0 : fieldReader.reservations().reservedBytes());
+        metrics.gauge(Metadata.builder().withName("vcell_api_data_field_cache_bytes")
+                        .withDescription("Bytes held by the field cache (vcell.api.data.field-cache-bytes).").build(),
+                () -> fieldReader == null ? 0 : fieldReader.cachedBytes());
     }
 
     private DatasetStorage storage() {
@@ -483,6 +583,21 @@ public class SimulationDataStore {
     public void clearCachesForTesting() {
         simulationRows.invalidateAll();
         datasetInfos().invalidateAll();
+        FieldReader r = fieldReader;
+        if (r != null) {
+            r.clearCache();
+        }
+    }
+
+    /**
+     * Replaces the field reader with one of these limits (a null {@code inflight}: the configured one, built on next
+     * use); returns the new one, or null.
+     */
+    public FieldReader setFieldLimitsForTesting(Long inflight, Long cacheBytes, Long maxValues, Integer batchValues) {
+        synchronized (this) {
+            fieldReader = inflight == null ? null : newFieldReader(inflight, cacheBytes, maxValues, batchValues);
+            return fieldReader;
+        }
     }
 
     /** The {@code DatasetInfo} cache's hit count. */
