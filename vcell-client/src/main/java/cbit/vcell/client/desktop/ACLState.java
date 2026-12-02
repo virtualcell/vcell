@@ -103,13 +103,16 @@ public class ACLState {
 
     /**
      * The access setting this state asks for, based on the read with this tag ({@code If-Match}; null when the read
-     * had none). A list of no users is private, as the dialog has always treated it.
+     * had none). "Specific users" with nobody listed stays {@code shared} with no members: on servers without
+     * {@code documents.access} the dialog's loop then removes the listed members (none on a public or private version,
+     * a no-op, as before); over v2 the dialog asks before making a shared version private
+     * ({@code AccessPermissionsChange}).
      */
     public DocumentAccessSetting toSetting(String eTag) {
         DocumentAccessSetting setting = switch (aclType) {
             case PRIVATE -> DocumentAccessSetting.privateAccess();
             case PUBLIC -> DocumentAccessSetting.publicAccess();
-            case ACL -> DocumentAccessSetting.shared(aclList);
+            case ACL -> new DocumentAccessSetting(DocumentAccessSetting.Visibility.SHARED, aclList, null);
         };
         return setting.withETag(eTag);
     }

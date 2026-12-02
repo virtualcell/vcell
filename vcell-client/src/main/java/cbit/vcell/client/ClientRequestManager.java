@@ -55,9 +55,7 @@ import cbit.vcell.numericstest.ModelGeometryOP;
 import cbit.vcell.numericstest.ModelGeometryOPResults;
 import cbit.vcell.parser.Expression;
 import cbit.vcell.render.Vect3d;
-import cbit.vcell.resource.PropertyLoader;
 import cbit.vcell.resource.ResourceUtil;
-import org.vcell.restclient.auth.SystemBrowser;
 import cbit.vcell.server.ServerInfo;
 import cbit.vcell.server.SimulationStatus;
 import cbit.vcell.simdata.*;
@@ -2357,28 +2355,12 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 
 	/**
 	 * The Publish menu item (docs/api-v2-database-families-design.md §2.7, §4.1): a VCell curator publishes a model
-	 * with its publication, once its owner has made the version public and archived it. This explains the steps and
-	 * opens the website's publications pages; it sends nothing to the server (no B2 PUBLISH, whatever the server).
+	 * with its publication, once its owner has made the version public, archived it and asked VCell support. This
+	 * explains the steps; it sends nothing to the server (no B2 PUBLISH, whatever the server).
 	 */
 	public void showPublicationWorkflow(final VCDocumentInfo documentInfo, final TopLevelWindowManager requester) {
-		URI publications = null;
-		try {
-			ClientServerInfo info = getClientServerInfo();
-			publications = PublicationWorkflow.publicationsUri(info.getApihost(), info.getApiport(),
-					PropertyLoader.getBooleanProperty(PropertyLoader.isHTTP, false));
-		} catch (Exception e) {
-			lg.warn("publish: no publications page for this connection", e);
-		}
-		String text = PublicationWorkflow.explanation(documentInfo)
-				+ (publications == null ? "" : "\n\nPress OK to open the Publications pages (" + publications + ") in your browser.");
-		int confirm = PopupGenerator.showComponentOKCancelDialog(requester.getComponent(), new JTextArea(text),
-				"Publishing a model");
-		if (confirm != JOptionPane.OK_OPTION || publications == null) {
-			return;
-		}
-		if (!SystemBrowser.open(publications)) {
-			PopupGenerator.showInfoDialog(requester, "Could not open a browser. The Publications pages are at\n" + publications);
-		}
+		PopupGenerator.showComponentOKCancelDialog(requester.getComponent(),
+				new JTextArea(PublicationWorkflow.explanation(documentInfo)), "Publishing a model");
 	}
 
 	public void curateDocument(final VCDocumentInfo documentInfo, final int curateType,
@@ -2418,14 +2400,19 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 
 						@Override
 						public void run(Hashtable<String, Object> hashTable) throws Exception {
-							if (documentInfo instanceof BioModelInfo) {
-								getDocumentManager().curate(new CurateSpec((BioModelInfo) documentInfo, curateType));
-							} else if (documentInfo instanceof MathModelInfo) {
-								getDocumentManager().curate(new CurateSpec((MathModelInfo) documentInfo, curateType));
-							} else {
-								throw new RuntimeException(CurateSpec.CURATE_TYPE_ACTIONS[curateType]
-										+ " not supported for VCDocumentInfo type "
-										+ documentInfo.getClass().getName());
+							try {
+								if (documentInfo instanceof BioModelInfo) {
+									getDocumentManager().curate(new CurateSpec((BioModelInfo) documentInfo, curateType));
+								} else if (documentInfo instanceof MathModelInfo) {
+									getDocumentManager().curate(new CurateSpec((MathModelInfo) documentInfo, curateType));
+								} else {
+									throw new RuntimeException(CurateSpec.CURATE_TYPE_ACTIONS[curateType]
+											+ " not supported for VCDocumentInfo type "
+											+ documentInfo.getClass().getName());
+								}
+							} catch (cbit.vcell.server.ChangedButNotRefreshedException e) {
+								// archived; only re-reading its summary failed (design §4.1): not a failure
+								PopupGenerator.showInfoDialog(requester, e.getMessage());
 							}
 						}
 					};

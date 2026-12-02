@@ -19,20 +19,11 @@ import cbit.vcell.client.desktop.ACLState;
 import cbit.vcell.server.DocumentAccessSetting;
 
 /**
- * The Publish menu's text and link (docs/api-v2-database-families-design.md §4.1), and the permissions dialog's
+ * The Publish menu's text (docs/api-v2-database-families-design.md §4.1), and the permissions dialog's
  * state to and from the access setting the desktop reads and replaces.
  */
 @Tag("Fast")
 public class PublicationWorkflowTest {
-
-    @Test
-    public void thePublicationsPagesAreOnTheApiHost() throws Exception {
-        assertEquals("https://vcell.cam.uchc.edu/publications",
-                PublicationWorkflow.publicationsUri("vcell.cam.uchc.edu", 443, false).toString());
-        assertEquals("https://vcell-dev.cam.uchc.edu/publications",
-                PublicationWorkflow.publicationsUri("vcell-dev.cam.uchc.edu", null, false).toString());
-        assertEquals("http://localhost:9000/publications", PublicationWorkflow.publicationsUri("localhost", 9000, true).toString());
-    }
 
     @Test
     public void theExplanationNamesTheStepsAndTheVersion() {
@@ -41,6 +32,10 @@ public class PublicationWorkflowTest {
         String text = PublicationWorkflow.explanation(new BioModelInfo(version, (String) null, null));
         assertTrue(text.contains("'Calcium wave'") && text.contains("BioModel ID 233648465"), text);
         assertTrue(text.contains("Permissions... > Public") && text.contains("Archive") && text.contains("curator"), text);
+        assertTrue(text.contains("vcell_support@uchc.edu") && text.contains("Help > Contact VCell Support"),
+                "step 3 names a channel every owner can use: " + text);
+        assertTrue(!text.contains("/publications") && !text.contains("Publications pages"),
+                "not the website's publications pages, which need a sign-in and are read-only for owners");
         assertTrue(PublicationWorkflow.explanation(null).contains("a model"));
     }
 
@@ -54,6 +49,9 @@ public class PublicationWorkflowTest {
         assertEquals(DocumentAccessSetting.publicAccess().withETag("\"t\""), ACLState.fromSetting(DocumentAccessSetting.publicAccess()).toSetting("\"t\""));
         assertEquals(DocumentAccessSetting.privateAccess(), ACLState.fromSetting(DocumentAccessSetting.privateAccess()).toSetting(null));
         assertEquals(DocumentAccessSetting.Visibility.PRIVATE, state.removeUserFromACL("asmith").removeUserFromACL("bwong").toSetting(null).visibility(),
-                "a list of no users is private, as the dialog always treated it");
+                "removing every user makes the state private, as the editor always did");
+        assertEquals(new DocumentAccessSetting(DocumentAccessSetting.Visibility.SHARED, List.of(), null),
+                ACLState.fromSetting(new DocumentAccessSetting(DocumentAccessSetting.Visibility.SHARED, List.of(), null)).toSetting(null),
+                "\"specific users\" with nobody stays shared and empty: the RPC loop then changes nothing on a public version");
     }
 }

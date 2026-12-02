@@ -1,23 +1,23 @@
 package cbit.vcell.client;
 
-import java.net.URI;
-import java.net.URISyntaxException;
-
+import org.vcell.api.messaging.DocumentFamiliesV2Facade;
 import org.vcell.util.document.BioModelInfo;
 import org.vcell.util.document.MathModelInfo;
 import org.vcell.util.document.VCDocumentInfo;
 
 /**
  * What the Publish menu item does since API v2 Phase 4 (docs/api-v2-database-families-design.md §2.7, §4.1): a
- * model's owner no longer publishes it; a VCell curator publishes it with its publication, through the publication
- * workflow, once the owner has made the version public and archived it. The menu item explains these steps and opens
- * the website's publications pages; the desktop never sends RPC's owner-publish (B2 {@code PUBLISH}), whatever the
- * server.
+ * model's owner no longer publishes it; a VCell curator publishes it with its publication, once the owner has made the
+ * version public and archived it and has asked VCell support for it. The menu item explains these steps; the desktop
+ * never sends RPC's owner-publish (B2 {@code PUBLISH}), whatever the server.
+ *
+ * <p>The website's publications pages are not offered as the place to ask: they need a sign-in and are read-only for
+ * anyone who is not a curator. The channel is VCell support's address, the one Help > Contact VCell Support opens.
  */
 public final class PublicationWorkflow {
 
-    /** The website's publications pages (webapp-ng's {@code publications} route). */
-    static final String PUBLICATIONS_PATH = "/publications";
+    /** VCell support's address (Help > Contact VCell Support). */
+    public static final String SUPPORT_EMAIL = DocumentFamiliesV2Facade.SUPPORT_EMAIL;
 
     private PublicationWorkflow() {
     }
@@ -27,26 +27,16 @@ public final class PublicationWorkflow {
         String which = document == null ? "a model"
                 : "'" + document.getVersion().getName() + "' (saved " + document.getVersion().getDate() + ", "
                 + typeName(document) + " ID " + document.getVersion().getVersionKey() + ")";
+        String id = document == null ? "the model's ID" : "its ID (" + document.getVersion().getVersionKey() + ")";
         return "Models are published by a VCell curator, together with their publication; the VCell desktop no "
                 + "longer publishes a model itself.\n\n"
                 + "To have " + which + " published:\n"
                 + "  1. Make this version public: Permissions... > Public.\n"
                 + "  2. Archive this version: Archive. Archiving cannot be undone.\n"
-                + "  3. Ask a VCell curator to publish it with its publication, on the Publications pages of the "
-                + "VCell website.\n\n"
-                + "A curator can publish only versions that are public and archived.";
-    }
-
-    /**
-     * The website's publications pages on the server this desktop is connected to: the website is served from the
-     * same host and port as the API.
-     *
-     * @param http true for a plain-HTTP server (a developer's), false for HTTPS
-     */
-    public static URI publicationsUri(String apiHost, Integer apiPort, boolean http) throws URISyntaxException {
-        String scheme = http ? "http" : "https";
-        boolean defaultPort = apiPort == null || apiPort <= 0 || (http ? apiPort == 80 : apiPort == 443);
-        return new URI(scheme, null, apiHost, defaultPort ? -1 : apiPort, PUBLICATIONS_PATH, null, null);
+                + "  3. Contact VCell support (" + SUPPORT_EMAIL + ", or Help > Contact VCell Support) with the\n"
+                + "     publication's reference and " + id + ", and ask for it to be published.\n\n"
+                + "A curator can publish only versions that are public and archived. Published models are listed in\n"
+                + "the Published folder of the database window.";
     }
 
     private static String typeName(VCDocumentInfo document) {

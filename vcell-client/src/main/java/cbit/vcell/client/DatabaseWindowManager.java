@@ -172,22 +172,35 @@ public class DatabaseWindowManager extends TopLevelWindowManager {
                 ACLState aclState = DatabaseWindowManager.this.getAclEditor().getACLState();
                 if (aclState == null) return;
                 DocumentAccessSetting read = (DocumentAccessSetting) hashTable.get("access");
-                try {
-                    // one change over /api/v2, conditional on the read above; the RPC calls one user at a time otherwise
-                    docManager.replaceAccess(selectedVersionInfo, aclState.toSetting(read.eTag()));
-                } catch (AccessChangeRefusedException e) {
-                    // nothing (or, over RPC, not everything) was changed: say why; reopen the dialog, which reads the
-                    // access again, when the user can make the change again (changed elsewhere, refused names)
-                    if (DatabaseWindowManager.this.getComponent() != null) {
-                        PopupGenerator.showErrorDialog(DatabaseWindowManager.this, e.getMessage());
-                    } else {
-                        DialogUtils.showErrorDialog(requester, e.getMessage());
-                    }
-                    if (e.reason() == AccessChangeRefusedException.Reason.CHANGED_ELSEWHERE
-                            || e.reason() == AccessChangeRefusedException.Reason.INVALID) {
-                        accessPermissions(requester, selectedVersionInfo, false);
-                    }
-                }
+                // one change over /api/v2, conditional on the read above; the RPC calls one user at a time otherwise
+                // (the decisions and messages: AccessPermissionsChange)
+                AccessPermissionsChange.apply(docManager, selectedVersionInfo, read, ACLState.fromSetting(read), aclState,
+                        new AccessPermissionsChange.Ui() {
+                            @Override
+                            public void showError(String message) {
+                                if (DatabaseWindowManager.this.getComponent() != null) {
+                                    PopupGenerator.showErrorDialog(DatabaseWindowManager.this, message);
+                                } else {
+                                    DialogUtils.showErrorDialog(requester, message);
+                                }
+                            }
+
+                            @Override
+                            public void showInfo(String message) {
+                                DialogUtils.showInfoDialog(requester, message);
+                            }
+
+                            @Override
+                            public boolean confirm(String message) {
+                                return PopupGenerator.showComponentOKCancelDialog(requester, new JTextArea(message),
+                                        "Make private?") == JOptionPane.OK_OPTION;
+                            }
+
+                            @Override
+                            public void reopen() {
+                                accessPermissions(requester, selectedVersionInfo, false);
+                            }
+                        });
             } // func end
         };
 
