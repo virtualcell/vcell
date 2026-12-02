@@ -31,7 +31,7 @@ public class DataJsonTest {
             List.of(new DatasetVariable("Ca_cyt", "Ca_cyt", VariableKind.VOLUME_REGION, "cyt", false, false, null, null, null),
                     new DatasetVariable("J", "J flux", VariableKind.UNDETERMINED, null, true, false, "(Ca_cyt * 2.0)",
                             FunctionOrigin.LEGACY_USER_DEFINED, "unbound symbol")),
-            new DatasetOutputs(true, false));
+            new DatasetOutputs(true, false), null, null, null, null, null);
 
     @Test
     public void enumWireValuesAreLowercaseKebabCase() throws Exception {

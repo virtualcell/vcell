@@ -77,7 +77,7 @@ public final class DatasetInfoMapper {
         }
         return new DatasetInfo(simulationId, jobIndex, dataSimulationId, resultsVersion, resultsFinal, format,
                 timesToDto(times), variablesToDto(identifiers, functions),
-                new DatasetOutputs(particles, nfsimMolecularConfigurations));
+                new DatasetOutputs(particles, nfsimMolecularConfigurations), null, null, null, null, null);
     }
 
     /**
@@ -101,7 +101,7 @@ public final class DatasetInfoMapper {
             }
         }
         return new DatasetInfo(id, 0, id, resultsVersion, true, ResultsFormat.FINITE_VOLUME, timesToDto(times),
-                variablesToDto(identifiers, null), new DatasetOutputs(false, false));
+                variablesToDto(identifiers, null), new DatasetOutputs(false, false), null, null, null, null, null);
     }
 
     /** Domain to wire: saved times. Null (no saved time) is an empty list. */
