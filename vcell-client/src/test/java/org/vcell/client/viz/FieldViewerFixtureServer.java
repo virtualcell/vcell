@@ -1,5 +1,7 @@
 package org.vcell.client.viz;
 
+import org.vcell.vis.sampling.FenicsFunctions;
+
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,8 +13,9 @@ import cbit.vcell.resource.PropertyLoader;
  * serves the viewer page from a {@code webapp-viewer} directory and every fixture run through the same
  * {@link FieldViewerServer} the desktop client starts.
  * <p>
- * Runs until killed. Prints one line, {@code FIXTURE {"port":…,"datasets":{…}}}, once it is listening: the
- * datasets by role, each as the {@code sim} and {@code job} a viewer URL names.
+ * Runs until killed. Prints one line, {@code FIXTURE {"port":…,"token":…,"datasets":{…}}}, once it is listening: the
+ * datasets by role, each as the {@code sim} and {@code job} a viewer URL names, and the token the page needs
+ * (in the URL fragment, {@code #token=…}).
  *
  * <pre>
  * java -cp &lt;vcell-client test classpath&gt; org.vcell.client.viz.FieldViewerFixtureServer &lt;webapp-viewer dir&gt;
@@ -77,7 +80,7 @@ public final class FieldViewerFixtureServer {
 		if (port < 0) {
 			throw new IllegalStateException("the field viewer server did not start");
 		}
-		System.out.println("FIXTURE {\"port\":" + port + ",\"datasets\":{"
+		System.out.println("FIXTURE {\"port\":" + port + ",\"token\":\"" + FieldViewerServer.sessionToken() + "\",\"datasets\":{"
 				+ "\"fv2d\":{\"sim\":\"" + FieldViewerServerFvTest.SIM_2D + "\",\"job\":0},"
 				+ "\"fv3d\":{\"sim\":\"" + FieldViewerServerFvTest.SIM_3D + "\",\"job\":0},"
 				+ "\"fvMembrane3d\":{\"sim\":\"" + FieldViewerServerFvTest.SIM_MEMBRANE_3D + "\",\"job\":0},"

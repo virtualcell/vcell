@@ -31,8 +31,15 @@ npm run fetch:vtk-wasm     # downloads the pinned wasm bundle into assets/ (giti
 npm run serve              # fetch + a static server on :4400
 ```
 
-Then open `http://localhost:4400/?sim=<simulationKey>&job=<n>`, or just use **View in 3D** in the
-desktop client, which starts its field server and opens the right URL for you.
+Then use **View in 3D** in the desktop client, which starts its field server and opens the right URL for you.
+When the client serves no page of its own, set `-Dvcell.fieldViewer.url=http://localhost:4400/`; there is no
+default, and without either the client says the viewer page is missing. Opening
+`http://localhost:4400/?sim=<simulationKey>&job=<n>` by hand needs the token as well: the local viewer server
+requires a per-session token, which the desktop hands to the page in the URL fragment, `#token=<token>`, and the
+page sends back as `Authorization: Bearer <token>` on every data request. The page keeps it in the tab's
+`sessionStorage` (so a reload works) and removes it from the address bar. A new token is drawn at every start of
+the server; the page's own files need none. The server answers only a loopback `Host`, and allows cross-origin
+reads only from its own origin and, when `vcell.fieldViewer.url` is set, that URL's origin.
 
 Query parameters:
 
@@ -41,6 +48,7 @@ Query parameters:
 | `sim`, `job` | the dataset to view (required) |
 | `var`, `domain`, `time` | initial selection; the viewer then drives itself from `/info` |
 | `base` | data origin, if not this page's own; **loopback only** |
+| `#token=` | in the fragment, not the query: the local viewer server's per-session token |
 
 ## Browser support
 

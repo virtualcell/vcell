@@ -42,7 +42,7 @@ def pytest_generate_tests(metafunc):
 
 @pytest.fixture(scope='session')
 def fixture_server(pytestconfig):
-    """The fixture server, compiled if needed: {'port': …, 'datasets': {role: {'sim': …, 'job': …}}}."""
+    """The fixture server, compiled if needed: {'port': …, 'token': …, 'datasets': {role: {'sim': …, 'job': …}}}."""
     if not BUNDLE.is_file():
         pytest.exit('the vtk.wasm bundle is missing: run `npm run fetch:vtk-wasm` in webapp-viewer/ first', 2)
     if not pytestconfig.getoption('no_build') or not CLASSPATH_FILE.is_file():
@@ -133,17 +133,22 @@ class Viewer:
 
 @pytest.fixture
 def open_viewer(browser, fixture_server):
-    """open_viewer(role[, query]) → a Viewer on that fixture dataset, rendered and ready; `query` adds URL parameters."""
+    """open_viewer(role[, query][, setup]) → a Viewer on that fixture dataset, rendered and ready; `query` adds URL
+    parameters, and `setup(page)` runs before the page is opened (to install routes or init scripts)."""
     pages = []
 
-    def open_(role, query=''):
+    def open_(role, query='', setup=None):
         dataset = fixture_server['datasets'][role]
         page = browser.new_page(viewport={'width': 1000, 'height': 1000})
         logs = []
         page.on('console', lambda m: logs.append(m.text))
         page.on('pageerror', lambda e: logs.append(f'page error: {e}'))
         pages.append((page, logs))
-        page.goto(f"http://127.0.0.1:{fixture_server['port']}/?sim={dataset['sim']}&job={dataset['job']}{query}")
+        if setup:
+            setup(page)
+        # the local viewer server requires a per-session token, which the desktop hands over in the fragment
+        page.goto(f"http://127.0.0.1:{fixture_server['port']}/?sim={dataset['sim']}&job={dataset['job']}{query}"
+                  f"#token={fixture_server['token']}")
         page.wait_for_function(
             "document.getElementById('status').textContent.includes('rendered')"
             " || document.getElementById('status').classList.contains('err')", timeout=120000)

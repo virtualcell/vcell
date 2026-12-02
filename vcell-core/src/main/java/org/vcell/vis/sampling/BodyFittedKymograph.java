@@ -1,4 +1,4 @@
-package org.vcell.client.viz;
+package org.vcell.vis.sampling;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -19,13 +19,13 @@ import org.vcell.vis.vtk.VtuGridParser;
  * moving boundary shows as the edge of the gaps. A line that follows the material can't be built from the saved
  * data.
  */
-final class BodyFittedKymograph {
+public final class BodyFittedKymograph {
 
 	/** Samples per body-fitted kymograph (the plan's limit). */
-	static final int MAX_SAMPLES = 2000;
+	public static final int MAX_SAMPLES = 2000;
 	/** The default sample count's bounds: {@code clamp(ceil(2·L / h̄), 16, 1000)}. */
-	static final int MIN_DEFAULT_SAMPLES = 16;
-	static final int MAX_DEFAULT_SAMPLES = 1000;
+	public static final int MIN_DEFAULT_SAMPLES = 16;
+	public static final int MAX_DEFAULT_SAMPLES = 1000;
 
 	private BodyFittedKymograph() {
 	}
@@ -34,7 +34,7 @@ final class BodyFittedKymograph {
 	 * Two samples per mean cell diameter along the line, {@code clamp(ceil(2·L / h̄), 16, 1000)}: enough to
 	 * resolve every cell the line crosses, on average, without sampling one cell many times over.
 	 */
-	static int defaultSampleCount(double length, double meanDiameter) {
+	public static int defaultSampleCount(double length, double meanDiameter) {
 		double n = meanDiameter > 0 ? Math.ceil(2 * length / meanDiameter) : MAX_DEFAULT_SAMPLES;
 		return (int) Math.max(MIN_DEFAULT_SAMPLES, Math.min(MAX_DEFAULT_SAMPLES, n));
 	}
@@ -44,7 +44,7 @@ final class BodyFittedKymograph {
 	 *
 	 * @throws IllegalArgumentException (a 400) for a malformed count, fewer than 2 or more than {@link #MAX_SAMPLES}
 	 */
-	static int sampleCount(String param, double length, double meanDiameter) {
+	public static int sampleCount(String param, double length, double meanDiameter) {
 		if (param == null || param.isBlank()) {
 			return defaultSampleCount(length, meanDiameter);
 		}
@@ -71,7 +71,7 @@ final class BodyFittedKymograph {
 	 *
 	 * @param planeZ the mesh plane's z for a 2D domain, or null for a 3D one
 	 */
-	static double[][] parsePath(String param, Double planeZ) {
+	public static double[][] parsePath(String param, Double planeZ) {
 		double[][] parsed = PointSeries.parsePoints(param, planeZ, "path", FvLineSampler.MAX_PATH_VERTICES, "path vertices");
 		List<double[]> path = new ArrayList<>();
 		for (double[] v : parsed) {
@@ -89,7 +89,7 @@ final class BodyFittedKymograph {
 	}
 
 	/** Evenly spaced arc lengths from 0 to the path's length, the first and last at its ends. */
-	static double[] arcLengths(double length, int n) {
+	public static double[] arcLengths(double length, int n) {
 		double[] s = new double[n];
 		for (int i = 0; i < n; i++) {
 			s[i] = i == n - 1 ? length : length * i / (n - 1);
@@ -103,9 +103,9 @@ final class BodyFittedKymograph {
 	 * @param nSamples from {@link #sampleCount}
 	 * @param movingMesh the mesh moves between saved times, so the line is a fixed lab-frame line through it
 	 */
-	static String json(String name, String domain, PointSeries.Location location, double[][] path, int nSamples,
+	public static String json(String name, String domain, PointSeries.Location location, double[][] path, int nSamples,
 			double[] allTimes, int tstep, PointSeries.Rows rows, boolean movingMesh) throws Exception {
-		FieldViewerServer.checkValueLimit(nSamples, allTimes.length, tstep);
+		KymographLimits.checkValueLimit(nSamples, allTimes.length, tstep);
 		double length = FvLineSampler.length(path);
 		double[] arc = arcLengths(length, nSamples);
 		double[][] points = new double[nSamples][];
@@ -113,7 +113,7 @@ final class BodyFittedKymograph {
 			points[i] = FvLineSampler.pointAt(path, arc[i]);
 		}
 		// the returned rows: saved times 0, k, 2k, … as a TimeSeriesJobSpec steps (the finite-volume rule)
-		int nt = FieldViewerServer.strideCount(allTimes.length, tstep);
+		int nt = KymographLimits.strideCount(allTimes.length, tstep);
 		int[] timeIndices = new int[nt];
 		double[] times = new double[nt];
 		for (int r = 0; r < nt; r++) {
@@ -162,7 +162,7 @@ final class BodyFittedKymograph {
 	 * @param vertex each sample's mesh vertex (-1 for none), or null to leave the field out
 	 * @param values {@code values[sample][row]}, NaN for a gap
 	 */
-	static String write(String name, String domain, PointSeries.Location location, String sampling, boolean movingMesh,
+	public static String write(String name, String domain, PointSeries.Location location, String sampling, boolean movingMesh,
 			double[][] path, double length, double[] times, int[] timeIndices, double[] arc, double[][] points,
 			boolean[] inDomain, int[] vertex, double[][] values) {
 		int nSamples = arc.length;
@@ -183,22 +183,22 @@ final class BodyFittedKymograph {
 		}
 
 		StringBuilder sb = new StringBuilder(512 + 64 * nSamples + 20 * nSamples * nt);
-		sb.append("{\"name\":\"").append(FieldViewerServer.jsonEscape(name)).append('"');
-		sb.append(",\"domain\":\"").append(FieldViewerServer.jsonEscape(domain)).append('"');
+		sb.append("{\"name\":\"").append(SamplingJson.jsonEscape(name)).append('"');
+		sb.append(",\"domain\":\"").append(SamplingJson.jsonEscape(domain)).append('"');
 		sb.append(",\"location\":\"").append(location.json).append('"');
 		sb.append(",\"sampling\":\"").append(sampling).append('"');
 		sb.append(",\"movingMesh\":").append(movingMesh);
 		sb.append(",\"path\":[");
 		for (int v = 0; v < path.length; v++) {
 			sb.append(v > 0 ? "," : "");
-			FieldViewerServer.appendDoubles(sb, path[v], 3);
+			SamplingJson.appendDoubles(sb, path[v], 3);
 		}
 		sb.append("],\"pathLength\":").append(length);
 		sb.append(",\"times\":");
-		FieldViewerServer.appendDoubles(sb, times, nt);
+		SamplingJson.appendDoubles(sb, times, nt);
 		sb.append(",\"timeIndices\":").append(Arrays.toString(timeIndices).replace(" ", ""));
 		sb.append(",\"samples\":{\"arcLength\":");
-		FieldViewerServer.appendDoubles(sb, arc, nSamples);
+		SamplingJson.appendDoubles(sb, arc, nSamples);
 		sb.append(",\"points\":[");
 		for (int i = 0; i < nSamples; i++) {
 			for (int a = 0; a < 3; a++) {
@@ -216,7 +216,7 @@ final class BodyFittedKymograph {
 				row[i] = values[i][r];
 			}
 			sb.append(r > 0 ? "," : "");
-			FieldViewerServer.appendDoubles(sb, row, nSamples);
+			SamplingJson.appendDoubles(sb, row, nSamples);
 		}
 		sb.append("],\"range\":[").append(min).append(',').append(max).append("]}");
 		return sb.toString();
@@ -228,11 +228,11 @@ final class BodyFittedKymograph {
 	 *
 	 * @param readRow the P1 values of a saved time (by its index in {@code allTimes})
 	 */
-	static String membraneJson(String name, String domain, MembraneArc arc, double[] allTimes, int tstep,
+	public static String membraneJson(String name, String domain, MembraneArc arc, double[] allTimes, int tstep,
 			RowReader readRow) throws Exception {
 		int n = arc.size();
-		FieldViewerServer.checkValueLimit(n, allTimes.length, tstep);
-		int nt = FieldViewerServer.strideCount(allTimes.length, tstep);
+		KymographLimits.checkValueLimit(n, allTimes.length, tstep);
+		int nt = KymographLimits.strideCount(allTimes.length, tstep);
 		int[] timeIndices = new int[nt];
 		double[] times = new double[nt];
 		double[][] values = new double[n][nt];
@@ -251,7 +251,7 @@ final class BodyFittedKymograph {
 	}
 
 	/** One saved time's values. */
-	interface RowReader {
+	public interface RowReader {
 		double[] read(int timeIndex) throws Exception;
 	}
 }

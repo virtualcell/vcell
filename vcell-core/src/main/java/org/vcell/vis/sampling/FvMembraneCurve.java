@@ -1,4 +1,4 @@
-package org.vcell.client.viz;
+package org.vcell.vis.sampling;
 
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -34,22 +34,22 @@ import cbit.vcell.solvers.MeshDisplayAdapter;
  * its index is the solver slice nearest the first waypoint along that axis, and the waypoints are projected
  * onto it, as the desktop projects its curves onto the slice.
  */
-final class FvMembraneCurve {
+public final class FvMembraneCurve {
 
 	/** How far from a membrane segment a waypoint may lie: this many lengths of the segment. */
-	static final double REACH = 4;
+	public static final double REACH = 4;
 
 	/** The membrane index of each sample (as {@code SSHelper.getSampledIndexes}). */
-	final int[] membraneIndex;
-	final double[] arcLength;
-	final double[][] points;
+	public final int[] membraneIndex;
+	public final double[] arcLength;
+	public final double[][] points;
 	/** the waypoints, snapped onto their segments */
-	final double[][] waypoints;
+	public final double[][] waypoints;
 	/** {@link #points} and {@link #waypoints} as the viewer draws them ({@link #toDrawn}) */
-	final double[][] drawnPoints;
-	final double[][] drawnWaypoints;
-	final int normalAxis;
-	final int slice;
+	public final double[][] drawnPoints;
+	public final double[][] drawnWaypoints;
+	public final int normalAxis;
+	public final int slice;
 
 	private FvMembraneCurve(CartesianMesh mesh, SpatialSelection.SSHelper samples, double[][] waypoints, int normalAxis,
 			int slice, double planeZ) {
@@ -82,7 +82,7 @@ final class FvMembraneCurve {
 	 */
 
 	/** A point of the viewer's drawn frame in the solver's; an axis of one element (z in 2D) is left as it is. */
-	static double[] toSolver(CartesianMesh mesh, double[] drawn) {
+	public static double[] toSolver(CartesianMesh mesh, double[] drawn) {
 		double[] o = { mesh.getOrigin().getX(), mesh.getOrigin().getY(), mesh.getOrigin().getZ() };
 		double[] e = { mesh.getExtent().getX(), mesh.getExtent().getY(), mesh.getExtent().getZ() };
 		int[] n = { mesh.getSizeX(), mesh.getSizeY(), mesh.getSizeZ() };
@@ -97,7 +97,7 @@ final class FvMembraneCurve {
 	}
 
 	/** A point of the solver's frame in the viewer's drawn frame; an axis of one element takes {@code planeZ}. */
-	static double[] toDrawn(CartesianMesh mesh, double[] solver, double planeZ) {
+	public static double[] toDrawn(CartesianMesh mesh, double[] solver, double planeZ) {
 		double[] o = { mesh.getOrigin().getX(), mesh.getOrigin().getY(), mesh.getOrigin().getZ() };
 		double[] e = { mesh.getExtent().getX(), mesh.getExtent().getY(), mesh.getExtent().getZ() };
 		int[] n = { mesh.getSizeX(), mesh.getSizeY(), mesh.getSizeZ() };
@@ -113,7 +113,7 @@ final class FvMembraneCurve {
 		return p;
 	}
 
-	int size() {
+	public int size() {
 		return membraneIndex.length;
 	}
 
@@ -122,7 +122,7 @@ final class FvMembraneCurve {
 	}
 
 	/** The axis a {@code plane} parameter names: {@code x}, {@code y} or {@code z}. */
-	static int axisOf(String plane) {
+	public static int axisOf(String plane) {
 		if (plane == null || plane.isBlank()) {
 			throw new IllegalArgumentException("a curve along a 3D membrane lies in a slice: give its normal axis as"
 					+ " 'plane=x|y|z' (in the viewer, turn on the crop)");
@@ -145,7 +145,7 @@ final class FvMembraneCurve {
 	 *             near it, the waypoints lie on different curves or out of order, or there are more than
 	 *             {@code maxSamples} samples
 	 */
-	static FvMembraneCurve select(CartesianMesh mesh, BitSet inDomain, double[][] drawnWaypoints, int normalAxis,
+	public static FvMembraneCurve select(CartesianMesh mesh, BitSet inDomain, double[][] drawnWaypoints, int normalAxis,
 			int maxSamples, double planeZ) {
 		double[][] waypoints = new double[drawnWaypoints.length][];
 		for (int k = 0; k < waypoints.length; k++) {
