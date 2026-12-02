@@ -294,6 +294,38 @@ the lead architect's permission for prod (§5.1 rule 1):
    an authenticated `/api/v2` endpoint gets `401`, not a `302` redirect. Dev switched in vcell-fluxcd #74
    (2026-12-02); see [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) AA-9.
 
+## Moving prod to the master line: retiring 8.1 desktops
+
+When prod moves from the 8.1 line to the master line, installed 8.1 desktops must update at once (decision C,
+2026-12-02, in [`api-v2-migration-manifest.md`](api-v2-migration-manifest.md)). An 8.1 login against a master-line
+server must end in one short message, not a wall of exception text. The mechanism is a vcell-api (v0) site setting:
+
+- **`VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE`** (property `vcell.legacy.client.refusal.message`). When set and not
+  blank, vcell-api answers the v0 RPC `getPreferences` with that message, which every 8.1 login calls right after
+  connecting. Every other RPC is unchanged, and master-line desktops never call this one. A desktop that sends
+  `VCell-Client-Version` 8.3 or later is never refused. Unset or blank means off. The text is cut to 500 characters
+  and control characters other than line breaks are dropped. Code: `org.vcell.rest.rpc.LegacyClientRefusal`.
+- **Where:** vcell-fluxcd `kustomize/config/<site>/api.env` (the `api-config` ConfigMap of the `api` deployment),
+  one line, no quotes:
+
+  ```
+  VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE=This version of VCell is no longer supported. Please download the current version from https://vcell.org.
+  ```
+
+- **What an 8.1 user sees:** first the existing version-mismatch warning (from `/api/v0/swversion`, which stays),
+  then an error dialog reading "Server connection failed:" followed by the message, with no stack trace. The
+  desktop stays disconnected. The link in that dialog can't be clicked, so keep the URL short enough to type.
+- **Each refusal** writes one INFO line from `LegacyClientRefusal` ("refused legacy desktop login", with a running
+  count) and the RPC call's telemetry line with `error.type=LegacyClientRefused`.
+
+Steps, each for prod with the lead architect's permission (plan §5.1 rule 1):
+
+1. **Advance notice.** Email users with the date and the download link. Post a broadcast message, which running 8.1
+   desktops show; how that broadcast displays on 8.1 is being rehearsed on dev (2026-12-02).
+2. **At the cutover**, with the first master-line prod release: set `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` in prod's
+   `api.env` to force legacy desktops to update, with the recommended text above.
+3. **Afterwards**, count the refusals in the logs to see how many 8.1 installs are still trying to log in.
+
 ## vcell.org transcription
 
 The vcell.org accordion is updated **only when prod is rolled** to a
