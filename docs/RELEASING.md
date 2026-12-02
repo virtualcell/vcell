@@ -234,7 +234,7 @@ installed against an older server would call v2 endpoints that server does not h
 only after its server rollout on that site is verified (the dev smoke test). A server is never rolled back past a
 release whose desktop is already published; roll forward instead. A site's v2 configuration (ingress route, OIDC
 `service` type, `vcell.api.areas`, `VCELL_API_DATA_ANONYMOUS`, the cursor key) is part of the release. A desktop also refuses to connect to a server
-older than itself (a lower MAJOR.MINOR.PATCH), using `GET /api/v2/version` (plan D-16, decision C; built #PRNUM): it
+older than itself (a lower MAJOR.MINOR.PATCH), using `GET /api/v2/version` (plan D-16, decision C; built #2402): it
 shows "The VCell server hasn't been updated to this version yet" and works offline. A server without that endpoint
 (older than the endpoint) is refused the same way. So publishing installers before their server is rolled out locks
 the new desktops out of that site until it is.
@@ -334,7 +334,7 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
    vcell-rest outage is a desktop outage (plan §9; decision D, 2026-12-03).
 10. **The version endpoint and forced update** (plan D-16, decision C, 2026-12-03): `GET /api/v2/version`, the
     desktop's forced-update check and its refusal of an older server, and the server's `426 client-too-old` filter
-    are built (#PRNUM). What remains is prod's settings: `VCELL_CLIENT_MINIMUM_VERSION` in prod's `rest.env` (the
+    are built (#2402). What remains is prod's settings: `VCELL_CLIENT_MINIMUM_VERSION` in prod's `rest.env` (the
     master-line release's first build, or unset), per "The minimum client version" above.
 11. **Built: anonymous-access steps 3–6** ([`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md)
     §7; decision E, 2026-12-03), so no released master-line desktop uses the guest token or RPC.

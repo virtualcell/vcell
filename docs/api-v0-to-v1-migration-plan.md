@@ -63,7 +63,7 @@ before any is built. So this plan:
   rest of the 23), the species/reaction dictionary, the testing framework and the simulation document
   (B15), the last three deferred (Phase 4).
 - Still v0-only and used by the desktop: `/events`, `/contactus` (error reports, `ErrorUtils`). `/swversion` left the
-  desktop with `GET /api/v2/version` (D-16, decision C; #PRNUM); it stays on the server for older clients.
+  desktop with `GET /api/v2/version` (D-16, decision C; #2402); it stays on the server for older clients.
 - v0-only and used by the public / monitoring: model pages and downloads (SBML/OMEX/BNGL/diagram
   have no working v1 equivalent), `/simdata`, `/health`, `/admin/*`.
 - vcell-rest cannot reach the RPC queues today (AMQP to Artemis only; RPC queues are on ActiveMQ
@@ -97,7 +97,7 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-13 | decided 2026-11-28: cursor polling over a persisted event log | §3.3 below |
 | D-14 | decided (RFC 9457) | style §9 |
 | D-15 | decided (additive within a version; `/api/v2` is the break) | style §6 |
-| D-16 | decided 2026-11-30 (default taken in review round 2, overturnable): one `GET /api/v2/capabilities` endpoint, built before the first desktop step that needs it. **Built** 2026-11-30 (#2297); the desktop reads it once per session (run-control 8a/8b; Phase 4 step 7). _Superseded for the desktop 2026-12-02 (D-25):_ the desktop no longer checks it; it stays for pyvcell and the hosted viewer. _2026-12-03 (decision C):_ `GET /api/v2/version` for current clients, v0 `/swversion` kept permanently, forced update below a per-site minimum (`426 client-too-old`); **built** (#PRNUM: the endpoint, the `426` filter, the desktop's check at connect and its refusal of an older server) | D-16 below |
+| D-16 | decided 2026-11-30 (default taken in review round 2, overturnable): one `GET /api/v2/capabilities` endpoint, built before the first desktop step that needs it. **Built** 2026-11-30 (#2297); the desktop reads it once per session (run-control 8a/8b; Phase 4 step 7). _Superseded for the desktop 2026-12-02 (D-25):_ the desktop no longer checks it; it stays for pyvcell and the hosted viewer. _2026-12-03 (decision C):_ `GET /api/v2/version` for current clients, v0 `/swversion` kept permanently, forced update below a per-site minimum (`426 client-too-old`); **built** (#2402: the endpoint, the `426` filter, the desktop's check at connect and its refusal of an older server) | D-16 below |
 | D-17 | decided | style §1.4, §5 |
 | D-18 | partly decided 2026-12-02: anonymous access for public data; the guest account `vcellguest` and its guest token retired, through [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) (all defaults accepted, PR #2387); the signed-in legacy token (`/users/bearerToken`) is still open | style §10.3; anonymous-access design |
 | D-19 | decided; roles come from VCell's database | style §10 |
@@ -274,7 +274,7 @@ manifest on 2026-12-02 (#2396); moved here.
 - **Build item:** `/api/v2/version`, the desktop's forced-update and older-server checks, and the `426` filter. It is
   a Phase 6 item and a prerequisite of the master-line release (§5.1).
 
-_Built (#PRNUM):_
+_Built (#2402):_
 - **`GET /api/v2/version`** (`operationId` `getVersion`, tag `Server`; `VersionResource`) answers the `VersionInfo` record
   (`vcell-api-dto`, `org.vcell.api.dto.meta`):
   `{"serverVersion": "Rel_Version_8.3.7_build_07", "minimumClientVersion": "Rel_Version_8.3.7_build_01",
@@ -634,7 +634,7 @@ _Status 2026-12-01:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied), 4, 5a
 Switch any remaining facades, `GET /api/v2/version` for current clients; v0 `/swversion` stays for old clients
 (D-16, decision C), stop requesting legacy
 tokens, ship a client release, and keep the v0 server path. The desktop's v0 calls still made are `/events`
-and `/contactus` (error reports from `ErrorUtils`; §2); `/swversion` was replaced by `/api/v2/version` (#PRNUM). The desktop's guest login gives way to a session that is
+and `/contactus` (error reports from `ErrorUtils`; §2); `/swversion` was replaced by `/api/v2/version` (#2402). The desktop's guest login gives way to a session that is
 not signed in ([`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) §4, §7 steps 3–6; the hold
 until review round 9 ended with that round, 2026-12-03). Coordinate with the clientgen/installer
 release (desktop installers must match server version).
@@ -643,7 +643,7 @@ _Items added 2026-12-03 (lead architect)._ The first two are prerequisites of th
 
 - **The version endpoint and forced update** (D-16, decision C): `GET /api/v2/version`, the desktop's forced-update
   check, the desktop's refusal to connect to a server older than itself (decision B), and the server's `426
-  client-too-old` filter. _Built (#PRNUM); the desktop no longer calls `/swversion`._
+  client-too-old` filter. _Built (#2402); the desktop no longer calls `/swversion`._
 - **Anonymous-access steps 3–6** (decision E): the master-line release carries them, so no released master-line
   desktop uses the guest token or RPC.
 - **Drop the dead v0 client stubs** (moved here from Phase 0 item 3, decision I).
@@ -710,7 +710,7 @@ users. Two constraints shape it:
    after its server rollout on that site is verified; a server is never rolled back past a release whose desktop is
    already published (roll forward instead); a site's v2 configuration is part of the release
    ([`RELEASING.md`](RELEASING.md), "Order and rollback"). A desktop also refuses to connect to a server older than
-   itself, by `GET /api/v2/version` (D-16, decision C; built, #PRNUM).
+   itself, by `GET /api/v2/version` (D-16, decision C; built, #2402).
 4. Server-only deploys are for fixes that change no client-visible contract (8.1.9.02 was one). They
    don't replace a lockstep release.
 5. No prod release is made just to collect telemetry. Telemetry ships with releases made for other
