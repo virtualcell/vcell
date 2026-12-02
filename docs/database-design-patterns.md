@@ -128,7 +128,13 @@ public String getSQLValueList(KeyValue key, SimulationJobStatus jobStatus, Datab
 **Conventions:**
 - First value is always the primary key
 - Timestamps use `current_timestamp` for server-generated times
-- Strings escaped with `TokenMangler.getSQLEscapedString()`
+- Caller-supplied strings (names and other text from a saved document or a request) are bind parameters: the value list
+  holds `?` and the method appends the value to a `List<Object> bindValues` parameter; the driver runs the statement
+  with `DbDriver.updateBoundSQL(con, sql, ROW_UPDATE_IS_EXPECTED, bindValues.toArray())` (see
+  [Caller-supplied values in SQL](#caller-supplied-values-in-sql))
+- Strings a table already stores escaped (version names and annotations, structure names, expressions, XML fragments)
+  keep `TokenMangler.getSQLEscapedString()`; readers restore them with `getSQLRestoredString()`, so the stored format
+  must not change
 - Dates formatted with `VersionTable.formatDateToOracle()`
 - Null values written as literal `null`
 - Enum values stored as integers via `.getDatabaseNumber()`
@@ -291,9 +297,27 @@ When converting a concatenated statement to bind parameters, keep what it matche
 `groupAddUser`/`groupRemoveUser`), the publication save and delete and `isNameUsed`, with values containing quotes,
 comment markers and statement separators: each is stored or compared as plain text, and no other row changes.
 
-Code that hands `DbDriver` a condition string (the legacy `/api/v0` `RestDatabaseService` queries) quotes a caller's
-text with `DbDriver.sqlLiteral`, parses an id into a `KeyValue`, and re-formats a parsed date before it enters the
-condition.
+**Insert value lists bind caller-supplied strings.** The model and geometry save path writes names taken from the
+saved VCML through `getSQLValueList(..., bindValues)`: diagram, species context name and SBML name, membrane voltage
+name, SpringSaLaD site and link strings of a species context spec, surface class, pixel class, stimulus, geometric
+region name and size unit, filament, subvolume, data symbol and its field data variable. These columns stored the raw
+text before, so they keep storing it exactly (no escaping); only the way it reaches the database changed. A statement
+that also carries a VARCHAR2/CLOB marker (the diagram) goes through the `varchar2_CLOB_update` overload that takes
+`bindValues`; it places the document text among them by counting the `?` placeholders before the marker
+(`DbDriver.placeholdersBefore`, which skips quoted literals). `ModelSaveBindingSqlTest` (Oracle_IT) writes each of these
+with quotes and SQL text in the name and reads it back.
+
+Matching a stored escaped value means escaping the caller's text first: `ModelGeometryOP` binds
+`TokenMangler.getSQLEscapedString(applicationName)`, because application names are stored escaped.
+
+Code that hands `DbDriver` a condition string can bind values too: `DatabaseServerImpl.getBioModelReps(user,
+conditions, conditionValues, ...)` binds `conditionValues` to the conditions' `?` placeholders, between the user keys
+and the row limits. The legacy `/api/v0` BioModel query uses it for the owner, the user's own name, the name pattern
+and the saved-date bounds; the dates are parsed strictly (`setLenient(false)`, the whole text must be a date) and a bad
+one is a 400. It parses a BioModel id from the request path into a `KeyValue`. `BioModelRepsConditionBindingTest`
+(Oracle_IT) covers the bound listing.
+
+The Oracle_IT tests run in `regression.yml` (merge queue, nightly, manual dispatch), not in the fast lane.
 
 ### Cross-database SQL patterns (Oracle and PostgreSQL)
 
