@@ -69,6 +69,8 @@ public class VCellApiClient implements AutoCloseable {
 	private final static int DATA_ACCESS_EXCEPTION_HTTP_CODE = 500;
 	private final URL quarkusURL;
 	private ApiClient apiClient = null;
+	/** Notices a signed-in session's lost sign-in on /api/v2 (a 401, a failed token refresh), once per sign-in. */
+	private final SignInWatch signInWatch = new SignInWatch();
 	private final CustomObjectMapper customObjectMapper = new CustomObjectMapper();
 
 	// Create a custom response handler
@@ -230,6 +232,12 @@ public class VCellApiClient implements AutoCloseable {
 			setScheme(quarkusURL.getProtocol());
 		}};
 		identify(apiClient);
+		signInWatch.watch(apiClient, false);
+	}
+
+	/** The watch on this client's sign-in: the desktop sets its listener (prompt to sign in again). */
+	public SignInWatch getSignInWatch() {
+		return signInWatch;
 	}
 
 	/** Adds the client identification headers to every /api/v1 request, before any existing interceptor. */
@@ -247,6 +255,8 @@ public class VCellApiClient implements AutoCloseable {
 				this.quarkusURL.toURI(), ignoreSSLCertProblems, signUp);
 		apiClient.setScheme(this.quarkusURL.getProtocol());
 		identify(apiClient);
+		signInWatch.watch(apiClient, true);
+		signInWatch.signedIn();
 	}
 
 	public void logOut(){
