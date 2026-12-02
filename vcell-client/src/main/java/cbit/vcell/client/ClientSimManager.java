@@ -15,6 +15,7 @@ import cbit.vcell.client.data.DataViewer;
 import cbit.vcell.client.data.DataViewerController;
 import cbit.vcell.client.data.SimResultsViewer;
 import cbit.vcell.client.data.SimulationWorkspaceModelInfo;
+import cbit.vcell.client.desktop.simulation.SimulationListTableModel;
 import cbit.vcell.client.desktop.simulation.SimulationStatusDetails;
 import cbit.vcell.client.desktop.simulation.SimulationStatusDetailsPanel;
 import cbit.vcell.client.desktop.simulation.SimulationWindow;
@@ -48,6 +49,7 @@ import org.apache.logging.log4j.Logger;
 import org.vcell.client.viz.FieldViewerServer;
 import org.vcell.solver.fenics.FenicsDocker;
 import org.vcell.solver.fenics.FenicsSolver;
+import org.vcell.solver.langevin.LangevinSolver;
 import org.vcell.solver.smoldyn.SmoldynFileWriter;
 import org.vcell.solver.smoldyn.SmoldynSolver;
 import org.vcell.util.*;
@@ -949,6 +951,7 @@ public void runQuickSimulation(final Simulation originalSimulation, ViewerType v
 					getClientTaskStatusSupport().setMessage(runningMessage);
 					int progress = (int)(event.getProgress() * 100);
 					getClientTaskStatusSupport().setProgress(progress);
+					getClientTaskStatusSupport().setDetail(estimatedDurationText(solver));
 					runQueue.localProgress(queuedRun, event.getProgress(), runningMessage);
 				}
 				public void solverPrinted(SolverEvent event) {
@@ -1277,6 +1280,14 @@ public static Solver createQuickRunSolver(File directory, SimulationTask simTask
 	Solver solver = SolverFactory.createSolver(directory, simTask, false);
 
 	return solver;
+}
+
+// only the Langevin (SpringSaLaD) solver reports an estimated total duration (since solver 1.4.18); null = none yet
+private static String estimatedDurationText(Solver solver) {
+	if (solver instanceof LangevinSolver langevinSolver && langevinSolver.getEstimatedTotalTimeSec() > 0) {
+		return "Estimated duration " + SimulationListTableModel.formatRoughDuration(langevinSolver.getEstimatedTotalTimeSec());
+	}
+	return null;
 }
 
 }
