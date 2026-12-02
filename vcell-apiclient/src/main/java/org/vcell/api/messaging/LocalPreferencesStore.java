@@ -62,7 +62,12 @@ public final class LocalPreferencesStore {
         }
         List<Preference> preferences = new ArrayList<>();
         for (String key : new TreeSet<>(properties.stringPropertyNames())) {
-            preferences.add(new Preference(key, properties.getProperty(key)));
+            try {
+                preferences.add(new Preference(key, properties.getProperty(key)));
+            } catch (IllegalArgumentException e) {
+                // an entry no preference can hold (too long, say): left out, its default stays
+                lg.warn("local preferences: ignoring an entry of " + f + " (" + e.getMessage() + ")");
+            }
         }
         return preferences.toArray(new Preference[0]);
     }
