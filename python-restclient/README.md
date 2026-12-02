@@ -149,6 +149,7 @@ Class | Method | HTTP request | Description
 *PublicationResourceApi* | [**update_publication**](docs/PublicationResourceApi.md#update_publication) | **PUT** /api/v1/publications | Update publication
 *ServerApi* | [**get_announcement**](docs/ServerApi.md#get_announcement) | **GET** /api/v2/announcement | Get the announcement
 *ServerApi* | [**get_capabilities**](docs/ServerApi.md#get_capabilities) | **GET** /api/v2/capabilities | Get the server&#39;s capabilities
+*ServerApi* | [**get_version**](docs/ServerApi.md#get_version) | **GET** /api/v2/version | Get the server&#39;s version and the supported client versions
 *SimulationResourceApi* | [**get_simulation_status**](docs/SimulationResourceApi.md#get_simulation_status) | **GET** /api/v1/Simulation/{simID}/simulationStatus | Get the status of simulation running
 *SimulationResourceApi* | [**start_simulation**](docs/SimulationResourceApi.md#start_simulation) | **POST** /api/v1/Simulation/{simID}/startSimulation | Start a simulation.
 *SimulationResourceApi* | [**stop_simulation**](docs/SimulationResourceApi.md#stop_simulation) | **POST** /api/v1/Simulation/{simID}/stopSimulation | Stop a simulation.
@@ -325,6 +326,7 @@ Class | Method | HTTP request | Description
  - [VariableType](docs/VariableType.md)
  - [Vcellopt](docs/Vcellopt.md)
  - [VcelloptStatus](docs/VcelloptStatus.md)
+ - [VersionInfo](docs/VersionInfo.md)
  - [VersionRep](docs/VersionRep.md)
 
 

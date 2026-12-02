@@ -79,6 +79,7 @@ null (empty response body)
 | **204** | There is no announcement now. |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the user is not an administrator, or the login is linked to more than one VCell account. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
 ## deleteAnnouncementWithHttpInfo
@@ -150,6 +151,7 @@ ApiResponse<Void>
 | **204** | There is no announcement now. |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the user is not an administrator, or the login is linked to more than one VCell account. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
 
@@ -245,6 +247,7 @@ public class Example {
 | **400** | Problem validation-failed, with errors[] naming each invalid parameter: invalid-value (state, a date, an id, hasData, an empty site or computeHost), out-of-range (limit, or a date outside the years 1970 to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor (cursor: not a cursor this endpoint issued for these filters). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem account-not-linked (the login has no linked VCell account) or forbidden (the user is not a VCell administrator, or the login is linked to more than one VCell account). |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
 ## listSimulationJobsWithHttpInfo
@@ -342,6 +345,7 @@ ApiResponse<[**org.vcell.api.dto.simulations.SimulationJobPage**](org.vcell.api.
 | **400** | Problem validation-failed, with errors[] naming each invalid parameter: invalid-value (state, a date, an id, hasData, an empty site or computeHost), out-of-range (limit, or a date outside the years 1970 to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor (cursor: not a cursor this endpoint issued for these filters). |  -  |
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem account-not-linked (the login has no linked VCell account) or forbidden (the user is not a VCell administrator, or the login is linked to more than one VCell account). |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
 
@@ -418,6 +422,7 @@ public class Example {
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the user is not an administrator, or the login is linked to more than one VCell account. |  -  |
 | **415** | Problem about:blank: the request body is not application/json. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
 ## replaceAnnouncementWithHttpInfo
@@ -496,5 +501,6 @@ ApiResponse<[**org.vcell.api.dto.events.Announcement**](org.vcell.api.dto.events
 | **401** | Problem not-authenticated: no valid sign-in. |  -  |
 | **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the user is not an administrator, or the login is linked to more than one VCell account. |  -  |
 | **415** | Problem about:blank: the request body is not application/json. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 

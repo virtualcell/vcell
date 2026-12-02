@@ -220,21 +220,6 @@ public class RemoteProxyVCellConnectionFactory implements VCellConnectionFactory
 		return auth0ConnectionUtils;
 	}
 
-	public static String getVCellSoftwareVersion(String apihost, Integer apiport, String pathPrefix_v0) {
-	boolean bIgnoreCertProblems = PropertyLoader.getBooleanProperty(PropertyLoader.sslIgnoreCertProblems,false);
-	boolean bIgnoreHostMismatch = PropertyLoader.getBooleanProperty(PropertyLoader.sslIgnoreHostMismatch,false);;
-	boolean isHTTP = PropertyLoader.getBooleanProperty(PropertyLoader.isHTTP,false);
-	try {
-		VCellApiClient tempApiClient = new VCellApiClient(apihost, apiport, pathPrefix_v0, isHTTP, bIgnoreCertProblems, bIgnoreHostMismatch);
-		String serverSoftwareVersion = tempApiClient.getServerSoftwareVersion();
-		return serverSoftwareVersion;
-	} catch (KeyManagementException | NoSuchAlgorithmException | KeyStoreException e) {
-		throw new RuntimeException("VCellApiClient configuration exception: "+e.getMessage(),e);
-	} catch (IOException e) {
-		throw new RuntimeException("VCellApiClient communication exception while retrieving server software version: "+e.getMessage(),e);
-	}
-}
-
 public VCellApiClient getVCellApiClient() {
 	return vcellApiClient;
 }

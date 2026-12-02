@@ -111,6 +111,7 @@ class MathModelsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -184,6 +185,7 @@ class MathModelsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -257,6 +259,7 @@ class MathModelsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -389,6 +392,7 @@ class MathModelsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -462,6 +466,7 @@ class MathModelsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -535,6 +540,7 @@ class MathModelsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -667,6 +673,7 @@ class MathModelsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -740,6 +747,7 @@ class MathModelsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -813,6 +821,7 @@ class MathModelsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -957,6 +966,7 @@ class MathModelsApi:
             '412': "Problem",
             '413': "Problem",
             '415': "Problem",
+            '426': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -1043,6 +1053,7 @@ class MathModelsApi:
             '412': "Problem",
             '413': "Problem",
             '415': "Problem",
+            '426': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -1129,6 +1140,7 @@ class MathModelsApi:
             '412': "Problem",
             '413': "Problem",
             '415': "Problem",
+            '426': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -1287,6 +1299,7 @@ class MathModelsApi:
             '404': "Problem",
             '409': "Problem",
             '415': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -1366,6 +1379,7 @@ class MathModelsApi:
             '404': "Problem",
             '409': "Problem",
             '415': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -1445,6 +1459,7 @@ class MathModelsApi:
             '404': "Problem",
             '409': "Problem",
             '415': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }

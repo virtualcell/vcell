@@ -194,6 +194,7 @@ model/vc-info-container-summary.ts
 model/vc-simulation-identifier.ts
 model/vcellopt-status.ts
 model/vcellopt.ts
+model/version-info.ts
 model/version-rep.ts
 param.ts
 variables.ts

@@ -120,6 +120,7 @@ class SimulationsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -197,6 +198,7 @@ class SimulationsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -274,6 +276,7 @@ class SimulationsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -413,6 +416,7 @@ class SimulationsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -490,6 +494,7 @@ class SimulationsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -567,6 +572,7 @@ class SimulationsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -702,6 +708,7 @@ class SimulationsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -775,6 +782,7 @@ class SimulationsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -848,6 +856,7 @@ class SimulationsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -980,6 +989,7 @@ class SimulationsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -1053,6 +1063,7 @@ class SimulationsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -1126,6 +1137,7 @@ class SimulationsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -1258,6 +1270,7 @@ class SimulationsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -1331,6 +1344,7 @@ class SimulationsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -1404,6 +1418,7 @@ class SimulationsApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -1559,6 +1574,7 @@ class SimulationsApi:
             '400': "Problem",
             '401': "Problem",
             '403': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -1655,6 +1671,7 @@ class SimulationsApi:
             '400': "Problem",
             '401': "Problem",
             '403': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -1751,6 +1768,7 @@ class SimulationsApi:
             '400': "Problem",
             '401': "Problem",
             '403': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -1935,6 +1953,7 @@ class SimulationsApi:
             '403': "Problem",
             '404': "Problem",
             '409': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -2009,6 +2028,7 @@ class SimulationsApi:
             '403': "Problem",
             '404': "Problem",
             '409': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -2083,6 +2103,7 @@ class SimulationsApi:
             '403': "Problem",
             '404': "Problem",
             '409': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -2221,6 +2242,7 @@ class SimulationsApi:
             '403': "Problem",
             '404': "Problem",
             '409': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -2300,6 +2322,7 @@ class SimulationsApi:
             '403': "Problem",
             '404': "Problem",
             '409': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -2379,6 +2402,7 @@ class SimulationsApi:
             '403': "Problem",
             '404': "Problem",
             '409': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
