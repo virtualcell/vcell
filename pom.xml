@@ -462,9 +462,12 @@
 
 			  Exclusions: Arrow 19 declares newer Jackson (2.21), commons-codec (1.21) and slf4j-api
 			  (2.0.17) than the reactor uses, which fails dependencyConvergence. The reactor's versions are
-			  used instead (Quarkus's in vcell-rest). The IPC stream path does not use Jackson's newer APIs
-			  (Jackson is for Arrow's JSON schema form), and commons-codec is used only by Arrow's JSON
-			  integration-test file format (JsonFileReader/JsonFileWriter), which VCell does not use.
+			  used instead (Quarkus's in vcell-rest). jackson-databind IS needed at runtime: Arrow's Schema
+			  class builds an ObjectMapper in its static initializer, so every stream touches it. The
+			  reactor's 2.15.x supplies it, and the IPC path uses no Jackson API newer than that (the Arrow
+			  tests in vcell-api-mapping and vcell-rest run against it). commons-codec is used only by
+			  Arrow's JSON integration-test file format (JsonFileReader/JsonFileWriter), which VCell does
+			  not use.
 			-->
 			<dependency>
 				<groupId>org.apache.arrow</groupId>
