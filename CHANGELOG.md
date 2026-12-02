@@ -27,9 +27,12 @@ its user lookup, the rest of the DbDriver family, the model and geometry save pa
 query, so names containing an apostrophe now save and match correctly. The local viewer server requires a per-session
 token, and the installer ships every module of the viewer page. On the server side, `/api/v2` gains the plumbing for
 Arrow IPC streams and the field-value and mesh DTOs; no data endpoint uses them yet. The desktop now resyncs its event
-feed at most once a minute. **Before deploying**, see Notes for API consumers: vcell-rest now refuses to start outside
-the `dev` and `test` profiles without `VCELL_API_CURSOR_KEY`, and the desktop installer carries new jars and a new JVM
-option.
+feed at most once a minute. On the legacy API (`/api/v0`) the guest account is read-only; guest tokens are reused
+(7-day lifetime) instead of issued per request; and `/api/v0/admin/jobs` requires an administrator. Two decisions are
+recorded: the guest account is to be retired in favour of anonymous access, and the desktop has no RPC fallback for
+`/api/v2` (D-25; the code follows later). **Before deploying**, see Notes for API consumers: vcell-rest now refuses to
+start outside the `dev` and `test` profiles without `VCELL_API_CURSOR_KEY`, and the desktop installer carries new jars
+and a new JVM option.
 
 ### Added
 - Desktop client, `/api/v2` document families (`DocumentFamiliesV2Facade`, `DocumentsClient`). Each switch is behind
@@ -146,6 +149,29 @@ option.
   `FenicsBundleViews`, `FenicsFunctions`, with `KymographLimits` and `SamplingJson`) move from vcell-client's
   `org.vcell.client.viz` to vcell-core's `org.vcell.vis.sampling`, so vcell-rest can run them later. Behaviour is
   unchanged. (#2375)
+- Local viewer server: `/field` and `/grid` log the time of each stage (`StageTimer`: source, domain, times, variable,
+  mesh, field, encode for `/field`; source, domain, mesh, encode for `/grid`; source and vtu on the VTU paths) at
+  debug level, or at warn level above 5 s, as `/kymograph` already does. (#2374)
+- Legacy API (`/api/v0`), guest account (#2388):
+  - the guest account is read-only. `GuestReadOnlyFilter`, between the authenticators and the router, answers `401`
+    to a guest request with any method other than `GET`, `HEAD` or `OPTIONS`, on every route, after Restlet's method
+    override is applied. `/api/v0/rpc` is exempt by exact path; it applies the guest's read-only method allowlist
+    itself, on the server, before the body is read (`RpcRestlet.refusal`). The server's list keeps
+    `getVCInfoContainer` for older desktops. A non-read request whose token cannot be looked up answers `503`;
+  - `/n5data/{simid}/export`, which starts an export on a `GET`, refuses the guest whatever the method;
+  - browsing is unchanged for the guest and for anonymous callers;
+  - `/api/v0/events` gives the guest broadcasts only, with no job, export or data events;
+  - the cookie logout no longer invalidates the guest token, which other desktops share.
+- Guest tokens (`POST /api/v1/users/guestBearerToken`, `GuestTokenService`): one shared guest token is reused instead
+  of a new 30-day `vc_apiaccesstoken` row per call. New tokens live 7 days and are handed out while more than 3 days
+  remain. On a miss, up to 10 stored guest tokens are read, newest expiry first, and the first whose JWT verifies with
+  this site's key is reused (`UserDbDriver.getReusableApiAccessTokens`); a new row is written only when none fits, at
+  most once a minute per process. The token in hand is checked against its row every minute. Calls that must read the
+  database are limited to `vcell.guest-token.max-lookups-per-minute` (default 60; over it, `429` with
+  `Retry-After`); calls served from memory are never limited. Existing guest rows are kept; no DDL. (#2388)
+- `/api/v0/admin/jobs` requires an administrator: `401` without a valid token, `403` for an account without the
+  `admins` claim, the guest included. It returns at most 1000 rows per request, whatever `maxRows` asks for.
+  `docker/README.md`'s example passes an administrator's token. (#2388)
 
 ### Fixed
 - Names containing an apostrophe: sharing with a user whose name contains one now resolves the user; an application
@@ -183,14 +209,44 @@ option.
   `RestDatabaseServiceDateTest` and a quoted-names round trip in `BioModelApiTest` (#2382); `CursorCodecTest`
   startup cases, `AccessPolicySqlTest.accessChangedForgetsTheDecisionsItCanChange`,
   `DocumentAccessResourceTest.aRevokedShareTakesEffectAtOnceOnThisPod`, and new cases in `V2EventFeedTest`,
-  `V2EventsAndJobsHttpTest`, `DocumentFamiliesV2FacadeTest` and `SimulationControllerV2FacadeTest` (#2384).
+  `V2EventsAndJobsHttpTest`, `DocumentFamiliesV2FacadeTest` and `SimulationControllerV2FacadeTest` (#2384);
+  `GuestReadOnlyTest`, `GuestReadOnlyHttpTest`, `AdminJobsRestletTest`, `RpcGuestAllowlistTest`,
+  `RestEventServiceGuestTest`, `GuestCookieLogoutTest`, `GuestTokenServiceTest`, a token-reuse case in `UsersApiTest`,
+  and `GuestTokenReuseSqlTest` (`Oracle_IT`, Oracle and PostgreSQL) (#2388).
+- Field values and mesh, step 1, characterization (#2374; tests and fixtures only, no endpoint):
+  - `FieldAnswers` extends `DataServerAnswers` to D5, D13, D14, D15, D21, D22 and D23, recorded per fixture and job
+    under `field-answers/` and compared by `FieldAnswersTest` (Fast; re-record with
+    `-Dvcell.dataServerAnswers.record=true`);
+  - new fixtures under `cbit/vcell/simdata/fields/`: field data (`fielddata_1004`), a spatial parameter scan
+    (`scan_1002`, two jobs) and a 3D finite-volume run with two membranes, 126,025 volume elements and post-processing
+    variables (`fv3d_1003`); two existing fixtures are also installed on secondary storage;
+  - the payload harness `FieldPayloadHarness` (RPC reply against raw float64, gzip, shuffled gzip and JSON, with
+    server and encode times), with `FieldPayloadHarnessTest` (Fast) and `FieldPayloadMeasurementTest` (tag
+    `measurement`, selected by no CI group);
+  - `DevFieldDataMeasurementTest`, gated like `DevDatabaseCountsTest` (tag `live-database`, selected by no CI group):
+    dataset counts by family and element-count distributions on dev, read-only, as `vcell_dev` only. Not yet run
+    against dev. `DevDatabaseCountsTest` also refuses proxy accounts and a URL that carries credentials;
+  - `FieldViewerServerStageTimingTest`.
 - Docs: round 8 corrections: plan status lines, what is on v2 and what is still RPC-only, the database-families
   design's read-fallback rule and Publish row, the RPC inventory's B2, the hosted viewer and 3D renderer status and
   packaging, field values §6.2, the style guide's feature-group list, three manifest rows, and two `RELEASING.md`
   prod items: `VCELL_SWAGGER_UI_AUDIENCE` and the Auth0 callback URLs (#2381). `RELEASING.md` release-cut step 4,
   check prod's cursor key (#2384). The style guide §2.1, §2.5, §4.1 and §9.3 (`too-large` vs `request-too-large`)
-  (#2379). `database-design-patterns.md` "Caller-supplied values in SQL" and INSERT conventions (#2382), and
-  `AccessPolicy`'s cache limits (#2384).
+  (#2379). `database-design-patterns.md` "Caller-supplied values in SQL" and INSERT conventions (#2382),
+  `AccessPolicy`'s cache limits (#2384), and the guest-token lookup and v0's token checks (#2388). The field values
+  and mesh design records step 1's findings (#2374).
+- Decided design (docs only): `docs/api-v2-anonymous-access-design.md`, retiring the desktop's guest account
+  (`vcellguest`) and its server-issued legacy token in favour of anonymous access. A desktop that is not signed in
+  sends no token, uses only endpoints that admit anonymous callers, and makes no `/api/v0` calls. The lead architect
+  accepted every recommended default (AA-1 to AA-12) on 2026-12-02. The `vcellguest` row and its data are kept; the
+  guest token endpoint is to retire with v0's legacy tokens in Phase 8. Plan D-18 is now partly decided. (#2387)
+- Decision recorded (docs only), plan **D-25**, 2026-12-02: the desktop has no RPC fallback for `/api/v2`. It never
+  retries a failed v2 call over RPC (transport errors, `5xx` or `401`, signed in or not), and it does not read
+  `GET /api/v2/capabilities` to choose between v2 and RPC: it uses v2 for every feature that has a v2 endpoint, and
+  RPC only for features with no v2 endpoint yet. pyvcell keeps its own capability check, and the capabilities endpoint
+  stays on the server. Recorded across the plan, the designs, the style guide §6.3, the RPC inventory and the
+  manifest. **The desktop code lands later**: the desktop in this build still checks capabilities and falls back as
+  described above. (#2389)
 
 ### Notes for API consumers
 - **Deployment: the cursor key is now mandatory.** vcell-rest (the build with `vcell.exporter=false`; not the
@@ -225,6 +281,21 @@ option.
   and Angular clients. The served `info` does not fill them yet. The Problem catalogue text lists `too-large`. Both
   changes are additive; no `/api/v1/` schema changes, and no new endpoint or feature group.
 - Legacy `/api/v0` BioModel query: a saved-date bound that is not a whole `yyyy/MM/dd` date is now a `400`.
+- **Legacy API and the guest account** (#2388): on `/api/v0` the guest account is read-only: any guest request other
+  than `GET`, `HEAD` or `OPTIONS` gets `401`, except `/api/v0/rpc`, which admits the guest's read-only methods only;
+  `/n5data/{simid}/export` refuses the guest; `/api/v0/events` gives the guest broadcasts only. Guest tokens are
+  reused (7-day lifetime) instead of issued per request, so every guest holds the same token, and logging out no
+  longer invalidates it. `POST /api/v1/users/guestBearerToken` can answer `429` with `Retry-After` when calls that
+  must read the database exceed `vcell.guest-token.max-lookups-per-minute` (default 60); this response is not in
+  `tools/openapi.yaml`, and ordinary use never reaches it. `/api/v0/admin/jobs` requires an administrator (`401`,
+  `403`) and returns at most 1000 rows. The desktop already refused saving and running for guests, so desktop guests
+  see no change, and older desktops keep working.
+- Configuration (#2388): `vcell.guest-token.max-lookups-per-minute` (default 60) and
+  `vcell.guest-token.min-seconds-between-new` (default 60), vcell-rest.
+- Deployment (#2387, #2389, in `docs/RELEASING.md`): desktops must not be deployed against a server older than their
+  own version (D-25), and prod's `rest.env` needs `QUARKUS_OIDC_APPLICATION_TYPE=service` with its first `/api/v2`
+  release, so an anonymous request to an authenticated `/api/v2` endpoint gets `401`, not a `302` (dev switched in
+  vcell-fluxcd #74).
 
 ## [8.3.7.05] - 2026-12-01
 
