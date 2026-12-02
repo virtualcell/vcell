@@ -20,6 +20,7 @@ import cbit.vcell.field.io.FieldDataSpec;
 import cbit.vcell.message.server.bootstrap.client.RemoteProxyException;
 import cbit.vcell.message.server.bootstrap.client.RpcDataServerProxy;
 import cbit.vcell.message.server.bootstrap.client.RpcSender;
+import cbit.vcell.client.server.SignInRequiredException;
 import cbit.vcell.server.DataSetController;
 import cbit.vcell.simdata.*;
 import cbit.vcell.solvers.CartesianMesh;
@@ -111,6 +112,8 @@ public DataIdentifier[] getDataIdentifiers(OutputContext outputContext,VCDataIde
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
+	} catch (SignInRequiredException e){
+		throw e; // not signed in: refused before any request, with what signing in allows
 	} catch (Throwable e){
 		lg.error(e.getMessage(),e);
 		throw new RuntimeException(e.getMessage());
@@ -129,6 +132,8 @@ public double[] getDataSetTimes(VCDataIdentifier vcdID) throws DataAccessExcepti
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
+	} catch (SignInRequiredException e){
+		throw e; // not signed in: refused before any request, with what signing in allows
 	} catch (Throwable e){
 		lg.error(e.getMessage(),e);
 		throw new RuntimeException(e.getMessage());
@@ -150,6 +155,8 @@ public cbit.vcell.solver.AnnotatedFunction[] getFunctions(OutputContext outputCo
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
+	} catch (SignInRequiredException e){
+		throw e; // not signed in: refused before any request, with what signing in allows
 	} catch (Throwable e){
 		lg.error(e.getMessage(),e);
 		throw new RuntimeException(e.getMessage());
@@ -171,6 +178,8 @@ public PlotData getLineScan(OutputContext outputContext,VCDataIdentifier vcdID, 
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
+	} catch (SignInRequiredException e){
+		throw e; // not signed in: refused before any request, with what signing in allows
 	} catch (Throwable e){
 		lg.error(e.getMessage(),e);
 		throw new RuntimeException(e.getMessage());
@@ -190,6 +199,8 @@ public CartesianMesh getMesh(VCDataIdentifier vcdID) throws DataAccessException,
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
+	} catch (SignInRequiredException e){
+		throw e; // not signed in: refused before any request, with what signing in allows
 	} catch (Throwable e){
 		lg.error(e.getMessage(),e);
 		throw new RuntimeException(e.getMessage());
@@ -211,6 +222,8 @@ public cbit.vcell.solver.ode.ODESimData getODEData(VCDataIdentifier vcdID) throw
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
+	} catch (SignInRequiredException e){
+		throw e; // not signed in: refused before any request, with what signing in allows
 	} catch (Throwable e){
 		lg.error(e.getMessage(),e);
 		throw new RuntimeException(e.getMessage());
@@ -312,6 +325,8 @@ public ParticleDataBlock getParticleDataBlock(VCDataIdentifier vcdID, double tim
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
+	} catch (SignInRequiredException e){
+		throw e; // not signed in: refused before any request, with what signing in allows
 	} catch (Throwable e){
 		lg.error(e.getMessage(),e);
 		throw new RuntimeException(e.getMessage());
@@ -331,6 +346,8 @@ public boolean getParticleDataExists(VCDataIdentifier vcdID) throws DataAccessEx
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
+	} catch (SignInRequiredException e){
+		throw e; // not signed in: refused before any request, with what signing in allows
 	} catch (Throwable e){
 		lg.error(e.getMessage(),e);
 		throw new RuntimeException(e.getMessage());
@@ -352,6 +369,8 @@ public SimDataBlock getSimDataBlock(OutputContext outputContext,VCDataIdentifier
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
+	} catch (SignInRequiredException e){
+		throw e; // not signed in: refused before any request, with what signing in allows
 	} catch (Throwable e){
 		lg.error(e.getMessage(),e);
 		throw new RuntimeException(e.getMessage());
@@ -371,6 +390,8 @@ public org.vcell.util.document.TimeSeriesJobResults getTimeSeriesValues(OutputCo
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
+	} catch (SignInRequiredException e){
+		throw e; // not signed in: refused before any request, with what signing in allows
 	} catch (Throwable e){
 		lg.error(e.getMessage(),e);
 		throw new RuntimeException(e.getMessage());
@@ -416,6 +437,8 @@ public DataOperationResults doDataOperation(DataOperation dataOperation) throws 
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
+	} catch (SignInRequiredException e){
+		throw e; // not signed in: refused before any request, with what signing in allows
 	} catch (Throwable e){
 		lg.error(e.getMessage(),e);
 		throw new RuntimeException(e.getMessage());
@@ -431,6 +454,8 @@ public DataSetMetadata getDataSetMetadata(VCDataIdentifier vcdataID) throws Data
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
+	} catch (SignInRequiredException e){
+		throw e; // not signed in: refused before any request, with what signing in allows
 	} catch (Throwable e){
 		lg.error(e.getMessage(),e);
 		throw new RuntimeException(e.getMessage());
@@ -447,6 +472,8 @@ public DataSetTimeSeries getDataSetTimeSeries(VCDataIdentifier vcdataID, String[
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
+	} catch (SignInRequiredException e){
+		throw e; // not signed in: refused before any request, with what signing in allows
 	} catch (Throwable e){
 		lg.error(e.getMessage(),e);
 		throw new RuntimeException(e.getMessage());
@@ -461,6 +488,8 @@ public VtuFileContainer getEmptyVtuMeshFiles(VCDataIdentifier vcdataID, int time
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
+	} catch (SignInRequiredException e){
+		throw e; // not signed in: refused before any request, with what signing in allows
 	} catch (Throwable e){
 		lg.error(e.getMessage(),e);
 		throw new RuntimeException(e.getMessage());
@@ -476,6 +505,8 @@ public double[] getVtuMeshData(OutputContext outputContext, VCDataIdentifier vcd
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
+	} catch (SignInRequiredException e){
+		throw e; // not signed in: refused before any request, with what signing in allows
 	} catch (Throwable e){
 		lg.error(e.getMessage(),e);
 		throw new RuntimeException(e.getMessage());
@@ -492,6 +523,8 @@ public VtuVarInfo[] getVtuVarInfos(OutputContext outputContext, VCDataIdentifier
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
+	} catch (SignInRequiredException e){
+		throw e; // not signed in: refused before any request, with what signing in allows
 	} catch (Throwable e){
 		lg.error(e.getMessage(),e);
 		throw new RuntimeException(e.getMessage());
@@ -508,6 +541,8 @@ public double[] getVtuTimes(VCDataIdentifier vcdataID) throws RemoteProxyExcepti
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
+	} catch (SignInRequiredException e){
+		throw e; // not signed in: refused before any request, with what signing in allows
 	} catch (Throwable e){
 		lg.error(e.getMessage(),e);
 		throw new RuntimeException(e.getMessage());
@@ -522,6 +557,8 @@ public NFSimMolecularConfigurations getNFSimMolecularConfigurations(VCDataIdenti
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
+	} catch (SignInRequiredException e){
+		throw e; // not signed in: refused before any request, with what signing in allows
 	} catch (Throwable e){
 		lg.error(e.getMessage(),e);
 		throw new RuntimeException(e.getMessage());

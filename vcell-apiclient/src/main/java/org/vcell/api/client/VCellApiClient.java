@@ -235,6 +235,15 @@ public class VCellApiClient implements AutoCloseable {
 		signInWatch.watch(apiClient, false);
 	}
 
+	/**
+	 * The REST client of a session that is not signed in (docs/api-v2-anonymous-access-design.md §4.2): no credentials,
+	 * and an operation the server answers 401 (or 302) is sign-in-only for the rest of the session, never asked again.
+	 */
+	public void createNotSignedInClient(boolean bIgnoreCertProblems){
+		createDefaultQuarkusClient(bIgnoreCertProblems);
+		SignInOnlyOperations.watch(apiClient);
+	}
+
 	/** The watch on this client's sign-in: the desktop sets its listener (prompt to sign in again). */
 	public SignInWatch getSignInWatch() {
 		return signInWatch;
@@ -375,16 +384,6 @@ public class VCellApiClient implements AutoCloseable {
 		return accesTokenRepresentationRecord;
 	}
 
-	public AccesTokenRepresentationRecord getGuestLegacyToken() throws ApiException {
-		UsersResourceApi usersResourceApi = new UsersResourceApi(apiClient);
-		AccesTokenRepresentationRecord accesTokenRepresentationRecord = usersResourceApi.getGuestLegacyApiToken();
-
-		// Add AuthCache to the execution context
-		httpClientContext = HttpClientContext.create();
-		httpClientContext.setUserToken(accesTokenRepresentationRecord.getToken());
-
-		return accesTokenRepresentationRecord;
-	}
 	
 
 
