@@ -1,6 +1,7 @@
 package cbit.vcell.clientdb;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -185,6 +186,33 @@ public class ReplaceAccessTest {
                 .replaceAccess(info(new GroupAccessNone()), fromSummary, DocumentAccessSetting.shared(List.of("asmith"))));
         assertEquals(AccessChangeRefusedException.Reason.CHANGED_ELSEWHERE, e.reason());
         assertEquals(List.of("getDocumentAccess"), server.calls, "no replace without a tag");
+    }
+
+    /**
+     * Round 8, fix 5: a summary with a member hidden from the owner and a v2 read of the same unchanged version (which
+     * never lists hidden members, P4-3) are the same access, so the change is sent; and the hidden member, which the
+     * dialog listed, is not sent as a normal member (v2 keeps hidden members itself).
+     */
+    @Test
+    public void aSummaryWithHiddenMembersMatchesTheV2ReadOfTheSameAccess() throws Exception {
+        server.v2 = true;
+        GroupAccessSome some = group(new User[]{ASMITH, BWONG}, new boolean[]{false, true});   // bwong hidden
+        DocumentAccessSetting fromSummary = DocumentAccessSetting.fromGroupAccess(some);
+        assertEquals(List.of("asmith", "bwong"), fromSummary.memberNames(), "the dialog lists both, as always");
+        assertEquals(List.of("bwong"), fromSummary.hiddenMemberNames());
+        DocumentAccessSetting v2Read = new DocumentAccessSetting(DocumentAccessSetting.Visibility.SHARED, List.of("asmith"), "\"fresh\"");
+        assertTrue(v2Read.sameAccess(fromSummary));
+        assertTrue(fromSummary.sameAccess(v2Read));
+        assertFalse(fromSummary.sameAccess(new DocumentAccessSetting(DocumentAccessSetting.Visibility.SHARED, List.of("asmith", "cdoe"), null)),
+                "a visible change is still a change");
+
+        server.answers.put("getDocumentAccess", v2Read);
+        server.answers.put("replaceDocumentAccess", info(some));
+        // the user added cdoe in a dialog built from the summary (asmith, bwong listed)
+        documentManager().replaceAccess(info(some), fromSummary, DocumentAccessSetting.shared(List.of("asmith", "bwong", "cdoe")));
+        assertEquals(List.of("getDocumentAccess", "replaceDocumentAccess "
+                + DocumentAccessSetting.shared(List.of("asmith", "cdoe")).withETag("\"fresh\"")), server.calls,
+                "sent with the fresh tag, without the hidden member");
     }
 
     @Test

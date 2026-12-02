@@ -1,6 +1,8 @@
 package cbit.vcell.server;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 
@@ -19,11 +21,19 @@ import org.vcell.util.document.User;
  * from the summary the desktop already holds (servers without the {@code documents.access} feature group), it has no
  * tag.
  *
- * @param visibility  private (the owner only), public (everyone) or shared (the owner and {@code memberNames})
- * @param memberNames the users it is shared with, by user name; empty unless {@code SHARED}
- * @param eTag        the {@code ETag} of the read this setting came from, or null when it did not come from a v2 read
+ * <p><b>Hidden members</b> (members hidden from the owner, P4-3) are never on the v2 wire: a v2 read lists the normal
+ * members only. The desktop's summary ({@link #fromGroupAccess}) lists them too, after the normal ones, as the dialog
+ * always has, and names them in {@code hiddenMemberNames}; {@link #sameAccess} compares only the visible members, so a
+ * summary and a v2 read of the same unchanged version are the same access (review round 8, fix 5).
+ *
+ * @param visibility        private (the owner only), public (everyone) or shared (the owner and {@code memberNames})
+ * @param memberNames       the users it is shared with, by user name; empty unless {@code SHARED}
+ * @param eTag              the {@code ETag} of the read this setting came from, or null when it did not come from a
+ *                          v2 read
+ * @param hiddenMemberNames those of {@code memberNames} hidden from the owner; empty except in a setting made from the
+ *                          summary ({@link #fromGroupAccess})
  */
-public record DocumentAccessSetting(Visibility visibility, List<String> memberNames, String eTag) {
+public record DocumentAccessSetting(Visibility visibility, List<String> memberNames, String eTag, List<String> hiddenMemberNames) {
 
     /** Who besides the owner may read the version. */
     public enum Visibility { PRIVATE, PUBLIC, SHARED }
@@ -31,20 +41,49 @@ public record DocumentAccessSetting(Visibility visibility, List<String> memberNa
     public DocumentAccessSetting {
         Objects.requireNonNull(visibility, "visibility");
         memberNames = memberNames == null ? List.of() : List.copyOf(memberNames);
+        hiddenMemberNames = hiddenMemberNames == null ? List.of() : List.copyOf(hiddenMemberNames);
+    }
+
+    /** A setting without hidden members: a v2 read, or a request. */
+    public DocumentAccessSetting(Visibility visibility, List<String> memberNames, String eTag) {
+        this(visibility, memberNames, eTag, List.of());
+    }
+
+    /** The members the owner sees: {@code memberNames} without the hidden ones. */
+    public List<String> visibleMemberNames() {
+        if (hiddenMemberNames.isEmpty()) {
+            return memberNames;
+        }
+        return memberNames.stream().filter(name -> !hiddenMemberNames.contains(name)).toList();
     }
 
     /**
-     * True when both stand for the same access: the same visibility and the same member names, in any order. The tag
-     * is not compared (two reads of an unchanged version may come with different tags, or one without).
+     * True when both stand for the same access: the same visibility and the same visible member names, in any order.
+     * Hidden members are not compared: a v2 read never lists them (P4-3), and a v2 replace keeps them. The tag is not
+     * compared either (two reads of an unchanged version may come with different tags, or one without).
      */
     public boolean sameAccess(DocumentAccessSetting other) {
         return other != null && visibility == other.visibility
-                && new java.util.HashSet<>(memberNames).equals(new java.util.HashSet<>(other.memberNames));
+                && new HashSet<>(visibleMemberNames()).equals(new HashSet<>(other.visibleMemberNames()));
     }
 
     /** The same setting with another tag (the tag of the read a replace is based on). */
     public DocumentAccessSetting withETag(String tag) {
-        return new DocumentAccessSetting(visibility, memberNames, tag);
+        return new DocumentAccessSetting(visibility, memberNames, tag, hiddenMemberNames);
+    }
+
+    /**
+     * The same setting without the members {@code names}: for a request made in a dialog that listed hidden members
+     * (built from the summary) and sent over v2, which keeps hidden members itself and must not be sent them as normal
+     * ones.
+     */
+    public DocumentAccessSetting withoutMembers(Collection<String> names) {
+        if (names == null || names.isEmpty()) {
+            return this;
+        }
+        List<String> kept = memberNames.stream().filter(name -> !names.contains(name)).toList();
+        List<String> hiddenKept = hiddenMemberNames.stream().filter(name -> !names.contains(name)).toList();
+        return new DocumentAccessSetting(visibility, kept, eTag, hiddenKept);
     }
 
     /** A request: private, no members. */
@@ -68,7 +107,8 @@ public record DocumentAccessSetting(Visibility visibility, List<String> memberNa
     /**
      * The setting a stored {@link GroupAccess} stands for, without a tag (the desktop's summary, on servers without
      * {@code documents.access}). Its members are the group's normal members followed by its hidden ones, as the
-     * permissions dialog has always listed them ({@code ACLState.fromGroupAccess}).
+     * permissions dialog has always listed them ({@code ACLState.fromGroupAccess}); the hidden ones are also named in
+     * {@link #hiddenMemberNames}.
      */
     public static DocumentAccessSetting fromGroupAccess(GroupAccess groupAccess) {
         if (groupAccess instanceof GroupAccessNone || groupAccess == null) {
@@ -80,8 +120,10 @@ public record DocumentAccessSetting(Visibility visibility, List<String> memberNa
         if (groupAccess instanceof GroupAccessSome some) {
             List<String> names = new ArrayList<>();
             addNames(names, some.getNormalGroupMembers());
-            addNames(names, some.getHiddenGroupMembers());
-            return new DocumentAccessSetting(Visibility.SHARED, names, null);
+            List<String> hidden = new ArrayList<>();
+            addNames(hidden, some.getHiddenGroupMembers());
+            names.addAll(hidden);
+            return new DocumentAccessSetting(Visibility.SHARED, names, null, hidden);
         }
         throw new IllegalArgumentException("GroupAccess type not recognized: " + groupAccess.getClass().getName());
     }

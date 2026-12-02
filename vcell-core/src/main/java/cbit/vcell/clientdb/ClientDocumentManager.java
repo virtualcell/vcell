@@ -531,7 +531,8 @@ public VersionInfo replaceAccess(VersionInfo versionInfo, DocumentAccessSetting 
 	try{
 		// never a v2 change without If-Match: a read without a tag (this session's summary, read before a reconnect
 		// switched to v2, or an answer that lost its ETag) is read again, and the change is sent only if the access is
-		// still what the dialog was built from
+		// still what the dialog was built from; only the visible members are compared, since the v2 read never lists
+		// hidden ones and the summary does (review round 8, fix 5)
 		String tag = read == null ? null : read.eTag();
 		if (tag == null){
 			DocumentAccessSetting fresh = dbServer.getDocumentAccess(versionInfo.getVersionType(), key);
@@ -543,8 +544,11 @@ public VersionInfo replaceAccess(VersionInfo versionInfo, DocumentAccessSetting 
 			}
 			tag = fresh.eTag();
 		}
+		// a dialog built from the summary lists hidden members too; v2 keeps them itself and must not be sent them as
+		// normal members (review round 8, fix 5)
+		DocumentAccessSetting toSend = read == null ? requested : requested.withoutMembers(read.hiddenMemberNames());
 		// one PUT with If-Match (design §4.1, P4-22); a refusal changes nothing and is never repeated over RPC
-		newVersionInfo = dbServer.replaceDocumentAccess(versionInfo.getVersionType(), key, requested.withETag(tag));
+		newVersionInfo = dbServer.replaceDocumentAccess(versionInfo.getVersionType(), key, toSend.withETag(tag));
 	}catch(ChangedButNotRefreshedException e){
 		forgetCachedInfo(versionInfo);
 		throw e;
