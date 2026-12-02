@@ -1,7 +1,7 @@
 # API v2 Phase 3: field values and the mesh (design)
 
-Status: **decided 2026-12-01** (lead architect: the §8.1 defaults FM-1 to FM-17, as recommended). Nothing here is
-built yet. It designs the second and third groups of plan
+Status: **decided 2026-12-01** (lead architect: the §8.1 defaults FM-1 to FM-17, as recommended). Built so far (§9):
+step 1 (characterization, #2374; the dev counts not yet run); the rest is not. It designs the second and third groups of plan
 Phase 3 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §4, §5): **Field values** (RPC D15, D13,
 D22) and **Mesh / grid** (D5, D21, and D23, which DM-5 moved here). They are designed together because neither is
 usable alone: a field is an array whose meaning is the mesh it is indexed by. It takes the binary wire format that
@@ -149,7 +149,12 @@ The proposed mesh tables (§2.3), int32 and float64 little-endian, gzip:
   (observed in the harness), and MovingBoundary's D21 writes them into the **primary root**, not the user directory,
   while its D22 uses the user directory (DSI:3955-3966 vs 4019-4040; observed: `primary/SimID_…_000000.vtu` beside
   `primary/<user>/SimID_…_000002.vtu`). The VTU paths also resolve the directory on primary storage only
-  (DSI:4045-4048), so they cannot find datasets on secondary storage (read from code).
+  (DSI:4045-4048), so they cannot find datasets on secondary storage (read from code). _Step 1's recordings (#2374)
+  correct the last part: finite volume and Chombo answer D21/D22 for a dataset on secondary storage as on primary;
+  finite volume writes its files beside the data (secondary), Chombo into the primary user directory. A finite-volume
+  D21 whose Python step fails leaves a partial `.visMesh` behind._
+- **D23 offers post-processing image variables on mesh domains** (step 1, `fv3d_1003`: `projectionZ`, a 71×71 image,
+  listed under a volume and a membrane domain); D22 for it on the membrane fails with an index out of bounds.
 - **`getSimDataBlock` dereferences before its null check** on Chombo meshes (DSI:2754-2759 before :2761).
 - **`SimulationData.getVariableTypeFromLength` tests CONTOUR first**, and `getDataLength(CONTOUR)` throws
   (`SimulationData.java:2040-2056`, `solvers/CartesianMesh.java:889-890`); it is only a fallback.
@@ -577,7 +582,7 @@ Each step is one PR. Sizes are rough, hand-written lines excluding generated cli
 
 | # | PR | Contents | Size |
 |---|---|---|---|
-| 1 | Characterize | §7.1: `DataServerAnswers` extended to D5, D13, D15, D21-D23 with new fixtures; the payload harness as a test; the gated dev counts (mesh sizes, families). The counts are recorded here before step 6 | ~500 |
+| 1 | Characterize | **Built in #2374.** §7.1: `DataServerAnswers` extended to D5, D13, D15, D21-D23 with new fixtures (`FieldAnswers`); the payload harness as a test; the gated dev counts (mesh sizes, families) with the harness on real datasets (`DevFieldDataMeasurementTest`); `StageTimer` on `/field` and `/grid` (moved here from step 9). The counts are recorded here before step 6 | ~500 |
 | 2 | Arrow plumbing | Arrow dependencies (FM-16), a JAX-RS writer for `application/vnd.apache.arrow.stream` with streaming batches, compression media types, `too-large` in the catalogue and `ProblemMapper`, the spec's binary-response declaration (and a Spectral rule that every Arrow response also offers JSON), `--add-opens` in the image; a spike endpoint in tests only | ~400 |
 | 3 | DTOs and mappers | §2.2 records; `DatasetInfo` additions; mappers `CartesianMesh` ↔ DTO (a vcell-core factory), `SimDataBlock` ↔ field, `ParticleDataBlock`; round-trip tests | ~700 |
 | 4 | Data store | field reads on the workers, byte reservations and limits (§4.3), the field cache and DSI flag (§5.1), versions (§5.2), Chombo sentinel → missing, FM-5 domain masking | ~600 |
@@ -585,7 +590,7 @@ Each step is one PR. Sizes are rough, hand-written lines excluding generated cli
 | 6 | Field values | #7 with `subdomain`; tests of §7.2-7.3; `data.field-values` | ~600 |
 | 7 | Client functions | #8 and its limits; equivalence with the same `OutputContext` | ~300 |
 | 8 | Particles | #9; `data.particles` | ~300 |
-| 9 | Desktop | facade for D5, D13, D15 (§6.1), the desktop LRU, `--add-opens` in the launcher; `StageTimer` on `/field` and `/grid`; the live measurement of §7.4 recorded here; switch only within budget | ~600 |
+| 9 | Desktop | facade for D5, D13, D15 (§6.1), the desktop LRU, `--add-opens` in the launcher; the live measurement of §7.4 recorded here; switch only within budget | ~600 |
 | 10 | Field data | #4-#7 under `{fd}`; `FieldDataWindowManager` through the facade | ~300 |
 | 11 | pyvcell (its repository) | `get_mesh`, `get_field`, pyarrow | ~250 |
 
