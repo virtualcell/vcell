@@ -301,18 +301,22 @@ comment markers and statement separators: each is stored or compared as plain te
 saved VCML through `getSQLValueList(..., bindValues)`: diagram, species context name and SBML name, membrane voltage
 name, SpringSaLaD site and link strings of a species context spec, surface class, pixel class, stimulus, geometric
 region name and size unit, filament, subvolume, data symbol and its field data variable. These columns stored the raw
-text before, so they keep storing it exactly (no escaping); only the way it reaches the database changed. A statement
+text before, so they keep storing it exactly (no escaping); only the way it reaches the database changed. The value
+is bound as `String.valueOf(value)`: the old quoted literal stored a missing name as the text `null`, and several of
+these columns are `NOT NULL`, so binding a SQL NULL would make such a save fail where it used to succeed. A statement
 that also carries a VARCHAR2/CLOB marker (the diagram) goes through the `varchar2_CLOB_update` overload that takes
 `bindValues`; it places the document text among them by counting the `?` placeholders before the marker
 (`DbDriver.placeholdersBefore`, which skips quoted literals). `ModelSaveBindingSqlTest` (Oracle_IT) writes each of these
 with quotes and SQL text in the name and reads it back.
 
 Matching a stored escaped value means escaping the caller's text first: `ModelGeometryOP` binds
-`TokenMangler.getSQLEscapedString(applicationName)`, because application names are stored escaped.
+`TokenMangler.getSQLEscapedString(applicationName)`, because application names are stored escaped (a null name binds
+as NULL and matches nothing).
 
 Code that hands `DbDriver` a condition string can bind values too: `DatabaseServerImpl.getBioModelReps(user,
 conditions, conditionValues, ...)` binds `conditionValues` to the conditions' `?` placeholders, between the user keys
-and the row limits. The legacy `/api/v0` BioModel query uses it for the owner, the user's own name, the name pattern
+and the row limits. A page is rows `startRow` to `startRow + numRows - 1` (1-based, inclusive) on both databases:
+Oracle binds `rownum <= startRow+numRows-1` and `rnum >= startRow`, PostgreSQL `LIMIT numRows OFFSET startRow-1`. The legacy `/api/v0` BioModel query uses it for the owner, the user's own name, the name pattern
 and the saved-date bounds; the dates are parsed strictly (`setLenient(false)`, the whole text must be a date) and a bad
 one is a 400. It parses a BioModel id from the request path into a `KeyValue`. `BioModelRepsConditionBindingTest`
 (Oracle_IT) covers the bound listing.
