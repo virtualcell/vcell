@@ -1,0 +1,138 @@
+
+### D5 getMesh, fresh cache
+== D5 getMesh
+class CartesianMeshMovingBoundary
+dimension: 2
+size: 12 12 1
+origin: -1.5 -1.5 0.5
+extent: 3.0 3.0 0.5
+volume elements: 144
+membrane elements: 0
+volume regions: 0
+membrane regions: 0
+contour elements: 0
+region tables: ! NullPointerException: Cannot invoke "cbit.vcell.solvers.MeshRegionInfo.getNumVolumeRegions()" because the return value of "cbit.vcell.solvers.CartesianMesh.getMeshRegionInfo()" is null
+mesh text sha256: ! NullPointerException: Cannot invoke "cbit.vcell.solvers.MeshRegionInfo.getNumVolumeRegions()" because the return value of "cbit.vcell.solvers.CartesianMesh.getMeshRegionInfo()" is null
+volume element region sha256 (int32): 1a0295f4bf5986c5f74eca9153a6a4cb10b073a01a76ba4a457fd862c78966a4
+volume element subvolume sha256 (int32): 1a0295f4bf5986c5f74eca9153a6a4cb10b073a01a76ba4a457fd862c78966a4
+membrane inside/outside/region/n0-n3 sha256 (int32): 0 elements e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+membrane area/normal/centroid sha256 (float64): e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+
+### D15 getSimDataBlock, empty OutputContext, fresh cache
+== D2 getDataSetTimes
+3 times
+== D1 getDataIdentifiers
+13 identifiers
+== D19 getDataSetMetadata (post-processing names)
+! DataAccessException: Datasetcontrollerimpl.doDataOperation error: Failed to open file '<root>/primary/schaff/SimID_1737498523_0_.hdf5' . Is it a HDF5 file?
+== D15 C @ 0.0
+Volume n=144 nan=0 inf=0 first=0.0 last=0.0 sha256=bcac703305801ac7d35341cfc7e3ac3295f46bb62f2a514711faeb63a9f8cbb5
+== D15 Size_c0 @ 0.0
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 Size_c1 @ 0.0
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 Size_m0 @ 0.0
+! DataAccessException: 'vcRegionArea' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sobj_subdomain11_subdomain00_normalX @ 0.0
+! DataAccessException: 'normalX' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sobj_subdomain11_subdomain00_normalY @ 0.0
+! DataAccessException: 'normalY' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sobj_subdomain11_subdomain00_size @ 0.0
+! DataAccessException: 'vcRegionArea' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sobj_subdomain11_subdomain00_velX @ 0.0
+! DataAccessException: 'normalX' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sobj_subdomain11_subdomain00_velY @ 0.0
+! DataAccessException: 'normalY' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sproc_0.velocityX @ 0.0
+! DataAccessException: 'normalX' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sproc_0.velocityY @ 0.0
+! DataAccessException: 'normalY' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 vobj_subdomain00_size @ 0.0
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 vobj_subdomain11_size @ 0.0
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 C @ 0.1
+Volume n=144 nan=0 inf=0 first=0.0 last=0.0 sha256=141b3443e09597b87c4be159a26d0b9e5479bd3fb75f13152bc470706477b392
+== D15 Size_c0 @ 0.1
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 Size_c1 @ 0.1
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 Size_m0 @ 0.1
+! DataAccessException: 'vcRegionArea' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sobj_subdomain11_subdomain00_normalX @ 0.1
+! DataAccessException: 'normalX' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sobj_subdomain11_subdomain00_normalY @ 0.1
+! DataAccessException: 'normalY' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sobj_subdomain11_subdomain00_size @ 0.1
+! DataAccessException: 'vcRegionArea' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sobj_subdomain11_subdomain00_velX @ 0.1
+! DataAccessException: 'normalX' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sobj_subdomain11_subdomain00_velY @ 0.1
+! DataAccessException: 'normalY' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sproc_0.velocityX @ 0.1
+! DataAccessException: 'normalX' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sproc_0.velocityY @ 0.1
+! DataAccessException: 'normalY' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 vobj_subdomain00_size @ 0.1
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 vobj_subdomain11_size @ 0.1
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 C @ 0.2
+Volume n=144 nan=0 inf=0 first=0.0 last=0.0 sha256=dfdc291166934e04f2c414e923ea9db770997f88f9f12e5eadfccc69258d3f4f
+== D15 Size_c0 @ 0.2
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 Size_c1 @ 0.2
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 Size_m0 @ 0.2
+! DataAccessException: 'vcRegionArea' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sobj_subdomain11_subdomain00_normalX @ 0.2
+! DataAccessException: 'normalX' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sobj_subdomain11_subdomain00_normalY @ 0.2
+! DataAccessException: 'normalY' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sobj_subdomain11_subdomain00_size @ 0.2
+! DataAccessException: 'vcRegionArea' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sobj_subdomain11_subdomain00_velX @ 0.2
+! DataAccessException: 'normalX' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sobj_subdomain11_subdomain00_velY @ 0.2
+! DataAccessException: 'normalY' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sproc_0.velocityX @ 0.2
+! DataAccessException: 'normalX' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sproc_0.velocityY @ 0.2
+! DataAccessException: 'normalY' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 vobj_subdomain00_size @ 0.2
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 vobj_subdomain11_size @ 0.2
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 C @ 0.20000000000000004 (one ulp after the last saved time)
+! DataAccessException: data at time=0.20000000000000004 not found
+
+### D15 getSimDataBlock, OutputContext with one desktop function, fresh cache
+function desktopOutputFunction = ((2.0 * C) + t) on null
+== D15 desktopOutputFunction @ 0.2
+Volume n=144 nan=0 inf=0 first=0.2 last=0.2 sha256=fa8eeb3f0243ecc27950dcf43fee1ad1971eb3d2dc0121ea047e54998925a965
+
+### D13 getParticleDataBlock, fresh cache
+== D14 getParticleDataExists
+false
+== D13 @ 0.0
+! DataAccessException: particle data doesn't exist for time = 0.0
+== D13 @ 0.2
+! DataAccessException: particle data doesn't exist for time = 0.2
+
+### D23, D21, D22 (VTU), fresh cache, vcell.primarySimdatadir.internal = <root>/primary, vcell.vtk.pythonDir = pythonVtk
+== D23 getVtuVarInfos
+7 vtu variables (name | displayName | domain | variableDomain | mesh | dataType | expression)
+C | C | fakeInsideDomain | VARIABLEDOMAIN_VOLUME | false | CellData | null
+sobj_subdomain11_subdomain00_normalX | sobj_subdomain11_subdomain00_normalX | fakeInsideDomain | VARIABLEDOMAIN_MEMBRANE | false | CellData | null
+sobj_subdomain11_subdomain00_normalY | sobj_subdomain11_subdomain00_normalY | fakeInsideDomain | VARIABLEDOMAIN_MEMBRANE | false | CellData | null
+sobj_subdomain11_subdomain00_velX | sobj_subdomain11_subdomain00_velX | fakeInsideDomain | VARIABLEDOMAIN_MEMBRANE | false | CellData | null
+sobj_subdomain11_subdomain00_velY | sobj_subdomain11_subdomain00_velY | fakeInsideDomain | VARIABLEDOMAIN_MEMBRANE | false | CellData | null
+sproc_0.velocityX | sproc_0.velocityX | fakeInsideDomain | VARIABLEDOMAIN_MEMBRANE | false | CellData | null
+sproc_0.velocityY | sproc_0.velocityY | fakeInsideDomain | VARIABLEDOMAIN_MEMBRANE | false | CellData | null
+== D21 getEmptyVtuMeshFiles (time index 0)
+1 domains (domain | time | points | cells)
+fakeInsideDomain | 0.0 | 98 | 52
+   wrote into storage: primary/SimID_1737498523_0_fakeInsideDomain_000000.vtu, primary/schaff/SimID_1737498523_0_fakeInsideDomain_000000.movingboundaryindex
+== D22 getVtuMeshData C (fakeInsideDomain) @ 0.2
+n=68 nan=0 sorted sha256=578ae1566e77377fbbfe9efa2422a66bc04902e162a4d807ef2394bc3a67ba55
+   wrote into storage: primary/schaff/SimID_1737498523_0_fakeInsideDomain_000002.movingboundaryindex, primary/schaff/SimID_1737498523_0_fakeInsideDomain_000002.vtu

@@ -1,0 +1,300 @@
+
+### D5 getMesh, fresh cache
+== D5 getMesh
+class CartesianMesh
+dimension: 3
+size: 71 71 25
+origin: 0.0 0.0 0.0
+extent: 74.24 74.24 26.0
+volume elements: 126025
+membrane elements: 7817
+volume regions: 6
+membrane regions: 5
+contour elements: 0
+region tables: 
+  VolumeRegionsMapSubvolume {
+  6
+  // VolRegID SubvolID Volume
+  0 0 124767.54117864356
+  1 1 14855.904388351477
+  2 1 1.2185460680272107
+  3 1 1.2185460680272107
+  4 1 1.2185460680272107
+  5 2 3673.9163951019395
+  }
+  MembraneRegionsMapVolumeRegion {
+  5
+  //MemRegID VolReg0 VolReg1 Surface
+  0 1 0 4512.878287436947
+  1 2 0 1.711358258503409
+  2 3 0 1.7113582585033937
+  3 4 0 1.711358258503394
+  4 5 1 1306.5985272332098
+  }
+mesh text sha256: cd780871061ad0973486c98fd3202480c2155480a40a53bfc23bb844a59ecb0a
+volume element region sha256 (int32): f5491f9a398e491e3b234acfd2a316fc00775a7f458922bb6422bbb95df38c9c
+volume element subvolume sha256 (int32): 6941430f6458b1986d2e72141248d65878dc392d6c7ab1f77bf1873bf7fafec3
+membrane inside/outside/region/n0-n3 sha256 (int32): 7817 elements cadb934327cb7aa03039930de631ce5cf73ee0fbcc18124373330777350f0552
+membrane area/normal/centroid sha256 (float64): 7666a6e140b8e5392b9fbe2f8faf26eed1b4b46a00696e766efebec10dd0224b
+
+### D15 getSimDataBlock, empty OutputContext, fresh cache
+== D2 getDataSetTimes
+3 times
+== D1 getDataIdentifiers
+25 identifiers
+== D19 getDataSetMetadata (post-processing names)
+3 names: t, projectionZ, fluor
+== D15 C_cyt @ 0.0
+Volume n=126025 nan=0 inf=0 first=0.0 last=0.0 sha256=e16f11d684c1b7d75009c5e03f94ab93598d0d516120000486be8d3e0dacfd98
+== D15 Ran_cyt @ 0.0
+Volume n=126025 nan=0 inf=0 first=0.0 last=0.0 sha256=e16f11d684c1b7d75009c5e03f94ab93598d0d516120000486be8d3e0dacfd98
+== D15 RanC_cyt @ 0.0
+Volume n=126025 nan=0 inf=0 first=0.0 last=0.0 sha256=e16f11d684c1b7d75009c5e03f94ab93598d0d516120000486be8d3e0dacfd98
+== D15 RanC_nuc @ 0.0
+Volume n=126025 nan=0 inf=0 first=0.0 last=0.0 sha256=8147345c37a83f188ecb7f69bf96e2d1d2d0d49b0e26c0109341ed68b3258631
+== D15 s2 @ 0.0
+Membrane n=7817 nan=0 inf=0 first=0.0 last=0.0 sha256=01db3400b1c2449686e553566680c69016fee1a8fe829cc6571468c2ef84cf40
+== D15 vcRegionVolume @ 0.0
+Volume_Region n=6 nan=0 inf=0 first=124767.54117864356 last=3673.9163951019395 sha256=cf32c618862ae3dce74b051887c0afadb21c2e9295c4428b3066092f58f7cbce
+== D15 vcRegionArea @ 0.0
+Membrane_Region n=5 nan=0 inf=0 first=4512.878287436947 last=1306.5985272332098 sha256=ad8c490b6c02c9b27490b28c850abac36b59f93747a2526eae344e351b381042
+== D15 vcRegionVolume_ec @ 0.0
+Membrane_Region n=5 nan=0 inf=0 first=124767.54117864356 last=0.0 sha256=919694373365ac222634e72a066654b2a4df882ad283a1ab350f78a8913fcea3
+== D15 vcRegionVolume_cytosol @ 0.0
+Membrane_Region n=5 nan=0 inf=0 first=14855.904388351477 last=14855.904388351477 sha256=0cdd0d61b4a43c223f20e5800256e1469494cfe513a086fafcfb4a7a66cee9d8
+== D15 vcRegionVolume_Nucleus @ 0.0
+Membrane_Region n=5 nan=0 inf=0 first=0.0 last=3673.9163951019395 sha256=9b0143e07cdc2a63a4a6e18e898ee7c04fea60b931982d83bba53646d49d4469
+== D15 projectionZ @ 0.0
+Post_Process n=5041 nan=0 inf=0 first=0.0 last=0.0 sha256=26f3721cc529ee1f1a5032a7898a4ccdec52fd9d2d37b76fc864b3fdaa79eb1c
+== D15 fluor @ 0.0
+Post_Process n=5041 nan=0 inf=0 first=0.0 last=0.0 sha256=26f3721cc529ee1f1a5032a7898a4ccdec52fd9d2d37b76fc864b3fdaa79eb1c
+== D15 J_flux0 @ 0.0
+Membrane n=7817 nan=0 inf=0 first=0.0 last=-9.000000000000001E-4 sha256=fec01346317e5b9c27e94bd6596a9212e6b5c0ef10e5f2446e620385e55fbcfd
+== D15 J_r0 @ 0.0
+Volume n=126025 nan=0 inf=0 first=0.0 last=0.0 sha256=e16f11d684c1b7d75009c5e03f94ab93598d0d516120000486be8d3e0dacfd98
+== D15 Size_cyt @ 0.0
+Volume_Region n=6 nan=0 inf=0 first=124767.54117864356 last=3673.9163951019395 sha256=cf32c618862ae3dce74b051887c0afadb21c2e9295c4428b3066092f58f7cbce
+== D15 Size_EC @ 0.0
+Volume_Region n=6 nan=0 inf=0 first=124767.54117864356 last=3673.9163951019395 sha256=cf32c618862ae3dce74b051887c0afadb21c2e9295c4428b3066092f58f7cbce
+== D15 Size_nm @ 0.0
+Membrane_Region n=5 nan=0 inf=0 first=4512.878287436947 last=1306.5985272332098 sha256=ad8c490b6c02c9b27490b28c850abac36b59f93747a2526eae344e351b381042
+== D15 Size_nuc @ 0.0
+Volume_Region n=6 nan=0 inf=0 first=124767.54117864356 last=3673.9163951019395 sha256=cf32c618862ae3dce74b051887c0afadb21c2e9295c4428b3066092f58f7cbce
+== D15 Size_pm @ 0.0
+Membrane_Region n=5 nan=0 inf=0 first=4512.878287436947 last=1306.5985272332098 sha256=ad8c490b6c02c9b27490b28c850abac36b59f93747a2526eae344e351b381042
+== D15 sobj_cytosol1_ec0_size @ 0.0
+Membrane_Region n=5 nan=0 inf=0 first=4512.878287436947 last=1306.5985272332098 sha256=ad8c490b6c02c9b27490b28c850abac36b59f93747a2526eae344e351b381042
+== D15 sobj_Nucleus2_cytosol1_size @ 0.0
+Membrane_Region n=5 nan=0 inf=0 first=4512.878287436947 last=1306.5985272332098 sha256=ad8c490b6c02c9b27490b28c850abac36b59f93747a2526eae344e351b381042
+== D15 UnitFactor_molecules_um_neg_3_uM_neg_1 @ 0.0
+Volume n=126025 nan=0 inf=0 first=602.0 last=602.0 sha256=0c71c1d02e8374ead07f0e0a03e6f96156abd0e22fc95a455c4f16e0de427013
+== D15 vobj_cytosol1_size @ 0.0
+Volume_Region n=6 nan=0 inf=0 first=124767.54117864356 last=3673.9163951019395 sha256=cf32c618862ae3dce74b051887c0afadb21c2e9295c4428b3066092f58f7cbce
+== D15 vobj_ec0_size @ 0.0
+Volume_Region n=6 nan=0 inf=0 first=124767.54117864356 last=3673.9163951019395 sha256=cf32c618862ae3dce74b051887c0afadb21c2e9295c4428b3066092f58f7cbce
+== D15 vobj_Nucleus2_size @ 0.0
+Volume_Region n=6 nan=0 inf=0 first=124767.54117864356 last=3673.9163951019395 sha256=cf32c618862ae3dce74b051887c0afadb21c2e9295c4428b3066092f58f7cbce
+== D15 C_cyt @ 0.1
+Volume n=126025 nan=0 inf=0 first=0.0 last=0.0 sha256=aec33d2544451d75a9d8649f34a06b2536bb3d9d2b512c34698cb3428c464b88
+== D15 Ran_cyt @ 0.1
+Volume n=126025 nan=0 inf=0 first=0.0 last=0.0 sha256=aec33d2544451d75a9d8649f34a06b2536bb3d9d2b512c34698cb3428c464b88
+== D15 RanC_cyt @ 0.1
+Volume n=126025 nan=0 inf=0 first=0.0 last=0.0 sha256=9b4fc73671130b538af71a389c50ed0f8e11415d41b5de9bfd2b524df78090e7
+== D15 RanC_nuc @ 0.1
+Volume n=126025 nan=0 inf=0 first=0.0 last=0.0 sha256=4eff57d5e8e36b711534a4e7c533c93aec33da6c8c1322e744d67a954ec3cc71
+== D15 s2 @ 0.1
+Membrane n=7817 nan=0 inf=0 first=0.0 last=0.0 sha256=01db3400b1c2449686e553566680c69016fee1a8fe829cc6571468c2ef84cf40
+== D15 vcRegionVolume @ 0.1
+Volume_Region n=6 nan=0 inf=0 first=124767.54117864356 last=3673.9163951019395 sha256=cf32c618862ae3dce74b051887c0afadb21c2e9295c4428b3066092f58f7cbce
+== D15 vcRegionArea @ 0.1
+Membrane_Region n=5 nan=0 inf=0 first=4512.878287436947 last=1306.5985272332098 sha256=ad8c490b6c02c9b27490b28c850abac36b59f93747a2526eae344e351b381042
+== D15 vcRegionVolume_ec @ 0.1
+Membrane_Region n=5 nan=0 inf=0 first=124767.54117864356 last=0.0 sha256=919694373365ac222634e72a066654b2a4df882ad283a1ab350f78a8913fcea3
+== D15 vcRegionVolume_cytosol @ 0.1
+Membrane_Region n=5 nan=0 inf=0 first=14855.904388351477 last=14855.904388351477 sha256=0cdd0d61b4a43c223f20e5800256e1469494cfe513a086fafcfb4a7a66cee9d8
+== D15 vcRegionVolume_Nucleus @ 0.1
+Membrane_Region n=5 nan=0 inf=0 first=0.0 last=3673.9163951019395 sha256=9b0143e07cdc2a63a4a6e18e898ee7c04fea60b931982d83bba53646d49d4469
+== D15 projectionZ @ 0.1
+Post_Process n=5041 nan=0 inf=0 first=0.0 last=0.0 sha256=721472eca24baedaf1b81dcf7471554ba6a5f5d75b72dbe6e2366719fc98020c
+== D15 fluor @ 0.1
+Post_Process n=5041 nan=0 inf=0 first=0.0 last=0.0 sha256=a443522ee5aad8f21c1d75f1a54b955a2b10aebde5687a08df728ccca2203f3d
+== D15 J_flux0 @ 0.1
+Membrane n=7817 nan=0 inf=0 first=3.4172977873682544E-14 last=-5.849476218955103E-4 sha256=522bd7e4de8fead95b0fee73699eaff6bccce0076de514276e481f9251ff40ff
+== D15 J_r0 @ 0.1
+Volume n=126025 nan=0 inf=0 first=0.0 last=0.0 sha256=c45731ce88a5559ca53abe6932e99b2bd9eae033317ea0e9ce35a8e2317dd178
+== D15 Size_cyt @ 0.1
+Volume_Region n=6 nan=0 inf=0 first=124767.54117864356 last=3673.9163951019395 sha256=cf32c618862ae3dce74b051887c0afadb21c2e9295c4428b3066092f58f7cbce
+== D15 Size_EC @ 0.1
+Volume_Region n=6 nan=0 inf=0 first=124767.54117864356 last=3673.9163951019395 sha256=cf32c618862ae3dce74b051887c0afadb21c2e9295c4428b3066092f58f7cbce
+== D15 Size_nm @ 0.1
+Membrane_Region n=5 nan=0 inf=0 first=4512.878287436947 last=1306.5985272332098 sha256=ad8c490b6c02c9b27490b28c850abac36b59f93747a2526eae344e351b381042
+== D15 Size_nuc @ 0.1
+Volume_Region n=6 nan=0 inf=0 first=124767.54117864356 last=3673.9163951019395 sha256=cf32c618862ae3dce74b051887c0afadb21c2e9295c4428b3066092f58f7cbce
+== D15 Size_pm @ 0.1
+Membrane_Region n=5 nan=0 inf=0 first=4512.878287436947 last=1306.5985272332098 sha256=ad8c490b6c02c9b27490b28c850abac36b59f93747a2526eae344e351b381042
+== D15 sobj_cytosol1_ec0_size @ 0.1
+Membrane_Region n=5 nan=0 inf=0 first=4512.878287436947 last=1306.5985272332098 sha256=ad8c490b6c02c9b27490b28c850abac36b59f93747a2526eae344e351b381042
+== D15 sobj_Nucleus2_cytosol1_size @ 0.1
+Membrane_Region n=5 nan=0 inf=0 first=4512.878287436947 last=1306.5985272332098 sha256=ad8c490b6c02c9b27490b28c850abac36b59f93747a2526eae344e351b381042
+== D15 UnitFactor_molecules_um_neg_3_uM_neg_1 @ 0.1
+Volume n=126025 nan=0 inf=0 first=602.0 last=602.0 sha256=0c71c1d02e8374ead07f0e0a03e6f96156abd0e22fc95a455c4f16e0de427013
+== D15 vobj_cytosol1_size @ 0.1
+Volume_Region n=6 nan=0 inf=0 first=124767.54117864356 last=3673.9163951019395 sha256=cf32c618862ae3dce74b051887c0afadb21c2e9295c4428b3066092f58f7cbce
+== D15 vobj_ec0_size @ 0.1
+Volume_Region n=6 nan=0 inf=0 first=124767.54117864356 last=3673.9163951019395 sha256=cf32c618862ae3dce74b051887c0afadb21c2e9295c4428b3066092f58f7cbce
+== D15 vobj_Nucleus2_size @ 0.1
+Volume_Region n=6 nan=0 inf=0 first=124767.54117864356 last=3673.9163951019395 sha256=cf32c618862ae3dce74b051887c0afadb21c2e9295c4428b3066092f58f7cbce
+== D15 C_cyt @ 0.2
+Volume n=126025 nan=0 inf=0 first=0.0 last=0.0 sha256=618b4cfbf9256f5f95c318caef800328ab8b36ba5774d7ab4d417a0813b60895
+== D15 Ran_cyt @ 0.2
+Volume n=126025 nan=0 inf=0 first=0.0 last=0.0 sha256=618b4cfbf9256f5f95c318caef800328ab8b36ba5774d7ab4d417a0813b60895
+== D15 RanC_cyt @ 0.2
+Volume n=126025 nan=0 inf=0 first=0.0 last=0.0 sha256=c4579b77758e930b6d470fb7d21f8f3d7e8f957ac4eef3437e4d6a177e95330d
+== D15 RanC_nuc @ 0.2
+Volume n=126025 nan=0 inf=0 first=0.0 last=0.0 sha256=a3522412d19ab6ec87e7e75f542a11dae068b4dcffeb7afd71b818834809300f
+== D15 s2 @ 0.2
+Membrane n=7817 nan=0 inf=0 first=0.0 last=0.0 sha256=01db3400b1c2449686e553566680c69016fee1a8fe829cc6571468c2ef84cf40
+== D15 vcRegionVolume @ 0.2
+Volume_Region n=6 nan=0 inf=0 first=124767.54117864356 last=3673.9163951019395 sha256=cf32c618862ae3dce74b051887c0afadb21c2e9295c4428b3066092f58f7cbce
+== D15 vcRegionArea @ 0.2
+Membrane_Region n=5 nan=0 inf=0 first=4512.878287436947 last=1306.5985272332098 sha256=ad8c490b6c02c9b27490b28c850abac36b59f93747a2526eae344e351b381042
+== D15 vcRegionVolume_ec @ 0.2
+Membrane_Region n=5 nan=0 inf=0 first=124767.54117864356 last=0.0 sha256=919694373365ac222634e72a066654b2a4df882ad283a1ab350f78a8913fcea3
+== D15 vcRegionVolume_cytosol @ 0.2
+Membrane_Region n=5 nan=0 inf=0 first=14855.904388351477 last=14855.904388351477 sha256=0cdd0d61b4a43c223f20e5800256e1469494cfe513a086fafcfb4a7a66cee9d8
+== D15 vcRegionVolume_Nucleus @ 0.2
+Membrane_Region n=5 nan=0 inf=0 first=0.0 last=3673.9163951019395 sha256=9b0143e07cdc2a63a4a6e18e898ee7c04fea60b931982d83bba53646d49d4469
+== D15 projectionZ @ 0.2
+Post_Process n=5041 nan=0 inf=0 first=0.0 last=0.0 sha256=aee01ab560401211e46c61fbdad2ccdb6db8309d6eab2e636b8afc210ce18628
+== D15 fluor @ 0.2
+Post_Process n=5041 nan=0 inf=0 first=0.0 last=0.0 sha256=adeca312ab6addd8e7b023b0403e34a811b99f47ea231e49b7eee4f830b7eeee
+== D15 J_flux0 @ 0.2
+Membrane n=7817 nan=0 inf=0 first=2.7048540185476473E-11 last=-4.4311490385128883E-4 sha256=3c8c1550e5e6b9f74e423e36644909eccfacbfeec9f28f2fd9b4b39256e147c0
+== D15 J_r0 @ 0.2
+Volume n=126025 nan=0 inf=0 first=0.0 last=0.0 sha256=2f3aaa8987def01fe51a2a3d69053553aa2ea87b4890329274e2df252acdfa3b
+== D15 Size_cyt @ 0.2
+Volume_Region n=6 nan=0 inf=0 first=124767.54117864356 last=3673.9163951019395 sha256=cf32c618862ae3dce74b051887c0afadb21c2e9295c4428b3066092f58f7cbce
+== D15 Size_EC @ 0.2
+Volume_Region n=6 nan=0 inf=0 first=124767.54117864356 last=3673.9163951019395 sha256=cf32c618862ae3dce74b051887c0afadb21c2e9295c4428b3066092f58f7cbce
+== D15 Size_nm @ 0.2
+Membrane_Region n=5 nan=0 inf=0 first=4512.878287436947 last=1306.5985272332098 sha256=ad8c490b6c02c9b27490b28c850abac36b59f93747a2526eae344e351b381042
+== D15 Size_nuc @ 0.2
+Volume_Region n=6 nan=0 inf=0 first=124767.54117864356 last=3673.9163951019395 sha256=cf32c618862ae3dce74b051887c0afadb21c2e9295c4428b3066092f58f7cbce
+== D15 Size_pm @ 0.2
+Membrane_Region n=5 nan=0 inf=0 first=4512.878287436947 last=1306.5985272332098 sha256=ad8c490b6c02c9b27490b28c850abac36b59f93747a2526eae344e351b381042
+== D15 sobj_cytosol1_ec0_size @ 0.2
+Membrane_Region n=5 nan=0 inf=0 first=4512.878287436947 last=1306.5985272332098 sha256=ad8c490b6c02c9b27490b28c850abac36b59f93747a2526eae344e351b381042
+== D15 sobj_Nucleus2_cytosol1_size @ 0.2
+Membrane_Region n=5 nan=0 inf=0 first=4512.878287436947 last=1306.5985272332098 sha256=ad8c490b6c02c9b27490b28c850abac36b59f93747a2526eae344e351b381042
+== D15 UnitFactor_molecules_um_neg_3_uM_neg_1 @ 0.2
+Volume n=126025 nan=0 inf=0 first=602.0 last=602.0 sha256=0c71c1d02e8374ead07f0e0a03e6f96156abd0e22fc95a455c4f16e0de427013
+== D15 vobj_cytosol1_size @ 0.2
+Volume_Region n=6 nan=0 inf=0 first=124767.54117864356 last=3673.9163951019395 sha256=cf32c618862ae3dce74b051887c0afadb21c2e9295c4428b3066092f58f7cbce
+== D15 vobj_ec0_size @ 0.2
+Volume_Region n=6 nan=0 inf=0 first=124767.54117864356 last=3673.9163951019395 sha256=cf32c618862ae3dce74b051887c0afadb21c2e9295c4428b3066092f58f7cbce
+== D15 vobj_Nucleus2_size @ 0.2
+Volume_Region n=6 nan=0 inf=0 first=124767.54117864356 last=3673.9163951019395 sha256=cf32c618862ae3dce74b051887c0afadb21c2e9295c4428b3066092f58f7cbce
+== D15 C_cyt @ 0.20000000000000004 (one ulp after the last saved time)
+! DataAccessException: data at time=0.20000000000000004 not found
+
+### D15 getSimDataBlock, OutputContext with one desktop function, fresh cache
+function desktopOutputFunction = ((2.0 * C_cyt) + t) on cytosol
+== D15 desktopOutputFunction @ 0.2
+Volume n=126025 nan=0 inf=0 first=0.2 last=0.2 sha256=2ebdba147bcb76f684784cefab97a8614e0a1829969b784bcbe2a8d84a143df0
+
+### D13 getParticleDataBlock, fresh cache
+== D14 getParticleDataExists
+false
+== D13 @ 0.0
+! DataAccessException: particle data doesn't exist for time = 0.0
+== D13 @ 0.2
+! DataAccessException: particle data doesn't exist for time = 0.2
+
+### D23, D21, D22 (VTU), fresh cache, vcell.primarySimdatadir.internal = <root>/primary, vcell.vtk.pythonDir = pythonVtk
+== D23 getVtuVarInfos
+67 vtu variables (name | displayName | domain | variableDomain | mesh | dataType | expression)
+vcRegionVolume | (ec)  vcRegionVolume | ec | VARIABLEDOMAIN_VOLUME | true | CellData | null
+vcRegionArea | (ec)  vcRegionArea | ec | VARIABLEDOMAIN_VOLUME | true | CellData | null
+vcRegionVolume_ec | (ec)  vcRegionVolume_ec | ec | VARIABLEDOMAIN_VOLUME | true | CellData | null
+vcRegionVolume_cytosol | (ec)  vcRegionVolume_cytosol | ec | VARIABLEDOMAIN_VOLUME | true | CellData | null
+vcRegionVolume_Nucleus | (ec)  vcRegionVolume_Nucleus | ec | VARIABLEDOMAIN_VOLUME | true | CellData | null
+projectionZ | (ec)  projectionZ | ec | VARIABLEDOMAIN_VOLUME | false | CellData | null
+fluor | (ec)  fluor | ec | VARIABLEDOMAIN_VOLUME | false | CellData | null
+Size_EC | (ec)  Size_EC | ec | VARIABLEDOMAIN_VOLUME | true | CellData | vcRegionVolume('ec')
+UnitFactor_molecules_um_neg_3_uM_neg_1 | (ec)  UnitFactor_molecules_um_neg_3_uM_neg_1 | ec | VARIABLEDOMAIN_VOLUME | false | CellData | 602.0
+vobj_ec0_size | (ec)  vobj_ec0_size | ec | VARIABLEDOMAIN_VOLUME | false | CellData | vcRegionVolume('ec')
+globalIndex | (ec)  globalIndex | ec | VARIABLEDOMAIN_VOLUME | true | CellData | null
+regionId | (ec)  regionId | ec | VARIABLEDOMAIN_VOLUME | true | CellData | null
+C_cyt | (cytosol)  C_cyt | cytosol | VARIABLEDOMAIN_VOLUME | false | CellData | null
+Ran_cyt | (cytosol)  Ran_cyt | cytosol | VARIABLEDOMAIN_VOLUME | false | CellData | null
+RanC_cyt | (cytosol)  RanC_cyt | cytosol | VARIABLEDOMAIN_VOLUME | false | CellData | null
+vcRegionVolume | (cytosol)  vcRegionVolume | cytosol | VARIABLEDOMAIN_VOLUME | true | CellData | null
+vcRegionArea | (cytosol)  vcRegionArea | cytosol | VARIABLEDOMAIN_VOLUME | true | CellData | null
+vcRegionVolume_ec | (cytosol)  vcRegionVolume_ec | cytosol | VARIABLEDOMAIN_VOLUME | true | CellData | null
+vcRegionVolume_cytosol | (cytosol)  vcRegionVolume_cytosol | cytosol | VARIABLEDOMAIN_VOLUME | true | CellData | null
+vcRegionVolume_Nucleus | (cytosol)  vcRegionVolume_Nucleus | cytosol | VARIABLEDOMAIN_VOLUME | true | CellData | null
+projectionZ | (cytosol)  projectionZ | cytosol | VARIABLEDOMAIN_VOLUME | false | CellData | null
+fluor | (cytosol)  fluor | cytosol | VARIABLEDOMAIN_VOLUME | false | CellData | null
+J_r0 | (cytosol)  J_r0 | cytosol | VARIABLEDOMAIN_VOLUME | false | CellData | (RanC_cyt - (1000.0 * C_cyt * Ran_cyt))
+Size_cyt | (cytosol)  Size_cyt | cytosol | VARIABLEDOMAIN_VOLUME | true | CellData | vcRegionVolume('cytosol')
+UnitFactor_molecules_um_neg_3_uM_neg_1 | (cytosol)  UnitFactor_molecules_um_neg_3_uM_neg_1 | cytosol | VARIABLEDOMAIN_VOLUME | false | CellData | 602.0
+vobj_cytosol1_size | (cytosol)  vobj_cytosol1_size | cytosol | VARIABLEDOMAIN_VOLUME | false | CellData | vcRegionVolume('cytosol')
+globalIndex | (cytosol)  globalIndex | cytosol | VARIABLEDOMAIN_VOLUME | true | CellData | null
+regionId | (cytosol)  regionId | cytosol | VARIABLEDOMAIN_VOLUME | true | CellData | null
+RanC_nuc | (Nucleus)  RanC_nuc | Nucleus | VARIABLEDOMAIN_VOLUME | false | CellData | null
+vcRegionVolume | (Nucleus)  vcRegionVolume | Nucleus | VARIABLEDOMAIN_VOLUME | true | CellData | null
+vcRegionArea | (Nucleus)  vcRegionArea | Nucleus | VARIABLEDOMAIN_VOLUME | true | CellData | null
+vcRegionVolume_ec | (Nucleus)  vcRegionVolume_ec | Nucleus | VARIABLEDOMAIN_VOLUME | true | CellData | null
+vcRegionVolume_cytosol | (Nucleus)  vcRegionVolume_cytosol | Nucleus | VARIABLEDOMAIN_VOLUME | true | CellData | null
+vcRegionVolume_Nucleus | (Nucleus)  vcRegionVolume_Nucleus | Nucleus | VARIABLEDOMAIN_VOLUME | true | CellData | null
+projectionZ | (Nucleus)  projectionZ | Nucleus | VARIABLEDOMAIN_VOLUME | false | CellData | null
+fluor | (Nucleus)  fluor | Nucleus | VARIABLEDOMAIN_VOLUME | false | CellData | null
+Size_nuc | (Nucleus)  Size_nuc | Nucleus | VARIABLEDOMAIN_VOLUME | true | CellData | vcRegionVolume('Nucleus')
+UnitFactor_molecules_um_neg_3_uM_neg_1 | (Nucleus)  UnitFactor_molecules_um_neg_3_uM_neg_1 | Nucleus | VARIABLEDOMAIN_VOLUME | false | CellData | 602.0
+vobj_Nucleus2_size | (Nucleus)  vobj_Nucleus2_size | Nucleus | VARIABLEDOMAIN_VOLUME | false | CellData | vcRegionVolume('Nucleus')
+globalIndex | (Nucleus)  globalIndex | Nucleus | VARIABLEDOMAIN_VOLUME | true | CellData | null
+regionId | (Nucleus)  regionId | Nucleus | VARIABLEDOMAIN_VOLUME | true | CellData | null
+s2 | (cytosol_ec_membrane)  s2 | cytosol_ec_membrane | VARIABLEDOMAIN_MEMBRANE | false | CellData | null
+vcRegionVolume | (cytosol_ec_membrane)  vcRegionVolume | cytosol_ec_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | null
+vcRegionArea | (cytosol_ec_membrane)  vcRegionArea | cytosol_ec_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | null
+vcRegionVolume_ec | (cytosol_ec_membrane)  vcRegionVolume_ec | cytosol_ec_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | null
+vcRegionVolume_cytosol | (cytosol_ec_membrane)  vcRegionVolume_cytosol | cytosol_ec_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | null
+vcRegionVolume_Nucleus | (cytosol_ec_membrane)  vcRegionVolume_Nucleus | cytosol_ec_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | null
+projectionZ | (cytosol_ec_membrane)  projectionZ | cytosol_ec_membrane | VARIABLEDOMAIN_MEMBRANE | false | CellData | null
+fluor | (cytosol_ec_membrane)  fluor | cytosol_ec_membrane | VARIABLEDOMAIN_MEMBRANE | false | CellData | null
+Size_pm | (cytosol_ec_membrane)  Size_pm | cytosol_ec_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | vcRegionArea('cytosol_ec_membrane')
+sobj_cytosol1_ec0_size | (cytosol_ec_membrane)  sobj_cytosol1_ec0_size | cytosol_ec_membrane | VARIABLEDOMAIN_MEMBRANE | false | CellData | vcRegionArea('cytosol_ec_membrane')
+UnitFactor_molecules_um_neg_3_uM_neg_1 | (cytosol_ec_membrane)  UnitFactor_molecules_um_neg_3_uM_neg_1 | cytosol_ec_membrane | VARIABLEDOMAIN_MEMBRANE | false | CellData | 602.0
+globalIndex | (cytosol_ec_membrane)  globalIndex | cytosol_ec_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | null
+regionId | (cytosol_ec_membrane)  regionId | cytosol_ec_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | null
+vcRegionVolume | (Nucleus_cytosol_membrane)  vcRegionVolume | Nucleus_cytosol_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | null
+vcRegionArea | (Nucleus_cytosol_membrane)  vcRegionArea | Nucleus_cytosol_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | null
+vcRegionVolume_ec | (Nucleus_cytosol_membrane)  vcRegionVolume_ec | Nucleus_cytosol_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | null
+vcRegionVolume_cytosol | (Nucleus_cytosol_membrane)  vcRegionVolume_cytosol | Nucleus_cytosol_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | null
+vcRegionVolume_Nucleus | (Nucleus_cytosol_membrane)  vcRegionVolume_Nucleus | Nucleus_cytosol_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | null
+projectionZ | (Nucleus_cytosol_membrane)  projectionZ | Nucleus_cytosol_membrane | VARIABLEDOMAIN_MEMBRANE | false | CellData | null
+fluor | (Nucleus_cytosol_membrane)  fluor | Nucleus_cytosol_membrane | VARIABLEDOMAIN_MEMBRANE | false | CellData | null
+J_flux0 | (Nucleus_cytosol_membrane)  J_flux0 | Nucleus_cytosol_membrane | VARIABLEDOMAIN_MEMBRANE | false | CellData | (2.0 * (RanC_cyt - RanC_nuc))
+Size_nm | (Nucleus_cytosol_membrane)  Size_nm | Nucleus_cytosol_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | vcRegionArea('Nucleus_cytosol_membrane')
+sobj_Nucleus2_cytosol1_size | (Nucleus_cytosol_membrane)  sobj_Nucleus2_cytosol1_size | Nucleus_cytosol_membrane | VARIABLEDOMAIN_MEMBRANE | false | CellData | vcRegionArea('Nucleus_cytosol_membrane')
+UnitFactor_molecules_um_neg_3_uM_neg_1 | (Nucleus_cytosol_membrane)  UnitFactor_molecules_um_neg_3_uM_neg_1 | Nucleus_cytosol_membrane | VARIABLEDOMAIN_MEMBRANE | false | CellData | 602.0
+globalIndex | (Nucleus_cytosol_membrane)  globalIndex | Nucleus_cytosol_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | null
+regionId | (Nucleus_cytosol_membrane)  regionId | Nucleus_cytosol_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | null
+== D21 getEmptyVtuMeshFiles (time index 0)
+5 domains (domain | time | points | cells)
+ec | 0.0 | 122351 | 110800
+cytosol | 0.0 | 16306 | 12210
+Nucleus | 0.0 | 3959 | 3015
+cytosol_ec_membrane | 0.0 | 6067 | 6053
+Nucleus_cytosol_membrane | 0.0 | 1765 | 1764
+   wrote into storage: primary/schaff/SimID_1003_0_Nucleus.fvindex, primary/schaff/SimID_1003_0_Nucleus.visMesh, primary/schaff/SimID_1003_0_Nucleus.vtu, primary/schaff/SimID_1003_0_Nucleus_cytosol_membrane.fvindex, primary/schaff/SimID_1003_0_Nucleus_cytosol_membrane.visMesh, primary/schaff/SimID_1003_0_Nucleus_cytosol_membrane.vtu, primary/schaff/SimID_1003_0_cytosol.fvindex, primary/schaff/SimID_1003_0_cytosol.visMesh, primary/schaff/SimID_1003_0_cytosol.vtu, primary/schaff/SimID_1003_0_cytosol_ec_membrane.fvindex, primary/schaff/SimID_1003_0_cytosol_ec_membrane.visMesh, primary/schaff/SimID_1003_0_cytosol_ec_membrane.vtu, primary/schaff/SimID_1003_0_ec.fvindex, primary/schaff/SimID_1003_0_ec.visMesh, primary/schaff/SimID_1003_0_ec.vtu
+== D22 getVtuMeshData projectionZ (ec) @ 0.2
+n=110800 nan=0 sorted sha256=46bfccc7443bcdaea5215bacb25bdf28812a21cfcf32f6370c135e896307a02f
+== D22 getVtuMeshData C_cyt (cytosol) @ 0.2
+n=12210 nan=0 sorted sha256=ad1f5f34486ebc80c690aad563f47d48e554b96fe6699686d424c9fa5ef26089
+== D22 getVtuMeshData RanC_nuc (Nucleus) @ 0.2
+n=3015 nan=0 sorted sha256=3b6a76bc2dfc98cdef65d014bc5e4983b4f9049738e89c6fb46682de88b40e28
+== D22 getVtuMeshData s2 (cytosol_ec_membrane) @ 0.2
+n=6053 nan=0 sorted sha256=8ea0c2a6c064a26471928746d8be675e8445b563acd738236ac445d235580012
+== D22 getVtuMeshData projectionZ (Nucleus_cytosol_membrane) @ 0.2
+! DataAccessException: failed to retrieve VTK files: Index 6053 out of bounds for length 5041

@@ -1,0 +1,128 @@
+
+### D5 getMesh, fresh cache
+== D5 getMesh
+class CartesianMesh
+dimension: 3
+size: 9 9 5
+origin: 0.0 0.0 0.0
+extent: 2.0 2.0 1.0
+volume elements: 405
+membrane elements: 0
+volume regions: 1
+membrane regions: 0
+contour elements: 0
+region tables: 
+  VolumeRegionsMapSubvolume {
+  1
+  // VolRegID SubvolID Volume
+  0 0 4.0
+  }
+  MembraneRegionsMapVolumeRegion {
+  0
+  //MemRegID VolReg0 VolReg1 Surface
+  }
+mesh text sha256: a3be2acaf5d665567ce7e1494623ba4acd64de9d04a285fe45d993ffc32d96ce
+volume element region sha256 (int32): 2342951c074ccb18aa68eb2c5dfe4c6dfa4bf75cb13789871392612e84a16db7
+volume element subvolume sha256 (int32): 2342951c074ccb18aa68eb2c5dfe4c6dfa4bf75cb13789871392612e84a16db7
+membrane inside/outside/region/n0-n3 sha256 (int32): 0 elements e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+membrane area/normal/centroid sha256 (float64): e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+
+### D15 getSimDataBlock, empty OutputContext, fresh cache
+== D2 getDataSetTimes
+5 times
+== D1 getDataIdentifiers
+9 identifiers
+== D19 getDataSetMetadata (post-processing names)
+! DataAccessException: Datasetcontrollerimpl.doDataOperation error: Failed to open file '<root>/primary/schaff/SimID_1000_0_.hdf5' . Is it a HDF5 file?
+== D15 A @ 0.0
+Volume n=405 nan=0 inf=0 first=0.0 last=0.0 sha256=f290100e9d6a6f9a736db8a11fd3b1a4c273fb7822ebba77348f939850c193f2
+== D15 B @ 0.0
+Volume n=405 nan=0 inf=0 first=0.0 last=0.0 sha256=2c8b84f6b624896a8d24f48ab771057c92e566e8c9840632a0b6ecbe487a87bf
+== D15 vcRegionVolume @ 0.0
+Volume_Region n=1 nan=0 inf=0 first=4.0 last=4.0 sha256=400c52dd5bd0047d64c0582af027b387a7938a64283d0d4f727331140cb6462c
+== D15 vcRegionArea @ 0.0
+Membrane_Region n=0 nan=0 inf=0 sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+== D15 vcRegionVolume_cell @ 0.0
+Membrane_Region n=0 nan=0 inf=0 sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+== D15 Size_cell @ 0.0
+Volume_Region n=1 nan=0 inf=0 first=4.0 last=4.0 sha256=400c52dd5bd0047d64c0582af027b387a7938a64283d0d4f727331140cb6462c
+== D15 A_conc @ 0.0
+Volume n=405 nan=0 inf=0 first=0.0 last=0.0 sha256=ca3e28238605ad67c4183ae021a451fd7c6c9e87e37cbb5c35a8591cbf562398
+== D15 vobj_cell0_size @ 0.0
+Volume_Region n=1 nan=0 inf=0 first=4.0 last=4.0 sha256=400c52dd5bd0047d64c0582af027b387a7938a64283d0d4f727331140cb6462c
+== D15 J_convert @ 0.0
+Volume n=405 nan=0 inf=0 first=0.0 last=0.0 sha256=ca3e28238605ad67c4183ae021a451fd7c6c9e87e37cbb5c35a8591cbf562398
+== D15 A @ 0.1
+Volume n=405 nan=0 inf=0 first=0.0 last=0.0 sha256=abbb01b62127f01d1c88a4e162a55e5fe7a2f6cac1b733eefcb56e07313f3d85
+== D15 B @ 0.1
+Volume n=405 nan=0 inf=0 first=0.004933160746906531 last=0.007281265548670673 sha256=d5d23d15a00c2f56f9ecaa5e2dcc7915680d387673dc9edb6af2f23a254e3cde
+== D15 vcRegionVolume @ 0.1
+Volume_Region n=1 nan=0 inf=0 first=4.0 last=4.0 sha256=400c52dd5bd0047d64c0582af027b387a7938a64283d0d4f727331140cb6462c
+== D15 vcRegionArea @ 0.1
+Membrane_Region n=0 nan=0 inf=0 sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+== D15 vcRegionVolume_cell @ 0.1
+Membrane_Region n=0 nan=0 inf=0 sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+== D15 Size_cell @ 0.1
+Volume_Region n=1 nan=0 inf=0 first=4.0 last=4.0 sha256=400c52dd5bd0047d64c0582af027b387a7938a64283d0d4f727331140cb6462c
+== D15 A_conc @ 0.1
+Volume n=405 nan=0 inf=0 first=0.0 last=0.0 sha256=a863484be1eeae4ca8b8214c9c858c1cf16a8650bdc2b1d0961e97d8b184f97c
+== D15 vobj_cell0_size @ 0.1
+Volume_Region n=1 nan=0 inf=0 first=4.0 last=4.0 sha256=400c52dd5bd0047d64c0582af027b387a7938a64283d0d4f727331140cb6462c
+== D15 J_convert @ 0.1
+Volume n=405 nan=0 inf=0 first=0.0 last=0.0 sha256=a863484be1eeae4ca8b8214c9c858c1cf16a8650bdc2b1d0961e97d8b184f97c
+== D15 A @ 0.2
+Volume n=405 nan=0 inf=0 first=0.0 last=0.0 sha256=f23ee76037bf2df2b28c7a517fd136cb4e2548dab49ad1767dcf295f78243eb7
+== D15 B @ 0.2
+Volume n=405 nan=0 inf=0 first=0.009541059104495287 last=0.01703206015675353 sha256=8cbbb2be17f0b5447612b1f5a81ad38ff16d96ee74cedcf826bd35059c656161
+== D15 vcRegionVolume @ 0.2
+Volume_Region n=1 nan=0 inf=0 first=4.0 last=4.0 sha256=400c52dd5bd0047d64c0582af027b387a7938a64283d0d4f727331140cb6462c
+== D15 vcRegionArea @ 0.2
+Membrane_Region n=0 nan=0 inf=0 sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+== D15 vcRegionVolume_cell @ 0.2
+Membrane_Region n=0 nan=0 inf=0 sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+== D15 Size_cell @ 0.2
+Volume_Region n=1 nan=0 inf=0 first=4.0 last=4.0 sha256=400c52dd5bd0047d64c0582af027b387a7938a64283d0d4f727331140cb6462c
+== D15 A_conc @ 0.2
+Volume n=405 nan=0 inf=0 first=0.0 last=0.0 sha256=0627306680685731e62da11c999793b44096725b59f93000b389d664c91b44d3
+== D15 vobj_cell0_size @ 0.2
+Volume_Region n=1 nan=0 inf=0 first=4.0 last=4.0 sha256=400c52dd5bd0047d64c0582af027b387a7938a64283d0d4f727331140cb6462c
+== D15 J_convert @ 0.2
+Volume n=405 nan=0 inf=0 first=0.0 last=0.0 sha256=0627306680685731e62da11c999793b44096725b59f93000b389d664c91b44d3
+== D15 A @ 0.20000000000000004 (one ulp after the last saved time)
+! DataAccessException: data at time=0.20000000000000004 not found
+
+### D15 getSimDataBlock, OutputContext with one desktop function, fresh cache
+function desktopOutputFunction = ((2.0 * A) + t) on cell
+== D15 desktopOutputFunction @ 0.2
+Volume n=405 nan=0 inf=0 first=0.2 last=0.2 sha256=b40264065b4834c50fe776fee20e0efad5d953f9cb403d5736bc884eb5acc2b6
+
+### D13 getParticleDataBlock, fresh cache
+== D14 getParticleDataExists
+true
+== D13 @ 0.0
+1 species (name | count | xyz float64 sha256)
+A(solution) | 196 | dcdeb6749e48484bb9c678060b21bb9daa90ab7eb0014bf05c55e4781c96baf8
+== D13 @ 0.2
+1 species (name | count | xyz float64 sha256)
+A(solution) | 165 | ef30361bac821446abcf08169fdb2470faf41cf71f1e4309221da0dabd0264d2
+
+### D23, D21, D22 (VTU), fresh cache, vcell.primarySimdatadir.internal = <root>/primary, vcell.vtk.pythonDir = pythonVtk
+== D23 getVtuVarInfos
+11 vtu variables (name | displayName | domain | variableDomain | mesh | dataType | expression)
+A | (cell)  A | cell | VARIABLEDOMAIN_VOLUME | false | CellData | null
+B | (cell)  B | cell | VARIABLEDOMAIN_VOLUME | false | CellData | null
+vcRegionVolume | (cell)  vcRegionVolume | cell | VARIABLEDOMAIN_VOLUME | true | CellData | null
+vcRegionArea | (cell)  vcRegionArea | cell | VARIABLEDOMAIN_VOLUME | true | CellData | null
+vcRegionVolume_cell | (cell)  vcRegionVolume_cell | cell | VARIABLEDOMAIN_VOLUME | true | CellData | null
+Size_cell | (cell)  Size_cell | cell | VARIABLEDOMAIN_VOLUME | true | CellData | vcRegionVolume('cell')
+A_conc | (cell)  A_conc | cell | VARIABLEDOMAIN_VOLUME | false | CellData | (0.001660538783162726 * A)
+vobj_cell0_size | (cell)  vobj_cell0_size | cell | VARIABLEDOMAIN_VOLUME | false | CellData | vcRegionVolume('cell')
+J_convert | (cell)  J_convert | cell | VARIABLEDOMAIN_VOLUME | false | CellData | (0.001660538783162726 * A)
+globalIndex | (cell)  globalIndex | cell | VARIABLEDOMAIN_VOLUME | true | CellData | null
+regionId | (cell)  regionId | cell | VARIABLEDOMAIN_VOLUME | true | CellData | null
+== D21 getEmptyVtuMeshFiles (time index 0)
+1 domains (domain | time | points | cells)
+cell | 0.0 | 600 | 405
+   wrote into storage: primary/schaff/SimID_1000_0_cell.fvindex, primary/schaff/SimID_1000_0_cell.visMesh, primary/schaff/SimID_1000_0_cell.vtu
+== D22 getVtuMeshData A (cell) @ 0.2
+n=405 nan=0 sorted sha256=235bff81c252d22362ee127825d53a6cc73e12e5a8638e074d2be9d503304a15

@@ -1,0 +1,167 @@
+
+### D5 getMesh, fresh cache
+== D5 getMesh
+class CartesianMesh
+dimension: 2
+size: 15 15 1
+origin: -11.0 -11.0 0.0
+extent: 22.0 22.0 1.0
+volume elements: 225
+membrane elements: 52
+volume regions: 2
+membrane regions: 1
+contour elements: 0
+region tables: 
+  VolumeRegionsMapSubvolume {
+  2
+  // VolRegID SubvolID Volume
+  0 0 165.44897959183703
+  1 1 318.55102040816394
+  }
+  MembraneRegionsMapVolumeRegion {
+  1
+  //MemRegID VolReg0 VolReg1 Surface
+  0 1 0 63.55456885667924
+  }
+mesh text sha256: 6cec450fcdc7c49e7bf95bf1d3e78410ac4c0881fee2e84607da0c53aec97343
+volume element region sha256 (int32): 1b956c45ddcd83313c34549edd1ec3c5ee8c96e4f13d8b3b7c84332f6cf8d246
+volume element subvolume sha256 (int32): 1b956c45ddcd83313c34549edd1ec3c5ee8c96e4f13d8b3b7c84332f6cf8d246
+membrane inside/outside/region/n0-n3 sha256 (int32): 52 elements d41e2c97dfc4c99e42fc0bb6e6a261b31dc679a51a3a219e44ea8ae96ec2dfc5
+membrane area/normal/centroid sha256 (float64): bbba5a5f2eb5fe8fb1d83d610ed4738a87318e12cb64d6ce2910c76264759541
+
+### D15 getSimDataBlock, empty OutputContext, fresh cache
+== D2 getDataSetTimes
+5 times
+== D1 getDataIdentifiers
+12 identifiers
+== D19 getDataSetMetadata (post-processing names)
+1 names: t
+== D15 Dex @ 0.0
+Volume n=225 nan=0 inf=0 first=0.0 last=0.0 sha256=e4135f1c71ede492ebe93490c978e5a148ff1caca03bdb7567706ffecec24ce8
+== D15 vcRegionVolume @ 0.0
+Volume_Region n=2 nan=0 inf=0 first=165.44897959183703 last=318.55102040816394 sha256=05d6f9c7895696abaf7ec37d55fb83904689326b80939f6388fd1836d3605d15
+== D15 vcRegionArea @ 0.0
+Membrane_Region n=1 nan=0 inf=0 first=63.55456885667924 last=63.55456885667924 sha256=070cb51ed05cb80354f0e3cd04e8af21ca750a11b75a27af2081b417f8782296
+== D15 vcRegionVolume_Cyt @ 0.0
+Membrane_Region n=1 nan=0 inf=0 first=318.55102040816394 last=318.55102040816394 sha256=9eacde1d847217698780788e26d21183b7371b4dc3100038dd72c9e94d5669b0
+== D15 vcRegionVolume_EC @ 0.0
+Membrane_Region n=1 nan=0 inf=0 first=165.44897959183703 last=165.44897959183703 sha256=d9d61dc7a195511a6850250130c7748115414c0cb0841299efd6c5c926e79619
+== D15 Dex_init_uM @ 0.0
+Volume n=225 nan=0 inf=0 first=10.0 last=10.0 sha256=21f644592fb8f94d0c80fb8b552a7b40fa870731c66975237b40ef8cf7673bbd
+== D15 Size_Cyt @ 0.0
+Volume_Region n=2 nan=0 inf=0 first=165.44897959183703 last=318.55102040816394 sha256=05d6f9c7895696abaf7ec37d55fb83904689326b80939f6388fd1836d3605d15
+== D15 Size_EC @ 0.0
+Volume_Region n=2 nan=0 inf=0 first=165.44897959183703 last=318.55102040816394 sha256=05d6f9c7895696abaf7ec37d55fb83904689326b80939f6388fd1836d3605d15
+== D15 Size_PM @ 0.0
+Membrane_Region n=1 nan=0 inf=0 first=63.55456885667924 last=63.55456885667924 sha256=070cb51ed05cb80354f0e3cd04e8af21ca750a11b75a27af2081b417f8782296
+== D15 sobj_Cyt1_EC0_size @ 0.0
+Membrane_Region n=1 nan=0 inf=0 first=63.55456885667924 last=63.55456885667924 sha256=070cb51ed05cb80354f0e3cd04e8af21ca750a11b75a27af2081b417f8782296
+== D15 vobj_Cyt1_size @ 0.0
+Volume_Region n=2 nan=0 inf=0 first=165.44897959183703 last=318.55102040816394 sha256=05d6f9c7895696abaf7ec37d55fb83904689326b80939f6388fd1836d3605d15
+== D15 vobj_EC0_size @ 0.0
+Volume_Region n=2 nan=0 inf=0 first=165.44897959183703 last=318.55102040816394 sha256=05d6f9c7895696abaf7ec37d55fb83904689326b80939f6388fd1836d3605d15
+== D15 Dex @ 1.0
+Volume n=225 nan=0 inf=0 first=0.0 last=0.0 sha256=95120afb70837361f211b5ec7da9be446defd35fc7ca88ee035ca7d7c77055a1
+== D15 vcRegionVolume @ 1.0
+Volume_Region n=2 nan=0 inf=0 first=165.44897959183703 last=318.55102040816394 sha256=05d6f9c7895696abaf7ec37d55fb83904689326b80939f6388fd1836d3605d15
+== D15 vcRegionArea @ 1.0
+Membrane_Region n=1 nan=0 inf=0 first=63.55456885667924 last=63.55456885667924 sha256=070cb51ed05cb80354f0e3cd04e8af21ca750a11b75a27af2081b417f8782296
+== D15 vcRegionVolume_Cyt @ 1.0
+Membrane_Region n=1 nan=0 inf=0 first=318.55102040816394 last=318.55102040816394 sha256=9eacde1d847217698780788e26d21183b7371b4dc3100038dd72c9e94d5669b0
+== D15 vcRegionVolume_EC @ 1.0
+Membrane_Region n=1 nan=0 inf=0 first=165.44897959183703 last=165.44897959183703 sha256=d9d61dc7a195511a6850250130c7748115414c0cb0841299efd6c5c926e79619
+== D15 Dex_init_uM @ 1.0
+Volume n=225 nan=0 inf=0 first=10.0 last=10.0 sha256=21f644592fb8f94d0c80fb8b552a7b40fa870731c66975237b40ef8cf7673bbd
+== D15 Size_Cyt @ 1.0
+Volume_Region n=2 nan=0 inf=0 first=165.44897959183703 last=318.55102040816394 sha256=05d6f9c7895696abaf7ec37d55fb83904689326b80939f6388fd1836d3605d15
+== D15 Size_EC @ 1.0
+Volume_Region n=2 nan=0 inf=0 first=165.44897959183703 last=318.55102040816394 sha256=05d6f9c7895696abaf7ec37d55fb83904689326b80939f6388fd1836d3605d15
+== D15 Size_PM @ 1.0
+Membrane_Region n=1 nan=0 inf=0 first=63.55456885667924 last=63.55456885667924 sha256=070cb51ed05cb80354f0e3cd04e8af21ca750a11b75a27af2081b417f8782296
+== D15 sobj_Cyt1_EC0_size @ 1.0
+Membrane_Region n=1 nan=0 inf=0 first=63.55456885667924 last=63.55456885667924 sha256=070cb51ed05cb80354f0e3cd04e8af21ca750a11b75a27af2081b417f8782296
+== D15 vobj_Cyt1_size @ 1.0
+Volume_Region n=2 nan=0 inf=0 first=165.44897959183703 last=318.55102040816394 sha256=05d6f9c7895696abaf7ec37d55fb83904689326b80939f6388fd1836d3605d15
+== D15 vobj_EC0_size @ 1.0
+Volume_Region n=2 nan=0 inf=0 first=165.44897959183703 last=318.55102040816394 sha256=05d6f9c7895696abaf7ec37d55fb83904689326b80939f6388fd1836d3605d15
+== D15 Dex @ 2.0
+Volume n=225 nan=0 inf=0 first=0.0 last=0.0 sha256=68276cb9e66115d741ea22284711043271213f4bda3fdc276b29f01662b8f47d
+== D15 vcRegionVolume @ 2.0
+Volume_Region n=2 nan=0 inf=0 first=165.44897959183703 last=318.55102040816394 sha256=05d6f9c7895696abaf7ec37d55fb83904689326b80939f6388fd1836d3605d15
+== D15 vcRegionArea @ 2.0
+Membrane_Region n=1 nan=0 inf=0 first=63.55456885667924 last=63.55456885667924 sha256=070cb51ed05cb80354f0e3cd04e8af21ca750a11b75a27af2081b417f8782296
+== D15 vcRegionVolume_Cyt @ 2.0
+Membrane_Region n=1 nan=0 inf=0 first=318.55102040816394 last=318.55102040816394 sha256=9eacde1d847217698780788e26d21183b7371b4dc3100038dd72c9e94d5669b0
+== D15 vcRegionVolume_EC @ 2.0
+Membrane_Region n=1 nan=0 inf=0 first=165.44897959183703 last=165.44897959183703 sha256=d9d61dc7a195511a6850250130c7748115414c0cb0841299efd6c5c926e79619
+== D15 Dex_init_uM @ 2.0
+Volume n=225 nan=0 inf=0 first=10.0 last=10.0 sha256=21f644592fb8f94d0c80fb8b552a7b40fa870731c66975237b40ef8cf7673bbd
+== D15 Size_Cyt @ 2.0
+Volume_Region n=2 nan=0 inf=0 first=165.44897959183703 last=318.55102040816394 sha256=05d6f9c7895696abaf7ec37d55fb83904689326b80939f6388fd1836d3605d15
+== D15 Size_EC @ 2.0
+Volume_Region n=2 nan=0 inf=0 first=165.44897959183703 last=318.55102040816394 sha256=05d6f9c7895696abaf7ec37d55fb83904689326b80939f6388fd1836d3605d15
+== D15 Size_PM @ 2.0
+Membrane_Region n=1 nan=0 inf=0 first=63.55456885667924 last=63.55456885667924 sha256=070cb51ed05cb80354f0e3cd04e8af21ca750a11b75a27af2081b417f8782296
+== D15 sobj_Cyt1_EC0_size @ 2.0
+Membrane_Region n=1 nan=0 inf=0 first=63.55456885667924 last=63.55456885667924 sha256=070cb51ed05cb80354f0e3cd04e8af21ca750a11b75a27af2081b417f8782296
+== D15 vobj_Cyt1_size @ 2.0
+Volume_Region n=2 nan=0 inf=0 first=165.44897959183703 last=318.55102040816394 sha256=05d6f9c7895696abaf7ec37d55fb83904689326b80939f6388fd1836d3605d15
+== D15 vobj_EC0_size @ 2.0
+Volume_Region n=2 nan=0 inf=0 first=165.44897959183703 last=318.55102040816394 sha256=05d6f9c7895696abaf7ec37d55fb83904689326b80939f6388fd1836d3605d15
+== D15 Dex @ 2.0000000000000004 (one ulp after the last saved time)
+! DataAccessException: data at time=2.0000000000000004 not found
+
+### D15 getSimDataBlock, OutputContext with one desktop function, fresh cache
+function desktopOutputFunction = ((2.0 * Dex) + t) on Cyt
+== D15 desktopOutputFunction @ 2.0
+Volume n=225 nan=0 inf=0 first=2.0 last=2.0 sha256=5a1308f67ead1bbcc3436dc442b4b8efdd18accb46f54eb8c94bbc6225b9f490
+
+### D13 getParticleDataBlock, fresh cache
+== D14 getParticleDataExists
+false
+== D13 @ 0.0
+! DataAccessException: particle data doesn't exist for time = 0.0
+== D13 @ 2.0
+! DataAccessException: particle data doesn't exist for time = 2.0
+
+### D23, D21, D22 (VTU), fresh cache, vcell.primarySimdatadir.internal = <root>/primary, vcell.vtk.pythonDir = pythonVtk
+== D23 getVtuVarInfos
+26 vtu variables (name | displayName | domain | variableDomain | mesh | dataType | expression)
+vcRegionVolume | (EC)  vcRegionVolume | EC | VARIABLEDOMAIN_VOLUME | true | CellData | null
+vcRegionArea | (EC)  vcRegionArea | EC | VARIABLEDOMAIN_VOLUME | true | CellData | null
+vcRegionVolume_Cyt | (EC)  vcRegionVolume_Cyt | EC | VARIABLEDOMAIN_VOLUME | true | CellData | null
+vcRegionVolume_EC | (EC)  vcRegionVolume_EC | EC | VARIABLEDOMAIN_VOLUME | true | CellData | null
+Size_EC | (EC)  Size_EC | EC | VARIABLEDOMAIN_VOLUME | true | CellData | vcRegionVolume('EC')
+vobj_EC0_size | (EC)  vobj_EC0_size | EC | VARIABLEDOMAIN_VOLUME | false | CellData | vcRegionVolume('EC')
+globalIndex | (EC)  globalIndex | EC | VARIABLEDOMAIN_VOLUME | true | CellData | null
+regionId | (EC)  regionId | EC | VARIABLEDOMAIN_VOLUME | true | CellData | null
+Dex | (Cyt)  Dex | Cyt | VARIABLEDOMAIN_VOLUME | false | CellData | null
+vcRegionVolume | (Cyt)  vcRegionVolume | Cyt | VARIABLEDOMAIN_VOLUME | true | CellData | null
+vcRegionArea | (Cyt)  vcRegionArea | Cyt | VARIABLEDOMAIN_VOLUME | true | CellData | null
+vcRegionVolume_Cyt | (Cyt)  vcRegionVolume_Cyt | Cyt | VARIABLEDOMAIN_VOLUME | true | CellData | null
+vcRegionVolume_EC | (Cyt)  vcRegionVolume_EC | Cyt | VARIABLEDOMAIN_VOLUME | true | CellData | null
+Dex_init_uM | (Cyt)  Dex_init_uM | Cyt | VARIABLEDOMAIN_VOLUME | false | CellData | (10.0 * ((x <  - 5.0) || (x > 5.0) || (y <  - 5.0) || (y > 5.0)))
+Size_Cyt | (Cyt)  Size_Cyt | Cyt | VARIABLEDOMAIN_VOLUME | true | CellData | vcRegionVolume('Cyt')
+vobj_Cyt1_size | (Cyt)  vobj_Cyt1_size | Cyt | VARIABLEDOMAIN_VOLUME | false | CellData | vcRegionVolume('Cyt')
+globalIndex | (Cyt)  globalIndex | Cyt | VARIABLEDOMAIN_VOLUME | true | CellData | null
+regionId | (Cyt)  regionId | Cyt | VARIABLEDOMAIN_VOLUME | true | CellData | null
+vcRegionVolume | (Cyt_EC_membrane)  vcRegionVolume | Cyt_EC_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | null
+vcRegionArea | (Cyt_EC_membrane)  vcRegionArea | Cyt_EC_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | null
+vcRegionVolume_Cyt | (Cyt_EC_membrane)  vcRegionVolume_Cyt | Cyt_EC_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | null
+vcRegionVolume_EC | (Cyt_EC_membrane)  vcRegionVolume_EC | Cyt_EC_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | null
+Size_PM | (Cyt_EC_membrane)  Size_PM | Cyt_EC_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | vcRegionArea('Cyt_EC_membrane')
+sobj_Cyt1_EC0_size | (Cyt_EC_membrane)  sobj_Cyt1_EC0_size | Cyt_EC_membrane | VARIABLEDOMAIN_MEMBRANE | false | CellData | vcRegionArea('Cyt_EC_membrane')
+globalIndex | (Cyt_EC_membrane)  globalIndex | Cyt_EC_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | null
+regionId | (Cyt_EC_membrane)  regionId | Cyt_EC_membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | null
+== D21 getEmptyVtuMeshFiles (time index 0)
+3 domains (domain | time | points | cells)
+EC | 0.0 | 152 | 96
+Cyt | 0.0 | 156 | 129
+Cyt_EC_membrane | 0.0 | 52 | 0
+   wrote into storage: primary/schaff/SimID_1002_1_Cyt.fvindex, primary/schaff/SimID_1002_1_Cyt.visMesh, primary/schaff/SimID_1002_1_Cyt.vtu, primary/schaff/SimID_1002_1_Cyt_EC_membrane.fvindex, primary/schaff/SimID_1002_1_Cyt_EC_membrane.visMesh, primary/schaff/SimID_1002_1_Cyt_EC_membrane.vtu, primary/schaff/SimID_1002_1_EC.fvindex, primary/schaff/SimID_1002_1_EC.visMesh, primary/schaff/SimID_1002_1_EC.vtu
+== D22 getVtuMeshData vobj_EC0_size (EC) @ 2.0
+n=96 nan=0 sorted sha256=14da7146f940578ab73eb20ee82156bfbdcc8f7c130a7eb38b6cc7367172ada0
+== D22 getVtuMeshData Dex (Cyt) @ 2.0
+n=129 nan=0 sorted sha256=e3018594ab1fbff4830ecc70e9aed5d876582617c615194b4ba331d6d29d1b24
+== D22 getVtuMeshData sobj_Cyt1_EC0_size (Cyt_EC_membrane) @ 2.0
+n=52 nan=0 sorted sha256=1ced426d8defcfe0de4a2fb208488d4c084b830cd19f1f3cb81f5bdbcd3252ec

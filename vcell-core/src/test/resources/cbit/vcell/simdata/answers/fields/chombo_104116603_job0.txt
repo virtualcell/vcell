@@ -1,0 +1,180 @@
+
+### D5 getMesh, fresh cache
+== D5 getMesh
+class CartesianMeshChombo
+dimension: 3
+size: 8 8 8
+origin: 0.0 0.0 0.0
+extent: 10.0 10.0 10.0
+volume elements: 512
+membrane elements: 224
+volume regions: 0
+membrane regions: 0
+contour elements: 0
+region tables: ! NullPointerException: Cannot invoke "cbit.vcell.solvers.MeshRegionInfo.getNumVolumeRegions()" because the return value of "cbit.vcell.solvers.CartesianMesh.getMeshRegionInfo()" is null
+mesh text sha256: ! NullPointerException: Cannot invoke "cbit.vcell.solvers.MeshRegionInfo.getNumVolumeRegions()" because the return value of "cbit.vcell.solvers.CartesianMesh.getMeshRegionInfo()" is null
+volume element region sha256 (int32): e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad
+volume element subvolume sha256 (int32): e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad
+membrane inside/outside/region/n0-n3 sha256 (int32): 224 elements 3582a2d47f1fe81c5f2f36e4a915c6e1b683ac35d5a83dc560d38a24ed413f91
+membrane area/normal/centroid sha256 (float64): 13fd59950cd5009a6e02cc4bcafa5c0e603fc6b42b8d95bbbe982ec40f7168bc
+
+### D15 getSimDataBlock, empty OutputContext, fresh cache
+== D2 getDataSetTimes
+3 times
+== D1 getDataIdentifiers
+19 identifiers
+== D19 getDataSetMetadata (post-processing names)
+1 names: t
+== D15 C_cyt @ 0.0
+Volume n=512 nan=232 inf=0 first=NaN last=NaN sha256=964195dd066a7caf15b9f7d37a6fcfb0b55d65ecd3ed6a7f1c5aecdd8e870e48
+== D15 RanC_cyt @ 0.0
+Volume n=512 nan=232 inf=0 first=NaN last=NaN sha256=964195dd066a7caf15b9f7d37a6fcfb0b55d65ecd3ed6a7f1c5aecdd8e870e48
+== D15 RanC_nuc @ 0.0
+Volume n=512 nan=232 inf=0 first=NaN last=NaN sha256=a29a26565824c3ca57af32cecc1cf5e70a08575efbcce8b69914c1480e8ecfba
+== D15 Ran_cyt @ 0.0
+Volume n=512 nan=232 inf=0 first=NaN last=NaN sha256=964195dd066a7caf15b9f7d37a6fcfb0b55d65ecd3ed6a7f1c5aecdd8e870e48
+== D15 s2 @ 0.0
+Membrane n=224 nan=0 inf=0 first=203.0 last=70504.0 sha256=25ac4e88148223f49aa490678e122c762b76eb9b63c7a1ad547b28a97890d350
+== D15 zzz_IF_subdomain0 @ 0.0
+Volume n=512 nan=0 inf=0 first=-41.421875 last=-41.421875 sha256=5b9ea3ba73bdb9b005bc97b39287189b8201e7ca4d9f4ea38806907e9f2f1586
+== D15 zzz_IF_subdomain1 @ 0.0
+Volume n=512 nan=0 inf=0 first=41.421875 last=41.421875 sha256=96bfc0436c5e5160b64b0068cb4f6d6d4c90932dd59acfd1750c4fa4bfa56a87
+== D15 J_flux0 @ 0.0
+Volume n=512 nan=232 inf=0 first=NaN last=NaN sha256=482c7481930bd3047705049ffc3e4dbc7eb86f5e76d7b4ba9886ae7285526874
+== D15 J_r0 @ 0.0
+Volume n=512 nan=232 inf=0 first=NaN last=NaN sha256=964195dd066a7caf15b9f7d37a6fcfb0b55d65ecd3ed6a7f1c5aecdd8e870e48
+== D15 KFlux_nm_cyt @ 0.0
+Volume n=512 nan=0 inf=0 first=1.0 last=1.0 sha256=05db1543dd4c49926866352bc24cc053df8dda793005b1b5d71d5861c36d32b0
+== D15 KFlux_nm_nuc @ 0.0
+Volume n=512 nan=0 inf=0 first=1.0 last=1.0 sha256=05db1543dd4c49926866352bc24cc053df8dda793005b1b5d71d5861c36d32b0
+== D15 Size_cyt @ 0.0
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 Size_EC @ 0.0
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 Size_nm @ 0.0
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 Size_nuc @ 0.0
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 Size_pm @ 0.0
+! DataAccessException: 'vcRegionArea' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sobj_subdomain11_subdomain00_size @ 0.0
+! DataAccessException: 'vcRegionArea' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 vobj_subdomain00_size @ 0.0
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 vobj_subdomain11_size @ 0.0
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 C_cyt @ 0.5
+Volume n=512 nan=232 inf=0 first=NaN last=NaN sha256=fa36f5234dc85647fc86c3ff9827f9b85b50c64aad778e189ee1545fd24a63d2
+== D15 RanC_cyt @ 0.5
+Volume n=512 nan=232 inf=0 first=NaN last=NaN sha256=72c390ee0231d5ced9dcbdaa49b4f017b550da1cf75e30ed4443e5e0cbdf9caf
+== D15 RanC_nuc @ 0.5
+Volume n=512 nan=232 inf=0 first=NaN last=NaN sha256=4706846c53f2319903cda9340f4e8c694ff78617fa509f7064fa2881ac0073da
+== D15 Ran_cyt @ 0.5
+Volume n=512 nan=232 inf=0 first=NaN last=NaN sha256=fa36f5234dc85647fc86c3ff9827f9b85b50c64aad778e189ee1545fd24a63d2
+== D15 s2 @ 0.5
+Membrane n=224 nan=0 inf=0 first=203.0 last=70504.0 sha256=25ac4e88148223f49aa490678e122c762b76eb9b63c7a1ad547b28a97890d350
+== D15 zzz_IF_subdomain0 @ 0.5
+Volume n=512 nan=0 inf=0 first=-41.421875 last=-41.421875 sha256=5b9ea3ba73bdb9b005bc97b39287189b8201e7ca4d9f4ea38806907e9f2f1586
+== D15 zzz_IF_subdomain1 @ 0.5
+Volume n=512 nan=0 inf=0 first=41.421875 last=41.421875 sha256=96bfc0436c5e5160b64b0068cb4f6d6d4c90932dd59acfd1750c4fa4bfa56a87
+== D15 J_flux0 @ 0.5
+Volume n=512 nan=232 inf=0 first=NaN last=NaN sha256=32d0e479abb492d57f71678229df012443d8b509dfb19bf89a923065e2f7e8b5
+== D15 J_r0 @ 0.5
+Volume n=512 nan=232 inf=0 first=NaN last=NaN sha256=e5d2a2f18c9fa6348a86491ed5eabb1310f6857f1baee73b24f66dca6f775320
+== D15 KFlux_nm_cyt @ 0.5
+Volume n=512 nan=0 inf=0 first=1.0 last=1.0 sha256=05db1543dd4c49926866352bc24cc053df8dda793005b1b5d71d5861c36d32b0
+== D15 KFlux_nm_nuc @ 0.5
+Volume n=512 nan=0 inf=0 first=1.0 last=1.0 sha256=05db1543dd4c49926866352bc24cc053df8dda793005b1b5d71d5861c36d32b0
+== D15 Size_cyt @ 0.5
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 Size_EC @ 0.5
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 Size_nm @ 0.5
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 Size_nuc @ 0.5
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 Size_pm @ 0.5
+! DataAccessException: 'vcRegionArea' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sobj_subdomain11_subdomain00_size @ 0.5
+! DataAccessException: 'vcRegionArea' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 vobj_subdomain00_size @ 0.5
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 vobj_subdomain11_size @ 0.5
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 C_cyt @ 1.0
+Volume n=512 nan=232 inf=0 first=NaN last=NaN sha256=1c0e00ec6e770cb4bdbc712a01006757687952be876bf4684f1b24410cbe8d1c
+== D15 RanC_cyt @ 1.0
+Volume n=512 nan=232 inf=0 first=NaN last=NaN sha256=71abf4738cbeff4f51e2de5fb89522085e2dba9b2a7ed5f4cf821dde1ea38351
+== D15 RanC_nuc @ 1.0
+Volume n=512 nan=232 inf=0 first=NaN last=NaN sha256=10c6f9ea832c2eef40d80661c45a4fddcbf28654fb21cf0e1556dda96c8ca033
+== D15 Ran_cyt @ 1.0
+Volume n=512 nan=232 inf=0 first=NaN last=NaN sha256=1c0e00ec6e770cb4bdbc712a01006757687952be876bf4684f1b24410cbe8d1c
+== D15 s2 @ 1.0
+Membrane n=224 nan=0 inf=0 first=203.0 last=70504.0 sha256=25ac4e88148223f49aa490678e122c762b76eb9b63c7a1ad547b28a97890d350
+== D15 zzz_IF_subdomain0 @ 1.0
+Volume n=512 nan=0 inf=0 first=-41.421875 last=-41.421875 sha256=5b9ea3ba73bdb9b005bc97b39287189b8201e7ca4d9f4ea38806907e9f2f1586
+== D15 zzz_IF_subdomain1 @ 1.0
+Volume n=512 nan=0 inf=0 first=41.421875 last=41.421875 sha256=96bfc0436c5e5160b64b0068cb4f6d6d4c90932dd59acfd1750c4fa4bfa56a87
+== D15 J_flux0 @ 1.0
+Volume n=512 nan=232 inf=0 first=NaN last=NaN sha256=7ffa14922bd464e7ed0acd48331fe3f84871d34265657f92dc7fccb5d50f9e41
+== D15 J_r0 @ 1.0
+Volume n=512 nan=232 inf=0 first=NaN last=NaN sha256=3419ec8a56ca10a259863c12ed64a0cbcbf0e161bf1bf48ef8fa7d4d7e9e714c
+== D15 KFlux_nm_cyt @ 1.0
+Volume n=512 nan=0 inf=0 first=1.0 last=1.0 sha256=05db1543dd4c49926866352bc24cc053df8dda793005b1b5d71d5861c36d32b0
+== D15 KFlux_nm_nuc @ 1.0
+Volume n=512 nan=0 inf=0 first=1.0 last=1.0 sha256=05db1543dd4c49926866352bc24cc053df8dda793005b1b5d71d5861c36d32b0
+== D15 Size_cyt @ 1.0
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 Size_EC @ 1.0
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 Size_nm @ 1.0
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 Size_nuc @ 1.0
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 Size_pm @ 1.0
+! DataAccessException: 'vcRegionArea' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 sobj_subdomain11_subdomain00_size @ 1.0
+! DataAccessException: 'vcRegionArea' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 vobj_subdomain00_size @ 1.0
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 vobj_subdomain11_size @ 1.0
+! DataAccessException: 'vcRegionVolume' is either not found in your model or is not allowed to be used in the current context. Check that you have provided the correct and full name (e.g. Ca_Cytosol).
+== D15 C_cyt @ 1.0000000000000002 (one ulp after the last saved time)
+! DataAccessException: data at time=1.0000000000000002 not found
+
+### D15 getSimDataBlock, OutputContext with one desktop function, fresh cache
+function desktopOutputFunction = ((2.0 * C_cyt) + t) on subdomain1
+== D15 desktopOutputFunction @ 1.0
+Volume n=512 nan=232 inf=0 first=NaN last=NaN sha256=457b7216b65d8c508a794f07e928731f6f78a264d895cb9dc7747cc8da0f09ae
+
+### D13 getParticleDataBlock, fresh cache
+== D14 getParticleDataExists
+false
+== D13 @ 0.0
+! DataAccessException: particle data doesn't exist for time = 0.0
+== D13 @ 1.0
+! DataAccessException: particle data doesn't exist for time = 1.0
+
+### D23, D21, D22 (VTU), fresh cache, vcell.primarySimdatadir.internal = <root>/primary, vcell.vtk.pythonDir = pythonVtk
+== D23 getVtuVarInfos
+11 vtu variables (name | displayName | domain | variableDomain | mesh | dataType | expression)
+level | (subdomain1.vol0)  level | subdomain1.vol0 | VARIABLEDOMAIN_VOLUME | true | CellData | null
+box | (subdomain1.vol0)  box | subdomain1.vol0 | VARIABLEDOMAIN_VOLUME | true | CellData | null
+boxnumber | (subdomain1.vol0)  boxnumber | subdomain1.vol0 | VARIABLEDOMAIN_VOLUME | true | CellData | null
+boxindex | (subdomain1.vol0)  boxindex | subdomain1.vol0 | VARIABLEDOMAIN_VOLUME | true | CellData | null
+C_cyt | (subdomain1.vol0)  C_cyt | subdomain1.vol0 | VARIABLEDOMAIN_VOLUME | false | CellData | null
+Ran_cyt | (subdomain1.vol0)  Ran_cyt | subdomain1.vol0 | VARIABLEDOMAIN_VOLUME | false | CellData | null
+RanC_cyt | (subdomain1.vol0)  RanC_cyt | subdomain1.vol0 | VARIABLEDOMAIN_VOLUME | false | CellData | null
+RanC_nuc | (subdomain1.vol0)  RanC_nuc | subdomain1.vol0 | VARIABLEDOMAIN_VOLUME | false | CellData | null
+fraction-0 | (subdomain1.vol0)  fraction-0 | subdomain1.vol0 | VARIABLEDOMAIN_VOLUME | false | CellData | null
+s2 | (subdomain0_subdomain1_membrane)  s2 | subdomain1.vol0_Membrane | VARIABLEDOMAIN_MEMBRANE | false | CellData | null
+membraneIndex | (subdomain1.vol0_Membrane)  membraneIndex | subdomain1.vol0_Membrane | VARIABLEDOMAIN_MEMBRANE | true | CellData | null
+== D21 getEmptyVtuMeshFiles (time index 0)
+2 domains (domain | time | points | cells)
+subdomain1.vol0 | 0.0 | 907 | 280
+subdomain1.vol0_Membrane | 0.0 | 446 | 888
+   wrote into storage: primary/schaff/SimID_104116603_0_subdomain1.vol0.chomboindex, primary/schaff/SimID_104116603_0_subdomain1.vol0.vtu, primary/schaff/SimID_104116603_0_subdomain1.vol0_Membrane.chomboindex, primary/schaff/SimID_104116603_0_subdomain1.vol0_Membrane.vtu
+== D22 getVtuMeshData C_cyt (subdomain1.vol0) @ 1.0
+n=280 nan=0 sorted sha256=6bced05200d77486a097c678768768b7a266298fed882bd40bfefcbc739a68ee
+== D22 getVtuMeshData s2 (subdomain1.vol0_Membrane) @ 1.0
+n=888 nan=0 sorted sha256=63bb6e964157b7ef9ca83568894a49252076c330961c934ce087bcd25927880b
