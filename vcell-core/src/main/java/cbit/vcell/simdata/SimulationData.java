@@ -1757,7 +1757,7 @@ public static String createCanonicalSimLogFileName(KeyValue fieldDataKey,int job
 }
 public static String createCanonicalSmoldynOutputFileName(KeyValue fieldDataKey,int jobIndex,int timeIndex){
 	if (timeIndex > 0) {
-		String rval = createSimIDWithJobIndex(fieldDataKey,jobIndex,false) + String.format("_%03d",timeIndex)
+		String rval = createSimIDWithJobIndex(fieldDataKey,jobIndex,false) + String.format(Locale.ROOT, "_%03d",timeIndex)
 			+ SimDataConstants.SMOLDYN_OUTPUT_FILE_EXTENSION;
 		return rval;
 	}
@@ -1904,13 +1904,13 @@ public File getSmoldynOutputFile(int timeIndex){
 
 private void findChomboFeatureVolFile(ChomboFiles chomboFiles, VCSimulationDataIdentifier vcDataID, String subDomain, int ivol, int timeIndex)
 {
-	String expectedFile = vcDataID.getID()+String.format("%06d", timeIndex)+".feature_"+subDomain+".vol" + ivol + ".hdf5";
+	String expectedFile = vcDataID.getID()+String.format(Locale.ROOT, "%06d", timeIndex)+".feature_"+subDomain+".vol" + ivol + ".hdf5";
 	File file = fileLocator.getFile(expectedFile);
 	if (file.exists()){
 		chomboFiles.addDataFile(subDomain, ivol, timeIndex, file);
 	}else{
 		// I changed the file name
-		expectedFile = vcDataID.getID()+String.format("%06d", timeIndex)+"_"+subDomain+"_vol" + ivol + ".hdf5";
+		expectedFile = vcDataID.getID()+String.format(Locale.ROOT, "%06d", timeIndex)+"_"+subDomain+"_vol" + ivol + ".hdf5";
 	  file = fileLocator.getFile(expectedFile);
 	  if (file.exists()){
 			chomboFiles.addDataFile(subDomain, ivol, timeIndex, file);

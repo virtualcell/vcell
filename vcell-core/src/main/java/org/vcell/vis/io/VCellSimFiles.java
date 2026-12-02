@@ -87,7 +87,7 @@ public class VCellSimFiles {
 	}
 
 	public String getCannonicalFilePrefix(String domainName, int timeIndex) {
-		return Simulation.createSimulationID(simKey)+"_"+jobIndex+"_"+domainName+"_"+String.format("%06d",timeIndex);
+		return Simulation.createSimulationID(simKey)+"_"+jobIndex+"_"+domainName+"_"+String.format(java.util.Locale.ROOT, "%06d",timeIndex);
 	}
 
 }
