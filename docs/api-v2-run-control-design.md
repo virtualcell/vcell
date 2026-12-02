@@ -1056,8 +1056,11 @@ leave open (defaults taken; the lead architect may overturn any):
 > that has a v2 endpoint. RPC stays only for what has no v2 endpoint yet, as its only path (here: the jobs queries
 > #7 cannot say, and v0 `/events` for what v2 events do not carry). Desktop installers ship in lockstep with the
 > server version, so a desktop never meets a server without these endpoints. Below, the rules marked
-> _superseded_ (the capability check, the per-call fallbacks and the compatibility paragraph) record what was designed and built in 8a and 8b; the code that removes
-> them comes in a separate PR. pyvcell keeps its own capability check (§4.2).
+> _superseded_ (the capability check, the per-call fallbacks and the compatibility paragraph) record what was designed and built in 8a and 8b; #2390
+> removes them. As built there: every signed-in session reads v2 events; v1 `/export/status` is no longer read; v0
+> `/events` keeps running for the heartbeat, data-job events, legacy JMS export events and the old broadcasts, and its
+> job events are dropped (v2's carry them; where sched writes none, the facade polls v2); a guest, who has no
+> `/users/me`, reads v0 `/events` alone, as before. pyvcell keeps its own capability check (§4.2).
 
 **A new facade in vcell-apiclient.** `LocalSimulationControllerMessaging` lives in vcell-core, which has no
 REST client. A v2-aware `SimulationController` goes in vcell-apiclient next to `LocalUserMetaDbServerMessaging`,
