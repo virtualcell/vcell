@@ -911,7 +911,7 @@ private SimDataBlock evaluateFunction(
 	exp = SolverUtilities.substituteSizeAndNormalFunctions(exp, function.getFunctionType().getVariableDomain());
 	// private copies of the identifiers: the loop below numbers them (setIndex), and the dataset's own are shared by
 	// every concurrent evaluation (PrivateDataSetIdentifiers)
-	exp.bindExpression(new PrivateDataSetIdentifiers(simData));
+	exp.bindExpression(FunctionEvaluationTestModes.sharedIdentifierBindings ? simData : new PrivateDataSetIdentifiers(simData));
 	exp = fieldFunctionSubstitution(outputContext, vcdID, exp);
 	
 	//
@@ -2153,6 +2153,37 @@ FieldFunctionArguments[] fieldFuncArgumentsArr,User user,boolean bForceUpdate, H
 	return fieldDataIdentifierSpecs;
 }
 
+/**
+ * The function {@code variableName} of {@code outputContext}, simplified ({@code SimulationData.simplifyFunction}: the
+ * functions it uses substituted) when the dataset is a {@code SimulationData}; null when it is not a function.
+ *
+ * <p>Looked up and simplified under <b>one</b> acquisition of the dataset's lock: the dataset rebuilds its function list
+ * for each output context it is asked about, so between a lookup in context A and a simplification another thread's
+ * call with context B (or with none) would replace the definitions A's function is substituted from, and the result
+ * would silently use B's (the field-values design's step 4 review). The dataset's methods that read or rebuild the list
+ * are synchronized on the dataset itself, so holding its monitor across both makes the pair atomic. Only the dataset's
+ * own methods run under it (no Cachetable call: the dataset is passed in), so no lock is taken in a new order.
+ */
+private AnnotatedFunction getSimplifiedFunction(OutputContext outputContext, VCDataIdentifier vcdID, VCData vcData, String variableName)
+		throws DataAccessException, ExpressionException {
+	AnnotatedFunction function;
+	if (FunctionEvaluationTestModes.separateLookupAndSimplify) {
+		function = vcData.getFunction(outputContext, variableName);
+		if (function != null && vcData instanceof SimulationData) {
+			function = ((SimulationData)vcData).simplifyFunction(function);
+		}
+	} else {
+		synchronized (vcData) {
+			function = vcData.getFunction(outputContext, variableName);
+			if (function != null && vcData instanceof SimulationData) {
+				function = ((SimulationData)vcData).simplifyFunction(function);
+			}
+		}
+	}
+	checkFieldDataExists(function, vcdID.getOwner());
+	return function;
+}
+
 public AnnotatedFunction getFunction(OutputContext outputContext,VCDataIdentifier vcdID,String variableName) throws DataAccessException{
 	try {
 		VCData vcData = getVCData(vcdID);
@@ -2748,7 +2779,8 @@ public SimDataBlock getSimDataBlock(OutputContext outputContext, VCDataIdentifie
 		VCMongoMessage.sendTrace("DataSetControllerImpl.getSimDataBlock(" + varName + ", " + time + ") got dataBlockTimeStamp");
 		PDEDataInfo pdeDataInfo = new PDEDataInfo(vcdID.getOwner(),vcdID.getID(),varName,time,dataBlockTimeStamp);
 		SimDataBlock simDataBlock = null;
-		AnnotatedFunction function = getFunction(outputContext,vcdID,varName);
+		// looked up and simplified in one step: the function list is rebuilt for each output context
+		AnnotatedFunction function = getSimplifiedFunction(outputContext,vcdID,simData,varName);
 		VCMongoMessage.sendTrace("DataSetControllerImpl.getSimDataBlock(" + varName + ", " + time + ") got function");
 		if (function == null){
 			simDataBlock = (cacheTable0 != null?cacheTable0.get(pdeDataInfo):null);
@@ -2767,9 +2799,6 @@ public SimDataBlock getSimDataBlock(OutputContext outputContext, VCDataIdentifie
 				}
 			}				
 		}else{
-			if (simData instanceof SimulationData) {
-				function = ((SimulationData)simData).simplifyFunction(function);
-			}
 			VCMongoMessage.sendTrace("DataSetControllerImpl.getSimDataBlock(" + varName + ", " + time + ") evaluating function");
 			simDataBlock = evaluateFunction(outputContext,vcdID,simData,function,time);
 		}
@@ -3218,11 +3247,9 @@ private TimeSeriesJobResults getTimeSeriesValues_private(OutputContext outputCon
 					//ignore
 				}
 			};
-			AnnotatedFunction function = getFunction(outputContext,vcdID,varName);
+			AnnotatedFunction function = getSimplifiedFunction(outputContext,vcdID,vcData,varName);
 			if(function != null){
-				if (vcData instanceof SimulationData) {
-					function = ((SimulationData)vcData).simplifyFunction(function);
-				} else {
+				if (!(vcData instanceof SimulationData)) {
 					throw new Exception("DataSetControllerImpl::getTimeSeriesValues_private(): has to be SimulationData to get time plot.");
 				}
 				MultiFunctionIndexes mfi = new MultiFunctionIndexes(vcdID,function,indices,wantsTheseTimes, progressListener,outputContext);
@@ -3485,19 +3512,11 @@ private void adjustMembraneAdjacentVolumeValues(
 			Expression insideExp = null;
 			Expression outsideExp = null;
 			if(myDataIdentifers[i].isFunction()){
-				AnnotatedFunction sourceFunction = null;
-				AnnotatedFunction[] functionsArr = getFunctions(outputContext,vcdID);
-				for (int j = 0; j < functionsArr.length; j++) {
-					if(functionsArr[j].getName().equals(varName)){
-						// need to subsitute and flatten the expression since we no longer store simplified expression.
-						if (vcData instanceof SimulationData) {
-							sourceFunction = ((SimulationData)vcData).simplifyFunction(functionsArr[j]);
-						} else {
-							throw new Exception("DataSetControllerImpl::getTimeSeriesValues_private(): has to be SimulationData to get time plot.");
-						}						
-						break;
-					}
+				// need to subsitute and flatten the expression since we no longer store simplified expression.
+				if (!(vcData instanceof SimulationData)) {
+					throw new Exception("DataSetControllerImpl::getTimeSeriesValues_private(): has to be SimulationData to get time plot.");
 				}
+				AnnotatedFunction sourceFunction = getSimplifiedFunction(outputContext,vcdID,vcData,varName);
 				
 				Vector<DataSetIdentifier> dependencyList = identifyDataDependencies(sourceFunction);
 				insideExp = new Expression(sourceFunction.getExpression());

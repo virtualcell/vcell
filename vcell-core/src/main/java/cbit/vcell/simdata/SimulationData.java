@@ -362,7 +362,7 @@ public synchronized AnnotatedFunction simplifyFunction(AnnotatedFunction functio
 			}
 		}
 		exp = exp.flatten();
-		exp.bindExpression(new PrivateDataSetIdentifiers(this));
+		exp.bindExpression(FunctionEvaluationTestModes.sharedIdentifierBindings ? this : new PrivateDataSetIdentifiers(this));
 		simpleFunction.setExpression(exp);
 	} catch (Exception ex) {
 		throw new ExpressionException(ex.getMessage());
