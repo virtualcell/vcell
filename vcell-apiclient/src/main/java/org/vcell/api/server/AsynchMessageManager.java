@@ -9,7 +9,6 @@
  */
 
 package org.vcell.api.server;
-import org.vcell.util.document.User;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -24,6 +23,7 @@ import cbit.vcell.client.server.SimStatusEvent;
 import cbit.vcell.client.server.SimStatusListener;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.vcell.api.messaging.AnnouncementPoll;
 import org.vcell.api.messaging.SimulationControllerV2Facade;
 import org.vcell.util.DataAccessException;
 
@@ -55,8 +55,10 @@ import edu.uchc.connjur.wb.ExecutionTrace;
  * A signed-in session reads the v2 event log, with no capability check (decision of 2026-12-02); it replaces v1
  * {@code /export/status}, which is no longer read, and carries the job events. v0 {@code /events} keeps running only
  * for what has no v2 writer yet: the heartbeat, data-job events, legacy JMS export events and the old broadcasts
- * ({@link V2EventSession}; docs/api-v2-run-control-design.md §4.1 point 4). A guest, who has no {@code /users/me}, reads
- * v0 {@code /events} alone, as before.
+ * ({@link V2EventSession}; docs/api-v2-run-control-design.md §4.1 point 4). A session that is not signed in has no
+ * token, so it reads neither v0 {@code /events} nor {@code /users/me}: it polls the current announcement alone
+ * ({@link AnnouncementPoll}), and that poll is its heartbeat, its failures counting toward a reconnect as the v0
+ * poll's do (docs/api-v2-anonymous-access-design.md §4.2).
  */
 public class AsynchMessageManager implements AsyncMessageManagerInterface {
     private static final long BASE_POLL_SECONDS = 3;
@@ -73,6 +75,8 @@ public class AsynchMessageManager implements AsyncMessageManagerInterface {
 	private ScheduledFuture<?> pollingHandle = null;
 	/** The v2 event log's reader, kept across reconnects of the same user. */
 	private final V2EventSession v2Events = new V2EventSession();
+	/** The announcement poll of a session that is not signed in: its heartbeat. */
+	private final AnnouncementPoll announcements = new AnnouncementPoll();
 	/**
 	 * for {@link #schedule(long)} method
 	 */
@@ -150,13 +154,20 @@ void poll( )  {
 	    		return;
 	    	}
 		    pollTime = BASE_POLL_SECONDS;
-	    	queuedEvents = clientServerManager.getMessageEvents();
 			SimulationControllerV2Facade v2Session;
-			if (User.isGuest(clientServerManager.getClientServerInfo().getUsername())) {
-				// a guest is not signed in: it has no /users/me events (nor exports), so it reads v0's events alone,
-				// as before; asking v2 would fail (401) every poll
+			if (!clientServerManager.isSignedIn()) {
+				// not signed in: no token, so no v0 /events and no /users/me events (nor exports); the announcement
+				// alone, and a failure to read it is a failed heartbeat (thrown, counted below)
 				v2Events.reset();
+				SimulationControllerV2Facade source = v2EventSource();
+				if (source == null) {
+					throw new IllegalStateException("no connection to read the announcement through");
+				}
+				MessageEvent announcement = announcements.poll(source.v2Client());
+				queuedEvents = announcement == null ? null : new MessageEvent[] { announcement };
 			} else if ((v2Session = v2EventSource()) != null) {
+				announcements.reset();
+				queuedEvents = clientServerManager.getMessageEvents();
 				// v2 events, whatever the server's capabilities say; v0's are kept only for what v2 does not carry
 				// (data-job, legacy export and broadcast events), merged without repeats (V2EventSession)
 				V2EventSession.Result v2 = v2Events.poll(v2Session, clientServerManager.getUser());
@@ -165,6 +176,8 @@ void poll( )  {
 				if (v2.more()) {
 					nextPollSeconds = 0;   // hasMore: ask again at once
 				}
+			} else {
+				queuedEvents = clientServerManager.getMessageEvents();
 			}
 		}
     	if (report) {

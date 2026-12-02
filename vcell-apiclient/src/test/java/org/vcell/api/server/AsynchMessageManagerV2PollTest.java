@@ -44,6 +44,10 @@ public class AsynchMessageManagerV2PollTest {
     private final V2EventSessionTest.FakeEvents v2 = new V2EventSessionTest.FakeEvents();
     private final List<MessageEvent> v0Events = new ArrayList<>();
     private final MessageEvent v0JobEvent = new SimulationJobStatusEvent(this, "SimID_1002", null, null, null, OWNER.getName());
+    /** Each time the poll declared the connection lost (and would start reconnecting). */
+    private final List<String> disconnects = new CopyOnWriteArrayList<>();
+    /** v0 /events fails with this, if set. */
+    private java.io.IOException v0Failure = null;
 
     /** Records each scheduled poll's delay and never runs it: the test calls poll() itself. */
     private final ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1) {
@@ -83,7 +87,10 @@ public class AsynchMessageManagerV2PollTest {
             }
 
             @Override
-            public MessageEvent[] getMessageEvents() {
+            public MessageEvent[] getMessageEvents() throws java.io.IOException {
+                if (v0Failure != null) {
+                    throw v0Failure;
+                }
                 MessageEvent[] events = v0Events.toArray(new MessageEvent[0]);
                 v0Events.clear();
                 return events;
@@ -96,7 +103,12 @@ public class AsynchMessageManagerV2PollTest {
 
             @Override
             public synchronized User getUser() {
-                return OWNER;
+                return userName == null ? null : OWNER;   // no user name: connected without signing in
+            }
+
+            @Override
+            void setDisconnected() {
+                disconnects.add("disconnected");
             }
 
             @Override
@@ -104,7 +116,12 @@ public class AsynchMessageManagerV2PollTest {
                 return jobManager;
             }
         };
-        AsynchMessageManager amm = new AsynchMessageManager(csm, executor);
+        AsynchMessageManager amm = new AsynchMessageManager(csm, executor) {
+            @Override
+            protected void fireVCellMessageEvent(cbit.rmi.event.VCellMessageEvent event) {
+                order.add("broadcast " + event.getMessageData().getData());
+            }
+        };
         amm.addSimulationJobStatusListener(event -> order.add(event == v0JobEvent ? "v0 job event"
                 : "v2 job event " + event.getVCSimulationIdentifier().getSimulationKey()));
         amm.startPolling();
@@ -140,12 +157,40 @@ public class AsynchMessageManagerV2PollTest {
     }
 
     @Test
-    public void aGuestReadsV0EventsAloneAsBefore() {
-        AsynchMessageManager amm = pollingManager(User.VCELL_GUEST_NAME);
+    public void notSignedInReadsTheAnnouncementAloneNeitherV0NorItsEvents() {
+        AsynchMessageManager amm = pollingManager(null);
         v0Events.add(v0JobEvent);
+        v2.announcement = "maintenance at noon";
         amm.poll();
-        assertEquals(List.of(), v2.calls, "a guest has no /users/me events");
-        assertEquals(List.of("v0 job event"), order, "a guest's job events come from v0, as before");
+        assertEquals(List.of(), v2.calls, "no /users/me events");
+        assertEquals(List.of("announcement"), v2.announcementCalls(), "only the announcement");
+        assertEquals(1, v0Events.size(), "v0 /events not read: it needs a token");
+        assertEquals(List.of("broadcast maintenance at noon"), order);
+        amm.poll();
+        assertEquals(List.of("broadcast maintenance at noon"), order, "shown once");
+    }
+
+    @Test
+    public void notSignedInThreeFailedAnnouncementPollsReconnect() {
+        AsynchMessageManager amm = pollingManager(null);
+        v2.announcementFailure = new ApiException(0, "no answer");
+        amm.poll();
+        amm.poll();
+        assertEquals(0, disconnects.size(), "two failures: not yet");
+        amm.poll();
+        assertEquals(1, disconnects.size(), "the announcement poll is the heartbeat: the third failure reconnects");
+    }
+
+    @Test
+    public void signedInThreeFailedV0PollsReconnectAsBefore() {
+        // the control: signed in, the heartbeat is still v0 /events
+        AsynchMessageManager amm = pollingManager();
+        v0Failure = new java.io.IOException("v0 down");
+        for (int i = 0; i < 3; i++) {
+            v2.pages.add(new EventPage(List.of(), "c" + i, false));
+            amm.poll();
+        }
+        assertEquals(1, disconnects.size());
     }
 
     @Test

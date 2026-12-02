@@ -72,9 +72,25 @@ public class V2EventSessionTest {
             return (EventPage) answer;
         }
 
+        /** The current announcement (null: none, 404), or a failure to read it. */
+        String announcement = null;
+        ApiException announcementFailure = null;
+        final List<String> announcementCalls = new ArrayList<>();
+
+        List<String> announcementCalls() {
+            return announcementCalls;
+        }
+
         @Override
         public Announcement getAnnouncement() throws ApiException {
-            throw new ApiException(404, "none");
+            announcementCalls.add("announcement");
+            if (announcementFailure != null) {
+                throw announcementFailure;
+            }
+            if (announcement == null) {
+                throw new ApiException(404, "none");
+            }
+            return new Announcement(announcement, null);
         }
 
         @Override
