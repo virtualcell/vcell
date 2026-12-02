@@ -253,6 +253,39 @@ public class UserRestService {
         }
     }
 
+    /** A new access token row for {@code user}, expiring at {@code expirationDate}. */
+    public ApiAccessToken generateApiAccessToken(KeyValue apiClientKey, User user, Date expirationDate) throws DataAccessWebException {
+        try {
+            return adminDBTopLevel.generateApiAccessToken(apiClientKey, user, expirationDate, true);
+        } catch (DataAccessException e){
+            throw new DataAccessWebException(e.getMessage(), e);
+        } catch (SQLException e) {
+            throw new RuntimeWebException("database error while generating access token", e);
+        }
+    }
+
+    /** The newest usable token of {@code user} expiring in ({@code expiresAfter}, {@code expiresNoLaterThan}], or null. */
+    public ApiAccessToken getReusableApiAccessToken(KeyValue apiClientKey, User user, Date expiresAfter, Date expiresNoLaterThan) throws DataAccessWebException {
+        try {
+            return adminDBTopLevel.getReusableApiAccessToken(apiClientKey, user, expiresAfter, expiresNoLaterThan, true);
+        } catch (DataAccessException e){
+            throw new DataAccessWebException(e.getMessage(), e);
+        } catch (SQLException e) {
+            throw new RuntimeWebException("database error while reading access tokens", e);
+        }
+    }
+
+    /** The stored token with this value, or null. */
+    public ApiAccessToken getApiAccessToken(String token) throws DataAccessWebException {
+        try {
+            return adminDBTopLevel.getApiAccessToken(token, true);
+        } catch (DataAccessException e){
+            throw new DataAccessWebException(e.getMessage(), e);
+        } catch (SQLException e) {
+            throw new RuntimeWebException("database error while reading access token", e);
+        }
+    }
+
     public ApiClient getAPIClient() throws DataAccessWebException {
         try {
             return adminDBTopLevel.getApiClient(DEFAULT_CLIENTID, true);

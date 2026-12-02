@@ -23,6 +23,7 @@ import org.jose4j.jwt.consumer.InvalidJwtException;
 import org.jose4j.lang.JoseException;
 import org.vcell.auth.JWTUtils;
 import org.vcell.restq.auth.CustomSecurityIdentityAugmentor;
+import org.vcell.restq.services.GuestTokenService;
 import org.vcell.restq.services.UserRestService;
 import org.vcell.restq.errors.exceptions.*;
 import org.vcell.util.DataAccessException;
@@ -50,6 +51,9 @@ public class UsersResource {
 
     @Inject
     Mailer mailer;
+
+    @Inject
+    GuestTokenService guestTokenService;
 
     private final UserRestService userRestService;
 
@@ -264,7 +268,8 @@ public class UsersResource {
     @Produces(MediaType.APPLICATION_JSON)
     public AccesTokenRepresentationRecord generateGuestBearerToken() throws DataAccessWebException {
         if(securityIdentity.isAnonymous()){
-            ApiAccessToken apiAccessToken = userRestService.generateApiAccessToken(userRestService.getAPIClient().getKey(), User.VCELL_GUEST);
+            // one shared guest token, reused until a day before it expires (not a new row per call)
+            ApiAccessToken apiAccessToken = guestTokenService.guestToken();
             return AccesTokenRepresentationRecord.getRecordFromAccessTokenRepresentation(apiAccessToken);
         }
         return null;
