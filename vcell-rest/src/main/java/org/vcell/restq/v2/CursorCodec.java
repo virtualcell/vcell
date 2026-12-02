@@ -8,6 +8,7 @@ import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
@@ -60,15 +61,16 @@ public class CursorCodec {
 
     @Inject
     public CursorCodec(@ConfigProperty(name = KEY_PROPERTY) Optional<String> configured) {
-        this(configured, ConfigUtils.getProfiles());
+        // the profiles are read only when no key is configured: a codec built with a key outside Quarkus (tests) needs none
+        this.key = new SecretKeySpec(keyBytes(configured, ConfigUtils::getProfiles), "AES");
     }
 
     /** A codec under {@code configured}, in a server whose active profiles are {@code profiles}. */
     CursorCodec(Optional<String> configured, List<String> profiles) {
-        this.key = new SecretKeySpec(keyBytes(configured, profiles), "AES");
+        this.key = new SecretKeySpec(keyBytes(configured, () -> profiles), "AES");
     }
 
-    static byte[] keyBytes(Optional<String> configured, List<String> profiles) {
+    static byte[] keyBytes(Optional<String> configured, Supplier<List<String>> activeProfiles) {
         if (configured.isPresent() && !configured.get().isBlank()) {
             byte[] secret;
             try {
@@ -81,6 +83,7 @@ public class CursorCodec {
             }
             return sha256(secret);
         }
+        List<String> profiles = activeProfiles.get();
         if (profiles.stream().noneMatch(PROFILES_WITHOUT_KEY::contains)) {
             throw new IllegalStateException(KEY_ENVIRONMENT + " is not set: vcell-rest does not start without the /api/v2 "
                     + "paging-cursor key (" + KEY_PROPERTY + ") outside the dev and test profiles (active: " + profiles
