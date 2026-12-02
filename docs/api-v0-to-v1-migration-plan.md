@@ -407,9 +407,10 @@ and low-risk first; keep the old server path until telemetry says it is unused.
 1. **Telemetry on v0.** Log one structured line per RPC with destination, method, caller identity
    class (user / guest / anonymous), outcome, duration and reply size; log the same for each non-RPC
    v0 route. Add a client-version header to the desktop's v0 and v1 requests (none is sent today) and
-   log it. Without this, no switch-off date is defensible. _RPC calls and vcell-rest requests: merged
-   on master (#2254, #2255) and `vc8.1-prod` (#2256); live on dev from 8.3.5.02, log lines verified
-   2026-11-28; on prod from R1. Field names follow ECS (style guide §7.1). The non-RPC v0 routes
+   log it. Without this, no switch-off date is defensible. _RPC calls: merged on master (#2254) and
+   `vc8.1-prod` (#2256), so on prod from R1. vcell-rest requests (#2255) and the non-RPC v0 routes (#2313, below): on
+   master only, so on prod only from the move to the master line. Live on dev from 8.3.5.02, log lines verified
+   2026-11-28. Field names follow ECS (style guide §7.1). The non-RPC v0 routes
    (`/events`, `/swversion`, `/biomodel…`, `/publication…`, `/simdata…`, `/health`, `/admin/*` and the
    rest) log one `http request` line each, with the route template, the same fields as vcell-rest and
    the v0 user/guest roles (`/events` polls are counted into one line per client version per 5-minute
