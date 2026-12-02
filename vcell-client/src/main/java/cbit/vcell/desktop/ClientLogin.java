@@ -134,18 +134,30 @@ public class ClientLogin {
                 boolean notSignedIn = (boolean)hashTable.get(NOT_SIGNED_IN);
                 if (login) {
                     if (!notSignedIn){
-                        int numberOfPolls = 0;
-                        while(!auth0ConnectionUtils.isVCellIdentityMapped()){
-                            if (numberOfPolls==100) {
-                                String message = "Please restart the VCell application for we can't find your UserID. " +
-                                        "If you have not created/claimed " +
-                                        "a UserID on the website https://" + hostname + "/profile, please do so.";
-                                JOptionPane.showMessageDialog(null, message,
-                                        "Restart the Application", JOptionPane.ERROR_MESSAGE, null);
-                                return;
+                        // the sign-in becomes the session's only once its VCell identity is found; until then, and if
+                        // it never is, the session (not signed in, say) keeps its own client unchanged
+                        boolean mapped = false;
+                        try {
+                            int numberOfPolls = 0;
+                            while(!auth0ConnectionUtils.isVCellIdentityMapped()){
+                                if (numberOfPolls==100) {
+                                    String message = "Please restart the VCell application for we can't find your UserID. " +
+                                            "If you have not created/claimed " +
+                                            "a UserID on the website https://" + hostname + "/profile, please do so.";
+                                    JOptionPane.showMessageDialog(null, message,
+                                            "Restart the Application", JOptionPane.ERROR_MESSAGE, null);
+                                    return;
+                                }
+                                numberOfPolls++;
+                                Thread.sleep(5000); // Poll every 5 seconds
                             }
-                            numberOfPolls++;
-                            Thread.sleep(5000); // Poll every 5 seconds
+                            mapped = true;
+                        } finally {
+                            if (mapped) {
+                                auth0ConnectionUtils.commitSignIn();
+                            } else {
+                                auth0ConnectionUtils.abandonSignIn();
+                            }
                         }
                         Auth0ConnectionUtils.setShowLoginPopUp(false);
                     }

@@ -315,16 +315,55 @@ public class VCellApiClient implements AutoCloseable {
 		this.authenticate(ignoreSSLCertProblems, false);
 	}
 
-	/** As {@link #authenticate(boolean)}, but opening the browser on the sign-up screen if {@code signUp}. */
+	/**
+	 * As {@link #authenticate(boolean)}, but opening the browser on the sign-up screen if {@code signUp}. The signed-in
+	 * client is kept apart ({@link #beginSignIn}) until its VCell identity is confirmed ({@link #commitSignIn}); the
+	 * session's current client, signed in or not, stays as it is meanwhile, and stays if the sign-in is abandoned.
+	 */
 	public void authenticate(boolean ignoreSSLCertProblems, boolean signUp) throws URISyntaxException, IOException, ParseException, ApiException {
-		apiClient = InteractiveLogin.login(new URI(InteractiveLogin.authDomain + "/authorize"),
+		ApiClient signedIn = InteractiveLogin.login(new URI(InteractiveLogin.authDomain + "/authorize"),
 				this.quarkusURL.toURI(), ignoreSSLCertProblems, signUp);
-		apiClient.setScheme(this.quarkusURL.getProtocol());
-		identify(apiClient);
+		signedIn.setScheme(this.quarkusURL.getProtocol());
+		beginSignIn(signedIn);
+	}
+
+	/** A sign-in's client, until its identity mapping is confirmed; the identity mapping is read through it. */
+	private volatile ApiClient pendingSignIn = null;
+
+	/** Holds {@code signedIn} apart until {@link #commitSignIn} (tests give their own client). */
+	void beginSignIn(ApiClient signedIn) {
+		identify(signedIn);
+		pendingSignIn = signedIn;
+	}
+
+	/**
+	 * The sign-in's VCell identity is confirmed: its client becomes the session's, watched for a lost sign-in and for
+	 * a refused version. A sign-in from a session that was not signed in replaces that session's client only now.
+	 */
+	public synchronized void commitSignIn() {
+		ApiClient signedIn = pendingSignIn;
+		if (signedIn == null) {
+			return;
+		}
+		pendingSignIn = null;
+		apiClient = signedIn;
 		signInOnlyOperations = null;   // a signed-in client marks nothing
 		signInWatch.watch(apiClient, true);
 		signInWatch.signedIn();
 		clientTooOldWatch.watch(apiClient);
+	}
+
+	/**
+	 * The sign-in did not complete (no VCell identity mapped in time, or the mapping failed): its client is dropped, and
+	 * the session's client, with what it has marked sign-in-only, is unchanged.
+	 */
+	public synchronized void abandonSignIn() {
+		pendingSignIn = null;
+	}
+
+	/** The client the session uses now (tests). */
+	ApiClient currentClient() {
+		return apiClient;
 	}
 
 	public void logOut(){
@@ -411,7 +450,9 @@ public class VCellApiClient implements AutoCloseable {
 
 	public String getVCellUserNameFromAuth0Mapping() throws ApiException {
 		try {
-			UsersResourceApi usersResourceApi = new UsersResourceApi(apiClient);
+			// a sign-in in progress asks with its own client: the session's is not replaced before the identity is known
+			ApiClient pending = pendingSignIn;
+			UsersResourceApi usersResourceApi = new UsersResourceApi(pending != null ? pending : apiClient);
 			UserIdentityJSONSafe vcellIdentity = usersResourceApi.getMappedUser();
 			this.username = vcellIdentity.getUserName();
 			return this.username;
