@@ -645,6 +645,20 @@ private void refuseConnection(InteractiveClientServerContext requester, VersionR
 	showVersionRefusal(requester, refusal);
 }
 
+/**
+ * As {@link #refuseConnection}, for an automatic reconnect: that runs on the {@link Reconnector}'s task thread, which
+ * {@link #cleanup()} interrupts when it stops the reconnector ({@code cancel(true)}), so the blocking dialog is shown
+ * on a thread of its own, as {@link #showNotice} does.
+ */
+private void refuseReconnection(InteractiveClientServerContext requester, VersionRefusal refusal) {
+	synchronized (connectionChangeLock) {
+		cleanup();
+	}
+	Thread t = new Thread(() -> showVersionRefusal(requester, refusal), "vcell-version-refusal");
+	t.setDaemon(true);
+	t.start();
+}
+
 /** The client's and server's versions, if the last check found them not matching; otherwise null. */
 public VersionMismatch getVersionMismatch() {
 	return versionMismatch;
@@ -1114,7 +1128,7 @@ void reconnect() {
 			//
 			VersionRefusal refusal = checkClientServerSoftwareVersion(requester,clientServerInfo,VersionCheck.AFTER_SERVER_CHANGED);
 			if (refusal != null) {
-				refuseConnection(requester, refusal);
+				refuseReconnection(requester, refusal);
 				return;
 			}
 			synchronized (connectionChangeLock) {

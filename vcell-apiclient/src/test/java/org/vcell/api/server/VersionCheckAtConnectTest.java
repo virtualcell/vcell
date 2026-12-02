@@ -3,11 +3,14 @@ package org.vcell.api.server;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.AfterEach;
@@ -59,10 +62,19 @@ public class VersionCheckAtConnectTest {
         final List<String> errors = new CopyOnWriteArrayList<>();
         final List<String> warnings = new CopyOnWriteArrayList<>();
         final List<String> mustUpdate = new CopyOnWriteArrayList<>();
+        /** For each dialog: the name of the thread it was shown on, and whether that thread was interrupted. */
+        final List<String> dialogThreads = new CopyOnWriteArrayList<>();
+        final CountDownLatch dialogShown = new CountDownLatch(1);
+
+        private void shown() {
+            dialogThreads.add(Thread.currentThread().getName() + (Thread.currentThread().isInterrupted() ? " (interrupted)" : ""));
+            dialogShown.countDown();
+        }
 
         @Override
         public void showErrorDialog(String errorMessage) {
             errors.add(errorMessage);
+            shown();
         }
 
         @Override
@@ -82,6 +94,7 @@ public class VersionCheckAtConnectTest {
         @Override
         public void showMustUpdateDialog(String message, String downloadUrl) {
             mustUpdate.add(message + " " + downloadUrl);
+            shown();
         }
     }
 
@@ -118,7 +131,8 @@ public class VersionCheckAtConnectTest {
 
     private ClientServerManager manager(String clientVersion, ClientServerManager.VersionSource source) {
         csm = new ClientServerManager(factory,
-                ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", User.VCELL_GUEST_NAME), null, null);
+                ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", User.VCELL_GUEST_NAME),
+                () -> requester, null);
         csm.getAsynchMessageManager();
         csm.setVersionCheck(clientVersion, source);
         return csm;
@@ -216,6 +230,37 @@ public class VersionCheckAtConnectTest {
     public void developerBuildsAreNotChecked() {
         manager("Alpha_Version_devel_build_x", () -> info("Rel_Version_99.0.0_build_01", SERVER)).connect(requester);
         assertEquals(ConnectionStatus.CONNECTED, status());
+    }
+
+    @Test
+    public void anAutomaticReconnectBelowTheMinimumIsRefusedAndStopsReconnecting() throws Exception {
+        // review of #2402, 1: the automatic reconnect runs on the Reconnector's task thread, which stopping the
+        // reconnector interrupts (cancel(true)); the dialog must not be shown on that interrupted thread
+        manager("Rel_Version_8.3.7_build_04", () -> info("Rel_Version_8.3.7_build_05", SERVER));
+        csm.attemptReconnect();     // the Reconnector calls reconnect() after its 1 s countdown
+
+        assertTrue(requester.dialogShown.await(20, TimeUnit.SECONDS), "the must-update dialog is shown");
+        assertEquals(List.of(ClientVersionCheck.MUST_UPDATE_MESSAGE + " " + URL), requester.mustUpdate);
+        assertEquals(List.of("vcell-version-refusal"), requester.dialogThreads,
+                "on a thread of its own, not the reconnector's interrupted one");
+        assertEquals(1, factory.made.get(), "the server answered, so the reconnect got as far as the check");
+        assertEquals(ConnectionStatus.NOT_CONNECTED, status(), "the refused connection is never used");
+        Thread.sleep(2500);     // longer than the next countdown: no further attempt
+        assertEquals(1, factory.made.get(), "automatic reconnects stopped");
+        assertEquals(1, requester.mustUpdate.size());
+    }
+
+    @Test
+    public void anAutomaticReconnectAtTheMinimumReconnects() throws Exception {
+        // negative control of the refusal above
+        manager("Rel_Version_8.3.7_build_05", () -> info("Rel_Version_8.3.7_build_05", SERVER));
+        csm.attemptReconnect();
+        for (int i = 0; i < 200 && status() != ConnectionStatus.CONNECTED; i++) {
+            Thread.sleep(100);
+        }
+        assertEquals(ConnectionStatus.CONNECTED, status());
+        assertEquals(List.of(), requester.mustUpdate);
+        assertEquals(List.of(), requester.errors);
     }
 
     @Test
