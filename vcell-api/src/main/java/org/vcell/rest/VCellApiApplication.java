@@ -419,12 +419,21 @@ public class VCellApiApplication extends WadlApplication {
 		}
 	}
 
+	/**
+	 * The stored token the request's credentials name (bearer token first, then cookie), whatever its expiry or status,
+	 * or null when they name none. Unlike {@link #getApiAccessToken}, a failed lookup is thrown, not taken as no token.
+	 */
+	public ApiAccessToken lookupApiAccessToken(ChallengeResponse response) throws java.sql.SQLException, DataAccessException {
+		ApiAccessToken accessToken = bearerTokenVerifier.getApiAccessToken(response);
+		if (accessToken == null){
+			accessToken = cookieVerifier.getApiAccessToken(response);
+		}
+		return accessToken;
+	}
+
 	public ApiAccessToken getApiAccessToken(ChallengeResponse response, AuthenticationPolicy authPolicy) throws ResourceException {
 		try {
-			ApiAccessToken accessToken = bearerTokenVerifier.getApiAccessToken(response);
-			if (accessToken == null){
-				accessToken = cookieVerifier.getApiAccessToken(response);
-			}
+			ApiAccessToken accessToken = lookupApiAccessToken(response);
 			if (accessToken!=null){
 				if (accessToken.isExpired()){
 					if (authPolicy == AuthenticationPolicy.ignoreInvalidCredentials){

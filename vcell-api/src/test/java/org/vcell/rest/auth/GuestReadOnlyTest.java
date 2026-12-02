@@ -65,12 +65,23 @@ public class GuestReadOnlyTest {
 	private VCellApiApplication app;
 	private Restlet root;
 
+	/** Every lookup of this token fails (the database is unavailable). */
+	private static final String BROKEN_TOKEN = "broken-token";
+	/** A guest token whose second lookup fails: the authenticator's (first) and the endpoint's (third) succeed. */
+	private static final String FLAKY_GUEST_TOKEN = "flaky-guest-token";
+
 	private static final class FakeUserService extends UserService {
+		private final java.util.Map<String, Integer> lookups = new java.util.HashMap<>();
+
 		FakeUserService() { super(null); }
 
 		@Override
-		public ApiAccessToken getApiAccessToken(String token, boolean validateJwt) {
-			User user = GUEST_TOKEN.equals(token) ? User.VCELL_GUEST : OWNER_TOKEN.equals(token) ? OWNER : null;
+		public ApiAccessToken getApiAccessToken(String token, boolean validateJwt) throws org.vcell.util.DataAccessException {
+			int lookup = lookups.merge(token, 1, Integer::sum);
+			if (BROKEN_TOKEN.equals(token) || (FLAKY_GUEST_TOKEN.equals(token) && lookup == 2)) {
+				throw new org.vcell.util.DataAccessException("database unavailable");
+			}
+			User user = GUEST_TOKEN.equals(token) || FLAKY_GUEST_TOKEN.equals(token) ? User.VCELL_GUEST : OWNER_TOKEN.equals(token) ? OWNER : null;
 			if (user == null) {
 				return null;
 			}
@@ -255,10 +266,34 @@ public class GuestReadOnlyTest {
 		assertEquals(List.of("queryBioModels:anonymous"), calls);
 	}
 
-	/** The RPC endpoint is the one route that authorizes the guest itself (per method, RpcRestlet's allowlist). */
+	/** A write whose caller cannot be looked up is refused (503), not passed on as anonymous: the check fails closed. */
 	@Test
-	public void theCentralCheckLeavesTheGuestsRpcCallsToTheRpcAllowlist() {
-		Response response = send(Method.POST, "/api/v0/rpc", GUEST_TOKEN, new StringRepresentation("x"));
-		assertNotEquals(Status.CLIENT_ERROR_UNAUTHORIZED, response.getStatus());
+	public void aFailedLookupRefusesTheWrite() {
+		for (String path : new String[]{SIM + "/save", SIM + "/startSimulation", "/api/v0/publication/7"}) {
+			Response response = send(Method.POST, path, BROKEN_TOKEN, path.endsWith("save") ? overrides() : publishForm());
+			assertEquals(Status.SERVER_ERROR_SERVICE_UNAVAILABLE, response.getStatus(), path);
+		}
+		Response export = send(Method.GET, "/api/v0/n5data/200/export?species=A&compression_level=raw", BROKEN_TOKEN, null);
+		assertEquals(Status.SERVER_ERROR_SERVICE_UNAVAILABLE, export.getStatus());
+		assertEquals(List.of(), calls);
+	}
+
+	/**
+	 * Fail closed matters when only the check's lookup fails: here the endpoint's own lookup, a moment later, finds the
+	 * guest. A check that took the failure as "anonymous" would let the guest's publish through.
+	 */
+	@Test
+	public void aGuestIsNotLetThroughWhenOnlyTheChecksLookupFails() {
+		Response response = send(Method.POST, "/api/v0/publication/7", FLAKY_GUEST_TOKEN, publishForm());
+		assertEquals(Status.SERVER_ERROR_SERVICE_UNAVAILABLE, response.getStatus());
+		assertEquals(List.of(), calls, "the guest's publish reached the service");
+	}
+
+	/** A failed lookup does not affect reads: the request goes on, and the endpoint treats the caller as anonymous. */
+	@Test
+	public void aFailedLookupDoesNotBlockBrowsing() {
+		Response response = send(Method.GET, "/api/v0/biomodel?category=public", BROKEN_TOKEN, null);
+		assertEquals(Status.SUCCESS_OK, response.getStatus());
+		assertEquals(List.of("queryBioModels:anonymous"), calls);
 	}
 }

@@ -13,7 +13,6 @@ import org.restlet.data.Method;
 import org.restlet.data.Status;
 import org.restlet.routing.Filter;
 import org.vcell.rest.VCellApiApplication;
-import org.vcell.rest.VCellApiApplication.AuthenticationPolicy;
 import org.vcell.util.document.User;
 
 import cbit.vcell.modeldb.ApiAccessToken;
@@ -31,10 +30,13 @@ import cbit.vcell.modeldb.ApiAccessToken;
  * The guest is refused with 401, the status the v0 write endpoints already answer to a caller who may not do the
  * operation. Browsing (GET) keeps working for the guest, as old desktops use it.
  *
- * <p>The caller is resolved the way the endpoints resolve it ({@link VCellApiApplication#getApiAccessToken}, bearer
+ * <p>The caller is looked up as the endpoints look it up ({@link VCellApiApplication#lookupApiAccessToken}, bearer
  * token first, then cookie), and only for a request this filter could refuse: GETs on the open routes cost nothing.
- * An expired or invalidated guest token resolves to no user, as in the endpoints, which then treat the caller as
- * anonymous.
+ * A guest token is refused whatever its expiry or status. If the lookup fails, such a request is refused with 503
+ * (fail closed) rather than passed on as anonymous, since the endpoint's own lookup might then succeed.
+ *
+ * <p>The method checked is the request's method after Restlet's {@link org.restlet.service.TunnelService} has
+ * applied any method override, because the application runs its tunnel filter before this one.
  */
 public final class GuestReadOnlyFilter extends Filter {
 	private static final Logger lg = LogManager.getLogger(GuestReadOnlyFilter.class);
@@ -69,7 +71,17 @@ public final class GuestReadOnlyFilter extends Filter {
 		if (!mayRefuse(request)) {
 			return CONTINUE;
 		}
-		ApiAccessToken token = application.getApiAccessToken(request.getChallengeResponse(), AuthenticationPolicy.ignoreInvalidCredentials);
+		ApiAccessToken token;
+		try {
+			token = application.lookupApiAccessToken(request.getChallengeResponse());
+		} catch (Exception e) {
+			// fail closed: a request this check could refuse is not let through as anonymous when the caller is unknown
+			lg.warn("could not look up the caller's token, refusing {} {}: {}", request.getMethod(),
+					request.getResourceRef().getPath(), e.getMessage());
+			response.setStatus(Status.SERVER_ERROR_SERVICE_UNAVAILABLE, "could not check the caller's account");
+			response.setEntity("could not check the caller's account, try again later", MediaType.TEXT_PLAIN);
+			return STOP;
+		}
 		if (token == null || token.getUser() == null || !User.isGuest(token.getUser().getName())) {
 			return CONTINUE;
 		}
