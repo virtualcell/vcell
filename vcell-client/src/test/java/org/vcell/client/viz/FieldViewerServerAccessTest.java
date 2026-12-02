@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterEach;
@@ -70,6 +71,7 @@ public class FieldViewerServerAccessTest {
 	public void teardown() throws Exception {
 		FieldViewerServer.stop();
 		PropertyLoader.setProperty(PropertyLoader.fieldViewerStaticDir, "");
+		PropertyLoader.setProperty(PropertyLoader.fieldViewerUrl, "");
 		try (Stream<Path> walk = Files.walk(root)) {
 			walk.sorted(Comparator.reverseOrder()).map(Path::toFile).forEach(File::delete);
 		}
@@ -183,6 +185,7 @@ public class FieldViewerServerAccessTest {
 			Assertions.assertEquals(200, rawStatus("GET", info, host, auth), host);
 		}
 		for (String host : new String[] { "example.com", "example.com:" + port, "127.0.0.1", "127.0.0.1:" + (port + 1),
+				"localhost.:" + port, "127.0.0.1.:" + port, "localhost:" + port + ".",
 				"localhost.example.com:" + port, "192.168.1.10:" + port, "0.0.0.0:" + port }) {
 			Assertions.assertEquals(403, rawStatus("GET", info, host, auth), "data route, Host " + host);
 			Assertions.assertEquals(403, rawStatus("GET", "/", host), "page, Host " + host);
@@ -194,7 +197,7 @@ public class FieldViewerServerAccessTest {
 
 	@Test
 	public void aPreflightFromTheViewerOriginIsAnsweredWithoutTheToken() throws Exception {
-		for (String origin : new String[] { DEVELOPER_VIEWER, "http://127.0.0.1:" + port, "http://localhost:" + port }) {
+		for (String origin : new String[] { "http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port }) {
 			HttpResponse<String> r = send(HttpRequest.newBuilder(uri("/kymograph", "?sim=" + SIM + "&job=0"))
 					.method("OPTIONS", HttpRequest.BodyPublishers.noBody())
 					.header("Origin", origin)
@@ -211,21 +214,22 @@ public class FieldViewerServerAccessTest {
 
 	@Test
 	public void theViewerOriginMayReadTheAnswers() throws Exception {
+		String own = "http://localhost:" + port;
 		HttpResponse<String> ok = send(ViewerRequests.newBuilder(uri("/info", "?sim=" + SIM + "&job=0"))
-				.header("Origin", DEVELOPER_VIEWER));
+				.header("Origin", own));
 		Assertions.assertEquals(200, ok.statusCode());
-		Assertions.assertEquals(Optional.of(DEVELOPER_VIEWER), ok.headers().firstValue("Access-Control-Allow-Origin"));
+		Assertions.assertEquals(Optional.of(own), ok.headers().firstValue("Access-Control-Allow-Origin"));
 		// a refusal too, so the page can tell the user why
 		HttpResponse<String> refused = send(HttpRequest.newBuilder(uri("/info", "?sim=" + SIM + "&job=0"))
-				.header("Origin", DEVELOPER_VIEWER));
+				.header("Origin", own));
 		Assertions.assertEquals(401, refused.statusCode());
-		Assertions.assertEquals(Optional.of(DEVELOPER_VIEWER),
+		Assertions.assertEquals(Optional.of(own),
 				refused.headers().firstValue("Access-Control-Allow-Origin"));
 	}
 
 	@Test
 	public void anyOtherOriginGetsNoAllowOrigin() throws Exception {
-		for (String origin : new String[] { "https://example.com", "http://localhost:4401", "http://127.0.0.1:4400",
+		for (String origin : new String[] { "https://example.com", DEVELOPER_VIEWER, "http://localhost:4401", "http://127.0.0.1:4400",
 				"null", "http://localhost:" + (port + 1) }) {
 			HttpResponse<String> preflight = send(HttpRequest.newBuilder(uri("/info", "?sim=" + SIM + "&job=0"))
 					.method("OPTIONS", HttpRequest.BodyPublishers.noBody())
@@ -241,6 +245,98 @@ public class FieldViewerServerAccessTest {
 		// and no request gets a wildcard
 		HttpResponse<String> plain = send(ViewerRequests.newBuilder(uri("/info", "?sim=" + SIM + "&job=0")));
 		Assertions.assertTrue(plain.headers().firstValue("Access-Control-Allow-Origin").isEmpty());
+	}
+
+	/** Restarts the server so it reads the viewer properties afresh (the allowed origins are fixed per start). */
+	private void restart() throws Exception {
+		FieldViewerServer.stop();
+		port = FieldViewerServerFvTest.registerFvFixtures(root);
+		Assertions.assertTrue(port > 0);
+	}
+
+	private HttpResponse<String> preflight(String origin) throws Exception {
+		return send(HttpRequest.newBuilder(uri("/info", "?sim=" + SIM + "&job=0"))
+				.method("OPTIONS", HttpRequest.BodyPublishers.noBody())
+				.header("Origin", origin)
+				.header("Access-Control-Request-Method", "GET")
+				.header("Access-Control-Request-Headers", "authorization"));
+	}
+
+	@Test
+	public void theDeveloperViewerOriginIsAllowedOnlyWhenConfigured() throws Exception {
+		// not configured: no default developer origin
+		HttpResponse<String> unset = preflight(DEVELOPER_VIEWER);
+		Assertions.assertEquals(403, unset.statusCode());
+		Assertions.assertTrue(unset.headers().firstValue("Access-Control-Allow-Origin").isEmpty());
+		Assertions.assertFalse(FieldViewerServer.hasDeveloperViewer());
+
+		PropertyLoader.setProperty(PropertyLoader.fieldViewerUrl, DEVELOPER_VIEWER + "/");
+		restart();
+		Assertions.assertTrue(FieldViewerServer.hasDeveloperViewer());
+		HttpResponse<String> set = preflight(DEVELOPER_VIEWER);
+		Assertions.assertEquals(204, set.statusCode());
+		Assertions.assertEquals(Optional.of(DEVELOPER_VIEWER), set.headers().firstValue("Access-Control-Allow-Origin"));
+		HttpResponse<String> read = send(ViewerRequests.newBuilder(uri("/info", "?sim=" + SIM + "&job=0"))
+				.header("Origin", DEVELOPER_VIEWER));
+		Assertions.assertEquals(Optional.of(DEVELOPER_VIEWER), read.headers().firstValue("Access-Control-Allow-Origin"));
+	}
+
+	@Test
+	public void withNoPageAndNoDeveloperViewerThereIsNoUrlToOpen() throws Exception {
+		PropertyLoader.setProperty(PropertyLoader.fieldViewerStaticDir, "");
+		Assertions.assertFalse(FieldViewerServer.isServingViewerPage());
+		Assertions.assertFalse(FieldViewerServer.hasDeveloperViewer());
+		IllegalStateException e = Assertions.assertThrows(IllegalStateException.class,
+				() -> FieldViewerServer.viewerUrl(port, SIM, 0));
+		Assertions.assertEquals(FieldViewerServer.VIEWER_PAGE_MISSING, e.getMessage());
+		Assertions.assertTrue(e.getMessage().contains("missing from this VCell installation"));
+	}
+
+	@Test
+	public void aConfiguredViewerUrlKeepsItsQueryAndFragment() throws Exception {
+		PropertyLoader.setProperty(PropertyLoader.fieldViewerStaticDir, "");
+		PropertyLoader.setProperty(PropertyLoader.fieldViewerUrl, "http://localhost:4400/v/?a=1#panel=x");
+		String token = FieldViewerServer.sessionToken();
+		String url = FieldViewerServer.viewerUrl(port, SIM, 0);
+		Assertions.assertEquals("http://localhost:4400/v/?a=1&base=http%3A%2F%2F127.0.0.1%3A" + port + "&sim=" + SIM
+				+ "&job=0#panel=x&token=" + token, url);
+		URI u = URI.create(url);
+		Assertions.assertEquals("panel=x&token=" + token, u.getFragment());
+		Assertions.assertTrue(u.getQuery().contains("sim=" + SIM), url);
+		Assertions.assertFalse(u.getQuery().contains(token), url);
+		// a bare trailing '#', and none at all
+		PropertyLoader.setProperty(PropertyLoader.fieldViewerUrl, "http://localhost:4400/#");
+		Assertions.assertTrue(FieldViewerServer.viewerUrl(port, "sim=1").endsWith("/?sim=1#token=" + token));
+		PropertyLoader.setProperty(PropertyLoader.fieldViewerUrl, "http://localhost:4400/");
+		Assertions.assertEquals("http://localhost:4400/?sim=1#token=" + token, FieldViewerServer.viewerUrl(port, "sim=1"));
+	}
+
+	@Test
+	public void onPort80TheOriginsHaveNoPort() {
+		Set<String> origins = LoopbackAccess.create(80, null).allowedOrigins();
+		Assertions.assertEquals(Set.of("http://127.0.0.1", "http://localhost", "http://[::1]"), origins);
+		Assertions.assertEquals(Set.of("http://127.0.0.1:9124", "http://localhost:9124", "http://[::1]:9124",
+				"http://localhost:4400"), LoopbackAccess.create(9124, "http://localhost:4400/").allowedOrigins());
+	}
+
+	@Test
+	public void pagesAndNotFoundsCarryNoAllowOrigin() throws Exception {
+		String own = "http://127.0.0.1:" + port;
+		HttpResponse<String> page = send(HttpRequest.newBuilder(uri("/", "")).header("Origin", own));
+		Assertions.assertEquals(200, page.statusCode());
+		Assertions.assertTrue(page.headers().firstValue("Access-Control-Allow-Origin").isEmpty());
+		HttpResponse<String> missingFile = send(HttpRequest.newBuilder(uri("/no-such-file.js", "")).header("Origin", own));
+		Assertions.assertEquals(404, missingFile.statusCode());
+		Assertions.assertTrue(missingFile.headers().firstValue("Access-Control-Allow-Origin").isEmpty());
+		for (String origin : new String[] { null, "https://example.com" }) {
+			HttpRequest.Builder b = ViewerRequests.newBuilder(uri("/info", "?sim=404404&job=0"));
+			if (origin != null) {
+				b.header("Origin", origin);
+			}
+			HttpResponse<String> missingRun = send(b);
+			Assertions.assertEquals(404, missingRun.statusCode(), missingRun.body());
+			Assertions.assertTrue(missingRun.headers().firstValue("Access-Control-Allow-Origin").isEmpty(), origin);
+		}
 	}
 
 	@Test

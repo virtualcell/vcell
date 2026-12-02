@@ -28,8 +28,8 @@ import com.sun.net.httpserver.HttpHandler;
  * 403.
  * <p>
  * Cross-origin reads are allowed only for the viewer page's own origins: this server's (where it serves the
- * page itself) and the developer viewer's ({@code vcell.fieldViewer.url}, where the desktop opens the page
- * when it serves none). A preflight from one of those, for the {@code Authorization} header, is answered
+ * page itself) and the developer viewer's, only when {@code vcell.fieldViewer.url} is explicitly set (the
+ * desktop then opens the page there when it serves none). A preflight from one of those, for the {@code Authorization} header, is answered
  * without a token, as browsers send none on a preflight; any other origin gets no
  * {@code Access-Control-Allow-Origin} at all.
  */
@@ -53,9 +53,12 @@ final class LoopbackAccess {
 		for (String host : new String[] { "127.0.0.1", "localhost", "[::1]" }) {
 			hosts.add(host + ":" + port);
 			if (port == 80) {
+				// a browser leaves the default port out of both Host and Origin
 				hosts.add(host);
+				origins.add("http://" + host);
+			} else {
+				origins.add("http://" + host + ":" + port);
 			}
-			origins.add("http://" + host + ":" + port);
 		}
 		String developerOrigin = originOf(developerViewerUrl);
 		if (developerOrigin != null) {
@@ -63,7 +66,10 @@ final class LoopbackAccess {
 		}
 	}
 
-	/** A new token for a server listening on {@code port}, also allowing the developer viewer's origin. */
+	/**
+	 * A new token for a server listening on {@code port}, also allowing the developer viewer's origin when
+	 * {@code developerViewerUrl} is set (null: only the server's own origins).
+	 */
 	static LoopbackAccess create(int port, String developerViewerUrl) {
 		byte[] bytes = new byte[TOKEN_BYTES];
 		RANDOM.nextBytes(bytes);

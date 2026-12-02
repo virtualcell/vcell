@@ -148,7 +148,6 @@ import cbit.vcell.parser.SymbolTable;
 import cbit.vcell.parser.SymbolTableEntry;
 import cbit.vcell.render.Vect3d;
 import cbit.vcell.simdata.ClientPDEDataContext;
-import cbit.vcell.resource.PropertyLoader;
 import cbit.vcell.simdata.DataIdentifier;
 import cbit.vcell.simdata.DataInfoProvider;
 import cbit.vcell.simdata.DataOperationResults.DataProcessingOutputInfo;
@@ -1716,8 +1715,6 @@ private JButton getROIButton() {
 	return roiButton;
 }
 
-private static final String DEFAULT_VIEWER_URL = "http://localhost:4400/";
-
 private JButton getView3DButton() {
 	if (view3DButton == null) {
 		try {
@@ -1781,14 +1778,15 @@ private void openInBrowserViewer() {
 		params.append("&time=").append(dataContext.getTimePoint());
 
 		// Prefer the page the field server serves itself: same origin as the data, so no
-		// cross-origin fetch. Only fall back to an external viewer when it has no page to serve,
-		// which is how a developer points at a dev server.
-		String viewer = FieldViewerServer.isServingViewerPage()
-				? "http://127.0.0.1:" + port + "/"
-				: PropertyLoader.getProperty(PropertyLoader.fieldViewerUrl, DEFAULT_VIEWER_URL);
-		String url = viewer + (viewer.contains("?") ? "&" : "?") + params
-				+ FieldViewerServer.tokenFragment(); // the page sends it back to the server; a fragment never leaves the browser
-		DialogUtils.browserLauncher(this, url, "Failed to open the 3D viewer at " + viewer);
+		// cross-origin fetch. Only fall back to an external viewer when it has no page to serve and
+		// one is configured, which is how a developer points at a dev server. The URL carries the
+		// server's token in its fragment, which never leaves the browser.
+		if (!FieldViewerServer.isServingViewerPage() && !FieldViewerServer.hasDeveloperViewer()) {
+			DialogUtils.showErrorDialog(this, FieldViewerServer.VIEWER_PAGE_MISSING);
+			return;
+		}
+		String url = FieldViewerServer.viewerUrl(port, params.toString());
+		DialogUtils.browserLauncher(this, url, "Failed to open the 3D viewer.");
 	} catch (java.lang.Throwable ivjExc) {
 		handleException(ivjExc);
 	}

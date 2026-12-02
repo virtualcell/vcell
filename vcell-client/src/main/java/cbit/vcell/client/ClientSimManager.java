@@ -1213,6 +1213,12 @@ private AsynchClientTask reportFenicsBundleTask() {
 						+ "Results bundle (VTU meshes + zarr fields):\n" + bundle.getAbsolutePath());
 				return;
 			}
+			if (!FieldViewerServer.isServingViewerPage() && !FieldViewerServer.hasDeveloperViewer()) {
+				PopupGenerator.showInfoDialog(getDocumentWindowManager(),
+						"FEniCSx simulation finished. " + FieldViewerServer.VIEWER_PAGE_MISSING + "\n\n"
+						+ "Results bundle (VTU meshes + zarr fields):\n" + bundle.getAbsolutePath());
+				return;
+			}
 			DialogUtils.browserLauncher(getDocumentWindowManager().getComponent(), FieldViewerServer.viewerUrl(port, simKey, 0),
 					"Failed to open the FEniCSx results viewer. Results bundle: " + bundle.getAbsolutePath());
 		}

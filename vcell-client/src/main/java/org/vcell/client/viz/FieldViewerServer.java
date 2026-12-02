@@ -116,8 +116,10 @@ public final class FieldViewerServer {
 
 	private static HttpServer server;
 
-	/** The developer viewer the desktop opens when this server serves no page ({@link PropertyLoader#fieldViewerUrl}). */
-	static final String DEFAULT_DEVELOPER_VIEWER_URL = "http://localhost:4400/";
+	/** What a results window says when there is no viewer page to open (see {@link #viewerUrl(int, String)}). */
+	public static final String VIEWER_PAGE_MISSING = "The 3D viewer page is missing from this VCell installation "
+			+ "(no 'webviewer' folder). Reinstall VCell, or set vcell.fieldViewer.staticDir to a built webapp-viewer "
+			+ "directory, or vcell.fieldViewer.url to a viewer you serve yourself.";
 
 	/** This start's token, loopback {@code Host} check and allowed origins; null while stopped. */
 	private static volatile LoopbackAccess access;
@@ -384,8 +386,7 @@ public final class FieldViewerServer {
 			return -1;
 		}
 		// a new token at every start: the local viewer server requires a per-session token
-		LoopbackAccess a = LoopbackAccess.create(s.getAddress().getPort(),
-				PropertyLoader.getProperty(PropertyLoader.fieldViewerUrl, DEFAULT_DEVELOPER_VIEWER_URL));
+		LoopbackAccess a = LoopbackAccess.create(s.getAddress().getPort(), developerViewerUrl());
 		s.createContext("/health", a.data(ex -> respond(ex, 200, "text/plain", "ok".getBytes(StandardCharsets.UTF_8))));
 		s.createContext("/info", a.data(wrap(FieldViewerServer::handleInfo)));
 		s.createContext("/grid", a.data(wrap(FieldViewerServer::handleGrid)));
@@ -447,18 +448,69 @@ public final class FieldViewerServer {
 		return dir.toAbsolutePath().normalize();
 	}
 
+	/** True when a developer viewer is configured ({@link PropertyLoader#fieldViewerUrl}), where the page is opened if this server serves none. */
+	public static boolean hasDeveloperViewer() {
+		return developerViewerUrl() != null;
+	}
+
+	/** {@link PropertyLoader#fieldViewerUrl} when it is set (a developer's viewer), else null: there is no default. */
+	static String developerViewerUrl() {
+		String url = PropertyLoader.getProperty(PropertyLoader.fieldViewerUrl, null);
+		return url == null || url.isBlank() ? null : url.trim();
+	}
+
 	/**
 	 * The viewer page URL for a dataset, as a results window opens it: this server's own page when it
 	 * serves one (same origin as the data), else {@link PropertyLoader#fieldViewerUrl} (a developer's
 	 * viewer), with the dataset in the query.
+	 *
+	 * @throws IllegalStateException ({@link #VIEWER_PAGE_MISSING}) when there is neither
 	 */
 	public static String viewerUrl(int port, String simKey, int jobIndex) {
-		String viewer = isServingViewerPage() ? "http://127.0.0.1:" + port + "/"
-				: PropertyLoader.getProperty(PropertyLoader.fieldViewerUrl, DEFAULT_DEVELOPER_VIEWER_URL);
-		return viewer + (viewer.contains("?") ? "&" : "?")
-				+ "base=" + java.net.URLEncoder.encode("http://127.0.0.1:" + port, StandardCharsets.UTF_8)
-				+ "&sim=" + java.net.URLEncoder.encode(simKey, StandardCharsets.UTF_8) + "&job=" + jobIndex
-				+ tokenFragment();
+		return viewerUrl(port, "base=" + java.net.URLEncoder.encode("http://127.0.0.1:" + port, StandardCharsets.UTF_8)
+				+ "&sim=" + java.net.URLEncoder.encode(simKey, StandardCharsets.UTF_8) + "&job=" + jobIndex);
+	}
+
+	/**
+	 * The viewer page URL with {@code query} (already encoded, no leading {@code ?}) added to the page's own
+	 * query, and this start's token added to its fragment ({@code #token=…}). A configured viewer URL that has
+	 * a query or a fragment of its own keeps them: the query goes before the fragment, and the token is one
+	 * more fragment parameter.
+	 *
+	 * @throws IllegalStateException ({@link #VIEWER_PAGE_MISSING}) when this server serves no page and no
+	 *         developer viewer is configured
+	 */
+	public static String viewerUrl(int port, String query) {
+		String viewer = isServingViewerPage() ? "http://127.0.0.1:" + port + "/" : developerViewerUrl();
+		if (viewer == null) {
+			throw new IllegalStateException(VIEWER_PAGE_MISSING);
+		}
+		String fragment = null;
+		int hash = viewer.indexOf('#');
+		if (hash >= 0) {
+			fragment = viewer.substring(hash + 1);
+			viewer = viewer.substring(0, hash);
+		}
+		StringBuilder url = new StringBuilder(viewer);
+		if (!query.isEmpty()) {
+			url.append(viewer.contains("?") ? (viewer.endsWith("?") || viewer.endsWith("&") ? "" : "&") : "?")
+					.append(query);
+		}
+		LoopbackAccess a = access;
+		String token = a == null ? null : "token=" + a.token();
+		if (fragment != null || token != null) {
+			url.append('#');
+			if (fragment != null && !fragment.isEmpty()) {
+				url.append(fragment);
+				if (token != null) {
+					url.append('&');
+				}
+			}
+			if (token != null) {
+				url.append(token);
+			}
+		}
+		return url.toString();
 	}
 
 	/**
