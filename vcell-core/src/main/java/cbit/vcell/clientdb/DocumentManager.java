@@ -189,15 +189,30 @@ DocumentAccessSetting getAccess(VersionInfo versionInfo) throws DataAccessExcept
 
 
 /**
- * Replaces the access setting of a version with the one the permissions dialog shows when it is accepted
- * (design §4.1, P4-22). Over /api/v2 it is one change, conditional on the tag of {@link #getAccess}'s read; otherwise
- * the users to add and remove are changed one at a time over RPC, as the dialog always did. Answers the version's
- * new summary, which replaces the cached one.
- *
- * @throws cbit.vcell.server.AccessChangeRefusedException over /api/v2, when the server refused the change and changed
- *         nothing (changed elsewhere since the read, published, busy, or an invalid user list)
+ * True if {@link #replaceAccess} changes a version's access in one change over /api/v2 (the server offers
+ * {@code documents.access}); false means the users are changed one at a time over RPC, as the dialog always did.
+ * Asked when the dialog is accepted, since a reconnect can change it while the dialog is open.
  */
-VersionInfo replaceAccess(VersionInfo versionInfo, DocumentAccessSetting requested) throws DataAccessException;
+boolean replacesAccessInOneChange() throws DataAccessException;
+
+
+/**
+ * Replaces the access setting of a version with the one the permissions dialog shows when it is accepted
+ * (design §4.1, P4-22). Over /api/v2 it is one change, conditional on the tag of {@code read}, the setting the
+ * dialog was built from. A v2 change is never sent without that condition: when {@code read} has no tag (it came
+ * from this session's summary, or the answer lost its {@code ETag}), the access is read again first, and if it is no
+ * longer what the dialog was built from, nothing is sent ({@code CHANGED_ELSEWHERE}). Without {@code documents.access}
+ * the users to add and remove are changed one at a time over RPC, exactly as the dialog always did. Answers the
+ * version's new summary, which replaces the cached one.
+ *
+ * @param read      the setting the dialog was built from ({@link #getAccess})
+ * @param requested the setting the dialog shows when accepted
+ * @throws cbit.vcell.server.AccessChangeRefusedException the server refused the change and changed nothing (changed
+ *         elsewhere since the read, published, busy, or an invalid user list)
+ * @throws cbit.vcell.server.ChangedButNotRefreshedException the change was made, but the summary could not be read
+ *         again; the cached one is dropped
+ */
+VersionInfo replaceAccess(VersionInfo versionInfo, DocumentAccessSetting read, DocumentAccessSetting requested) throws DataAccessException;
 
 	public void generatePDF(BioModel biomodel, java.io.FileOutputStream fos) throws Exception;
 

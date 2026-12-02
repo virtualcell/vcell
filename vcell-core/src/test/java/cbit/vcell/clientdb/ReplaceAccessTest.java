@@ -28,6 +28,7 @@ import org.vcell.util.document.Version;
 import org.vcell.util.document.VersionFlag;
 
 import cbit.vcell.server.AccessChangeRefusedException;
+import cbit.vcell.server.ChangedButNotRefreshedException;
 import cbit.vcell.server.DocumentAccessSetting;
 import cbit.vcell.server.SessionManager;
 import cbit.vcell.server.SimulationController;
@@ -142,10 +143,10 @@ public class ReplaceAccessTest {
         server.v2 = true;
         BioModelInfo after = info(group(new User[]{ASMITH, BWONG}, new boolean[]{false, false}));
         server.answers.put("replaceDocumentAccess", after);
-        DocumentAccessSetting requested = DocumentAccessSetting.shared(List.of("asmith", "bwong")).withETag(TAG);
+        DocumentAccessSetting requested = DocumentAccessSetting.shared(List.of("asmith", "bwong"));
         ClientDocumentManager documentManager = documentManager();
-        assertSame(after, documentManager.replaceAccess(info(new GroupAccessNone()), requested));
-        assertEquals(List.of("replaceDocumentAccess " + requested), server.calls);
+        assertSame(after, documentManager.replaceAccess(info(new GroupAccessNone()), PRIVATE_READ, requested));
+        assertEquals(List.of("replaceDocumentAccess " + requested.withETag(TAG)), server.calls, "with the read's tag");
         assertSame(after, documentManager.getBioModelInfo(KEY), "the summary the replace answered is the cached one");
         assertEquals(1, server.calls.size(), "read from the cache, not the server");
     }
@@ -156,12 +157,65 @@ public class ReplaceAccessTest {
         server.answers.put("replaceDocumentAccess", new AccessChangeRefusedException(
                 AccessChangeRefusedException.Reason.CHANGED_ELSEWHERE, "changed elsewhere", null));
         AccessChangeRefusedException e = assertThrows(AccessChangeRefusedException.class, () -> documentManager()
-                .replaceAccess(info(new GroupAccessNone()), DocumentAccessSetting.publicAccess().withETag(TAG)));
+                .replaceAccess(info(new GroupAccessNone()), PRIVATE_READ, DocumentAccessSetting.publicAccess()));
         assertEquals(AccessChangeRefusedException.Reason.CHANGED_ELSEWHERE, e.reason());
         assertEquals(1, server.calls.size(), server.calls.toString());
     }
 
+    static final DocumentAccessSetting PRIVATE_READ = new DocumentAccessSetting(DocumentAccessSetting.Visibility.PRIVATE, List.of(), TAG);
+
+    @Test
+    public void aReadWithoutATagIsReadAgainAndTheChangeCarriesTheFreshTag() throws Exception {
+        server.v2 = true;
+        // the dialog was built from this session's summary (no tag): a reconnect switched to v2 while it was open
+        DocumentAccessSetting fromSummary = DocumentAccessSetting.fromGroupAccess(new GroupAccessNone());
+        server.answers.put("getDocumentAccess", new DocumentAccessSetting(DocumentAccessSetting.Visibility.PRIVATE, List.of(), "\"fresh\""));
+        server.answers.put("replaceDocumentAccess", info(new GroupAccessNone()));
+        documentManager().replaceAccess(info(new GroupAccessNone()), fromSummary, DocumentAccessSetting.publicAccess());
+        assertEquals(List.of("getDocumentAccess", "replaceDocumentAccess " + DocumentAccessSetting.publicAccess().withETag("\"fresh\"")),
+                server.calls);
+    }
+
+    @Test
+    public void aReadWithoutATagThatNoLongerMatchesSendsNothing() {
+        server.v2 = true;
+        DocumentAccessSetting fromSummary = DocumentAccessSetting.fromGroupAccess(new GroupAccessNone());
+        server.answers.put("getDocumentAccess", new DocumentAccessSetting(DocumentAccessSetting.Visibility.PUBLIC, List.of(), "\"fresh\""));
+        AccessChangeRefusedException e = assertThrows(AccessChangeRefusedException.class, () -> documentManager()
+                .replaceAccess(info(new GroupAccessNone()), fromSummary, DocumentAccessSetting.shared(List.of("asmith"))));
+        assertEquals(AccessChangeRefusedException.Reason.CHANGED_ELSEWHERE, e.reason());
+        assertEquals(List.of("getDocumentAccess"), server.calls, "no replace without a tag");
+    }
+
+    @Test
+    public void aChangeMadeWhoseSummaryCouldNotBeReadDropsTheCachedOne() throws Exception {
+        server.v2 = true;
+        ClientDocumentManager documentManager = documentManager();
+        BioModelInfo cached = info(new GroupAccessNone());
+        server.answers.put("replaceDocumentAccess", cached);
+        documentManager.replaceAccess(cached, PRIVATE_READ, DocumentAccessSetting.publicAccess());
+        assertSame(cached, documentManager.getBioModelInfo(KEY), "cached by the first change");
+        server.answers.put("replaceDocumentAccess", new ChangedButNotRefreshedException("changed, not refreshed", null));
+        assertThrows(ChangedButNotRefreshedException.class,
+                () -> documentManager.replaceAccess(cached, PRIVATE_READ, DocumentAccessSetting.privateAccess()));
+        server.answers.put("getBioModelInfos", new BioModelInfo[]{cached});
+        server.answers.put("getBioModelInfo", cached);
+        int before = server.calls.size();
+        documentManager.getBioModelInfo(KEY);
+        assertTrue(server.calls.subList(before, server.calls.size()).stream().anyMatch(c -> c.startsWith("getBioModelInfo")),
+                "read from the server again, not the cache: " + server.calls);
+    }
+
     // ------------------------------------------------------------------ without it: today's loop
+
+    @Test
+    public void withoutTheAccessGroupSpecificUsersWithNobodyOnAPublicVersionChangesNothing() throws Exception {
+        // the dialog's "specific users" with an empty list on a public version: the old loop had no one to add or
+        // remove, so nothing was sent
+        documentManager().replaceAccess(info(new org.vcell.util.document.GroupAccessAll()), null,
+                new DocumentAccessSetting(DocumentAccessSetting.Visibility.SHARED, List.of(), null));
+        assertEquals(List.of(), server.calls);
+    }
 
     @Test
     public void withoutTheAccessGroupTheSettingIsTheSummarysWithoutATag() throws Exception {
@@ -177,7 +231,7 @@ public class ReplaceAccessTest {
         GroupAccessSome before = group(new User[]{ASMITH, BWONG}, new boolean[]{false, false});
         server.answers.put("groupAddUser", info(before));
         server.answers.put("groupRemoveUser", info(before));
-        documentManager().replaceAccess(info(before), DocumentAccessSetting.shared(List.of("asmith", "cdoe")));
+        documentManager().replaceAccess(info(before), null, DocumentAccessSetting.shared(List.of("asmith", "cdoe")));
         assertEquals(List.of("groupAddUser cdoe", "groupRemoveUser bwong"), server.calls);
     }
 
@@ -185,8 +239,8 @@ public class ReplaceAccessTest {
     public void withoutTheAccessGroupPrivateAndPublicAreOneCallEach() throws Exception {
         server.answers.put("groupSetPrivate", info(new GroupAccessNone()));
         server.answers.put("groupSetPublic", info(new GroupAccessNone()));
-        documentManager().replaceAccess(info(new GroupAccessNone()), DocumentAccessSetting.publicAccess());
-        documentManager().replaceAccess(info(new GroupAccessNone()), DocumentAccessSetting.privateAccess());
+        documentManager().replaceAccess(info(new GroupAccessNone()), null, DocumentAccessSetting.publicAccess());
+        documentManager().replaceAccess(info(new GroupAccessNone()), null, DocumentAccessSetting.privateAccess());
         assertEquals(List.of("groupSetPublic", "groupSetPrivate"), server.calls);
     }
 
@@ -199,7 +253,7 @@ public class ReplaceAccessTest {
         server.answers.put("groupAddUser", adds);
         server.answers.put("groupRemoveUser", info(before));
         AccessChangeRefusedException e = assertThrows(AccessChangeRefusedException.class, () -> documentManager()
-                .replaceAccess(info(before), DocumentAccessSetting.shared(List.of("nobody", "asmith"))));
+                .replaceAccess(info(before), null, DocumentAccessSetting.shared(List.of("nobody", "asmith"))));
         assertEquals(AccessChangeRefusedException.Reason.INVALID, e.reason());
         assertTrue(e.getMessage().contains("Error adding user 'nobody' : no such user"), e.getMessage());
         assertEquals(List.of("groupAddUser nobody", "groupAddUser asmith", "groupRemoveUser bwong"), server.calls,

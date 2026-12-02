@@ -33,6 +33,15 @@ public record DocumentAccessSetting(Visibility visibility, List<String> memberNa
         memberNames = memberNames == null ? List.of() : List.copyOf(memberNames);
     }
 
+    /**
+     * True when both stand for the same access: the same visibility and the same member names, in any order. The tag
+     * is not compared (two reads of an unchanged version may come with different tags, or one without).
+     */
+    public boolean sameAccess(DocumentAccessSetting other) {
+        return other != null && visibility == other.visibility
+                && new java.util.HashSet<>(memberNames).equals(new java.util.HashSet<>(other.memberNames));
+    }
+
     /** The same setting with another tag (the tag of the read a replace is based on). */
     public DocumentAccessSetting withETag(String tag) {
         return new DocumentAccessSetting(visibility, memberNames, tag);

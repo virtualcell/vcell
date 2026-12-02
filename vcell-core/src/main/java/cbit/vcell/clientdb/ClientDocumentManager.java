@@ -39,6 +39,7 @@ import cbit.vcell.numericstest.TestSuiteOPResults;
 import cbit.vcell.parser.ExpressionException;
 import cbit.vcell.publish.ITextWriter;
 import cbit.vcell.server.AccessChangeRefusedException;
+import cbit.vcell.server.ChangedButNotRefreshedException;
 import cbit.vcell.server.DocumentAccessSetting;
 import cbit.vcell.server.DocumentSimulationStatus;
 import cbit.vcell.server.ReferencingDocuments;
@@ -288,8 +289,17 @@ private void cacheSimulations(Simulation[] sims) throws DataAccessException{
 
 public void curate(CurateSpec curateSpec) throws DataAccessException{
 	
+	VCDocumentInfo newVCDocumentInfo;
 	try{
-		VCDocumentInfo newVCDocumentInfo = getSessionManager().getUserMetaDbServer().curate(curateSpec);
+		newVCDocumentInfo = getSessionManager().getUserMetaDbServer().curate(curateSpec);
+	}catch(ChangedButNotRefreshedException e){
+		// archived, but the summary could not be read again: drop the cached one so the next read fetches it
+		forgetCachedInfo(curateSpec.getVCDocumentInfo());
+		throw e;
+	}catch(Exception e){
+		throw new DataAccessException(e.getClass().getName()+" "+e.getMessage(), e);
+	}
+	try{
 		
 		xmlHash.remove(curateSpec.getVCDocumentInfo().getVersion().getVersionKey());
 		
@@ -506,20 +516,42 @@ public DocumentAccessSetting getAccess(VersionInfo versionInfo) throws DataAcces
 }
 
 
-public VersionInfo replaceAccess(VersionInfo versionInfo, DocumentAccessSetting requested) throws DataAccessException {
+public boolean replacesAccessInOneChange() throws DataAccessException {
+	return sessionManager.getUserMetaDbServer().replacesDocumentAccess();
+}
+
+
+public VersionInfo replaceAccess(VersionInfo versionInfo, DocumentAccessSetting read, DocumentAccessSetting requested) throws DataAccessException {
 	UserMetaDbServer dbServer = sessionManager.getUserMetaDbServer();
 	if (!dbServer.replacesDocumentAccess()){
 		return replaceAccessOneChangeAtATime(versionInfo, requested);
 	}
+	KeyValue key = versionInfo.getVersion().getVersionKey();
 	VersionInfo newVersionInfo;
 	try{
+		// never a v2 change without If-Match: a read without a tag (this session's summary, read before a reconnect
+		// switched to v2, or an answer that lost its ETag) is read again, and the change is sent only if the access is
+		// still what the dialog was built from
+		String tag = read == null ? null : read.eTag();
+		if (tag == null){
+			DocumentAccessSetting fresh = dbServer.getDocumentAccess(versionInfo.getVersionType(), key);
+			if (read == null || !fresh.sameAccess(read)){
+				throw new AccessChangeRefusedException(AccessChangeRefusedException.Reason.CHANGED_ELSEWHERE,
+						"The access of " + versionInfo.getVersion().getName() + " is not what this dialog was opened with: it was "
+						+ "changed elsewhere, or the list was out of date. Nothing was changed; the dialog shows the current "
+						+ "access, make your change again.", null);
+			}
+			tag = fresh.eTag();
+		}
 		// one PUT with If-Match (design §4.1, P4-22); a refusal changes nothing and is never repeated over RPC
-		newVersionInfo = dbServer.replaceDocumentAccess(versionInfo.getVersionType(), versionInfo.getVersion().getVersionKey(), requested);
+		newVersionInfo = dbServer.replaceDocumentAccess(versionInfo.getVersionType(), key, requested.withETag(tag));
+	}catch(ChangedButNotRefreshedException e){
+		forgetCachedInfo(versionInfo);
+		throw e;
 	}catch(RemoteProxyException e){
 		handleRemoteProxyException(e);
 		throw new DataAccessException(e.getMessage(), e);
 	}
-	KeyValue key = versionInfo.getVersion().getVersionKey();
 	if (versionInfo instanceof BioModelInfo){
 		bioModelInfoHash.remove(key);
 		bioModelInfoHash.put(newVersionInfo.getVersion().getVersionKey(), (BioModelInfo)newVersionInfo);
@@ -537,6 +569,17 @@ public VersionInfo replaceAccess(VersionInfo versionInfo, DocumentAccessSetting 
 	xmlHash.remove(key);
 	fireDatabaseUpdate(new DatabaseEvent(this, DatabaseEvent.UPDATE, versionInfo, newVersionInfo));
 	return newVersionInfo;
+}
+
+
+/** Drops what this session cached for a version whose summary could not be read again after a change. */
+private void forgetCachedInfo(VersionInfo versionInfo){
+	KeyValue key = versionInfo.getVersion().getVersionKey();
+	bioModelInfoHash.remove(key);
+	mathModelInfoHash.remove(key);
+	geoInfoHash.remove(key);
+	imgInfoHash.remove(key);
+	xmlHash.remove(key);
 }
 
 

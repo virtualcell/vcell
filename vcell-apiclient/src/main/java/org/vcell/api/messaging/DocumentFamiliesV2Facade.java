@@ -42,6 +42,7 @@ import cbit.vcell.numericstest.TestSuiteOP;
 import cbit.vcell.numericstest.TestSuiteOPResults;
 import cbit.vcell.server.AccessChangeRefusedException;
 import cbit.vcell.server.AccessChangeRefusedException.Reason;
+import cbit.vcell.server.ChangedButNotRefreshedException;
 import cbit.vcell.server.DocumentAccessSetting;
 import cbit.vcell.server.DocumentAccessSetting.Visibility;
 import cbit.vcell.server.ReferencingDocuments;
@@ -103,11 +104,14 @@ public class DocumentFamiliesV2Facade {
      */
     static final int MAX_REFERENCE_PAGES = 10_000;
 
+    /** VCell support's address, as the desktop's Help > Contact VCell Support uses it. */
+    public static final String SUPPORT_EMAIL = "vcell_support@uchc.edu";
+
     /** The text the desktop shows instead of sending B2 {@code PUBLISH}; the Publish menu says the same. */
     public static final String PUBLISH_BY_CURATOR_MESSAGE = "VCell no longer publishes a model from the desktop. "
             + "A VCell curator publishes it with its publication: make the version public (Permissions...), "
-            + "archive it (Archive), then ask for it to be published with its publication "
-            + "(the publications pages of the VCell website).";
+            + "archive it (Archive), then contact VCell support (" + SUPPORT_EMAIL + ", or Help > Contact VCell "
+            + "Support) with the publication's reference and the model's ID, and ask for it to be published.";
 
     /**
      * The RPC calls this facade switches from, the v1 summary reads it answers with after a v2 write (P4-23: the
@@ -252,13 +256,47 @@ public class DocumentFamiliesV2Facade {
     public VersionInfo replaceDocumentAccess(VersionableType type, KeyValue key, DocumentAccessSetting setting)
             throws DataAccessException {
         requireAccessGroup();
+        if (setting.eTag() == null || setting.eTag().isBlank()) {
+            // never a replace without If-Match: without it the last writer wins (the caller reads again first)
+            throw new DataAccessException("The access of " + describe(type, key) + " was not changed: the server's answer "
+                    + "carried no ETag to make the change conditional on. Open Permissions... again; if this repeats, "
+                    + "contact VCell support.");
+        }
         DocumentAccess body = toDto(setting);
         try {
             v2.replaceAccess(type, key.toString(), body, setting.eTag());
         } catch (ApiException e) {
-            throw accessChangeRefused(type, key, body, e);
+            if (e.getCode() != 412 || !alreadyAsRequested(type, key, setting)) {
+                throw accessChangeRefused(type, key, body, e);
+            }
+            // a 412 for a version that already has the requested access: the HTTP client resent a PUT whose first
+            // copy took effect (the JDK client may retry any method), so the change was made
+            lg.info("documents: PUT access of " + describe(type, key) + " answered 412, but the version already has the "
+                    + "requested access; reported as done");
         }
-        return rpc.readSummary(type, key);
+        return summaryAfterChange(type, key, "The access of " + describe(type, key) + " was changed");
+    }
+
+    /** After a 412: one fresh read; true if the version already has exactly the access the request asked for. */
+    private boolean alreadyAsRequested(VersionableType type, KeyValue key, DocumentAccessSetting requested) {
+        try {
+            return toSetting(v2.getAccess(type, key.toString()), type, key).sameAccess(requested);
+        } catch (ApiException | DataAccessException | RuntimeException readFailed) {
+            return false;
+        }
+    }
+
+    /**
+     * The version's summary read again after a change that was made. If that read fails, the change still stands:
+     * {@link ChangedButNotRefreshedException} says so and suggests refreshing, rather than reporting a failure.
+     */
+    private VersionInfo summaryAfterChange(VersionableType type, KeyValue key, String what) throws DataAccessException {
+        try {
+            return rpc.readSummary(type, key);
+        } catch (DataAccessException | RuntimeException e) {
+            throw new ChangedButNotRefreshedException(what + ", but its details could not be read again ("
+                    + e.getMessage() + "). Reconnect (Server > Reconnect) to refresh the list.", e);
+        }
     }
 
     /** B19: over v2 ({@code documents.access}), read, add the user, replace with {@code If-Match}; RPC otherwise. */
@@ -357,7 +395,7 @@ public class DocumentFamiliesV2Facade {
             }
             throw refused("Archiving " + describe(type, key) + " failed", e);
         }
-        return (VCDocumentInfo) rpc.readSummary(type, key);
+        return (VCDocumentInfo) summaryAfterChange(type, key, describeCapitalized(type, key) + " was archived");
     }
 
     // ------------------------------------------------------------------ references
@@ -586,6 +624,11 @@ public class DocumentFamiliesV2Facade {
             throw new PermissionException(what + ": not allowed (HTTP " + e.getCode() + ")");
         }
         return new DataAccessException(what + ": " + problemText(e, problem), e);
+    }
+
+    private static String describeCapitalized(VersionableType type, KeyValue key) {
+        String d = describe(type, key);
+        return d.substring(0, 1).toUpperCase() + d.substring(1);
     }
 
     /** "BioModel 201234567" and so on, for messages. */

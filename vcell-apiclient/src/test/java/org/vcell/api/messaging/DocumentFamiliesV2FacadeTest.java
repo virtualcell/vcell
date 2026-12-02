@@ -81,6 +81,7 @@ public class DocumentFamiliesV2FacadeTest {
         final List<String> calls = new ArrayList<>();
         ReferenceQueryResult references = null;
         VersionInfo summary = bioModelInfo(BM_KEY, VersionFlag.Current);
+        DataAccessException summaryFailure = null;
 
         @Override
         public VersionInfo groupAddUser(VersionableType type, KeyValue key, String userName, boolean hidden) {
@@ -125,8 +126,11 @@ public class DocumentFamiliesV2FacadeTest {
         }
 
         @Override
-        public VersionInfo readSummary(VersionableType type, KeyValue key) {
+        public VersionInfo readSummary(VersionableType type, KeyValue key) throws DataAccessException {
             calls.add("readSummary " + key);
+            if (summaryFailure != null) {
+                throw summaryFailure;
+            }
             return summary;
         }
     }
@@ -363,11 +367,59 @@ public class DocumentFamiliesV2FacadeTest {
     @Test
     public void aStaleTagIsRefusedAsChangedElsewhereAndNothingFallsBack() {
         v2.accessWrites.add(problem(412, "precondition-failed", "the access changed"));
+        v2.accessReads.add(privateAccess("\"other\""));   // the re-read after the 412: not what was asked for
         AccessChangeRefusedException e = assertThrows(AccessChangeRefusedException.class, () -> facade().replaceDocumentAccess(
                 VersionableType.MathModelMetaData, MM_KEY, DocumentAccessSetting.publicAccess().withETag(TAG)));
         assertEquals(AccessChangeRefusedException.Reason.CHANGED_ELSEWHERE, e.reason());
         assertTrue(e.getMessage().contains("changed elsewhere"), e.getMessage());
         assertEquals(List.of(), rpc.calls, "never repeated over RPC");
+    }
+
+    @Test
+    public void aReplaceIsNeverSentWithoutATag() {
+        for (String tag : new String[]{null, " "}) {
+            FakeV2 fresh = new FakeV2();
+            FakeLegacy legacy = new FakeLegacy();
+            DataAccessException e = assertThrows(DataAccessException.class, () -> new DocumentFamiliesV2Facade(legacy, fresh, () -> null)
+                    .replaceDocumentAccess(VersionableType.BioModelMetaData, BM_KEY, DocumentAccessSetting.publicAccess().withETag(tag)));
+            assertTrue(e.getMessage().contains("not changed"), e.getMessage());
+            assertEquals(List.of(), fresh.work(), "no PUT without If-Match");
+            assertEquals(List.of(), legacy.calls);
+        }
+    }
+
+    @Test
+    public void aGroupChangeWhoseReadLostItsTagSendsNothing() {
+        v2.accessReads.add(shared(null, "asmith"));   // e.g. a proxy stripped the ETag header
+        assertThrows(DataAccessException.class, () -> facade().groupAddUser(VersionableType.BioModelMetaData, BM_KEY, "bwong", false));
+        assertEquals(List.of("GET access 201"), v2.work());
+    }
+
+    @Test
+    public void a412ForAVersionThatAlreadyHasTheRequestedAccessIsDone() throws Exception {
+        // the JDK client resent the PUT; its first copy took effect, so the second finds the tag stale
+        v2.accessWrites.add(problem(412, "precondition-failed", null));
+        v2.accessReads.add(shared("\"t2\"", "cdoe", "asmith"));
+        VersionInfo answered = facade().replaceDocumentAccess(VersionableType.BioModelMetaData, BM_KEY,
+                DocumentAccessSetting.shared(List.of("asmith", "cdoe")).withETag(TAG));
+        assertSame(rpc.summary, answered);
+        assertEquals(List.of("PUT access 201", "GET access 201"), v2.work(), "one re-read, no second PUT");
+        assertEquals(List.of("readSummary 201"), rpc.calls);
+    }
+
+    @Test
+    public void aChangeWhoseSummaryCannotBeReadIsReportedAsMade() {
+        v2.accessWrites.add(shared("\"t2\"", "asmith"));
+        rpc.summaryFailure = new DataAccessException("summary read failed: HTTP 502");
+        cbit.vcell.server.ChangedButNotRefreshedException e = assertThrows(cbit.vcell.server.ChangedButNotRefreshedException.class,
+                () -> facade().replaceDocumentAccess(VersionableType.BioModelMetaData, BM_KEY,
+                        DocumentAccessSetting.shared(List.of("asmith")).withETag(TAG)));
+        assertTrue(e.getMessage().contains("was changed") && e.getMessage().contains("Reconnect"), e.getMessage());
+        FakeV2 fresh = new FakeV2();
+        fresh.curationWrites.add(new CurationStatus(CurationState.ARCHIVED));
+        cbit.vcell.server.ChangedButNotRefreshedException archived = assertThrows(cbit.vcell.server.ChangedButNotRefreshedException.class,
+                () -> new DocumentFamiliesV2Facade(rpc, fresh, () -> null).curate(new CurateSpec(bioModelInfo(BM_KEY, VersionFlag.Current), CurateSpec.ARCHIVE)));
+        assertTrue(archived.getMessage().contains("was archived"), archived.getMessage());
     }
 
     @Test
@@ -473,6 +525,9 @@ public class DocumentFamiliesV2FacadeTest {
             DataAccessException e = assertThrows(DataAccessException.class, () -> new DocumentFamiliesV2Facade(legacy, fresh, () -> forced)
                     .curate(new CurateSpec(bioModelInfo(BM_KEY, VersionFlag.Archived), CurateSpec.PUBLISH)));
             assertEquals(DocumentFamiliesV2Facade.PUBLISH_BY_CURATOR_MESSAGE, e.getMessage());
+            assertTrue(e.getMessage().contains("vcell_support@uchc.edu") && e.getMessage().contains("Help > Contact VCell Support"),
+                    "a channel the owner can use: " + e.getMessage());
+            assertFalse(e.getMessage().contains("publications pages"), "not the curators' read-only pages");
             assertEquals(List.of(), legacy.calls, forced + ": no RPC curate(PUBLISH)");
             assertEquals(List.of(), fresh.calls, forced + ": nothing over v2");
         }
@@ -561,6 +616,42 @@ public class DocumentFamiliesV2FacadeTest {
         assertEquals(java.util.Set.of("3D spatial", "2D slice"), java.util.Set.of(overV2.rows().get(1).applicationName(),
                 overV2.rows().get(2).applicationName()));
         assertEquals(List.of(), v2.calls.stream().filter(c -> c.startsWith("findReferences")).toList());
+    }
+
+    /**
+     * The server's rows written out by hand (not built with {@code ReferencingDocumentMapper.toDto}), as #13 answers
+     * them for {@link #geometryFamily()}: the RPC fallback's helper must give the same list, so a helper that
+     * disagreed with the server (a row missing, another order, another application) would fail here.
+     */
+    @Test
+    public void theServersRowsWrittenOutEqualWhatTheRpcHelperBuilds() throws Exception {
+        java.time.OffsetDateTime newer = java.time.OffsetDateTime.parse("2026-03-01T07:00:00-05:00");
+        v2.referencePages.add(new ReferencingDocumentPage(List.of(
+                new ReferencingDocument(org.vcell.api.dto.documents.DocumentKind.MATHMODEL, "300", "Diffusion", "jdoe",
+                        java.time.OffsetDateTime.parse("2026-04-01T04:30:00-04:00"), null),
+                new ReferencingDocument(org.vcell.api.dto.documents.DocumentKind.BIOMODEL, "210", "Calcium wave", "jdoe", newer, "2D slice")),
+                "c1", false, 0));
+        v2.referencePages.add(new ReferencingDocumentPage(List.of(
+                new ReferencingDocument(org.vcell.api.dto.documents.DocumentKind.BIOMODEL, "210", "Calcium wave", "jdoe", newer, "3D spatial"),
+                new ReferencingDocument(org.vcell.api.dto.documents.DocumentKind.BIOMODEL, "200", "Calcium wave", "jdoe",
+                        java.time.OffsetDateTime.parse("2026-02-01T07:00:00-05:00"), "old app")),
+                null, false, 0));
+        ReferencingDocuments overV2 = facade().listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY));
+
+        rpc.references = new ReferenceQueryResult(geometryFamily());
+        ReferencingDocuments overRpc = new DocumentFamiliesV2Facade(rpc, new FakeV2(), () -> "rpc")
+                .listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY));
+
+        assertEquals(text(overV2.rows()), text(overRpc.rows()), "the same rows, in the same order apart from one version's applications");
+        assertEquals(overV2.rows().stream().map(r -> r.documentKey().toString()).toList(),
+                overRpc.rows().stream().map(r -> r.documentKey().toString()).toList(), "newest version first, both ways");
+        assertEquals(overV2.hasUnlinkedReferences(), overRpc.hasUnlinkedReferences());
+    }
+
+    /** Rows as text, sorted within one version: the server orders one version's applications by key, RPC by name. */
+    private static List<String> text(List<ReferencingDocuments.Row> rows) {
+        return rows.stream().map(r -> r.documentType().getTypeName() + "|" + r.documentKey() + "|" + r.name() + "|" + r.ownerName()
+                + "|" + r.savedAt().toInstant() + "|" + r.applicationName()).sorted().toList();
     }
 
     @Test
