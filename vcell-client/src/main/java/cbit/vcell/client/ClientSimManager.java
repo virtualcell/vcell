@@ -119,6 +119,11 @@ public User getLoggedInUser() {
 	return getDocumentWindowManager().getUser();
 }
 
+/** Whether a VCell user is signed in ({@link DocumentWindowManager#isSignedIn()}). */
+public boolean isSignedIn() {
+	return getDocumentWindowManager().isSignedIn();
+}
+
 DocumentWindowManager getDocumentWindowManager() {
 	return documentWindowManager;
 }

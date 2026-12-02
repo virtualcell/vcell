@@ -28,6 +28,7 @@ import cbit.vcell.client.data.MergedDatasetViewerController;
 import cbit.vcell.client.desktop.DocumentWindow;
 import cbit.vcell.client.desktop.biomodel.DocumentEditor;
 import cbit.vcell.client.server.ClientServerInfo;
+import cbit.vcell.client.server.SignInRequired;
 import cbit.vcell.client.server.UserPreferences;
 import cbit.vcell.client.task.*;
 import cbit.vcell.client.desktop.ModelPickerDialog;
@@ -512,9 +513,7 @@ public class ClientRequestManager
 					}
 				};
 
-				if (((DocumentWindowManager) windowManager).getUser() == null
-						|| User.isGuest(((DocumentWindowManager) windowManager).getUser().getName())) {
-					DialogUtils.showErrorDialog(windowManager.getComponent(), User.createGuestErrorMessage("saveDocument"));
+				if (!SignInGate.signedIn((DocumentWindowManager) windowManager, SignInRequired.SAVE)) {
 					return false;
 				}
 
@@ -4200,9 +4199,7 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 
 	public void runSimulations(final ClientSimManager clientSimManager, final Simulation[] simulations,AsynchClientTask[] endTasks) {
 		DocumentWindowManager documentWindowManager = clientSimManager.getDocumentWindowManager();
-		if (documentWindowManager.getUser() == null || User.isGuest(documentWindowManager.getUser().getName())) {
-			DialogUtils.showErrorDialog(documentWindowManager.getComponent(),
-					User.createGuestErrorMessage("runVCellServerSimulations"));
+		if (!SignInGate.signedIn(documentWindowManager, SignInRequired.RUN_ON_SERVER)) {
 			return;
 		}
 
@@ -4325,9 +4322,7 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 	 */
 	public void saveDocument(final DocumentWindowManager documentWindowManager, boolean replace,
 							 AsynchClientTask closeWindowTask, AsynchClientTask afterSaveTask) {
-		if (documentWindowManager.getUser() == null || User.isGuest(documentWindowManager.getUser().getName())) {
-			DialogUtils.showErrorDialog(documentWindowManager.getComponent(),
-					User.createGuestErrorMessage("saveDocument"));
+		if (!SignInGate.signedIn(documentWindowManager, SignInRequired.SAVE)) {
 			return;
 		}
 
@@ -4453,10 +4448,9 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 		this.saveDocumentAsNew(documentWindowManager, null, new ExportAfterSave()); // never saved, someone else's, or archived/published
 	}
 
-	// a logged-in, non-guest user, connected to the server
+	// signed in, and connected to the server
 	private boolean canSaveToDatabase(DocumentWindowManager documentWindowManager) {
-		User user = documentWindowManager.getUser();
-		if (user == null || User.isGuest(user.getName())) return false;
+		if (!documentWindowManager.isSignedIn()) return false;
 		ConnectionStatus connectionStatus = this.getConnectionStatus();
 		return connectionStatus != null && connectionStatus.getStatus() == ConnectionStatus.CONNECTED;
 	}
@@ -4490,9 +4484,7 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 	 * @param afterSaveTask runs only once the save has succeeded (e.g. {@link ExportAfterSave}); may be null
 	 */
 	public void saveDocumentAsNew(DocumentWindowManager documentWindowManager, AsynchClientTask closeWindowTask, AsynchClientTask afterSaveTask) {
-		if (documentWindowManager.getUser() == null || User.isGuest(documentWindowManager.getUser().getName())) {
-			DialogUtils.showErrorDialog(documentWindowManager.getComponent(),
-					User.createGuestErrorMessage("saveDocument"));
+		if (!SignInGate.signedIn(documentWindowManager, SignInRequired.SAVE)) {
 			return;
 		}
 
