@@ -324,6 +324,10 @@
         <artifactId>quarkus-maven-plugin</artifactId>
         <version>${quarkus.platform.version}</version>
         <extensions>true</extensions>
+        <configuration>
+          <!-- quarkus:dev: Arrow (FM-16) needs java.nio opened, as in the image's JAVA_DEFAULT_OPTS -->
+          <jvmArgs>--add-opens=java.base/java.nio=ALL-UNNAMED</jvmArgs>
+        </configuration>
         <executions>
           <execution>
             <goals>
@@ -347,6 +351,8 @@
         <artifactId>maven-surefire-plugin</artifactId>
         <version>${surefire-plugin.version}</version>
         <configuration>
+          <!-- Arrow (FM-16) needs java.nio opened, as in the image's JAVA_DEFAULT_OPTS -->
+          <argLine>--add-opens=java.base/java.nio=ALL-UNNAMED</argLine>
           <systemPropertyVariables>
             <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
 <!--            <maven.home>${maven.home}</maven.home>-->
