@@ -200,9 +200,9 @@ const setStatus = (text, isError = false) => {
  * this page into a fetcher for an arbitrary host.
  *
  * The server's per-session token comes in the fragment (`#token=…`), which the browser never sends to a
- * server or in a Referer.
+ * server or in a Referer; see sessionToken() for where it is kept after that.
  */
-function datasetFromSearch(search, hash = '') {
+function datasetFromSearch(search, token = null) {
   const p = new URLSearchParams(search);
   const sim = p.get('sim');
   if (!sim) return null;
@@ -225,9 +225,34 @@ function datasetFromSearch(search, hash = '') {
     variable: p.get('var'),
     domain: p.get('domain'),
     time: p.get('time'),
-    token: new URLSearchParams(hash.replace(/^#/, '')).get('token'),
+    token,
   };
 }
+
+/**
+ * The local viewer server's per-session token. Read once from the fragment, kept in this tab's
+ * sessionStorage (so a reload still works) and taken out of the address bar, so it is not left in the
+ * visible URL, history entries or a copied address. Null when the page has none.
+ */
+function sessionToken(hash) {
+  const key = 'vcell.fieldViewer.token';
+  const fragment = new URLSearchParams(hash.replace(/^#/, ''));
+  const given = fragment.get('token');
+  if (given) {
+    try { sessionStorage.setItem(key, given); } catch { /* storage unavailable: the token lasts this load only */ }
+    fragment.delete('token');
+    const rest = fragment.toString();
+    try {
+      history.replaceState(history.state, '',
+        window.location.pathname + window.location.search + (rest ? `#${rest}` : ''));
+    } catch { /* the address bar keeps it; the page still works */ }
+    return given;
+  }
+  try { return sessionStorage.getItem(key); } catch { return null; }
+}
+
+/** This page's address without its fragment, which is where a token would be. */
+const pageAddress = () => window.location.origin + window.location.pathname + window.location.search;
 
 const url = (path, params) =>
   `${state.dataset.base}${path}?${new URLSearchParams({ sim: state.dataset.sim, job: state.dataset.job, ...params })}`;
@@ -926,6 +951,7 @@ async function applyParticles() {
   if (!particleLayers.length || !state.particles) return;
   const cut = state.cropCut;
   const legend = [];
+  // species names come from the run: the legend is built as DOM nodes, never as HTML text
   for (const layer of particleLayers) {
     const sp = state.particles.species.find((s) => s.name === layer.name);
     const P = sp?.points ?? [];
@@ -947,11 +973,17 @@ async function applyParticles() {
     const css = `rgb(${layer.color.map((c) => Math.round(255 * c)).join(',')})`;
     // the label counts the run's molecules; the tooltip says how many are drawn (a cut and the cap hide some)
     const sent = shown < count ? `, at most ${shown} sent` : '';
-    legend.push(`<span data-species="${layer.name}" data-drawn="${keep.length}" title="${count} molecules${sent}; `
-      + `${keep.length} drawn"><span class="swatch" style="background:${css}"></span>${layer.name} ${count}`
-      + `${shown < count ? '*' : ''}</span>`);
+    const item = document.createElement('span');
+    item.setAttribute('data-species', layer.name);
+    item.setAttribute('data-drawn', String(keep.length));
+    item.title = `${count} molecules${sent}; ${keep.length} drawn`;
+    const swatch = document.createElement('span');
+    swatch.className = 'swatch';
+    swatch.style.background = css;
+    item.append(swatch, `${layer.name} ${count}${shown < count ? '*' : ''}`);
+    legend.push(item);
   }
-  el.particleLegend.innerHTML = legend.join('');
+  el.particleLegend.replaceChildren(...legend);
 }
 
 el.particles?.addEventListener('change', async () => {
@@ -3642,10 +3674,12 @@ function missingBrowserSupport() {
   if (!missing.length) return null;
   return `This browser can't run the field viewer: it lacks ${missing.join(' and ')}.\n`
     + 'Use a current Safari (26 or later), Chrome or Edge (137 or later), or Firefox — updating this one may be '
-    + 'enough — or copy this page\'s address into one of them:\n' + window.location.href;
+    + 'enough — or copy this page\'s address into one of them:\n' + pageAddress();
 }
 
 (async () => {
+  // first of all, so the token leaves the address bar whatever happens next
+  const token = sessionToken(window.location.hash);
   try {
     const t0 = performance.now();
     if (!window.vtkwasm) throw new Error('vtkwasm global not available — vendor/vtk.umd.js did not load');
@@ -3659,7 +3693,7 @@ function missingBrowserSupport() {
       console.error('vcell field viewer: unsupported browser —', navigator.userAgent);
       return;
     }
-    state.dataset = datasetFromSearch(window.location.search, window.location.hash);
+    state.dataset = datasetFromSearch(window.location.search, token);
     if (!state.dataset) {
       throw new Error('no dataset given. Open this page with ?sim=<simulationKey>&job=<n> — the '
         + 'VCell client does that for you from "View in 3D".');
