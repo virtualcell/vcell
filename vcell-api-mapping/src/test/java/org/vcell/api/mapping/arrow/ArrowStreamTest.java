@@ -198,6 +198,75 @@ public class ArrowStreamTest {
         assertNoEos(out.toByteArray());
     }
 
+    /** A recording guard: what the data store's reservation and write deadline hang on (design §4.3). */
+    private static class RecordingGuard implements ArrowStream.WriteGuard {
+        final List<String> events = new ArrayList<>();
+        int failBeforeBatch = -1;
+        int batches;
+
+        @Override
+        public void beforeBatch() throws IOException {
+            if (batches++ == failBeforeBatch) {
+                events.add("deadline");
+                throw new IOException("deadline passed");
+            }
+            events.add("batch");
+        }
+
+        @Override
+        public void finished(boolean complete) {
+            events.add("finished:" + complete + ":allocated=" + ArrowStream.allocatedBytes());
+        }
+    }
+
+    @Test
+    public void aGuardSeesEachBatchAndTheEndOnceWithNoArrowMemoryLeft() throws IOException {
+        RecordingGuard guard = new RecordingGuard();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ArrowStream.float64Column("value", new double[]{1, 2, 3, 4, 5}, null, null, 2).guardedBy(guard).writeTo(out);
+        assertEquals(List.of("batch", "batch", "batch", "finished:true:allocated=0"), guard.events);
+        assertEquals(5, readBatches(out.toByteArray(), new BitSet(), null).stream().mapToInt(b -> b.length).sum(),
+                "a guarded stream still declares and carries its row count");
+    }
+
+    @Test
+    public void aGuardThrowingBeforeABatchAbortsTheStreamUnterminatedAndIsToldOnce() {
+        RecordingGuard guard = new RecordingGuard();
+        guard.failBeforeBatch = 1;
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ArrowStream s = ArrowStream.float64Column("value", new double[]{1, 2, 3, 4, 5}, null, null, 2).guardedBy(guard);
+        assertThrows(IOException.class, () -> s.writeTo(out));
+        assertEquals(List.of("batch", "deadline", "finished:false:allocated=0"), guard.events);
+        assertNoEos(out.toByteArray());
+        assertThrows(ShortArrowStreamException.class, () -> readBatches(out.toByteArray(), new BitSet(), null));
+    }
+
+    @Test
+    public void aGuardRefusingTheStartWritesNothingAndIsNotToldItFinished() {
+        RecordingGuard guard = new RecordingGuard() {
+            @Override
+            public void started() throws IOException {
+                events.add("refused");
+                throw new IOException("already written");
+            }
+        };
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ArrowStream s = ArrowStream.float64Column("value", new double[]{1, 2}, null, null, 2).guardedBy(guard);
+        assertThrows(IOException.class, () -> s.writeTo(out));
+        assertEquals(0, out.size());
+        assertEquals(List.of("refused"), guard.events, "the stream that owns the guard's resource is not ended by a refused one");
+    }
+
+    @Test
+    public void aGuardIsToldOfAFailingProducer() {
+        RecordingGuard guard = new RecordingGuard();
+        ArrowStream failing = new ArrowStream(new Schema(List.of(ArrowStream.float64Field("value"))), 4, (root, sink) -> {
+            throw new IOException("storage failed");
+        }).guardedBy(guard);
+        assertThrows(IOException.class, () -> failing.writeTo(new ByteArrayOutputStream()));
+        assertEquals(List.of("finished:false:allocated=0"), guard.events);
+    }
+
     private static void assertNoEos(byte[] bytes) {
         assertTrue(bytes.length > EOS.length, "the first batch was written");
         assertFalse(Arrays.equals(EOS, Arrays.copyOfRange(bytes, bytes.length - EOS.length, bytes.length)),

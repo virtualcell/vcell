@@ -11,12 +11,16 @@ import org.restlet.data.Form;
 import org.restlet.data.MediaType;
 import org.restlet.data.Method;
 import org.restlet.data.Status;
-import org.restlet.engine.adapter.HttpRequest;
 import org.restlet.ext.json.JsonRepresentation;
 import org.vcell.rest.VCellApiApplication;
+import org.vcell.rest.VCellApiApplication.AuthenticationPolicy;
+import org.vcell.util.document.SpecialUser;
 
 import com.google.gson.Gson;
 
+import java.util.Arrays;
+
+import cbit.vcell.modeldb.ApiAccessToken;
 import cbit.vcell.server.SimpleJobStatusQuerySpec;
 import cbit.vcell.server.SimulationJobStatus;
 import org.vcell.api.types.utils.DTOModelTransformerV0;
@@ -48,6 +52,13 @@ public final class AdminJobsRestlet extends Restlet {
 	public static final String PARAM_STATUS_STOPPED		= "stopped";
 	public static final String PARAM_JSON_QUERY			= "query";
 		
+	/** The most rows one request returns, whatever {@value #PARAM_MAX_ROWS} asks for. */
+	static final int MAX_ROWS_LIMIT = 1000;
+
+	static int cappedMaxRows(int requested) {
+		return (requested < 1 || requested > MAX_ROWS_LIMIT) ? MAX_ROWS_LIMIT : requested;
+	}
+
 	public AdminJobsRestlet(Context context) {
 		super(context);
 	}
@@ -57,16 +68,20 @@ public final class AdminJobsRestlet extends Restlet {
 		if (req.getMethod().equals(Method.GET)){
 			try {
 				VCellApiApplication application = ((VCellApiApplication)getApplication());
-//				User vcellUser = application.getVCellUser(req.getChallengeResponse(),AuthenticationPolicy.prohibitInvalidCredentials);
-//				User adminUser = new User(PropertyLoader.ADMINISTRATOR_ACCOUNT, new KeyValue(PropertyLoader.ADMINISTRATOR_ID));
-//				if (!vcellUser.equals(adminUser)) {
-//					getLogger().severe("AdminJobsRestlet: user '"+vcellUser.toString()+"' is not authorized");
-//					response.setStatus(Status.CLIENT_ERROR_UNAUTHORIZED);
-//					response.setEntity("not authorized for this service", MediaType.TEXT_PLAIN);
-//					return;
-//				}
-				HttpRequest request = (HttpRequest)req;
-				Form form = request.getResourceRef().getQueryAsForm();
+				// admin endpoints require an administrator: 401 without a valid token, 403 for any other account
+				ApiAccessToken token = application.getApiAccessToken(req.getChallengeResponse(), AuthenticationPolicy.ignoreInvalidCredentials);
+				if (token == null) {
+					response.setStatus(Status.CLIENT_ERROR_UNAUTHORIZED);
+					response.setEntity("an administrator's login is required", MediaType.TEXT_PLAIN);
+					return;
+				}
+				SpecialUser.SPECIAL_CLAIM[] claims = application.getSpecialClaims(token);
+				if (claims == null || Arrays.stream(claims).noneMatch(c -> c == SpecialUser.SPECIAL_CLAIM.admins)) {
+					response.setStatus(Status.CLIENT_ERROR_FORBIDDEN);
+					response.setEntity("account '" + token.getUser().getName() + "' is not an administrator", MediaType.TEXT_PLAIN);
+					return;
+				}
+				Form form = req.getResourceRef().getQueryAsForm();
 				String jsonQuery = form.getFirstValue(PARAM_JSON_QUERY, true);
 				
 	    			Gson gson = new Gson();
@@ -100,6 +115,7 @@ public final class AdminJobsRestlet extends Restlet {
 	    			if (querySpec.serverId != null) {
 	    				querySpec.serverId = querySpec.serverId.toLowerCase();
 	    			}
+	    			querySpec.maxRows = cappedMaxRows(querySpec.maxRows);
 
 				AdminService adminService = application.getAdminService();
 				SimulationJobStatus[] jobStatusArray = adminService.query(querySpec);

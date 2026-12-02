@@ -11,12 +11,15 @@ import java.util.StringTokenizer;
 import cbit.vcell.simdata.Cachetable;
 import cbit.vcell.simdata.DataIdentifier;
 import cbit.vcell.simdata.DataSetControllerImpl;
+import cbit.vcell.math.MathException;
 import cbit.vcell.simdata.OutputContext;
+import cbit.vcell.simdata.SimDataBlock;
 import cbit.vcell.simdata.SimDataConstants;
 import cbit.vcell.simdata.SimulationData;
 import cbit.vcell.simdata.VCData;
 import cbit.vcell.solver.AnnotatedFunction;
 import cbit.vcell.solver.VCSimulationDataIdentifier;
+import cbit.vcell.solvers.CartesianMesh;
 import org.vcell.api.mapping.data.DatasetInfoMapper;
 import org.vcell.util.DataAccessException;
 
@@ -33,6 +36,12 @@ import org.vcell.util.DataAccessException;
  * read-only data pod must not create directories, so when the user has no primary directory the dataset is read through
  * a second controller rooted at secondary storage (same {@code Cachetable}; the cache key is the dataset), exactly where
  * the RPC path would find it after creating the empty primary directory.
+ *
+ * <p><b>Fields</b> (docs/api-v2-field-values-mesh-design.md §5.1, FM-13). The controllers never put blocks into the
+ * {@code Cachetable} ({@code DataSetControllerImpl}'s block caching is off), which so holds datasets only; the data
+ * store caches fields in a cache of its own. A stored variable's block is read through the dataset's {@link VCData}
+ * (which reads the file each time), never through {@code DataSetControllerImpl.getSimDataBlock}, which writes NaN over
+ * the Chombo sentinel in the array it returns (row 3 (b)).
  */
 public final class SimulationStorage implements DatasetStorage {
 
@@ -58,11 +67,15 @@ public final class SimulationStorage implements DatasetStorage {
      * @param cacheBytes    {@code vcell.api.data.cacheBytes}
      */
     public SimulationStorage(File primaryRoot, File secondaryRoot, long cacheBytes) throws FileNotFoundException {
+        this(primaryRoot, secondaryRoot, new Cachetable(CACHE_EXPIRY_MS, cacheBytes));
+    }
+
+    /** Over a given {@code Cachetable}: tests share one with an RPC {@code DataSetControllerImpl}, as a pod could. */
+    SimulationStorage(File primaryRoot, File secondaryRoot, Cachetable cache) throws FileNotFoundException {
         this.primaryRoot = primaryRoot;
         this.secondaryRoot = secondaryRoot == null ? primaryRoot : secondaryRoot;
-        Cachetable cache = new Cachetable(CACHE_EXPIRY_MS, cacheBytes);
-        this.primaryFirst = new DataSetControllerImpl(cache, this.primaryRoot, this.secondaryRoot);
-        this.secondaryOnly = new DataSetControllerImpl(cache, this.secondaryRoot, null);
+        this.primaryFirst = new DataSetControllerImpl(cache, this.primaryRoot, this.secondaryRoot, false);
+        this.secondaryOnly = new DataSetControllerImpl(cache, this.secondaryRoot, null, false);
     }
 
     public File primaryRoot() {
@@ -112,6 +125,59 @@ public final class SimulationStorage implements DatasetStorage {
             throw e;
         } catch (IOException | RuntimeException | cbit.vcell.parser.ExpressionBindingException e) {
             throw new DataAccessException("could not read the metadata of " + id.getID() + ": " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public CartesianMesh mesh(VCSimulationDataIdentifier id) throws DataAccessException {
+        try {
+            return controllerFor(id).getMesh(id);
+        } catch (IOException | MathException | RuntimeException e) {
+            throw new DataAccessException("could not read the mesh of " + id.getID() + ": " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public String timeFingerprint(VCSimulationDataIdentifier id, double time, boolean function) throws DataAccessException {
+        VCData vcData;
+        try {
+            vcData = controllerFor(id).getVCData(id);
+        } catch (IOException e) {
+            throw new DataAccessException("could not read " + id.getID() + ": " + e.getMessage(), e);
+        }
+        if (!(vcData instanceof SimulationData sd)) {
+            throw new DataAccessException("no field versions for " + id.getID());
+        }
+        StringBuilder stamp = new StringBuilder();
+        for (File f : sd.getPDEDataFilesOf(time)) {
+            stamp.append(f == null ? "-" : stamp(f)).append('|');
+        }
+        if (function) {
+            SimulationData.SimDataFileLocator locator = locate(id);
+            stamp.append(locator == null ? "-" : stamp(locator.getFunctionsFile(false)));
+        }
+        return stamp.toString();
+    }
+
+    @Override
+    public double[] readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
+            throws DataAccessException {
+        DataSetControllerImpl controller = controllerFor(id);
+        try {
+            SimDataBlock block = function
+                    // evaluated into a new array each time (functions are never cached); the arguments' blocks are read
+                    // from storage too, block caching being off
+                    ? controller.getSimDataBlock(STORED_FUNCTIONS_ONLY, id, variable, time)
+                    // as stored: VCData reads the file into a new array and keeps nothing
+                    : controller.getVCData(id).getSimDataBlock(STORED_FUNCTIONS_ONLY, variable, time);
+            if (block == null || block.getData() == null) {
+                throw new DataAccessException("no values of " + variable + " at time " + time + " in " + id.getID());
+            }
+            return block.getData();
+        } catch (DataAccessException e) {
+            throw e;
+        } catch (IOException | RuntimeException e) {
+            throw new DataAccessException("could not read " + variable + " of " + id.getID() + ": " + e.getMessage(), e);
         }
     }
 

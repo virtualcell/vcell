@@ -42,10 +42,14 @@ public final class RpcRestlet extends Restlet {
 	static final String CLIENT_VERSION_HEADER = "VCell-Client-Version";
 	private static Logger lg = LogManager.getLogger(RpcRestlet.class);
 	RestDatabaseService restDatabaseService;
-	private static final List<String> vcellguestAllowed;
+	static final List<String> vcellguestAllowed;
 	//MUST keep sycnhronized with org.vcell.api.messaging.RemoteProxyVCellConnectionFactory
+	// Every entry is a read. The guest account is read-only: no method that saves, deletes, shares, starts, stops or
+	// exports may be added here. This list is applied to every RPC method below, before the body is read.
 	static {
 		String[] temp =  new String[] {
+				// The current desktop reads this through REST GET /api/v1/vcInfoContainer and no longer lists it; it
+				// stays here (a read) for older desktops, whose guest model browsing still calls it over RPC.
 				"getVCInfoContainer",
 				"getBioModelXML",
 				"getMathModelXML",
@@ -120,6 +124,17 @@ public final class RpcRestlet extends Restlet {
 		return boundArgs;
 	}
 
+	/**
+	 * Why the call is refused before its body is read, or null if it may go on: a call must name its method, and the
+	 * guest account (read-only) may call only the methods of {@link #vcellguestAllowed}. Applied to every RPC method.
+	 */
+	static IllegalArgumentException refusal(String username, String method) {
+		if (method == null || (User.isGuest(username) && !vcellguestAllowed.contains(method))) {
+			return new IllegalArgumentException(User.createGuestErrorMessage(method));
+		}
+		return null;
+	}
+
 	@Override
 	public void handle(Request req, Response response) {
 		if (req.getMethod().equals(Method.GET)){
@@ -179,8 +194,8 @@ public final class RpcRestlet extends Restlet {
 				}
 				
 				// The Method header names the method that is invoked; authorize it before touching the body.
-				if (method == null || (User.isGuest(username) && !vcellguestAllowed.contains(method))) {
-					IllegalArgumentException refused = new IllegalArgumentException(User.createGuestErrorMessage(method));
+				IllegalArgumentException refused = refusal(username, method);
+				if (refused != null) {
 					telemetry.rejected(refused);
 					throw refused;
 				}

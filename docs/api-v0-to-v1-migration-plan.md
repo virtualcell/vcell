@@ -99,7 +99,7 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-15 | decided (additive within a version; `/api/v2` is the break) | style §6 |
 | D-16 | decided 2026-11-30 (default taken in review round 2, overturnable): one `GET /api/v2/capabilities` endpoint, built before the first desktop step that needs it. **Built** 2026-11-30 (#2297); the desktop reads it once per session (run-control 8a/8b; Phase 4 step 7). _Superseded for the desktop 2026-12-02 (D-25):_ the desktop no longer checks it; it stays for pyvcell and the hosted viewer | D-16 below |
 | D-17 | decided | style §1.4, §5 |
-| D-18 | partly: anonymous access for public data, `vcellguest` retired in v2; the legacy token is open | style §10.3 |
+| D-18 | partly decided 2026-12-02: anonymous access for public data; the guest account `vcellguest` and its guest token retired, through [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) (all defaults accepted, PR #2387); the signed-in legacy token (`/users/bearerToken`) is still open | style §10.3; anonymous-access design |
 | D-19 | decided; roles come from VCell's database | style §10 |
 | D-20 | partly; limits and numbers open | style §8.3–8.4 |
 | D-21 | decided 2026-11-28 | §3.5 below |
@@ -265,6 +265,10 @@ description, examples, units for numeric fields).
 token mint (`/users/bearerToken`) with v0; (b) keep legacy tokens for a transition. Plus the guest
 question (#2220): (a) anonymous access for public data, retire `vcellguest`; (b) keep the guest
 account on v1.
+_Guest question decided 2026-12-02 (lead architect, all defaults):_ (a). A desktop that is not signed in sends no
+token and uses only endpoints that admit anonymous callers; the guest token endpoint is deprecated in Phase 7 and
+retired in Phase 8; the `vcellguest` row and its data are kept. Design:
+[`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md). The signed-in legacy token stays open.
 
 **D-19. Authorization model for data and documents.** Agree, per resource family, who may read: owner,
 group members (`GroupAccess`), public, anonymous. Simulation results especially need an explicit rule.
@@ -434,9 +438,10 @@ and low-risk first; keep the old server path until telemetry says it is unused.
 1. **Telemetry on v0.** Log one structured line per RPC with destination, method, caller identity
    class (user / guest / anonymous), outcome, duration and reply size; log the same for each non-RPC
    v0 route. Add a client-version header to the desktop's v0 and v1 requests (none is sent today) and
-   log it. Without this, no switch-off date is defensible. _RPC calls and vcell-rest requests: merged
-   on master (#2254, #2255) and `vc8.1-prod` (#2256); live on dev from 8.3.5.02, log lines verified
-   2026-11-28; on prod from R1. Field names follow ECS (style guide §7.1). The non-RPC v0 routes
+   log it. Without this, no switch-off date is defensible. _RPC calls: merged on master (#2254) and
+   `vc8.1-prod` (#2256), so on prod from R1. vcell-rest requests (#2255) and the non-RPC v0 routes (#2313, below): on
+   master only, so on prod only from the move to the master line. Live on dev from 8.3.5.02, log lines verified
+   2026-11-28. Field names follow ECS (style guide §7.1). The non-RPC v0 routes
    (`/events`, `/swversion`, `/biomodel…`, `/publication…`, `/simdata…`, `/health`, `/admin/*` and the
    rest) log one `http request` line each, with the route template, the same fields as vcell-rest and
    the v0 user/guest roles (`/events` polls are counted into one line per client version per 5-minute
@@ -555,7 +560,9 @@ _Status 2026-12-01:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied), 4, 5a
 ### Phase 6 — Desktop cut-over and release
 
 Switch any remaining facades, version endpoint replaces `/swversion` (D-16), stop requesting legacy
-tokens, ship a client release, and keep the v0 server path. Coordinate with the clientgen/installer
+tokens, ship a client release, and keep the v0 server path. The desktop's guest login gives way to a session that is
+not signed in ([`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) §4, §7 steps 3–6; on hold
+until review round 9). Coordinate with the clientgen/installer
 release (desktop installers must match server version).
 
 _Decided 2026-12-02 (D-25):_ there is no RPC fallback to remove here; the desktop has none. What remains for

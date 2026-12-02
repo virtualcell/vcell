@@ -322,7 +322,9 @@ private void addFunctionToListInternal(AnnotatedFunction function){
 }
 
 
-public AnnotatedFunction simplifyFunction(AnnotatedFunction function) throws ExpressionException {
+// synchronized: reads the function and identifier lists that getFunctions rebuilds. The result is bound to private
+// copies of the identifiers (PrivateDataSetIdentifiers), so evaluating it never numbers the shared ones.
+public synchronized AnnotatedFunction simplifyFunction(AnnotatedFunction function) throws ExpressionException {
 	// attempt to bind function and substitute
 	AnnotatedFunction simpleFunction = null;
 	try {
@@ -360,7 +362,7 @@ public AnnotatedFunction simplifyFunction(AnnotatedFunction function) throws Exp
 			}
 		}
 		exp = exp.flatten();
-		exp.bindExpression(this);
+		exp.bindExpression(FunctionEvaluationTestModes.sharedIdentifierBindings ? this : new PrivateDataSetIdentifiers(this));
 		simpleFunction.setExpression(exp);
 	} catch (Exception ex) {
 		throw new ExpressionException(ex.getMessage());
@@ -453,7 +455,8 @@ public synchronized double[] getDataTimes() throws DataAccessException {
 
 
 
-public SymbolTableEntry getEntry(String identifier) {
+// synchronized: reads, and for _INSIDE/_OUTSIDE names extends, the identifier list getFunctions rebuilds
+public synchronized SymbolTableEntry getEntry(String identifier) {
 	SymbolTableEntry entry = null;
 
 	entry = ReservedMathSymbolEntries.getEntry(identifier,false);
@@ -480,7 +483,9 @@ public SymbolTableEntry getEntry(String identifier) {
 }
 
 
-public AnnotatedFunction getFunction(OutputContext outputContext,String identifier) {
+// synchronized: both rebuild the shared function lists (docs/api-v2-field-values-mesh-design.md step 4: concurrent
+// v2 reads of one dataset lost functions without it)
+public synchronized AnnotatedFunction getFunction(OutputContext outputContext,String identifier) {
 	try {
 		getFunctionDataIdentifiers(outputContext);
 	} catch (Exception ex) {
@@ -520,7 +525,7 @@ private void getFunctionDataIdentifiers(OutputContext outputContext) throws Data
 
 
 
-public AnnotatedFunction[] getFunctions(OutputContext outputContext) {
+public synchronized AnnotatedFunction[] getFunctions(OutputContext outputContext) {
 	try {
 		getFunctionDataIdentifiers(outputContext);
 	} catch (Exception ex) {
@@ -894,6 +899,26 @@ private synchronized void indexPDEdataTimes( ) throws DataAccessException {
 			particleFilenames[i] = createCanonicalSmoldynOutputFileName(kv, jobIndex, smoldynIndex);
 		}
 }
+}
+
+/**
+ * The files that hold the data of one saved time, found without opening them: the data file the .log names for the
+ * time (it may not exist on its own when it is stored in a zip) and the zip holding it, or null when there is none.
+ * For a version of that time's data (docs/api-v2-field-values-mesh-design.md section 5.2): their lengths and
+ * modification times change when, and only when, the time's data can have changed.
+ *
+ * @throws DataAccessException the results have no data at exactly this time
+ */
+public synchronized File[] getPDEDataFilesOf(double time) throws DataAccessException {
+	getDataTimes();   // refreshes the .log when it has changed
+	File pdeFile = getPDEDataFile(time);
+	File zipFile;
+	try {
+		zipFile = getPDEDataZipFile(time);
+	} catch (DataAccessException e) {
+		zipFile = null;
+	}
+	return new File[] { pdeFile, zipFile };
 }
 
 private synchronized File getPDEDataFile(double time) throws DataAccessException {
@@ -1803,7 +1828,7 @@ public static String createSimIDWithJobIndex(KeyValue fieldDataKey,int jobIndex,
 	return name;
 }
 
-public void getEntries(Map<String, SymbolTableEntry> entryMap) {
+public synchronized void getEntries(Map<String, SymbolTableEntry> entryMap) {
 	ReservedMathSymbolEntries.getAll(entryMap, false);
 	for (DataSetIdentifier dsi : dataSetIdentifierList) {
 		entryMap.put(dsi.getName(), dsi);
