@@ -129,6 +129,36 @@ public class FieldViewerServerAccessTest {
 		Assertions.assertTrue(r.body().contains("<title>viewer</title>"), r.body());
 	}
 
+	/**
+	 * The page is ES modules: a browser refuses a module script served with a non-JavaScript MIME type, so every
+	 * module the page imports must come back as {@code text/javascript}. And it loads them without the token, so a
+	 * module whose name starts with a data route's ({@code grid.js}, {@code /grid}) must still be the page's file.
+	 */
+	@Test
+	public void thePageModulesAreServedAsJavaScriptWithoutTheToken() throws Exception {
+		for (String module : new String[] { "viewer.js", "data.js", "grid.js", "field-values.js", "info.mjs" }) {
+			Files.writeString(webapp.resolve(module), "export const x = 1;");
+		}
+		Files.createDirectories(webapp.resolve("vendor"));
+		Files.writeString(webapp.resolve("vendor").resolve("lib.js"), "var z = 1;");
+		for (String path : new String[] { "/viewer.js", "/data.js", "/grid.js", "/field-values.js", "/info.mjs",
+				"/vendor/lib.js" }) {
+			HttpResponse<String> r = send(HttpRequest.newBuilder(uri(path, "")));
+			Assertions.assertEquals(200, r.statusCode(), path + ": " + r.body());
+			Assertions.assertEquals(Optional.of("text/javascript"), r.headers().firstValue("Content-Type"), path);
+		}
+		Assertions.assertEquals(Optional.of("text/html; charset=utf-8"),
+				send(HttpRequest.newBuilder(uri("/", ""))).headers().firstValue("Content-Type"));
+		// a module the page imports but the install lacks is a 404, not index.html with a 200
+		for (String path : new String[] { "/missing.js", "/grid2.js" }) {
+			HttpResponse<String> missing = send(HttpRequest.newBuilder(uri(path, "")));
+			Assertions.assertEquals(404, missing.statusCode(), path + ": " + missing.body());
+		}
+		// the data routes themselves still require the token
+		Assertions.assertEquals(401, send(HttpRequest.newBuilder(uri("/grid", "?sim=" + SIM + "&job=0&domain=Cyt")))
+				.statusCode());
+	}
+
 	@Test
 	public void theTokenIsNewAtEveryStart() throws Exception {
 		String first = FieldViewerServer.sessionToken();
