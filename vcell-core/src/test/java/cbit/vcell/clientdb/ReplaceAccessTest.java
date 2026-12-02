@@ -309,6 +309,50 @@ public class ReplaceAccessTest {
                 "the dialog's loop: the other changes are still made");
     }
 
+    /**
+     * Review of round 8: on a server without {@code documents.access}, a permission refusal part-way through the
+     * one-user-at-a-time loop leaves the earlier calls made. That is not "not changed": it is reported as possibly
+     * part-made ({@link AccessChangeRefusedException.Reason#PARTIAL}), and the cached summary is read again.
+     */
+    @Test
+    public void withoutTheAccessGroupAPermissionRefusalAfterAChangeIsReportedAsPartial() throws Exception {
+        GroupAccessSome before = group(new User[]{BWONG}, new boolean[]{false});
+        BioModelInfo after = info(group(new User[]{BWONG, ASMITH}, new boolean[]{false, false}));
+        Map<String, Object> adds = new HashMap<>();
+        adds.put("asmith", after);
+        adds.put("cdoe", new PermissionException("sign-in expired"));
+        server.answers.put("groupAddUser", adds);
+        server.answers.put("getBioModelInfos", new BioModelInfo[]{after});
+        ClientDocumentManager documentManager = documentManager();
+        AccessChangeRefusedException e = assertThrows(AccessChangeRefusedException.class, () -> documentManager
+                .replaceAccess(info(before), null, DocumentAccessSetting.shared(List.of("bwong", "asmith", "cdoe"))));
+        assertEquals(AccessChangeRefusedException.Reason.PARTIAL, e.reason());
+        assertTrue(e.getMessage().contains("Some changes may have been made"), e.getMessage());
+        assertFalse(e.getMessage().contains("not changed"), e.getMessage());
+        assertEquals(List.of("groupAddUser asmith", "groupAddUser cdoe", "getBioModelInfos"), server.calls,
+                "the summary is read again after the partial change");
+        assertSame(after, documentManager.getBioModelInfo(KEY), "the cached summary is the fresh one");
+    }
+
+    @Test
+    public void withoutTheAccessGroupAPermissionRefusalBeforeAnyChangeIsNotChanged() {
+        GroupAccessSome before = group(new User[]{BWONG}, new boolean[]{false});
+        server.answers.put("groupAddUser", new PermissionException("not the owner"));
+        assertThrows(PermissionException.class, () -> documentManager()
+                .replaceAccess(info(before), null, DocumentAccessSetting.shared(List.of("bwong", "asmith"))));
+        assertEquals(List.of("groupAddUser asmith"), server.calls, "nothing was made, nothing is read again");
+    }
+
+    /** Review of round 8: a curation whose outcome is unknown is not reported as "not changed". */
+    @Test
+    public void aCurationWithAnUnknownOutcomeDoesNotSayNotChanged() {
+        server.answers.put("curate", new IllegalStateException());
+        DataAccessException e = assertThrows(DataAccessException.class,
+                () -> documentManager().curate(new CurateSpec(info(new GroupAccessNone()), CurateSpec.ARCHIVE)));
+        assertTrue(e.getMessage().contains("may or may not have been changed"), e.getMessage());
+        assertFalse(e.getMessage().contains("was not changed"), e.getMessage());
+    }
+
     @Test
     public void theSettingOfAStoredGroupListsNormalThenHiddenMembersAsTheDialogDid() {
         GroupAccessSome some = group(new User[]{ASMITH, BWONG}, new boolean[]{true, false});

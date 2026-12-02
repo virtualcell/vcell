@@ -302,7 +302,8 @@ public void curate(CurateSpec curateSpec) throws DataAccessException{
 		// e.g. PermissionException (not the owner): the message only, never a Java class name (review round 8, fix 6)
 		String message = e.getMessage();
 		throw new DataAccessException(message == null || message.isBlank()
-				? "The document's curation status was not changed: the server's answer could not be read." : message, e);
+				? "The document's curation status may or may not have been changed: the server's answer could not be read. "
+				+ "Use Server > Reconnect to see its current status." : message, e);
 	}
 	try{
 		
@@ -581,6 +582,27 @@ public VersionInfo replaceAccess(VersionInfo versionInfo, DocumentAccessSetting 
 }
 
 
+/**
+ * After a change that may have been made only in part: drops the cached summary, and reads it again where this
+ * manager can read one summary (BioModel, MathModel, geometry), announcing it as a change does, so the permissions
+ * dialog opened again shows the current access. A failed re-read only leaves the summary dropped.
+ */
+private void refreshCachedInfo(VersionInfo versionInfo){
+	forgetCachedInfo(versionInfo);
+	KeyValue key = versionInfo.getVersion().getVersionKey();
+	try{
+		VersionInfo fresh = versionInfo instanceof BioModelInfo ? getBioModelInfo(key)
+				: versionInfo instanceof MathModelInfo ? getMathModelInfo(key)
+				: versionInfo instanceof GeometryInfo ? getGeometryInfo(key) : null;
+		if (fresh != null){
+			fireDatabaseUpdate(new DatabaseEvent(this, DatabaseEvent.UPDATE, versionInfo, fresh));
+		}
+	}catch(Exception e){
+		lg.warn("reading the summary of " + key + " again after a partial access change failed; it is read when next needed", e);
+	}
+}
+
+
 /** Drops what this session cached for a version whose summary could not be read again after a change. */
 private void forgetCachedInfo(VersionInfo versionInfo){
 	KeyValue key = versionInfo.getVersion().getVersionKey();
@@ -650,6 +672,8 @@ private VersionInfo replaceAccessOneChangeAtATime(VersionInfo selectedVersionInf
 
 	VersionInfo vInfo = selectedVersionInfo;
 	StringBuilder errorNames = new StringBuilder();
+	int made = 0;   // calls that changed the access: a refusal after one leaves the setting part-way (review round 8)
+	try {
 	//Add Users to Group Access List
 	for (String needToAddUser : needToAddUserList) {
 		try {
@@ -662,6 +686,7 @@ private VersionInfo replaceAccessOneChangeAtATime(VersionInfo selectedVersionInf
 			} else if (selectedVersionInfo instanceof VCImageInfo vcii) {
 				vInfo = addUserToGroup(vcii, needToAddUser);
 			}
+			made++;
 		} catch (ObjectNotFoundException e) {
 			errorNames.append("Error changing permissions.\n").append(selectedVersionInfo.getVersionType().getTypeName()).append(" \"").append(selectedVersionInfo.getVersion().getName()).append("\" edition (").append(selectedVersionInfo.getVersion().getDate()).append(")\nnot found, ").append("your model list may be out of date, please go to menu Server->Reconnect to refresh the model list").append("\n");
 			break;
@@ -681,9 +706,20 @@ private VersionInfo replaceAccessOneChangeAtATime(VersionInfo selectedVersionInf
 			} else if (selectedVersionInfo instanceof VCImageInfo) {
 				vInfo = removeUserFromGroup((VCImageInfo) selectedVersionInfo, needToRemoveUser);
 			}
+			made++;
 		} catch (DataAccessException e) {
 			errorNames.append("Error Removing user '").append(needToRemoveUser).append("'\n  -----").append(e.getMessage()).append("\n");
 		}
+	}
+	}catch(PermissionException e){
+		if (made == 0){
+			throw e;   // refused before anything changed: nothing was changed
+		}
+		// earlier calls of the loop were made and stay: the access is part-way between the old and the new setting
+		refreshCachedInfo(selectedVersionInfo);
+		throw new AccessChangeRefusedException(AccessChangeRefusedException.Reason.PARTIAL,
+				"Not all of the changes were made" + (e.getMessage() == null || e.getMessage().isBlank() ? "." : ": " + e.getMessage())
+				+ "\nSome changes may have been made. Open Permissions... again to see the current access.", e);
 	}
 	if (!errorNames.isEmpty()) {
 		throw new AccessChangeRefusedException(AccessChangeRefusedException.Reason.INVALID, errorNames.toString(), null);

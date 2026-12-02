@@ -25,7 +25,13 @@ public class AccessChangeRefusedException extends DataAccessException {
          * nothing was changed. On a server without {@code documents.access}, the users the RPC calls refused one at a
          * time, while the others were changed, as the dialog always did.
          */
-        INVALID
+        INVALID,
+        /**
+         * On a server without {@code documents.access}: a call of the one-user-at-a-time loop was refused for lack of
+         * permission after earlier calls had changed the access, so some changes may have been made. The summary is
+         * read again; the dialog does not reopen on its own.
+         */
+        PARTIAL
     }
 
     private final Reason reason;
