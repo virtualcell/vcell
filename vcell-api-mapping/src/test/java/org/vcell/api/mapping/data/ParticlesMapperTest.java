@@ -37,12 +37,16 @@ public class ParticlesMapperTest {
         DataFixtures.Server s = DataFixtures.install(DataFixtures.FV_3D_PARTICLES, root);
         double[] times = s.rpc().getDataSetTimes(DataFixtures.OWNER, s.id());
         int compared = 0;
+        int skipped = 0;
         for (int ti = 0; ti < times.length; ti++) {
             ParticleDataBlock rpc;
             try {
                 rpc = DataFixtures.overRpc(s.rpc().getParticleDataBlock(DataFixtures.OWNER, s.id(), times[ti]));
-            } catch (Exception e) {
-                continue;   // no particle file at this time
+            } catch (org.vcell.util.DataAccessException e) {
+                // only "no particle file at this time" is a reason to skip a time
+                assertTrue(String.valueOf(e.getMessage()).contains("particle data doesn't exist"), e.toString());
+                skipped++;
+                continue;
             }
             Particles wire = MeshMapperTest.viaJson(ParticlesMapper.toDto(rpc, ti), Particles.class);
             assertEquals(ti, wire.timeIndex());
@@ -54,7 +58,8 @@ public class ParticlesMapperTest {
             assertEquals(wire, ParticlesMapper.toDto(back, ti), "the wire survives the domain and back");
             compared++;
         }
-        assertTrue(compared >= 2, "the fixture has particles at several times: " + compared);
+        assertEquals(0, skipped, "every saved time of the fixture has a particle file");
+        assertEquals(times.length, compared);
     }
 
     static void assertSameBlock(ParticleDataBlock a, ParticleDataBlock b) {

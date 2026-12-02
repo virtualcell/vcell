@@ -62,6 +62,9 @@ public class FieldValuesMapperTest {
     @TempDir
     Path root;
 
+    /** The variables RPC failed on in the last {@link #pairs} call (moving boundary functions only). */
+    private final Set<String> rpcFailures = new TreeSet<>();
+
     static Stream<DataFixtures.Fixture> finiteVolume() {
         return DataFixtures.finiteVolume();
     }
@@ -76,6 +79,7 @@ public class FieldValuesMapperTest {
         CartesianMesh mesh = DataFixtures.overRpc(s.rpc().getMesh(DataFixtures.OWNER, s.id()));
         double[] times = s.rpc().getDataSetTimes(DataFixtures.OWNER, s.id());
         List<Pair> pairs = new ArrayList<>();
+        rpcFailures.clear();
         for (DataIdentifier di : s.rpc().getDataIdentifiers(NONE, DataFixtures.OWNER, s.id())) {
             VariableKind kind = DatasetVariableMapper.kindOf(di.getVariableType());
             if (!FIELD_KINDS.contains(kind)) {
@@ -90,7 +94,12 @@ public class FieldValuesMapperTest {
                 try {
                     rpc = DataFixtures.overRpc(s.rpc().getSimDataBlock(NONE, DataFixtures.OWNER, s.id(), di.getName(), times[ti]));
                 } catch (Exception e) {
-                    continue;   // fails on RPC today (the moving boundary functions, §1.4): nothing to compare
+                    // only the moving boundary functions fail on RPC today (§1.4); anything else is a failure
+                    if (format != ResultsFormat.MOVING_BOUNDARY || !di.isFunction()) {
+                        throw new AssertionError("RPC failed on " + di.getName() + " at time index " + ti, e);
+                    }
+                    rpcFailures.add(di.getName());
+                    continue;
                 }
                 BitSet missing = format == ResultsFormat.CHOMBO
                         ? FieldValuesMapper.chomboSentinel(rawChombo(fixture, di.getName(), times[ti]))
@@ -218,10 +227,50 @@ public class FieldValuesMapperTest {
         assertTrue(sawSentinel, "the Chombo fixture stores its sentinel somewhere");
     }
 
+    /**
+     * Why step 4 must not read Chombo blocks through {@code DataSetControllerImpl.getSimDataBlock}: it turns the
+     * sentinel into NaN in the block's own array, and that block is the one its cache ({@code cacheTable0}) keeps,
+     * so after one RPC read no later read of the cached block holds the sentinel and FM-8's mask finds nothing.
+     * Reading the stored block ({@code VCData.getSimDataBlock}) still finds it.
+     */
+    @Test
+    public void aChomboBlockReadThroughRpcHasLostItsSentinel() throws Exception {
+        DataFixtures.Server s = DataFixtures.install(DataFixtures.CHOMBO, root);
+        double[] times = s.rpc().getDataSetTimes(DataFixtures.OWNER, s.id());
+        double time = times[times.length - 1];
+        String variable = null;
+        BitSet stored = null;
+        for (DataIdentifier di : s.rpc().getDataIdentifiers(NONE, DataFixtures.OWNER, s.id())) {
+            if (!di.isFunction() && di.getVariableType().equals(VariableType.VOLUME)) {
+                BitSet m = FieldValuesMapper.chomboSentinel(
+                        s.controller().getVCData(s.id()).getSimDataBlock(NONE, di.getName(), time).getData());
+                if (m.cardinality() > 0) {
+                    variable = di.getName();
+                    stored = m;
+                    break;
+                }
+            }
+        }
+        assertTrue(variable != null, "a stored Chombo variable holds the sentinel");
+        SimDataBlock first = s.controller().getSimDataBlock(NONE, s.id(), variable, time);
+        SimDataBlock cached = s.controller().getSimDataBlock(NONE, s.id(), variable, time);
+        assertTrue(first == cached, "the second read is the cached block");
+        assertEquals(0, FieldValuesMapper.chomboSentinel(cached.getData()).cardinality(),
+                "the cached block holds NaN, not the sentinel");
+        for (int i = stored.nextSetBit(0); i >= 0; i = stored.nextSetBit(i + 1)) {
+            assertTrue(Double.isNaN(cached.getData()[i]));
+        }
+        // the stored block, read again, still has it
+        assertEquals(stored, FieldValuesMapper.chomboSentinel(
+                s.controller().getVCData(s.id()).getSimDataBlock(NONE, variable, time).getData()));
+    }
+
     @Test
     public void movingBoundaryValuesComeBackAsRpcAnswersThem() throws Exception {
         List<Pair> pairs = pairs(DataFixtures.MOVING_BOUNDARY, ResultsFormat.MOVING_BOUNDARY);
         assertFalse(pairs.isEmpty());
+        // the functions §1.4 records as failing on RPC today, and no other variable
+        assertTrue(rpcFailures.contains("Size_c0") && rpcFailures.contains("Size_m0"), rpcFailures.toString());
         for (Pair p : pairs) {
             assertEquals(0, p.missing().cardinality(), "a moving boundary mesh cannot tell domains");
             assertEquals(-1, firstDifference(p.rpc().getData(), p.v2().getData(), null), p.variable().getName());
