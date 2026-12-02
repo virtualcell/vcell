@@ -106,9 +106,14 @@ public class SignInWatchTest {
         assertFalse(watch.isLost());
     }
 
-    /** Round 9, 2: the next request after a forced refresh is answered 401 too: the sign-in is lost, once. */
+    /**
+     * Round 9, 2, and its review (#2394, 2): a request with the refreshed token answered 401 right after the refresh
+     * (requests queued behind the first 401 go out with it at once, during the same brief outage) is not yet a
+     * verdict; one answered 401 after the confirmation delay is: the sign-in is lost, once.
+     */
     @Test
-    public void a401AfterAForcedRefreshIsALostSignIn() {
+    public void a401AfterAForcedRefreshIsALostSignIn() throws Exception {
+        watch.setConfirmAfterMillis(300);
         AtomicReference<String> token = new AtomicReference<>("t0");
         AtomicInteger refreshes = new AtomicInteger();
         SimulationsApi api = signedIn(token, () -> {
@@ -117,13 +122,48 @@ public class SignInWatchTest {
         });
         assertThrows(ApiException.class, () -> api.getSimulationRunStatus("1001"));
         assertEquals(0, told.get(), "one 401 is not yet a lost sign-in");
+        for (int i = 0; i < 3; i++) {
+            assertThrows(ApiException.class, () -> api.getSimulationRunStatus("1001"));
+        }
+        assertEquals(0, told.get(), "401s to the refreshed token right after the refresh are not yet a verdict");
+        Thread.sleep(400);
         assertThrows(ApiException.class, () -> api.getSimulationRunStatus("1001"));
-        assertEquals(1, told.get(), "the refreshed token refused as well");
+        assertEquals(1, told.get(), "the refreshed token refused after the confirmation delay");
         for (int i = 0; i < 4; i++) {
             assertThrows(ApiException.class, () -> api.getSimulationRunStatus("1001"));
         }
         assertEquals(1, told.get(), "told once");
         assertEquals(1, refreshes.get(), "no loop of refreshes");
+    }
+
+    /**
+     * Review of #2394, 3: after a new sign-in replaced the client, a task still running on the old client (whose refusal
+     * that client remembers) reports nothing; the new client's own refusal is still reported.
+     */
+    @Test
+    public void anEarlierSignInsClientDoesNotReportALoss() {
+        ApiClient old = new ApiClient();
+        old.setScheme("http");
+        old.setHost("localhost");
+        old.setPort(server.getAddress().getPort());
+        old.setBasePath("");
+        old.setRequestInterceptor(builder -> {
+            throw new org.vcell.restclient.auth.TokenRefreshRefusedException("the sign-in could not be renewed: invalid_grant");
+        });
+        watch.watch(old, true, () -> "unused");   // the first sign-in's client, as VCellApiClient.authenticate watches it
+        watch.signedIn();
+        SimulationsApi fresh = signedIn(new AtomicReference<>("t0"), () -> {
+            throw new org.vcell.restclient.auth.TokenRefreshRefusedException("the sign-in could not be renewed: invalid_grant");
+        });   // a new sign-in: its client watched
+        watch.signedIn();
+
+        SimulationsApi stale = new SimulationsApi(old);
+        assertThrows(RuntimeException.class, () -> stale.getSimulationRunStatus("1001"), "the old client's call fails");
+        assertEquals(0, told.get(), "the old client's remembered refusal says nothing about the new sign-in");
+        assertFalse(watch.isLost());
+
+        assertThrows(ApiException.class, () -> fresh.getSimulationRunStatus("1001"));
+        assertEquals(1, told.get(), "the new client's own refusal is reported");
     }
 
     /** Round 9, 2: the forced refresh refused: the sign-in is lost at once. */

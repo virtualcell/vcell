@@ -22,8 +22,10 @@ import org.vcell.restclient.auth.TokenRefreshRefusedException;
  *   <li>a {@code 401} answer to a {@code /api/v2/} request that carried a sign-in ({@code Authorization}), confirmed:
  *       a single {@code 401} may be the service briefly unable to verify tokens (fetching the provider's keys), so the
  *       first one forces one token refresh ({@link AuthApiClient#refreshAccessToken}, single-flight there), and the
- *       sign-in is lost only if that refresh is refused, or if the next request with the refreshed token is answered
- *       {@code 401} too. The {@code 401}s of the same burst (requests already sent with the old token) force no
+ *       sign-in is lost only if that refresh is refused, or if a request with the refreshed token is answered
+ *       {@code 401} too at least {@value #CONFIRM_AFTER_MILLIS} ms after the refresh (earlier ones may be the same
+ *       brief outage). Only the client of the current sign-in is heard: a task still running on an earlier sign-in's
+ *       client reports nothing. The {@code 401}s of the same burst (requests already sent with the old token) force no
  *       further refresh: at most one forced refresh per {@value #FORCED_REFRESH_INTERVAL_MILLIS} ms. The request that
  *       got the {@code 401} is not retried; it fails with its {@code 401} as before. A guest's requests carry no
  *       sign-in, and a {@code 401} to them is not a lost sign-in;</li>
@@ -42,6 +44,14 @@ public final class SignInWatch {
     /** At most one forced token refresh in this long: the 401s of one burst force one refresh, not one each. */
     static final long FORCED_REFRESH_INTERVAL_MILLIS = 30_000;
 
+    /**
+     * After a forced refresh, a 401 to the refreshed token counts only this long after the refresh: requests queued
+     * behind the 401 go out with the refreshed token at once, and a brief outage of the service's token verification
+     * would answer them 401 too. Earlier 401s to it are muted (that call fails as before).
+     */
+    static final long CONFIRM_AFTER_MILLIS = 10_000;
+    private volatile long confirmAfterNanos = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(CONFIRM_AFTER_MILLIS);
+
     /** Forces a token refresh and answers the new access token; a refusal is a {@link TokenRefreshRefusedException}. */
     @FunctionalInterface
     public interface Refresher {
@@ -56,9 +66,23 @@ public final class SignInWatch {
     private final Object forcedRefreshLock = new Object();
     /** When the last forced refresh was made (System.nanoTime), if {@link #forcedRefreshMade}. */
     private long lastForcedRefreshNanos = 0;
+    /** When the last forced refresh got its token (System.nanoTime). */
+    private long refreshedNanos = 0;
     private boolean forcedRefreshMade = false;
     /** The access token the last forced refresh got, until a request with it is answered: a 401 to it is the verdict. */
     private volatile String forcedToken = null;
+
+    /**
+     * The client of the current sign-in (the last one {@link #watch}ed). A request of an earlier client (a task still
+     * running on the client of a sign-in since replaced, whose refusal that client remembers) says nothing about the
+     * current sign-in, and is not reported.
+     */
+    private volatile ApiClient current = null;
+
+    /** Tests: how long after a forced refresh a 401 to the refreshed token counts. */
+    void setConfirmAfterMillis(long millis) {
+        this.confirmAfterNanos = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(millis);
+    }
 
     /** What to do when the sign-in is lost (the desktop: prompt to sign in again). Called at most once per sign-in. */
     public void setListener(Runnable listener) {
@@ -98,13 +122,14 @@ public final class SignInWatch {
     /** As {@link #watch(ApiClient, boolean)}, with the forced refresh given (tests; null: a 401 is a lost sign-in). */
     public void watch(ApiClient client, boolean signedIn, Refresher refresher) {
         this.refresher = signedIn ? refresher : null;
+        this.current = client;
         Consumer<HttpRequest.Builder> requests = client.getRequestInterceptor();
         if (signedIn && requests != null) {
             client.setRequestInterceptor(builder -> {
                 try {
                     requests.accept(builder);
                 } catch (RuntimeException e) {
-                    if (isRefusal(e)) {
+                    if (isRefusal(e) && client == current) {
                         lost("the sign-in could not be renewed (" + e.getMessage() + ")");
                     }
                     throw e;
@@ -113,7 +138,9 @@ public final class SignInWatch {
         }
         Consumer<HttpResponse<InputStream>> responses = client.getResponseInterceptor();
         client.setResponseInterceptor(response -> {
-            if (isLostSignIn(response)) {
+            if (client != current) {
+                // a client of an earlier sign-in: nothing it is answered says anything about the current one
+            } else if (isLostSignIn(response)) {
                 unauthorized(response.request());
             } else if (forcedToken != null && response != null && response.request() != null
                     && bearer(forcedToken).equals(authorization(response.request()))) {
@@ -142,12 +169,17 @@ public final class SignInWatch {
         }
         synchronized (forcedRefreshLock) {
             String sent = authorization(request);
+            long now = System.nanoTime();
             if (forcedToken != null && bearer(forcedToken).equals(sent)) {
+                if (now - refreshedNanos < confirmAfterNanos) {
+                    lg.info("/api/v2 answered 401 (" + path + ") to the refreshed token right after the forced refresh:"
+                            + " not yet a verdict");
+                    return;
+                }
                 forcedToken = null;
                 lost("/api/v2 answered 401 to a signed-in request (" + path + ") after a forced token refresh");
                 return;
             }
-            long now = System.nanoTime();
             if (forcedRefreshMade && now - lastForcedRefreshNanos < java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(FORCED_REFRESH_INTERVAL_MILLIS)) {
                 lg.info("/api/v2 answered 401 (" + path + ") within " + FORCED_REFRESH_INTERVAL_MILLIS
                         + " ms of a forced token refresh: no further refresh");
@@ -157,6 +189,7 @@ public final class SignInWatch {
             lastForcedRefreshNanos = now;
             try {
                 forcedToken = r.refresh();
+                refreshedNanos = System.nanoTime();
                 lg.warn("/api/v2 answered 401 to a signed-in request (" + path + "); the token was refreshed, and the "
                         + "next request with it decides whether the sign-in is lost");
             } catch (Exception e) {
