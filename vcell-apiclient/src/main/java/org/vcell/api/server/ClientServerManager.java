@@ -539,9 +539,13 @@ public void reconnect(InteractiveClientServerContext requester) {
 		rc.start();
 		rc.notificationPause(true);
 		connect(requester);
-		if (fieldConnectionStatus.getStatus() == ConnectionStatus.CONNECTED) {
-			rc.stop( );
-			asynchMessageManager.startPolling();
+		// the check and the start together: a lost sign-in either came first (not connected, no polling) or comes after
+		// (and stops the polling)
+		synchronized (connectionChangeLock) {
+			if (fieldConnectionStatus.getStatus() == ConnectionStatus.CONNECTED) {
+				rc.stop( );
+				asynchMessageManager.startPolling();
+			}
 		}
 	}
 	finally {
