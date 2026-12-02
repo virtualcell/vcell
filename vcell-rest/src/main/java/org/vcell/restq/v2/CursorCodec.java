@@ -8,14 +8,11 @@ import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
-import java.util.function.Supplier;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
-import io.quarkus.runtime.Startup;
-import io.quarkus.runtime.configuration.ConfigUtils;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.apache.logging.log4j.LogManager;
@@ -33,14 +30,15 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
  * on every replica so a cursor issued by one pod opens on another; the AES key is its SHA-256. Changing it invalidates
  * the cursors in flight (clients restart the listing).
  *
- * <p><b>The key is mandatory</b> (review round 8, fix 2): outside the {@code dev} and {@code test} profiles vcell-rest
- * refuses to start without it ({@link Startup}, so the check runs at boot, not at the first cursor). A random
- * per-process key would make a cursor work only on the pod that issued it, and the desktop's event feed would take
- * every poll on another replica as an expired cursor. In {@code dev} and {@code test} (which configure fixed, non-secret
- * keys) an unset key still falls back to a random key for this process, logged as an ERROR.
+ * <p><b>The key is mandatory where cursors are served</b> (review round 8, fix 2): the vcell-rest build
+ * ({@code vcell.exporter=false}) refuses to start without it outside the {@code dev} and {@code test} profiles; that
+ * check is {@link CursorKeyCheck}, run at boot. A random per-process key would make a cursor work only on the pod that
+ * issued it, and the desktop's event feed would take every poll on another replica as an expired cursor. The exporter
+ * build ({@code vcell.exporter=true}, the same module and the same {@code rest-secrets}) serves no {@code /api/v2}
+ * listing and is exempt: there, as in {@code dev} and {@code test}, an unset key falls back to a random key for this
+ * process, logged as an ERROR.
  */
 @ApplicationScoped
-@Startup
 public class CursorCodec {
 
     private static final Logger lg = LogManager.getLogger(CursorCodec.class);
@@ -61,17 +59,31 @@ public class CursorCodec {
 
     @Inject
     public CursorCodec(@ConfigProperty(name = KEY_PROPERTY) Optional<String> configured) {
-        // the profiles are read only when no key is configured: a codec built with a key outside Quarkus (tests) needs none
-        this.key = new SecretKeySpec(keyBytes(configured, ConfigUtils::getProfiles), "AES");
+        this.key = new SecretKeySpec(keyBytes(configured), "AES");
     }
 
-    /** A codec under {@code configured}, in a server whose active profiles are {@code profiles}. */
-    CursorCodec(Optional<String> configured, List<String> profiles) {
-        this.key = new SecretKeySpec(keyBytes(configured, () -> profiles), "AES");
+    /** Whether a key is configured (not blank). */
+    static boolean isConfigured(Optional<String> configured) {
+        return configured.isPresent() && !configured.get().isBlank();
     }
 
-    static byte[] keyBytes(Optional<String> configured, Supplier<List<String>> activeProfiles) {
-        if (configured.isPresent() && !configured.get().isBlank()) {
+    /**
+     * The startup check of the vcell-rest build ({@link CursorKeyCheck}): refuses a missing key outside the {@code dev}
+     * and {@code test} profiles.
+     *
+     * @throws IllegalStateException naming {@value #KEY_ENVIRONMENT} when it is unset and no profile allows that
+     */
+    static void requireKey(Optional<String> configured, List<String> profiles) {
+        if (!isConfigured(configured) && profiles.stream().noneMatch(PROFILES_WITHOUT_KEY::contains)) {
+            throw new IllegalStateException(KEY_ENVIRONMENT + " is not set: vcell-rest does not start without the /api/v2 "
+                    + "paging-cursor key (" + KEY_PROPERTY + ") outside the dev and test profiles (active: " + profiles
+                    + "). Set " + KEY_ENVIRONMENT + " to base64 of at least " + MIN_KEY_BYTES + " random bytes "
+                    + "(openssl rand -base64 32), the same on every replica, in the site's rest-secrets.");
+        }
+    }
+
+    static byte[] keyBytes(Optional<String> configured) {
+        if (isConfigured(configured)) {
             byte[] secret;
             try {
                 secret = Base64.getDecoder().decode(configured.get().trim());
@@ -83,17 +95,10 @@ public class CursorCodec {
             }
             return sha256(secret);
         }
-        List<String> profiles = activeProfiles.get();
-        if (profiles.stream().noneMatch(PROFILES_WITHOUT_KEY::contains)) {
-            throw new IllegalStateException(KEY_ENVIRONMENT + " is not set: vcell-rest does not start without the /api/v2 "
-                    + "paging-cursor key (" + KEY_PROPERTY + ") outside the dev and test profiles (active: " + profiles
-                    + "). Set " + KEY_ENVIRONMENT + " to base64 of at least " + MIN_KEY_BYTES + " random bytes "
-                    + "(openssl rand -base64 32), the same on every replica.");
-        }
         lg.error(KEY_PROPERTY + " (" + KEY_ENVIRONMENT + ") is not set: paging cursors use a random key for this process "
                 + "only, so a cursor works only on the pod that issued it, until it restarts. Set it to base64 of 32 "
-                + "random bytes, the same on every replica. Outside the dev and test profiles vcell-rest does not start "
-                + "without it.");
+                + "random bytes, the same on every replica. Outside the dev and test profiles the vcell-rest build does "
+                + "not start without it (the exporter build is exempt).");
         byte[] random = new byte[MIN_KEY_BYTES];
         new SecureRandom().nextBytes(random);
         return random;

@@ -246,11 +246,20 @@ repo unless otherwise noted.
    historical releases before this convention, leave auto-generated
    bodies as-is.
 
-4. **Commit and tag** in the usual way. The CHANGELOG.md and
+4. **Before a prod release from the master line: check prod's cursor key.** Prod's `rest-secrets`
+   (vcell-fluxcd `kustomize/overlays/prod/rest-secrets.yaml`) must contain a sealed
+   `VCELL_API_CURSOR_KEY`, or **vcell-rest won't start**: since the round 8 fixes (#2384) the vcell-rest
+   build refuses to start without it outside the `dev` and `test` profiles (`CursorKeyCheck`). Prod's rest
+   deployment is `Recreate` with one replica, so a missing key is an outage, not a degraded rollout. The
+   exporter image (the same module built with `-Dvcell.exporter=true`, reading the same `rest-secrets`) is
+   exempt and starts without it. Releases from the `vc8.1-prod` line do not carry this check. The same
+   holds for any other site on the `prod` profile (stage; the `remote-instances` overlays have no key yet).
+
+5. **Commit and tag** in the usual way. The CHANGELOG.md and
    release-notes updates should land in the same commit that bumps the
    version, so the tag points to a self-describing tree.
 
-5. **vcell.org transcription** — see below.
+6. **vcell.org transcription** — see below.
 
 ## Before the first prod release that serves `/api/v2`
 
@@ -261,11 +270,10 @@ the lead architect's permission for prod (§5.1 rule 1):
 1. **The `/api/v2/` ingress route** in prod's vcell-fluxcd overlay (dev and stage have it from vcell-fluxcd
    #71).
 2. **A sealed `VCELL_API_CURSOR_KEY` for prod**, prod's own key: the key that seals the `/api/v2` paging
-   cursors (#2357; dev's is vcell-fluxcd #72). **The key is now mandatory**: outside the `dev` and `test`
-   profiles vcell-rest refuses to start without it (round 8 fixes), so it must be in prod's `rest-secrets`
-   before *any* prod release that carries this change, whether or not that release serves `/api/v2`. The same
-   holds for every other site running the `prod` profile (stage, and the `remote-instances` overlays, which have
-   no key yet); sites on the `dev` profile (island) use the fixed development key.
+   cursors (#2357; dev's is vcell-fluxcd #72). **The key is now mandatory** for the vcell-rest build (not
+   the exporter): it must be in prod's `rest-secrets` before *any* prod release from the master line, whether
+   or not that release serves `/api/v2`. See step 4 of the release-cut procedure above. Sites on the `dev`
+   profile (island) use the fixed development key.
 3. **`VCELL_API_DATA_ANONYMOUS=false` in prod's configuration** until D-20's rate limits exist
    ([`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) DM-22).
 4. **The event-volume measurement:** the event log's rows per minute
