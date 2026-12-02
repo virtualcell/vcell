@@ -75,7 +75,6 @@ deleted. Reviewers treat these rows as binding.
 | 2026-12-01 | Known, accepted gaps are tracked by reference to issue #2321 | issue #2321, then the design each one belongs to |
 | 2026-12-01 | `VCELL_API_CURSOR_KEY` (the `/api/v2` paging-cursor key, #2357) is set per site from a sealed secret. Dev is done (vcell-fluxcd #72). Stage's key is committed but not applied, because stage's Flux kustomization has been failing since 2026-09-27. Prod gets its own key when #2357 reaches a prod release | database-families §2.8 (the cursor) or `RELEASING.md`, when #2357 reaches prod |
 | 2026-12-02 | Open: whether dataset-metadata steps 7–9 (desktop, field-data info, pyvcell) are deferred until field values has a desktop step; awaiting the lead architect | dataset-metadata §8 |
-| 2026-12-02 | Lead architect: JSON responses are compressed. A small config PR after review round 9 adds `application/json` and `application/problem+json` to `quarkus.http.compress-media-types` | that config PR (vcell-rest `application.properties`) |
 | 2026-12-02 | Lead architect: guests do not keep RPC on the desktop. **Open:** the scope, desktop only or the server too (for released 8.1 installs); awaiting the lead architect | anonymous-access design, once the scope is decided |
 | 2026-12-02 | Open: whether R2 and R3 are replaced by a single master-line prod release; awaiting the lead architect | plan §5.1 |
 | 2026-12-02 | Open: the lockstep and deploy-order rules for desktop installers and servers; awaiting the lead architect | plan §5.1, `RELEASING.md` |
