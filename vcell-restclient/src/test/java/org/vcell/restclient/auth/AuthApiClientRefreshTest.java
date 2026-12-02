@@ -96,6 +96,22 @@ public class AuthApiClientRefreshTest {
         assertEquals("old", c.getAccessToken(), "nothing replaced");
     }
 
+    /** Round 5, 1: Auth0 answers an expired, revoked or reused refresh token with 403 invalid_grant: a refusal. */
+    @Test
+    public void auth0sForbiddenInvalidGrantIsARefusal() throws Exception {
+        AuthApiClient c = client(tokenEndpoint(403, "{\"error\":\"invalid_grant\",\"error_description\":\"Unknown or invalid refresh token.\"}"),
+                new RefreshToken("rt"));
+        assertThrows(TokenRefreshRefusedException.class, c::refreshAccessToken);
+        assertEquals("old", c.getAccessToken(), "nothing replaced");
+    }
+
+    /** Round 5, 1: a rate limit is transient even when it carries a refusal code. */
+    @Test
+    public void aRateLimitIsTransientWhateverItsCode() throws Exception {
+        AuthApiClient c = client(tokenEndpoint(429, "{\"error\":\"invalid_grant\"}"), new RefreshToken("rt"));
+        assertInstanceOf(IOException.class, assertThrows(Exception.class, c::refreshAccessToken));
+    }
+
     @Test
     public void noRefreshTokenIsARefusal() throws Exception {
         assertThrows(TokenRefreshRefusedException.class, () -> client(new URI("http://localhost:1/oauth/token"), null).refreshAccessToken());

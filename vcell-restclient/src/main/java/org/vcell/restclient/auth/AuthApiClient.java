@@ -29,9 +29,10 @@ public class AuthApiClient extends ApiClient {
     private final CustomObjectMapper customObjectMapper = new CustomObjectMapper();
 
     /**
-     * The OAuth error codes that refuse a refresh for good (RFC 6749 §5.2), when the token endpoint answers them with
-     * {@code 400} or {@code 401}: the user has to sign in again. Any other answer (a {@code 5xx}, a {@code 429} rate
-     * limit, a proxy's HTML error page, a {@code 400} without one of these codes) is transient.
+     * The OAuth error codes that refuse a refresh for good (RFC 6749 §5.2), when the token endpoint answers them with a
+     * {@code 4xx} other than {@code 429}: the user has to sign in again. Auth0 answers an expired, revoked or reused
+     * refresh token with {@code 403 invalid_grant}. Any other answer (a {@code 5xx}, a {@code 429} rate limit, a
+     * proxy's HTML error page, a {@code 4xx} without one of these codes) is transient.
      */
     static final Set<String> REFUSAL_CODES = Set.of("invalid_grant", "invalid_client", "unauthorized_client",
             "unsupported_grant_type", "invalid_request", "invalid_scope", "access_denied");
@@ -107,7 +108,7 @@ public class AuthApiClient extends ApiClient {
     }
 
     /**
-     * Exchanges the refresh token for a new access token. A refusal (a {@code 400}/{@code 401} with one of
+     * Exchanges the refresh token for a new access token. A refusal (a {@code 4xx} other than {@code 429} with one of
      * {@link #REFUSAL_CODES}, or no refresh token) is a {@link TokenRefreshRefusedException}; anything else that fails
      * (no answer, a timeout, a {@code 5xx}, a {@code 429}, an error page) is an IOException: transient.
      */
@@ -133,7 +134,7 @@ public class AuthApiClient extends ApiClient {
             // the parser turns every non-200 answer into an error response: only an OAuth refusal is for good
             int status = httpResponse.getStatusCode();
             String code = errorResponse.getErrorObject() == null ? null : errorResponse.getErrorObject().getCode();
-            if ((status == 400 || status == 401) && code != null && REFUSAL_CODES.contains(code)) {
+            if (status >= 400 && status < 500 && status != 429 && code != null && REFUSAL_CODES.contains(code)) {
                 // refused: the refresh token is expired, revoked or reused; asking again will not help
                 throw new TokenRefreshRefusedException("the sign-in could not be renewed: " + errorResponse.getErrorObject());
             }
