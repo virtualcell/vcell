@@ -17,7 +17,9 @@
  * server, so page and data share an origin, and it must work with no network beyond that server.
  *
  * Point it at a dataset with ?sim=<key>&job=<n>, optionally &var=&domain=&time= for the initial
- * selection, and &base=<url> if the data lives somewhere other than this page's own origin.
+ * selection, and &base=<url> if the data lives somewhere other than this page's own origin. The local
+ * viewer server requires a per-session token: the desktop passes it in the fragment, #token=<token>, and
+ * every data request sends it back as `Authorization: Bearer <token>`.
  */
 const BUNDLE_URL = 'assets/vtk-wasm/vcell-vtk-wasm32-emscripten.tar.gz';
 
@@ -196,8 +198,11 @@ const setStatus = (text, isError = false) => {
  * The client passes the dataset it registered, not a frozen snapshot, so the viewer can choose
  * variables and times for itself. Only loopback origins are accepted, so a crafted link cannot turn
  * this page into a fetcher for an arbitrary host.
+ *
+ * The server's per-session token comes in the fragment (`#token=…`), which the browser never sends to a
+ * server or in a Referer.
  */
-function datasetFromSearch(search) {
+function datasetFromSearch(search, hash = '') {
   const p = new URLSearchParams(search);
   const sim = p.get('sim');
   if (!sim) return null;
@@ -220,14 +225,26 @@ function datasetFromSearch(search) {
     variable: p.get('var'),
     domain: p.get('domain'),
     time: p.get('time'),
+    token: new URLSearchParams(hash.replace(/^#/, '')).get('token'),
   };
 }
 
 const url = (path, params) =>
   `${state.dataset.base}${path}?${new URLSearchParams({ sim: state.dataset.sim, job: state.dataset.job, ...params })}`;
 
+/** fetch() for the data routes: with the server's token, when the page was given one. */
+function fetchData(u, init = {}) {
+  const token = state.dataset?.token;
+  if (!token) return fetch(u, init);
+  return fetch(u, { ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` } });
+}
+
 async function fetchJson(u, what) {
-  const r = await fetch(u);
+  const r = await fetchData(u);
+  if (r.status === 401) {
+    throw new Error(`${what} failed: the local viewer server requires the token VCell gives this page; `
+      + 'open it again with "View in 3D"');
+  }
   if (!r.ok) throw new Error(`${what} failed: ${r.status} ${r.statusText}`);
   return r.json();
 }
@@ -1670,11 +1687,11 @@ async function fetchProbes() {
   // a membrane probe snaps onto the curve or surface it was clicked beside; volume domains ignore it
   if (state.bodyFitted) params.snap = 'nearest';
   try {
-    let r = await fetch(url('/timeseries', params), { signal: controller.signal });
+    let r = await fetchData(url('/timeseries', params), { signal: controller.signal });
     if (r.status === 503) { // the server is busy with a heavy job and already has one waiting: retry once, later
       await new Promise((resolve) => setTimeout(resolve, 2000));
       if (probeFetch !== controller) return; // superseded meanwhile
-      r = await fetch(url('/timeseries', params), { signal: controller.signal });
+      r = await fetchData(url('/timeseries', params), { signal: controller.signal });
     }
     if (!r.ok) {
       let detail = '';
@@ -2386,7 +2403,7 @@ async function requestKymograph(line, { raw = false, tstep = 1, signal } = {}) {
     if (raw) params.raw = '1';
     // a curve along a 3D finite-volume membrane lies in the slice normal to the crop's axis
     if (state.membraneMesh && state.dimension === 3 && state.sliceAxis >= 0) params.plane = 'xyz'[state.sliceAxis];
-    const r = await fetch(url('/kymograph', params), { signal });
+    const r = await fetchData(url('/kymograph', params), { signal });
     if (r.ok) return { data: await r.json(), tstep };
     let body = {};
     try { body = await r.json(); } catch { /* not JSON */ }
@@ -3642,7 +3659,7 @@ function missingBrowserSupport() {
       console.error('vcell field viewer: unsupported browser —', navigator.userAgent);
       return;
     }
-    state.dataset = datasetFromSearch(window.location.search);
+    state.dataset = datasetFromSearch(window.location.search, window.location.hash);
     if (!state.dataset) {
       throw new Error('no dataset given. Open this page with ?sim=<simulationKey>&job=<n> — the '
         + 'VCell client does that for you from "View in 3D".');

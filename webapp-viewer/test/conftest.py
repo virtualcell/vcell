@@ -42,7 +42,7 @@ def pytest_generate_tests(metafunc):
 
 @pytest.fixture(scope='session')
 def fixture_server(pytestconfig):
-    """The fixture server, compiled if needed: {'port': …, 'datasets': {role: {'sim': …, 'job': …}}}."""
+    """The fixture server, compiled if needed: {'port': …, 'token': …, 'datasets': {role: {'sim': …, 'job': …}}}."""
     if not BUNDLE.is_file():
         pytest.exit('the vtk.wasm bundle is missing: run `npm run fetch:vtk-wasm` in webapp-viewer/ first', 2)
     if not pytestconfig.getoption('no_build') or not CLASSPATH_FILE.is_file():
@@ -143,7 +143,9 @@ def open_viewer(browser, fixture_server):
         page.on('console', lambda m: logs.append(m.text))
         page.on('pageerror', lambda e: logs.append(f'page error: {e}'))
         pages.append((page, logs))
-        page.goto(f"http://127.0.0.1:{fixture_server['port']}/?sim={dataset['sim']}&job={dataset['job']}{query}")
+        # the local viewer server requires a per-session token, which the desktop hands over in the fragment
+        page.goto(f"http://127.0.0.1:{fixture_server['port']}/?sim={dataset['sim']}&job={dataset['job']}{query}"
+                  f"#token={fixture_server['token']}")
         page.wait_for_function(
             "document.getElementById('status').textContent.includes('rendered')"
             " || document.getElementById('status').classList.contains('err')", timeout=120000)
