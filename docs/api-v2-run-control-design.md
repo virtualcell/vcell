@@ -1056,8 +1056,48 @@ leave open (defaults taken; the lead architect may overturn any):
 > that has a v2 endpoint. RPC stays only for what has no v2 endpoint yet, as its only path (here: the jobs queries
 > #7 cannot say, and v0 `/events` for what v2 events do not carry). Desktop installers ship in lockstep with the
 > server version, so a desktop never meets a server without these endpoints. Below, the rules marked
-> _superseded_ (the capability check, the per-call fallbacks and the compatibility paragraph) record what was designed and built in 8a and 8b; the code that removes
-> them comes in a separate PR. pyvcell keeps its own capability check (§4.2).
+> _superseded_ (the capability check, the per-call fallbacks and the compatibility paragraph) record what was designed and built in 8a and 8b; #2390
+> removes them. As built there: every signed-in session reads v2 events; v1 `/export/status` is no longer read; v0
+> `/events` keeps running for the heartbeat, data-job events, legacy JMS export events and the old broadcasts, and its
+> job events are dropped (v2's carry them; where sched writes none, the facade polls v2); a guest, who has no
+> `/users/me`, reads v0 `/events` alone, as before. pyvcell keeps its own capability check (§4.2).
+>
+> **Without the safety net, wrong states are not shown silently** (pre-merge review of #2390); every recovery is a v2
+> read, never RPC:
+> - a followed simulation whose polls keep failing (12 in a row: a vcell-rest outage, say) is shown as **status
+>   unavailable** (`SimulationStatus.newStatusUnavailable`; its last known state in the details, marked as possibly out
+>   of date), never left as "running", and is still asked every 60 s until v2 answers; then its real status replaces
+>   "unavailable" and it is polled as before. A `404` or `403` while following shows it unavailable and stops;
+> - freshness is per simulation: a run left to events that has had no job event of its own for 5 minutes (its
+>   terminal event lost while other runs' events keep the feed fresh) gets one v2 status read;
+> - a status read that fails shows "status unavailable" (never "never ran"), and the simulation is followed until v2
+>   answers. The preload's per-key reads go on past a key the server refuses (`4xx`); after a key it does not answer
+>   for (no answer, a timeout, a `5xx`) the rest are not asked but marked unavailable, so a document opened while
+>   vcell-rest hangs costs one timeout, not one per simulation. A key read after no answer is followed at the 60 s
+>   back-off, not every 5 s. Stop on an unavailable status sends the v2 stop (the server knows the state) and reports
+>   its failure; it is never a silent no-op. The run queue shows such a run as "Status unavailable (last known: ...)",
+>   not as running;
+> - an unavailable status is never cached (`ClientDocumentManager`): the desktop answers it for 30 s without asking
+>   the server again (the windows' look right after the preload), then reads it again, so a simulation that was gone
+>   (`404`/`403`) is not shown unavailable until the next reconnect. A job event for such a simulation within the
+>   30 s is skipped, not read for on the shared event-poll thread (a hung status endpoint would stall every event);
+>   the controller's follow of the simulation reads it over v2 at its back-off;
+> - a `401` to a signed-in v2 request, or a token refresh the token endpoint refuses (a `4xx` other than `429` with an
+>   OAuth refusal code: Auth0 answers an expired, revoked or reused refresh token with `403 invalid_grant`; or no
+>   refresh token), means the sign-in is lost: the desktop disconnects
+>   without automatic reconnects and asks once to log in again (`SignInWatch`, `ClientServerManager.signInLost`).
+>   Anything else that fails the refresh (no answer, a timeout, a `5xx`, a `429`, a proxy's error page) is transient
+>   and fails only that call. Every successful connect, Server > Reconnect included, re-arms the watch. The token
+>   refresh is single-flight, has a 10 s connect and 15 s read timeout, and after a transient failure the requests
+>   waiting behind it fail with it for 5 s instead of each trying again; a request that fails this way before it is
+>   answered is treated as no answer (status unavailable, the 60 s back-off);
+> - a simulation still not readable after about an hour of retries (`MAX_RETRYING_FAILURES`; a status this client can
+>   never map, say) is no longer followed; it stays shown as unavailable, which is not cached, so the next look at it
+>   reads it again;
+> - **known gap: export completions.** The desktop no longer reads v1 `/export/status`; export completions reach it
+>   only as v2 `export` events (the export pod's `ExportEventLogWriter`) or v0 events (the legacy JMS path). The
+>   writer can drop an event (it logs and goes on when the event log cannot be written), and then no download prompt
+>   appears for that export. Phase 3 (bulk results) closes this with a v2 export-status read.
 
 **A new facade in vcell-apiclient.** `LocalSimulationControllerMessaging` lives in vcell-core, which has no
 REST client. A v2-aware `SimulationController` goes in vcell-apiclient next to `LocalUserMetaDbServerMessaging`,

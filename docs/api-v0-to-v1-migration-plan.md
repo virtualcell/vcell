@@ -57,7 +57,7 @@ before any is built. So this plan:
   estimation, publications, users. The desktop moved those off RPC in 2025–2026.
 - Now on `/api/v2` (2026-12-02), each behind its feature group, with the desktop's RPC call kept as a
   fallback in the code as built (the fallback and the feature-group check are superseded by D-25, decided
-  2026-12-02; the code that removes them is a separate PR): preferences (B11, B23; the pilot, #2275), simulation dispatch and status (Phase 5, desktop
+  2026-12-02; the code that removes them is #2390): preferences (B11, B23; the pilot, #2275), simulation dispatch and status (Phase 5, desktop
   8a/8b), document sharing, curation, references and document geometries (Phase 4, desktop step 7), and
   dataset metadata (Phase 3, `data.dataset-info`; no desktop switch yet).
 - Still RPC-only: the other simulation-data reads (field values, mesh, particles, time series and the
@@ -125,7 +125,7 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 
 It supersedes the RPC-fallback and capability-check rules written in the designs (preferences pilot, Phase 2;
 run-control §4.1, steps 8a and 8b; database families §4.1; dataset metadata §5.1; field values and mesh §6.1) and in
-§3.6 (D-24), §5.1 rule 3, §6 and §9 below. The desktop code built to those rules is changed in a separate PR. It also
+§3.6 (D-24), §5.1 rule 3, §6 and §9 below. The desktop code built to those rules is changed in #2390. It also
 supersedes AA-13 of the open anonymous-access proposal (PR #2387), which asked for the same rule for sessions not
 signed in only, and leaves the desktop no use for that proposal's AA-8 (`anonymousReads`); the manifest records both.
 
@@ -495,7 +495,10 @@ database failure is `500 internal-error` (no `503` until a failure can be told t
 hands `/api/v2` requests to the v2 mapping; the desktop tries v2 first, stays on RPC for the session after
 404/405/501, falls back per call on other failures, and reports 400/413 instead of falling back._
 _Superseded 2026-12-02 (D-25): the desktop uses v2 for preferences with no fallback to RPC, per call or per session;
-every failure is reported. The code that removes the pilot's fallback is a separate PR._
+every failure is reported. The code that removes the pilot's fallback is #2390. There, a read that fails on the way or
+with a `5xx` is asked again once over v2, after a short pause (a reconnect meeting a restarting server), never over
+RPC. A session that is not signed in keeps its preferences local, in the VCell home directory, with no server call of
+any kind (#2387 AA-10, accepted by the lead architect 2026-12-02): the guest's RPC preference calls are no longer made._
 
 A pilot without numeric data (Preferences, say) is fine: the binary wire format (D-6) is an API-layer
 choice, made with the first numeric endpoint at the start of Phase 3 if the pilot has none, and it never

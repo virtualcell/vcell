@@ -23,6 +23,7 @@ import cbit.vcell.server.*;
 import cbit.vcell.simdata.VCDataManager;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.vcell.api.client.SignInWatch;
 import org.vcell.api.client.VCellApiClient;
 import org.vcell.api.messaging.RemoteProxyVCellConnectionFactory;
 import org.vcell.api.messaging.SimulationControllerV2Facade;
@@ -233,6 +234,57 @@ public ClientServerManager(VCellConnectionFactory vcellConnectionFactory, Client
 	this.clientServerInfo = clientServerInfo;
 	this.defaultInteractiveContextProvider = defaultInteractiveContextProvider;
 	this.auth0ConnectionUtils = auth0ConnectionUtils;
+	if (vcellConnectionFactory instanceof RemoteProxyVCellConnectionFactory remote) {
+		// a signed-in session whose /api/v2 calls are refused (401, or a refused token refresh) has lost its sign-in:
+		// the user is told once, on a thread of its own (the failing call may be the status poll, or a dialog's task)
+		watchSignIn(remote.getVCellApiClient().getSignInWatch(), () -> {
+			Thread t = new Thread(() -> signInLost(defaultInteractiveContextProvider == null ? null
+					: defaultInteractiveContextProvider.getInteractiveContext()), "vcell-sign-in-lost");
+			t.setDaemon(true);
+			t.start();
+		});
+	}
+}
+
+/** The watch on the session's sign-in (null for a local connection). */
+private SignInWatch signInWatch = null;
+
+/** Listens to this watch (production: the API client's; tests: their own). */
+void watchSignIn(SignInWatch watch, Runnable onLost) {
+	this.signInWatch = watch;
+	watch.setListener(onLost);
+}
+
+/**
+ * The session connected (a login, or Server > Reconnect, which connects without signing in again): a lost sign-in is
+ * reported again from now on, once.
+ */
+void connected() {
+	SignInWatch watch = signInWatch;
+	if (watch != null) {
+		watch.signedIn();
+	}
+}
+
+/** What the user is told when the session's sign-in is lost ({@link #signInLost}). */
+public static final String SIGN_IN_LOST_MESSAGE = "Your VCell sign-in has expired or was refused by the server, so VCell "
+		+ "can no longer read or change your simulations and models.\n\nVCell has disconnected. Log in again "
+		+ "(Log In / Sign Up on the welcome window) to continue. Open documents stay open; save them after you log in.";
+
+/**
+ * The signed-in session lost its sign-in on /api/v2 (a 401 to a signed-in request, or a failed token refresh;
+ * {@link org.vcell.api.client.SignInWatch}), while the v0 heartbeat may still succeed on its own token. The session
+ * is not kept "connected" with every v2 feature failing: polling stops, the connection is dropped without automatic
+ * reconnects (which would reuse the lost sign-in), and the user is asked, once, to log in again. The watch reports
+ * once per sign-in, so this neither loops nor repeats.
+ */
+void signInLost(InteractiveClientServerContext requester) {
+	lg.warn("the session's sign-in was lost; disconnecting and asking the user to log in again");
+	getAsynchMessageManager().stopPolling();
+	cleanup();
+	if (requester != null) {
+		requester.showWarningDialog(SIGN_IN_LOST_MESSAGE);
+	}
 }
 
 /**
@@ -255,6 +307,7 @@ private void changeConnection(InteractiveClientServerContext requester, VCellCon
 			getUserPreferences().resetFromSaved(getDocumentManager().getPreferences());
 
 			setConnectionStatus(new ClientConnectionStatus(getClientServerInfo().getUsername(), getClientServerInfo().getApihost(), getClientServerInfo().getApiport(), ConnectionStatus.CONNECTED));
+			connected();
 		} catch (DataAccessException exc) {
 			// unlikely, since we just connected, but it looks like we did loose the connection...
 			lastVCellConnection = getVcellConnection();

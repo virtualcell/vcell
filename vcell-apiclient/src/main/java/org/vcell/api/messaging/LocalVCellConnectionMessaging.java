@@ -64,8 +64,8 @@ public DataSetController getDataSetController() throws DataAccessException {
 @Override
 public SimulationController getSimulationController() {
 	if (simulationControllerMessaging == null){
-		// /api/v2 run control, status and job queries when the server offers them, RPC otherwise (run-control design
-		// §4.1, steps 8a and 8b); the caller owns the jobs a v2 job query answers
+		// /api/v2 run control, status and job queries, with no capability check and no RPC fallback (run-control
+		// design §4.1, steps 8a and 8b; decision of 2026-12-02); the caller owns the jobs a v2 job query answers
 		simulationControllerMessaging = new SimulationControllerV2Facade(
 				new LocalSimulationControllerMessaging(getUserLoginInfo(), rpcSender),
 				SimulationRunsClient.of(vCellApiClient), () -> getUserLoginInfo().getUser());

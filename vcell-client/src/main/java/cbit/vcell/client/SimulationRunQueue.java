@@ -84,6 +84,17 @@ public class SimulationRunQueue {
 	 */
 	public synchronized void serverStatus(Simulation simulation, SimulationStatus status) {
 		if (simulation == null || status == null) return;
+		if (status.isStatusUnavailable()) {
+			// its status could not be read: a listed run is shown so, not left "Running", with its last state as context
+			Run listed = this.serverRuns.get(simulation);
+			if (listed != null) {
+				listed.status = SimulationRunQueue.unavailable(listed.status);
+				listed.progress = null;
+				listed.active = false;
+				this.changed();
+			}
+			return;
+		}
 		if (status.isNeverRan() || status.isUnknown()) return;
 		Run run = this.serverRuns.get(simulation);
 		Date submitted = SimulationRunQueue.submitDate(status, simulation.getJobCount());
@@ -145,6 +156,15 @@ public class SimulationRunQueue {
 			if (earliest == null || job.getSubmitDate().before(earliest)) earliest = job.getSubmitDate();
 		}
 		return earliest;
+	}
+
+	/** What a run whose status could not be read shows: unavailable, with the state it showed before. */
+	static String unavailable(String shownBefore) {
+		String unavailable = SimulationRunQueue.capitalized(SimulationStatus.STATUS_UNAVAILABLE);
+		if (shownBefore == null || shownBefore.isEmpty() || shownBefore.startsWith(unavailable)) {
+			return shownBefore != null && shownBefore.startsWith(unavailable) ? shownBefore : unavailable;
+		}
+		return unavailable + " (last known: " + shownBefore + ")";
 	}
 
 	static String capitalized(String text) {

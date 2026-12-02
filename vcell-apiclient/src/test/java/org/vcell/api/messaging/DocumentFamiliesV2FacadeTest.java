@@ -27,7 +27,6 @@ import org.vcell.api.dto.documents.DocumentGeometry;
 import org.vcell.api.dto.documents.ReferencingDocument;
 import org.vcell.api.dto.documents.ReferencingDocumentPage;
 import org.vcell.api.dto.documents.SharedUser;
-import org.vcell.api.dto.meta.Capabilities;
 import org.vcell.api.mapping.documents.ReferencingDocumentMapper;
 import org.vcell.restclient.ApiException;
 import org.vcell.util.DataAccessException;
@@ -61,9 +60,9 @@ import cbit.vcell.server.ReferencingDocuments;
 
 /**
  * The desktop's database-families facade (docs/api-v2-database-families-design.md §4.1, build step 7) against fakes
- * of the v2 client and of the RPC calls: the capability check per feature group, the fallback rules (reads fall back
- * on a transport failure, 5xx or 401; writes never do), {@code If-Match} and the 412, 409 and 503 answers of a
- * sharing write, Publish never sent, and flat reference lists equal to what the RPC helper builds.
+ * of the v2 client and of the RPC calls, which count every call: always v2, with no capability check and no RPC
+ * fallback, of a read or a write (decision of 2026-12-02), {@code If-Match} and the 412, 409 and 503 answers of a
+ * sharing write, Publish never sent, and flat reference lists equal to what the RPC helper builds from the graph.
  */
 @Tag("Fast")
 public class DocumentFamiliesV2FacadeTest {
@@ -76,48 +75,11 @@ public class DocumentFamiliesV2FacadeTest {
 
     // ------------------------------------------------------------------ fakes
 
-    /** The RPC calls and v1 summary reads, recording each call. */
+    /** The RPC test-suite operations and v1 summary reads, recording each call. */
     static class FakeLegacy implements DocumentFamiliesV2Facade.Legacy {
         final List<String> calls = new ArrayList<>();
-        ReferenceQueryResult references = null;
         VersionInfo summary = bioModelInfo(BM_KEY, VersionFlag.Current);
         DataAccessException summaryFailure = null;
-
-        @Override
-        public VersionInfo groupAddUser(VersionableType type, KeyValue key, String userName, boolean hidden) {
-            calls.add("groupAddUser " + key + " " + userName);
-            return summary;
-        }
-
-        @Override
-        public VersionInfo groupRemoveUser(VersionableType type, KeyValue key, String userName, boolean hidden) {
-            calls.add("groupRemoveUser " + key + " " + userName);
-            return summary;
-        }
-
-        @Override
-        public VersionInfo groupSetPrivate(VersionableType type, KeyValue key) {
-            calls.add("groupSetPrivate " + key);
-            return summary;
-        }
-
-        @Override
-        public VersionInfo groupSetPublic(VersionableType type, KeyValue key) {
-            calls.add("groupSetPublic " + key);
-            return summary;
-        }
-
-        @Override
-        public VCDocumentInfo curate(CurateSpec curateSpec) {
-            calls.add("curate " + CurateSpec.CURATE_TYPE_NAMES[curateSpec.getCurateType()]);
-            return (VCDocumentInfo) summary;
-        }
-
-        @Override
-        public ReferenceQueryResult findReferences(ReferenceQuerySpec rqs) {
-            calls.add("findReferences " + rqs.getKeyValue());
-            return references;
-        }
 
         @Override
         public TestSuiteOPResults doTestSuiteOP(TestSuiteOP op) {
@@ -138,8 +100,6 @@ public class DocumentFamiliesV2FacadeTest {
     /** The v2 calls: answers queued per call (a value or an {@link ApiException} to throw); every call recorded. */
     static class FakeV2 implements DocumentsClient {
         final List<String> calls = new ArrayList<>();
-        Capabilities capabilities = offering(DocumentFamiliesV2Facade.FEATURE_GROUPS.toArray(new String[0]));
-        ApiException capabilitiesFailure = null;
         final Deque<Object> accessReads = new ArrayDeque<>();
         final Deque<Object> accessWrites = new ArrayDeque<>();
         final List<DocumentAccess> writtenBodies = new ArrayList<>();
@@ -148,15 +108,6 @@ public class DocumentFamiliesV2FacadeTest {
         final Deque<Object> referencePages = new ArrayDeque<>();
         final List<String> referenceCursors = new ArrayList<>();
         final Deque<Object> geometries = new ArrayDeque<>();
-
-        @Override
-        public Capabilities getCapabilities() throws ApiException {
-            calls.add("capabilities");
-            if (capabilitiesFailure != null) {
-                throw capabilitiesFailure;
-            }
-            return capabilities;
-        }
 
         @Override
         public TaggedAccess getAccess(VersionableType type, String id) throws ApiException {
@@ -215,9 +166,9 @@ public class DocumentFamiliesV2FacadeTest {
             return type.cast(next);
         }
 
-        /** The v2 calls other than the capability check. */
+        /** The v2 calls (there is no capability check to leave out). */
         List<String> work() {
-            return calls.stream().filter(c -> !c.equals("capabilities")).toList();
+            return List.copyOf(calls);
         }
     }
 
@@ -225,14 +176,10 @@ public class DocumentFamiliesV2FacadeTest {
     final FakeV2 v2 = new FakeV2();
 
     DocumentFamiliesV2Facade facade() {
-        return new DocumentFamiliesV2Facade(rpc, v2, () -> null);
+        return new DocumentFamiliesV2Facade(rpc, v2);
     }
 
     // ------------------------------------------------------------------ records
-
-    static Capabilities offering(String... groups) {
-        return new Capabilities("Rel_Version_8.3.7_build_05", List.of(Capabilities.AREA_CORE), List.of(groups));
-    }
 
     static ApiException problem(int status, String slug, String detail) {
         return SimulationControllerV2FacadeTest.problem(status, slug, detail);
@@ -264,82 +211,95 @@ public class DocumentFamiliesV2FacadeTest {
         return new DocumentsClient.TaggedAccess(new DocumentAccess(AccessVisibility.PRIVATE, List.of()), tag);
     }
 
-    // ------------------------------------------------------------------ the decision
+    // ------------------------------------------------------------------ always v2, never a fallback (2026-12-02)
 
     @Test
-    public void withoutTheFeatureGroupsEveryCallStaysOnRpcAsToday() throws Exception {
-        v2.capabilities = offering(Capabilities.FEATURE_SIMULATIONS_RUNS, Capabilities.FEATURE_USERS_PREFERENCES);
+    public void everyCallGoesOverV2WithoutACapabilityCheck() throws Exception {
         DocumentFamiliesV2Facade f = facade();
-        assertFalse(f.replacesDocumentAccess());
+        assertTrue(f.replacesDocumentAccess());
+        v2.accessReads.add(shared(TAG, "bwong"));
+        v2.accessWrites.add(shared("\"t2\"", "bwong", "asmith"));
         f.groupAddUser(VersionableType.BioModelMetaData, BM_KEY, "asmith", false);
-        f.groupRemoveUser(VersionableType.BioModelMetaData, BM_KEY, "asmith", false);
-        f.groupSetPrivate(VersionableType.Geometry, GEOM_KEY);
-        f.groupSetPublic(VersionableType.VCImage, GEOM_KEY);
+        v2.curationWrites.add(new CurationStatus(CurationState.ARCHIVED));
         f.curate(new CurateSpec(bioModelInfo(BM_KEY, VersionFlag.Current), CurateSpec.ARCHIVE));
+        v2.referencePages.add(new ReferencingDocumentPage(List.of(), null, false, 0));
         f.listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY));
-        f.doTestSuiteOP(new ModelGeometryOP(bioModelInfo(BM_KEY, VersionFlag.Current), "3D"));
-        assertEquals(List.of("groupAddUser 201 asmith", "groupRemoveUser 201 asmith", "groupSetPrivate 500",
-                "groupSetPublic 500", "curate ARCHIVE", "findReferences 500", "doTestSuiteOP ModelGeometryOP"), rpc.calls);
-        assertEquals(List.of("capabilities"), v2.calls, "the capabilities are read once, nothing else over v2");
+        v2.geometries.add(new DocumentGeometries(List.of(new DocumentGeometry(null, "513", "g", 3))));
+        f.doTestSuiteOP(new ModelGeometryOP(mathModelInfo(MM_KEY)));
+        assertEquals(List.of("GET access 201", "PUT access 201", "PUT curation-status 201 archived",
+                "GET geometry referencing-documents 500", "GET mathmodel geometries 301"), v2.calls,
+                "no capabilities request, nothing else first");
+        assertEquals(List.of("readSummary 201", "readSummary 201"), rpc.calls, "v1 summary reads after the writes, no RPC");
+    }
+
+    /** The failures the facade used to answer over RPC (reads): no answer, a server error, a refused token. */
+    static List<ApiException> failuresThatUsedToFallBack() {
+        return SimulationControllerV2FacadeTest.failuresThatUsedToFallBack();
     }
 
     @Test
-    public void theWholeSettingCallsNeedTheAccessGroup() {
-        v2.capabilities = offering(Capabilities.FEATURE_DOCUMENTS_CURATION);
-        DocumentFamiliesV2Facade f = facade();
-        assertThrows(UnsupportedOperationException.class, () -> f.getDocumentAccess(VersionableType.BioModelMetaData, BM_KEY));
-        assertThrows(UnsupportedOperationException.class, () -> f.replaceDocumentAccess(VersionableType.BioModelMetaData, BM_KEY,
-                DocumentAccessSetting.publicAccess()));
-        assertEquals(List.of(), v2.work());
+    public void aFailedReferenceReadIsReportedAndNeverRetriedOverRpc() {
+        for (ApiException failure : failuresThatUsedToFallBack()) {
+            FakeV2 fresh = new FakeV2();
+            fresh.referencePages.add(failure);
+            assertThrows(Exception.class, () -> new DocumentFamiliesV2Facade(rpc, fresh)
+                    .listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY)), failure.getMessage());
+            // the second page fails: the first page's rows are not shown, nothing is read over RPC
+            FakeV2 later = new FakeV2();
+            later.referencePages.add(new ReferencingDocumentPage(List.of(), "c1", false, 0));
+            later.referencePages.add(failure);
+            assertThrows(Exception.class, () -> new DocumentFamiliesV2Facade(rpc, later)
+                    .listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY)), failure.getMessage());
+        }
+        assertEquals(0, rpc.calls.size(), "zero RPC calls: " + rpc.calls);
+    }
+
+    @Test
+    public void aFailedDocumentGeometryReadIsReportedAndNeverRetriedOverRpc() {
+        for (ApiException failure : failuresThatUsedToFallBack()) {
+            FakeV2 fresh = new FakeV2();
+            fresh.geometries.add(failure);
+            assertThrows(Exception.class, () -> new DocumentFamiliesV2Facade(rpc, fresh)
+                    .doTestSuiteOP(new ModelGeometryOP(mathModelInfo(MM_KEY))), failure.getMessage());
+        }
+        assertEquals(0, rpc.calls.size(), "zero RPC calls: " + rpc.calls);
+    }
+
+    @Test
+    public void aFailedSharingOrArchiveIsReportedAndNeverRetriedOverRpc() {
+        for (ApiException failure : failuresThatUsedToFallBack()) {
+            FakeV2 reads = new FakeV2();
+            reads.accessReads.add(failure);
+            assertThrows(Exception.class, () -> new DocumentFamiliesV2Facade(rpc, reads)
+                    .groupAddUser(VersionableType.BioModelMetaData, BM_KEY, "asmith", false), failure.getMessage());
+            FakeV2 writes = new FakeV2();
+            writes.accessReads.add(privateAccess(TAG));
+            writes.accessWrites.add(failure);
+            assertThrows(Exception.class, () -> new DocumentFamiliesV2Facade(rpc, writes)
+                    .groupSetPublic(VersionableType.BioModelMetaData, BM_KEY), failure.getMessage());
+            FakeV2 archive = new FakeV2();
+            archive.curationWrites.add(failure);
+            assertThrows(Exception.class, () -> new DocumentFamiliesV2Facade(rpc, archive)
+                    .curate(new CurateSpec(bioModelInfo(BM_KEY, VersionFlag.Current), CurateSpec.ARCHIVE)), failure.getMessage());
+        }
+        assertEquals(0, rpc.calls.size(), "zero RPC calls: " + rpc.calls);
+    }
+
+    @Test
+    public void aRefusedTokenIsAPermissionException() {
+        v2.referencePages.add(problem(401, "not-authenticated", "sign in again"));
+        PermissionException e = assertThrows(PermissionException.class,
+                () -> facade().listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY)));
+        assertTrue(e.getMessage().contains("sign in again"), e.getMessage());
         assertEquals(List.of(), rpc.calls);
     }
 
     @Test
-    public void anOlderServerWithoutCapabilitiesMeansRpcForTheSession() throws Exception {
-        v2.capabilitiesFailure = problem(404, "not-found", null);
-        DocumentFamiliesV2Facade f = facade();
-        assertFalse(f.replacesDocumentAccess());
-        f.curate(new CurateSpec(bioModelInfo(BM_KEY, VersionFlag.Current), CurateSpec.ARCHIVE));
-        assertEquals(List.of("curate ARCHIVE"), rpc.calls);
-        assertEquals(List.of("capabilities"), v2.calls);
-    }
-
-    @Test
-    public void noAnswerToTheCapabilityCheckMeansRpcForTheSession() throws Exception {
-        v2.capabilitiesFailure = transportFailure();
-        DocumentFamiliesV2Facade f = facade();
-        f.listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY));
-        f.listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY));
-        assertEquals(List.of("findReferences 500", "findReferences 500"), rpc.calls);
-        assertEquals(List.of("capabilities"), v2.calls, "decided once, not asked again per call");
-    }
-
-    @Test
-    public void eachFeatureGroupSwitchesOnItsOwn() throws Exception {
-        v2.capabilities = offering(Capabilities.FEATURE_DOCUMENTS_REFERENCES);
-        v2.referencePages.add(new ReferencingDocumentPage(List.of(), null, false, 0));
-        DocumentFamiliesV2Facade f = facade();
-        f.listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY));
-        f.curate(new CurateSpec(bioModelInfo(BM_KEY, VersionFlag.Current), CurateSpec.ARCHIVE));
-        f.doTestSuiteOP(new ModelGeometryOP(mathModelInfo(MM_KEY)));
-        assertFalse(f.replacesDocumentAccess());
-        assertEquals(List.of("GET geometry referencing-documents 500"), v2.work());
-        assertEquals(List.of("curate ARCHIVE", "doTestSuiteOP ModelGeometryOP"), rpc.calls);
-    }
-
-    @Test
-    public void aServerThatDoesNotServeTheCoreAreaMeansRpc() throws Exception {
-        v2.capabilities = new Capabilities("v", List.of(Capabilities.AREA_DATA), DocumentFamiliesV2Facade.FEATURE_GROUPS);
-        assertFalse(facade().replacesDocumentAccess());
-    }
-
-    @Test
-    public void theOverrideForcesEitherWay() throws Exception {
-        v2.capabilities = offering();
-        assertTrue(new DocumentFamiliesV2Facade(rpc, v2, () -> "v2").replacesDocumentAccess());
-        v2.capabilities = offering(DocumentFamiliesV2Facade.FEATURE_GROUPS.toArray(new String[0]));
-        assertFalse(new DocumentFamiliesV2Facade(rpc, v2, () -> "rpc").replacesDocumentAccess());
-        assertEquals(List.of(), v2.calls, "the override skips the capability check");
+    public void aTestSuiteOperationWithoutAV2EndpointStaysOnRpc() throws Exception {
+        TestSuiteOP other = new cbit.vcell.numericstest.RemoveTestSuiteOP(new java.math.BigDecimal("1.0"));
+        facade().doTestSuiteOP(other);
+        assertEquals(List.of("doTestSuiteOP RemoveTestSuiteOP"), rpc.calls);
+        assertEquals(List.of(), v2.calls);
     }
 
     // ------------------------------------------------------------------ sharing
@@ -380,7 +340,7 @@ public class DocumentFamiliesV2FacadeTest {
         for (String tag : new String[]{null, " "}) {
             FakeV2 fresh = new FakeV2();
             FakeLegacy legacy = new FakeLegacy();
-            DataAccessException e = assertThrows(DataAccessException.class, () -> new DocumentFamiliesV2Facade(legacy, fresh, () -> null)
+            DataAccessException e = assertThrows(DataAccessException.class, () -> new DocumentFamiliesV2Facade(legacy, fresh)
                     .replaceDocumentAccess(VersionableType.BioModelMetaData, BM_KEY, DocumentAccessSetting.publicAccess().withETag(tag)));
             assertTrue(e.getMessage().contains("not changed"), e.getMessage());
             assertEquals(List.of(), fresh.work(), "no PUT without If-Match");
@@ -418,7 +378,7 @@ public class DocumentFamiliesV2FacadeTest {
         FakeV2 fresh = new FakeV2();
         fresh.curationWrites.add(new CurationStatus(CurationState.ARCHIVED));
         cbit.vcell.server.ChangedButNotRefreshedException archived = assertThrows(cbit.vcell.server.ChangedButNotRefreshedException.class,
-                () -> new DocumentFamiliesV2Facade(rpc, fresh, () -> null).curate(new CurateSpec(bioModelInfo(BM_KEY, VersionFlag.Current), CurateSpec.ARCHIVE)));
+                () -> new DocumentFamiliesV2Facade(rpc, fresh).curate(new CurateSpec(bioModelInfo(BM_KEY, VersionFlag.Current), CurateSpec.ARCHIVE)));
         assertTrue(archived.getMessage().contains("was archived"), archived.getMessage());
     }
 
@@ -449,7 +409,7 @@ public class DocumentFamiliesV2FacadeTest {
             FakeV2 fresh = new FakeV2();
             FakeLegacy legacy = new FakeLegacy();
             fresh.accessWrites.add(failure);
-            DataAccessException e = assertThrows(DataAccessException.class, () -> new DocumentFamiliesV2Facade(legacy, fresh, () -> null)
+            DataAccessException e = assertThrows(DataAccessException.class, () -> new DocumentFamiliesV2Facade(legacy, fresh)
                     .replaceDocumentAccess(VersionableType.BioModelMetaData, BM_KEY, DocumentAccessSetting.publicAccess().withETag(TAG)));
             assertFalse(e instanceof AccessChangeRefusedException, "may have taken effect: not a refusal");
             assertTrue(e.getMessage().contains("may or may not"), e.getMessage());
@@ -518,19 +478,15 @@ public class DocumentFamiliesV2FacadeTest {
     // ------------------------------------------------------------------ curation
 
     @Test
-    public void publishIsNeverSentWhateverTheServer() {
-        for (String forced : new String[]{"v2", "rpc"}) {
-            FakeLegacy legacy = new FakeLegacy();
-            FakeV2 fresh = new FakeV2();
-            DataAccessException e = assertThrows(DataAccessException.class, () -> new DocumentFamiliesV2Facade(legacy, fresh, () -> forced)
-                    .curate(new CurateSpec(bioModelInfo(BM_KEY, VersionFlag.Archived), CurateSpec.PUBLISH)));
-            assertEquals(DocumentFamiliesV2Facade.PUBLISH_BY_CURATOR_MESSAGE, e.getMessage());
-            assertTrue(e.getMessage().contains("vcell_support@uchc.edu") && e.getMessage().contains("Help > Contact VCell Support"),
-                    "a channel the owner can use: " + e.getMessage());
-            assertFalse(e.getMessage().contains("publications pages"), "not the curators' read-only pages");
-            assertEquals(List.of(), legacy.calls, forced + ": no RPC curate(PUBLISH)");
-            assertEquals(List.of(), fresh.calls, forced + ": nothing over v2");
-        }
+    public void publishIsNeverSent() {
+        DataAccessException e = assertThrows(DataAccessException.class, () -> facade()
+                .curate(new CurateSpec(bioModelInfo(BM_KEY, VersionFlag.Archived), CurateSpec.PUBLISH)));
+        assertEquals(DocumentFamiliesV2Facade.PUBLISH_BY_CURATOR_MESSAGE, e.getMessage());
+        assertTrue(e.getMessage().contains("vcell_support@uchc.edu") && e.getMessage().contains("Help > Contact VCell Support"),
+                "a channel the owner can use: " + e.getMessage());
+        assertFalse(e.getMessage().contains("publications pages"), "not the curators' read-only pages");
+        assertEquals(List.of(), rpc.calls, "no RPC curate(PUBLISH)");
+        assertEquals(List.of(), v2.calls, "nothing over v2");
     }
 
     @Test
@@ -594,10 +550,8 @@ public class DocumentFamiliesV2FacadeTest {
     @Test
     public void theV2PagesGiveTheSameFlatListAsTheRpcHelper() throws Exception {
         ReferenceQueryResult graph = new ReferenceQueryResult(geometryFamily());
-        // RPC: the graph flattened by the helper
-        rpc.references = graph;
-        ReferencingDocuments overRpc = new DocumentFamiliesV2Facade(rpc, v2, () -> "rpc")
-                .listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY));
+        // RPC's graph flattened by the helper (what the desktop showed before v2)
+        ReferencingDocuments overRpc = flattenedByTheRpcHelper(graph, false);
         // v2: the same rows as the server answers them, over three pages (one empty), with their cursors
         List<ReferencingDocument> rows = ReferencingDocumentMapper.toDto(graph.getVersionableFamily());
         assertEquals(4, rows.size());
@@ -615,7 +569,12 @@ public class DocumentFamiliesV2FacadeTest {
                 .map(r -> r.documentKey().toString()).toList());
         assertEquals(java.util.Set.of("3D spatial", "2D slice"), java.util.Set.of(overV2.rows().get(1).applicationName(),
                 overV2.rows().get(2).applicationName()));
-        assertEquals(List.of(), v2.calls.stream().filter(c -> c.startsWith("findReferences")).toList());
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    /** The RPC graph flattened by the helper the server's rows are checked against (ReferencingDocumentMapper.toPage). */
+    static ReferencingDocuments flattenedByTheRpcHelper(ReferenceQueryResult graph, boolean fieldData) {
+        return DocumentFamiliesV2Facade.toDomain(List.of(ReferencingDocumentMapper.toPage(graph, fieldData)));
     }
 
     /**
@@ -649,7 +608,7 @@ public class DocumentFamiliesV2FacadeTest {
 
     /**
      * The server's rows written out by hand (not built with {@code ReferencingDocumentMapper.toDto}), as #13 answers
-     * them for {@link #geometryFamily()}: the RPC fallback's helper must give the same list, so a helper that
+     * them for {@link #geometryFamily()}: the RPC graph's helper must give the same list, so a helper that
      * disagreed with the server (a row missing, another order, another application) would fail here.
      */
     @Test
@@ -667,9 +626,7 @@ public class DocumentFamiliesV2FacadeTest {
                 null, false, 0));
         ReferencingDocuments overV2 = facade().listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY));
 
-        rpc.references = new ReferenceQueryResult(geometryFamily());
-        ReferencingDocuments overRpc = new DocumentFamiliesV2Facade(rpc, new FakeV2(), () -> "rpc")
-                .listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY));
+        ReferencingDocuments overRpc = flattenedByTheRpcHelper(new ReferenceQueryResult(geometryFamily()), false);
 
         assertEquals(text(overV2.rows()), text(overRpc.rows()), "the same rows, in the same order apart from one version's applications");
         assertEquals(overV2.rows().stream().map(r -> r.documentKey().toString()).toList(),
@@ -696,36 +653,19 @@ public class DocumentFamiliesV2FacadeTest {
     }
 
     @Test
-    public void fieldDataReferencesUseTheFieldDataEndpointAndTheHelperForTheFallback() throws Exception {
+    public void fieldDataReferencesUseTheFieldDataEndpoint() throws Exception {
         ExternalDataIdentifier fd = new ExternalDataIdentifier(new KeyValue("700"), OWNER, "image");
         v2.referencePages.add(new ReferencingDocumentPage(List.of(), null, true, 0));
         assertTrue(facade().listReferencingDocuments(new ReferenceQuerySpec(fd)).hasUnlinkedReferences());
         assertEquals(List.of("GET field-data referencing-documents 700"), v2.work());
-        // over RPC: a math description that uses it but no document links: unlinked, as the dialog has always said
+        assertEquals(List.of(), rpc.calls);
+        // the RPC graph's helper: a math description that uses it but no document links is unlinked, as the dialog
+        // has always said
         VersionableTypeVersion md = vtv(VersionableType.MathDescription, "600", "m", null);
-        rpc.references = new ReferenceQueryResult(new VersionableFamily(md));
-        ReferencingDocuments overRpc = new DocumentFamiliesV2Facade(rpc, v2, () -> "rpc").listReferencingDocuments(new ReferenceQuerySpec(fd));
+        ReferencingDocuments overRpc = flattenedByTheRpcHelper(new ReferenceQueryResult(new VersionableFamily(md)), true);
         assertTrue(overRpc.hasUnlinkedReferences());
         assertEquals(List.of(), overRpc.rows());
-        rpc.references = null;   // no math description uses it at all
-        assertFalse(new DocumentFamiliesV2Facade(rpc, v2, () -> "rpc").listReferencingDocuments(new ReferenceQuerySpec(fd)).hasUnlinkedReferences());
-    }
-
-    @Test
-    public void referencesFallBackToRpcOnATransportFailure5xxOr401() throws Exception {
-        rpc.references = new ReferenceQueryResult(geometryFamily());
-        for (ApiException failure : List.of(transportFailure(), problem(500, "internal-error", null),
-                problem(503, "service-unavailable", null), problem(401, "not-authenticated", null))) {
-            FakeV2 fresh = new FakeV2();
-            FakeLegacy legacy = new FakeLegacy();
-            legacy.references = rpc.references;
-            fresh.referencePages.add(new ReferencingDocumentPage(List.of(), "c1", false, 0));
-            fresh.referencePages.add(failure);   // the second page fails: the whole list is read over RPC
-            ReferencingDocuments refs = new DocumentFamiliesV2Facade(legacy, fresh, () -> null)
-                    .listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY));
-            assertEquals(4, refs.rows().size());
-            assertEquals(List.of("findReferences 500"), legacy.calls, "HTTP " + failure.getCode());
-        }
+        assertFalse(flattenedByTheRpcHelper(null, true).hasUnlinkedReferences(), "no math description uses it at all");
     }
 
     @Test
@@ -735,7 +675,7 @@ public class DocumentFamiliesV2FacadeTest {
                 () -> facade().listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY)));
         FakeV2 fresh = new FakeV2();
         fresh.referencePages.add(problem(403, "account-not-linked", null));
-        assertThrows(PermissionException.class, () -> new DocumentFamiliesV2Facade(rpc, fresh, () -> null)
+        assertThrows(PermissionException.class, () -> new DocumentFamiliesV2Facade(rpc, fresh)
                 .listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY)));
         assertEquals(List.of(), rpc.calls, "never repeated over RPC what v2 refused");
     }
@@ -761,17 +701,10 @@ public class DocumentFamiliesV2FacadeTest {
     }
 
     @Test
-    public void documentGeometriesFallBackOnAServerErrorButNotOnNotFound() throws Exception {
-        v2.geometries.add(problem(500, "internal-error", null));
-        facade().doTestSuiteOP(new ModelGeometryOP(mathModelInfo(MM_KEY)));
-        assertEquals(List.of("doTestSuiteOP ModelGeometryOP"), rpc.calls);
-
-        FakeLegacy legacy = new FakeLegacy();
-        FakeV2 fresh = new FakeV2();
-        fresh.geometries.add(problem(404, "not-found", null));
-        assertThrows(ObjectNotFoundException.class, () -> new DocumentFamiliesV2Facade(legacy, fresh, () -> null)
-                .doTestSuiteOP(new ModelGeometryOP(mathModelInfo(MM_KEY))));
-        assertEquals(List.of(), legacy.calls);
+    public void aDocumentThatIsNotFoundIsReported() {
+        v2.geometries.add(problem(404, "not-found", null));
+        assertThrows(ObjectNotFoundException.class, () -> facade().doTestSuiteOP(new ModelGeometryOP(mathModelInfo(MM_KEY))));
+        assertEquals(List.of(), rpc.calls);
     }
 
     @Test

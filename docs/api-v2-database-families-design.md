@@ -631,7 +631,8 @@ Phase 4**. It may come back in a later phase, or never be ported. Until then:
 > stays only for what has no v2 endpoint (the dictionary and the testing framework, below), as its only path.
 > Desktop installers ship in lockstep with the server version, so a desktop never meets a server without these
 > endpoints. The capability check, the per-call read fallback, "Guests" and "Compatibility" below record what was
-> designed and built in step 7 (#2377); the code that removes them comes in a separate PR.
+> designed and built in step 7 (#2377); #2390 removes them (`DocumentFamiliesV2Facade` keeps the v1 summary reads and the
+> test-suite operations other than `ModelGeometryOP` on its `Legacy` seam; `replacesDocumentAccess()` is always true).
 
 **Facade.** `LocalUserMetaDbServerMessaging` (vcell-apiclient) switches the methods below to v2, keeping the RPC
 call as fallback until Phase 6 (_superseded 2026-12-02, D-25: no fallback_).

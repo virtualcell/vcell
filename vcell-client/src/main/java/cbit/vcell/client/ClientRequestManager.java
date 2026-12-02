@@ -3000,13 +3000,33 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 			// unsaved simulation ... won't have simulation status
 			return null;
 		}
+		VCSimulationIdentifier vcSimulationIdentifier = simInfo.getAuthoritativeVCSimulationIdentifier();
+		return readOrUnavailable(vcSimulationIdentifier.getSimulationKey(),
+				() -> getClientServerManager().getJobManager().getServerSimulationStatus(vcSimulationIdentifier));
+	}
+
+	/**
+	 * The server's status of a simulation, or, if it could not be read (no answer, a server error, a refused
+	 * sign-in), a "status unavailable" status for it: never null for a failed read, which the windows would show as
+	 * "never ran", and which Stop would take as nothing to stop. Null still means the simulation never ran.
+	 */
+	static SimulationStatus readOrUnavailable(KeyValue simulationKey, java.util.concurrent.Callable<SimulationStatus> read) {
 		try {
-			VCSimulationIdentifier vcSimulationIdentifier = simInfo.getAuthoritativeVCSimulationIdentifier();
-			simStatus = getClientServerManager().getJobManager().getServerSimulationStatus(vcSimulationIdentifier);
+			return read.call();
 		} catch (Throwable exc) {
-			exc.printStackTrace(System.out);
+			lg.warn("reading the status of simulation " + simulationKey + " failed; showing it as unavailable", exc);
+			return SimulationStatus.newStatusUnavailable(simulationKey, null, exc.getMessage());
 		}
-		return simStatus;
+	}
+
+	/**
+	 * True if Stop sends a stop for this simulation: it has jobs not yet done, or its status could not be read (the
+	 * server knows whether a run is active, and answers or refuses the stop). False only for a simulation that never
+	 * ran or whose jobs are all done.
+	 */
+	static boolean stopAsksTheServer(SimulationStatus serverSimulationStatus, int jobCount) {
+		return serverSimulationStatus != null && (serverSimulationStatus.isStatusUnavailable()
+				|| serverSimulationStatus.numberOfJobsDone() < jobCount);
 	}
 
 	public UserPreferences getUserPreferences() {
@@ -4593,8 +4613,7 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 							if (simInfo != null) {
 								// check for running once more... directly from job status
 								SimulationStatus serverSimulationStatus = getServerSimulationStatus(simInfo);
-								if (serverSimulationStatus != null
-										&& serverSimulationStatus.numberOfJobsDone() < simulations[i].getJobCount()) {
+								if (stopAsksTheServer(serverSimulationStatus, simulations[i].getJobCount())) {
 									SimulationStatus simStatus = getClientServerManager().getJobManager()
 											.stopSimulation(simInfo.getAuthoritativeVCSimulationIdentifier());
 									// updateStatus

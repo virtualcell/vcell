@@ -227,17 +227,23 @@ public class UserPreferences {
         // reset to defaults
         warningHash.clear();
         // apply saved choices
-        for(int i = 0; i < savedPreferences.length; i++){
-            String key = savedPreferences[i].getKey();
-            if(key.startsWith(UserPreferences.WARN)){
-                // parse warning preferences
-                int warningType = Integer.parseInt(key.substring(UserPreferences.WARN.length()));
-                boolean choice = Boolean.valueOf(savedPreferences[i].getValue()).booleanValue();
-                warningHash.put(UserPreferences.WARN + warningType, new Preference(UserPreferences.WARN + warningType, String.valueOf(choice)));
-            } else if(key.startsWith(UserPreferences.GEN_PREF)){
-                int prefType = Integer.parseInt(key.substring(UserPreferences.GEN_PREF.length()));
-                String prefValue = savedPreferences[i].getValue();
-                genericHash.put(UserPreferences.GEN_PREF + prefType, new Preference(UserPreferences.GEN_PREF + prefType, prefValue));
+        for(int i = 0; savedPreferences != null && i < savedPreferences.length; i++){
+            // an entry this version cannot read (a hand-edited local file, say) is left out: its default stays, and
+            // the login goes on
+            try {
+                String key = savedPreferences[i].getKey();
+                if(key.startsWith(UserPreferences.WARN)){
+                    // parse warning preferences
+                    int warningType = Integer.parseInt(key.substring(UserPreferences.WARN.length()));
+                    boolean choice = Boolean.valueOf(savedPreferences[i].getValue()).booleanValue();
+                    warningHash.put(UserPreferences.WARN + warningType, new Preference(UserPreferences.WARN + warningType, String.valueOf(choice)));
+                } else if(key.startsWith(UserPreferences.GEN_PREF)){
+                    int prefType = Integer.parseInt(key.substring(UserPreferences.GEN_PREF.length()));
+                    String prefValue = savedPreferences[i].getValue();
+                    genericHash.put(UserPreferences.GEN_PREF + prefType, new Preference(UserPreferences.GEN_PREF + prefType, prefValue));
+                }
+            } catch(RuntimeException e){
+                lg.warn("preferences: ignoring a saved preference this version cannot read (" + savedPreferences[i] + "): " + e.getMessage());
             }
         }
     }

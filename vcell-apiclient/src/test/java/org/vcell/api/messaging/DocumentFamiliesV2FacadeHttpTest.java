@@ -27,8 +27,9 @@ import cbit.vcell.server.ReferencingDocuments;
 /**
  * The facade over the generated client ({@link DocumentsClient#of}) against a stub HTTP server: the paths it calls,
  * that the {@code ETag} header is read and sent back as {@code If-Match}, that the reference cursor goes back as the
- * {@code cursor} query parameter, and that a problem body reaches the facade's mapping. The behaviour itself is tested
- * in {@link DocumentFamiliesV2FacadeTest}.
+ * {@code cursor} query parameter, that a problem body reaches the facade's mapping, and that a v2 failure on the wire
+ * (a 5xx, a 401) is reported with zero RPC calls and no {@code GET /api/v2/capabilities}. The behaviour itself is
+ * tested in {@link DocumentFamiliesV2FacadeTest}.
  */
 @Tag("Fast")
 public class DocumentFamiliesV2FacadeHttpTest {
@@ -38,8 +39,6 @@ public class DocumentFamiliesV2FacadeHttpTest {
     private final List<String> requests = new CopyOnWriteArrayList<>();
     private final DocumentFamiliesV2FacadeTest.FakeLegacy rpc = new DocumentFamiliesV2FacadeTest.FakeLegacy();
 
-    private static final String CAPABILITIES = "{\"serverVersion\":\"v\",\"areas\":[\"core\"],\"featureGroups\":"
-            + "[\"documents.access\",\"documents.curation\",\"documents.geometries\",\"documents.references\"]}";
     private static final String TAG = "\"0123456789abcdef0123456789abcdef\"";
 
     /** Answers each "METHOD path[?query]" with {status, body[, etag]}; anything else is 404. */
@@ -68,7 +67,7 @@ public class DocumentFamiliesV2FacadeHttpTest {
         server.start();
         VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
         apiClient.createDefaultQuarkusClient(true);
-        return new DocumentFamiliesV2Facade(rpc, DocumentsClient.of(apiClient), () -> null);
+        return new DocumentFamiliesV2Facade(rpc, DocumentsClient.of(apiClient));
     }
 
     @AfterEach
@@ -81,7 +80,6 @@ public class DocumentFamiliesV2FacadeHttpTest {
     @Test
     public void theETagOfTheReadGoesBackAsIfMatch() throws Exception {
         DocumentFamiliesV2Facade f = facade(Map.of(
-                "GET /api/v2/capabilities", new Object[]{200, CAPABILITIES},
                 "GET /api/v2/biomodels/201/access", new Object[]{200,
                         "{\"visibility\":\"shared\",\"sharedWith\":[{\"userId\":\"17\",\"userName\":\"asmith\"}]}", TAG},
                 "PUT /api/v2/biomodels/201/access", new Object[]{200, "{\"visibility\":\"public\",\"sharedWith\":[]}", "\"t2\""}));
@@ -89,7 +87,7 @@ public class DocumentFamiliesV2FacadeHttpTest {
         assertEquals(TAG, read.eTag());
         assertEquals(List.of("asmith"), read.memberNames());
         f.replaceDocumentAccess(VersionableType.BioModelMetaData, new KeyValue("201"), DocumentAccessSetting.publicAccess().withETag(read.eTag()));
-        assertEquals(List.of("GET /api/v2/capabilities", "GET /api/v2/biomodels/201/access",
+        assertEquals(List.of("GET /api/v2/biomodels/201/access",
                 "PUT /api/v2/biomodels/201/access If-Match=" + TAG), requests);
         assertEquals(List.of("readSummary 201"), rpc.calls);
     }
@@ -97,7 +95,6 @@ public class DocumentFamiliesV2FacadeHttpTest {
     @Test
     public void aPreconditionFailedBodyReachesTheMapping() throws Exception {
         DocumentFamiliesV2Facade f = facade(Map.of(
-                "GET /api/v2/capabilities", new Object[]{200, CAPABILITIES},
                 "PUT /api/v2/images/88/access", new Object[]{412,
                         "{\"type\":\"/api/problems/precondition-failed\",\"title\":\"t\",\"status\":412}"}));
         AccessChangeRefusedException e = assertThrows(AccessChangeRefusedException.class, () -> f.replaceDocumentAccess(
@@ -109,7 +106,6 @@ public class DocumentFamiliesV2FacadeHttpTest {
     @Test
     public void referencePagesAreReadWithTheirCursor() throws Exception {
         DocumentFamiliesV2Facade f = facade(Map.of(
-                "GET /api/v2/capabilities", new Object[]{200, CAPABILITIES},
                 "GET /api/v2/geometries/500/referencing-documents?limit=500", new Object[]{200,
                         "{\"items\":[{\"kind\":\"mathmodel\",\"documentId\":\"300\",\"name\":\"Diffusion\",\"ownerName\":\"jdoe\","
                                 + "\"savedAt\":\"2026-04-01T04:30:00-04:00\"}],\"nextCursor\":\"abc\",\"unreadableCount\":1}"},
@@ -126,7 +122,6 @@ public class DocumentFamiliesV2FacadeHttpTest {
     @Test
     public void curationAndGeometriesUseTheirPaths() throws Exception {
         DocumentFamiliesV2Facade f = facade(Map.of(
-                "GET /api/v2/capabilities", new Object[]{200, CAPABILITIES},
                 "PUT /api/v2/mathmodels/301/curation-status", new Object[]{200, "{\"state\":\"archived\"}"},
                 "GET /api/v2/mathmodels/301/geometries", new Object[]{200,
                         "{\"geometries\":[{\"geometryId\":\"513\",\"geometryName\":\"g\",\"dimension\":3}]}"}));
@@ -135,7 +130,33 @@ public class DocumentFamiliesV2FacadeHttpTest {
         cbit.vcell.numericstest.ModelGeometryOPResults r = (cbit.vcell.numericstest.ModelGeometryOPResults) f.doTestSuiteOP(
                 new cbit.vcell.numericstest.ModelGeometryOP(DocumentFamiliesV2FacadeTest.mathModelInfo(new KeyValue("301"))));
         assertEquals(new KeyValue("513"), r.getGeometryKey());
-        assertEquals(List.of("GET /api/v2/capabilities", "PUT /api/v2/mathmodels/301/curation-status",
+        assertEquals(List.of("PUT /api/v2/mathmodels/301/curation-status",
                 "GET /api/v2/mathmodels/301/geometries"), requests);
+    }
+
+    @Test
+    public void aServerErrorOrARefusedTokenIsReportedWithZeroRpcCallsAndNoCapabilitiesRequest() throws Exception {
+        for (Object[] answer : List.of(
+                new Object[]{500, "{\"type\":\"/api/problems/internal-error\",\"title\":\"t\",\"status\":500}"},
+                new Object[]{502, "<html>bad gateway</html>"},
+                new Object[]{401, "{\"type\":\"/api/problems/not-authenticated\",\"title\":\"t\",\"status\":401}"})) {
+            stop();
+            requests.clear();
+            DocumentFamiliesV2Facade f = facade(Map.of(
+                    "GET /api/v2/capabilities", answer,
+                    "GET /api/v2/geometries/500/referencing-documents?limit=500", answer,
+                    "GET /api/v2/mathmodels/301/geometries", answer,
+                    "GET /api/v2/biomodels/201/access", answer,
+                    "PUT /api/v2/mathmodels/301/curation-status", answer));
+            assertThrows(Exception.class, () -> f.listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, new KeyValue("500"))));
+            assertThrows(Exception.class, () -> f.doTestSuiteOP(
+                    new cbit.vcell.numericstest.ModelGeometryOP(DocumentFamiliesV2FacadeTest.mathModelInfo(new KeyValue("301")))));
+            assertThrows(Exception.class, () -> f.groupAddUser(VersionableType.BioModelMetaData, new KeyValue("201"), "asmith", false));
+            assertThrows(Exception.class, () -> f.curate(new org.vcell.util.document.CurateSpec(
+                    DocumentFamiliesV2FacadeTest.mathModelInfo(new KeyValue("301")), org.vcell.util.document.CurateSpec.ARCHIVE)));
+            assertEquals(4, requests.size(), "each call once, none repeated: " + requests);
+            assertTrue(requests.stream().noneMatch(r -> r.contains("capabilities")), "no capabilities request: " + requests);
+        }
+        assertEquals(0, rpc.calls.size(), "zero RPC calls: " + rpc.calls);
     }
 }
