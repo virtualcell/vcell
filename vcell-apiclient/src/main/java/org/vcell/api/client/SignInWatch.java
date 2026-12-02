@@ -9,6 +9,7 @@ import java.util.function.Consumer;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.auth.TokenRefreshRefusedException;
 
 /**
  * Notices that a signed-in desktop session has lost its sign-in on {@code /api/v2}, and says so once.
@@ -19,7 +20,10 @@ import org.vcell.restclient.ApiClient;
  * <ul>
  *   <li>a {@code 401} answer to a {@code /api/v2/} request that carried a sign-in ({@code Authorization}); a guest's
  *       requests carry none, and a {@code 401} to them is not a lost sign-in;</li>
- *   <li>the signed-in client's request interceptor failing (the token refresh failed): the request is never sent.</li>
+ *   <li>the signed-in client's token refresh refused ({@link TokenRefreshRefusedException}: an error response from the
+ *       token endpoint, or no refresh token): the request is never sent. A transport failure on the way to the token
+ *       endpoint (a laptop waking before its network is back) is not a lost sign-in: that one call fails, and the
+ *       next one tries the refresh again.</li>
  * </ul>
  * The listener is told at most once per sign-in ({@link #signedIn()} re-arms it), so a burst of failing calls (the
  * status poll, the event poll, an open dialog) prompts the user once, not once per call.
@@ -57,7 +61,9 @@ public final class SignInWatch {
                 try {
                     requests.accept(builder);
                 } catch (RuntimeException e) {
-                    lost("the sign-in could not be renewed (" + e.getMessage() + ")");
+                    if (isRefusal(e)) {
+                        lost("the sign-in could not be renewed (" + e.getMessage() + ")");
+                    }
                     throw e;
                 }
             });
@@ -71,6 +77,16 @@ public final class SignInWatch {
                 responses.accept(response);
             }
         });
+    }
+
+    /** A refused token refresh, not a transport failure on the way to the token endpoint. */
+    static boolean isRefusal(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (t instanceof TokenRefreshRefusedException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** A 401 to a /api/v2 request that carried a sign-in. */

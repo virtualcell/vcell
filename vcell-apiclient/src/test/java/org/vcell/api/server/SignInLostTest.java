@@ -45,7 +45,7 @@ public class SignInLostTest {
         };
         ClientServerManager csm = new ClientServerManager(null, ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", "owner"), null, null);
         SignInWatch watch = new SignInWatch();
-        watch.setListener(() -> csm.signInLost(requester));
+        csm.watchSignIn(watch, () -> csm.signInLost(requester));
 
         for (int i = 0; i < 4; i++) {
             watch.lost("401 from /api/v2 (call " + i + ")");   // the status poll, the event poll, a dialog ...
@@ -54,5 +54,12 @@ public class SignInLostTest {
         assertEquals(List.of(ClientServerManager.SIGN_IN_LOST_MESSAGE), warnings, "asked once to log in again");
         assertEquals(ConnectionStatus.NOT_CONNECTED, csm.getConnectionStatus().getStatus(),
                 "not left connected with every v2 feature failing, and not reconnecting on its own");
+
+        // re-review of #2390, 1: Server > Reconnect connects without signing in again; the watch is re-armed by the
+        // connect, so a later lost sign-in is reported (once) again
+        csm.connected();
+        watch.lost("401 from /api/v2 after a reconnect");
+        watch.lost("401 from /api/v2 after a reconnect, again");
+        assertEquals(List.of(ClientServerManager.SIGN_IN_LOST_MESSAGE, ClientServerManager.SIGN_IN_LOST_MESSAGE), warnings);
     }
 }

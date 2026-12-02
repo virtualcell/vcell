@@ -91,11 +91,26 @@ public class SignInWatchTest {
         assertFalse(watch.isLost());
     }
 
+    /** Re-review of #2390, 1: a network blip on the way to the token endpoint fails that call, and nothing else. */
     @Test
-    public void aTokenRefreshThatFailsIsALostSignIn() {
+    public void aTokenRefreshThatCannotReachTheServerIsNotALostSignIn() {
         ApiClient client = client(false);
         client.setRequestInterceptor(builder -> {
-            throw new RuntimeException("failed to refresh accessToken");
+            throw new RuntimeException("failed to refresh accessToken: connect timed out",
+                    new java.io.IOException("connect timed out"));
+        });
+        watch.watch(client, true);
+        SimulationsApi api = new SimulationsApi(client);
+        assertThrows(RuntimeException.class, () -> api.getSimulationRunStatus("1001"), "that one call fails");
+        assertEquals(0, told.get(), "a transient failure is not a lost sign-in");
+        assertFalse(watch.isLost());
+    }
+
+    @Test
+    public void aTokenRefreshTheServerRefusesIsALostSignIn() {
+        ApiClient client = client(false);
+        client.setRequestInterceptor(builder -> {
+            throw new org.vcell.restclient.auth.TokenRefreshRefusedException("the sign-in could not be renewed: invalid_grant");
         });
         watch.watch(client, true);
         SimulationsApi api = new SimulationsApi(client);

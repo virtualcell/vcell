@@ -23,6 +23,7 @@ import cbit.vcell.server.*;
 import cbit.vcell.simdata.VCDataManager;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.vcell.api.client.SignInWatch;
 import org.vcell.api.client.VCellApiClient;
 import org.vcell.api.messaging.RemoteProxyVCellConnectionFactory;
 import org.vcell.api.messaging.SimulationControllerV2Facade;
@@ -234,14 +235,34 @@ public ClientServerManager(VCellConnectionFactory vcellConnectionFactory, Client
 	this.defaultInteractiveContextProvider = defaultInteractiveContextProvider;
 	this.auth0ConnectionUtils = auth0ConnectionUtils;
 	if (vcellConnectionFactory instanceof RemoteProxyVCellConnectionFactory remote) {
-		// a signed-in session whose /api/v2 calls are refused (401, or a failed token refresh) has lost its sign-in:
+		// a signed-in session whose /api/v2 calls are refused (401, or a refused token refresh) has lost its sign-in:
 		// the user is told once, on a thread of its own (the failing call may be the status poll, or a dialog's task)
-		remote.getVCellApiClient().getSignInWatch().setListener(() -> {
+		watchSignIn(remote.getVCellApiClient().getSignInWatch(), () -> {
 			Thread t = new Thread(() -> signInLost(defaultInteractiveContextProvider == null ? null
 					: defaultInteractiveContextProvider.getInteractiveContext()), "vcell-sign-in-lost");
 			t.setDaemon(true);
 			t.start();
 		});
+	}
+}
+
+/** The watch on the session's sign-in (null for a local connection). */
+private SignInWatch signInWatch = null;
+
+/** Listens to this watch (production: the API client's; tests: their own). */
+void watchSignIn(SignInWatch watch, Runnable onLost) {
+	this.signInWatch = watch;
+	watch.setListener(onLost);
+}
+
+/**
+ * The session connected (a login, or Server > Reconnect, which connects without signing in again): a lost sign-in is
+ * reported again from now on, once.
+ */
+void connected() {
+	SignInWatch watch = signInWatch;
+	if (watch != null) {
+		watch.signedIn();
 	}
 }
 
@@ -286,6 +307,7 @@ private void changeConnection(InteractiveClientServerContext requester, VCellCon
 			getUserPreferences().resetFromSaved(getDocumentManager().getPreferences());
 
 			setConnectionStatus(new ClientConnectionStatus(getClientServerInfo().getUsername(), getClientServerInfo().getApihost(), getClientServerInfo().getApiport(), ConnectionStatus.CONNECTED));
+			connected();
 		} catch (DataAccessException exc) {
 			// unlikely, since we just connected, but it looks like we did loose the connection...
 			lastVCellConnection = getVcellConnection();

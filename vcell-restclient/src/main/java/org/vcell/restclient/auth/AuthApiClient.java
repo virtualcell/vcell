@@ -28,16 +28,27 @@ public class AuthApiClient extends ApiClient {
     private class RenewingRequestInterceptor implements Consumer<HttpRequest.Builder> {
         @Override
         public void accept(HttpRequest.Builder request) {
-            final long one_minute_ms = 60 * 1000;
-            if (System.currentTimeMillis() > accessTokenExpirationTimeMS - one_minute_ms) {
-                try {
-                    refreshAccessToken();
-                } catch (IOException | ParseException e) {
-                    throw new RuntimeException("failed to refresh accessToken: " + e.getMessage(), e);
-                }
-            }
-            request.header("Authorization", "Bearer " + accessToken.getValue());
+            request.header("Authorization", "Bearer " + freshAccessToken().getValue());
         }
+    }
+
+    /**
+     * The access token, refreshed first if it expires within a minute. Single-flight: concurrent requests (the status
+     * poll, the event poll, a dialog) wait for one refresh instead of each sending the refresh token, which the
+     * provider's refresh-token reuse detection could take for a stolen token. A refusal is a
+     * {@link TokenRefreshRefusedException} (sign in again); a transport failure is a RuntimeException caused by the
+     * IOException (that request fails; the next one tries again).
+     */
+    private synchronized AccessToken freshAccessToken() {
+        final long one_minute_ms = 60 * 1000;
+        if (System.currentTimeMillis() > accessTokenExpirationTimeMS - one_minute_ms) {
+            try {
+                refreshAccessToken();
+            } catch (IOException | ParseException e) {
+                throw new RuntimeException("failed to refresh accessToken: " + e.getMessage(), e);
+            }
+        }
+        return accessToken;
     }
 
     public AuthApiClient(URI apiBaseUrl, URI oidcProviderTokenEndpoint, AccessToken accessToken, RefreshToken refreshToken, boolean ignoreSSLCertProblems) {
@@ -56,9 +67,13 @@ public class AuthApiClient extends ApiClient {
         this.setObjectMapper(customObjectMapper);
     }
 
-    public void refreshAccessToken() throws IOException, ParseException {
+    /**
+     * Exchanges the refresh token for a new access token. A refusal (an error response from the token endpoint, or no
+     * refresh token) is a {@link TokenRefreshRefusedException}; a transport failure is the IOException.
+     */
+    public synchronized void refreshAccessToken() throws IOException, ParseException {
         if (refreshToken == null) {
-            throw new RuntimeException("No refresh token available");
+            throw new TokenRefreshRefusedException("No refresh token available");
         }
 
         // Create the token request
@@ -72,13 +87,16 @@ public class AuthApiClient extends ApiClient {
         TokenResponse response = OIDCTokenResponseParser.parse(httpResponse);
 
         if (response instanceof TokenErrorResponse errorResponse) {
-            // Handle error
-            System.err.println(errorResponse.getErrorObject());
+            // refused: the refresh token is expired, revoked or reused; asking again will not help
+            throw new TokenRefreshRefusedException("the sign-in could not be renewed: " + errorResponse.getErrorObject());
         } else {
             AccessTokenResponse successResponse = (AccessTokenResponse) response;
             this.accessToken = successResponse.getTokens().getAccessToken();
             this.accessTokenExpirationTimeMS = System.currentTimeMillis() + this.accessToken.getLifetime() * 1000;
-            this.refreshToken = successResponse.getTokens().getRefreshToken();
+            if (successResponse.getTokens().getRefreshToken() != null) {
+                // rotated; without rotation the provider sends none, and the one held stays valid
+                this.refreshToken = successResponse.getTokens().getRefreshToken();
+            }
         }
     }
 
