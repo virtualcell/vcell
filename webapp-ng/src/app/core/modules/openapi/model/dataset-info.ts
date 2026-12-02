@@ -10,6 +10,7 @@
  * Do not edit the class manually.
  */
 import { DatasetVariable } from './dataset-variable';
+import { MeshSummary } from './mesh-summary';
 import { DatasetOutputs } from './dataset-outputs';
 import { ResultsFormat } from './results-format';
 
@@ -48,6 +49,26 @@ export interface DatasetInfo {
      */
     variables: Array<DatasetVariable>;
     outputs: DatasetOutputs;
+    /**
+     * Spatial results only: the spatial dimension, 1, 2 or 3; null for non-spatial results.
+     */
+    dimension?: number;
+    /**
+     * Spatial results only: the origin of the domain, [x, y, z], in lengthUnit.
+     */
+    origin?: Array<number>;
+    /**
+     * Spatial results only: the extent of the domain, [x, y, z], in lengthUnit.
+     */
+    extent?: Array<number>;
+    /**
+     * Spatial results only: the unit of lengths, always \"um\" (micrometres).
+     */
+    lengthUnit?: string;
+    /**
+     * Spatial results only: the meshes the results are indexed by, each with the saved times it covers; empty while no time is saved.
+     */
+    meshes?: Array<MeshSummary>;
 }
 export namespace DatasetInfo {
 }

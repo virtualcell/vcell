@@ -253,6 +253,8 @@ Class | Method | HTTP request | Description
  - [MathModelSummary](docs/MathModelSummary.md)
  - [MathType](docs/MathType.md)
  - [MathmodelRef](docs/MathmodelRef.md)
+ - [MeshKind](docs/MeshKind.md)
+ - [MeshSummary](docs/MeshSummary.md)
  - [ModelType](docs/ModelType.md)
  - [N5ExportRequest](docs/N5ExportRequest.md)
  - [OptJobStatus](docs/OptJobStatus.md)

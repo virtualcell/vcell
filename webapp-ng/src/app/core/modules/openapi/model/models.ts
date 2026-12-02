@@ -65,6 +65,8 @@ export * from './math-model-child-summary';
 export * from './math-model-summary';
 export * from './math-type';
 export * from './mathmodel-ref';
+export * from './mesh-kind';
+export * from './mesh-summary';
 export * from './model-type';
 export * from './n5-export-request';
 export * from './opt-job-status';
