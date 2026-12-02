@@ -261,7 +261,11 @@ the lead architect's permission for prod (§5.1 rule 1):
 1. **The `/api/v2/` ingress route** in prod's vcell-fluxcd overlay (dev and stage have it from vcell-fluxcd
    #71).
 2. **A sealed `VCELL_API_CURSOR_KEY` for prod**, prod's own key: the key that seals the `/api/v2` paging
-   cursors (#2357; dev's is vcell-fluxcd #72).
+   cursors (#2357; dev's is vcell-fluxcd #72). **The key is now mandatory**: outside the `dev` and `test`
+   profiles vcell-rest refuses to start without it (round 8 fixes), so it must be in prod's `rest-secrets`
+   before *any* prod release that carries this change, whether or not that release serves `/api/v2`. The same
+   holds for every other site running the `prod` profile (stage, and the `remote-instances` overlays, which have
+   no key yet); sites on the `dev` profile (island) use the fixed development key.
 3. **`VCELL_API_DATA_ANONYMOUS=false` in prod's configuration** until D-20's rate limits exist
    ([`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) DM-22).
 4. **The event-volume measurement:** the event log's rows per minute

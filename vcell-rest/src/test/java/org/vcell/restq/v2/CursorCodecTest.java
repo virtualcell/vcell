@@ -7,8 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Base64;
+import java.util.List;
 import java.util.Optional;
 
+import io.quarkus.runtime.Startup;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -60,9 +62,35 @@ public class CursorCodecTest {
     public void aConfiguredKeyMustBeBase64OfThirtyTwoBytes() {
         assertThrows(IllegalStateException.class, () -> new CursorCodec(Optional.of("not base64 !")));
         assertThrows(IllegalStateException.class, () -> new CursorCodec(Optional.of(Base64.getEncoder().encodeToString(new byte[31]))));
-        // unset: a random key for this process only (logged as an ERROR); its cursors still round-trip here
-        CursorCodec fallback = new CursorCodec(Optional.empty());
+        // unset, in dev or test: a random key for this process only (logged as an ERROR); its cursors still round-trip here
+        CursorCodec fallback = new CursorCodec(Optional.empty(), List.of("test"));
         assertEquals("p", fallback.open(fallback.seal("p", "c"), "c"));
-        assertThrows(IllegalArgumentException.class, () -> new CursorCodec(Optional.empty()).open(fallback.seal("p", "c"), "c"));
+        assertThrows(IllegalArgumentException.class,
+                () -> new CursorCodec(Optional.empty(), List.of("dev")).open(fallback.seal("p", "c"), "c"));
+    }
+
+    /**
+     * Round 8, fix 2: outside the dev and test profiles vcell-rest refuses to start without the key, with a message
+     * naming the environment variable to set; a blank value counts as unset.
+     */
+    @Test
+    public void withoutAKeyOutsideDevAndTestTheServerRefusesToStart() {
+        for (List<String> profiles : List.of(List.of("prod"), List.<String>of(), List.of("prod", "remote"))) {
+            for (Optional<String> unset : List.of(Optional.<String>empty(), Optional.of("  "))) {
+                IllegalStateException e = assertThrows(IllegalStateException.class, () -> new CursorCodec(unset, profiles),
+                        profiles + " " + unset);
+                assertTrue(e.getMessage().startsWith("VCELL_API_CURSOR_KEY is not set"), e.getMessage());
+            }
+        }
+        new CursorCodec(Optional.empty(), List.of("test"));
+        new CursorCodec(Optional.empty(), List.of("dev"));
+        new CursorCodec(Optional.empty(), List.of("prod", "test"));   // a test profile whose parent is test
+        new CursorCodec(Optional.of(KEY), List.of("prod"));
+    }
+
+    /** The check runs at startup, not at the first cursor: the bean is created eagerly. */
+    @Test
+    public void theCodecIsCreatedAtStartup() {
+        assertTrue(CursorCodec.class.isAnnotationPresent(Startup.class));
     }
 }
