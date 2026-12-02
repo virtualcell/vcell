@@ -8,12 +8,14 @@ import java.util.Map;
 import org.vcell.api.dto.data.DatasetInfo;
 import org.vcell.api.dto.data.DatasetOutputs;
 import org.vcell.api.dto.data.DatasetVariable;
+import org.vcell.api.dto.data.MeshSummary;
 import org.vcell.api.dto.data.ResultsFormat;
 import org.vcell.util.document.ExternalDataIdentifier;
 
 import cbit.vcell.parser.ExpressionException;
 import cbit.vcell.simdata.DataIdentifier;
 import cbit.vcell.solver.AnnotatedFunction;
+import cbit.vcell.solvers.CartesianMesh;
 
 /**
  * Maps a dataset's metadata between the wire ({@link DatasetInfo}) and the answers of {@code DataSetControllerImpl}
@@ -102,6 +104,26 @@ public final class DatasetInfoMapper {
         }
         return new DatasetInfo(id, 0, id, resultsVersion, true, ResultsFormat.FINITE_VOLUME, timesToDto(times),
                 variablesToDto(identifiers, null), new DatasetOutputs(false, false), null, null, null, null, null);
+    }
+
+    /**
+     * Domain to wire: {@code info} with the spatial fields of a dataset whose values are indexed by {@code mesh}
+     * (docs/api-v2-field-values-mesh-design.md §2.2): the domain's dimension, origin and extent in µm, and the one
+     * mesh, {@link MeshMapper#MESH_ID}, covering every saved time. With no saved time, {@code meshes} is empty.
+     *
+     * @throws IllegalArgumentException if {@code info} already has spatial fields
+     */
+    public static DatasetInfo withMesh(DatasetInfo info, CartesianMesh mesh) {
+        if (info.dimension() != null || info.meshes() != null) {
+            throw new IllegalArgumentException("the dataset's spatial fields are already set");
+        }
+        int timeCount = info.times().size();
+        List<MeshSummary> meshes = timeCount == 0 ? List.of()
+                : List.of(new MeshSummary(MeshMapper.MESH_ID, MeshMapper.kindOf(mesh), 0, timeCount - 1));
+        return new DatasetInfo(info.simulationId(), info.jobIndex(), info.dataSimulationId(), info.resultsVersion(),
+                info.resultsFinal(), info.format(), info.times(), info.variables(), info.outputs(),
+                mesh.getGeometryDimension(), MeshMapper.toList(mesh.getOrigin()), MeshMapper.toList(mesh.getExtent()),
+                MeshMapper.LENGTH_UNIT, meshes);
     }
 
     /** Domain to wire: saved times. Null (no saved time) is an empty list. */
