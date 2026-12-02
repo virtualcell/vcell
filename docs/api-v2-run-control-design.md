@@ -1231,6 +1231,11 @@ as 8a. Against a server without `simulations.runs` the desktop does exactly what
   of the right form that does not open (issued before a server change, or not to this caller) is `410 cursor-expired`
   with a head cursor, so the desktop takes the expiry path above (resync, then that cursor); `400 invalid-cursor` stays
   for a cursor not in a cursor's form or dated in the future, and takes this path.
+- **Resyncs are rate-limited** (review round 8, fix 1): at most one per 60 s (system property
+  `vcell.api.v2.events.minResyncIntervalSeconds`). A server that answers `410` or `invalid-cursor` on every poll (replicas
+  with different cursor keys, say) would otherwise have the desktop re-read every cached status on every poll. Within
+  the interval the feed still continues from the problem's head cursor (or the head) but does not resync; it owes one,
+  done at the first poll after the interval, so a status changed in the gap is still read again.
 - **One cursor per user, only while the session uses v2.** `V2EventSession` keeps the feed for the signed-in user; a
   reconnect that stays on v2 continues from its cursor (good on any replica and after a restart). Another user's
   sign-in, or any poll of a session that does not use v2 (RPC, or a guest), drops the feed, so a session that goes v2,

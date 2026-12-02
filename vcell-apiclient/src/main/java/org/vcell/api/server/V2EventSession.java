@@ -107,7 +107,7 @@ final class V2EventSession {
     static final MessageEvent ANNOUNCEMENT_CLEARED = new VCellMessageEvent(V2EventSession.class, "announcement-cleared",
             new MessageData(""), -1, null);
 
-    /** Tests: the monotonic clock (nanoseconds) of the broadcast window. */
+    /** Tests: the monotonic clock (nanoseconds) of the broadcast window and of the feed's resync rate limit. */
     synchronized void setNanoClock(LongSupplier nanoClock) {
         this.nanoClock = nanoClock;
     }
@@ -136,7 +136,7 @@ final class V2EventSession {
             return Result.NONE;
         }
         if (feed == null || !caller.getName().equals(feedUser)) {
-            feed = new V2EventFeed();
+            feed = new V2EventFeed(V2EventFeed.minResyncIntervalFromProperty(), () -> nanoClock.getAsLong());
             feedUser = caller.getName();
         }
         List<MessageEvent> events = new ArrayList<>();

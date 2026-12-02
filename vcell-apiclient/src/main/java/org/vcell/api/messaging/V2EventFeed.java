@@ -1,6 +1,8 @@
 package org.vcell.api.messaging;
 
+import java.time.Duration;
 import java.util.Objects;
+import java.util.function.LongSupplier;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -36,6 +38,12 @@ import cbit.rmi.event.MessageEvent;
  *   announcement, then continues from the problem's head cursor ({@code Problem.cursor}). Without one it starts
  *   again at the head in the same poll. A cursor refused as malformed ({@code 400}, field error
  *   {@code invalid-cursor}) is treated the same way, from the head, so it is not asked again forever.</li>
+ *   <li><b>Resyncs are rate-limited</b> (review round 8, fix 1): at most one per {@link #minResyncInterval()}
+ *   (default {@value #DEFAULT_MIN_RESYNC_INTERVAL_SECONDS} s, system property {@value #MIN_RESYNC_INTERVAL_PROPERTY}).
+ *   A server that answers {@code 410} or {@code invalid-cursor} on every poll (replicas with different cursor keys,
+ *   say) would otherwise have the desktop re-read every cached run status on every poll. Within the interval the feed
+ *   continues from the problem's head cursor (or the head) without resyncing, and owes one resync, done at the first
+ *   poll after the interval has passed, so the statuses missed in the gap are still read again.</li>
  * </ul>
  *
  * <p>The cursor belongs to the feed, not to a connection: the desktop keeps one feed per signed-in user across
@@ -69,11 +77,59 @@ public final class V2EventFeed {
         }
     }
 
+    /** Default of the shortest time between two resyncs. */
+    public static final long DEFAULT_MIN_RESYNC_INTERVAL_SECONDS = 60;
+
+    /** System property (seconds) overriding {@link #DEFAULT_MIN_RESYNC_INTERVAL_SECONDS}. */
+    public static final String MIN_RESYNC_INTERVAL_PROPERTY = "vcell.api.v2.events.minResyncIntervalSeconds";
+
+    private final Duration minResyncInterval;
+    private final LongSupplier nanoClock;
+
     private String cursor = null;
     private String shownAnnouncement = null;
     /** A resync was asked, but the start at the head after it failed: resync again after the next one. */
     private boolean resyncOwed = false;
+    /** When the last resync was asked (monotonic clock); null before the first. */
+    private Long lastResyncNanos = null;
+    /** A resync was needed within the interval of the last one: do it at the first poll after the interval. */
+    private boolean resyncDeferred = false;
     private boolean unreadableLogged = false;
+
+    /** A feed whose resyncs are at most one per {@value #MIN_RESYNC_INTERVAL_PROPERTY} seconds (default 60). */
+    public V2EventFeed() {
+        this(minResyncIntervalFromProperty(), System::nanoTime);
+    }
+
+    /**
+     * A feed with this shortest time between two resyncs, read on this monotonic clock (nanoseconds).
+     */
+    public V2EventFeed(Duration minResyncInterval, LongSupplier nanoClock) {
+        this.minResyncInterval = Objects.requireNonNull(minResyncInterval);
+        this.nanoClock = Objects.requireNonNull(nanoClock);
+    }
+
+    /** The shortest time between two resyncs: {@value #MIN_RESYNC_INTERVAL_PROPERTY} seconds, default 60. */
+    public static Duration minResyncIntervalFromProperty() {
+        String value = System.getProperty(MIN_RESYNC_INTERVAL_PROPERTY);
+        if (value != null) {
+            try {
+                long seconds = Long.parseLong(value.trim());
+                if (seconds >= 0) {
+                    return Duration.ofSeconds(seconds);
+                }
+            } catch (NumberFormatException e) {
+                // fall through to the default
+            }
+            lg.warn("events: ignoring " + MIN_RESYNC_INTERVAL_PROPERTY + "=" + value + " (not a whole number of seconds >= 0)");
+        }
+        return Duration.ofSeconds(DEFAULT_MIN_RESYNC_INTERVAL_SECONDS);
+    }
+
+    /** The shortest time between two resyncs. */
+    public Duration minResyncInterval() {
+        return minResyncInterval;
+    }
 
     /** The cursor the next poll continues from; null before the first poll (tests and logging). */
     public synchronized String cursor() {
@@ -93,14 +149,18 @@ public final class V2EventFeed {
     public synchronized boolean poll(SimulationRunsClient v2, User caller, Listener listener) throws ApiException {
         if (cursor == null) {
             startAtHead(v2, caller, listener);
-            if (resyncOwed) {
-                // a resync whose start at the head failed: events between that resync and this head were not read
+            if (resyncOwed || resyncDeferred) {
+                // a resync whose start at the head failed: events between that resync and this head were not read;
+                // or one deferred by the rate limit
                 resyncOwed = false;
-                listener.resync();
+                resync(listener, null);
             }
             return false;
         }
-        boolean resynced = false;
+        if (resyncDeferred) {
+            resync(listener, null);   // done once the interval since the last one has passed
+        }
+        boolean recovered = false;
         for (int pages = 0; pages < MAX_PAGES_PER_POLL; pages++) {
             EventPage page;
             try {
@@ -108,16 +168,14 @@ public final class V2EventFeed {
             } catch (ApiException e) {
                 boolean expired = e.getCode() == 410;
                 boolean invalid = isInvalidCursor(e);
-                if (!(expired || invalid) || resynced) {
+                if (!(expired || invalid) || recovered) {
                     throw e;
                 }
                 Problem problem = SimulationControllerV2Facade.problemOf(e);
                 String head = expired && problem != null ? problem.cursor() : null;
-                lg.warn("events: the event cursor " + (expired ? "expired" : "was refused as invalid")
-                        + "; reading the followed statuses again and continuing from "
-                        + (head == null ? "the head" : "the server's head cursor"));
-                resynced = true;
-                listener.resync();
+                recovered = true;
+                resync(listener, "the event cursor " + (expired ? "expired" : "was refused as invalid")
+                        + "; continuing from " + (head == null ? "the head" : "the server's head cursor"));
                 if (head == null) {
                     // no cursor to continue from: start at the head now, so nothing after it is skipped; if that
                     // fails, the next successful start at the head resyncs once more
@@ -140,6 +198,30 @@ public final class V2EventFeed {
             }
         }
         return true;
+    }
+
+    /**
+     * Asks the listener to resync, unless the last resync was less than {@link #minResyncInterval} ago: then the resync
+     * is deferred to the first poll after the interval.
+     *
+     * @param why what made the resync necessary, for the log; null for a resync owed or deferred earlier
+     */
+    private void resync(Listener listener, String why) {
+        long now = nanoClock.getAsLong();
+        if (lastResyncNanos != null && now - lastResyncNanos < minResyncInterval.toNanos()) {
+            if (!resyncDeferred) {
+                lg.warn("events: " + (why == null ? "a resync is owed" : why) + "; the followed statuses were read again"
+                        + " less than " + minResyncInterval.toSeconds() + " s ago, so they are read again once that has passed");
+            } else if (lg.isDebugEnabled() && why != null) {
+                lg.debug("events: " + why + "; resync still deferred");
+            }
+            resyncDeferred = true;
+            return;
+        }
+        lg.warn("events: " + (why == null ? "a resync is owed" : why) + "; reading the followed statuses again");
+        lastResyncNanos = now;
+        resyncDeferred = false;
+        listener.resync();
     }
 
     /**
