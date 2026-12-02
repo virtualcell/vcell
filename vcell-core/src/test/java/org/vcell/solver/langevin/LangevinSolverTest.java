@@ -59,6 +59,23 @@ public class LangevinSolverTest {
 	}
 
 	@Test
+	public void anUnreadableEstimateNeverFailsTheRun() throws Exception {
+		LangevinSolver solver = createSolver();
+		// a fractional estimate is read and rounded
+		ApplicationMessage progress = solver.getApplicationMessage("progress:45.1%,estimatedTotalTime:120.6s");
+		assertEquals(0.451, progress.getProgress(), 1e-12);
+		assertEquals(121, solver.getEstimatedTotalTimeSec());
+		// an estimate we can't read is ignored: the progress still counts and the last known estimate stays
+		progress = solver.getApplicationMessage("progress:50.0%,estimatedTotalTime:abcs");
+		assertEquals(ApplicationMessage.PROGRESS_MESSAGE, progress.getMessageType());
+		assertEquals(0.5, progress.getProgress(), 1e-12);
+		assertEquals(121, solver.getEstimatedTotalTimeSec());
+		progress = solver.getApplicationMessage("progress:55.0%,estimatedTotalTime:s");
+		assertEquals(0.55, progress.getProgress(), 1e-12);
+		assertEquals(121, solver.getEstimatedTotalTimeSec());
+	}
+
+	@Test
 	public void dataMessage() throws Exception {
 		LangevinSolver solver = createSolver();
 		ApplicationMessage data = solver.getApplicationMessage("data:1.25");

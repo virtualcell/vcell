@@ -73,7 +73,15 @@ public class LangevinSolver extends SimpleCompiledSolver {
 			int estimateIndex = message.indexOf(ESTIMATED_TIME_PREFIX);
 			if (estimateIndex >= 0 && message.endsWith("s")) {		// "s" = seconds, the unit the solver prints
 				String estimateString = message.substring(estimateIndex + ESTIMATED_TIME_PREFIX.length(), message.length() - 1);
-				estimatedTotalTimeSec = Integer.parseInt(estimateString);
+				// the estimate is extra information: a value we can't read (e.g. "120.5s") is ignored, it must never fail the run
+				try {
+					double estimate = Double.parseDouble(estimateString.trim());
+					if (estimate > 0 && estimate < Integer.MAX_VALUE) {
+						estimatedTotalTimeSec = (int) Math.round(estimate);
+					}
+				} catch (NumberFormatException e) {
+					lg.debug("ignoring unreadable estimated time in langevin progress message: " + message);
+				}
 			}
 			// double startTime =
 			// getSimulation().getSolverTaskDescription().getTimeBounds().getStartingTime();
