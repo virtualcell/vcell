@@ -122,6 +122,21 @@ The proposed mesh tables (§2.3), int32 and float64 little-endian, gzip:
 | `fv/1771409053` | 5,918 B | 40,804 raw / **302** gzip | 2,832 / **898** | 7,552 / **1,215** |
 | `fv/956955326` | 26,721 B | 37,044 / **402** | 13,896 / **3,977** | 37,056 / **4,962** |
 
+**Step 1 (#2374): the tables with every column, and at 10⁵.** The table above has the membrane columns the viewer
+needs (`inside`, `outside`, `region`) and area + normal. §2.2's `membrane-elements` also has the four neighbours and
+the centroid. With **all** columns (int32 ×7: inside, outside, region, n0-n3; float64 ×7: area, normal, centroid),
+gzip, measured by `FieldPayloadHarness`:
+
+| Fixture | Elements (volume / membrane) | D5 RPC | volume region | membrane int32 ×7 | membrane float64 ×7 | all tables | ÷ RPC |
+|---|---|---|---|---|---|---|---|
+| `fv/956955326` | 9,261 / 1,158 | 26,721 B | 402 B | 11,687 B | 9,805 B | **21,894 B** | 0.82 |
+| `fv3d_1003` (step 1's 71×71×25, two membranes) | 126,025 / 7,817 | 269,729 B | 3,743 B | 83,560 B | 167,443 B | **254,746 B** | **0.94** |
+
+So **with every column the element tables are about the size of the RPC mesh** (0.94× at 10⁵ elements), not a third
+of it: the "9 KB vs 27 KB" below counted area and normals only. The difference is the neighbours and centroids, which
+a viewer does not use. FM-3's representation is unchanged; its size argument holds only for the columns a caller asks
+for (see the note on FM-3, §8.1).
+
 - **Fixtures are small** (largest 10,201 elements), so the sizes below scale them. One field is `8n` bytes raw; gzip
   took smooth volume fields to **18-25 %** of raw and noisy or membrane fields to **68-95 %**; byte-shuffling before
   gzip saved another 20 % on smooth fields only. JSON text was 1.0-2.3× raw here (short values such as `0.0`) and
@@ -135,9 +150,12 @@ The proposed mesh tables (§2.3), int32 and float64 little-endian, gzip:
 | 5×10⁵ | 101×101×51 | 4 MB | 0.7-3.8 MB | 4-10 MB | ≈ gzip, held twice in the api pod |
 | 10⁷ | 316×316×100 | 80 MB | 14-76 MB | 80-210 MB | ≈ gzip, through shared storage and the api pod's 1000 Mi |
 
-- **Server work is small next to transport.** A stored field costs 0.1-1 ms warm and a few ms cold at fixture size;
+- **Server work is small next to transport.** A stored field costs 0.1-1 ms warm and a few ms cold at fixture size
+  (step 1, 126,025 values: 7 ms cold, 0.4 ms warm stored; 84 ms / 22 ms for a function);
   reading is linear in the field (`DataSet.getData` reads doubles one by one through a `DataInputStream`,
   `DataSet.java:102-111`), so a 10⁷ field is a sequential 80 MB read. The mesh is free once the dataset is cached.
+  **"Cold" here and in step 1's dev measurement is a fresh controller over a local copy, read through the page
+  cache**, not NFS or Isilon: storage latency is not measured until step 9's end-to-end test (§7.4).
 - **What is not measured here:** fields of real size, latency through the api pod and JMS, VTU for finite volume
   (needs Python VTK), and the distribution of mesh sizes in storage. §7.1 step 1 and §7.4 measure them.
 - The equivalence harness must record **failures** too: the MovingBoundary fixture's functions `Size_c0`, `Size_m0`,
@@ -153,8 +171,15 @@ The proposed mesh tables (§2.3), int32 and float64 little-endian, gzip:
   correct the last part: finite volume and Chombo answer D21/D22 for a dataset on secondary storage as on primary;
   finite volume writes its files beside the data (secondary), Chombo into the primary user directory. A finite-volume
   D21 whose Python step fails leaves a partial `.visMesh` behind._
-- **D23 offers post-processing image variables on mesh domains** (step 1, `fv3d_1003`: `projectionZ`, a 71×71 image,
-  listed under a volume and a membrane domain); D22 for it on the membrane fails with an index out of bounds.
+- **D23 offers post-processing image variables on mesh domains** (step 1, `fv3d_1003`: `projectionZ`, a 71×71 image
+  of 5,041 values, listed under the volume domain `ec` and the membrane `Nucleus_cytosol_membrane`). D22 for it **on
+  the volume domain answers 110,800 values without an error** (one per VTU cell of `ec`), which cannot be the image's
+  values: a **silently wrong** answer. On the membrane it throws `Index 6053 out of bounds for length 5041`.
+- **What step 1 records for D22.** Per domain, the first non-mesh variable D23 lists (often a function or a
+  post-processing variable) and the first stored variable (no function expression) when that is another one; each is
+  labelled `function` or `stored`. **Gap:** a domain with no stored variable of its own (`EC` and `subdomain0` in the
+  finite-volume fixtures, where every state variable lives in the other compartment) has only a function recorded, and
+  in `fv3d_1003` the stored variable recorded for `ec` is the post-processing `projectionZ`, not a state variable.
 - **`getSimDataBlock` dereferences before its null check** on Chombo meshes (DSI:2754-2759 before :2761).
 - **`SimulationData.getVariableTypeFromLength` tests CONTOUR first**, and `getDataLength(CONTOUR)` throws
   (`SimulationData.java:2040-2056`, `solvers/CartesianMesh.java:889-890`); it is only a fallback.
@@ -534,7 +559,12 @@ little-endian bytes, the first and last values, NaN counts, and failures as clas
 - **Payload and server-time baseline:** the §1.4 harness as a committed, non-Fast test that prints its table.
 - **Dev counts** (gated, read-only, as the first design's §6.4): from the `.mesh` headers of the same 23-directory
   sample, the distribution of volume and membrane element counts (to set FM-2 and §4.3 on evidence), and counts of
-  Chombo, MovingBoundary, contour-variable and post-processing datasets.
+  Chombo, MovingBoundary, contour-variable and post-processing datasets. _Built in #2374 as
+  `DevFieldDataMeasurementTest`: the distributions count **one mesh per simulation key** (a scan's jobs share it);
+  Smoldyn runs, which also write a `.mesh` but no `.meshmetrics`, are their own family and excluded; each `.mesh` is
+  read only up to its `MembraneElements` count, so contour elements are counted only on request
+  (`VCELL_DEVDB_CONTOURS=1`, a whole-file read); the sample directories are required. Its payload tables time a local
+  copy (page cache), not storage._
 
 ### 7.2 Every endpoint (style §3.1)
 
@@ -598,7 +628,7 @@ blocks step 9 and is brought to the lead architect with the numbers.
 |---|---|---|---|---|
 | FM-1 | Binary format (D-6) | **Arrow IPC stream**, `application/vnd.apache.arrow.stream`, no Arrow buffer compression, HTTP `gzip` | the only candidate meeting every style §2.4 requirement without VCell conventions; spiked in Java and Python (style §2.5); gzip measured 18-25 % on smooth fields | decided (default) |
 | FM-2 | JSON form | same resources by `Accept`; cap **100,000 values**, then `413 too-large` naming Arrow | ≈ 2 MB of JSON; covers every 2D field and the field viewer's small runs; revisit with step 1's distribution | decided (default) |
-| FM-3 | Mesh representation (D-7) | VCell DTO: `Mesh` JSON (structure, regions) + per-element tables (Arrow/JSON); `meshId` per P-2 | the raw grid + region labels the settled viewer design consumes; smaller than the RPC mesh on the fixtures once gzipped (9 KB vs 27 KB for the 3D one, §1.4) and far smaller than explicit points and cells; rebuilds `CartesianMesh` exactly for the desktop. _Extended by the hosted viewer design's HV-5 (decided with this one): an additive `unstructured` `MeshKind` for body-fitted meshes_ | decided (default) |
+| FM-3 | Mesh representation (D-7) | VCell DTO: `Mesh` JSON (structure, regions) + per-element tables (Arrow/JSON); `meshId` per P-2 | the raw grid + region labels the settled viewer design consumes; smaller than the RPC mesh on the fixtures once gzipped (9 KB vs 27 KB for the 3D one, §1.4) and far smaller than explicit points and cells; rebuilds `CartesianMesh` exactly for the desktop. _Note from step 1 (#2374): "9 KB vs 27 KB" counted area and normals only; with every `membrane-elements` column the gzipped tables are 0.82× the RPC mesh at 10⁴ and **0.94× at 10⁵ elements** (§1.4). Step 5 must not rely on the size argument for the full tables: **recommended, `?columns=` defaults to what the caller asks for** (a viewer asks for `inside,outside,region`; the desktop facade asks for all to rebuild `CartesianMesh`), rather than all columns by default._ _Extended by the hosted viewer design's HV-5 (decided with this one): an additive `unstructured` `MeshKind` for body-fitted meshes_ | decided (default) |
 | FM-4 | Time addressing | `timeIndex` only | integers make cacheable URLs; doubles round-trip only by luck; the server already matches times exactly | decided (default) |
 | FM-5 | Values outside a variable's domain | **missing** (`null` / validity bit) in v2, per style §2.3 rule 1; the desktop mapper fills **0.0**, which is what finite volume stores for state variables | style §2.3 names "outside the variable's domain" as missing; 0.0 keeps the desktop bit-identical for state variables; functions differ only outside their domain, where the desktop viewer does not use them (to confirm in step 9) | decided (default) |
 | FM-6 | Element positions | `elementCenters: nodes`, `origin + i·extent/(N-1)`, as `CartesianMesh.getCoordinate` and the solver | one stated convention; the VTU's `extent/N` boxes are a display choice of that path | decided (default) |
