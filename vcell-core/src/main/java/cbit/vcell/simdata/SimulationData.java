@@ -480,7 +480,9 @@ public SymbolTableEntry getEntry(String identifier) {
 }
 
 
-public AnnotatedFunction getFunction(OutputContext outputContext,String identifier) {
+// synchronized: both rebuild the shared function lists (docs/api-v2-field-values-mesh-design.md step 4: concurrent
+// v2 reads of one dataset lost functions without it)
+public synchronized AnnotatedFunction getFunction(OutputContext outputContext,String identifier) {
 	try {
 		getFunctionDataIdentifiers(outputContext);
 	} catch (Exception ex) {
@@ -520,7 +522,7 @@ private void getFunctionDataIdentifiers(OutputContext outputContext) throws Data
 
 
 
-public AnnotatedFunction[] getFunctions(OutputContext outputContext) {
+public synchronized AnnotatedFunction[] getFunctions(OutputContext outputContext) {
 	try {
 		getFunctionDataIdentifiers(outputContext);
 	} catch (Exception ex) {
