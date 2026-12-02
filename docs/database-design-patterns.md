@@ -852,6 +852,27 @@ characters (other than tab and line breaks), at most 3,000 bytes of UTF-8, so it
 A replace is an `UPDATE` of the site's row, or an `INSERT` when there is none; two concurrent first inserts for one site
 are refused by the unique index, which fails the second request.
 
+### Access tokens (vc_apiaccesstoken)
+
+`vc_apiaccesstoken` (`ApiAccessTokenTable`, `UserDbDriver`) holds the legacy API's tokens (`/api/v0`). The legacy API
+accepts a token only if it finds its row (`UserDbDriver.getApiAccessToken`) and its JWT verifies, and refuses it once
+the row's `expireDate` has passed or its `status` is `invalidated`. vcell-rest writes a row per call of
+`POST /api/v1/users/bearerToken` (a signed-in user).
+
+- **The guest account shares one token.** `POST /api/v1/users/guestBearerToken` (every "Login as Guest" desktop) no
+  longer writes a row per call. vcell-rest's `GuestTokenService` keeps the current guest token in memory and hands it
+  out while it has more than a day left; on a miss it reuses the newest stored guest token that is not invalidated
+  and expires between a day and 7 days (plus an hour) from now (`UserDbDriver.getReusableApiAccessToken`, a `SELECT`
+  with bound values, newest `expireDate` first, one row), and only if there is none writes a new 7-day row, at most
+  one a minute per process. So pods and restarts share a token, and the table gets about one guest row a week per
+  site. A guest token found in the table but signed with another key (prod's, on dev) is not reused. Tests:
+  `GuestTokenReuseSqlTest` (`Oracle_IT`, Oracle and PostgreSQL), `GuestTokenServiceTest`, `UsersApiTest`.
+- **No DDL, nothing deleted.** Existing guest rows (30-day tokens from earlier releases, and those prod's release
+  still writes) stay; a 30-day row becomes reusable only in its last 7 days. There is no index on `userRef`, so the
+  lookup reads the table, once per process per renewal or restart, not per call.
+- **The shared guest token is never invalidated by a logout.** The v0 cookie logout
+  (`VCellCookieAuthenticator.logout`) invalidates the session's token except the guest's, which other desktops hold.
+
 ## Shared-database DDL log
 
 Every DDL statement for the shared Oracle database, in the order it is to be applied (rule 4 above). Each entry

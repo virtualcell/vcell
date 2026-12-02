@@ -661,6 +661,40 @@ public ApiAccessToken getApiAccessToken(Connection con, DatabaseSyntax dbSyntax,
 	return apiAccessToken;
 }
 
+/**
+ * The newest access token of {@code user} for {@code apiClientKey} that is not invalidated and expires after
+ * {@code expiresAfter} and no later than {@code expiresNoLaterThan}, or null. Used to hand out one shared guest token
+ * instead of a new row per call. Read only; the values are bound.
+ */
+public ApiAccessToken getReusableApiAccessToken(Connection con, DatabaseSyntax dbSyntax, KeyValue apiClientKey, User user,
+		Date expiresAfter, Date expiresNoLaterThan) throws SQLException, DataAccessException {
+	ApiAccessTokenTable tokenTable = ApiAccessTokenTable.table;
+	String sql = "SELECT " + userTable.userid.getUnqualifiedColName() + ", " + tokenTable.getTableName() + ".*" +
+			" FROM " + userTable.getTableName() + ", " + tokenTable.getTableName() +
+			" WHERE " + userTable.id.getQualifiedColName() + " = " + tokenTable.userref.getQualifiedColName() +
+			" AND " + tokenTable.userref.getQualifiedColName() + " = ?" +
+			" AND " + tokenTable.clientRef.getQualifiedColName() + " = ?" +
+			" AND (" + tokenTable.status.getQualifiedColName() + " IS NULL OR " + tokenTable.status.getQualifiedColName() + " = ?)" +
+			" AND " + tokenTable.expireDate.getQualifiedColName() + " > ?" +
+			" AND " + tokenTable.expireDate.getQualifiedColName() + " <= ?" +
+			" ORDER BY " + tokenTable.expireDate.getQualifiedColName() + " DESC, " + tokenTable.id.getQualifiedColName() + " DESC";
+	try (PreparedStatement pstmt = con.prepareStatement(sql)) {
+		pstmt.setMaxRows(1);
+		DbDriver.bindParameters(pstmt,
+				Long.parseLong(user.getID().toString()),
+				Long.parseLong(apiClientKey.toString()),
+				AccessTokenStatus.created.getDatabaseString(),
+				new Timestamp(expiresAfter.getTime()),
+				new Timestamp(expiresNoLaterThan.getTime()));
+		try (ResultSet rset = pstmt.executeQuery()) {
+			if (rset.next()) {
+				return tokenTable.getApiAccessToken(rset, dbSyntax);
+			}
+		}
+	}
+	return null;
+}
+
 public ApiClient getApiClient(Connection con, String clientId) throws SQLException, DataAccessException {
 	Statement stmt;
 	String sql;

@@ -945,6 +945,32 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
     }
 
 
+    /**
+     * The newest token of {@code user} for {@code apiClientKey}, not invalidated, expiring in
+     * ({@code expiresAfter}, {@code expiresNoLaterThan}], or null ({@link UserDbDriver#getReusableApiAccessToken}).
+     */
+    public ApiAccessToken getReusableApiAccessToken(KeyValue apiClientKey, User user, Date expiresAfter, Date expiresNoLaterThan,
+                                                    boolean bEnableRetry) throws SQLException, DataAccessException{
+
+        Object lock = new Object();
+        Connection con = conFactory.getConnection(lock);
+        try {
+            return userDB.getReusableApiAccessToken(con, conFactory.getDatabaseSyntax(), apiClientKey, user, expiresAfter, expiresNoLaterThan);
+        } catch(Throwable e){
+            lg.error("failure in getReusableApiAccessToken()", e);
+            if(bEnableRetry && isBadConnection(con)){
+                conFactory.failed(con, lock);
+                return getReusableApiAccessToken(apiClientKey, user, expiresAfter, expiresNoLaterThan, false);
+            } else {
+                handle_DataAccessException_SQLException(e);
+                return null; // never gets here;
+            }
+        } finally {
+            conFactory.release(con, lock);
+        }
+    }
+
+
     public ApiAccessToken getApiAccessToken(String accessToken, boolean bEnableRetry) throws SQLException, DataAccessException{
 
         Object lock = new Object();
