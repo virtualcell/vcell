@@ -246,8 +246,9 @@ public class UserPreferences {
         savedNotLoaded = false;
         changedSinceFailedLoad.clear();
         notSavedNotice = null;
-        // reset to defaults
+        // reset to defaults: both kinds, so a previous session's (another user's) choices are never kept or saved
         warningHash.clear();
+        genericHash.clear();
         // apply saved choices
         for(int i = 0; savedPreferences != null && i < savedPreferences.length; i++){
             // an entry this version cannot read (a hand-edited local file, say) is left out: its default stays, and
@@ -293,28 +294,40 @@ public class UserPreferences {
      * first and the user's changes merged onto them (which are then what is held); if they still cannot be read,
      * nothing is saved (the defaults plus a change would replace them) and the user is told, once.
      */
-    synchronized Preference[] choicesToSave(){
-        if(!savedNotLoaded){
-            return getUserChoices();
+    Preference[] choicesToSave(){
+        synchronized(this){
+            if(!savedNotLoaded){
+                return getUserChoices();
+            }
         }
+        // the read is a network call: outside the monitor, so a change made meanwhile (on the EDT) never waits for it
         Preference[] saved;
         try {
             saved = clientServerManager.getDocumentManager().getPreferences();
         } catch(Exception e){
             lg.warn("preferences: not saving a change, because the saved preferences still cannot be read: " + e.getMessage());
-            Consumer<String> notice = notSavedNotice;
-            notSavedNotice = null;
+            Consumer<String> notice;
+            synchronized(this){
+                notice = notSavedNotice;
+                notSavedNotice = null;
+            }
             if(notice != null){
                 notice.accept(CHANGE_NOT_SAVED_MESSAGE);
             }
             return null;
         }
-        Map<String, Preference> changes = new LinkedHashMap<>(changedSinceFailedLoad);
-        resetFromSaved(saved);
-        for(Preference p : changes.values()){
-            (p.getKey().startsWith(UserPreferences.WARN) ? warningHash : genericHash).put(p.getKey(), p);
+        synchronized(this){
+            if(savedNotLoaded){
+                // every change since the failed read, those made during the read included, onto the saved choices
+                Map<String, Preference> changes = new LinkedHashMap<>(changedSinceFailedLoad);
+                resetFromSaved(saved);
+                for(Preference p : changes.values()){
+                    (p.getKey().startsWith(UserPreferences.WARN) ? warningHash : genericHash).put(p.getKey(), p);
+                }
+            }
+            // else another save merged them meanwhile, and what is held is the saved choices and every change
+            return getUserChoices();
         }
-        return getUserChoices();
     }
 
     /**
@@ -344,10 +357,17 @@ public class UserPreferences {
     private void setGenPref(int prefType, Preference newPreference){
 
         try {
-            Preference oldPreference = (Preference) genericHash.get(UserPreferences.GEN_PREF + prefType);
-            if(oldPreference == null || !oldPreference.compareEqual(newPreference)){
-                genericHash.put(UserPreferences.GEN_PREF + prefType, newPreference);
-                changed(newPreference);
+            boolean isChange;
+            synchronized(this){
+                // the choice and its bookkeeping together, so a merge never sees one without the other
+                Preference oldPreference = (Preference) genericHash.get(UserPreferences.GEN_PREF + prefType);
+                isChange = oldPreference == null || !oldPreference.compareEqual(newPreference);
+                if(isChange){
+                    genericHash.put(UserPreferences.GEN_PREF + prefType, newPreference);
+                    changed(newPreference);
+                }
+            }
+            if(isChange){
                 saveToDatabase();
                 System.out.println("Resetting user preference: " + newPreference.getKey() + "=" + newPreference.getValue());
             }
@@ -375,10 +395,17 @@ public class UserPreferences {
     private void setShowWarning(int warningType, Preference newPreference){
 
         try {
-            Preference oldPreference = (Preference) warningHash.get(UserPreferences.WARN + warningType);
-            if(oldPreference == null || !newPreference.compareEqual(oldPreference)){
-                warningHash.put(UserPreferences.WARN + warningType, newPreference);
-                changed(newPreference);
+            boolean isChange;
+            synchronized(this){
+                // the choice and its bookkeeping together, so a merge never sees one without the other
+                Preference oldPreference = (Preference) warningHash.get(UserPreferences.WARN + warningType);
+                isChange = oldPreference == null || !newPreference.compareEqual(oldPreference);
+                if(isChange){
+                    warningHash.put(UserPreferences.WARN + warningType, newPreference);
+                    changed(newPreference);
+                }
+            }
+            if(isChange){
                 saveToDatabase();
             }
         } catch(ArrayIndexOutOfBoundsException e){
