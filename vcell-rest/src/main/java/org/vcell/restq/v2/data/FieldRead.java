@@ -8,6 +8,7 @@ import org.vcell.api.dto.data.ResultsFormat;
 import org.vcell.api.dto.data.VariableKind;
 import org.vcell.api.mapping.arrow.ArrowStream;
 import org.vcell.api.mapping.data.FieldValuesMapper;
+import org.vcell.restq.v2.problems.ServiceUnavailableException;
 
 /**
  * The values of one variable at one saved time, read by {@link FieldReader} for one response
@@ -137,10 +138,21 @@ public final class FieldRead implements AutoCloseable {
 
     /**
      * The JSON form (FM-2); the endpoint closes this read when the response completes. Building it counts as the
-     * response's writing having started ({@code unwritten-timeout} no longer applies).
+     * response's writing having started ({@code unwritten-timeout} no longer applies). Built once, as the Arrow form is
+     * written once.
+     *
+     * @throws ServiceUnavailableException the reservation was released first (a deadline passed): nothing has been sent,
+     *                                     so the client may retry
+     * @throws IllegalStateException       this read's response was already built or written
      */
     public FieldValues toDto() {
-        reservation.start();
+        if (!reservation.start()) {
+            if (reservation.isClosed()) {
+                throw new ServiceUnavailableException("The server released this read's memory before answering. Try again.",
+                        reservation.retryAfterSeconds(), null);
+            }
+            throw new IllegalStateException("this field's response was already built or written");
+        }
         return FieldValuesMapper.toDto(variable, kind, domain, timeIndex, time, meshId, subdomain, valuesVersion,
                 values, missing);
     }

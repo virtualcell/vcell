@@ -114,6 +114,23 @@ public class ByteReservationsTest {
         assertEquals(0, b.reservedBytes());
     }
 
+    /**
+     * The sweep decides under the reservation's lock: a response that started writing after the sweep looked at it, but
+     * before it expired it, is judged by its write deadline (the race: overdue read, then start, then expire).
+     */
+    @Test
+    public void aResponseThatHasJustStartedIsNeverExpiredByTheUnwrittenTimeout() {
+        ByteReservations b = new ByteReservations(1000, Duration.ofMinutes(5), Duration.ofSeconds(60), 10);
+        ByteReservations.Reservation r = b.open("starting");
+        r.resize(100);
+        long pastUnwritten = System.nanoTime() + Duration.ofSeconds(61).toNanos();
+        assertTrue(r.start());   // the writer starts between the sweep's look and its expiry
+        assertFalse(r.expire(pastUnwritten), "started: only the write deadline applies");
+        assertFalse(r.isClosed());
+        assertTrue(r.expire(System.nanoTime() + Duration.ofMinutes(5).toNanos() + 1), "control: the write deadline does");
+        assertEquals(0, b.reservedBytes());
+    }
+
     @Test
     public void theUnwrittenTimeoutIsAtMostTheWriteDeadline() {
         assertThrows(IllegalArgumentException.class,

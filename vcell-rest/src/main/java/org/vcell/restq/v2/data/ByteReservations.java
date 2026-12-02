@@ -35,7 +35,7 @@ import org.vcell.restq.v2.problems.ServiceUnavailableException;
  * </ul>
  * An expired reservation runs its expiry hooks (an endpoint registers one that closes the connection), and its stream
  * stops before its next batch. A worker still reading when its request has given up (a stalled storage read) finds its
- * reservation closed: it cannot grow it, and does not cache what it read. Until that read finishes, the memory it
+ * reservation closed: it cannot grow it, though what it read is still cached (within the cache's budget) for the retry. Until that read finishes, the memory it
  * allocates is held by a thread nobody waits for and is <b>not counted</b>: a stalled read cannot be interrupted
  * (see {@link DataStorageWorkers}).
  */
@@ -124,7 +124,7 @@ public final class ByteReservations {
     int expireOverdue(long now) {
         int n = 0;
         for (Reservation r : open) {
-            if (r.overdue(now) && r.expire()) {
+            if (r.expire(now)) {
                 n++;
             }
         }
@@ -206,6 +206,11 @@ public final class ByteReservations {
             return true;
         }
 
+        /** The {@code Retry-After} of a {@code 503} about this reservation. */
+        public int retryAfterSeconds() {
+            return retryAfterSeconds;
+        }
+
         /** The bytes held. */
         public synchronized long bytes() {
             return bytes;
@@ -245,15 +250,20 @@ public final class ByteReservations {
             return closed;
         }
 
-        private synchronized boolean overdue(long now) {
+        // guarded by this: expire decides and acts under one acquisition
+        private boolean overdue(long now) {
             return now - deadline >= 0 || (!started && now - startBy >= 0);
         }
 
-        private boolean expire() {
+        /**
+         * Expires the reservation if it is overdue at {@code now}, deciding under the same lock {@link #start} takes, so
+         * a response that has just started writing is judged by its write deadline, never by the unwritten one.
+         */
+        boolean expire(long now) {
             long held;
             boolean wasStarted;
             synchronized (this) {
-                if (closed) {
+                if (closed || !overdue(now)) {
                     return false;
                 }
                 held = bytes;

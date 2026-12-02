@@ -658,13 +658,14 @@ public class FieldReaderTest {
         assertEquals(0, r.reservations.reservedBytes(), "the request released the stalled read's reservation");
         storageAnswers.countDown();
         assertTrue(readDone.await(5, TimeUnit.SECONDS));
-        // the abandoned read finished: what it read was reserved by nobody, so it was not cached
+        // the abandoned read finished: what it read is cached (within the cache's budget), so the client's retry is
+        // answered without waiting on slow storage again
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (r.workers.busy() > 0 && System.nanoTime() < deadline) Thread.sleep(10);
-        assertEquals(0, r.reader.cachedFields(), "an abandoned read is not cached");
-        r.storage = r.simulationStorage;
+        assertEquals(1, r.reader.cachedFields(), "an abandoned read is cached");
+        r.storage = new NoBlockReads(r.simulationStorage);
         try (FieldRead again = r.read(v, 0, null, Form.ARROW)) {
-            assertFalse(again.fromCache(), "the next request reads storage again");
+            assertTrue(again.fromCache(), "the retry is answered from the cache, without touching the block again");
         }
         assertEquals(0, r.reservations.reservedBytes());
         assertEquals(0, r.reservations.openCount());
@@ -720,6 +721,47 @@ public class FieldReaderTest {
         writer.join(10_000);
         assertTrue(written.released(), "released when its stream ended");
         assertEquals(0, r.reservations.reservedBytes());
+    }
+
+    @Test
+    public void theJsonFormIsBuiltOnceAndNotAfterItsReservationWasReleased() throws Exception {
+        Rig r = rig(FV_2D);
+        String v = volumeVariableWithDomain(r.info()).name();
+        FieldRead once = r.read(v, 0, null, Form.JSON);
+        assertEquals(10_201, once.toDto().values().size());
+        assertThrows(IllegalStateException.class, once::toDto, "a second use is refused");
+        once.close();
+
+        FieldRead expired = r.read(v, 1, null, Form.JSON);
+        assertEquals(1, r.reservations.expireOverdue(System.nanoTime() + ByteReservations.DEFAULT_UNWRITTEN_TIMEOUT.toNanos() + 1));
+        ServiceUnavailableException e = assertThrows(ServiceUnavailableException.class, expired::toDto,
+                "a JSON body built after its memory was released is refused, like the Arrow form");
+        assertEquals(SimulationDataStore.FIELD_RETRY_AFTER_SECONDS, e.retryAfterSeconds());
+        assertEquals(0, r.reservations.reservedBytes());
+    }
+
+    /**
+     * A field-data function: {@code vcField(...)} has only literal arguments, so {@code getSymbols} does not list it, and
+     * each distinct call is one resampled mesh-sized array during evaluation, reserved as a volume block. Not evaluated
+     * here: no repository fixture has field data its functions could read (field data are resolved through the database
+     * and stored as a dataset of their own), so this checks the reservation, not the evaluation.
+     */
+    @Test
+    public void eachFieldDataCallIsReservedAsOneMeshSizedArray() throws Exception {
+        Rig r = rig(FV_2D);
+        DatasetInfo info = r.info();
+        CartesianMesh mesh = r.storage.mesh(r.id());
+        String stored = volumeVariableWithDomain(info).name();
+        String expression = "vcField('fd1','v',0.0,'Volume') + 2 * vcField('fd1','v',0.0,'Volume') + vcField('fd2','w',0.0,'Volume') + " + stored;
+        assertEquals(List.of(stored), List.of(new cbit.vcell.parser.Expression(expression).getSymbols()),
+                "getSymbols does not see the field-data calls");
+        List<DatasetVariable> variables = new ArrayList<>(info.variables());
+        variables.add(new DatasetVariable("withFieldData", "withFieldData", VariableKind.VOLUME, null, true, false, expression, null, null));
+        DatasetInfo withField = new DatasetInfo(info.simulationId(), info.jobIndex(), info.dataSimulationId(), info.resultsVersion(),
+                info.resultsFinal(), info.format(), info.times(), variables, info.outputs(), info.dimension(), info.origin(),
+                info.extent(), info.lengthUnit(), info.meshes());
+        long[] sizes = FieldReader.argumentSizes(withField, variables.get(variables.size() - 1), mesh, 10_201);
+        assertArrayEquals(new long[]{10_201, 10_201, 10_201}, sizes, "two distinct field-data calls and one stored variable");
     }
 
     @Test

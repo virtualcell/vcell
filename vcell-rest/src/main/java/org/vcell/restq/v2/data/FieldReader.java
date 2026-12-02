@@ -31,7 +31,6 @@ import org.vcell.api.mapping.data.FieldValuesMapper;
 import org.vcell.api.mapping.data.MeshMapper;
 import org.vcell.restq.v2.arrow.BulkRepresentations;
 import org.vcell.restq.v2.problems.ProblemException;
-import org.vcell.restq.v2.problems.ServiceUnavailableException;
 import org.vcell.util.DataAccessException;
 
 /**
@@ -72,7 +71,8 @@ import org.vcell.util.DataAccessException;
  * mask ({@code FieldValuesMapper.outsideDomain} reads the region of each element from the mesh).
  *
  * <p><b>A read its request gave up on</b> (the worker timeout) goes on until storage answers, as a stalled read cannot
- * be interrupted ({@link DataStorageWorkers}); its memory is not counted from then on, and what it read is not cached.
+ * be interrupted ({@link DataStorageWorkers}); its memory is not counted from then on. What it read is still cached, within the cache's own budget, so the client's
+ * retry is answered from the cache instead of waiting on slow storage again.
  */
 public final class FieldReader {
 
@@ -92,16 +92,6 @@ public final class FieldReader {
     @FunctionalInterface
     public interface InfoSource {
         DatasetInfo info(ResolvedDataset dataset) throws DataAccessException;
-    }
-
-    /**
-     * A read that finished after its request gave up: its result is not cached, and a concurrent request waiting for
-     * the same field answers {@code 503} with {@code Retry-After} (its retry finds storage answering again).
-     */
-    static final class AbandonedReadException extends ServiceUnavailableException {
-        AbandonedReadException(int retryAfterSeconds) {
-            super("The read of this field took too long. Try again later.", retryAfterSeconds, null);
-        }
     }
 
     /** A cache entry: a whole field's values, masked. Never changed once cached. */
@@ -239,15 +229,9 @@ public final class FieldReader {
             reservation.resize(reservedBytes(n, sub ? selected : n, sub, form));
         } else {
             reservation.resize(reservedBytes(whole, selected, sub, form) + evaluationBytes(arguments));
-            Callable<CachedField> load = () -> {
-                CachedField loaded = load(store, id, v, time, mesh, info.format(), whole);
-                if (reservation.isClosed()) {
-                    // the request gave up (the worker timeout) while this read went on: what it read is not cached,
-                    // as nothing reserved it, and concurrent waiters for the same field are told to retry
-                    throw new AbandonedReadException(reservations.retryAfterSeconds());
-                }
-                return loaded;
-            };
+            // a read its request gave up on (the worker timeout) still caches what it read, within the cache's own
+            // budget: the client's retry is then answered from the cache instead of waiting on slow storage again
+            Callable<CachedField> load = () -> load(store, id, v, time, mesh, info.format(), whole);
             if (cacheable) {
                 field = cached(key, load);
             } else {
@@ -356,19 +340,27 @@ public final class FieldReader {
      * block for a membrane function of a volume variable). Time and space ({@code t, x, y, z}) hold nothing. A size the
      * mesh does not give before the read (Chombo and moving boundary non-volume kinds) is taken as the field's own, or
      * 0 when that is not known either. An expression that cannot be parsed is taken as one argument of the field's size.
+     *
+     * <p>A field-data function, {@code vcField('name', 'variable', time, 'Volume')}, has only literal arguments, so
+     * {@code getSymbols} does not list it; evaluation replaces each distinct call by the field data resampled to the
+     * mesh ({@code fieldFunctionSubstitution}), so each is one more array, counted at the volume grid's size.
      */
     static long[] argumentSizes(DatasetInfo info, DatasetVariable function, CartesianMesh mesh, int whole) {
         java.util.Set<String> symbols = new java.util.LinkedHashSet<>();
+        List<Object> fieldData = new java.util.ArrayList<>();
         try {
             cbit.vcell.math.VariableType.VariableDomain domain =
                     org.vcell.api.mapping.data.DatasetVariableMapper.toVariableType(function.kind()).getVariableDomain();
-            collectArguments(info, function, domain, symbols, new java.util.HashSet<>());
+            collectArguments(info, function, domain, symbols, fieldData, new java.util.HashSet<>());
         } catch (cbit.vcell.parser.ExpressionException | RuntimeException e) {
             return new long[]{Math.max(whole, 0)};
         }
         long volume = Math.max(expectedValues(mesh, VariableKind.VOLUME), 0);
-        long[] sizes = new long[symbols.size()];
+        long[] sizes = new long[symbols.size() + fieldData.size()];
         int i = 0;
+        for (Object ignored : fieldData) {
+            sizes[i++] = Math.max(volume, Math.max(whole, 0));
+        }
         for (String symbol : symbols) {
             DatasetVariable v = FieldValuesMapper.variableOf(info, symbol);
             String base = baseOfInsideOutside(symbol);
@@ -399,12 +391,19 @@ public final class FieldReader {
      */
     private static void collectArguments(DatasetInfo info, DatasetVariable function,
                                          cbit.vcell.math.VariableType.VariableDomain domain, java.util.Set<String> symbols,
-                                         java.util.Set<String> expanding) throws cbit.vcell.parser.ExpressionException {
+                                         List<Object> fieldData, java.util.Set<String> expanding)
+            throws cbit.vcell.parser.ExpressionException {
         if (function.expression() == null || !expanding.add(function.name())) {
             return;   // a cycle cannot be evaluated anyway
         }
         cbit.vcell.parser.Expression exp = cbit.vcell.solver.SolverUtilities.substituteSizeAndNormalFunctions(
                 new cbit.vcell.parser.Expression(function.expression()), domain);
+        cbit.vcell.field.FieldFunctionArguments[] fieldCalls = cbit.vcell.field.FieldUtilities.getFieldFunctionArguments(exp);
+        for (cbit.vcell.field.FieldFunctionArguments call : fieldCalls == null ? new cbit.vcell.field.FieldFunctionArguments[0] : fieldCalls) {
+            if (!fieldData.contains(call)) {
+                fieldData.add(call);   // distinct calls, as FieldFunctionArguments compares them
+            }
+        }
         String[] names = exp.getSymbols();
         for (String name : names == null ? new String[0] : names) {
             if (SPACE_AND_TIME.contains(name)) {
@@ -412,7 +411,7 @@ public final class FieldReader {
             }
             DatasetVariable v = FieldValuesMapper.variableOf(info, name);
             if (v != null && v.function()) {
-                collectArguments(info, v, domain, symbols, expanding);
+                collectArguments(info, v, domain, symbols, fieldData, expanding);
             } else {
                 symbols.add(name);
             }
