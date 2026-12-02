@@ -275,6 +275,40 @@ public class DocumentSimulationStatusPreloadTest {
         assertEquals(List.of("biomodel 5", "by key [101]"), controller.calls, "not read again one by one at once");
     }
 
+    /**
+     * Re-review of #2390, round 5, 2: a job event for a simulation whose status could not be read a moment ago does not
+     * read it on the event thread (a hung status endpoint would stall the event poll), nor applies itself to the
+     * remembered unavailable status; outside that window the status is read and the event applied, as before.
+     */
+    @Test
+    public void aJobEventDuringTheUnavailableWindowDoesNotReadOnTheEventThread() throws Exception {
+        KeyValue key = new KeyValue("101");
+        controller.byKey.put(key, null);
+        ClientDocumentManager dm = documentManager();
+        controller.oneFailure = new DataAccessException("Reading the status failed: no answer");
+        org.junit.jupiter.api.Assertions.assertThrows(DataAccessException.class, () -> cached(dm, "101"));
+        controller.oneFailure = null;
+        controller.calls.clear();
+
+        dm.updateServerSimulationStatusFromJobEvent(runningEvent(key));
+        assertEquals(List.of(), controller.calls, "no read on the event thread");
+        assertTrue(cached(dm, "101").isStatusUnavailable(), "not applied to the remembered unavailable status");
+
+        nanos.addAndGet(java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(ClientDocumentManager.UNAVAILABLE_REREAD_MILLIS));
+        dm.updateServerSimulationStatusFromJobEvent(runningEvent(key));
+        assertEquals(List.of("one 101"), controller.calls, "after the window: read, then applied");
+        assertTrue(cached(dm, "101").isRunning());
+    }
+
+    private static cbit.rmi.event.SimulationJobStatusEvent runningEvent(KeyValue key) {
+        cbit.vcell.server.SimulationJobStatus job = new cbit.vcell.server.SimulationJobStatus(
+                org.vcell.util.document.VCellServerID.getServerID("REL"), new VCSimulationIdentifier(key, OWNER), 0, new Date(),
+                cbit.vcell.server.SimulationJobStatus.SchedulerStatus.RUNNING, 32,
+                cbit.vcell.solver.server.SimulationMessage.MESSAGE_JOB_RUNNING_UNKNOWN, null, null);
+        return new cbit.rmi.event.SimulationJobStatusEvent(DocumentSimulationStatusPreloadTest.class,
+                cbit.vcell.solver.Simulation.createSimulationID(key), job, null, null, OWNER.getName());
+    }
+
     @Test
     public void aMathModelUsesItsOwnView() {
         SimulationInfo a = sim("101", null);

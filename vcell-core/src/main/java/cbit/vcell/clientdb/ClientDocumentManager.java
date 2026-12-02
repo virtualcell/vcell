@@ -3093,9 +3093,15 @@ public void substituteFieldFuncNames(VCDocument vcDocument,VersionableTypeVersio
 public void updateServerSimulationStatusFromJobEvent(SimulationJobStatusEvent jobEvent) throws DataAccessException {
 	// read the status first if it is not cached (a server call, so outside the cache's per-key lock), then apply the
 	// event to whatever is cached by then, atomically, so a concurrent update of the same simulation is not lost
-	// a remembered unavailable status is not what an event applies to (a parameter scan's event would make a one-job
-	// status): the server's status is read first, then the event applied to it
-	recentlyUnavailable.remove(jobEvent.getVCSimulationIdentifier().getSimulationKey());
+	KeyValue simKey = jobEvent.getVCSimulationIdentifier().getSimulationKey();
+	if (!simulationStatusHash.contains(simKey) && recentlyUnavailable(simKey) != null){
+		// its status could not be read a moment ago: no blocking read here, on the shared event-poll thread (a hung
+		// status endpoint and a parameter scan's stream of events would stall every event). The event is not applied
+		// to the remembered unavailable status either (a scan's event would make a one-job status): it is left to the
+		// controller's follow of the simulation, which reads it over v2 at its back-off and delivers it
+		if (lg.isDebugEnabled()) lg.debug("job event for " + simKey + " skipped: its status could not be read a moment ago");
+		return;
+	}
 	getServerSimulationStatus(jobEvent.getVCSimulationIdentifier());
 	simulationStatusHash.update(jobEvent.getVCSimulationIdentifier().getSimulationKey(), cached -> SimulationStatus.updateFromJobEvent(cached, jobEvent));
 }
