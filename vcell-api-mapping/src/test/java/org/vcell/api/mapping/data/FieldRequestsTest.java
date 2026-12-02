@@ -90,6 +90,37 @@ public class FieldRequestsTest {
         assertEquals(FieldValuesMapper.UNKNOWN_NAME, code(FieldValuesMapper.validateSubdomain(mesh, VariableKind.VOLUME, "nowhere")));
     }
 
+    /**
+     * The masking holds nothing per element beyond the mask itself (the data store reserves the mask, not temporaries):
+     * measured as the thread's allocation. Negative control: the per-element region array the masking used to build is
+     * caught by the same measurement.
+     */
+    @Test
+    public void maskingAllocatesNoPerElementTemporaries() throws Exception {
+        DataFixtures.Server s = DataFixtures.install(DataFixtures.FV_2D_101, root);
+        CartesianMesh mesh = s.controller().getMesh(s.id());
+        String compartment = CartesianMeshFactory.subdomainInfo(mesh).getCompartmentSubdomainInfos()[0].getName();
+        int n = mesh.getISize().getXYZ();
+        com.sun.management.ThreadMXBean threads = (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
+        long tid = Thread.currentThread().getId();
+        for (int warm = 0; warm < 3; warm++) {
+            FieldValuesMapper.outsideDomain(mesh, VariableKind.VOLUME, compartment);
+            FieldValuesMapper.countOf(mesh, VariableKind.VOLUME, compartment);
+        }
+        long before = threads.getThreadAllocatedBytes(tid);
+        BitSet mask = FieldValuesMapper.outsideDomain(mesh, VariableKind.VOLUME, compartment);
+        int count = FieldValuesMapper.countOf(mesh, VariableKind.VOLUME, compartment);
+        long masking = threads.getThreadAllocatedBytes(tid) - before;
+        assertTrue(mask.cardinality() > 0 && count > 0);
+        assertTrue(masking < n / 2, n + " elements: the mask and count allocated " + masking + " bytes");
+
+        before = threads.getThreadAllocatedBytes(tid);
+        int[] regions = CartesianMeshFactory.volumeElementRegions(mesh);
+        long perElement = threads.getThreadAllocatedBytes(tid) - before;
+        assertEquals(n, regions.length);
+        assertTrue(perElement >= 4L * n, "negative control: a per-element array is measured (" + perElement + " bytes)");
+    }
+
     @Test
     public void theArrowFormCarriesTheValuesTheMissingBitsTheRowCountAndTheMetadata() throws Exception {
         double[] values = {1.5, Double.NaN, 0.0, Double.POSITIVE_INFINITY, 7.0};

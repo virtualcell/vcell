@@ -96,21 +96,19 @@ public final class FieldValuesMapper {
      *                                  non-spatial, point, undetermined), or a domain the mesh does not have
      */
     public static BitSet outsideDomain(CartesianMesh mesh, VariableKind kind, String domain) {
-        String[] names = elementDomains(mesh, kind);
-        BitSet outside = new BitSet(names == null ? 0 : names.length);
-        if (domain == null || names == null) {
+        Elements elements = elements(mesh, kind);
+        BitSet outside = new BitSet(elements == null ? 0 : elements.count);
+        if (domain == null || elements == null) {
             return outside;
         }
-        boolean known = false;
-        for (int i = 0; i < names.length; i++) {
-            if (domain.equals(names[i])) {
-                known = true;
-            } else {
-                outside.set(i);
-            }
-        }
-        if (!known && !domainExists(mesh, kind, domain)) {
+        BitSet inside = elements.regionsNamed(domain);
+        if (inside.isEmpty() && !domainExists(mesh, kind, domain)) {
             throw new IllegalArgumentException("the mesh has no " + kind.value() + " domain named " + domain);
+        }
+        for (int e = 0; e < elements.count; e++) {
+            if (!inside.get(elements.regionOf.applyAsInt(e))) {
+                outside.set(e);
+            }
         }
         return outside;
     }
@@ -135,14 +133,41 @@ public final class FieldValuesMapper {
      *                                  have)
      */
     public static int[] elementsOf(CartesianMesh mesh, VariableKind kind, String subdomain) {
-        String[] names = elementDomains(mesh, kind);
-        if (names == null) {
+        Elements elements = elements(mesh, kind);
+        if (elements == null) {
             throw new IllegalArgumentException("this mesh does not name its subdomains");
         }
         if (!domainExists(mesh, kind, subdomain)) {
             throw new IllegalArgumentException("the mesh has no " + kind.value() + " domain named " + subdomain);
         }
-        return java.util.stream.IntStream.range(0, names.length).filter(i -> subdomain.equals(names[i])).toArray();
+        BitSet inside = elements.regionsNamed(subdomain);
+        int n = 0;
+        for (int e = 0; e < elements.count; e++) {
+            if (inside.get(elements.regionOf.applyAsInt(e))) n++;
+        }
+        int[] out = new int[n];
+        n = 0;
+        for (int e = 0; e < elements.count; e++) {
+            if (inside.get(elements.regionOf.applyAsInt(e))) out[n++] = e;
+        }
+        return out;
+    }
+
+    /** {@code elementsOf(mesh, kind, subdomain).length}, counted without allocating the list. */
+    public static int countOf(CartesianMesh mesh, VariableKind kind, String subdomain) {
+        Elements elements = elements(mesh, kind);
+        if (elements == null) {
+            throw new IllegalArgumentException("this mesh does not name its subdomains");
+        }
+        if (!domainExists(mesh, kind, subdomain)) {
+            throw new IllegalArgumentException("the mesh has no " + kind.value() + " domain named " + subdomain);
+        }
+        BitSet inside = elements.regionsNamed(subdomain);
+        int n = 0;
+        for (int e = 0; e < elements.count; e++) {
+            if (inside.get(elements.regionOf.applyAsInt(e))) n++;
+        }
+        return n;
     }
 
     /** The values at {@code elements}, in that order. */
@@ -164,10 +189,33 @@ public final class FieldValuesMapper {
     }
 
     /**
-     * The domain name of every value of a variable of this kind; null when the mesh cannot tell. A name is null
-     * where the results name no subdomain for the element.
+     * The values of a variable of one kind on a mesh: how many, and the region of each, read from the mesh one element
+     * at a time (no per-element array: a field read's memory is reserved, and these are not in it); with the names of
+     * the regions (a region the results name no subdomain for has none).
      */
-    private static String[] elementDomains(CartesianMesh mesh, VariableKind kind) {
+    private static final class Elements {
+        final int count;
+        final java.util.function.IntUnaryOperator regionOf;
+        final Map<Integer, String> regionNames;
+
+        Elements(int count, java.util.function.IntUnaryOperator regionOf, Map<Integer, String> regionNames) {
+            this.count = count;
+            this.regionOf = regionOf;
+            this.regionNames = regionNames;
+        }
+
+        /** The ids of the regions named {@code name}. */
+        BitSet regionsNamed(String name) {
+            BitSet ids = new BitSet();
+            for (Map.Entry<Integer, String> r : regionNames.entrySet()) {
+                if (name.equals(r.getValue())) ids.set(r.getKey());
+            }
+            return ids;
+        }
+    }
+
+    /** The values of a variable of this kind; null when the mesh cannot tell (not finite volume, or no names). */
+    private static Elements elements(CartesianMesh mesh, VariableKind kind) {
         switch (kind) {
             case VOLUME, MEMBRANE, VOLUME_REGION, MEMBRANE_REGION -> {
             }
@@ -177,33 +225,24 @@ public final class FieldValuesMapper {
                 || !CartesianMeshFactory.isRepresentable(mesh) || CartesianMeshFactory.subdomainInfo(mesh) == null) {
             return null;
         }
+        // representable: the mesh has its region info, so the region getters read it and never inflate the mesh
         Names n = names(mesh);
         return switch (kind) {
-            case VOLUME -> {
-                int[] regions = CartesianMeshFactory.volumeElementRegions(mesh);
-                String[] out = new String[regions.length];
-                for (int i = 0; i < regions.length; i++) out[i] = n.volumeRegion.get(regions[i]);
-                yield out;
-            }
+            case VOLUME -> new Elements(mesh.getISize().getXYZ(), mesh::getVolumeRegionIndex, n.volumeRegion);
             case MEMBRANE -> {
-                int[] regions = CartesianMeshFactory.membraneElementRegions(mesh);
-                String[] out = new String[regions.length];
-                for (int i = 0; i < regions.length; i++) out[i] = n.membraneRegion.get(regions[i]);
-                yield out;
+                cbit.vcell.solvers.MembraneElement[] elements = CartesianMeshFactory.membraneElements(mesh);
+                yield new Elements(elements == null ? 0 : elements.length, mesh::getMembraneRegionIndex, n.membraneRegion);
             }
-            case VOLUME_REGION -> regionNames(CartesianMeshFactory.volumeRegions(mesh).stream()
-                    .map(CartesianMeshFactory.VolumeRegion::id).toList(), n.volumeRegion);
-            case MEMBRANE_REGION -> regionNames(CartesianMeshFactory.membraneRegions(mesh).stream()
-                    .map(CartesianMeshFactory.MembraneRegion::id).toList(), n.membraneRegion);
+            case VOLUME_REGION -> {
+                int[] ids = CartesianMeshFactory.volumeRegions(mesh).stream().mapToInt(CartesianMeshFactory.VolumeRegion::id).toArray();
+                yield new Elements(ids.length, r -> ids[r], n.volumeRegion);
+            }
+            case MEMBRANE_REGION -> {
+                int[] ids = CartesianMeshFactory.membraneRegions(mesh).stream().mapToInt(CartesianMeshFactory.MembraneRegion::id).toArray();
+                yield new Elements(ids.length, r -> ids[r], n.membraneRegion);
+            }
             default -> throw new IllegalStateException();
         };
-    }
-
-    /** Region variables hold one value per region, in the mesh's region order. */
-    private static String[] regionNames(List<Integer> ids, Map<Integer, String> byId) {
-        String[] out = new String[ids.size()];
-        for (int i = 0; i < out.length; i++) out[i] = byId.get(ids.get(i));
-        return out;
     }
 
     private record Names(Map<Integer, String> volumeRegion, Map<Integer, String> membraneRegion) {
