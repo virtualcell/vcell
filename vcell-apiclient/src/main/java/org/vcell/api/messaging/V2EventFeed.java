@@ -10,7 +10,6 @@ import org.vcell.api.dto.events.Announcement;
 import org.vcell.api.dto.events.AnnouncementEvent;
 import org.vcell.api.dto.events.Event;
 import org.vcell.api.dto.events.EventPage;
-import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.Problem;
 import org.vcell.api.mapping.events.EventMapper;
 import org.vcell.restclient.ApiException;
@@ -230,12 +229,7 @@ public final class V2EventFeed {
      * again with it would fail forever, so the feed starts again at the head, as for an expired cursor.
      */
     static boolean isInvalidCursor(ApiException e) {
-        if (e.getCode() != 400) {
-            return false;
-        }
-        Problem problem = SimulationControllerV2Facade.problemOf(e);
-        return problem != null && problem.errors() != null
-                && problem.errors().stream().anyMatch(error -> FieldError.INVALID_CURSOR.equals(error.code()));
+        return SimulationControllerV2Facade.isInvalidCursor(e);
     }
 
     private void startAtHead(SimulationRunsClient v2, User caller, Listener listener) throws ApiException {

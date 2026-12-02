@@ -619,6 +619,35 @@ public class DocumentFamiliesV2FacadeTest {
     }
 
     /**
+     * Round 8, fix 3: a page cursor the server refuses ({@code 400 invalid-cursor}: another replica's key, a server
+     * restarted with a new one) restarts the list from its first page once; the rows of the abandoned pass are not
+     * kept. A second refusal fails as before.
+     */
+    @Test
+    public void anInvalidPageCursorRestartsTheListOnceFromTheFirstPage() throws Exception {
+        List<ReferencingDocument> rows = ReferencingDocumentMapper.toDto(geometryFamily());
+        v2.referencePages.add(new ReferencingDocumentPage(rows.subList(0, 2), "c1", false, 0));
+        v2.referencePages.add(V2EventFeedTest.invalidCursor());
+        v2.referencePages.add(new ReferencingDocumentPage(rows.subList(0, 2), "d1", false, 0));
+        v2.referencePages.add(new ReferencingDocumentPage(rows.subList(2, 4), null, false, 0));
+        ReferencingDocuments refs = facade().listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY));
+        assertEquals(java.util.Arrays.asList(null, "c1", null, "d1"), v2.referenceCursors, "restarted from the first page");
+        assertEquals(4, refs.rows().size(), "each row once");
+        assertEquals(List.of(), rpc.calls);
+
+        v2.referenceCursors.clear();
+        v2.referencePages.add(new ReferencingDocumentPage(rows.subList(0, 2), "c1", false, 0));
+        v2.referencePages.add(V2EventFeedTest.invalidCursor());
+        v2.referencePages.add(new ReferencingDocumentPage(rows.subList(0, 2), "d1", false, 0));
+        v2.referencePages.add(V2EventFeedTest.invalidCursor());
+        DocumentFamiliesV2Facade f = facade();
+        assertThrows(DataAccessException.class, () -> f.listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, GEOM_KEY)),
+                "refused again after the restart: reported, as before");
+        assertEquals(java.util.Arrays.asList(null, "c1", null, "d1"), v2.referenceCursors, "one restart, not a loop");
+        assertEquals(List.of(), rpc.calls, "not repeated over RPC");
+    }
+
+    /**
      * The server's rows written out by hand (not built with {@code ReferencingDocumentMapper.toDto}), as #13 answers
      * them for {@link #geometryFamily()}: the RPC fallback's helper must give the same list, so a helper that
      * disagreed with the server (a row missing, another order, another application) would fail here.
