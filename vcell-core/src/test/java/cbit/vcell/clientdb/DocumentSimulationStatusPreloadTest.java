@@ -49,6 +49,9 @@ public class DocumentSimulationStatusPreloadTest {
         final List<String> calls = new ArrayList<>();
         List<DocumentSimulationStatus> view;
         RuntimeException viewFailure;
+        RuntimeException batchFailure;
+        DataAccessException oneFailure;
+        Runnable duringOne;
         final Map<KeyValue, SimulationStatus> byKey = new HashMap<>();
 
         @Override
@@ -75,12 +78,21 @@ public class DocumentSimulationStatusPreloadTest {
                 statuses[i] = byKey.get(simKeys[i]);
             }
             calls.add("by key " + keys);
+            if (batchFailure != null) {
+                throw batchFailure;
+            }
             return statuses;
         }
 
         @Override
-        public SimulationStatus getSimulationStatus(KeyValue simulationKey) {
+        public SimulationStatus getSimulationStatus(KeyValue simulationKey) throws DataAccessException {
             calls.add("one " + simulationKey);
+            if (duringOne != null) {
+                duringOne.run();
+            }
+            if (oneFailure != null) {
+                throw oneFailure;
+            }
             return byKey.get(simulationKey);
         }
 
@@ -228,6 +240,39 @@ public class DocumentSimulationStatusPreloadTest {
         nanos.addAndGet(java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(ClientDocumentManager.UNAVAILABLE_REREAD_MILLIS));
         assertSame(running, cached(dm, "101"), "read again");
         assertEquals(List.of("one 101"), controller.calls);
+    }
+
+    /**
+     * Re-review of #2390, round 4, 5: a read that fails does not evict a status another thread (the poller) cached
+     * while it was in flight.
+     */
+    @Test
+    public void aFailedReadDoesNotEvictAStatusCachedMeanwhile() throws Exception {
+        ClientDocumentManager dm = documentManager();
+        SimulationStatus fromThePoller = status();
+        controller.duringOne = () -> dm.setServerSimulationStatus(new VCSimulationIdentifier(new KeyValue("101"), OWNER), fromThePoller);
+        controller.oneFailure = new DataAccessException("Reading the status failed: no answer");
+        org.junit.jupiter.api.Assertions.assertThrows(DataAccessException.class, () -> cached(dm, "101"));
+        controller.duringOne = null;
+        controller.oneFailure = null;
+        assertSame(fromThePoller, cached(dm, "101"), "the poller's status stands");
+        assertEquals(List.of("one 101"), controller.calls, "and is not read again");
+    }
+
+    /**
+     * Re-review of #2390, round 4, 4: a batch that fails as a whole (a RuntimeException: a token refresh on the way)
+     * does not fail the document's open; its keys are answered as unavailable for a moment.
+     */
+    @Test
+    public void aBatchThatFailsAsAWholeDoesNotFailTheOpen() throws Exception {
+        SimulationInfo a = sim("101", null);
+        controller.viewFailure = new RuntimeException("view failed");
+        controller.batchFailure = new RuntimeException("failed to refresh accessToken: connect timed out");
+        ClientDocumentManager dm = documentManager();
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(
+                () -> dm.preloadDocumentSimulationStatus(true, DOC, new SimulationInfo[]{a}, authoritativeKeys(a)));
+        assertTrue(cached(dm, a).isStatusUnavailable(), "unavailable, not never ran");
+        assertEquals(List.of("biomodel 5", "by key [101]"), controller.calls, "not read again one by one at once");
     }
 
     @Test

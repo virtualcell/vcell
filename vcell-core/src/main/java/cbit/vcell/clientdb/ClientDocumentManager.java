@@ -1436,6 +1436,10 @@ public SimulationStatus getServerSimulationStatus(VCSimulationIdentifier vcSimul
 	}catch (DataAccessException e){
 		rememberUnavailable(simKey, SimulationStatus.newStatusUnavailable(simKey, null, e.getMessage()));
 		throw e;
+	}catch (RuntimeException e){
+		// a request that failed before it was answered (a token refresh on the way): as no answer
+		rememberUnavailable(simKey, SimulationStatus.newStatusUnavailable(simKey, null, e.getMessage()));
+		throw new DataAccessException("Reading the status of simulation " + simKey + " failed: " + e.getMessage(), e);
 	}
 	recentlyUnavailable.remove(simKey);
 	// keep an entry another thread cached meanwhile: it rests on its own server read (a status event reads the
@@ -1451,6 +1455,9 @@ public SimulationStatus getServerSimulationStatus(VCSimulationIdentifier vcSimul
 public void setServerSimulationStatus(VCSimulationIdentifier vcSimulationIdentifier, SimulationStatus simulationStatus) {
 	KeyValue simKey = vcSimulationIdentifier.getSimulationKey();
 	if (simulationStatus != null && simulationStatus.isStatusUnavailable()){
+		// the poller could not read it (it is gone, or keeps failing): the status cached before is no longer to be
+		// shown, so it is replaced by the remembered unavailable one
+		simulationStatusHash.remove(simKey);
 		rememberUnavailable(simKey, simulationStatus);
 		return;
 	}
@@ -1458,9 +1465,11 @@ public void setServerSimulationStatus(VCSimulationIdentifier vcSimulationIdentif
 	simulationStatusHash.put(simKey, simulationStatus);
 }
 
-/** Answers this unavailable status for {@link #UNAVAILABLE_REREAD_MILLIS} instead of a cached one. */
+/**
+ * Answers this unavailable status for {@link #UNAVAILABLE_REREAD_MILLIS} where nothing is cached. A cached status
+ * still wins: a read that failed does not evict what another thread (the poller, an event) cached meanwhile.
+ */
 private void rememberUnavailable(KeyValue simKey, SimulationStatus unavailable) {
-	simulationStatusHash.remove(simKey);
 	recentlyUnavailable.put(simKey, new RecentlyUnavailable(unavailable,
 			nanoClock.getAsLong() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(UNAVAILABLE_REREAD_MILLIS)));
 }
@@ -1618,6 +1627,7 @@ private void clear() {
 	mathModelInfoHash.clear();
 	bioModelInfoHash.clear();
 	simulationStatusHash.clear();	
+	recentlyUnavailable.clear();
 	preferences = null;
 
 }
@@ -2136,8 +2146,15 @@ private void preloadSimulationStatus(KeyValue[] simKeys) {
 				}
 				cacheReadStatus(simKeys[i], simulationStatus, cachedBeforeRead.contains(simKeys[i]));
 			}
-		}catch (DataAccessException e){
-			lg.error(e);
+		}catch (DataAccessException | RuntimeException e){
+			// the batch failed as a whole (a controller that throws instead of marking keys): the keys not cached are
+			// answered as unavailable for a moment, not read again one by one right away, and not shown as never ran
+			lg.error("reading the statuses of " + simKeys.length + " simulation(s) failed; showing them as unavailable", e);
+			for (KeyValue simKey : simKeys){
+				if (!simulationStatusHash.contains(simKey)){
+					rememberUnavailable(simKey, SimulationStatus.newStatusUnavailable(simKey, null, e.getMessage()));
+				}
+			}
 		}
 	}
 }
@@ -3076,8 +3093,10 @@ public void substituteFieldFuncNames(VCDocument vcDocument,VersionableTypeVersio
 public void updateServerSimulationStatusFromJobEvent(SimulationJobStatusEvent jobEvent) throws DataAccessException {
 	// read the status first if it is not cached (a server call, so outside the cache's per-key lock), then apply the
 	// event to whatever is cached by then, atomically, so a concurrent update of the same simulation is not lost
+	// a remembered unavailable status is not what an event applies to (a parameter scan's event would make a one-job
+	// status): the server's status is read first, then the event applied to it
+	recentlyUnavailable.remove(jobEvent.getVCSimulationIdentifier().getSimulationKey());
 	getServerSimulationStatus(jobEvent.getVCSimulationIdentifier());
-	recentlyUnavailable.remove(jobEvent.getVCSimulationIdentifier().getSimulationKey());   // the event says more
 	simulationStatusHash.update(jobEvent.getVCSimulationIdentifier().getSimulationKey(), cached -> SimulationStatus.updateFromJobEvent(cached, jobEvent));
 }
 private void updateGeometryRelatedHashes(Geometry savedGeometry){

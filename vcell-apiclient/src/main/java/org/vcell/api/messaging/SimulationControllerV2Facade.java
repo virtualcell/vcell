@@ -115,6 +115,13 @@ public class SimulationControllerV2Facade implements SimulationController {
     public static final long RETRY_INTERVAL_MILLIS = 60_000;
 
     /**
+     * Failed polls in a row after which a simulation is no longer followed (about an hour at the retry interval): a
+     * status this client can never read, or a server down that long. It stays shown as unavailable, which is not
+     * cached, so the next look at it reads it again.
+     */
+    public static final int MAX_RETRYING_FAILURES = MAX_CONSECUTIVE_FAILURES + 60;
+
+    /**
      * Milliseconds a run left to events may go without a job event of its own before it gets one v2 status read: ten
      * times sched's 30 s progress-event interval (§3.2), so only a run whose events stopped is read.
      */
@@ -254,11 +261,14 @@ public class SimulationControllerV2Facade implements SimulationController {
     private void leaveToEvents(Watch watch) {
         watched.remove(watch.deliverKey, watch);
         watch.lastHeardNanos = nanoClock.getAsLong();
-        // events update the status the windows show from now on, so what the last poll showed is no longer what is
-        // shown: the next poll delivers what it reads, and a later outage is shown as unavailable again
-        watch.lastSignature = LEFT_TO_EVENTS_SIGNATURE;
-        watch.lastJobSignatures = new HashMap<>();
-        watch.lastFailed = false;
+        // a watch still showing "unavailable" forgets it, so a later outage is shown as unavailable again (it is read
+        // before a handover, so this is a second defence); otherwise what the last poll showed is kept, so a quiet
+        // run's silence read (SILENT_RUN_MILLIS) delivers nothing, and the windows reload nothing, unless it changed
+        if (UNAVAILABLE_SIGNATURE.equals(watch.lastSignature)) {
+            watch.lastSignature = LEFT_TO_EVENTS_SIGNATURE;
+            watch.lastJobSignatures = new HashMap<>();
+            watch.lastFailed = false;
+        }
         watch.retrying = false;
         leftToEvents.put(watch.deliverKey, watch);
         startPolling();   // the poll notices when events go stale
@@ -455,6 +465,12 @@ public class SimulationControllerV2Facade implements SimulationController {
             }
             followFailedRead(simulationKey, isAmbiguous(e));
             throw statusRefused(e);
+        } catch (RuntimeException e) {
+            // the request was never answered (a token refresh that failed on the way, from the client's request
+            // interceptor, which runs outside the generated client's ApiException handling): as no answer
+            followFailedRead(simulationKey, true);
+            throw new DataAccessException("Reading the status of simulation " + simulationKey + " failed: "
+                    + describe(e), new UnansweredException(e));
         }
         return followRead(dataKey(runStatus, simulationKey), simulationKey, runStatus);
     }
@@ -480,7 +496,8 @@ public class SimulationControllerV2Facade implements SimulationController {
                 statuses[i] = getSimulationStatus(simKeys[i]);
             } catch (DataAccessException e) {
                 statuses[i] = SimulationStatus.newStatusUnavailable(simKeys[i], null, e.getMessage());
-                if (e.getCause() instanceof ApiException ae && isAmbiguous(ae)) {
+                if (e.getCause() instanceof UnansweredException
+                        || e.getCause() instanceof ApiException ae && isAmbiguous(ae)) {
                     unanswered = "not read: the server did not answer for another simulation (" + e.getMessage() + ")";
                 }
             }
@@ -823,8 +840,16 @@ public class SimulationControllerV2Facade implements SimulationController {
 
     private void countFailure(Watch watch, Throwable t) {
         int failures = ++watch.consecutiveFailures;
-        if (failures >= MAX_CONSECUTIVE_FAILURES) {
-            // never silently "running": shown as unavailable, and asked again at a slower pace until v2 answers
+        if (watch.retrying || failures >= MAX_CONSECUTIVE_FAILURES) {
+            // never silently "running": shown as unavailable, and asked again at a slower pace until v2 answers. A
+            // watch already at that pace stays there after each failure (a failed read starts there)
+            if (failures >= MAX_RETRYING_FAILURES) {
+                watched.remove(watch.deliverKey, watch);
+                showUnavailable(watch, t == null ? "a status this client cannot read" : describe(t));
+                lg.warn("run control: no longer following simulation " + watch.queryKey + " after " + failures
+                        + " failed polls; it shows as unavailable and is read again when next looked at", t);
+                return;
+            }
             watch.nextPollNanos = nanoClock.getAsLong() + TimeUnit.MILLISECONDS.toNanos(RETRY_INTERVAL_MILLIS);
             watch.mustRead = true;   // shown unavailable: read once before it is left to events again
             if (!watch.retrying) {
@@ -969,6 +994,13 @@ public class SimulationControllerV2Facade implements SimulationController {
     }
 
     // ------------------------------------------------------------------ problems
+
+    /** A request that was never answered (it failed before it was sent, or on the way): treated as no answer. */
+    static final class UnansweredException extends RuntimeException {
+        UnansweredException(RuntimeException cause) {
+            super(cause.getMessage(), cause);
+        }
+    }
 
     /** What went wrong, for an unavailable status's details. */
     private static String describe(Throwable t) {

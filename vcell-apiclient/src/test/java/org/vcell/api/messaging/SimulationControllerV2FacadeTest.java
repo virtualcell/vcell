@@ -162,6 +162,9 @@ public class SimulationControllerV2FacadeTest {
             if (answer instanceof ApiException e) {
                 throw e;
             }
+            if (answer instanceof RuntimeException e) {
+                throw e;   // a request that failed before it was answered (a token refresh on the way)
+            }
             return (T) answer;
         }
     }
@@ -1032,12 +1035,23 @@ public class SimulationControllerV2FacadeTest {
         SimulationControllerV2Facade f = facade();
         f.setNanoClock(nanos::get);
         assertThrows(DataAccessException.class, () -> f.getSimulationStatus(new KeyValue(SIM)));
-        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.COMPLETED, false, job(SIM, 2, 0, JobState.COMPLETED, true)));
         v2.calls.clear();
         nanos.addAndGet(TimeUnit.SECONDS.toNanos(5));
         f.pollOnce();
         assertEquals(List.of(), v2.calls, "not asked again before the back-off: the server did not answer");
+
+        // round 4, 3: the first retry fails too; the key stays at the back-off, not back to every 5 s
         nanos.addAndGet(TimeUnit.SECONDS.toNanos(60));
+        f.pollOnce();
+        assertEquals(List.of("status 1001"), v2.calls, "the first retry");
+        for (int i = 0; i < 11; i++) {
+            nanos.addAndGet(TimeUnit.SECONDS.toNanos(5));
+            f.pollOnce();
+        }
+        assertEquals(List.of("status 1001"), v2.calls, "not asked again for 55 s after the failed retry");
+
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.COMPLETED, false, job(SIM, 2, 0, JobState.COMPLETED, true)));
+        nanos.addAndGet(TimeUnit.SECONDS.toNanos(10));
         f.pollOnce();
         assertEquals(1, polled.notices.size());
         assertTrue(polled.notices.get(0).status().isCompleted(), "the read status replaces the unavailable one");
@@ -1071,6 +1085,50 @@ public class SimulationControllerV2FacadeTest {
         f.pollOnce();
         assertEquals(List.of("status 1001"), v2.calls, "only the key refused for its own reason is asked at the usual pace");
         assertEquals(List.of(), rpc.calls);
+    }
+
+    /**
+     * Re-review of #2390, round 4, 4: a request that failed before it was answered (a token refresh on the way, a
+     * RuntimeException from the client's request interceptor) is a failed read, as no answer: reported as a
+     * DataAccessException, followed at the back-off, and in a batch it stops the asking.
+     */
+    @Test
+    public void aRequestThatFailedBeforeItWasAnsweredIsAsNoAnswer() throws Exception {
+        RuntimeException refreshFailed = new RuntimeException("failed to refresh accessToken: connect timed out",
+                new IOException("connect timed out"));
+        v2.status(SIM, refreshFailed);
+        v2.status("1002", runStatus("1002", "1002", 1, SimulationState.COMPLETED, false, job("1002", 1, 0, JobState.COMPLETED, true)));
+        SimulationControllerV2Facade f = facade();
+        assertThrows(DataAccessException.class, () -> f.getSimulationStatus(new KeyValue(SIM)));
+        assertTrue(f.watched().get(new KeyValue(SIM)).retrying, "followed at the back-off");
+        v2.calls.clear();
+        SimulationStatus[] statuses = assertDoesNotThrow(() -> f.getSimulationStatus(new KeyValue[]{new KeyValue(SIM), new KeyValue("1002")}));
+        assertTrue(statuses[0].isStatusUnavailable());
+        assertTrue(statuses[1].isStatusUnavailable(), "the rest are not asked");
+        assertEquals(List.of("status 1001"), v2.calls);
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    /** Round 4, nit: a quiet run left to events is read after its silence, and nothing is delivered if it did not change. */
+    @Test
+    public void aQuietRunsSilenceReadDeliversNothingNew() throws Exception {
+        AtomicLong nanos = new AtomicLong(0);
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)));
+        SimulationControllerV2Facade f = facade();
+        f.setNanoClock(nanos::get);
+        f.getSimulationStatus(new KeyValue(SIM));
+        nanos.addAndGet(TimeUnit.SECONDS.toNanos(5));
+        f.pollOnce();   // read once while no events arrive: nothing changed
+        f.jobEventsReceived(List.of(new KeyValue("1002")));
+        f.pollOnce();   // events arrive (for another run): SIM is left to them
+        assertTrue(f.leftToEvents().containsKey(new KeyValue(SIM)));
+        for (int minute = 0; minute < 6; minute++) {
+            nanos.addAndGet(TimeUnit.MINUTES.toNanos(1));
+            f.jobEventsReceived(List.of(new KeyValue("1002")));
+            f.pollOnce();
+        }
+        assertTrue(v2.calls.stream().filter("status 1001"::equals).count() >= 3, "read after its silence: " + v2.calls);
+        assertEquals(List.of(), polled.notices, "the same status is not delivered again (no data reload)");
     }
 
     /**
@@ -1153,8 +1211,10 @@ public class SimulationControllerV2FacadeTest {
 
     @Test
     public void anUnknownStateIsShownUnavailableAfterABoundedNumberOfPolls() throws Exception {
+        AtomicLong nanos = new AtomicLong(0);
         v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.UNKNOWN, false)));
         SimulationControllerV2Facade f = facade();
+        f.setNanoClock(nanos::get);
         f.getSimulationStatus(new KeyValue(SIM));
         for (int i = 0; i < SimulationControllerV2Facade.MAX_CONSECUTIVE_FAILURES; i++) {
             f.pollOnce();
@@ -1162,6 +1222,14 @@ public class SimulationControllerV2FacadeTest {
         assertEquals(1, polled.notices.size());
         assertTrue(polled.notices.get(0).status().isStatusUnavailable());
         assertTrue(f.watched().containsKey(new KeyValue(SIM)), "still asked, at the retry interval");
+
+        // round 4, nit: a status this client can never read is not asked every 60 s forever
+        for (int i = SimulationControllerV2Facade.MAX_CONSECUTIVE_FAILURES; i < SimulationControllerV2Facade.MAX_RETRYING_FAILURES; i++) {
+            nanos.addAndGet(TimeUnit.SECONDS.toNanos(61));
+            f.pollOnce();
+        }
+        assertTrue(f.watched().isEmpty(), "given up after about an hour of retries");
+        assertEquals(1, polled.notices.size(), "still shown as unavailable, once");
     }
 
     @Test
