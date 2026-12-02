@@ -373,18 +373,26 @@ public static final String PREFERENCES_NOT_LOADED_MESSAGE = "VCell could not rea
  * Reads the user's saved preferences (a guest's are local; #2387 AA-10). A failure to read them (a v2 preferences
  * 5xx or 4xx, or an answer that cannot be read) does not gate the connection: it is logged, the defaults are kept,
  * the session stays connected, and the user is told on a thread of its own, so the login does not wait on the notice.
+ * A later change of a preference never saves the defaults over the saved preferences
+ * ({@link UserPreferences#resetToDefaultsAfterFailedLoad}).
  */
 void loadPreferences(InteractiveClientServerContext requester) {
 	try {
 		getUserPreferences().resetFromSaved(getDocumentManager().getPreferences());
 	} catch (DataAccessException | RuntimeException e) {
 		lg.warn("could not read the user's saved preferences; using the defaults for this session", e);
-		getUserPreferences().resetFromSaved(null);
-		if (requester != null) {
-			Thread t = new Thread(() -> requester.showWarningDialog(PREFERENCES_NOT_LOADED_MESSAGE), "vcell-preferences-notice");
-			t.setDaemon(true);
-			t.start();
-		}
+		// a later change is saved only merged onto the saved preferences, once they can be read: never the defaults
+		getUserPreferences().resetToDefaultsAfterFailedLoad(message -> showNotice(requester, message));
+		showNotice(requester, PREFERENCES_NOT_LOADED_MESSAGE);
+	}
+}
+
+/** Shows {@code message} on a thread of its own, so the caller does not wait for the user. */
+private static void showNotice(InteractiveClientServerContext requester, String message) {
+	if (requester != null) {
+		Thread t = new Thread(() -> requester.showWarningDialog(message), "vcell-preferences-notice");
+		t.setDaemon(true);
+		t.start();
 	}
 }
 

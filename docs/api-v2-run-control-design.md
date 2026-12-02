@@ -1100,7 +1100,10 @@ leave open (defaults taken; the lead architect may overturn any):
 >   answered is treated as no answer (status unavailable, the 60 s back-off);
 > - reading the user's saved preferences never gates the connection (round 9): a v2 preferences `5xx`, `4xx` or an
 >   answer that cannot be read is logged, the defaults are kept for the session, the session stays connected, and the
->   user is told without the login waiting on it. A guest's preferences stay local (AA-10);
+>   user is told without the login waiting on it. A later change never replaces the saved preferences with the
+>   defaults plus that change: the save reads the saved preferences first and merges the changed keys onto them (which
+>   are then held); while they still cannot be read, nothing is saved, the change applies to the session, and the
+>   user is told once (`UserPreferences.resetToDefaultsAfterFailedLoad`). A guest's preferences stay local (AA-10);
 > - a simulation still not readable after about an hour of retries (`MAX_RETRYING_FAILURES`; a status this client can
 >   never map, say) is no longer followed; it stays shown as unavailable, which is not cached, so the next look at it
 >   reads it again;
