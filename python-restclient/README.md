@@ -154,6 +154,9 @@ Class | Method | HTTP request | Description
 *SimulationResourceApi* | [**start_simulation**](docs/SimulationResourceApi.md#start_simulation) | **POST** /api/v1/Simulation/{simID}/startSimulation | Start a simulation.
 *SimulationResourceApi* | [**stop_simulation**](docs/SimulationResourceApi.md#stop_simulation) | **POST** /api/v1/Simulation/{simID}/stopSimulation | Stop a simulation.
 *SimulationDataApi* | [**get_dataset_info**](docs/SimulationDataApi.md#get_dataset_info) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info | Get the metadata of one job&#39;s results
+*SimulationDataApi* | [**get_mesh**](docs/SimulationDataApi.md#get_mesh) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId} | Get the structure of one mesh of a job&#39;s results
+*SimulationDataApi* | [**get_mesh_membrane_elements**](docs/SimulationDataApi.md#get_mesh_membrane_elements) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/membrane-elements | Get the membrane element table of a mesh
+*SimulationDataApi* | [**get_mesh_volume_elements**](docs/SimulationDataApi.md#get_mesh_volume_elements) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/volume-elements | Get the volume element table of a mesh
 *SimulationsApi* | [**get_simulation_run**](docs/SimulationsApi.md#get_simulation_run) | **GET** /api/v2/simulations/{simulationId}/runs/{runId} | Get a run of a simulation
 *SimulationsApi* | [**get_simulation_run_request**](docs/SimulationsApi.md#get_simulation_run_request) | **GET** /api/v2/simulations/{simulationId}/run-requests/{requestId} | Get a run request
 *SimulationsApi* | [**get_simulation_run_status**](docs/SimulationsApi.md#get_simulation_run_status) | **GET** /api/v2/simulations/{simulationId}/run-status | Get a simulation&#39;s run status
@@ -223,6 +226,7 @@ Class | Method | HTTP request | Description
  - [DocumentKind](docs/DocumentKind.md)
  - [DocumentLink](docs/DocumentLink.md)
  - [Domain](docs/Domain.md)
+ - [ElementCenters](docs/ElementCenters.md)
  - [Event](docs/Event.md)
  - [EventPage](docs/EventPage.md)
  - [ExportEvent](docs/ExportEvent.md)
@@ -254,8 +258,13 @@ Class | Method | HTTP request | Description
  - [MathModelSummary](docs/MathModelSummary.md)
  - [MathType](docs/MathType.md)
  - [MathmodelRef](docs/MathmodelRef.md)
+ - [MembraneRegion](docs/MembraneRegion.md)
+ - [Mesh](docs/Mesh.md)
  - [MeshKind](docs/MeshKind.md)
+ - [MeshMembraneElements](docs/MeshMembraneElements.md)
+ - [MeshSubdomain](docs/MeshSubdomain.md)
  - [MeshSummary](docs/MeshSummary.md)
+ - [MeshVolumeElements](docs/MeshVolumeElements.md)
  - [ModelType](docs/ModelType.md)
  - [N5ExportRequest](docs/N5ExportRequest.md)
  - [OptJobStatus](docs/OptJobStatus.md)
@@ -328,6 +337,7 @@ Class | Method | HTTP request | Description
  - [VcelloptStatus](docs/VcelloptStatus.md)
  - [VersionInfo](docs/VersionInfo.md)
  - [VersionRep](docs/VersionRep.md)
+ - [VolumeRegion](docs/VolumeRegion.md)
 
 
 <a id="documentation-for-authorization"></a>

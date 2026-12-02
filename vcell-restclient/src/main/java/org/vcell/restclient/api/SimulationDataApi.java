@@ -17,6 +17,7 @@ import org.vcell.restclient.ApiException;
 import org.vcell.restclient.ApiResponse;
 import org.vcell.restclient.Pair;
 
+import java.io.File;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -160,6 +161,300 @@ public class SimulationDataApi {
       localVarRequestBuilder.header("If-None-Match", ifNoneMatch.toString());
     }
     localVarRequestBuilder.header("Accept", "application/json, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Get the structure of one mesh of a job&#39;s results
+   * Returns one mesh of a job&#39;s results, as the dataset&#39;s info lists them (meshes): its grid (size, origin, extent, how an element index maps to a position), its volume and membrane regions, and the compartments and membranes they belong to. The per-element tables are separate resources (volume-elements, membrane-elements). Finite volume and moving boundary meshes are served; a Chombo mesh is not (400 unsupported-mesh). Readable by whoever can read the dataset&#39;s info. The ETag is the meshVersion; send it back in If-None-Match to get 304 while the mesh has not changed.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param meshId The mesh, as the dataset&#39;s info lists it (meshes[].meshId); opaque. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the mesh has not changed since. (optional)
+   * @return org.vcell.api.dto.data.Mesh
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.Mesh getMesh(String simulationId, String jobIndex, String meshId, String ifNoneMatch) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.Mesh> localVarResponse = getMeshWithHttpInfo(simulationId, jobIndex, meshId, ifNoneMatch);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get the structure of one mesh of a job&#39;s results
+   * Returns one mesh of a job&#39;s results, as the dataset&#39;s info lists them (meshes): its grid (size, origin, extent, how an element index maps to a position), its volume and membrane regions, and the compartments and membranes they belong to. The per-element tables are separate resources (volume-elements, membrane-elements). Finite volume and moving boundary meshes are served; a Chombo mesh is not (400 unsupported-mesh). Readable by whoever can read the dataset&#39;s info. The ETag is the meshVersion; send it back in If-None-Match to get 304 while the mesh has not changed.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param meshId The mesh, as the dataset&#39;s info lists it (meshes[].meshId); opaque. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the mesh has not changed since. (optional)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.Mesh&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.Mesh> getMeshWithHttpInfo(String simulationId, String jobIndex, String meshId, String ifNoneMatch) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getMeshRequestBuilder(simulationId, jobIndex, meshId, ifNoneMatch);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("getMesh", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.Mesh>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.Mesh>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder getMeshRequestBuilder(String simulationId, String jobIndex, String meshId, String ifNoneMatch) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling getMesh");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling getMesh");
+    }
+    // verify the required parameter 'meshId' is set
+    if (meshId == null) {
+      throw new ApiException(400, "Missing the required parameter 'meshId' when calling getMesh");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()))
+        .replace("{meshId}", ApiClient.urlEncode(meshId.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    if (ifNoneMatch != null) {
+      localVarRequestBuilder.header("If-None-Match", ifNoneMatch.toString());
+    }
+    localVarRequestBuilder.header("Accept", "application/json, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Get the membrane element table of a mesh
+   * Returns one row per membrane element of a finite volume mesh, in element index order (the index field values use), with the columns named in columns, and only those: inside, outside (the volume elements on either side), region (the membrane region), n0-n3 (neighbouring membrane elements, -1 for none), all int32; area, normalX, normalY, normalZ, centroidX, centroidY, centroidZ, float64, null where the results stored no metrics. A viewer needs inside,outside,region; rebuilding the mesh needs all of them. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; the schema metadata carries vcell.meshId, vcell.meshVersion and vcell.rowCount, which a reader must check) or as JSON, column-major, up to the JSON limit of values, counted as rows times columns (413 above it). Moving boundary and Chombo meshes have no element tables (400 unsupported-mesh). Access, ETag and 304 as for the mesh; the ETag also depends on the columns and the representation.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param meshId The mesh, as the dataset&#39;s info lists it (meshes[].meshId); opaque. (required)
+   * @param columns The columns to return, comma-separated, in any order: inside, outside, region, n0, n1, n2, n3, area, normalX, normalY, normalZ, centroidX, centroidY, centroidZ. There is no default: name the columns you use. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the table has not changed since. (optional)
+   * @return org.vcell.api.dto.data.MeshMembraneElements
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.MeshMembraneElements getMeshMembraneElements(String simulationId, String jobIndex, String meshId, String columns, String ifNoneMatch) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.MeshMembraneElements> localVarResponse = getMeshMembraneElementsWithHttpInfo(simulationId, jobIndex, meshId, columns, ifNoneMatch);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get the membrane element table of a mesh
+   * Returns one row per membrane element of a finite volume mesh, in element index order (the index field values use), with the columns named in columns, and only those: inside, outside (the volume elements on either side), region (the membrane region), n0-n3 (neighbouring membrane elements, -1 for none), all int32; area, normalX, normalY, normalZ, centroidX, centroidY, centroidZ, float64, null where the results stored no metrics. A viewer needs inside,outside,region; rebuilding the mesh needs all of them. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; the schema metadata carries vcell.meshId, vcell.meshVersion and vcell.rowCount, which a reader must check) or as JSON, column-major, up to the JSON limit of values, counted as rows times columns (413 above it). Moving boundary and Chombo meshes have no element tables (400 unsupported-mesh). Access, ETag and 304 as for the mesh; the ETag also depends on the columns and the representation.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param meshId The mesh, as the dataset&#39;s info lists it (meshes[].meshId); opaque. (required)
+   * @param columns The columns to return, comma-separated, in any order: inside, outside, region, n0, n1, n2, n3, area, normalX, normalY, normalZ, centroidX, centroidY, centroidZ. There is no default: name the columns you use. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the table has not changed since. (optional)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.MeshMembraneElements&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.MeshMembraneElements> getMeshMembraneElementsWithHttpInfo(String simulationId, String jobIndex, String meshId, String columns, String ifNoneMatch) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getMeshMembraneElementsRequestBuilder(simulationId, jobIndex, meshId, columns, ifNoneMatch);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("getMeshMembraneElements", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.MeshMembraneElements>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.MeshMembraneElements>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder getMeshMembraneElementsRequestBuilder(String simulationId, String jobIndex, String meshId, String columns, String ifNoneMatch) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling getMeshMembraneElements");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling getMeshMembraneElements");
+    }
+    // verify the required parameter 'meshId' is set
+    if (meshId == null) {
+      throw new ApiException(400, "Missing the required parameter 'meshId' when calling getMeshMembraneElements");
+    }
+    // verify the required parameter 'columns' is set
+    if (columns == null) {
+      throw new ApiException(400, "Missing the required parameter 'columns' when calling getMeshMembraneElements");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/membrane-elements"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()))
+        .replace("{meshId}", ApiClient.urlEncode(meshId.toString()));
+
+    List<Pair> localVarQueryParams = new ArrayList<>();
+    StringJoiner localVarQueryStringJoiner = new StringJoiner("&");
+    String localVarQueryParameterBaseName;
+    localVarQueryParameterBaseName = "columns";
+    localVarQueryParams.addAll(ApiClient.parameterToPairs("columns", columns));
+
+    if (!localVarQueryParams.isEmpty() || localVarQueryStringJoiner.length() != 0) {
+      StringJoiner queryJoiner = new StringJoiner("&");
+      localVarQueryParams.forEach(p -> queryJoiner.add(p.getName() + '=' + p.getValue()));
+      if (localVarQueryStringJoiner.length() != 0) {
+        queryJoiner.add(localVarQueryStringJoiner.toString());
+      }
+      localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath + '?' + queryJoiner.toString()));
+    } else {
+      localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+    }
+
+    if (ifNoneMatch != null) {
+      localVarRequestBuilder.header("If-None-Match", ifNoneMatch.toString());
+    }
+    localVarRequestBuilder.header("Accept", "application/json, application/vnd.apache.arrow.stream, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
+   * Get the volume element table of a mesh
+   * Returns one row per volume element of a finite volume mesh, in element index order (the index field values use): its volume region (column region, int32). As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; the schema metadata carries vcell.meshId, vcell.meshVersion and vcell.rowCount, which a reader must check) or as JSON, column-major, up to the JSON limit of values (413 above it). Moving boundary and Chombo meshes have no element tables (400 unsupported-mesh). Access, ETag and 304 as for the mesh; the ETag also depends on the representation.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param meshId The mesh, as the dataset&#39;s info lists it (meshes[].meshId); opaque. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the table has not changed since. (optional)
+   * @return org.vcell.api.dto.data.MeshVolumeElements
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.MeshVolumeElements getMeshVolumeElements(String simulationId, String jobIndex, String meshId, String ifNoneMatch) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.MeshVolumeElements> localVarResponse = getMeshVolumeElementsWithHttpInfo(simulationId, jobIndex, meshId, ifNoneMatch);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get the volume element table of a mesh
+   * Returns one row per volume element of a finite volume mesh, in element index order (the index field values use): its volume region (column region, int32). As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; the schema metadata carries vcell.meshId, vcell.meshVersion and vcell.rowCount, which a reader must check) or as JSON, column-major, up to the JSON limit of values (413 above it). Moving boundary and Chombo meshes have no element tables (400 unsupported-mesh). Access, ETag and 304 as for the mesh; the ETag also depends on the representation.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param meshId The mesh, as the dataset&#39;s info lists it (meshes[].meshId); opaque. (required)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the table has not changed since. (optional)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.MeshVolumeElements&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.MeshVolumeElements> getMeshVolumeElementsWithHttpInfo(String simulationId, String jobIndex, String meshId, String ifNoneMatch) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getMeshVolumeElementsRequestBuilder(simulationId, jobIndex, meshId, ifNoneMatch);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("getMeshVolumeElements", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.MeshVolumeElements>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.MeshVolumeElements>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder getMeshVolumeElementsRequestBuilder(String simulationId, String jobIndex, String meshId, String ifNoneMatch) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling getMeshVolumeElements");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling getMeshVolumeElements");
+    }
+    // verify the required parameter 'meshId' is set
+    if (meshId == null) {
+      throw new ApiException(400, "Missing the required parameter 'meshId' when calling getMeshVolumeElements");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/volume-elements"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()))
+        .replace("{meshId}", ApiClient.urlEncode(meshId.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    if (ifNoneMatch != null) {
+      localVarRequestBuilder.header("If-None-Match", ifNoneMatch.toString());
+    }
+    localVarRequestBuilder.header("Accept", "application/json, application/vnd.apache.arrow.stream, application/problem+json");
 
     localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
     if (memberVarReadTimeout != null) {

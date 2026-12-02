@@ -14,6 +14,9 @@ import { HttpHeaders }                                       from '@angular/comm
 import { Observable }                                        from 'rxjs';
 
 import { DatasetInfo } from '../model/models';
+import { Mesh } from '../model/models';
+import { MeshMembraneElements } from '../model/models';
+import { MeshVolumeElements } from '../model/models';
 import { Problem } from '../model/models';
 
 
@@ -33,5 +36,36 @@ export interface SimulationDataServiceInterface {
      * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the results have not changed since.
      */
     getDatasetInfo(simulationId: string, jobIndex: string, ifNoneMatch?: string, extraHttpRequestParams?: any): Observable<DatasetInfo>;
+
+    /**
+     * Get the structure of one mesh of a job\&#39;s results
+     * Returns one mesh of a job\&#39;s results, as the dataset\&#39;s info lists them (meshes): its grid (size, origin, extent, how an element index maps to a position), its volume and membrane regions, and the compartments and membranes they belong to. The per-element tables are separate resources (volume-elements, membrane-elements). Finite volume and moving boundary meshes are served; a Chombo mesh is not (400 unsupported-mesh). Readable by whoever can read the dataset\&#39;s info. The ETag is the meshVersion; send it back in If-None-Match to get 304 while the mesh has not changed.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param meshId The mesh, as the dataset\&#39;s info lists it (meshes[].meshId); opaque.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the mesh has not changed since.
+     */
+    getMesh(simulationId: string, jobIndex: string, meshId: string, ifNoneMatch?: string, extraHttpRequestParams?: any): Observable<Mesh>;
+
+    /**
+     * Get the membrane element table of a mesh
+     * Returns one row per membrane element of a finite volume mesh, in element index order (the index field values use), with the columns named in columns, and only those: inside, outside (the volume elements on either side), region (the membrane region), n0-n3 (neighbouring membrane elements, -1 for none), all int32; area, normalX, normalY, normalZ, centroidX, centroidY, centroidZ, float64, null where the results stored no metrics. A viewer needs inside,outside,region; rebuilding the mesh needs all of them. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; the schema metadata carries vcell.meshId, vcell.meshVersion and vcell.rowCount, which a reader must check) or as JSON, column-major, up to the JSON limit of values, counted as rows times columns (413 above it). Moving boundary and Chombo meshes have no element tables (400 unsupported-mesh). Access, ETag and 304 as for the mesh; the ETag also depends on the columns and the representation.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param meshId The mesh, as the dataset\&#39;s info lists it (meshes[].meshId); opaque.
+     * @param columns The columns to return, comma-separated, in any order: inside, outside, region, n0, n1, n2, n3, area, normalX, normalY, normalZ, centroidX, centroidY, centroidZ. There is no default: name the columns you use.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the table has not changed since.
+     */
+    getMeshMembraneElements(simulationId: string, jobIndex: string, meshId: string, columns: string, ifNoneMatch?: string, extraHttpRequestParams?: any): Observable<MeshMembraneElements>;
+
+    /**
+     * Get the volume element table of a mesh
+     * Returns one row per volume element of a finite volume mesh, in element index order (the index field values use): its volume region (column region, int32). As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; the schema metadata carries vcell.meshId, vcell.meshVersion and vcell.rowCount, which a reader must check) or as JSON, column-major, up to the JSON limit of values (413 above it). Moving boundary and Chombo meshes have no element tables (400 unsupported-mesh). Access, ETag and 304 as for the mesh; the ETag also depends on the representation.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param meshId The mesh, as the dataset\&#39;s info lists it (meshes[].meshId); opaque.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the table has not changed since.
+     */
+    getMeshVolumeElements(simulationId: string, jobIndex: string, meshId: string, ifNoneMatch?: string, extraHttpRequestParams?: any): Observable<MeshVolumeElements>;
 
 }

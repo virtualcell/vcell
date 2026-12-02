@@ -48,6 +48,7 @@ from vcell_client.models.document_geometry import DocumentGeometry
 from vcell_client.models.document_kind import DocumentKind
 from vcell_client.models.document_link import DocumentLink
 from vcell_client.models.domain import Domain
+from vcell_client.models.element_centers import ElementCenters
 from vcell_client.models.event import Event
 from vcell_client.models.event_page import EventPage
 from vcell_client.models.export_event import ExportEvent
@@ -79,8 +80,13 @@ from vcell_client.models.math_model_child_summary import MathModelChildSummary
 from vcell_client.models.math_model_summary import MathModelSummary
 from vcell_client.models.math_type import MathType
 from vcell_client.models.mathmodel_ref import MathmodelRef
+from vcell_client.models.membrane_region import MembraneRegion
+from vcell_client.models.mesh import Mesh
 from vcell_client.models.mesh_kind import MeshKind
+from vcell_client.models.mesh_membrane_elements import MeshMembraneElements
+from vcell_client.models.mesh_subdomain import MeshSubdomain
 from vcell_client.models.mesh_summary import MeshSummary
+from vcell_client.models.mesh_volume_elements import MeshVolumeElements
 from vcell_client.models.model_type import ModelType
 from vcell_client.models.n5_export_request import N5ExportRequest
 from vcell_client.models.opt_job_status import OptJobStatus
@@ -153,6 +159,7 @@ from vcell_client.models.vcellopt import Vcellopt
 from vcell_client.models.vcellopt_status import VcelloptStatus
 from vcell_client.models.version_info import VersionInfo
 from vcell_client.models.version_rep import VersionRep
+from vcell_client.models.volume_region import VolumeRegion
 from vcell_client.models.analytic_curve import AnalyticCurve
 from vcell_client.models.composite_curve import CompositeCurve
 from vcell_client.models.control_point_curve import ControlPointCurve
