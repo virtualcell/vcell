@@ -47,7 +47,6 @@ import org.vcell.util.document.User;
 import java.io.IOException;
 import java.rmi.RemoteException;
 import java.util.*;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 
 /**
@@ -58,10 +57,6 @@ public class LocalUserMetaDbServerMessaging implements UserMetaDbServer {
 	private final VCellApiClient vCellApiClient;
 	private final UserLoginInfo userLoginInfo;
 	private static Logger lg = LogManager.getLogger(LocalUserMetaDbServerMessaging.class);
-	/** Set when the server has no /api/v2 preferences endpoint (an older server): use the RPC call for the session. */
-	private volatile boolean v2PreferencesAbsent = false;
-	/** Only the first fallback from /api/v2 to the RPC call is logged above DEBUG, so a session logs it once. */
-	private final AtomicBoolean v2PreferencesFallbackLogged = new AtomicBoolean(false);
 	/**
 	 * Sharing, curation, references and document geometries over /api/v2 when the server offers their feature groups,
 	 * RPC otherwise (docs/api-v2-database-families-design.md §4.1, build step 7).
@@ -488,14 +483,15 @@ public BigString getMathModelXML(KeyValue mathModelKey) throws DataAccessExcepti
 public org.vcell.util.Preference[] getPreferences() throws DataAccessException {
 
 	if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.getPreferences()");
-	// /api/v2 first (migration plan Phase 2); the RPC call stays as the fallback until Phase 6 (D-24)
-	if (!v2PreferencesAbsent) {
+	if (!isGuest()) {
+		// /api/v2 only (decision of 2026-12-02): a failure is reported, never repeated over RPC
 		try {
 			return PreferenceMapper.toDomain(vCellApiClient.getUsersAccountsApi().getMyPreferences());
-		} catch (ApiException | RuntimeException e) {
-			fallBackFromV2Preferences("GET", e);
+		} catch (ApiException e) {
+			throw preferencesFailed("Reading your preferences", e);
 		}
 	}
+	// a guest has no account for /api/v2/users/me: its preferences stay on the guest's RPC call (see isGuest)
 	try {
 		org.vcell.util.Preference[] preferences = dbServerProxy.getPreferences();
 		return preferences;
@@ -843,21 +839,16 @@ private org.vcell.util.document.VersionInfo rpcGroupSetPublic(org.vcell.util.doc
 public void replacePreferences(org.vcell.util.Preference[] preferences) throws DataAccessException {
 
 	if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.replacePreferences()");
-	// /api/v2 first (migration plan Phase 2); the RPC call stays as the fallback until Phase 6 (D-24)
-	if (!v2PreferencesAbsent) {
+	if (!isGuest()) {
+		// /api/v2 only (decision of 2026-12-02): a failure is reported, never repeated over RPC
 		try {
 			vCellApiClient.getUsersAccountsApi().replaceMyPreferences(PreferenceMapper.toDto(preferences));
 			return;
 		} catch (ApiException e) {
-			if (e.getCode() == 400 || e.getCode() == 413) {
-				// the server refused these preferences; the RPC call would store what /api/v2 refuses
-				throw new DataAccessException(ProblemMapper.toDomainException(problemOf(e)).getMessage(), e);
-			}
-			fallBackFromV2Preferences("PUT", e);
-		} catch (RuntimeException e) {
-			fallBackFromV2Preferences("PUT", e);
+			throw preferencesFailed("Saving your preferences", e);
 		}
 	}
+	// a guest has no account for /api/v2/users/me: its preferences stay on the guest's RPC call (see isGuest)
 	try {
 		dbServerProxy.replacePreferences(preferences);
 	} catch (DataAccessException e) {
@@ -1037,23 +1028,30 @@ public BigString saveVCImageAs(BigString vcImageXML, String newName) throws Data
 }
 
 /**
- * Records that an /api/v2 preferences call failed and the RPC call is used instead. A server without the
- * endpoint (404, 405, 501) is remembered for the session; anything else (a guest without a token gets 401,
- * a network error) falls back for that call only. Logged once per session above DEBUG.
+ * True for the desktop's guest session (no sign-in, no token). {@code GET}/{@code PUT /api/v2/users/me/preferences}
+ * need a signed-in account, so a guest has no v2 preferences endpoint, and its preferences stay on the RPC calls the
+ * guest account is allowed ({@code getPreferences}; the RPC refuses a guest's {@code replacePreferences}, as before).
+ * This route is chosen by the session before any call, never after a v2 failure; it keeps today's guest login
+ * working, which reads the preferences and fails the login if that read fails. The guest's retirement is a separate
+ * proposal (#2387).
  */
-private void fallBackFromV2Preferences(String method, Exception e) {
-	int code = (e instanceof ApiException ae) ? ae.getCode() : 0;
-	if (code == 404 || code == 405 || code == 501) {
-		v2PreferencesAbsent = true;
+private boolean isGuest() {
+	return userLoginInfo != null && User.isGuest(userLoginInfo.getUserName());
+}
+
+/**
+ * A failed /api/v2 preferences call, as the desktop reports it: a {@link DataAccessException} (what the login's
+ * preference read and the preference save already handle) with the problem's text, a refused sign-in (401) included,
+ * or the HTTP status, or what went wrong on the way when there was no answer. Never answered over RPC instead.
+ */
+private static DataAccessException preferencesFailed(String what, ApiException e) {
+	org.vcell.api.dto.problem.Problem problem = problemOf(e);
+	if (problem != null && problem.type() != null) {
+		return new DataAccessException(ProblemMapper.toDomainException(problem).getMessage(), e);
 	}
-	String message = "preferences: " + method + " /api/v2/users/me/preferences failed ("
-			+ (code == 0 ? e.getClass().getSimpleName() : "HTTP " + code) + "); using the legacy RPC call"
-			+ (v2PreferencesAbsent ? " for the rest of this session" : "");
-	if (v2PreferencesFallbackLogged.compareAndSet(false, true)) {
-		if (code == 0 || code >= 500) lg.warn(message, e); else lg.info(message);
-	} else if (lg.isDebugEnabled()) {
-		lg.debug(message, e);
-	}
+	return new DataAccessException(what + " failed: " + (e.getCode() == 0
+			? "no answer from the server (" + (e.getCause() == null ? e : e.getCause()).getClass().getSimpleName() + ")"
+			: "HTTP " + e.getCode()), e);
 }
 
 @Override
