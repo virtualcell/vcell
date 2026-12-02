@@ -1061,6 +1061,25 @@ leave open (defaults taken; the lead architect may overturn any):
 > `/events` keeps running for the heartbeat, data-job events, legacy JMS export events and the old broadcasts, and its
 > job events are dropped (v2's carry them; where sched writes none, the facade polls v2); a guest, who has no
 > `/users/me`, reads v0 `/events` alone, as before. pyvcell keeps its own capability check (§4.2).
+>
+> **Without the safety net, wrong states are not shown silently** (pre-merge review of #2390); every recovery is a v2
+> read, never RPC:
+> - a followed simulation whose polls keep failing (12 in a row: a vcell-rest outage, say) is shown as **status
+>   unavailable** (`SimulationStatus.newStatusUnavailable`; its last known state in the details, marked as possibly out
+>   of date), never left as "running", and is still asked every 60 s until v2 answers; then its real status replaces
+>   "unavailable" and it is polled as before. A `404` or `403` while following shows it unavailable and stops;
+> - freshness is per simulation: a run left to events that has had no job event of its own for 5 minutes (its
+>   terminal event lost while other runs' events keep the feed fresh) gets one v2 status read;
+> - a status read that fails shows "status unavailable" (never "never ran"), and the simulation is followed until v2
+>   answers. The preload's per-key reads go on past a key that fails, which is not cached. Stop on an unavailable
+>   status sends the v2 stop (the server knows the state) and reports its failure; it is never a silent no-op;
+> - a `401` to a signed-in v2 request, or a token refresh that fails, means the sign-in is lost: the desktop
+>   disconnects without automatic reconnects and asks once to log in again (`SignInWatch`,
+>   `ClientServerManager.signInLost`);
+> - **known gap: export completions.** The desktop no longer reads v1 `/export/status`; export completions reach it
+>   only as v2 `export` events (the export pod's `ExportEventLogWriter`) or v0 events (the legacy JMS path). The
+>   writer can drop an event (it logs and goes on when the event log cannot be written), and then no download prompt
+>   appears for that export. Phase 3 (bulk results) closes this with a v2 export-status read.
 
 **A new facade in vcell-apiclient.** `LocalSimulationControllerMessaging` lives in vcell-core, which has no
 REST client. A v2-aware `SimulationController` goes in vcell-apiclient next to `LocalUserMetaDbServerMessaging`,

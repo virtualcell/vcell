@@ -490,9 +490,10 @@ database failure is `500 internal-error` (no `503` until a failure can be told t
 hands `/api/v2` requests to the v2 mapping; the desktop tries v2 first, stays on RPC for the session after
 404/405/501, falls back per call on other failures, and reports 400/413 instead of falling back._
 _Superseded 2026-12-02 (D-25): the desktop uses v2 for preferences with no fallback to RPC, per call or per session;
-every failure is reported. The code that removes the pilot's fallback is #2390. A guest, who has no account for
-`/users/me`, keeps the guest's RPC preference read there (chosen by the session, before any call): without it every
-guest login fails on that read. That exception awaits the lead architect's ruling (guest retirement is #2387)._
+every failure is reported. The code that removes the pilot's fallback is #2390. There, a read that fails on the way or
+with a `5xx` is asked again once over v2, after a short pause (a reconnect meeting a restarting server), never over
+RPC. A session that is not signed in keeps its preferences local, in the VCell home directory, with no server call of
+any kind (#2387 AA-10, accepted by the lead architect 2026-12-02): the guest's RPC preference calls are no longer made._
 
 A pilot without numeric data (Preferences, say) is fine: the binary wire format (D-6) is an API-layer
 choice, made with the first numeric endpoint at the start of Phase 3 if the pilot has none, and it never
