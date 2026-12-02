@@ -58,10 +58,7 @@ public final class ClientVersions {
         if (s.isEmpty() || s.length() > MAX_LENGTH) {
             return Optional.empty();
         }
-        if (DOTTED.matcher(s).matches()) {
-            String[] parts = s.split("\\.");
-            s = "Rel_Version_" + parts[0] + "." + parts[1] + "." + parts[2] + "_build_" + parts[3];
-        }
+        s = softwareVersionString(s);
         try {
             VCellSoftwareVersion v = VCellSoftwareVersion.fromString(s);
             if (v.getSite() == VCellSoftwareVersion.VCellSite.unknown || v.getMajorVersion() < 0 || v.getMinorVersion() < 0
@@ -72,6 +69,22 @@ public final class ClientVersions {
         } catch (RuntimeException e) {
             return Optional.empty();
         }
+    }
+
+    /**
+     * {@code text} as a VCell software version string, for {@link VCellSoftwareVersion#fromString}: the dotted form
+     * {@code 8.3.7.07} becomes {@code Rel_Version_8.3.7_build_07}; anything else is returned trimmed, as it is.
+     */
+    public static String softwareVersionString(String text) {
+        if (text == null) {
+            return null;
+        }
+        String s = text.trim();
+        if (DOTTED.matcher(s).matches()) {
+            String[] parts = s.split("\\.");
+            return "Rel_Version_" + parts[0] + "." + parts[1] + "." + parts[2] + "_build_" + parts[3];
+        }
+        return s;
     }
 
     /** True if {@code text} is a known VCell version. */

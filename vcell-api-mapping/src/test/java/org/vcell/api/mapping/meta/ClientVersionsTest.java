@@ -24,6 +24,14 @@ public class ClientVersionsTest {
     }
 
     @Test
+    public void theDottedFormReadsAsAVcellVersionString() {
+        assertEquals("Rel_Version_8.3.7_build_07", ClientVersions.softwareVersionString(" 8.3.7.07 "));
+        assertEquals("Alpha_Version_8.3.7_build_07", ClientVersions.softwareVersionString("Alpha_Version_8.3.7_build_07"));
+        assertEquals("garbage", ClientVersions.softwareVersionString("garbage"));
+        assertEquals(null, ClientVersions.softwareVersionString(null));
+    }
+
+    @Test
     public void unreadableVersionsAreNotKnown() {
         for (String bad : Arrays.asList(null, "", "  ", "unknown", "8.0.0", "8.3.7", "8.3.7.x", "8.3.7.07.1",
                 "Rel_Version_8.3_build_07", "Rel_Version_8.3.7_build_devel", "Alpha_Version_devel_build_1",
