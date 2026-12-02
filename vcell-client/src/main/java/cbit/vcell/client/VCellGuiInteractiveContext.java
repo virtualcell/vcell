@@ -1,6 +1,19 @@
 package cbit.vcell.client;
 
+import java.awt.BorderLayout;
+
+import javax.swing.JDialog;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JTextField;
+
+import org.vcell.client.logicalwindow.LWNamespace;
+import org.vcell.client.logicalwindow.LWTitledOptionPaneDialog;
 import org.vcell.util.gui.DialogUtils;
+import org.vcell.util.gui.MessagePanelFactory;
+import org.vcell.util.gui.VCSwingFunction;
+
+import com.centerkey.utils.BareBonesBrowserLaunch;
 
 import cbit.vcell.client.server.InteractiveClientServerContext;
 
@@ -24,6 +37,37 @@ public class VCellGuiInteractiveContext implements InteractiveClientServerContex
 	@Override
 	public void showWarningDialog(String warningMessage) {
 		DialogUtils.showWarningDialog(topLevelWindowManager.getComponent(), warningMessage);
+	}
+
+	/**
+	 * The must-update dialog (migration plan D-16, decision C): the message, the download URL in a field the user can
+	 * select and copy, and a button that opens it in the browser. Blocks until closed.
+	 */
+	@Override
+	public void showMustUpdateDialog(String message, String downloadUrl) {
+		VCSwingFunction.executeAsRuntimeException(() -> {
+			JPanel panel = new JPanel(new BorderLayout(0, 8));
+			panel.add(MessagePanelFactory.createSimple(message), BorderLayout.CENTER);
+			JTextField url = new JTextField(downloadUrl);
+			url.setName("MustUpdateDownloadUrl");
+			url.setEditable(false);
+			panel.add(url, BorderLayout.SOUTH);
+			String open = "Open Download Page";
+			String close = "Close";
+			JOptionPane pane = new JOptionPane(panel, JOptionPane.ERROR_MESSAGE, JOptionPane.DEFAULT_OPTION, null,
+					new Object[]{open, close}, open);
+			JDialog dialog = new LWTitledOptionPaneDialog(LWNamespace.findLWOwner(topLevelWindowManager.getComponent()),
+					"Update VCell", pane);
+			dialog.setResizable(true);
+			try {
+				dialog.setVisible(true);
+				if (open.equals(pane.getValue())) {
+					BareBonesBrowserLaunch.openURL(downloadUrl);
+				}
+			} finally {
+				dialog.dispose();
+			}
+		});
 	}
 
 	@Override

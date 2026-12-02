@@ -71,6 +71,8 @@ public class VCellApiClient implements AutoCloseable {
 	private ApiClient apiClient = null;
 	/** Notices a signed-in session's lost sign-in on /api/v2 (a 401, a failed token refresh), once per sign-in. */
 	private final SignInWatch signInWatch = new SignInWatch();
+	/** Notices the server refusing this desktop as too old ({@code 426 client-too-old}) mid-session, once. */
+	private final ClientTooOldWatch clientTooOldWatch = new ClientTooOldWatch();
 	private final CustomObjectMapper customObjectMapper = new CustomObjectMapper();
 
 	// Create a custom response handler
@@ -237,6 +239,7 @@ public class VCellApiClient implements AutoCloseable {
 		}};
 		identify(apiClient);
 		signInWatch.watch(apiClient, false);
+		clientTooOldWatch.watch(apiClient);
 	}
 
 	/**
@@ -269,6 +272,29 @@ public class VCellApiClient implements AutoCloseable {
 		return signInWatch;
 	}
 
+	/** The watch on the server refusing this desktop as too old: the desktop sets its listener (disconnect, update). */
+	public ClientTooOldWatch getClientTooOldWatch() {
+		return clientTooOldWatch;
+	}
+
+	/**
+	 * {@code GET /api/v2/version} (migration plan D-16, decision C): the server's version and the desktop versions its
+	 * site accepts. Asked without a sign-in, on a client of its own (so neither the sign-in watch nor the too-old watch
+	 * hears it), with the identification headers.
+	 */
+	public org.vcell.api.dto.meta.VersionInfo getVersionInfo(java.time.Duration readTimeout) throws ApiException {
+		ApiClient anonymous = new ApiClient();
+		anonymous.setHttpClientBuilder(CustomApiClientCode.createHttpClientBuilder(bIgnoreCertProblems));
+		anonymous.setHost(quarkusURL.getHost());
+		anonymous.setPort(quarkusURL.getPort());
+		anonymous.setBasePath(quarkusURL.getPath());
+		anonymous.setScheme(quarkusURL.getProtocol());
+		anonymous.setConnectTimeout(readTimeout);
+		anonymous.setReadTimeout(readTimeout);
+		identify(anonymous);
+		return new ServerApi(anonymous).getVersion();
+	}
+
 	/** Adds the client identification headers to every /api/v1 request, before any existing interceptor. */
 	private static void identify(ApiClient client) {
 		client.setRequestInterceptor(ClientIdentification.withIdentification(client.getRequestInterceptor()));
@@ -286,6 +312,7 @@ public class VCellApiClient implements AutoCloseable {
 		identify(apiClient);
 		signInWatch.watch(apiClient, true);
 		signInWatch.signedIn();
+		clientTooOldWatch.watch(apiClient);
 	}
 
 	public void logOut(){
@@ -513,18 +540,6 @@ public class VCellApiClient implements AutoCloseable {
 		ois.close();
 		bis.close();
 		return cacheClone;
-	}
-
-	public String getServerSoftwareVersion() throws ClientProtocolException, IOException {
-		  
-		HttpGet httpget = new HttpGet(getApiUrlPrefix()+"/swversion");
-
-		if (lg.isInfoEnabled()) {
-			lg.info("Executing request to retrieve server software version " + httpget.getRequestLine());
-		}
-
-		String vcellSoftwareVersion = httpclient.execute(httpget, new VCellStringResponseHandler("getServerSoftwareVersion()", httpget), httpClientContext);
-		return vcellSoftwareVersion;
 	}
 
 	public static Serializable throwExceptionWithCause(HttpEntity entity,String rpcDestinationStr,String rpcRequestMethodName,int status) throws IOException, ClientProtocolException {

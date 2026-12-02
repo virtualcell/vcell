@@ -86,6 +86,7 @@ Name | Type | Description  | Notes
 **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
 **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
 **404** | Problem not-found: no such MathModel, or not one the caller can read. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
@@ -165,6 +166,7 @@ Name | Type | Description  | Notes
 **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
 **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
 **404** | Problem not-found: no such MathModel, or not one the caller can read. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
@@ -244,6 +246,7 @@ Name | Type | Description  | Notes
 **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
 **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
 **404** | Problem not-found: no such MathModel, or not one the caller can read. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
@@ -331,6 +334,7 @@ Name | Type | Description  | Notes
 **412** | Problem precondition-failed: the access setting changed since it was read (If-Match), or while it was being replaced. |  -  |
 **413** | Problem request-too-large: more than 100 users in &#39;sharedWith&#39;. |  -  |
 **415** | Problem about:blank: the request body is not application/json. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 **503** | Problem service-unavailable: another request held the version for longer than the server waits; nothing was changed. Retry after the Retry-After delay. |  * Retry-After - Seconds to wait before retrying. <br>  |
 
@@ -415,6 +419,7 @@ Name | Type | Description  | Notes
 **404** | Problem not-found: no such MathModel, or not one the caller can read. |  -  |
 **409** | Problem curation-transition: a step back, or &#39;published&#39;; the detail names the allowed step. |  -  |
 **415** | Problem about:blank: the request body is not application/json. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)

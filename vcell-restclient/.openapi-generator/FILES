@@ -256,10 +256,3 @@ src/main/java/org/vcell/restclient/model/VariableType.java
 src/main/java/org/vcell/restclient/model/Vcellopt.java
 src/main/java/org/vcell/restclient/model/VcelloptStatus.java
 src/main/java/org/vcell/restclient/model/VersionRep.java
-src/test/java/org/vcell/restclient/api/AdminApiTest.java
-src/test/java/org/vcell/restclient/api/BioModelsApiTest.java
-src/test/java/org/vcell/restclient/api/ImagesApiTest.java
-src/test/java/org/vcell/restclient/api/MathModelsApiTest.java
-src/test/java/org/vcell/restclient/api/ServerApiTest.java
-src/test/java/org/vcell/restclient/api/SimulationsApiTest.java
-src/test/java/org/vcell/restclient/api/UsersAccountsApiTest.java

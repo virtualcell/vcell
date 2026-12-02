@@ -32,7 +32,8 @@ import cbit.vcell.solver.VCSimulationIdentifier;
 /**
  * The desktop's session that is not signed in, against a recording HTTP stub (docs/api-v2-anonymous-access-design.md
  * §4.2, §7 step 4): it browses, opens, reads run status and polls the announcement with <b>no {@code Authorization} on
- * any request</b>, makes <b>no request to {@code /api/v0}</b> (no legacy token, no RPC, no {@code /events}), and
+ * any request</b>, makes <b>no request to {@code /api/v0}</b> (no legacy token, no RPC, no {@code /events}, no
+ * {@code /swversion}: the version check is {@code /api/v2/version}, #2402), and
  * requests no login-only route; result viewing, which has no anonymous v2 read in the desktop yet, is refused locally.
  * The control runs the same script signed in: it sends {@code Authorization}, and is allowed the login-only routes.
  */
@@ -58,7 +59,11 @@ public class NoTokenSessionHttpTest {
             int status;
             String contentType = "application/json";
             String body;
-            if (path.equals("/api/v1/vcInfoContainer")) {
+            if (path.equals("/api/v2/version")) {
+                status = 200;
+                body = "{\"serverVersion\":\"Rel_Version_8.3.7_build_07\",\"minimumClientVersion\":null,"
+                        + "\"currentClientVersion\":\"Rel_Version_8.3.7_build_07\"}";
+            } else if (path.equals("/api/v1/vcInfoContainer")) {
                 status = 200;
                 body = "{\"bioModelSummaries\":[],\"mathModelSummaries\":[],\"geometrySummaries\":[],\"vcImageSummaries\":[]}";
             } else if (path.endsWith("/vcml_download")) {
@@ -96,15 +101,21 @@ public class NoTokenSessionHttpTest {
         }
     }
 
+    /** The session's connection factory (its API client), made by {@link #factory()}. */
+    private RemoteProxyVCellConnectionFactory factory;
+
     private RemoteProxyVCellConnectionFactory factory() throws Exception {
         int port = server.getAddress().getPort();
         RemoteProxyVCellConnectionFactory factory = new RemoteProxyVCellConnectionFactory("localhost", port, "/api/v0", "localhost", port);
         factory.getAuth0ConnectionUtils().auth0SignIn(true);   // the REST client, built with no credentials
+        this.factory = factory;
         return factory;
     }
 
     /** Browse, open, read run status, poll the announcement, and ask for results. */
     private void browseOpenStatusResults(VCellConnection connection) throws Exception {
+        // the version check made on connecting (D-16, decision C; #2402): /api/v2/version, anonymous
+        factory.getVCellApiClient().getVersionInfo(java.time.Duration.ofSeconds(10));
         connection.getUserMetaDbServer().getVCInfoContainer();
         assertEquals("<vcml/>", connection.getUserMetaDbServer().getBioModelXML(new KeyValue("303256593")).toString(), "opened");
         SimulationControllerV2Facade simulations = (SimulationControllerV2Facade) connection.getSimulationController();
@@ -138,12 +149,11 @@ public class NoTokenSessionHttpTest {
         assertEquals(SignInRequired.VIEW_RESULTS, results.getMessage(), "results over RPC: refused here, not sent");
         assertThrows(SignInRequiredException.class, connection::getMessageEvents, "no v0 /events");
 
-        assertEquals(List.of("GET /api/v1/vcInfoContainer", "GET /api/v1/bioModel/303256593/vcml_download",
+        assertEquals(List.of("GET /api/v2/version", "GET /api/v1/vcInfoContainer", "GET /api/v1/bioModel/303256593/vcml_download",
                 "GET /api/v2/simulations/1001/run-status", "GET /api/v2/announcement"), paths());
         for (String[] request : requests) {
             assertEquals("-", request[2], "no Authorization on " + request[0] + " " + request[1]);
-            assertTrue(!request[1].startsWith("/api/v0/") || request[1].equals("/api/v0/swversion") || request[1].equals("/api/v0/contactus"),
-                    "no /api/v0 request but the version check and error reports: " + request[1]);
+            assertTrue(!request[1].startsWith("/api/v0"), "no /api/v0 request at all, /swversion included: " + request[1]);
         }
     }
 
@@ -167,7 +177,9 @@ public class NoTokenSessionHttpTest {
         assertEquals("POST /api/v1/users/bearerToken", paths.get(0), "the legacy token, for v0: login only");
         assertTrue(paths.contains("POST /api/v0/rpc"), "results over RPC, with the legacy token: " + paths);
         for (String[] request : requests) {
-            String expected = request[1].startsWith("/api/v0/") ? "Bearer legacy-token" : "Bearer auth0-token";
+            // the version check is asked without a sign-in for every session (#2402)
+            String expected = request[1].equals("/api/v2/version") ? "-"
+                    : request[1].startsWith("/api/v0/") ? "Bearer legacy-token" : "Bearer auth0-token";
             assertEquals(expected, request[2], request[0] + " " + request[1]);
         }
     }

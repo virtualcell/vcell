@@ -96,6 +96,14 @@ public class ProblemMapperTest {
     }
 
     @Test
+    public void clientTooOldIsADataAccessExceptionCarryingTheDetail() {
+        // migration plan D-16, decision C: the call that got the 426 fails with the detail, which names the download
+        Exception e = back(ProblemType.CLIENT_TOO_OLD);
+        assertEquals(DataAccessException.class, e.getClass());
+        assertTrue(e.getMessage().startsWith(ProblemType.CLIENT_TOO_OLD.title() + ": d"), e.getMessage());
+    }
+
+    @Test
     public void runControlAndCursorProblemsAreDataAccessExceptionsCarryingTheDetail() {
         // design §4.1: the desktop reports a refused start or stop as RPC's exception text reached users
         for (ProblemType type : new ProblemType[]{ProblemType.SIMULATION_RUNNING, ProblemType.TOO_MANY_JOBS,

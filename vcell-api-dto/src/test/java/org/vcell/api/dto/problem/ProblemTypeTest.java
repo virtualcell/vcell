@@ -43,6 +43,14 @@ public class ProblemTypeTest {
     }
 
     @Test
+    public void clientTooOldIsA426() {
+        // migration plan D-16, decision C
+        assertEquals(426, ProblemType.CLIENT_TOO_OLD.status());
+        assertEquals("/api/problems/client-too-old", ProblemType.CLIENT_TOO_OLD.type());
+        assertEquals(ProblemType.CLIENT_TOO_OLD, ProblemType.fromType("/api/problems/client-too-old"));
+    }
+
+    @Test
     public void noResultsIsA404DistinctFromNotFound() {
         assertEquals(404, ProblemType.NO_RESULTS.status());
         assertEquals("/api/problems/no-results", ProblemType.NO_RESULTS.type());
