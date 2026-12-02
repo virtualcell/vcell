@@ -402,10 +402,16 @@ target set; otherwise an exact match through `findGroupWithExactMembers`, or a n
 the hidden members of the group read kept by a `shared` replace, then `UPDATE … SET privacy = ? WHERE id = ? AND
 versionFlag <> Published AND privacy = <the value read> AND ownerRef = ?` with one row expected, then the delete of the
 version's cached VCML row. Before it, `/api/v2` takes the row lock with `DocumentAccessRow.readForUpdate` and confirms
-the row is as read. **A bounded row-lock wait is set in the database, not with a JDBC query timeout**: `SELECT … FOR
-UPDATE WAIT n` on Oracle (ORA-30006), `set_config('lock_timeout', ?, true)` for the transaction on PostgreSQL
-(SQLState `55P03`); `DbDriver.isLockTimeout` recognizes both. `setQueryTimeout` did not end an Oracle statement
-waiting for a row lock against the test container. The reads behind it are `DocumentAccessRow` (the version row; a group's members with their
+the row is as read. **The wait for the version row's lock is bounded, and the bound is set in the database, not with a
+JDBC query timeout**: `SELECT … FOR UPDATE WAIT n` on Oracle (ORA-30006); `SELECT … FOR NO KEY UPDATE` after
+`set_config('lock_timeout', ?, true)` for the transaction on PostgreSQL (SQLState `55P03`). `DbDriver.isLockTimeout`
+recognizes both. `setQueryTimeout` did not end an Oracle statement waiting for a row lock against the test container.
+The bound covers the version row's lock only: on Oracle the cached VCML delete can still wait briefly for a cached VCML
+row that a concurrent cache writer holds. **On PostgreSQL, lock a parent row `FOR NO KEY UPDATE` when only its
+non-key columns change:** a child-row insert (here a `vc_biomodelxml` row, or a new version's `versionPRef`) takes
+`FOR KEY SHARE` on the parent, which `FOR UPDATE` conflicts with (a deadlock with a concurrent cache write, SQLState
+`40P01`); `FOR NO KEY UPDATE` still excludes every other writer of the row. A deadlock the database breaks is answered
+`503` like a lock timeout (`DbDriver.isDeadlock`). The reads behind it are `DocumentAccessRow` (the version row; a group's members with their
 names, by group id; users by exact name), which bypasses `getGroupAccessFromGroupID`'s process-wide cache of every
 group. Tests: `GroupReplaceSqlTest` (Oracle_IT, Oracle and PostgreSQL), `DocumentAccessResourceTest` (vcell-rest, with
 the races and an equivalence run against the RPC calls).

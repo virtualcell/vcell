@@ -1018,18 +1018,28 @@ _Taken while building step 3, where §2.4–§2.6 left a choice open. The lead a
 - **A replace that changes nothing writes nothing**: the same visibility, or for `shared` a member set equal to the
   current group's rows (hidden members included), answers `200` without an `UPDATE`, and the cached VCML row stays.
   Every replace, changing or not, first takes the version's row lock in its transaction with a locking read
-  (`SELECT … FOR UPDATE`, `DocumentAccessRow.readForUpdate`), which waits for any writer of the row, and confirms the
+  (`DocumentAccessRow.readForUpdate`: `FOR UPDATE` on Oracle, `FOR NO KEY UPDATE` on PostgreSQL), which waits for
+  any writer of the row, and confirms the
   row is still what was read: a version deleted meanwhile is `404`; one whose `privacy` or curation state changed
   meanwhile is handled as a lost compare-and-set (`409` if published, `412` with `If-Match`, otherwise read again and
   retried), so a `200` never shows another writer's setting as this request's result. The guarded `UPDATE` keeps its
   own conditions (not published, `privacy` as read, the owner's row) as a second line, tested in `GroupReplaceSqlTest`.
-- **Waiting for a row lock is bounded, by the database.** The locking read waits at most
-  `vcell.api.sharing.lock-timeout-seconds` (default 10) for a row lock another writer holds: `FOR UPDATE WAIT n` on
-  Oracle (ORA-30006), `lock_timeout` set for the transaction on PostgreSQL (SQLState `55P03`, which then also limits
-  the `UPDATE`). Past it, nothing is written and the answer is `503 service-unavailable` with `Retry-After` (a lock held
-  elsewhere is transient). `DbDriver.isLockTimeout` recognizes both (`GroupReplaceSqlTest`). A JDBC query timeout
-  (`setQueryTimeout`) was tried first and dropped: against the Oracle test container it did not end a statement waiting
-  for a row lock (the test hung until killed), so the limit is set where the wait happens.
+- **The wait for the version row's lock is bounded, by the database.** The locking read waits at most
+  `vcell.api.sharing.lock-timeout-seconds` (default 10; checked at start-up, at least 1) for the version row's lock
+  another writer holds: `FOR UPDATE WAIT n` on Oracle (ORA-30006), `lock_timeout` set for the transaction on
+  PostgreSQL (SQLState `55P03`, which then also limits every later statement of the transaction). Past it, nothing is
+  written and the answer is `503 service-unavailable` with `Retry-After` (a lock held elsewhere is transient).
+  `DbDriver.isLockTimeout` recognizes both (`GroupReplaceSqlTest`). The limit is on the version row's lock only: on
+  Oracle the cached VCML delete can still wait briefly for a cached VCML row that a concurrent cache writer holds.
+  A JDBC query timeout (`setQueryTimeout`) was tried first and dropped: against the Oracle test container it did not
+  end a statement waiting for a row lock (the test hung until killed), so the limit is set where the wait happens.
+- **PostgreSQL locks the row `FOR NO KEY UPDATE`, not `FOR UPDATE`** (second review of #2366). Inserting a child row
+  (a cached VCML row of the version in `vc_biomodelxml`, a new version whose `versionPRef` is this one) takes `FOR KEY
+  SHARE` on the version's row, which `FOR UPDATE` conflicts with: a concurrent cache write could deadlock with a
+  replace, and an owner's save could hold a replace into a false `503`. `FOR NO KEY UPDATE` still excludes every
+  other writer of the row (`aConcurrentCachedVcmlInsertDoesNotBlockTheReplace`, and `GroupReplaceSqlTest` on both
+  engines). As a safety net, a deadlock the database breaks (PostgreSQL `40P01`, Oracle ORA-00060;
+  `DbDriver.isDeadlock`) is also answered `503` with `Retry-After`, nothing written.
 - **Groups v2 writes are the groups RPC writes.** The equivalence test also runs v2 first: RPC, reaching the same
   member set one user at a time, reuses the group v2 wrote, and RPC's reader `DbDriver.getGroupAccessFromGroupID`
   (which checks each group's stored hash against its rows) builds it. `GroupReplaceSqlTest` checks every stored hash
