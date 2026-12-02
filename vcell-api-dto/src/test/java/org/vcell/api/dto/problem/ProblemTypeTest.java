@@ -43,6 +43,14 @@ public class ProblemTypeTest {
     }
 
     @Test
+    public void clientTooOldIsA426() {
+        // migration plan D-16, decision C
+        assertEquals(426, ProblemType.CLIENT_TOO_OLD.status());
+        assertEquals("/api/problems/client-too-old", ProblemType.CLIENT_TOO_OLD.type());
+        assertEquals(ProblemType.CLIENT_TOO_OLD, ProblemType.fromType("/api/problems/client-too-old"));
+    }
+
+    @Test
     public void noResultsIsA404DistinctFromNotFound() {
         assertEquals(404, ProblemType.NO_RESULTS.status());
         assertEquals("/api/problems/no-results", ProblemType.NO_RESULTS.type());
@@ -61,5 +69,15 @@ public class ProblemTypeTest {
         assertEquals(412, ProblemType.PRECONDITION_FAILED.status());
         assertEquals("/api/problems/precondition-failed", ProblemType.PRECONDITION_FAILED.type());
         assertEquals(ProblemType.CURATION_TRANSITION, ProblemType.fromType("/api/problems/curation-transition"));
+    }
+
+    @Test
+    public void tooLargeIsA413DistinctFromRequestTooLarge() {
+        // a result over a size limit (field values design §2.6), not a request body over one
+        assertEquals(413, ProblemType.TOO_LARGE.status());
+        assertEquals("/api/problems/too-large", ProblemType.TOO_LARGE.type());
+        assertEquals(ProblemType.TOO_LARGE, ProblemType.fromType("/api/problems/too-large"));
+        assertEquals(ProblemType.REQUEST_TOO_LARGE, ProblemType.fromType("/api/problems/request-too-large"));
+        assertEquals(false, ProblemType.TOO_LARGE.title().equals(ProblemType.REQUEST_TOO_LARGE.title()));
     }
 }

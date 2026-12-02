@@ -315,7 +315,9 @@ public double[] getDataTimes() {
  * @return cbit.vcell.parser.SymbolTableEntry
  * @param identifier java.lang.String
  */
-public SymbolTableEntry getEntry(String identifier) {
+// synchronized, with getEntries, getFunction and getFunctions: all read, and getEntry extends, the lists the function
+// lookups rebuild for each output context (as in SimulationData)
+public synchronized SymbolTableEntry getEntry(String identifier) {
 	SymbolTableEntry entry = null;
 	
 	entry = ReservedMathSymbolEntries.getEntry(identifier, false);
@@ -343,7 +345,7 @@ public SymbolTableEntry getEntry(String identifier) {
 }
 
 
-public AnnotatedFunction getFunction(OutputContext outputContext,String identifier) {
+public synchronized AnnotatedFunction getFunction(OutputContext outputContext,String identifier) {
 	try {
 		getFunctionDataIdentifiers(outputContext);
 	} catch (Exception ex) {
@@ -394,7 +396,7 @@ private void getFunctionDataIdentifiers(OutputContext outputContext) throws Data
 }
 
 
-public AnnotatedFunction[] getFunctions(OutputContext outputContext) {
+public synchronized AnnotatedFunction[] getFunctions(OutputContext outputContext) {
 	try {
 		getFunctionDataIdentifiers(outputContext);
 	} catch (Exception ex) {
@@ -1096,7 +1098,7 @@ private ODESolverResultSet resampleODEData(ODESimData refSimdata, ODESimData sim
 	return newODEresultSet;
 }
 
-public void getEntries(Map<String, SymbolTableEntry> entryMap) {
+public synchronized void getEntries(Map<String, SymbolTableEntry> entryMap) {
 	ReservedMathSymbolEntries.getAll(entryMap, false);
 	for (DataSetIdentifier dsi : dataSetIdentifierList) {
 		entryMap.put(dsi.getName(), dsi);

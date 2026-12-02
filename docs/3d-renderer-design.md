@@ -219,16 +219,50 @@ weight and only reduces bytes through the client.
   is contained, and the viewer renders from a single origin with no dev server running. It reads
   `vcell.fieldViewer.staticDir`, defaulting to `<vcell.installDir>/webviewer`; with no such
   directory it registers nothing and falls back to `vcell.fieldViewer.url`, which is how a
-  developer points at a dev server.
+  developer points at a dev server. That fallback has no default: with neither a page directory nor
+  the property set, the results window says the viewer page is missing from the installation
+  instead of opening a browser.
 
-  **What is not built is the packaging.** Nothing produces or ships that directory:
-  `VCell.install4j` has no entry for web content, and the media builds stage none. So in an
-  installed client the directory is absent and the fallback URL points at a dev server that is not
-  running. The content is [`webapp-viewer/`](../webapp-viewer/), a standalone page extracted from
-  `webapp-ng`: `index.html` plus one module, no framework and no bundler, so **the directory is the
-  deployable** and the only build-time action is downloading the ~12 MB wasm bundle. What remains is
-  a `dirEntry` mounting it at `webviewer` and CI wiring to fetch the bundle and stage it, tracked in
-  [#1851](https://github.com/virtualcell/vcell/issues/1851).
+  **Access to the local viewer server** (hosted-viewer design step L1, HV-8). The local viewer
+  server requires a per-session token:
+  - *Token.* Each server start draws a new 256-bit token (`SecureRandom`). The URL the desktop
+    opens carries it in the fragment, `#token=…`, which the browser does not send to a server or in
+    a `Referer`. The page reads it once, keeps it in the tab's `sessionStorage` under the API origin
+    of the address it came with (a reload keeps working), removes it from the address bar with
+    `history.replaceState`, and sends it as `Authorization: Bearer <token>` on every data request to
+    that origin and to no other, so a same-tab address naming another loopback port gets no token. A
+    configured `vcell.fieldViewer.url` with its own query or fragment keeps them; the token is one more
+    fragment parameter. When the browser is launched through `xdg-open` or a similar helper, the URL,
+    fragment included, can briefly appear in the process list, where other local users of a shared
+    machine can see it; the token lasts for the server's run, and the server's refusal of other
+    `Host`s and origins still applies.
+  - *Data routes* (`/health`, `/info`, `/grid`, `/field`, `/timeseries`, `/stats`, `/kymograph`,
+    `/particles`) answer 401 without the right token, compared in constant time. Each answers only
+    its exact path, so a page module whose name starts like one (`/grid.js`) is still a page file.
+    The page's own files need no token.
+  - *Host.* Every request must name the server by a loopback `Host` with its port: `127.0.0.1`,
+    `localhost` or `[::1]` (no port on port 80). Anything else, a trailing-dot name included, is
+    answered 403.
+  - *CORS.* No wildcard. `Access-Control-Allow-Origin` echoes only the server's own loopback
+    origins and, when `vcell.fieldViewer.url` is explicitly set, that URL's origin. A preflight from
+    one of those for the `Authorization` header is answered 204 without a token; from any other
+    origin it is answered 403, and no other origin gets an allow-origin header. The page's own
+    files and not-found answers carry none.
+  - *Page.* Names and units from the server (species, variables, domains) are put into the page as
+    text, never as HTML.
+
+  The code is `LoopbackAccess` (vcell-client) and the top of `viewer.js`; the tests are
+  `FieldViewerServerAccessTest` and `webapp-viewer/test/test_session_token.py`.
+
+  **Packaging is built** ([#1851](https://github.com/virtualcell/vcell/issues/1851), closed).
+  `docker/build/Dockerfile-clientgen-dev` copies the page into `/vcellclient/webviewer`, and
+  `VCell.install4j` mounts that directory at `webviewer` in the installed client. The content is
+  [`webapp-viewer/`](../webapp-viewer/), a standalone page extracted from `webapp-ng`, with no
+  framework and no bundler, so **the directory is the deployable** and the only build-time action is
+  downloading the ~12 MB wasm bundle (`assets/`, fetched by CI before the image is built). The
+  Dockerfile copies files by name, so every module the page imports (today `viewer.js` imports
+  `data.js`) must be listed there as well; `webapp-viewer/scripts/check-installer-files.mjs`, run by
+  the CI job `webapp-viewer`, fails when a file the page loads is not.
 
   The extraction settled what was previously an open packaging question — whether to ship the whole
   webapp or a local-only configuration of it. Neither: as an Angular route the viewer used no Angular

@@ -163,6 +163,32 @@ rules:
             - required: ["500"]
             - required: ["503"]
 
+  # ---------------------------------------------------------------- §2.4 bulk arrays (Arrow)
+  vcell-arrow-also-offers-json:
+    description: "A response offered as an Arrow stream also offers JSON, chosen by Accept (guide §2.4 rule 3; field values design FM-2)."
+    message: "This response offers application/vnd.apache.arrow.stream without application/json."
+    severity: error
+    given: "$.paths[*][get,put,post,patch,delete].responses[?(@.content && @.content['application/vnd.apache.arrow.stream'])]"
+    then:
+      field: "content.application/json"
+      function: truthy
+
+  vcell-arrow-is-binary:
+    description: "An Arrow stream is declared as binary (type string, format binary), so generated clients return bytes or a file."
+    severity: error
+    given: "$.paths[*][get,put,post,patch,delete].responses[*].content[?(@property == 'application/vnd.apache.arrow.stream')].schema"
+    then:
+      - field: type
+        function: truthy
+      - field: type
+        function: enumeration
+        functionOptions: { values: ["string"] }
+      - field: format
+        function: truthy
+      - field: format
+        function: enumeration
+        functionOptions: { values: ["binary"] }
+
   # ---------------------------------------------------------------- §1.4 naming
   vcell-path-casing:
     description: "Path segments are lowercase kebab-case; path parameters are camelCase (guide §1.4)."

@@ -21,6 +21,8 @@ tags:
   name: MathModels
 - description: "Geometries: saved geometries and the documents that use them."
   name: Geometries
+- description: "Images: saved geometry images and who may read them."
+  name: Images
 - description: "Simulations: start and stop runs, follow them, and list their jobs."
   name: Simulations
 - description: "Field data: a user's stored data sets and the documents that use them."
@@ -2525,6 +2527,13 @@ paths:
           description: "Problem account-not-linked: the login has no linked VCell\
             \ account; or forbidden: the user is not an administrator, or the login\
             \ is linked to more than one VCell account."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -2587,6 +2596,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem about:blank: the request body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -2755,6 +2771,13 @@ paths:
           description: "Problem account-not-linked (the login has no linked VCell\
             \ account) or forbidden (the user is not a VCell administrator, or the\
             \ login is linked to more than one VCell account)."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -2800,6 +2823,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: there is no announcement."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -2812,6 +2842,245 @@ paths:
       summary: Get the announcement
       tags:
       - Server
+      x-accepts: application/json
+  /api/v2/biomodels/{bioModelId}/access:
+    get:
+      description: "Returns who may read this BioModel version: only its owner ('private'),\
+        \ everyone ('public'), or its owner and the users it is shared with ('shared').\
+        \ The owner and administrators also get the users, in 'sharedWith'; any other\
+        \ reader gets the visibility only ('sharedWith' absent). The ETag header identifies\
+        \ the setting; the owner sends it back in If-Match when replacing it. Readers\
+        \ other than the owner and administrators get an ETag made from what they\
+        \ are shown, which does not change when only the users the version is shared\
+        \ with change. Readable by whoever can read the version: its owner, administrators,\
+        \ members of the group it is shared with, and anyone, without signing in,\
+        \ when it is public. A login with no linked VCell account is treated as anonymous.\
+        \ Anyone else gets 404 (not-found), as for a BioModel that does not exist.\
+        \ A token that is sent but invalid or expired gets 401 (not-authenticated)."
+      operationId: getBioModelAccess
+      parameters:
+      - description: The BioModel version.
+        explode: false
+        in: path
+        name: bioModelId
+        required: true
+        schema:
+          example: "201234567"
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentAccess'
+          description: The version's access setting.
+          headers:
+            ETag:
+              description: Identifies the version of the content returned (see the
+                operation).
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: the BioModel id is not a number\
+            \ (errors[] code invalid-id)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account. (A login with no linked account reads as\
+            \ anonymous.)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such BioModel, or not one the caller\
+            \ can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+      security:
+      - openId: []
+      - {}
+      summary: Get who may read a BioModel
+      tags:
+      - BioModels
+      x-accepts: application/json
+    put:
+      description: "Replaces who may read this BioModel version with the setting sent:\
+        \ 'private', 'public', or 'shared' with the users listed by user name in 'sharedWith'\
+        \ (1 to 100; more is 413, request-too-large). The whole setting is applied\
+        \ at once, or nothing is: a user name with no VCell account, the owner, a\
+        \ user listed twice or a 'userId' that is not the named user's id refuses\
+        \ the request with 400 (validation-failed, errors[] codes unknown-user, owner-in-list,\
+        \ duplicate-user, user-id-mismatch). Only this version changes; other versions\
+        \ of the document keep their own setting. A published version stays public:\
+        \ changing it is refused with 409 (document-published). Send the ETag of the\
+        \ setting you read in If-Match: if the setting changed since, the request\
+        \ is refused with 412 (precondition-failed) and nothing changes. Sending the\
+        \ setting the version already has changes nothing and answers 200. Only the\
+        \ owner may call this: a caller who can read the version but does not own\
+        \ it, administrators included, gets 403 (forbidden); one who cannot read it\
+        \ gets 404 (not-found). Requires a signed-in user with a linked VCell account:\
+        \ anonymous callers get 401 (not-authenticated), a login with no linked account\
+        \ 403 (account-not-linked)."
+      operationId: replaceBioModelAccess
+      parameters:
+      - description: The BioModel version.
+        explode: false
+        in: path
+        name: bioModelId
+        required: true
+        schema:
+          example: "201234567"
+          type: string
+        style: simple
+      - description: "The ETag of the access setting as read (GET). If the setting\
+          \ changed since, the request is refused with 412."
+        explode: false
+        in: header
+        name: If-Match
+        required: false
+        schema:
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocumentAccess'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentAccess'
+          description: "The version's access setting, now stored."
+          headers:
+            ETag:
+              description: Identifies the version of the content returned (see the
+                operation).
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed (errors[] code invalid-id for the\
+            \ BioModel id; required or invalid-value for the visibility; members-not-allowed,\
+            \ members-required, unknown-user, owner-in-list, duplicate-user or user-id-mismatch\
+            \ for the users) or bad-request (unreadable body)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: no valid sign-in."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: the caller can read the BioModel but does\
+            \ not own it, or the login is linked to more than one VCell account; or\
+            \ account-not-linked: the login has no linked VCell account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such BioModel, or not one the caller\
+            \ can read."
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem document-published: the version is published, and\
+            \ stays public."
+        "412":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem precondition-failed: the access setting changed since\
+            \ it was read (If-Match), or while it was being replaced."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem request-too-large: more than 100 users in 'sharedWith'."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: another request held the version\
+            \ for longer than the server waits; nothing was changed. Retry after the\
+            \ Retry-After delay."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      summary: Set who may read a BioModel
+      tags:
+      - BioModels
+      x-content-type: application/json
       x-accepts: application/json
   /api/v2/biomodels/{bioModelId}/curation-status:
     get:
@@ -2869,6 +3138,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such BioModel, or not one the caller\
             \ can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -2960,6 +3236,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem about:blank: the request body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3031,6 +3314,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such BioModel, or not one the caller\
             \ can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3102,6 +3392,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such BioModel, or not one the caller\
             \ can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3140,6 +3437,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-authenticated: a token was sent but is invalid\
             \ or expired."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3270,6 +3574,13 @@ paths:
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, or no such job index. Problem no-results: the simulation has\
             \ no results for this job (it has not run, or has written nothing yet)."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3383,6 +3694,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such field data, or not the caller's\
             \ own (administrators read any)."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3394,6 +3712,246 @@ paths:
       summary: List documents that use field data
       tags:
       - Field data
+      x-accepts: application/json
+  /api/v2/geometries/{geometryId}/access:
+    get:
+      description: "Returns who may read this geometry: only its owner ('private'),\
+        \ everyone ('public'), or its owner and the users it is shared with ('shared').\
+        \ The owner and administrators also get the users, in 'sharedWith'; any other\
+        \ reader gets the visibility only ('sharedWith' absent). The ETag header identifies\
+        \ the setting; the owner sends it back in If-Match when replacing it. Readers\
+        \ other than the owner and administrators get an ETag made from what they\
+        \ are shown, which does not change when only the users the version is shared\
+        \ with change. Readable by whoever can read the version: its owner, administrators,\
+        \ members of the group it is shared with, anyone, without signing in, when\
+        \ it is public, and anyone who can read a BioModel or MathModel version that\
+        \ uses it. A login with no linked VCell account is treated as anonymous. Anyone\
+        \ else gets 404 (not-found), as for a geometry that does not exist. A token\
+        \ that is sent but invalid or expired gets 401 (not-authenticated)."
+      operationId: getGeometryAccess
+      parameters:
+      - description: The geometry.
+        explode: false
+        in: path
+        name: geometryId
+        required: true
+        schema:
+          example: "401234567"
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentAccess'
+          description: The version's access setting.
+          headers:
+            ETag:
+              description: Identifies the version of the content returned (see the
+                operation).
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: the geometry id is not a number\
+            \ (errors[] code invalid-id)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account. (A login with no linked account reads as\
+            \ anonymous.)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such geometry, or not one the caller\
+            \ can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+      security:
+      - openId: []
+      - {}
+      summary: Get who may read a geometry
+      tags:
+      - Geometries
+      x-accepts: application/json
+    put:
+      description: "Replaces who may read this geometry with the setting sent: 'private',\
+        \ 'public', or 'shared' with the users listed by user name in 'sharedWith'\
+        \ (1 to 100; more is 413, request-too-large). The whole setting is applied\
+        \ at once, or nothing is: a user name with no VCell account, the owner, a\
+        \ user listed twice or a 'userId' that is not the named user's id refuses\
+        \ the request with 400 (validation-failed, errors[] codes unknown-user, owner-in-list,\
+        \ duplicate-user, user-id-mismatch). Only this version changes; other versions\
+        \ of the document keep their own setting. A published version stays public:\
+        \ changing it is refused with 409 (document-published). Send the ETag of the\
+        \ setting you read in If-Match: if the setting changed since, the request\
+        \ is refused with 412 (precondition-failed) and nothing changes. Sending the\
+        \ setting the version already has changes nothing and answers 200. Only the\
+        \ owner may call this: a caller who can read the version but does not own\
+        \ it, administrators included, gets 403 (forbidden); one who cannot read it\
+        \ gets 404 (not-found). Requires a signed-in user with a linked VCell account:\
+        \ anonymous callers get 401 (not-authenticated), a login with no linked account\
+        \ 403 (account-not-linked)."
+      operationId: replaceGeometryAccess
+      parameters:
+      - description: The geometry.
+        explode: false
+        in: path
+        name: geometryId
+        required: true
+        schema:
+          example: "401234567"
+          type: string
+        style: simple
+      - description: "The ETag of the access setting as read (GET). If the setting\
+          \ changed since, the request is refused with 412."
+        explode: false
+        in: header
+        name: If-Match
+        required: false
+        schema:
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocumentAccess'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentAccess'
+          description: "The version's access setting, now stored."
+          headers:
+            ETag:
+              description: Identifies the version of the content returned (see the
+                operation).
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed (errors[] code invalid-id for the\
+            \ geometry id; required or invalid-value for the visibility; members-not-allowed,\
+            \ members-required, unknown-user, owner-in-list, duplicate-user or user-id-mismatch\
+            \ for the users) or bad-request (unreadable body)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: no valid sign-in."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: the caller can read the geometry but does\
+            \ not own it, or the login is linked to more than one VCell account; or\
+            \ account-not-linked: the login has no linked VCell account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such geometry, or not one the caller\
+            \ can read."
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem document-published: the version is published, and\
+            \ stays public."
+        "412":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem precondition-failed: the access setting changed since\
+            \ it was read (If-Match), or while it was being replaced."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem request-too-large: more than 100 users in 'sharedWith'."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: another request held the version\
+            \ for longer than the server waits; nothing was changed. Retry after the\
+            \ Retry-After delay."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      summary: Set who may read a geometry
+      tags:
+      - Geometries
+      x-content-type: application/json
       x-accepts: application/json
   /api/v2/geometries/{geometryId}/referencing-documents:
     get:
@@ -3484,6 +4042,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such geometry, or not one the caller\
             \ can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3495,6 +4060,486 @@ paths:
       summary: List documents that use a geometry
       tags:
       - Geometries
+      x-accepts: application/json
+  /api/v2/images/{imageId}/access:
+    get:
+      description: "Returns who may read this image: only its owner ('private'), everyone\
+        \ ('public'), or its owner and the users it is shared with ('shared'). The\
+        \ owner and administrators also get the users, in 'sharedWith'; any other\
+        \ reader gets the visibility only ('sharedWith' absent). The ETag header identifies\
+        \ the setting; the owner sends it back in If-Match when replacing it. Readers\
+        \ other than the owner and administrators get an ETag made from what they\
+        \ are shown, which does not change when only the users the version is shared\
+        \ with change. Readable by whoever can read the version: its owner, administrators,\
+        \ members of the group it is shared with, anyone, without signing in, when\
+        \ it is public, and anyone who can read a geometry that uses it, or a BioModel\
+        \ or MathModel version that uses such a geometry. A login with no linked VCell\
+        \ account is treated as anonymous. Anyone else gets 404 (not-found), as for\
+        \ an image that does not exist. A token that is sent but invalid or expired\
+        \ gets 401 (not-authenticated)."
+      operationId: getImageAccess
+      parameters:
+      - description: The image.
+        explode: false
+        in: path
+        name: imageId
+        required: true
+        schema:
+          example: "501234567"
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentAccess'
+          description: The version's access setting.
+          headers:
+            ETag:
+              description: Identifies the version of the content returned (see the
+                operation).
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: the image id is not a number (errors[]\
+            \ code invalid-id)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account. (A login with no linked account reads as\
+            \ anonymous.)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such image, or not one the caller can\
+            \ read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+      security:
+      - openId: []
+      - {}
+      summary: Get who may read an image
+      tags:
+      - Images
+      x-accepts: application/json
+    put:
+      description: "Replaces who may read this image with the setting sent: 'private',\
+        \ 'public', or 'shared' with the users listed by user name in 'sharedWith'\
+        \ (1 to 100; more is 413, request-too-large). The whole setting is applied\
+        \ at once, or nothing is: a user name with no VCell account, the owner, a\
+        \ user listed twice or a 'userId' that is not the named user's id refuses\
+        \ the request with 400 (validation-failed, errors[] codes unknown-user, owner-in-list,\
+        \ duplicate-user, user-id-mismatch). Only this version changes; other versions\
+        \ of the document keep their own setting. A published version stays public:\
+        \ changing it is refused with 409 (document-published). Send the ETag of the\
+        \ setting you read in If-Match: if the setting changed since, the request\
+        \ is refused with 412 (precondition-failed) and nothing changes. Sending the\
+        \ setting the version already has changes nothing and answers 200. Only the\
+        \ owner may call this: a caller who can read the version but does not own\
+        \ it, administrators included, gets 403 (forbidden); one who cannot read it\
+        \ gets 404 (not-found). Requires a signed-in user with a linked VCell account:\
+        \ anonymous callers get 401 (not-authenticated), a login with no linked account\
+        \ 403 (account-not-linked)."
+      operationId: replaceImageAccess
+      parameters:
+      - description: The image.
+        explode: false
+        in: path
+        name: imageId
+        required: true
+        schema:
+          example: "501234567"
+          type: string
+        style: simple
+      - description: "The ETag of the access setting as read (GET). If the setting\
+          \ changed since, the request is refused with 412."
+        explode: false
+        in: header
+        name: If-Match
+        required: false
+        schema:
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocumentAccess'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentAccess'
+          description: "The version's access setting, now stored."
+          headers:
+            ETag:
+              description: Identifies the version of the content returned (see the
+                operation).
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed (errors[] code invalid-id for the\
+            \ image id; required or invalid-value for the visibility; members-not-allowed,\
+            \ members-required, unknown-user, owner-in-list, duplicate-user or user-id-mismatch\
+            \ for the users) or bad-request (unreadable body)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: no valid sign-in."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: the caller can read the image but does\
+            \ not own it, or the login is linked to more than one VCell account; or\
+            \ account-not-linked: the login has no linked VCell account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such image, or not one the caller can\
+            \ read."
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem document-published: the version is published, and\
+            \ stays public."
+        "412":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem precondition-failed: the access setting changed since\
+            \ it was read (If-Match), or while it was being replaced."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem request-too-large: more than 100 users in 'sharedWith'."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: another request held the version\
+            \ for longer than the server waits; nothing was changed. Retry after the\
+            \ Retry-After delay."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      summary: Set who may read an image
+      tags:
+      - Images
+      x-content-type: application/json
+      x-accepts: application/json
+  /api/v2/mathmodels/{mathModelId}/access:
+    get:
+      description: "Returns who may read this MathModel version: only its owner ('private'),\
+        \ everyone ('public'), or its owner and the users it is shared with ('shared').\
+        \ The owner and administrators also get the users, in 'sharedWith'; any other\
+        \ reader gets the visibility only ('sharedWith' absent). The ETag header identifies\
+        \ the setting; the owner sends it back in If-Match when replacing it. Readers\
+        \ other than the owner and administrators get an ETag made from what they\
+        \ are shown, which does not change when only the users the version is shared\
+        \ with change. Readable by whoever can read the version: its owner, administrators,\
+        \ members of the group it is shared with, and anyone, without signing in,\
+        \ when it is public. A login with no linked VCell account is treated as anonymous.\
+        \ Anyone else gets 404 (not-found), as for a MathModel that does not exist.\
+        \ A token that is sent but invalid or expired gets 401 (not-authenticated)."
+      operationId: getMathModelAccess
+      parameters:
+      - description: The MathModel version.
+        explode: false
+        in: path
+        name: mathModelId
+        required: true
+        schema:
+          example: "301234567"
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentAccess'
+          description: The version's access setting.
+          headers:
+            ETag:
+              description: Identifies the version of the content returned (see the
+                operation).
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: the MathModel id is not a number\
+            \ (errors[] code invalid-id)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account. (A login with no linked account reads as\
+            \ anonymous.)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such MathModel, or not one the caller\
+            \ can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+      security:
+      - openId: []
+      - {}
+      summary: Get who may read a MathModel
+      tags:
+      - MathModels
+      x-accepts: application/json
+    put:
+      description: "Replaces who may read this MathModel version with the setting\
+        \ sent: 'private', 'public', or 'shared' with the users listed by user name\
+        \ in 'sharedWith' (1 to 100; more is 413, request-too-large). The whole setting\
+        \ is applied at once, or nothing is: a user name with no VCell account, the\
+        \ owner, a user listed twice or a 'userId' that is not the named user's id\
+        \ refuses the request with 400 (validation-failed, errors[] codes unknown-user,\
+        \ owner-in-list, duplicate-user, user-id-mismatch). Only this version changes;\
+        \ other versions of the document keep their own setting. A published version\
+        \ stays public: changing it is refused with 409 (document-published). Send\
+        \ the ETag of the setting you read in If-Match: if the setting changed since,\
+        \ the request is refused with 412 (precondition-failed) and nothing changes.\
+        \ Sending the setting the version already has changes nothing and answers\
+        \ 200. Only the owner may call this: a caller who can read the version but\
+        \ does not own it, administrators included, gets 403 (forbidden); one who\
+        \ cannot read it gets 404 (not-found). Requires a signed-in user with a linked\
+        \ VCell account: anonymous callers get 401 (not-authenticated), a login with\
+        \ no linked account 403 (account-not-linked)."
+      operationId: replaceMathModelAccess
+      parameters:
+      - description: The MathModel version.
+        explode: false
+        in: path
+        name: mathModelId
+        required: true
+        schema:
+          example: "301234567"
+          type: string
+        style: simple
+      - description: "The ETag of the access setting as read (GET). If the setting\
+          \ changed since, the request is refused with 412."
+        explode: false
+        in: header
+        name: If-Match
+        required: false
+        schema:
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocumentAccess'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentAccess'
+          description: "The version's access setting, now stored."
+          headers:
+            ETag:
+              description: Identifies the version of the content returned (see the
+                operation).
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed (errors[] code invalid-id for the\
+            \ MathModel id; required or invalid-value for the visibility; members-not-allowed,\
+            \ members-required, unknown-user, owner-in-list, duplicate-user or user-id-mismatch\
+            \ for the users) or bad-request (unreadable body)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: no valid sign-in."
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: the caller can read the MathModel but does\
+            \ not own it, or the login is linked to more than one VCell account; or\
+            \ account-not-linked: the login has no linked VCell account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such MathModel, or not one the caller\
+            \ can read."
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem document-published: the version is published, and\
+            \ stays public."
+        "412":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem precondition-failed: the access setting changed since\
+            \ it was read (If-Match), or while it was being replaced."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem request-too-large: more than 100 users in 'sharedWith'."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: another request held the version\
+            \ for longer than the server waits; nothing was changed. Retry after the\
+            \ Retry-After delay."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      summary: Set who may read a MathModel
+      tags:
+      - MathModels
+      x-content-type: application/json
       x-accepts: application/json
   /api/v2/mathmodels/{mathModelId}/curation-status:
     get:
@@ -3552,6 +4597,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such MathModel, or not one the caller\
             \ can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3643,6 +4695,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem about:blank: the request body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3713,6 +4772,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such MathModel, or not one the caller\
             \ can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3785,6 +4851,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such MathModel, or not one the caller\
             \ can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3867,6 +4940,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such request of this simulation, or\
             \ not one the caller can see."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3941,6 +5021,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such simulation, or not one the caller\
             \ can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -4036,6 +5123,13 @@ paths:
           description: "Problem simulation-running (the simulation's latest run, or\
             \ the run its status shows, is active, or a start is pending) or too-many-jobs\
             \ (the scan is over the per-scan limit)."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -4117,6 +5211,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such simulation or run, or not one the\
             \ caller can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -4214,6 +5315,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem wrong-site: the run belongs to another VCell site."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -4303,6 +5411,13 @@ paths:
             \ retention, or this server can no longer read it (it was issued before\
             \ a server change, or not issued to you). Its 'cursor' member is a head\
             \ cursor: re-read the resources you follow, then poll with it."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -4343,6 +5458,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem account-not-linked: the login has no linked VCell\
             \ account; or forbidden: the login is linked to more than one VCell account."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -4411,6 +5533,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem about:blank: the request body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -4541,6 +5670,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem account-not-linked: the login has no linked VCell\
             \ account; or forbidden: the login is linked to more than one VCell account."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -4552,6 +5688,41 @@ paths:
       summary: List your simulation jobs
       tags:
       - Simulations
+      x-accepts: application/json
+  /api/v2/version:
+    get:
+      description: "Returns this server's VCell version, the oldest VCell desktop\
+        \ version this site accepts (minimumClientVersion; null for none), the current\
+        \ desktop version (currentClientVersion) and where to download it. A VCell\
+        \ desktop below minimumClientVersion must be updated: its other /api/v2 requests\
+        \ are answered 426 (client-too-old). This endpoint is never refused that way.\
+        \ Versions compare by MAJOR.MINOR.PATCH.BUILD. Public: no sign-in is needed\
+        \ and the answer is the same for every caller. A token that is sent but invalid\
+        \ or expired gets 401 (not-authenticated)."
+      operationId: getVersion
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionInfo'
+          description: The server's version and the supported client versions.
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+      summary: Get the server's version and the supported client versions
+      tags:
+      - Server
       x-accepts: application/json
 components:
   schemas:
@@ -4576,6 +5747,15 @@ components:
         userKey:
           type: string
       type: object
+    AccessVisibility:
+      description: "Who may read the document version: only its owner ('private'),\
+        \ everyone ('public'), or its owner and the users it is shared with ('shared').\
+        \ A client must accept values it does not know."
+      enum:
+      - private
+      - public
+      - shared
+      type: string
     AnalyticCurve:
       allOf:
       - $ref: '#/components/schemas/Curve'
@@ -5390,10 +6570,10 @@ components:
         \ other outputs exist."
       example:
         outputs: "{}"
-        dataSimulationId: "301234500"
-        times:
-        - 0.8008281904610115
-        - 0.8008281904610115
+        extent:
+        - 10.0
+        - 10.0
+        - 1.0
         variables:
         - expression: Ca_cyt * 2.0
           hidden: true
@@ -5413,11 +6593,30 @@ components:
           name: Ca_cyt
           functionOrigin: functionOrigin
           error: error
+        origin:
+        - 0.0
+        - 0.0
+        - 0.0
+        format: format
+        simulationId: "301234567"
+        dataSimulationId: "301234500"
+        times:
+        - 0.8008281904610115
+        - 0.8008281904610115
         resultsFinal: true
         jobIndex: 0
-        format: format
+        lengthUnit: um
         resultsVersion: 4f9c2a17e0b3d685
-        simulationId: "301234567"
+        dimension: 2
+        meshes:
+        - kind: kind
+          toTimeIndex: 100
+          fromTimeIndex: 0
+          meshId: "0"
+        - kind: kind
+          toTimeIndex: 100
+          fromTimeIndex: 0
+          meshId: "0"
       properties:
         simulationId:
           description: "The simulation as the request names it (for field data: the\
@@ -5468,6 +6667,44 @@ components:
           - $ref: '#/components/schemas/DatasetOutputs'
           description: Which other outputs exist.
           type: object
+        dimension:
+          description: "Spatial results only: the spatial dimension, 1, 2 or 3; null\
+            \ for non-spatial results."
+          example: 2
+          format: int32
+          type: integer
+        origin:
+          description: "Spatial results only: the origin of the domain, [x, y, z],\
+            \ in lengthUnit."
+          example:
+          - 0.0
+          - 0.0
+          - 0.0
+          items:
+            format: double
+            type: number
+          type: array
+        extent:
+          description: "Spatial results only: the extent of the domain, [x, y, z],\
+            \ in lengthUnit."
+          example:
+          - 10.0
+          - 10.0
+          - 1.0
+          items:
+            format: double
+            type: number
+          type: array
+        lengthUnit:
+          description: "Spatial results only: the unit of lengths, always \"um\" (micrometres)."
+          example: um
+          type: string
+        meshes:
+          description: "Spatial results only: the meshes the results are indexed by,\
+            \ each with the saved times it covers; empty while no time is saved."
+          items:
+            $ref: '#/components/schemas/MeshSummary'
+          type: array
       required:
       - dataSimulationId
       - format
@@ -5610,6 +6847,40 @@ components:
       - WORKEREVENT_FAILURE
       - JOB_FAILED
       type: string
+    DocumentAccess:
+      description: "Who may read a document version. The same body is read and written:\
+        \ a replace sets the whole setting at once."
+      example:
+        visibility: visibility
+        sharedWith:
+        - userName: jdoe
+          userId: "1234567"
+        - userName: jdoe
+          userId: "1234567"
+        - userName: jdoe
+          userId: "1234567"
+        - userName: jdoe
+          userId: "1234567"
+        - userName: jdoe
+          userId: "1234567"
+      properties:
+        visibility:
+          allOf:
+          - $ref: '#/components/schemas/AccessVisibility'
+          description: Who may read the version.
+          type: string
+        sharedWith:
+          description: "The users the version is shared with, by name: the members\
+            \ when 'visibility' is 'shared', otherwise an empty list. Null in a response\
+            \ to anyone but the owner and administrators, who see only the visibility."
+          items:
+            $ref: '#/components/schemas/SharedUser'
+          maxItems: 100
+          nullable: true
+          type: array
+      required:
+      - visibility
+      type: object
     DocumentGeometries:
       description: "The spatial geometries of a document version: one per spatial\
         \ BioModel application, in the document's order, or the MathModel's geometry.\
@@ -6127,9 +7398,10 @@ components:
           type: string
         code:
           description: "Stable machine-readable reason: 'required', 'too-long', 'duplicate',\
-            \ 'invalid-id' (a path id not of the id's form), 'invalid-value', 'out-of-range'\
-            \ or 'invalid-cursor'. Clients branch on this, not on the message; more\
-            \ codes may be added."
+            \ 'invalid-id' (a path id not of the id's form), 'invalid-value', 'out-of-range',\
+            \ 'invalid-cursor', and for a document's access: 'unknown-user', 'owner-in-list',\
+            \ 'duplicate-user', 'user-id-mismatch', 'members-not-allowed' or 'members-required'.\
+            \ Clients branch on this, not on the message; more codes may be added."
           example: too-long
           type: string
         message:
@@ -6657,6 +7929,53 @@ components:
           format: int32
           type: integer
       type: object
+    MeshKind:
+      description: "The kind of mesh: 'cartesian' (a regular grid of volume elements\
+        \ with membrane elements between them: VCell's finite volume solvers and field\
+        \ data), 'moving-boundary' (a regular grid whose front moves; only the grid\
+        \ is described), or 'chombo' (the Chombo embedded boundary solver's grid).\
+        \ A client must accept values it does not know."
+      enum:
+      - cartesian
+      - moving-boundary
+      - chombo
+      type: string
+    MeshSummary:
+      description: One mesh of the dataset and the saved times whose values are indexed
+        by it.
+      example:
+        kind: kind
+        toTimeIndex: 100
+        fromTimeIndex: 0
+        meshId: "0"
+      properties:
+        meshId:
+          description: "The mesh's id, opaque: name it as given."
+          example: "0"
+          type: string
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/MeshKind'
+          description: The kind of mesh.
+          type: string
+        fromTimeIndex:
+          description: "The first saved time it covers, an index into the dataset's\
+            \ times."
+          example: 0
+          format: int32
+          type: integer
+        toTimeIndex:
+          description: "The last saved time it covers (inclusive), an index into the\
+            \ dataset's times."
+          example: 100
+          format: int32
+          type: integer
+      required:
+      - fromTimeIndex
+      - kind
+      - meshId
+      - toTimeIndex
+      type: object
     ModelType:
       enum:
       - BIOMODEL
@@ -7169,8 +8488,8 @@ components:
         \ (401), account-not-linked (403), forbidden (403), not-found (404), no-results\
         \ (404), simulation-running (409), too-many-jobs (409), wrong-site (409),\
         \ document-published (409), curation-transition (409), cursor-expired (410),\
-        \ precondition-failed (412), request-too-large (413), internal-error (500),\
-        \ service-unavailable (503)."
+        \ precondition-failed (412), request-too-large (413), too-large (413), client-too-old\
+        \ (426), internal-error (500), service-unavailable (503)."
       properties:
         type:
           description: "The machine-readable problem type: a relative URI /api/problems/<slug>,\
@@ -7542,6 +8861,25 @@ components:
       - STOPPED
       - FAILED
       type: string
+    SharedUser:
+      description: "A user the document version is shared with. In a request 'userName'\
+        \ identifies the user, and 'userId', if sent, must be that user's id; a response\
+        \ fills both."
+      example:
+        userName: jdoe
+        userId: "1234567"
+      properties:
+        userId:
+          description: The user's id. Optional in a request; always set in a response.
+          example: "1234567"
+          type: string
+        userName:
+          description: The user's VCell user name.
+          example: jdoe
+          type: string
+      required:
+      - userName
+      type: object
     SimulationExecutionStatusRecord:
       example:
         fieldLatestUpdateDate: 2022-03-10T16:15:50Z
@@ -9482,6 +10820,47 @@ components:
       - queued
       - running
       type: string
+    VersionInfo:
+      description: "This server's VCell version and the desktop versions this site\
+        \ accepts. A VCell desktop reads it when it connects: below minimumClientVersion\
+        \ it must be updated (its /api/v2 requests are answered 426 client-too-old);\
+        \ below currentClientVersion a newer version is available."
+      example:
+        currentClientVersion: Rel_Version_8.3.7_build_07
+        serverVersion: Rel_Version_8.3.7_build_07
+        minimumClientVersion: Rel_Version_8.3.7_build_01
+        downloadUrl: https://vcell.org
+      properties:
+        serverVersion:
+          description: "VCell software version of this server, as configured on it\
+            \ (the string /api/v0/swversion returns). Null if the server has no version\
+            \ configured."
+          example: Rel_Version_8.3.7_build_07
+          nullable: true
+          type: string
+        minimumClientVersion:
+          description: "The oldest VCell desktop version this site accepts. A desktop\
+            \ below it must be updated. Null: no minimum."
+          example: Rel_Version_8.3.7_build_01
+          nullable: true
+          type: string
+        currentClientVersion:
+          description: "The current VCell desktop version for this site, to download.\
+            \ This server's own version unless the site sets another. Null only if\
+            \ neither is configured."
+          example: Rel_Version_8.3.7_build_07
+          nullable: true
+          type: string
+        downloadUrl:
+          description: Where to download the current VCell desktop.
+          example: https://vcell.org
+          type: string
+      required:
+      - currentClientVersion
+      - downloadUrl
+      - minimumClientVersion
+      - serverVersion
+      type: object
     VersionRep:
       example:
         owner:

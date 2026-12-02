@@ -28,7 +28,7 @@ Status:
 
 | Path | Role | Status | What it is for |
 |---|---|---|---|
-| `docs/api-v0-to-v1-migration-plan.md` | plan | authoritative | phases 0–8, decision table §3.0, release plan §5.1, independent reviews §5.2 |
+| `docs/api-v0-to-v1-migration-plan.md` | plan | authoritative | phases 0–8, decision table §3.0, release plan §5.1 (the master-line release), independent reviews §5.2; round 9 decisions A–J (2026-12-03) |
 | `docs/api-style-guide.md` | rules | authoritative | how every `/api/v2` endpoint is built: resources, DTOs, errors, auth, testing, tooling |
 | `docs/api-v0-rpc-inventory.md` | rules | authoritative | every v0 RPC method and where it goes; the work list |
 | `docs/api-v1-plan-timeseries.md` | design | authoritative | time series and region statistics (P-1..P-5 decided); the style guide's worked example |
@@ -37,8 +37,11 @@ Status:
 | `docs/database-design-patterns.md` | rules | authoritative | how tables, drivers, keys and DDL are done; updated with any DB change |
 | `docs/SECURITY-FIXES.md` | rules | open PR #2239 | how a security fix lands without disclosing it; cited by the plan and inventory |
 | `docs/RELEASING.md` | rules | authoritative | release mechanics behind plan §5.1 |
-| `docs/api-v2-dataset-metadata-design.md` | design | authoritative | Phase 3 dataset metadata and area switch; decided 2026-12-01 (DM-1 to DM-23; Q-2 open, FEniCSx bundles only) |
+| `docs/api-v2-dataset-metadata-design.md` | design | authoritative | Phase 3 dataset metadata and area switch; decided 2026-12-01 (DM-1 to DM-23, Q-1 to Q-3; Q-2 by the hosted viewer design's HV-6) |
+| `docs/api-v2-field-values-mesh-design.md` | design | authoritative | Phase 3 field values and mesh (D5, D13, D15; D21-D23 deferred): Arrow IPC for bulk arrays (D-6), mesh DTO (D-7); decided 2026-12-01 (FM-1 to FM-17) |
 | `docs/api-v2-database-families-design.md` | design | authoritative | Phase 4 database families: sharing, curation, references, document geometries; decided 2026-12-01 (P4 defaults, Q-1 to Q-5; dictionary and testing framework deferred, data retained; v1 publish tightened) |
+| `docs/api-v2-hosted-viewer-design.md` | design | authoritative | plan §7 hosted 3D field viewer: option C, one protocol on vcell-rest and the desktop's loopback server; decided 2026-12-01 (HV-1 to HV-17) |
+| `docs/api-v2-anonymous-access-design.md` | design | authoritative | retire the desktop's guest account and guest token; a desktop not signed in sends no token and uses only anonymous endpoints (D-18, #2220); decided 2026-12-02, all defaults (PR #2387): AA-1 to AA-12, AA-2 revised (not sticky), AA-9 prod pending, AA-13 superseded by D-25; the hold until review round 9 ended 2026-12-03; steps 3–6 are prerequisites of the master-line release (decision E, §5.3) |
 | `docs/sched-run-request-proposal.md` | decisions | authoritative | Phase 5 step 2: request table, sched processor, v1 cut-over, shared-database rule §3.5 |
 | `docs/sched-stop-robustness-proposal.md` | decisions | authoritative | round-2 sched findings: stop regression from A, dispatch race, B1 limits, cross-site kill; D/E/F/G (decided and merged: #2294, #2295, #2296) |
 | `docs/sched-event-log-proposal.md` | decisions | authoritative | Phase 5 step 3: `vc_eventlog`, sched writing events; Q1–Q8 decided 2026-12-01 |
@@ -50,10 +53,13 @@ Status:
 | `tools/python-fix.sh` | contract | authoritative | post-generation fixes to the Python client (style guide §2.5) |
 | `tools/api-spikes/` | evidence | authoritative | Java client on shared DTOs, Python/TS client handling, Arrow round trip |
 | `docs/MESSAGING.md` | context | authoritative | brokers and RPC transport; Artemis is the destination |
+| `docs/chombo-solver-notes.md` | context | authoritative | Chombo's file formats and retired status; cited by the field values and mesh design (FM-8) |
 | `tools/debug-bridge/` | context | authoritative | drives the running desktop client; used to verify desktop facades against dev |
 | `tools/geometry-server/` | context | authoritative | geometry-server spike, option D of plan §7 |
 | `docs/sim-monitor-warning-2026-06-01.md` | context | authoritative | incident note cited by the RPC inventory |
 | `docs/3d-renderer-design.md` | context | authoritative | the hosted field viewer (plan §7) and its authorization notes |
+| `docs/salad-3d-renderer-design.md` | context | authoritative | settled renderer decision (§8.13: vtk.wasm everywhere, raw data, client-side geometry); cited by the hosted viewer proposal |
+| `docs/swagger-ui-sign-in.md` | context | authoritative | how Swagger UI signs in with Auth0 (PKCE, SPA client, audience); the hosted viewer's sign-in follows it |
 | Issue #2293: https://github.com/virtualcell/vcell/issues/2293 | context | external | review round 2 follow-ups (plan §5.2 item 3) |
 | Issue #2307: https://github.com/virtualcell/vcell/issues/2307 | context | external | review round 3 tracking issue (plan §5.2 log) |
 | Issue #2321: https://github.com/virtualcell/vcell/issues/2321 | context | external | review round 4 tracking issue (plan §5.2 log) |
@@ -68,4 +74,3 @@ deleted. Reviewers treat these rows as binding.
 |---|---|---|
 | 2026-12-01 | Known, accepted gaps are tracked by reference to issue #2321 | issue #2321, then the design each one belongs to |
 | 2026-12-01 | `VCELL_API_CURSOR_KEY` (the `/api/v2` paging-cursor key, #2357) is set per site from a sealed secret. Dev is done (vcell-fluxcd #72). Stage's key is committed but not applied, because stage's Flux kustomization has been failing since 2026-09-27. Prod gets its own key when #2357 reaches a prod release | database-families §2.8 (the cursor) or `RELEASING.md`, when #2357 reaches prod |
-| 2026-12-01 | Correctness rule: a sharing group is reused only when its members match exactly. Master applies it to the legacy sharing calls too (#2356); the change is on master only, so prod's 8.1 code keeps its existing group reuse on the shared database until prod moves to the master line. A recorded exception to plan §5.1 rule 6 (prod fixes land on the prod-line branch as well) | database-families §2.6 step 4, when prod moves to the master line |

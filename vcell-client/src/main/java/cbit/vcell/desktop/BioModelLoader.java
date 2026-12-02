@@ -11,7 +11,6 @@ import javax.swing.SwingWorker;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.vcell.util.document.BioModelInfo;
-import org.vcell.util.document.User;
 
 import cbit.vcell.biomodel.BioModel;
 import cbit.vcell.clientdb.DocumentManager;
@@ -19,7 +18,9 @@ import cbit.vcell.clientdb.DocumentManager;
 /**
  * Loads a saved BioModel whole, for the reaction diagram in {@link ModelExplorerDetailsPanel}: fetched from the server
  * and read off the event thread (a large model takes seconds), through whichever document manager is logged in. The
- * last few loaded are kept, so stepping back and forth among them is instant.
+ * last few loaded are kept, so stepping back and forth among them is instant. A session that is not signed in loads
+ * public models too: the reads (v1 {@code vcml_download}, the v2 run statuses) admit anonymous callers
+ * (docs/api-v2-anonymous-access-design.md §3), so nothing is refused here.
  */
 public class BioModelLoader implements ModelExplorerDetailsPanel.ModelLoader {
 	private static final Logger lg = LogManager.getLogger(BioModelLoader.class);
@@ -71,15 +72,6 @@ public class BioModelLoader implements ModelExplorerDetailsPanel.ModelLoader {
 				}
 			}
 		}.execute();
-	}
-
-	/** A guest can't load a saved model whole, so no reaction diagram: none is tried. */
-	@Override
-	public String unavailable() {
-		DocumentManager documentManager = this.documentManager.get();
-		if (null == documentManager || null == documentManager.getUser()) return null;
-		if (!User.isGuest(documentManager.getUser().getName())) return null;
-		return "Reaction diagrams can't be loaded as a guest. Log in with an account to see them.";
 	}
 
 	/** Forgets the models kept: a new login may not see them. */

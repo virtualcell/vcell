@@ -1,0 +1,18 @@
+##---------------------------------------------
+##  SimID_1003_0_.functions
+##---------------------------------------------
+
+Nucleus_cytosol_membrane::J_flux0; (2.0 * (RanC_cyt - RanC_nuc)); ; Membrane_VariableType; false
+cytosol::J_r0; (RanC_cyt - (1000.0 * C_cyt * Ran_cyt)); ; Volume_VariableType; false
+cytosol::Size_cyt; vcRegionVolume('cytosol'); ; Volume_Region_VariableType; false
+ec::Size_EC; vcRegionVolume('ec'); ; Volume_Region_VariableType; false
+Nucleus_cytosol_membrane::Size_nm; vcRegionArea('Nucleus_cytosol_membrane'); ; Membrane_Region_VariableType; false
+Nucleus::Size_nuc; vcRegionVolume('Nucleus'); ; Volume_Region_VariableType; false
+cytosol_ec_membrane::Size_pm; vcRegionArea('cytosol_ec_membrane'); ; Membrane_Region_VariableType; false
+cytosol_ec_membrane::sobj_cytosol1_ec0_size; vcRegionArea('cytosol_ec_membrane'); ; Membrane_Region_VariableType; false
+Nucleus_cytosol_membrane::sobj_Nucleus2_cytosol1_size; vcRegionArea('Nucleus_cytosol_membrane'); ; Membrane_Region_VariableType; false
+UnitFactor_molecules_um_neg_3_uM_neg_1; 602.0; ; Volume_VariableType; false
+cytosol::vobj_cytosol1_size; vcRegionVolume('cytosol'); ; Volume_Region_VariableType; false
+ec::vobj_ec0_size; vcRegionVolume('ec'); ; Volume_Region_VariableType; false
+Nucleus::vobj_Nucleus2_size; vcRegionVolume('Nucleus'); ; Volume_Region_VariableType; false
+

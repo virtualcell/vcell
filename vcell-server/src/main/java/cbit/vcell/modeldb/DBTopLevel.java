@@ -2076,10 +2076,14 @@ KeyValue updateVersionable(User user, Simulation simulation, KeyValue updatedMat
 
 
 public BioModelRep[] getBioModelReps(User user, String conditions, OrderBy orderBy, int startRow, int numRows, boolean bEnableRetry) throws SQLException, DataAccessException {
+	return getBioModelReps(user, conditions, new Object[0], orderBy, startRow, numRows, bEnableRetry);
+}
+
+public BioModelRep[] getBioModelReps(User user, String conditions, Object[] conditionValues, OrderBy orderBy, int startRow, int numRows, boolean bEnableRetry) throws SQLException, DataAccessException {
 	Object lock = new Object();
 	Connection con = conFactory.getConnection(lock);
 	try {
-		BioModelRep[] biomodelreps = bioModelDB.getBioModelReps(con,user,conditions, orderBy, startRow, numRows);
+		BioModelRep[] biomodelreps = bioModelDB.getBioModelReps(con,user,conditions, conditionValues, orderBy, startRow, numRows);
 		return biomodelreps;
 	} catch (Throwable e) {
 		lg.error(e.getMessage(),e);
@@ -2090,7 +2094,7 @@ public BioModelRep[] getBioModelReps(User user, String conditions, OrderBy order
 		}
 		if (bEnableRetry && isBadConnection(con)) {
 			conFactory.failed(con,lock);
-			return getBioModelReps(user, conditions, orderBy, startRow, numRows, false);
+			return getBioModelReps(user, conditions, conditionValues, orderBy, startRow, numRows, false);
 		}else{
 			handle_DataAccessException_SQLException(e);
 			return null; // never gets here;

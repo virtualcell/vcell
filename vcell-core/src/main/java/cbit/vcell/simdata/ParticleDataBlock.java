@@ -16,6 +16,7 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -47,6 +48,19 @@ public class ParticleDataBlock implements java.io.Serializable {
 public ParticleDataBlock(User user, String simIdentifier, double time, File file, File zipFile) throws DataAccessException, IOException {
 	cMap =  new HashMap<>();
 	long timeStamp = read(file, zipFile);
+	this.particleDataInfo = new ParticleDataInfo(user,simIdentifier,time,timeStamp);
+}
+
+/**
+ * A block from positions already read, per species in the given order (the /api/v2 particles mapper rebuilds the
+ * desktop's block with it; docs/api-v2-field-values-mesh-design.md section 2.5). The lists are copied.
+ */
+public ParticleDataBlock(User user, String simIdentifier, double time, long timeStamp, Map<String, List<Coordinate>> positions) {
+	cMap = new LinkedHashMap<>();
+	for (Map.Entry<String, List<Coordinate>> e : positions.entrySet()) {
+		VCAssert.assertValid(e.getKey());
+		cMap.put(e.getKey(), new ArrayList<>(e.getValue()));
+	}
 	this.particleDataInfo = new ParticleDataInfo(user,simIdentifier,time,timeStamp);
 }
 

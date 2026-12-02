@@ -47,12 +47,13 @@ private ImageRegionTable() {
  * @param key KeyValue
  * @param modelName java.lang.String
  */
-public String getSQLValueList(KeyValue key,KeyValue imageKey,VCPixelClass pixelClass) {
+public String getSQLValueList(KeyValue key,KeyValue imageKey,VCPixelClass pixelClass, java.util.List<Object> bindValues) {
 
 	StringBuffer buffer = new StringBuffer();
 	buffer.append("(");
 	buffer.append(key+",");
-	buffer.append("'"+pixelClass.getPixelClassName()+"',");
+	buffer.append("?,");
+	bindValues.add(String.valueOf(pixelClass.getPixelClassName()));
 	buffer.append(imageKey+",");
 	buffer.append(pixelClass.getPixel()+")");
 

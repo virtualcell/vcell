@@ -112,17 +112,34 @@ public class DatabaseModelsPanelTest {
 	}
 
 	@Test
-	public void leavesOutPersonalForAGuest() throws Exception {
-		User guest = new User(User.VCELL_GUEST_NAME, new KeyValue("5"));
+	public void leavesOutPersonalWhenNotSignedIn() throws Exception {
+		this.bioModels.add(this.bioModel("Tutorial", TUTORIAL, new GroupAccessAll(), VersionFlag.Current, false));
+
+		// the session's state decides, never a user's name
+		DatabaseModelsPanel panel = this.get(DatabaseModelsPanel::new);
+		this.onEdt(() -> panel.setDocumentManager(this.documentManager(ME, false)));
+		assertEquals(List.of("Published (0)", "Curated (0)", "Uncurated (0)", "Tutorials (1)"), this.get(panel::getTabTitles));
+
+		this.onEdt(() -> panel.setDocumentManager(this.documentManager(ME))); // signed in: it's back, first
+		assertEquals(List.of("Personal (0)", "Published (0)", "Curated (0)", "Uncurated (0)", "Tutorials (1)"),
+				this.get(panel::getTabTitles));
+	}
+
+	@Test
+	public void listsThePublicModelsWithNoUser() throws Exception {
+		// connected without signing in: no user at all, and the public models are listed (anonymous-access design §3)
+		this.bioModels.add(this.bioModel("Public", SOMEONE_ELSE, new GroupAccessAll(), VersionFlag.Current, false));
 		this.bioModels.add(this.bioModel("Tutorial", TUTORIAL, new GroupAccessAll(), VersionFlag.Current, false));
 
 		DatabaseModelsPanel panel = this.get(DatabaseModelsPanel::new);
-		this.onEdt(() -> panel.setDocumentManager(this.documentManager(guest)));
-		assertEquals(List.of("Published (0)", "Curated (0)", "Uncurated (0)", "Tutorials (1)"), this.get(panel::getTabTitles));
+		this.onEdt(() -> panel.setDocumentManager(this.documentManager(null, false)));
+		assertEquals(List.of("Published (0)", "Curated (0)", "Uncurated (1)", "Tutorials (1)"), this.get(panel::getTabTitles));
+		assertEquals(EnumSet.noneOf(ModelList.class),
+				DatabaseModelsPanel.listsFor(this.bioModel("Shared", SOMEONE_ELSE, this.sharedWithMe(), VersionFlag.Current, false), null),
+				"nothing is anyone's own, or shared, with no user");
 
-		this.onEdt(() -> panel.setDocumentManager(this.documentManager(ME))); // someone else logs in: it's back, first
-		assertEquals(List.of("Personal (0)", "Published (0)", "Curated (0)", "Uncurated (0)", "Tutorials (1)"),
-				this.get(panel::getTabTitles));
+		this.onEdt(() -> panel.setDocumentManager(null)); // the control: offline, nothing is listed
+		assertEquals(List.of("Personal", "Published", "Curated", "Uncurated", "Tutorials"), this.get(panel::getTabTitles));
 	}
 
 	@Test
@@ -172,10 +189,15 @@ public class DatabaseModelsPanelTest {
 				BigDecimal.valueOf(branch), new Date(1_700_000_000_000L + day * 86_400_000L), flag, null);
 	}
 
-	// Just what the panel uses of a document manager
+	// Just what the panel uses of a document manager, signed in
 	private DocumentManager documentManager(User user) {
+		return this.documentManager(user, true);
+	}
+
+	private DocumentManager documentManager(User user, boolean signedIn) {
 		return (DocumentManager) Proxy.newProxyInstance(DocumentManager.class.getClassLoader(), new Class<?>[] {DocumentManager.class}, (proxy, method, args) -> switch (method.getName()) {
 			case "getUser" -> user;
+			case "isSignedIn" -> signedIn;
 			case "getBioModelInfos" -> this.bioModels.toArray(new BioModelInfo[0]);
 			case "getMathModelInfos" -> this.mathModels.toArray(new MathModelInfo[0]);
 			case "addDatabaseListener", "removeDatabaseListener" -> null;

@@ -33,6 +33,17 @@ public class ProblemMapperTest {
     }
 
     @Test
+    public void tooManyRequestsSaysTheServerIsBusy() {
+        // after the client's one retry (anonymous-access design §4.3), whatever its type URI
+        Exception busy = ProblemMapper.toDomainException(new Problem("/api/problems/rate-limited", "Too many requests", 429, null, null, null, null));
+        assertInstanceOf(DataAccessException.class, busy);
+        assertEquals(ProblemMapper.SERVER_BUSY, busy.getMessage());
+        // the control: another status keeps its own message
+        Exception other = ProblemMapper.toDomainException(new Problem("/api/problems/service-unavailable", "Unavailable", 503, null, null, null, null));
+        assertTrue(!ProblemMapper.SERVER_BUSY.equals(other.getMessage()));
+    }
+
+    @Test
     public void theServerNeverSendsUnknown() {
         assertThrows(IllegalArgumentException.class, () -> ProblemMapper.problem(ProblemType.UNKNOWN, null, null, null, null));
     }
@@ -82,6 +93,14 @@ public class ProblemMapperTest {
         assertInstanceOf(IllegalArgumentException.class, back(ProblemType.REQUEST_TOO_LARGE));
         Exception e = back(ProblemType.INTERNAL_ERROR);
         assertEquals(DataAccessException.class, e.getClass());
+    }
+
+    @Test
+    public void clientTooOldIsADataAccessExceptionCarryingTheDetail() {
+        // migration plan D-16, decision C: the call that got the 426 fails with the detail, which names the download
+        Exception e = back(ProblemType.CLIENT_TOO_OLD);
+        assertEquals(DataAccessException.class, e.getClass());
+        assertTrue(e.getMessage().startsWith(ProblemType.CLIENT_TOO_OLD.title() + ": d"), e.getMessage());
     }
 
     @Test
@@ -169,5 +188,21 @@ public class ProblemMapperTest {
         // the only catalogued 412: a conditional request the framework evaluated
         assertEquals(ProblemType.PRECONDITION_FAILED.type(),
                 ProblemMapper.forStatus(412, "Precondition Failed", null, null).type());
+    }
+
+    @Test
+    public void tooLargeIsADataAccessExceptionCarryingTheDetail() {
+        // field values design §2.6: the request was valid; the detail names what to ask for instead
+        Problem p = ProblemMapper.problem(ProblemType.TOO_LARGE,
+                "The result has 150000 values, over the JSON limit of 100000. Ask for application/vnd.apache.arrow.stream.",
+                "/api/v2/data/simulations/301234567/jobs/0/field-values", "req-12345678", null);
+        assertEquals("/api/problems/too-large", p.type());
+        assertEquals(413, p.status());
+        Exception e = ProblemMapper.toDomainException(p);
+        assertEquals(DataAccessException.class, e.getClass());
+        assertTrue(e.getMessage().contains("application/vnd.apache.arrow.stream"), e.getMessage());
+        // a framework 413 (a request body over quarkus.http.limits.max-body-size) is still request-too-large
+        assertEquals(ProblemType.REQUEST_TOO_LARGE.type(), ProblemMapper.forStatus(413, "Request Entity Too Large", null, null).type());
+        assertInstanceOf(IllegalArgumentException.class, back(ProblemType.REQUEST_TOO_LARGE));
     }
 }

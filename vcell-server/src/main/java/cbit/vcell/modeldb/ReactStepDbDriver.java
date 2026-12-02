@@ -958,9 +958,10 @@ public KeyValue insertStructure(InsertHashtable hash, Connection con, cbit.vcell
 	}
 	KeyValue cellTypeKey = null;
 	String sql;
+	java.util.List<Object> bindValues = new java.util.ArrayList<>();
 	sql = "INSERT INTO " + structTable.getTableName() + " " + 
 			structTable.getSQLColumnList() + " VALUES " + 
-			structTable.getSQLValueList(key, structure,parentKey,cellTypeKey, negFeatureKey, posFeatureKey);
+			structTable.getSQLValueList(key, structure,parentKey,cellTypeKey, negFeatureKey, posFeatureKey, bindValues);
 	
 	
 //	sql = "UPDATE " + structTable.getTableName() + 
@@ -969,7 +970,7 @@ public KeyValue insertStructure(InsertHashtable hash, Connection con, cbit.vcell
 
 //lg.info(sql);
 
-	updateCleanSQL(con,sql);
+	updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_EXPECTED, bindValues.toArray());
 	hash.put(structure,key);
 	
 //	MIRIAMTable.table.insertMIRIAM(con,structure,key);

@@ -93,8 +93,10 @@ Class | Method | HTTP request | Description
 *AdminApi* | [**list_simulation_jobs**](docs/AdminApi.md#list_simulation_jobs) | **GET** /api/v2/admin/simulation-jobs | List all users&#39; simulation jobs
 *AdminApi* | [**replace_announcement**](docs/AdminApi.md#replace_announcement) | **PUT** /api/v2/admin/announcement | Replace the announcement
 *AdminResourceApi* | [**get_usage**](docs/AdminResourceApi.md#get_usage) | **GET** /api/v1/admin/usage | Get usage summary
+*BioModelsApi* | [**get_bio_model_access**](docs/BioModelsApi.md#get_bio_model_access) | **GET** /api/v2/biomodels/{bioModelId}/access | Get who may read a BioModel
 *BioModelsApi* | [**get_bio_model_curation_status**](docs/BioModelsApi.md#get_bio_model_curation_status) | **GET** /api/v2/biomodels/{bioModelId}/curation-status | Get a BioModel&#39;s curation state
 *BioModelsApi* | [**list_bio_model_geometries**](docs/BioModelsApi.md#list_bio_model_geometries) | **GET** /api/v2/biomodels/{bioModelId}/geometries | List a BioModel&#39;s geometries
+*BioModelsApi* | [**replace_bio_model_access**](docs/BioModelsApi.md#replace_bio_model_access) | **PUT** /api/v2/biomodels/{bioModelId}/access | Set who may read a BioModel
 *BioModelsApi* | [**replace_bio_model_curation_status**](docs/BioModelsApi.md#replace_bio_model_curation_status) | **PUT** /api/v2/biomodels/{bioModelId}/curation-status | Set a BioModel&#39;s curation state
 *BioModelResourceApi* | [**delete_bio_model**](docs/BioModelResourceApi.md#delete_bio_model) | **DELETE** /api/v1/bioModel/{bioModelID} | Delete the BioModel from VCell&#39;s database.
 *BioModelResourceApi* | [**get_bio_model**](docs/BioModelResourceApi.md#get_bio_model) | **GET** /api/v1/bioModel/{bioModelID} | Get BioModel.
@@ -114,15 +116,21 @@ Class | Method | HTTP request | Description
 *FieldDataResourceApi* | [**get_shape_from_id**](docs/FieldDataResourceApi.md#get_shape_from_id) | **GET** /api/v1/fieldData/shape/{fieldDataID} | Get the shape of the field data. That is it&#39;s size, origin, extent, times, and data identifiers.
 *FieldDataResourceApi* | [**save**](docs/FieldDataResourceApi.md#save) | **POST** /api/v1/fieldData/save | Take the generated field data, and save it to the server. User may adjust the analyzed file before uploading to edit defaults.
 *FieldDataApi* | [**list_field_data_referencing_documents**](docs/FieldDataApi.md#list_field_data_referencing_documents) | **GET** /api/v2/field-data/{fieldDataId}/referencing-documents | List documents that use field data
+*GeometriesApi* | [**get_geometry_access**](docs/GeometriesApi.md#get_geometry_access) | **GET** /api/v2/geometries/{geometryId}/access | Get who may read a geometry
 *GeometriesApi* | [**list_geometry_referencing_documents**](docs/GeometriesApi.md#list_geometry_referencing_documents) | **GET** /api/v2/geometries/{geometryId}/referencing-documents | List documents that use a geometry
+*GeometriesApi* | [**replace_geometry_access**](docs/GeometriesApi.md#replace_geometry_access) | **PUT** /api/v2/geometries/{geometryId}/access | Set who may read a geometry
 *GeometryResourceApi* | [**delete_geometry**](docs/GeometryResourceApi.md#delete_geometry) | **DELETE** /api/v1/geometry/{id} | 
 *GeometryResourceApi* | [**get_geometry_summaries**](docs/GeometryResourceApi.md#get_geometry_summaries) | **GET** /api/v1/geometry/summaries | 
 *GeometryResourceApi* | [**get_geometry_summary**](docs/GeometryResourceApi.md#get_geometry_summary) | **GET** /api/v1/geometry/summary/{id} | 
 *GeometryResourceApi* | [**get_geometry_vcml**](docs/GeometryResourceApi.md#get_geometry_vcml) | **GET** /api/v1/geometry/{id} | 
 *GeometryResourceApi* | [**save_geometry**](docs/GeometryResourceApi.md#save_geometry) | **POST** /api/v1/geometry | 
 *HelloWorldApi* | [**get_hello_world**](docs/HelloWorldApi.md#get_hello_world) | **GET** /api/v1/helloworld | Get hello world message.
+*ImagesApi* | [**get_image_access**](docs/ImagesApi.md#get_image_access) | **GET** /api/v2/images/{imageId}/access | Get who may read an image
+*ImagesApi* | [**replace_image_access**](docs/ImagesApi.md#replace_image_access) | **PUT** /api/v2/images/{imageId}/access | Set who may read an image
+*MathModelsApi* | [**get_math_model_access**](docs/MathModelsApi.md#get_math_model_access) | **GET** /api/v2/mathmodels/{mathModelId}/access | Get who may read a MathModel
 *MathModelsApi* | [**get_math_model_curation_status**](docs/MathModelsApi.md#get_math_model_curation_status) | **GET** /api/v2/mathmodels/{mathModelId}/curation-status | Get a MathModel&#39;s curation state
 *MathModelsApi* | [**list_math_model_geometries**](docs/MathModelsApi.md#list_math_model_geometries) | **GET** /api/v2/mathmodels/{mathModelId}/geometries | List a MathModel&#39;s geometries
+*MathModelsApi* | [**replace_math_model_access**](docs/MathModelsApi.md#replace_math_model_access) | **PUT** /api/v2/mathmodels/{mathModelId}/access | Set who may read a MathModel
 *MathModelsApi* | [**replace_math_model_curation_status**](docs/MathModelsApi.md#replace_math_model_curation_status) | **PUT** /api/v2/mathmodels/{mathModelId}/curation-status | Set a MathModel&#39;s curation state
 *MathModelResourceApi* | [**delete_math_model**](docs/MathModelResourceApi.md#delete_math_model) | **DELETE** /api/v1/mathModel/{id} | 
 *MathModelResourceApi* | [**get_summaries**](docs/MathModelResourceApi.md#get_summaries) | **GET** /api/v1/mathModel/summaries | 
@@ -141,6 +149,7 @@ Class | Method | HTTP request | Description
 *PublicationResourceApi* | [**update_publication**](docs/PublicationResourceApi.md#update_publication) | **PUT** /api/v1/publications | Update publication
 *ServerApi* | [**get_announcement**](docs/ServerApi.md#get_announcement) | **GET** /api/v2/announcement | Get the announcement
 *ServerApi* | [**get_capabilities**](docs/ServerApi.md#get_capabilities) | **GET** /api/v2/capabilities | Get the server&#39;s capabilities
+*ServerApi* | [**get_version**](docs/ServerApi.md#get_version) | **GET** /api/v2/version | Get the server&#39;s version and the supported client versions
 *SimulationResourceApi* | [**get_simulation_status**](docs/SimulationResourceApi.md#get_simulation_status) | **GET** /api/v1/Simulation/{simID}/simulationStatus | Get the status of simulation running
 *SimulationResourceApi* | [**start_simulation**](docs/SimulationResourceApi.md#start_simulation) | **POST** /api/v1/Simulation/{simID}/startSimulation | Start a simulation.
 *SimulationResourceApi* | [**stop_simulation**](docs/SimulationResourceApi.md#stop_simulation) | **POST** /api/v1/Simulation/{simID}/stopSimulation | Stop a simulation.
@@ -179,6 +188,7 @@ Class | Method | HTTP request | Description
 ## Documentation For Models
 
  - [AccesTokenRepresentationRecord](docs/AccesTokenRepresentationRecord.md)
+ - [AccessVisibility](docs/AccessVisibility.md)
  - [AnalyticCurve](docs/AnalyticCurve.md)
  - [AnnotatedFunctionDTO](docs/AnnotatedFunctionDTO.md)
  - [Announcement](docs/Announcement.md)
@@ -207,6 +217,7 @@ Class | Method | HTTP request | Description
  - [DatasetOutputs](docs/DatasetOutputs.md)
  - [DatasetVariable](docs/DatasetVariable.md)
  - [DetailedState](docs/DetailedState.md)
+ - [DocumentAccess](docs/DocumentAccess.md)
  - [DocumentGeometries](docs/DocumentGeometries.md)
  - [DocumentGeometry](docs/DocumentGeometry.md)
  - [DocumentKind](docs/DocumentKind.md)
@@ -243,6 +254,8 @@ Class | Method | HTTP request | Description
  - [MathModelSummary](docs/MathModelSummary.md)
  - [MathType](docs/MathType.md)
  - [MathmodelRef](docs/MathmodelRef.md)
+ - [MeshKind](docs/MeshKind.md)
+ - [MeshSummary](docs/MeshSummary.md)
  - [ModelType](docs/ModelType.md)
  - [N5ExportRequest](docs/N5ExportRequest.md)
  - [OptJobStatus](docs/OptJobStatus.md)
@@ -270,6 +283,7 @@ Class | Method | HTTP request | Description
  - [SPECIALCLAIM](docs/SPECIALCLAIM.md)
  - [SampledCurve](docs/SampledCurve.md)
  - [SchedulerStatus](docs/SchedulerStatus.md)
+ - [SharedUser](docs/SharedUser.md)
  - [SimulationExecutionStatusRecord](docs/SimulationExecutionStatusRecord.md)
  - [SimulationJob](docs/SimulationJob.md)
  - [SimulationJobEvent](docs/SimulationJobEvent.md)
@@ -312,6 +326,7 @@ Class | Method | HTTP request | Description
  - [VariableType](docs/VariableType.md)
  - [Vcellopt](docs/Vcellopt.md)
  - [VcelloptStatus](docs/VcelloptStatus.md)
+ - [VersionInfo](docs/VersionInfo.md)
  - [VersionRep](docs/VersionRep.md)
 
 

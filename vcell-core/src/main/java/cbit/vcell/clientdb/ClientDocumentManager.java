@@ -38,7 +38,11 @@ import cbit.vcell.numericstest.TestSuiteOP;
 import cbit.vcell.numericstest.TestSuiteOPResults;
 import cbit.vcell.parser.ExpressionException;
 import cbit.vcell.publish.ITextWriter;
+import cbit.vcell.server.AccessChangeRefusedException;
+import cbit.vcell.server.ChangedButNotRefreshedException;
+import cbit.vcell.server.DocumentAccessSetting;
 import cbit.vcell.server.DocumentSimulationStatus;
+import cbit.vcell.server.ReferencingDocuments;
 import cbit.vcell.server.SessionManager;
 import cbit.vcell.server.SimulationController;
 import cbit.vcell.server.SimulationStatus;
@@ -83,6 +87,17 @@ public class ClientDocumentManager implements DocumentManager{
 	private Hashtable<KeyValue, BioModelInfo> bioModelInfoHash = new Hashtable<KeyValue, BioModelInfo>();
 	// read and written by the Swing thread, the event poll and the /api/v2 run-status poll at once: atomic per key
 	private final SimulationStatusCache simulationStatusHash = new SimulationStatusCache();
+	/**
+	 * Statuses that could not be read ("status unavailable"), never cached in {@link #simulationStatusHash}: each is
+	 * answered for {@link #UNAVAILABLE_REREAD_MILLIS} without asking the server again (so a document opened while the
+	 * server hangs costs one timeout per simulation, not one per look), then read again on the next look. A status read
+	 * or set meanwhile replaces it.
+	 */
+	private final java.util.concurrent.ConcurrentHashMap<KeyValue, RecentlyUnavailable> recentlyUnavailable = new java.util.concurrent.ConcurrentHashMap<>();
+	private record RecentlyUnavailable(SimulationStatus status, long untilNanos) {}
+	/** How long a status that could not be read is answered as unavailable before it is read again. */
+	public static final long UNAVAILABLE_REREAD_MILLIS = 30_000;
+	private java.util.function.LongSupplier nanoClock = System::nanoTime;
 	
 	private Preference preferences[] = null;
 	
@@ -285,8 +300,23 @@ private void cacheSimulations(Simulation[] sims) throws DataAccessException{
 
 public void curate(CurateSpec curateSpec) throws DataAccessException{
 	
+	VCDocumentInfo newVCDocumentInfo;
 	try{
-		VCDocumentInfo newVCDocumentInfo = getSessionManager().getUserMetaDbServer().curate(curateSpec);
+		newVCDocumentInfo = getSessionManager().getUserMetaDbServer().curate(curateSpec);
+	}catch(ChangedButNotRefreshedException e){
+		// archived, but the summary could not be read again: drop the cached one so the next read fetches it
+		forgetCachedInfo(curateSpec.getVCDocumentInfo());
+		throw e;
+	}catch(DataAccessException e){
+		throw e;   // a refusal (published, not found, changed meanwhile ...): its message is for the user
+	}catch(Exception e){
+		// e.g. PermissionException (not the owner): the message only, never a Java class name (review round 8, fix 6)
+		String message = e.getMessage();
+		throw new DataAccessException(message == null || message.isBlank()
+				? "The document's curation status may or may not have been changed: the server's answer could not be read. "
+				+ "Use Server > Reconnect to see its current status." : message, e);
+	}
+	try{
 		
 		xmlHash.remove(curateSpec.getVCDocumentInfo().getVersion().getVersionKey());
 		
@@ -474,6 +504,238 @@ public ReferenceQueryResult findReferences(ReferenceQuerySpec rqs) throws DataAc
 	}catch(Exception e){
 		throw new DataAccessException(e.getClass().getName()+" "+e.getMessage(), e);
 	}
+}
+
+
+public ReferencingDocuments findReferencingDocuments(ReferenceQuerySpec rqs) throws DataAccessException {
+	try{
+		// /api/v2 for the desktop's remote connection, with no RPC fallback (design §4.1)
+		return getSessionManager().getUserMetaDbServer().listReferencingDocuments(rqs);
+	}catch(RemoteProxyException e){
+		handleRemoteProxyException(e);
+		throw new DataAccessException(e.getMessage(), e);
+	}
+}
+
+
+public DocumentAccessSetting getAccess(VersionInfo versionInfo) throws DataAccessException {
+	try{
+		UserMetaDbServer dbServer = sessionManager.getUserMetaDbServer();
+		if (dbServer.replacesDocumentAccess()){
+			// read from the server with its ETag, which the replace sends back as If-Match (design §2.6, §4.1)
+			return dbServer.getDocumentAccess(versionInfo.getVersionType(), versionInfo.getVersion().getVersionKey());
+		}
+		return DocumentAccessSetting.fromGroupAccess(versionInfo.getVersion().getGroupAccess());
+	}catch(RemoteProxyException e){
+		handleRemoteProxyException(e);
+		throw new DataAccessException(e.getMessage(), e);
+	}
+}
+
+
+public boolean replacesAccessInOneChange() throws DataAccessException {
+	return sessionManager.getUserMetaDbServer().replacesDocumentAccess();
+}
+
+
+public VersionInfo replaceAccess(VersionInfo versionInfo, DocumentAccessSetting read, DocumentAccessSetting requested) throws DataAccessException {
+	UserMetaDbServer dbServer = sessionManager.getUserMetaDbServer();
+	if (!dbServer.replacesDocumentAccess()){
+		return replaceAccessOneChangeAtATime(versionInfo, requested);
+	}
+	KeyValue key = versionInfo.getVersion().getVersionKey();
+	VersionInfo newVersionInfo;
+	try{
+		// never a v2 change without If-Match: a read without a tag (this session's summary, read before a reconnect
+		// switched to v2, or an answer that lost its ETag) is read again, and the change is sent only if the access is
+		// still what the dialog was built from; only the visible members are compared, since the v2 read never lists
+		// hidden ones and the summary does (review round 8, fix 5)
+		String tag = read == null ? null : read.eTag();
+		if (tag == null){
+			DocumentAccessSetting fresh = dbServer.getDocumentAccess(versionInfo.getVersionType(), key);
+			if (read == null || !fresh.sameAccess(read)){
+				throw new AccessChangeRefusedException(AccessChangeRefusedException.Reason.CHANGED_ELSEWHERE,
+						"The access of " + versionInfo.getVersion().getName() + " is not what this dialog was opened with: it was "
+						+ "changed elsewhere, or the list was out of date. Nothing was changed; the dialog shows the current "
+						+ "access, make your change again.", null);
+			}
+			tag = fresh.eTag();
+		}
+		// a dialog built from the summary lists hidden members too; v2 keeps them itself and must not be sent them as
+		// normal members (review round 8, fix 5)
+		DocumentAccessSetting toSend = read == null ? requested : requested.withoutMembers(read.hiddenMemberNames());
+		// one PUT with If-Match (design §4.1, P4-22); a refusal changes nothing and is never repeated over RPC
+		newVersionInfo = dbServer.replaceDocumentAccess(versionInfo.getVersionType(), key, toSend.withETag(tag));
+	}catch(ChangedButNotRefreshedException e){
+		forgetCachedInfo(versionInfo);
+		throw e;
+	}catch(RemoteProxyException e){
+		handleRemoteProxyException(e);
+		throw new DataAccessException(e.getMessage(), e);
+	}
+	if (versionInfo instanceof BioModelInfo){
+		bioModelInfoHash.remove(key);
+		bioModelInfoHash.put(newVersionInfo.getVersion().getVersionKey(), (BioModelInfo)newVersionInfo);
+	}else if (versionInfo instanceof MathModelInfo){
+		mathModelInfoHash.remove(key);
+		mathModelInfoHash.put(newVersionInfo.getVersion().getVersionKey(), (MathModelInfo)newVersionInfo);
+	}else if (versionInfo instanceof GeometryInfo){
+		geoInfoHash.remove(key);
+		geoInfoHash.put(newVersionInfo.getVersion().getVersionKey(), (GeometryInfo)newVersionInfo);
+	}else if (versionInfo instanceof VCImageInfo){
+		imgInfoHash.remove(key);
+		imgInfoHash.put(newVersionInfo.getVersion().getVersionKey(), (VCImageInfo)newVersionInfo);
+	}
+	// the cached document carries the access of its read in its <Version>; the server deleted its own cached copy too
+	xmlHash.remove(key);
+	fireDatabaseUpdate(new DatabaseEvent(this, DatabaseEvent.UPDATE, versionInfo, newVersionInfo));
+	return newVersionInfo;
+}
+
+
+/**
+ * After a change that may have been made only in part: drops the cached summary, and reads it again where this
+ * manager can read one summary (BioModel, MathModel, geometry), announcing it as a change does, so the permissions
+ * dialog opened again shows the current access. A failed re-read only leaves the summary dropped.
+ */
+private void refreshCachedInfo(VersionInfo versionInfo){
+	forgetCachedInfo(versionInfo);
+	KeyValue key = versionInfo.getVersion().getVersionKey();
+	try{
+		VersionInfo fresh = versionInfo instanceof BioModelInfo ? getBioModelInfo(key)
+				: versionInfo instanceof MathModelInfo ? getMathModelInfo(key)
+				: versionInfo instanceof GeometryInfo ? getGeometryInfo(key) : null;
+		if (fresh != null){
+			fireDatabaseUpdate(new DatabaseEvent(this, DatabaseEvent.UPDATE, versionInfo, fresh));
+		}
+	}catch(Exception e){
+		lg.warn("reading the summary of " + key + " again after a partial access change failed; it is read when next needed", e);
+	}
+}
+
+
+/** Drops what this session cached for a version whose summary could not be read again after a change. */
+private void forgetCachedInfo(VersionInfo versionInfo){
+	KeyValue key = versionInfo.getVersion().getVersionKey();
+	bioModelInfoHash.remove(key);
+	mathModelInfoHash.remove(key);
+	geoInfoHash.remove(key);
+	imgInfoHash.remove(key);
+	xmlHash.remove(key);
+}
+
+
+/**
+ * The permissions dialog's change on servers without {@code documents.access}, unchanged from the dialog's own loop
+ * (design §4.1): private or public in one RPC call; a shared list as the users to add, then the users to remove,
+ * compared with the version's normal members, one RPC call each. Failures of single users are collected, and the
+ * rest are still made, as before; their lines are thrown together at the end
+ * ({@link AccessChangeRefusedException.Reason#INVALID}), so the dialog shows them and opens again.
+ */
+private VersionInfo replaceAccessOneChangeAtATime(VersionInfo selectedVersionInfo, DocumentAccessSetting requested) throws DataAccessException {
+	if (requested.visibility() == DocumentAccessSetting.Visibility.PRIVATE){
+		if (selectedVersionInfo instanceof BioModelInfo bmi) {
+			return setGroupPrivate(bmi);
+		} else if (selectedVersionInfo instanceof MathModelInfo mmi) {
+			return setGroupPrivate(mmi);
+		} else if (selectedVersionInfo instanceof GeometryInfo gi) {
+			return setGroupPrivate(gi);
+		} else if (selectedVersionInfo instanceof VCImageInfo vcii) {
+			return setGroupPrivate(vcii);
+		}
+		return selectedVersionInfo;
+	}
+	if (requested.visibility() == DocumentAccessSetting.Visibility.PUBLIC){
+		if (selectedVersionInfo instanceof BioModelInfo bmi) {
+			return setGroupPublic(bmi);
+		} else if (selectedVersionInfo instanceof MathModelInfo mmi) {
+			return setGroupPublic(mmi);
+		} else if (selectedVersionInfo instanceof GeometryInfo gi) {
+			return setGroupPublic(gi);
+		} else if (selectedVersionInfo instanceof VCImageInfo vcii) {
+			return setGroupPublic(vcii);
+		}
+		return selectedVersionInfo;
+	}
+	GroupAccess groupAccess = selectedVersionInfo.getVersion().getGroupAccess();
+	List<String> newGroupAccessNameList = requested.memberNames();
+	List<String> originalGroupAccessNameList = new ArrayList<>();
+	//Turn User[] into String[]
+	if (groupAccess instanceof GroupAccessSome gas) {
+		for (User originalUser : gas.getNormalGroupMembers()) {
+			originalGroupAccessNameList.add(originalUser.getName());
+		}
+	}
+	//Determine users needing adding
+	List<String> needToAddUserList = new ArrayList<>();
+	for (String aclUserName : newGroupAccessNameList) {
+		if (originalGroupAccessNameList.contains(aclUserName)) continue;
+		lg.info("Added user: \"" + aclUserName + "\"");
+		needToAddUserList.add(aclUserName);
+	}
+	//Determine users needing removing
+	List<String> needtoRemoveUserList = new ArrayList<>();
+	for (String originalGroupAccessName : originalGroupAccessNameList) {
+		if (newGroupAccessNameList.contains(originalGroupAccessName)) continue;
+		lg.info("Removed user: \"" + originalGroupAccessName + "\"");
+		needtoRemoveUserList.add(originalGroupAccessName);
+	}
+
+	VersionInfo vInfo = selectedVersionInfo;
+	StringBuilder errorNames = new StringBuilder();
+	int made = 0;   // calls that changed the access: a refusal after one leaves the setting part-way (review round 8)
+	try {
+	//Add Users to Group Access List
+	for (String needToAddUser : needToAddUserList) {
+		try {
+			if (selectedVersionInfo instanceof BioModelInfo bmi) {
+				vInfo = addUserToGroup(bmi, needToAddUser);
+			} else if (selectedVersionInfo instanceof MathModelInfo mmi) {
+				vInfo = addUserToGroup(mmi, needToAddUser);
+			} else if (selectedVersionInfo instanceof GeometryInfo gi) {
+				vInfo = addUserToGroup(gi, needToAddUser);
+			} else if (selectedVersionInfo instanceof VCImageInfo vcii) {
+				vInfo = addUserToGroup(vcii, needToAddUser);
+			}
+			made++;
+		} catch (ObjectNotFoundException e) {
+			errorNames.append("Error changing permissions.\n").append(selectedVersionInfo.getVersionType().getTypeName()).append(" \"").append(selectedVersionInfo.getVersion().getName()).append("\" edition (").append(selectedVersionInfo.getVersion().getDate()).append(")\nnot found, ").append("your model list may be out of date, please go to menu Server->Reconnect to refresh the model list").append("\n");
+			break;
+		} catch (DataAccessException e) {
+			errorNames.append("Error adding user '").append(needToAddUser).append("' : ").append(e.getMessage()).append("\n");
+		}
+	}
+	// Remove users from Group Access List
+	for (String needToRemoveUser : needtoRemoveUserList) {
+		try {
+			if (selectedVersionInfo instanceof BioModelInfo) {
+				vInfo = removeUserFromGroup((BioModelInfo) selectedVersionInfo, needToRemoveUser);
+			} else if (selectedVersionInfo instanceof MathModelInfo) {
+				vInfo = removeUserFromGroup((MathModelInfo) selectedVersionInfo, needToRemoveUser);
+			} else if (selectedVersionInfo instanceof GeometryInfo) {
+				vInfo = removeUserFromGroup((GeometryInfo) selectedVersionInfo, needToRemoveUser);
+			} else if (selectedVersionInfo instanceof VCImageInfo) {
+				vInfo = removeUserFromGroup((VCImageInfo) selectedVersionInfo, needToRemoveUser);
+			}
+			made++;
+		} catch (DataAccessException e) {
+			errorNames.append("Error Removing user '").append(needToRemoveUser).append("'\n  -----").append(e.getMessage()).append("\n");
+		}
+	}
+	}catch(PermissionException e){
+		if (made == 0){
+			throw e;   // refused before anything changed: nothing was changed
+		}
+		// earlier calls of the loop were made and stay: the access is part-way between the old and the new setting
+		refreshCachedInfo(selectedVersionInfo);
+		throw new AccessChangeRefusedException(AccessChangeRefusedException.Reason.PARTIAL,
+				"Not all of the changes were made" + (e.getMessage() == null || e.getMessage().isBlank() ? "." : ": " + e.getMessage())
+				+ "\nSome changes may have been made. Open Permissions... again to see the current access.", e);
+	}
+	if (!errorNames.isEmpty()) {
+		throw new AccessChangeRefusedException(AccessChangeRefusedException.Reason.INVALID, errorNames.toString(), null);
+	}
+	return vInfo;
 }
 
 
@@ -762,8 +1024,7 @@ private XMLHolder<BioModel> getBioModelXML(KeyValue vKey) throws DataAccessExcep
 			return new XMLHolder<BioModel>(xmlString);
 		}
 	}catch (ObjectNotFoundException e){
-		throw new DataAccessException("BioModel (id=" + vKey + ") does not exist. It either " +
-			"has been deleted or its reference is outdated. Please use menu 'Server->Reconnect' to update document references.");
+		throw new DataAccessException(notFoundMessage("BioModel", vKey));
 	}catch(Exception e){
 		lg.error(e.getMessage(), e);
 		throw FailToLoadDocumentExc.createException(e, vKey, this);
@@ -947,8 +1208,7 @@ private String getGeometryXML(KeyValue vKey) throws DataAccessException {
 			return xmlString;
 		}
 	}catch (ObjectNotFoundException e){
-		throw new DataAccessException("Geometry (id=" + vKey + ") does not exist. It either " +
-			"has been deleted or its reference is outdated. Please use menu 'Server->Reconnect' to update document references.");
+		throw new DataAccessException(notFoundMessage("Geometry", vKey));
 	}catch(Exception e){
 		lg.error(e.getMessage(), e);
 		throw FailToLoadDocumentExc.createException(e, vKey, this);
@@ -1103,8 +1363,7 @@ private XMLHolder<MathModel> getMathModelXML(KeyValue vKey) throws DataAccessExc
 			return new XMLHolder<MathModel>(xmlString);
 		}
 	}catch (ObjectNotFoundException e){
-		throw new DataAccessException("MathModel (id=" + vKey + ") does not exist. It either " +
-			"has been deleted or its reference is outdated. Please use menu 'Server->Reconnect' to update document references.");
+		throw new DataAccessException(notFoundMessage("MathModel", vKey));
 	}catch(Exception e){
 		lg.error(e.getMessage(), e);
 		throw FailToLoadDocumentExc.createException(e, vKey, this);
@@ -1149,31 +1408,85 @@ public Model getReactionStepAsModel(KeyValue reactionStepKey) throws DataAccessE
 
 
 public SimulationStatus getServerSimulationStatus(VCSimulationIdentifier vcSimulationIdentifier) throws DataAccessException {
-	SimulationStatusCache.Entry cached = simulationStatusHash.get(vcSimulationIdentifier.getSimulationKey());
+	KeyValue simKey = vcSimulationIdentifier.getSimulationKey();
+	SimulationStatusCache.Entry cached = simulationStatusHash.get(simKey);
 	if (cached != null){
 		return cached.status();
-	}else{
-		SimulationStatus simulationStatus = null;
+	}
+	SimulationStatus unavailable = recentlyUnavailable(simKey);
+	if (unavailable != null){
+		return unavailable;   // could not be read a moment ago: not asked again yet
+	}
+	SimulationStatus simulationStatus = null;
+	try {
 		try {
-			simulationStatus = sessionManager.getSimulationController().getSimulationStatus(vcSimulationIdentifier.getSimulationKey());
+			simulationStatus = sessionManager.getSimulationController().getSimulationStatus(simKey);
 		}catch (RemoteProxyException e){
 			handleRemoteProxyException(e);
 			try {
-				simulationStatus = sessionManager.getSimulationController().getSimulationStatus(vcSimulationIdentifier.getSimulationKey());
+				simulationStatus = sessionManager.getSimulationController().getSimulationStatus(simKey);
 			}catch (RemoteProxyException e2){
 				handleRemoteProxyException(e2);
 				throw new DataAccessException("SimulationStatus inquiry for '"+vcSimulationIdentifier+"' failed\n"+e2.getMessage());
 			}
 		}
-		// keep an entry another thread cached meanwhile: it rests on its own server read (a status event reads the
-		// server first on a miss, then applies the event), so replacing it would undo that event, not make it newer
-		return simulationStatusHash.putIfAbsent(vcSimulationIdentifier.getSimulationKey(),simulationStatus);
+	}catch (DataAccessException e){
+		rememberUnavailable(simKey, SimulationStatus.newStatusUnavailable(simKey, null, e.getMessage()));
+		throw e;
+	}catch (RuntimeException e){
+		// a request that failed before it was answered (a token refresh on the way): as no answer
+		rememberUnavailable(simKey, SimulationStatus.newStatusUnavailable(simKey, null, e.getMessage()));
+		throw new DataAccessException("Reading the status of simulation " + simKey + " failed: " + e.getMessage(), e);
 	}
+	recentlyUnavailable.remove(simKey);
+	// keep an entry another thread cached meanwhile: it rests on its own server read (a status event reads the
+	// server first on a miss, then applies the event), so replacing it would undo that event, not make it newer
+	return simulationStatusHash.putIfAbsent(simKey,simulationStatus);
 }
 
+/**
+ * A status set from outside (a polled status). An unavailable one is not cached: it is answered for a short while,
+ * then read again ({@link #recentlyUnavailable}), so it is never shown until the next reconnect.
+ */
 @Override
 public void setServerSimulationStatus(VCSimulationIdentifier vcSimulationIdentifier, SimulationStatus simulationStatus) {
-	simulationStatusHash.put(vcSimulationIdentifier.getSimulationKey(), simulationStatus);
+	KeyValue simKey = vcSimulationIdentifier.getSimulationKey();
+	if (simulationStatus != null && simulationStatus.isStatusUnavailable()){
+		// the poller could not read it (it is gone, or keeps failing): the status cached before is no longer to be
+		// shown, so it is replaced by the remembered unavailable one
+		simulationStatusHash.remove(simKey);
+		rememberUnavailable(simKey, simulationStatus);
+		return;
+	}
+	recentlyUnavailable.remove(simKey);
+	simulationStatusHash.put(simKey, simulationStatus);
+}
+
+/**
+ * Answers this unavailable status for {@link #UNAVAILABLE_REREAD_MILLIS} where nothing is cached. A cached status
+ * still wins: a read that failed does not evict what another thread (the poller, an event) cached meanwhile.
+ */
+private void rememberUnavailable(KeyValue simKey, SimulationStatus unavailable) {
+	recentlyUnavailable.put(simKey, new RecentlyUnavailable(unavailable,
+			nanoClock.getAsLong() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(UNAVAILABLE_REREAD_MILLIS)));
+}
+
+/** The unavailable status remembered for this key, if it is recent enough; null otherwise. */
+private SimulationStatus recentlyUnavailable(KeyValue simKey) {
+	RecentlyUnavailable remembered = recentlyUnavailable.get(simKey);
+	if (remembered == null){
+		return null;
+	}
+	if (nanoClock.getAsLong() - remembered.untilNanos() >= 0){
+		recentlyUnavailable.remove(simKey, remembered);
+		return null;
+	}
+	return remembered.status();
+}
+
+/** Tests: the monotonic clock (nanoseconds) of {@link #UNAVAILABLE_REREAD_MILLIS}. */
+void setNanoClock(java.util.function.LongSupplier nanoClock) {
+	this.nanoClock = nanoClock;
 }
 
 @Override
@@ -1269,6 +1582,23 @@ public User getUser() {
 }
 
 
+public boolean isSignedIn() {
+	return sessionManager.isSignedIn();
+}
+
+
+/**
+ * What a document that could not be found is reported as (docs/api-v2-anonymous-access-design.md §4.3): the server
+ * answers "not found" for a document that does not exist and for one the caller may not read alike, so a session that
+ * is not signed in is told that signing in may open it.
+ */
+String notFoundMessage(String kind, KeyValue key) {
+	return kind + " (id=" + key + "): " + (isSignedIn()
+			? "not found, or not shared with you. If it was deleted or its reference is outdated, use Server > Reconnect to update document references."
+			: "not found, or not public. If it was shared with you, sign in to open it.");
+}
+
+
 /**
  * Insert the method's description here.
  * Creation date: (9/15/2003 3:33:10 PM)
@@ -1311,6 +1641,7 @@ private void clear() {
 	mathModelInfoHash.clear();
 	bioModelInfoHash.clear();
 	simulationStatusHash.clear();	
+	recentlyUnavailable.clear();
 	preferences = null;
 
 }
@@ -1687,7 +2018,8 @@ private boolean isChangedVersion(Version v) {
 /**
  * Preloads the statuses of a document's simulations from the document's run-status view when the simulation
  * controller has one (/api/v2, docs/api-v2-run-control-design.md §4.1 point 5: one request per document), and
- * by key otherwise (RPC), as {@link #preloadSimulationStatus(KeyValue[])} always did.
+ * by key otherwise (a controller without a view, or a view that could not be read), as
+ * {@link #preloadSimulationStatus(KeyValue[])} always did.
  * <p>
  * The view lists each simulation under its own key and answers the server's status for it, with the key whose runs
  * it describes ({@code dataSimulationId}, §2.9): for a never-started child, its parent's. Each status is cached under
@@ -1722,7 +2054,8 @@ void preloadDocumentSimulationStatus(boolean bBioModel, KeyValue documentKey, Si
 		lg.warn("reading the run status of document " + documentKey + " failed; reading by simulation", e);
 	}
 	if (view == null){
-		// no view (RPC) or a failed read: by key, exactly as before
+		// a controller with no document view (not the desktop's v2 facade), or a view that could not be read: by key,
+		// which the v2 facade also reads over v2 (#4); a key it cannot read is not cached and is followed until it can
 		preloadSimulationStatus(simKeys);
 		return;
 	}
@@ -1751,6 +2084,7 @@ void preloadDocumentSimulationStatus(boolean bBioModel, KeyValue documentKey, Si
  * and a status event's on its event too, which replacing it would undo.
  */
 private void cacheReadStatus(KeyValue simKey, SimulationStatus status, boolean cachedBeforeRead) {
+	recentlyUnavailable.remove(simKey);
 	if (cachedBeforeRead){
 		simulationStatusHash.put(simKey, status);
 	}else{
@@ -1801,16 +2135,40 @@ private void preloadSimulationStatus(KeyValue[] simKeys) {
 			}
 			for (int i = 0; i < simKeys.length; i++){
 				SimulationStatus simulationStatus = null;
+				boolean unavailable = false;
 				for (int j = 0; simulationStatusArray!=null && j < simulationStatusArray.length; j++){
-					// these are server-supplied statuses, jobStatus array is not null
-					if (simulationStatusArray[j] != null && simulationStatusArray[j].getVCSimulationIdentifier().getSimulationKey().equals(simKeys[i])){
-						simulationStatus = simulationStatusArray[j];
+					// server-supplied statuses carry their simulation; an unavailable one (its read failed) carries its key
+					VCSimulationIdentifier statusId = simulationStatusArray[j] == null ? null : simulationStatusArray[j].getVCSimulationIdentifier();
+					if (statusId != null && statusId.getSimulationKey().equals(simKeys[i])){
+						if (simulationStatusArray[j].isStatusUnavailable()){
+							unavailable = true;
+						}else{
+							simulationStatus = simulationStatusArray[j];
+						}
 					}
+				}
+				if (unavailable){
+					// not cached: answered as unavailable for a short while (the windows' look right after the preload
+					// does not ask a struggling server again), then read again; the controller follows it meanwhile
+					for (SimulationStatus s : simulationStatusArray){
+						VCSimulationIdentifier id = s == null ? null : s.getVCSimulationIdentifier();
+						if (id != null && s.isStatusUnavailable() && id.getSimulationKey().equals(simKeys[i])){
+							rememberUnavailable(simKeys[i], s);
+						}
+					}
+					continue;
 				}
 				cacheReadStatus(simKeys[i], simulationStatus, cachedBeforeRead.contains(simKeys[i]));
 			}
-		}catch (DataAccessException e){
-			lg.error(e);
+		}catch (DataAccessException | RuntimeException e){
+			// the batch failed as a whole (a controller that throws instead of marking keys): the keys not cached are
+			// answered as unavailable for a moment, not read again one by one right away, and not shown as never ran
+			lg.error("reading the statuses of " + simKeys.length + " simulation(s) failed; showing them as unavailable", e);
+			for (KeyValue simKey : simKeys){
+				if (!simulationStatusHash.contains(simKey)){
+					rememberUnavailable(simKey, SimulationStatus.newStatusUnavailable(simKey, null, e.getMessage()));
+				}
+			}
 		}
 	}
 }
@@ -2749,6 +3107,15 @@ public void substituteFieldFuncNames(VCDocument vcDocument,VersionableTypeVersio
 public void updateServerSimulationStatusFromJobEvent(SimulationJobStatusEvent jobEvent) throws DataAccessException {
 	// read the status first if it is not cached (a server call, so outside the cache's per-key lock), then apply the
 	// event to whatever is cached by then, atomically, so a concurrent update of the same simulation is not lost
+	KeyValue simKey = jobEvent.getVCSimulationIdentifier().getSimulationKey();
+	if (!simulationStatusHash.contains(simKey) && recentlyUnavailable(simKey) != null){
+		// its status could not be read a moment ago: no blocking read here, on the shared event-poll thread (a hung
+		// status endpoint and a parameter scan's stream of events would stall every event). The event is not applied
+		// to the remembered unavailable status either (a scan's event would make a one-job status): it is left to the
+		// controller's follow of the simulation, which reads it over v2 at its back-off and delivers it
+		if (lg.isDebugEnabled()) lg.debug("job event for " + simKey + " skipped: its status could not be read a moment ago");
+		return;
+	}
 	getServerSimulationStatus(jobEvent.getVCSimulationIdentifier());
 	simulationStatusHash.update(jobEvent.getVCSimulationIdentifier().getSimulationKey(), cached -> SimulationStatus.updateFromJobEvent(cached, jobEvent));
 }

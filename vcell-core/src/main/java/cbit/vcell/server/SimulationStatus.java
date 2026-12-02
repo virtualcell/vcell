@@ -18,6 +18,7 @@ import org.vcell.util.ArrayUtils;
 import cbit.rmi.event.SimulationJobStatusEvent;
 import cbit.vcell.solver.VCSimulationIdentifier;
 import cbit.vcell.solver.server.SimulationMessage;
+import org.vcell.util.document.KeyValue;
 
 /**
  * Insert the type's description here.
@@ -57,6 +58,12 @@ public class SimulationStatus implements java.io.Serializable {
     private boolean hasData = false;
     private SimulationJobStatus[] jobStatuses = null;
     private SimulationJobStatus[] oldJobStatuses = null;        // historical entries ... for debugging and administrative use (currently unused).
+    // the status could not be read from the server ({@link #newStatusUnavailable}); shown as such, never as "running"
+    private boolean unavailable = false;
+    // the simulation an unavailable status is about (it has no job statuses to carry it)
+    private KeyValue unavailableKey = null;
+    // why it is unavailable (for the details)
+    private String unavailableReason = null;
     // bitmapped counter so that allows 3 retries for each request (but preserves ordinal nature)
     // bits 0-3: retry count
     // bits 4-31: submit
@@ -111,6 +118,9 @@ public class SimulationStatus implements java.io.Serializable {
         this.progressHash = oldStatus.progressHash;
         this.estimatedTimeHash = oldStatus.estimatedTimeHash;
         this.status = oldStatus.status;
+        this.unavailable = oldStatus.unavailable;
+        this.unavailableKey = oldStatus.unavailableKey;
+        this.unavailableReason = oldStatus.unavailableReason;
     }
 
 
@@ -276,8 +286,11 @@ public class SimulationStatus implements java.io.Serializable {
      * @return java.lang.String
      */
     public String getStatusString(){
-        return STATUS_NAMES[status];
+        return unavailable ? STATUS_UNAVAILABLE : STATUS_NAMES[status];
     }
+
+    /** What an unavailable status shows instead of a state (see {@link #newStatusUnavailable}). */
+    public static final String STATUS_UNAVAILABLE = "status unavailable";
 
 
     /**
@@ -287,8 +300,10 @@ public class SimulationStatus implements java.io.Serializable {
      * @return cbit.vcell.solver.VCSimulationIdentifier
      */
     public VCSimulationIdentifier getVCSimulationIdentifier(){
-        if(jobStatuses != null && jobStatuses.length > 0){
+        if(jobStatuses != null && jobStatuses.length > 0 && jobStatuses[0] != null){
             return jobStatuses[0].getVCSimulationIdentifier();
+        } else if(unavailableKey != null){
+            return new VCSimulationIdentifier(unavailableKey, null);
         } else {
             return null;
         }
@@ -392,7 +407,8 @@ public class SimulationStatus implements java.io.Serializable {
         // only one simulation is considered, the jobindex is 0; hence we are checking the first jobStatus in the list of
         // SimulationJobStatuses corresponding to this simulationstatus.
         //
-        return getJobStatuses()[0].getSchedulerStatus().isCompleted();
+        // a status without job statuses (unavailable, start requested ...) has no job 0
+        return getJobStatuses().length > 0 && getJobStatuses()[0] != null && getJobStatuses()[0].getSchedulerStatus().isCompleted();
     }
 
 
@@ -448,7 +464,8 @@ public class SimulationStatus implements java.io.Serializable {
      * @return boolean
      */
     public boolean isStoppable(){
-        return status == DISPATCHED || status == RUNNING || status == WAITING || status == QUEUED;
+        // an unavailable status may hide an active run: Stop asks the server, which knows
+        return status == DISPATCHED || status == RUNNING || status == WAITING || status == QUEUED || unavailable;
     }
 
 
@@ -513,6 +530,53 @@ public class SimulationStatus implements java.io.Serializable {
     public static SimulationStatus newUnknown(int jobCount){
         SimulationStatus newStatus = new SimulationStatus(UNKNOWN, false, jobCount);
         return newStatus;
+    }
+
+    /**
+     * The status of a simulation the desktop could not read from the server (no answer, a server error, a refused
+     * sign-in ...): shown as {@value #STATUS_UNAVAILABLE}, never as "never ran" nor as the last state seen, which may
+     * be stale. The last known status, if any, is kept in the details (marked as such) and for its data, so results
+     * already there can still be opened. It has no job statuses, so a later status or job event replaces it whole.
+     * {@link #isUnknown()} is true, so the windows read it again, and {@link #isStoppable()} is true, so Stop asks the
+     * server.
+     *
+     * @param simulationKey the simulation it is about (its {@link #getVCSimulationIdentifier()})
+     * @param lastKnown     the status shown before, or null
+     * @param reason        what went wrong, for the details
+     */
+    public static SimulationStatus newStatusUnavailable(KeyValue simulationKey, SimulationStatus lastKnown, String reason){
+        SimulationStatus newStatus = new SimulationStatus(UNKNOWN, lastKnown != null && lastKnown.getHasData(), 0);
+        newStatus.unavailable = true;
+        newStatus.unavailableKey = simulationKey;
+        newStatus.unavailableReason = reason;
+        SimulationStatus last = lastKnown != null && lastKnown.unavailable ? null : lastKnown;
+        newStatus.details = "Status unavailable: it could not be read from the server"
+                + (reason == null || reason.isBlank() ? "" : " (" + reason.trim() + ")")
+                + (last == null ? "" : "; last known (may be out of date): " + last.getStatusString())
+                + (lastKnown != null && lastKnown.unavailable ? lastKnown.lastKnownSuffix() : "");
+        return newStatus;
+    }
+
+    /** The "last known" part of an unavailable status's details, kept when it is marked unavailable again. */
+    private String lastKnownSuffix(){
+        int i = details == null ? -1 : details.indexOf("; last known");
+        return i < 0 ? "" : details.substring(i);
+    }
+
+    /**
+     * This unavailable status with {@code lastKnown} as its last known status (the status the window showed before),
+     * when this one has none: the same simulation and reason.
+     */
+    public SimulationStatus withLastKnown(SimulationStatus lastKnown){
+        if(!unavailable || lastKnown == null || lastKnown.unavailable || details == null || details.contains("; last known")){
+            return this;
+        }
+        return newStatusUnavailable(unavailableKey, lastKnown, unavailableReason);
+    }
+
+    /** True if this status could not be read from the server ({@link #newStatusUnavailable}). */
+    public boolean isStatusUnavailable(){
+        return unavailable;
     }
 
 

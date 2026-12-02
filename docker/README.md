@@ -95,8 +95,9 @@ cflee8p55yph        local_mongodb       replicated          1/1                 
 ```
 
 ```bash
-> curl --verbose --insecure "https://vcellapi.cam.uchc.edu/api/v0/admin/jobs?completed=false&stopped=false&serverId=REL" | jq '.'
-(see AdminJobsRestlet for details)
+> curl --verbose --insecure -H "Authorization: Bearer $ADMIN_LEGACY_TOKEN" "https://vcellapi.cam.uchc.edu/api/v0/admin/jobs?completed=false&stopped=false&serverId=REL" | jq '.'
+(admin endpoints require an administrator: the token must belong to an account with the admins claim;
+at most 1000 rows per request. See AdminJobsRestlet for details. GET /api/v2/admin/simulation-jobs is its successor.)
 ```
 
 # build VCell Client installers (this uses docker-compose rather than docker stack)

@@ -4,6 +4,7 @@ bundle with species A (12, 8, 4 molecules at the three times) and B (3 at each),
 layer is offered only when /info lists particleSpecies, follows the time slider, hides the molecules beyond a cut, and
 toggles.
 """
+import json
 import re
 
 
@@ -71,3 +72,31 @@ def test_a_finite_volume_hybrid_run_draws_its_saved_particles(open_viewer):
     v.page.dispatch_event('#time', 'change')
     v.page.wait_for_function("document.getElementById('particleLegend').textContent.includes('A 196')", timeout=60000)
     assert legend(v) == {'A': 196}
+
+
+def test_species_names_are_shown_as_text(open_viewer):
+    """A species name is the run's text, never markup: the legend shows it literally and nothing in it runs."""
+    name = 'A"><img src=x onerror="window.__ran=1">'
+
+    def rename(route):
+        response = route.fetch()
+        body = response.json()
+        if '/info?' in route.request.url:
+            body['particleSpecies'] = [name if s == 'A' else s for s in body.get('particleSpecies', [])]
+        else:
+            for sp in body.get('species', []):
+                if sp.get('name') == 'A':
+                    sp['name'] = name
+        route.fulfill(response=response, body=json.dumps(body))
+
+    def setup(page):
+        page.route('**/info?**', rename)
+        page.route('**/particles?**', rename)
+
+    v = open_viewer('fvHybrid', setup=setup)
+    v.page.wait_for_function("document.getElementById('particleLegend').textContent.includes(' 165')", timeout=60000)
+    assert v.page.evaluate('window.__ran') is None, 'markup in a species name ran'
+    assert v.page.eval_on_selector_all('#particleLegend img', 'els => els.length') == 0
+    assert f'{name} 165' in v.page.text_content('#particleLegend')
+    assert v.page.eval_on_selector_all('#particleLegend [data-species]',
+                                       'els => els.map(e => e.dataset.species)') == [name]

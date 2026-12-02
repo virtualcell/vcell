@@ -12,12 +12,10 @@ import org.apache.logging.log4j.Logger;
 import org.vcell.api.types.events.*;
 import org.vcell.rest.server.ClientTopicMessageCollector;
 import org.vcell.util.Compare;
+import org.vcell.util.document.User;
 import org.vcell.api.types.utils.DTOModelTransformerV0;
 
 import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.concurrent.ConcurrentLinkedDeque;
-import java.util.concurrent.atomic.AtomicLong;
 
 public class RestEventService {
 	private final static Logger lg = LogManager.getLogger(RestEventService.class);
@@ -86,8 +84,22 @@ public class RestEventService {
 				rep.exportTimeSpecs, rep.exportVariableSpecs, rep.exportHumanReadableDataSpec);
 	}
 
-	final static AtomicLong eventSequence = new AtomicLong(0);
-	final static ConcurrentLinkedDeque<EventWrapper> events = new ConcurrentLinkedDeque<>();
+	/**
+	 * The most job, export and data events kept, across all users. Desktops poll {@code /events} about every 3 s with
+	 * the newest timestamp they have seen, so the cap only has to outlast the gap between two polls (longer for a
+	 * desktop that is reconnecting). At 300 events a second, a burst far above normal, 20,000 events still
+	 * cover more than a minute. At roughly 1 to 2 KB of JSON each they take a few tens of MB at most. The broadcast is
+	 * not counted.
+	 */
+	final static int MAX_EVENTS = 20_000;
+	/**
+	 * How long an event is kept: 24 hours, the retention of the v2 event log ({@code vcell.eventlog.cleanup.retention}
+	 * in vcell-rest). No client polls further back than its own last poll, except a desktop's first poll, which is from 0
+	 * and so used to get every event since the pod started. The broadcast does not age out.
+	 */
+	final static long MAX_EVENT_AGE_MS = 24L * 60 * 60 * 1000;
+	/** Shared by every RestEventService: the pod has one. */
+	final static EventStore events = new EventStore(MAX_EVENTS, MAX_EVENT_AGE_MS, System::currentTimeMillis);
 	ClientTopicMessageCollector clientTopicMessageCollector = null;
 	VCMessagingService vcMessagingService = null;
 
@@ -100,11 +112,9 @@ public class RestEventService {
 		}
 	}
 		
+	/** Queues an event. A {@code Broadcast} event replaces the current broadcast instead of being queued. */
 	public void insert(String userid, EventWrapper.EventType eventType, String eventJSON) {
-		long id = eventSequence.getAndIncrement();
-		long timestamp = System.currentTimeMillis();
-		EventWrapper wrapper = new EventWrapper(id, timestamp, userid, eventType, eventJSON);
-		events.addFirst(wrapper);
+		events.add(userid, eventType, eventJSON);
 	}
 	
 	private void newEventMessage(MessageEvent event) {
@@ -151,20 +161,13 @@ public class RestEventService {
 		}else if (event instanceof VCellMessageEvent) {
 			VCellMessageEvent vcellMessageEvent = (VCellMessageEvent)event;
 			if(vcellMessageEvent.getEventTypeID() == VCellMessageEvent.VCELL_MESSAGEEVENT_TYPE_BROADCAST) {
-				//Remove any existing broadcast message
-				Iterator<EventWrapper> iter = events.iterator();
-				while (iter.hasNext()) {
-					EventWrapper eventWrapper = iter.next();
-					if(eventWrapper.eventType.equals(EventWrapper.EventType.Broadcast)) {
-						iter.remove();
-					}
-				}
 				BroadcastEventRepresentation broadcastEventRepresentation = new BroadcastEventRepresentation(vcellMessageEvent.getMessageData().getData().toString());
-				// If 'clear' then don't add new broadcast message
+				// 'clear' removes the current broadcast message
 				if(broadcastEventRepresentation.message.trim().equalsIgnoreCase("clear")) {
+					events.clearBroadcast();
 					return;
 				}
-				//Add new broadcast message
+				//Add new broadcast message, replacing the current one
 				String eventJSON = gson.toJson(broadcastEventRepresentation);
 				insert(null, EventWrapper.EventType.Broadcast,eventJSON);
 			}else {
@@ -196,14 +199,18 @@ public class RestEventService {
 	}
 	
 	
+	/**
+	 * The events after {@code lasttimestamp} for {@code userid}: those addressed to the user and those addressed to
+	 * nobody (broadcasts). The guest account is shared by every guest desktop, so the guest gets broadcasts only, never
+	 * job, export or data events.
+	 */
 	public EventWrapper[] query(String userid, long lasttimestamp) {
+		boolean bGuest = User.isGuest(userid);
 		ArrayList<EventWrapper> eventList = new ArrayList<EventWrapper>();
-		Iterator<EventWrapper> iter = events.iterator();
-		while (iter.hasNext()) {
-			EventWrapper eventWrapper = iter.next();
-			if (eventWrapper.timestamp > lasttimestamp && (eventWrapper.userid==null || eventWrapper.userid.equals(userid))) {
+		for (EventWrapper eventWrapper : events.since(lasttimestamp)) {
+			if (eventWrapper.userid==null || (!bGuest && eventWrapper.userid.equals(userid))) {
 				if (lg.isTraceEnabled()) lg.trace("returning event to userid: ("+eventWrapper.id+", "+eventWrapper.timestamp+", "+eventWrapper.userid+", "+eventWrapper.eventJSON+")");
-				eventList.add(0, eventWrapper);
+				eventList.add(eventWrapper);
 			}
 		}
 		EventWrapper[] eventArray = eventList.toArray(new EventWrapper[0]);

@@ -31,7 +31,10 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -335,6 +338,8 @@ public class AccessPolicySqlTest {
 		assertTrue(failures.isEmpty(), label + ": " + failures.size() + " rows wrong:\n  " + String.join("\n  ", failures));
 
 		cacheKeepsADecisionForTheTtlOnly(db);
+		accessChangedForgetsTheDecisionsItCanChange(db);
+		anAccessChangeDuringALoadDoesNotKeepTheStaleDecision(db);
 		databaseFailureIsThrownAndNotCached(db);
 	}
 
@@ -702,6 +707,118 @@ public class AccessPolicySqlTest {
 		assertTrue(fresh.canReadGeometry(MEMBER, geometryInShared), label + "member, geometry");
 		assertFalse(fresh.canReadGeometry(OTHER, geometryInShared), label + "another caller, same geometry");
 		assertFalse(fresh.canReadImage(ANONYMOUS, imageInShared), label + "anonymous, same image");
+	}
+
+	/**
+	 * Round 8, fix 4: {@link AccessPolicy#accessChanged} (called by vcell-rest after a {@code PUT …/access} commits)
+	 * forgets the changed version's decisions and those that reach through it (results, geometry, image), so a revoked
+	 * share takes effect at once in this process; admin status stays cached.
+	 */
+	private static void accessChangedForgetsTheDecisionsItCanChange(TestConnections db) throws Exception {
+		Ticker frozen = new Ticker() {
+			@Override public long read() { return 0; }
+		};
+		AccessPolicy policy = new AccessPolicy(db, Duration.ofSeconds(60), 100, frozen);
+		KeyValue sharedBioModel = new KeyValue("2002");
+		KeyValue shared = new KeyValue(Integer.toString(S_SHARED));
+		KeyValue geometryInShared = new KeyValue(Integer.toString(G_IN_SHARED_BM));
+		KeyValue imageInShared = new KeyValue(Integer.toString(I_IN_SHARED_BM));
+		String label = db.syntax + ": ";
+
+		assertTrue(policy.canReadBioModel(MEMBER, sharedBioModel), label + "member reads the shared BioModel");
+		assertTrue(policy.canReadResults(MEMBER, shared), label + "and its simulation's results");
+		assertTrue(policy.canReadGeometry(MEMBER, geometryInShared), label + "and its geometry");
+		assertTrue(policy.canReadImage(MEMBER, imageInShared), label + "and its image");
+		assertTrue(policy.isAdmin(ADMIN), label + "admin");
+		try (Connection con = db.open(); Statement stmt = con.createStatement()) {
+			// make the BioModel private, as a PUT …/access does; and remove the admin claim
+			stmt.executeUpdate("UPDATE vc_biomodel SET privacy = 1 WHERE id = 2002");
+			stmt.executeUpdate("DELETE FROM vc_specialusers WHERE userRef = 104");
+		}
+		try {
+			assertTrue(policy.canReadBioModel(MEMBER, sharedBioModel), label + "before accessChanged the cached decision stands");
+			policy.accessChanged(sharedBioModel);
+			assertFalse(policy.canReadBioModel(MEMBER, sharedBioModel), label + "after accessChanged the share is revoked at once");
+			assertFalse(policy.canReadResults(MEMBER, shared), label + "results reached through it too");
+			assertFalse(policy.canReadGeometry(MEMBER, geometryInShared), label + "the geometry reached through it too");
+			assertFalse(policy.canReadImage(MEMBER, imageInShared), label + "the image reached through it too");
+			assertTrue(policy.canReadBioModel(OWNER, sharedBioModel), label + "the owner still reads it");
+			assertTrue(policy.isAdmin(ADMIN), label + "admin status does not depend on a document's access: still cached");
+		} finally {
+			try (Connection con = db.open(); Statement stmt = con.createStatement()) {
+				stmt.executeUpdate("UPDATE vc_biomodel SET privacy = 500 WHERE id = 2002");
+				stmt.executeUpdate("INSERT INTO vc_specialusers VALUES (60, 'admins', 104)");
+			}
+		}
+	}
+
+	/**
+	 * Review of round 8: a decision loaded from a read made before an access change committed, and stored after
+	 * {@link AccessPolicy#accessChanged} ran (Guava's removal skips an entry still loading), is not kept for the TTL.
+	 * The interleaving is forced: the load's query has run (old access: allowed) and its connection release blocks
+	 * until the change is committed and {@code accessChanged} has run.
+	 */
+	private static void anAccessChangeDuringALoadDoesNotKeepTheStaleDecision(TestConnections db) throws Exception {
+		// [0] counted down when the blocked load has run its query, [1] releases it
+		AtomicReference<CountDownLatch[]> latches = new AtomicReference<>();
+		ConnectionFactory blocking = new TestConnections(db.url, db.user, db.password, db.syntax) {
+			@Override
+			public void release(Connection con, Object lock) {
+				CountDownLatch[] l = latches.getAndSet(null);   // only the first release after arming blocks
+				if (l != null) {
+					l[0].countDown();
+					try {
+						l[1].await(30, TimeUnit.SECONDS);
+					} catch (InterruptedException e) {
+						Thread.currentThread().interrupt();
+					}
+				}
+			}
+		};
+		Ticker frozen = new Ticker() {
+			@Override public long read() { return 0; }
+		};
+		AccessPolicy policy = new AccessPolicy(blocking, Duration.ofSeconds(60), 100, frozen);
+		KeyValue sharedBioModel = new KeyValue("2002");
+		KeyValue shared = new KeyValue(Integer.toString(S_SHARED));
+		String label = db.syntax + ": ";
+		assertFalse(policy.isAdmin(MEMBER), label + "the caller's admin decision is cached first, so the blocked query is the access one");
+		try {
+			for (boolean results : new boolean[]{false, true}) {   // the object's own decision, then one reaching through it
+				CountDownLatch queried = new CountDownLatch(1);
+				CountDownLatch proceed = new CountDownLatch(1);
+				latches.set(new CountDownLatch[]{queried, proceed});
+				AtomicReference<Object> inFlight = new AtomicReference<>();
+				Thread load = new Thread(() -> {
+					try {
+						inFlight.set(results ? policy.canReadResults(MEMBER, shared) : policy.canReadBioModel(MEMBER, sharedBioModel));
+					} catch (DataAccessException | RuntimeException e) {
+						inFlight.set(e);
+					}
+				});
+				load.start();
+				assertTrue(queried.await(30, TimeUnit.SECONDS), label + "the load ran its query");
+				try (Connection con = db.open(); Statement stmt = con.createStatement()) {
+					stmt.executeUpdate("UPDATE vc_biomodel SET privacy = 1 WHERE id = 2002");
+				}
+				policy.accessChanged(sharedBioModel);
+				proceed.countDown();
+				load.join(30_000);
+				String what = results ? "results reached through it" : "the BioModel";
+				assertEquals(Boolean.TRUE, inFlight.get(), label + what + ": the request that began before the change gets the old answer");
+				assertFalse(results ? policy.canReadResults(MEMBER, shared) : policy.canReadBioModel(MEMBER, sharedBioModel),
+						label + what + ": the decision loaded across the change is not kept");
+				try (Connection con = db.open(); Statement stmt = con.createStatement()) {
+					stmt.executeUpdate("UPDATE vc_biomodel SET privacy = 500 WHERE id = 2002");
+				}
+				policy.accessChanged(sharedBioModel);
+			}
+		} finally {
+			latches.set(null);
+			try (Connection con = db.open(); Statement stmt = con.createStatement()) {
+				stmt.executeUpdate("UPDATE vc_biomodel SET privacy = 500 WHERE id = 2002");
+			}
+		}
 	}
 
 	/**

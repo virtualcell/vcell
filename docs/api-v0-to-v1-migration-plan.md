@@ -6,7 +6,7 @@
 > All of this initiative's documents are listed in [`api-v2-migration-manifest.md`](api-v2-migration-manifest.md). The style guide is
 > [`api-style-guide.md`](api-style-guide.md).
 
-Status: **in progress**, updated 2026-12-01. Decisions are recorded where they are made: their status in §3.0,
+Status: **in progress**, updated 2026-12-03. Decisions are recorded where they are made: their status in §3.0,
 the rules in the style guide, the release plan in §5.1. Anything marked **PROPOSED** is still open.
 Inventory and evidence:
 [`api-v0-rpc-inventory.md`](api-v0-rpc-inventory.md) (section numbers below like "inv §3.1" refer
@@ -55,11 +55,15 @@ before any is built. So this plan:
 
 - v1 already covers model/geometry/image CRUD, the model lists, field data, N5 export, parameter
   estimation, publications, users. The desktop moved those off RPC in 2025–2026.
-- Still RPC-only: all simulation-data reads (23), the document-sharing, curation,
-  species/reaction dictionary and testing-framework database calls (17), and simulation dispatch (4;
-  start/stop already exist on v1 but the desktop does not use them, #2184). Preferences (B11, B23)
-  moved to `/api/v2` in the pilot (#2275); the desktop keeps the RPC call as a fallback.
-- Still v0-only and used by the desktop: `/events`, `/swversion`.
+- Now on `/api/v2` (2026-12-02), with no RPC fallback and no capability check (D-25; #2390): preferences (B11,
+  B23; the pilot, #2275; a guest's preferences are local), simulation dispatch and status (Phase 5, desktop 8a/8b,
+  with v2 events and the announcement), document sharing, curation, references and document geometries (Phase 4,
+  desktop step 7), and dataset metadata (Phase 3, `data.dataset-info`; no desktop switch yet).
+- Still RPC-only: the other simulation-data reads (field values, mesh, particles, time series and the
+  rest of the 23), the species/reaction dictionary, the testing framework and the simulation document
+  (B15), the last three deferred (Phase 4).
+- Still v0-only and used by the desktop: `/events`, `/contactus` (error reports, `ErrorUtils`). `/swversion` left the
+  desktop with `GET /api/v2/version` (D-16, decision C; #2402); it stays on the server for older clients.
 - v0-only and used by the public / monitoring: model pages and downloads (SBML/OMEX/BNGL/diagram
   have no working v1 equivalent), `/simdata`, `/health`, `/admin/*`.
 - vcell-rest cannot reach the RPC queues today (AMQP to Artemis only; RPC queues are on ActiveMQ
@@ -74,17 +78,18 @@ the trade-offs visible, not to recommend; where an option is marked "(today)" it
 v1 endpoints do (inv §5.1). The intent is that the agreed answers become a short API style guide
 (Phase 1 deliverable) that every new endpoint is reviewed against.
 
-### 3.0 Decision status (2026-11-30)
+### 3.0 Decision status (2026-12-03)
 
 | D | Status | Where |
 |---|---|---|
 | D-1 | decided; existing v1 endpoints are not restyled, they get v2 equivalents | style §1.1, §1.4, §6.2 |
 | D-2 | decided | §3.1 below |
 | D-3 | partly: query shape decided; batch caps open with D-10 | style §1.2, §1.3 |
-| D-4 | open; one case decided (time statistics are computed by the client) | time-series plan §3 |
+| D-4 | partly: time statistics client-side (TS §3); series, kymographs and region statistics server-side, grid and particle striding client-side (HV-1–HV-4, FM-7) | time-series plan §3; hosted viewer design; field values and mesh design |
 | D-5 | decided | style §2.1 |
-| D-6 | decided in principle: bulk data is binary. The wire format is an API-layer choice and can be renegotiated; solver output formats do not change, except behind a server-side translation layer. The format is chosen with the first numeric endpoint | style §2.3–2.5 |
-| D-7, D-8 | open | |
+| D-6 | decided: bulk data is binary. The wire format is an API-layer choice and can be renegotiated; solver output formats do not change, except behind a server-side translation layer. Format decided 2026-12-01 with the first numeric endpoint: **Arrow IPC stream** (`application/vnd.apache.arrow.stream`, HTTP `gzip`) | style §2.3–2.5; field values and mesh design FM-1 |
+| D-7 | decided 2026-12-01: a **VCell mesh record**, `Mesh` JSON (structure, regions) plus per-element tables in Arrow or JSON, keyed by `meshId`; body-fitted meshes add an `unstructured` kind (hosted viewer design HV-5) | field values and mesh design FM-3 |
+| D-8 | open | |
 | D-9 | decided: saved functions by name; unsaved expressions only in the `POST` form | time-series plan §4 |
 | D-10 | open; JSON over a threshold gets 413 | style §2.4 |
 | D-11 | decided 2026-11-30: `limit` + opaque keyset `cursor`, answering `{items, nextCursor}`; the event log polls with `after` | style §1.2, §8.3; run-control design §2.6 |
@@ -92,15 +97,39 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-13 | decided 2026-11-28: cursor polling over a persisted event log | §3.3 below |
 | D-14 | decided (RFC 9457) | style §9 |
 | D-15 | decided (additive within a version; `/api/v2` is the break) | style §6 |
-| D-16 | decided 2026-11-30 (default taken in review round 2, overturnable): one `GET /api/v2/capabilities` endpoint, built before the first desktop step that needs it. **Built** 2026-11-30 (#2297); no desktop uses it yet | D-16 below |
+| D-16 | decided 2026-11-30 (default taken in review round 2, overturnable): one `GET /api/v2/capabilities` endpoint, built before the first desktop step that needs it. **Built** 2026-11-30 (#2297); the desktop reads it once per session (run-control 8a/8b; Phase 4 step 7). _Superseded for the desktop 2026-12-02 (D-25):_ the desktop no longer checks it; it stays for pyvcell and the hosted viewer. _2026-12-03 (decision C):_ `GET /api/v2/version` for current clients, v0 `/swversion` kept permanently, forced update below a per-site minimum (`426 client-too-old`); **built** (#2402: the endpoint, the `426` filter, the desktop's check at connect and its refusal of an older server) | D-16 below |
 | D-17 | decided | style §1.4, §5 |
-| D-18 | partly: anonymous access for public data, `vcellguest` retired in v2; the legacy token is open | style §10.3 |
+| D-18 | partly decided 2026-12-02: anonymous access for public data; the guest account `vcellguest` and its guest token retired, through [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) (all defaults accepted, PR #2387); the signed-in legacy token (`/users/bearerToken`) is still open | style §10.3; anonymous-access design |
 | D-19 | decided; roles come from VCell's database | style §10 |
-| D-20 | partly; limits and numbers open | style §8.3–8.4 |
+| D-20 | partly; limits and numbers open. _2026-12-03:_ a Phase 3 build step (limits and quotas for anonymous reads), ahead of the hosted viewer's anonymous-read step; a prerequisite for anonymous data reads on prod | style §8.3–8.4; Phase 3 below |
 | D-21 | decided 2026-11-28 | §3.5 below |
 | D-22 | decided 2026-11-28: API areas, one image configured at run time | §3.5 below |
 | D-23 | decided | style §3 |
 | D-24 | decided 2026-11-28 | §3.6 below |
+| D-25 | decided 2026-12-02 (lead architect): **the desktop has no RPC fallback.** No per-call fallback (transport errors, `5xx`, `401`; every session, signed in or not), and no capability check per feature group: the desktop uses v2 for every feature that has a v2 endpoint. Supersedes the RPC-fallback part of D-24 and of §5.1 rule 3, §6 and §9. pyvcell keeps its own capability check; the capabilities endpoint (D-16) stays on the server. Point 2 clarified 2026-12-03 (per-group desktop switches) | D-25 below the table |
+
+**D-25. The desktop has no RPC fallback.** _Decided 2026-12-02 by the lead architect._
+
+1. **No per-call fallback.** The desktop never retries a failed v2 call over RPC: not on transport errors, not on
+   `5xx`, not on `401`. This applies to every session, signed in or not.
+2. **No capability check.** The desktop no longer reads `GET /api/v2/capabilities` per feature group to choose
+   between v2 and RPC. It uses v2 for every feature that has a v2 endpoint. _Clarified 2026-12-03 (lead architect):_
+   a feature's desktop switch is a step of its group (with that group's gates, e.g. field values §7.4); until that
+   step ships, its RPC path is the feature's only path, not a fallback.
+3. **RPC remains only for features with no v2 endpoint yet,** as their only path, until their v2 group ships. That is
+   not a fallback.
+4. **Why.** Desktop installers ship in lockstep with the server version ([`RELEASING.md`](RELEASING.md); the
+   clientgen image builds each site's installers in the same CD run as its server, §5.1), so a desktop never meets a
+   server without its v2 endpoints. The safety net is traded for simplicity and for retiring the guest token.
+5. **pyvcell** releases independently of the server, so it keeps its own capability check. This decision concerns
+   the desktop only.
+6. **The capabilities endpoint stays on the server** (D-16), for other clients such as pyvcell and the hosted viewer.
+
+It supersedes the RPC-fallback and capability-check rules written in the designs (preferences pilot, Phase 2;
+run-control §4.1, steps 8a and 8b; database families §4.1; dataset metadata §5.1; field values and mesh §6.1) and in
+§3.6 (D-24), §5.1 rule 3, §6 and §9 below. The desktop code built to those rules is changed in #2390. It also
+supersedes AA-13 of the anonymous-access design (decided 2026-12-02), which asked for the same rule for sessions not
+signed in only, and leaves the desktop no use for that proposal's AA-8 (`anonymousReads`); the manifest records both.
 
 ### 3.1 Resource modelling and URLs
 
@@ -147,7 +176,7 @@ domain-shaped records where they already serialize cleanly (today: `SimulationSt
 (nested in resources vs `handlers/dto`); where the DTO ↔ domain transformers live on the client
 (`DtoModelTransforms`) and on the server.
 
-**D-6. Numeric and binary payloads.** _Decided 2026-11-27: JSON for metadata and small results; bulk arrays in a binary format chosen in the pilot against the requirements in the style guide §2.4 (candidates: Zarr/N5, Arrow IPC, raw float64 + header); missing values separate from numbers; non-finite values as the strings `"NaN"`/`"Infinity"`/`"-Infinity"` in JSON (§2.3)._ Simulation data is large arrays of doubles. Options:
+**D-6. Numeric and binary payloads.** _Decided 2026-11-27: JSON for metadata and small results; bulk arrays in a binary format chosen in the pilot against the requirements in the style guide §2.4 (candidates: Zarr/N5, Arrow IPC, raw float64 + header); missing values separate from numbers; non-finite values as the strings `"NaN"`/`"Infinity"`/`"-Infinity"` in JSON (§2.3). Format decided 2026-12-01: Arrow IPC stream, `application/vnd.apache.arrow.stream`, no Arrow buffer compression, HTTP `gzip`; JSON by `Accept` up to 100,000 values, then `413` ([`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md) FM-1, FM-2)._ Simulation data is large arrays of doubles. Options:
 (a) JSON arrays (simple, big, slow to parse); (b) `application/octet-stream` raw little-endian
 float64 with metadata in headers or a sibling JSON call; (c) a container format with metadata
 (zarr/N5 chunks — the export path and pyvcell already use N5/zarr; HDF5; Arrow IPC; CBOR/MessagePack);
@@ -155,7 +184,7 @@ float64 with metadata in headers or a sibling JSON call; (c) a container format 
 format-internal), endianness, NaN/Infinity (JSON cannot carry them; the event stream already had an
 Infinity bug, memory: #1837/#1838), `Range` requests.
 
-**D-7. Mesh and geometry representation.** `CartesianMesh`, VTU containers and FEniCSx meshes are
+**D-7. Mesh and geometry representation.** _Decided 2026-12-01: (a), a VCell mesh record: `Mesh` JSON (structure, regions) plus per-element tables (Arrow or JSON), keyed by `meshId`, which rebuilds `CartesianMesh` exactly for the desktop ([`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md) FM-3); body-fitted meshes (FEniCSx, MovingBoundary, Chombo) add an `unstructured` kind of points and cells tables ([`api-v2-hosted-viewer-design.md`](api-v2-hosted-viewer-design.md) HV-5). VTU stays on RPC for now (FM-9, HV-7)._ `CartesianMesh`, VTU containers and FEniCSx meshes are
 rich domain objects. Options: (a) a VCell-specific JSON/binary mesh DTO; (b) standard formats (VTU /
 VTK XML, XDMF, zarr layout of the FEniCSx bundle as-is); (c) the field viewer's existing `/grid`
 shape (points + cells) as the public format.
@@ -215,6 +244,8 @@ it):_ **(b)**, `GET /api/v2/capabilities`, public, answering the server version 
 feature groups it serves. The desktop calls it once per session. It is built before the first desktop step
 that needs it (run-control step 8, dataset-metadata step 7), so both use one mechanism. The run-control
 design's interim events probe and #2279's `VCell-Api-Areas` header are replaced by it.
+_Superseded for the desktop 2026-12-02 (D-25):_ the desktop no longer checks feature groups to choose between v2 and
+RPC. The endpoint stays on the server for other clients (pyvcell, the hosted viewer).
 
 _Built 2026-11-30 (#2297):_ `GET /api/v2/capabilities` (`operationId` `getCapabilities`, tag `Server`) answers
 the `Capabilities` record (`vcell-api-dto`, `org.vcell.api.dto.meta`):
@@ -224,6 +255,57 @@ the `Capabilities` record (`vcell-api-dto`, `org.vcell.api.dto.meta`):
 `core,data`). `featureGroups` names sets of v2 endpoints a client switches to together;
 each later group (Phase 5 run control, dataset metadata) adds its identifier in the PR that completes it. Both
 lists only grow, and clients ignore identifiers they do not know. Public (`@PermitAll`), `Cache-Control: no-cache`.
+
+_Decided 2026-12-03 (lead architect, decision C): the version endpoint and forced update._ Recorded first in the
+manifest on 2026-12-02 (#2396); moved here.
+
+- **v0 `/swversion` is kept permanently,** so old clients can always identify the server.
+- **`GET /api/v2/version`** is added for current clients. `serverVersion` may also stay in `/api/v2/capabilities`.
+- **Forced update for master-line desktops.** `/api/v2/version` returns `serverVersion`, `minimumClientVersion`,
+  `currentClientVersion` and a download URL.
+  - A desktop below the minimum shows a blocking "must update" dialog; offline mode is still allowed.
+  - The server answers `426` `client-too-old` (problem+json) to `vcell-desktop` requests whose `VCell-Client-Version`
+    is below the minimum.
+  - The minimum is a per-site setting that the release process raises.
+- **A desktop refuses to connect to a server older than itself** (decision B), using the same endpoint.
+- **8.1 desktops** are forced to update when prod moves to the master line: notice in advance, then the refusal
+  switch `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` (#2396, #2397; [`RELEASING.md`](RELEASING.md), "Moving prod to the
+  master line").
+- **Build item:** `/api/v2/version`, the desktop's forced-update and older-server checks, and the `426` filter. It is
+  a Phase 6 item and a prerequisite of the master-line release (§5.1).
+
+_Built (#2402):_
+- **`GET /api/v2/version`** (`operationId` `getVersion`, tag `Server`; `VersionResource`) answers the `VersionInfo` record
+  (`vcell-api-dto`, `org.vcell.api.dto.meta`):
+  `{"serverVersion": "Rel_Version_8.3.7_build_07", "minimumClientVersion": "Rel_Version_8.3.7_build_01",
+  "currentClientVersion": "Rel_Version_8.3.7_build_07", "downloadUrl": "https://vcell.org"}`. Public (`@PermitAll`),
+  `Cache-Control: max-age=60`. `serverVersion` is the string `/swversion` and the capabilities return, and stays in
+  `/api/v2/capabilities` too.
+- **Per-site settings** (vcell-fluxcd `rest.env`; `ClientVersionSettings`): `VCELL_CLIENT_MINIMUM_VERSION` (unset: no
+  minimum), `VCELL_CLIENT_CURRENT_VERSION` (unset: the server's own version) and `VCELL_CLIENT_DOWNLOAD_URL` (default
+  `https://vcell.org`). A version is a VCell version string (`Rel_Version_8.3.7_build_01`) or four dotted numbers
+  (`8.3.7.01`). A version setting that is not one is logged at `WARN` at startup and ignored, so a typo neither refuses
+  every desktop nor stops vcell-rest.
+- **Comparison** (`ClientVersions`, `vcell-api-mapping`, shared by both ends): parsed with `VCellSoftwareVersion`,
+  compared by MAJOR.MINOR.PATCH.BUILD; the site prefix does not count. A version that cannot be read (`unknown`, a
+  developer build, malformed) is never below anything.
+- **The `426` filter** (`ClientVersionGate`, pre-matching): an `/api/v2` request with `VCell-Client: vcell-desktop`
+  and a `VCell-Client-Version` below the minimum gets `426` `client-too-old` (problem+json; detail "This version of
+  VCell is no longer supported. Please download the current version from <downloadUrl>."). `/api/v2/version` itself,
+  other clients, requests without the headers and unreadable versions are never refused; `/api/v1` and `/api/v0` are not
+  gated. Counted (`vcell_api_client_too_old`), the first refusal of each version logged at `INFO`. No `Upgrade` header
+  is sent (RFC 9110 asks for one naming a protocol; there is none to name). An OpenAPI build filter documents the `426`
+  on every other `/api/v2` operation (style guide §9.3).
+- **The desktop** (`ClientServerManager`, at connect and at an automatic reconnect) reads `/api/v2/version` instead of
+  `/swversion` (its client code is removed): below the minimum, no connection and a blocking "You must update VCell to
+  continue" dialog with the download URL in a selectable field (offline work goes on); a server of an older release
+  (MAJOR.MINOR.PATCH, decision B), or one that answers `404` for the endpoint (it predates it, so it is older), no
+  connection and a blocking "the server hasn't been updated to this version yet"; at or above the minimum but of an
+  older release than the current version (MAJOR.MINOR.PATCH only; BUILD is ignored, as in today's check), today's
+  non-blocking notice (the welcome window's badge); the endpoint failing otherwise (`5xx`, the
+  network), it connects as before. A `426` to an `/api/v2` request mid-session (`ClientTooOldWatch`, built like
+  `SignInWatch`) disconnects, serialized with `changeConnection` and for the connection it came on only, and shows the
+  must-update dialog once per connection.
 
 **D-17. Generated-client ergonomics.** operationIds become method names in three generated clients and
 pyvcell's. Agree naming (verb + noun, unique, stable), tags (one per resource), and whether
@@ -236,6 +318,14 @@ description, examples, units for numeric fields).
 token mint (`/users/bearerToken`) with v0; (b) keep legacy tokens for a transition. Plus the guest
 question (#2220): (a) anonymous access for public data, retire `vcellguest`; (b) keep the guest
 account on v1.
+_Guest question decided 2026-12-02 (lead architect, all defaults):_ (a). A desktop that is not signed in sends no
+token and uses only endpoints that admit anonymous callers; the guest token endpoint is deprecated in Phase 7 and
+retired in Phase 8; the `vcellguest` row and its data are kept. Design:
+[`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md). The signed-in legacy token stays open.
+_Scope decided 2026-12-03 (lead architect, decision E):_ "no RPC for guests" applies to the desktop only. The
+master-line release carries anonymous-access steps 3–6, so no released master-line desktop uses the guest token or
+RPC. The server keeps `guestBearerToken` and the read-only guest allowlist for 8.1 installs until Phase 8 (AA-5),
+although 8.1 installs are refused at the cutover anyway (D-16, decision C).
 
 **D-19. Authorization model for data and documents.** Agree, per resource family, who may read: owner,
 group members (`GroupAccess`), public, anonymous. Simulation results especially need an explicit rule.
@@ -350,7 +440,9 @@ anonymous/guest and cross-user permission cases; a live-service test against rea
 - the Java, Python and TypeScript clients are regenerated, and webapp-ng builds; pyvcell is regenerated
   when it uses the endpoint (it generates from its own trimmed spec);
 - the D-23 tests are in place (style §3);
-- the desktop facade is switched to the new endpoint, **keeping the RPC call as a fallback** (the RPC client stub is removed in Phase 6, not at port time);
+- the desktop facade is switched to the new endpoint, with **no RPC fallback** (D-25, 2026-12-02; this replaced
+  "keeping the RPC call as a fallback"). The RPC client stub stays only while some feature still has no v2 endpoint,
+  and goes in Phase 6;
 - the server handler is kept until telemetry shows no use (Phase 7);
 - the CHANGELOG has an entry, and the user help is updated if behaviour changed.
 
@@ -377,8 +469,8 @@ would replace and the design questions it depends on.
 | **Field values** | D15, D22, D13 | D-6, D-10, D-20 | Hot path; binary format decision |
 | **Mesh / grid** | D5, D21; FEniCSx mesh files | D-7 | Shared with the field viewer |
 | **Time series and derived data** | D16, D4, D18, D11, D10 | D-4, D-9, D-12 | Server-side compute; sync vs job |
-| **Bulk results** | D6, D7, D8, D25, D9, D12 | D-6, D-10 | Whole-result downloads; may overlap with export |
-| **Export** | D17 (non-N5 formats) | D-12 | Extend existing `/export` (N5 already there) |
+| **Bulk results** | D6, D7, D8, D25, D9, D12 | D-6, D-10 | Whole-result downloads; may overlap with export. Includes a v2 export-status read (closes #2390's export-completion gap: a dropped v2 export event means no download prompt) |
+| **Export** | D17 (non-N5 formats) | D-12 | Extend existing `/export` (N5 already there). Includes a v2 export-status read (closes #2390's export-completion gap: a dropped v2 export event means no download prompt) |
 | **Document sharing** | B19–B22 | D-19, D-5 | Applies to biomodel, mathmodel, geometry, image alike |
 | **Curation** | B2 | D-19 | Relation to `publications/{id}/publish` |
 | **Preferences** | B11, B23 | D-18 (anonymous → local only, per #2220) | Small, low-risk; good pilot candidate |
@@ -389,7 +481,7 @@ would replace and the design questions it depends on.
 | **Testing framework** | B5, B16, B17 | D-21 | Drop, admin-only, or keep on a non-public path; **deferred 2026-12-01 (Phase 4 design §2.9, Q-3–Q-5)** (the geometry lookup inside B5 is ported, Phase 4 #15/#16) |
 | **Public model pages and downloads** | v0 `/biomodel…`, `/publication…`, `/modelbrick` | D-8, D-20 | Finish the 501 stubs; decide on redirects for ~850 external links per URL pattern |
 | **Health** | v0 `/health` | — | Rehome `HealthService` (into vcell-rest or a small service); keep the monitor URL stable or move monitors |
-| **Field viewer data** | the field viewer's routes (§7) | D-4, D-6, D-7, D-20 | Overlaps Dataset metadata / Field values / Mesh / Time series |
+| **Field viewer data** | the field viewer's routes (§7) | D-4, D-6, D-7, D-20 | No separate group (HV-2): served by Dataset metadata, Field values, Mesh and Time series |
 
 ---
 
@@ -403,9 +495,10 @@ and low-risk first; keep the old server path until telemetry says it is unused.
 1. **Telemetry on v0.** Log one structured line per RPC with destination, method, caller identity
    class (user / guest / anonymous), outcome, duration and reply size; log the same for each non-RPC
    v0 route. Add a client-version header to the desktop's v0 and v1 requests (none is sent today) and
-   log it. Without this, no switch-off date is defensible. _RPC calls and vcell-rest requests: merged
-   on master (#2254, #2255) and `vc8.1-prod` (#2256); live on dev from 8.3.5.02, log lines verified
-   2026-11-28; on prod from R1. Field names follow ECS (style guide §7.1). The non-RPC v0 routes
+   log it. Without this, no switch-off date is defensible. _RPC calls: merged on master (#2254) and
+   `vc8.1-prod` (#2256), so on prod from R1. vcell-rest requests (#2255) and the non-RPC v0 routes (#2313, below): on
+   master only, so on prod only from the move to the master line. Live on dev from 8.3.5.02, log lines verified
+   2026-11-28. Field names follow ECS (style guide §7.1). The non-RPC v0 routes
    (`/events`, `/swversion`, `/biomodel…`, `/publication…`, `/simdata…`, `/health`, `/admin/*` and the
    rest) log one `http request` line each, with the route template, the same fields as vcell-rest and
    the v0 user/guest roles (`/events` polls are counted into one line per client version per 5-minute
@@ -419,8 +512,13 @@ and low-risk first; keep the old server path until telemetry says it is unused.
    plan's PRs.
 3. **Small v0 fixes** found in the inventory (inv §8): reconcile the guest allowlists, drop dead
    client stubs, fix the dead webapp-ng `/mathmodel` link, bound the event deque. Each independent.
-   _Not started (2026-11-28)._
-4. **Correct #2220's table** (v1 SBML/OMEX/BNGL/diagram downloads are 501 stubs). _Not started (2026-11-28)._
+   _Updated 2026-12-03 (lead architect):_ the guest allowlists are partly done (#2388 decided the guest-allowlist
+   difference; the client side goes with anonymous-access step 4). The dead client stubs move to Phase 6. #2399 bounds
+   the v0 `/events` in-memory deque (20,000 events, 24 h; the broadcast kept apart). The webapp-ng `/api/v0/mathmodel`
+   link is left as it is: nothing serves a math model to a plain, unauthenticated link (no v0 route; anonymous v1 model
+   reads return 500, recorded on #2321).
+4. **Correct #2220's table** (v1 SBML/OMEX/BNGL/diagram downloads are 501 stubs). _Closed 2026-12-03: overtaken by
+   the anonymous-access design (#2387); a pointer is on issue #2220._
 
 ### Phase 1 — Design agreement (gate)
 
@@ -436,13 +534,13 @@ and low-risk first; keep the old server path until telemetry says it is unused.
 
 _Status 2026-11-28: items 1, 3 and 4 decided for what gates the pilot and the parallel phases (D-13, D-21, D-22, D-24, the pilot group, the phase order; the rest of §3 is decided when its phase starts). Item 2 is mostly done (the style guide, with the time-series plan as its worked example). Item 5 is done for dev: the `/api/v2/` ingress route is vcell-fluxcd #71. On stage #71 is merged but not applied,
 because stage's Flux sync has been failing since 2026-09-27 (§5.1). Prod gets the route
-with its first release that serves `/api/v2` endpoints (R2 at the earliest; R1 is on the 8.1 line)._
+with its first release that serves `/api/v2` endpoints (the master-line release; R1 is on the 8.1 line)._
 
 No endpoint work starts before this phase closes.
 
 ### Phase 2 — Pilot (one small, read-only group)
 
-**Preferences (B11, B23)**, decided 2026-11-28: the smallest group, with no D-22 dependency, that still exercises the whole path. Build it end to end to the D-24 definition of done: endpoint, DTOs, round-trip test, three regenerated clients plus pyvcell, desktop facade switch with the RPC fallback kept, server handler kept. Dataset metadata becomes the first item of Phase 3.
+**Preferences (B11, B23)**, decided 2026-11-28: the smallest group, with no D-22 dependency, that still exercises the whole path. Build it end to end to the D-24 definition of done: endpoint, DTOs, round-trip test, three regenerated clients plus pyvcell, desktop facade switch with the RPC fallback kept, server handler kept (the fallback is superseded by D-25, 2026-12-02). Dataset metadata becomes the first item of Phase 3.
 Review the result against the style guide and amend the guide.
 
 _Status 2026-11-28: built in PR #2275: `GET`/`PUT /api/v2/users/me/preferences`
@@ -458,6 +556,11 @@ validation is stricter than RPC (duplicate keys and empty strings refused, more 
 database failure is `500 internal-error` (no `503` until a failure can be told to be transient); v1's catch-all
 hands `/api/v2` requests to the v2 mapping; the desktop tries v2 first, stays on RPC for the session after
 404/405/501, falls back per call on other failures, and reports 400/413 instead of falling back._
+_Superseded 2026-12-02 (D-25): the desktop uses v2 for preferences with no fallback to RPC, per call or per session;
+every failure is reported. The code that removes the pilot's fallback is #2390. There, a read that fails on the way or
+with a `5xx` is asked again once over v2, after a short pause (a reconnect meeting a restarting server), never over
+RPC. A session that is not signed in keeps its preferences local, in the VCell home directory, with no server call of
+any kind (#2387 AA-10, accepted by the lead architect 2026-12-02): the guest's RPC preference calls are no longer made._
 
 A pilot without numeric data (Preferences, say) is fine: the binary wire format (D-6) is an API-layer
 choice, made with the first numeric endpoint at the start of Phase 3 if the pilot has none, and it never
@@ -488,8 +591,21 @@ delivers what the hosted field viewer needs (§7).
 
 Design of the first group (dataset metadata, and the D-22 area runtime switch): [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) (proposed 2026-11-28, decided 2026-12-01).
 
+Design of the second and third groups (field values and the mesh; D-6's format and D-7): [`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md) (proposed 2026-12-01, decided 2026-12-01).
+
 _Status 2026-12-01:_ steps 1 (#2343), 2 (#2344), 3 (#2315), 4 (#2342), 5 (#2345) and 6 (#2352: the dataset-info
 endpoint) built; step 6's dev counts (design §6.4) were recorded 2026-12-01.
+Field values and mesh: steps 1 (#2374; dev counts not yet run), 2 (#2379), 3 (#2380), 4 (#2386) built.
+
+_Decided 2026-12-03 (lead architect):_
+
+- **Dataset-metadata steps 7–9** (decision H): step 7 (the desktop) is built together with field-values step 9 (the
+  desktop), in the same release; step 8 (field-data info) is built with field-values step 10 (field data); step 9
+  (pyvcell) is built now. Dataset-metadata §8 records it.
+- **A D-20 step** (decision F): limits and quotas for anonymous reads, built in this phase ahead of the hosted
+  viewer's anonymous-read step (R3 in [`api-v2-hosted-viewer-design.md`](api-v2-hosted-viewer-design.md) §8). It is a
+  prerequisite for turning anonymous data reads on in prod (`VCELL_API_DATA_ANONYMOUS`, DM-22). Its design (the
+  numbers, where limits are enforced) is still to be agreed with the lead architect (§3.5 D-20; style §8.3–8.4).
 
 ### Phase 4 — Database families
 
@@ -499,9 +615,10 @@ vcell-rest already embeds.
 
 Design: [`api-v2-database-families-design.md`](api-v2-database-families-design.md) (proposed 2026-11-30, decided 2026-12-01, PR #2314).
 
-_Status 2026-12-01:_ steps 1 (#2347), 2 (#2348), 2b (#2350), 4a (#2351), 4b (#2353) and 5 (#2357) built. Legacy
-sharing reuses an existing group only when its members match exactly (#2356, master only). 4a and 4b are on dev in
-8.3.7.03. Next: step 3 (sharing, in progress), then step 7 (desktop).
+_Status 2026-12-02:_ steps 1 (#2347), 2 (#2348), 2b (#2350), 3 (#2366, `documents.access`), 4a (#2351), 4b (#2353),
+5 (#2357) and 7 (#2377, the desktop) built. Legacy sharing reuses an existing group only when its members match
+exactly (#2356, master only). 4a and 4b are on dev from 8.3.7.03; step 3 is on dev in 8.3.7.05. The dictionary and
+the testing framework are deferred.
 
 ### Phase 5 — Dispatch and events
 
@@ -511,13 +628,30 @@ Events must land before the desktop can drop v0 entirely.
 
 Design: [`api-v2-run-control-design.md`](api-v2-run-control-design.md) (proposed 2026-11-28). _Decided 2026-11-28: starts and stops go through a request table (`vc_simrunrequest`) that sched reads on each dispatch pass; sched is the only writer of job rows; v2 start answers `202` with a request to poll._
 
-_Status 2026-12-01:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied), 4, 5a (#2316: start, stop, run request), 5b (#2326: run, run status and the document status views, on `AccessPolicy`) and 6 (#2317: job queries) built; child simulations (`parentSimRef`) resolved on the server for v1 and v2 stop, status and result reads, a start always on the simulation's own key (design §2.9, `dataSimulationId` on the responses; #2328; pyvcell #74 saves the simulation to run as independent), plus sched fixes A–G, the round-3 request-path fixes (#2309) and D-16's capabilities endpoint; 1, 2 and 4 on dev from 8.3.6.01. The AccessPolicy and job-query indexes are applied (2026-12-01; database-design-patterns DDL log), so the hold on dev releases is lifted: everything merged since 8.3.6.02 (5a, 5b, 6, #2319, #2328, #2330) can go to dev. Step 3 decided (#2300): 3a built (#2334, the `vc_eventlog` store), 3b built (#2339: sched writes `simulation-job` events with each job-row write, inside `SimulationDatabaseDirect`; state machine and engine unchanged), 3c built (#2338: vcell-rest `EventLogCleanup`, this site's rows older than 24 h every 15 min); 3b and 3c reach dev together. 8.3.7.01 is on dev; 8.3.7.02 (on dev) carries the time-zone fix, 3b and 3c. Step 8a built (#2341): the desktop's v2 `SimulationController` facade (run control, status, document-scoped preload, polling in place of events), gated on the `simulations.runs` feature group with a developer override (`-Dvcell.api.v2.runControl`), so inactive until step 7 lists the group; 8b built: the desktop reads v2 events (head start, `hasMore`, `410` resync of its cached statuses; merged with v0 `/events`, which keeps running as heartbeat, for data-job and legacy export events, and as a second source of job events and broadcasts) and the jobs dialog reads #7, behind the same check (design §4.1 "As built in step 8b"). Step 9 built (#2336: vcell-admin `showjobs`), step 10 built (pyvcell #76, on pyvcell `main`, not released); step 7 built (#2340): `GET /api/v2/users/me/events`, the announcement (`GET /api/v2/announcement`, `PUT`/`DELETE /api/v2/admin/announcement`), the export pod's event writer, and `simulations.runs` in `/api/v2/capabilities`, which activates 8a (design §3.8); `vc_eventlog` and `vc_announcement` are both applied (2026-12-01; database-design-patterns DDL log), so step 7 may reach dev; prod waits for steps 5–7's server release (R3) and the lead architect's permission. 8.3.7.03 (dev) carries step 7 and lists `simulations.runs`, so 8a is active on dev; 8b (#2365) is not in a release yet. 8.3.7.04 (dev) carries #2352, #2356, #2357 and #2358.
+_Status 2026-12-01:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied), 4, 5a (#2316: start, stop, run request), 5b (#2326: run, run status and the document status views, on `AccessPolicy`) and 6 (#2317: job queries) built; child simulations (`parentSimRef`) resolved on the server for v1 and v2 stop, status and result reads, a start always on the simulation's own key (design §2.9, `dataSimulationId` on the responses; #2328; pyvcell #74 saves the simulation to run as independent), plus sched fixes A–G, the round-3 request-path fixes (#2309) and D-16's capabilities endpoint; 1, 2 and 4 on dev from 8.3.6.01. The AccessPolicy and job-query indexes are applied (2026-12-01; database-design-patterns DDL log), so the hold on dev releases is lifted: everything merged since 8.3.6.02 (5a, 5b, 6, #2319, #2328, #2330) can go to dev. Step 3 decided (#2300): 3a built (#2334, the `vc_eventlog` store), 3b built (#2339: sched writes `simulation-job` events with each job-row write, inside `SimulationDatabaseDirect`; state machine and engine unchanged), 3c built (#2338: vcell-rest `EventLogCleanup`, this site's rows older than 24 h every 15 min); 3b and 3c reach dev together. 8.3.7.01 is on dev; 8.3.7.02 (on dev) carries the time-zone fix, 3b and 3c. Step 8a built (#2341): the desktop's v2 `SimulationController` facade (run control, status, document-scoped preload, polling in place of events), gated on the `simulations.runs` feature group with a developer override (`-Dvcell.api.v2.runControl`), so inactive until step 7 lists the group; 8b built: the desktop reads v2 events (head start, `hasMore`, `410` resync of its cached statuses; merged with v0 `/events`, which keeps running as heartbeat, for data-job and legacy export events, and as a second source of job events and broadcasts) and the jobs dialog reads #7, behind the same check (design §4.1 "As built in step 8b"). Step 9 built (#2336: vcell-admin `showjobs`), step 10 built (pyvcell #76, on pyvcell `main`, not released); step 7 built (#2340): `GET /api/v2/users/me/events`, the announcement (`GET /api/v2/announcement`, `PUT`/`DELETE /api/v2/admin/announcement`), the export pod's event writer, and `simulations.runs` in `/api/v2/capabilities`, which activates 8a (design §3.8); `vc_eventlog` and `vc_announcement` are both applied (2026-12-01; database-design-patterns DDL log), so step 7 may reach dev; prod waits for the master-line release (§5.1) and the lead architect's permission. 8.3.7.03 (dev) carries step 7 and lists `simulations.runs`, so 8a is active on dev. 8.3.7.04 (dev) carries #2352, #2356, #2357 and #2358. 8b (#2365) is on dev in 8.3.7.05; the dev smoke test passed 18/18 on 2026-12-02.
 
 ### Phase 6 — Desktop cut-over and release
 
-Switch any remaining facades, version endpoint replaces `/swversion` (D-16), stop requesting legacy
-tokens, ship a client release, and keep the v0 server path. Coordinate with the clientgen/installer
+Switch any remaining facades, `GET /api/v2/version` for current clients; v0 `/swversion` stays for old clients
+(D-16, decision C), stop requesting legacy
+tokens, ship a client release, and keep the v0 server path. The desktop's v0 calls still made are `/events`
+and `/contactus` (error reports from `ErrorUtils`; §2); `/swversion` was replaced by `/api/v2/version` (#2402). The desktop's guest login gives way to a session that is
+not signed in ([`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) §4, §7 steps 3–6; the hold
+until review round 9 ended with that round, 2026-12-03). Coordinate with the clientgen/installer
 release (desktop installers must match server version).
+
+_Items added 2026-12-03 (lead architect)._ The first two are prerequisites of the master-line release (§5.1):
+
+- **The version endpoint and forced update** (D-16, decision C): `GET /api/v2/version`, the desktop's forced-update
+  check, the desktop's refusal to connect to a server older than itself (decision B), and the server's `426
+  client-too-old` filter. _Built (#2402); the desktop no longer calls `/swversion`._
+- **Anonymous-access steps 3–6** (decision E): the master-line release carries them, so no released master-line
+  desktop uses the guest token or RPC.
+- **Drop the dead v0 client stubs** (moved here from Phase 0 item 3, decision I).
+
+_Decided 2026-12-02 (D-25):_ there is no RPC fallback to remove here; the desktop has none. What remains for
+Phase 6 is the desktop's RPC paths for features whose v2 group ships last, which are their only path until then.
+Lockstep with the server version is what makes the switch without a fallback safe ([`RELEASING.md`](RELEASING.md)).
 
 ### Phase 7 — Deprecation
 
@@ -538,7 +672,8 @@ Phase 2 on, since it has no desktop dependency.
 
 ### 5.1 Release plan: rings and cadence
 
-_Agreed with the lead architect, 2026-11-28. The R2/R3 scopes at the end are PROPOSED._
+_Agreed with the lead architect, 2026-11-28. The proposed R2 and R3 at the end were replaced by one master-line
+release on 2026-12-03 (decision A)._
 
 The phases above say what is built and in which order. This section says how the work reaches
 users. Two constraints shape it:
@@ -556,7 +691,7 @@ users. Two constraints shape it:
 |---|---|---|---|---|
 | dev | `alpha`, vcell-dev | a small group of stakeholders and developers with Alpha installers | every phase is proven here first; telemetry from current workflows, by client version | full lockstep releases (server plus Alpha installers, `server_only=false`), batched per milestone; Alpha users install the new client |
 | stage | `test`, vcell-stage | normally idle | rehearsals of prod releases and deploy mechanics | anything, any time, within the shared-database rules ([`database-design-patterns.md`](database-design-patterns.md)): stage writes to prod's database |
-| prod | `rel`, vcell | all users | stable service | rare, scheduled lockstep releases with a named scope (R1, R2, …) |
+| prod | `rel`, vcell | all users | stable service | rare, scheduled lockstep releases with a named scope (R1, the master-line release, …) |
 
 **Rules.**
 
@@ -568,8 +703,15 @@ users. Two constraints shape it:
    prod-line branch cannot run on dev, which runs master; it is rehearsed as a full release on stage
    instead. (8.1.9.02 went to prod server-only before these rules were written.)
 3. A client that calls a new endpoint ships in the same prod release as the server that provides
-   it. Facades keep their RPC fallback for at least one prod release (§6) as a safety net, not as
-   permission to ship a client ahead of its server.
+   it. _Amended 2026-12-02 (D-25):_ facades have no RPC fallback, so lockstep is the only guarantee: a
+   desktop is never deployed against a server older than its own version ([`RELEASING.md`](RELEASING.md)).
+   (This rule said before: "Facades keep their RPC fallback for at least one prod release (§6) as a
+   safety net, not as permission to ship a client ahead of its server.")
+   _Decided 2026-12-03 (lead architect, decision B): order and rollback._ A release's installers are published only
+   after its server rollout on that site is verified; a server is never rolled back past a release whose desktop is
+   already published (roll forward instead); a site's v2 configuration is part of the release
+   ([`RELEASING.md`](RELEASING.md), "Order and rollback"). A desktop also refuses to connect to a server older than
+   itself, by `GET /api/v2/version` (D-16, decision C; built, #2402).
 4. Server-only deploys are for fixes that change no client-visible contract (8.1.9.02 was one). They
    don't replace a lockstep release.
 5. No prod release is made just to collect telemetry. Telemetry ships with releases made for other
@@ -577,13 +719,18 @@ users. Two constraints shape it:
 6. Prod fixes land on the prod-line branch (`vc8.1-prod` today) as well as master. A release built
    from a side branch is merged into the prod-line branch straight away, so the next prod release
    can't drop it (8.1.9.02 was built from `security/rpc-dispatch-8.1` and merged later in #2257).
+   _Exception decided 2026-12-02 (lead architect): no production backports._ The authorization hardening and
+   correctness fixes #2356, #2375, #2382 and #2388 stay on master only and are not backported to the prod-line
+   branch; they reach prod when prod moves to the master line. Until then prod's 8.1 code keeps its existing
+   behaviour, including its sharing-group reuse on the shared database (#2356).
 
 **Stage is not syncing (recorded 2026-12-01).** Stage's Flux sync has been failing since 2026-09-27. vcell-fluxcd
 #71 (the `/api/v2/` ingress route) and #72 (the paging-cursor key `VCELL_API_CURSOR_KEY`) are merged but **not
 applied** on stage. R1 cannot be rehearsed on stage (rule 2) until the sync is repaired.
 
-**Before the first prod release that serves `/api/v2`**, the prod configuration and checks listed in
-[`RELEASING.md`](RELEASING.md) ("Before the first prod release that serves `/api/v2`") are done.
+**Before the first prod release from the master line**, the prod configuration, checks and build items listed in
+[`RELEASING.md`](RELEASING.md) ("Before the first prod release from the master line") are done. That release is the
+first to serve `/api/v2` on prod.
 
 **When the telemetry starts counting (Phase 0).**
 
@@ -605,15 +752,18 @@ that is an accepted exception for urgent security fixes is the lead architect's 
 
 **Prod releases.**
 
-- **R1, the next prod release.** It carries what is already on the prod line: the data-service fix
+- **R1 (parked by the lead architect, 2026-12-02; the next prod release is undecided).** It carries what is already on the prod line: the data-service fix
   for unresponsive archive storage (#2248) and the v0 telemetry and client identification (#2256), and it
   keeps the 8.1.9.02 RPC fix, which is already live (#2257 merged it into the branch). Moving prod to the
   master line instead is a larger release: it also ships every 8.2.x–8.3.x change and needs its own
   release narrative. The lead architect decides when. A recurrence of the archive-storage freezes is a reason to bring it forward.
-- **R2 (PROPOSED).** The Phase 2 pilot and the Phase 3 data reads, with the desktop switched to them and
-  its RPC fallback kept.
-- **R3 (PROPOSED).** Phases 4 and 5, including events. The current desktop no longer needs v0
-  (Phase 6). Phase 7 deprecation signals start, and the cadence can loosen.
+- **Master-line release (the next prod release after R1, if any).** _Decided 2026-12-03 by the lead architect
+  (decision A); it replaces the proposed R2 and R3._ Carries every desktop v2 switch on master (Phases 2, 4, 5 and
+  any built Phase 3 group); every item of [`RELEASING.md`](RELEASING.md) "Before the first prod release from the
+  master line" applies. Those items include three build items that must be done first: the version endpoint and
+  forced update (D-16, decision C), anonymous-access steps 3–6 (decision E), and vcell-rest availability on prod
+  (§9, decision D). 8.1 desktops are refused at this cutover (decision C; `RELEASING.md`, "Moving prod to the
+  master line"). Phase 7 deprecation signals start after it, and the cadence can loosen.
 
 
 ### 5.2 Independent reviews
@@ -676,7 +826,7 @@ included); rounds run on the triggers below.
 **When a round runs:**
 
 - at every phase gate (§5);
-- before any release that takes migration work to prod (R1, R2, …);
+- before any release that takes migration work to prod (R1, the master-line release, …);
 - after about ten migration PRs since the last round.
 
 **Log.**
@@ -689,10 +839,12 @@ included); rounds run on the triggers below.
 | 4 | 2026-11-30 | catch-up (#2308–#2318) and pre-merge review of #2319 | #2308, #2309, #2311–#2313, #2315–#2318; open #2319; proposals #2279, #2300, #2314 | 1 correctness bug in the DDL runbook (a merge interleaved two scripts; the job-query undo would have dropped the AccessPolicy indexes), repaired in #2320 before any index was applied; 2 code findings (per-job `runId` ignored P5-1a; stop 500 on a mid-request delete) fixed in #2324; #2319 reviewed, no defects, merged; 13 conformance findings, docs corrected in #2322, proposals #2279, #2300 and #2314 updated; the lead architect confirmed #2309's sched changes after the fact and kept the same-owner rule (#2323); deferred items in #2321; 0 refuted |
 | 5 | 2026-12-01 | catch-up (#2319–#2328) | #2319, #2320, #2322–#2328, pyvcell #74; proposals #2279, #2300, #2314 | correctness: 0 bugs; the risks fixed in #2330 (a start refused while the run its status shows is active) and recorded. The pyvcell finding refuted: pyvcell sends no `<Version>` the server reads, so every `save_and_start` saves a new model (the lead architect keeps that for now; pyvcell #75 closed). Conformance: 12 findings, docs corrected in #2329, proposals #2279 and #2300 updated. Decisions: dataset-metadata Q-3, keep the access rule (lead architect, 2026-12-01); AccessPolicy and job-query indexes applied 2026-12-01 (only `SIMJOB_SUBMIT_ID` created; Java declarations renamed to prod's names). 1 refuted |
 | 6 | 2026-12-01 | request; catch-up (#2329–#2344) | #2329–#2344, focus on the dataset and database APIs | docs corrections #2349; follow-up fixes in the step PRs; decisions of 2026-12-01 (anonymous dataset reads, the cursor key, the curation workflow, the sharing fix on master only). 0 refuted |
-| 7 | 2026-12-01 | catch-up | #2340, #2341, #2345, #2347–#2360 (except #2346 and #2306), and #2352 | **in progress.** Correctness: 0 bugs; its two risks and two nits are being fixed. 1 hypothesis refuted: that the cancel of a timed-out event insert could land on the next statement. Evidence: #2358's analysis of ojdbc's `CancelLock` and pgjdbc's `killTimerTask`, and 300-write race tests on both databases. Conformance: 20 findings, corrected here (round 7 corrections) and in the round 7 fix PR; several left with the lead architect; decisions 1–5 recorded (#2363) |
+| 7 | 2026-12-01 | catch-up | #2340, #2341, #2345, #2347–#2360 (except #2346 and #2306), and #2352 | Done. Docs corrections #2362, decisions #2363, fixes #2367 and #2370; 1 refuted (event-insert cancel), re-checked in round 8 and still refuted. Evidence for the refutation: #2358's analysis of ojdbc's `CancelLock` and pgjdbc's `killTimerTask`, and 300-write race tests on both databases |
+| 8 | 2026-12-02 | catch-up | #2365–#2378, plus #2377 | **Done.** Conformance: on plan. Correctness: 0 confirmed bugs, 3 risks. Docs corrections #2381, fixes #2384. 1 refuted: the Swagger UI audience claim (the reviewer's vcell-fluxcd checkout was stale; `origin/main` sets it for dev, and dev serves it) |
+| 9 | 2026-12-02 | full reassessment after D-25 | #2374 and #2379–#2392 | **Done** (2026-12-03). Fix PR #2394; docs #2393 and decisions #2398; JSON compression #2395. Correctness: 0 confirmed bugs, 4 risks fixed, 2 deferred and documented (sched's event-log-off limitation; v0 writes answer `503` on a database blip). Refuted: "#2388 merged without review", partly (the review was done but not logged). Round 7's refuted finding re-checked, still refuted. Decisions A–J of 2026-12-03 recorded: the master-line release (A), order and rollback (B), the version endpoint and forced update (C), vcell-rest availability (D), the scope of "no RPC for guests" (E), a D-20 step (F), D-25 point 2 (G), dataset-metadata steps 7–9 (H), Phase 0 items 3–4 (I), neutral CHANGELOG wording for #2388 (J). Next round: the master-line release, or about 10 PRs |
 
 Pre-merge correctness reviews of risky-area PRs are not rounds and are not logged here; each is listed in
-its PR's body or comments. #2294, #2295, #2296, #2298, #2302, #2303, #2309, #2315, #2316, #2317, #2319, #2326, #2328, #2330, #2334, #2338, #2339, #2340, #2345, #2350, #2351, #2352, #2353, #2356, #2357 and #2358 had one.
+its PR's body or comments. #2294, #2295, #2296, #2298, #2302, #2303, #2309, #2315, #2316, #2317, #2319, #2326, #2328, #2330, #2334, #2338, #2339, #2340, #2345, #2350, #2351, #2352, #2353, #2356, #2357, #2358, #2365, #2366, #2367, #2375 and #2377 had one. #2382, #2384, #2386, #2388 and #2390 had one in the main session (#2390 had five passes).
 
 ---
 
@@ -707,21 +859,32 @@ its PR's body or comments. #2294, #2295, #2296, #2298, #2302, #2303, #2309, #231
 - **Feature detection for new clients against old servers**: a new desktop may meet an older server
   (prod lags master). Either keep the RPC fallback in the facade for one release cycle, or gate on the
   server version/capabilities (D-16). FEniCSx's "No such method" fallback is the existing example.
+  _Decided 2026-12-02 (D-25): neither, for the desktop._ Its installers ship in lockstep with the server, so it
+  never meets an older server, and it has no fallback and no capability check. pyvcell, which releases
+  independently, keeps its capability check.
 - **Supported-version policy.** Decide the oldest client version the server must keep serving, and
   whether a too-old client is refused with a clear message (today it is warned). Needs agreement;
-  ties to Phase 7 thresholds.
+  ties to Phase 7 thresholds. _Partly decided 2026-12-03 (decision C, D-16):_ master-line desktops below a per-site
+  minimum are forced to update (`426 client-too-old`, a blocking dialog), and 8.1 desktops are refused when prod
+  moves to the master line. The v0 removal thresholds stay open.
 - **Prod-line backports.** Endpoints added on master do not exist on prod (8.1) until a prod roll; a
   master desktop that switches to them breaks against prod. Ship the client switch only after the
-  server side reaches prod, or keep the fallback.
+  server side reaches prod, or keep the fallback. _Decided 2026-12-02 (D-25): the client switch ships in the
+  same lockstep release as its server side; there is no fallback._
 - **Public URLs.** v0 HTML and download URLs are cited from ModelBricks, vcell.org and papers. Keep
   them working (redirects to v1 or to webapp pages) on a per-pattern basis rather than breaking them.
 
 ---
 
-## 7. The hosted 3D field viewer (PROPOSED — needs agreement)
+## 7. The hosted 3D field viewer
+
+_Decided 2026-12-01: option C, one viewer, one protocol — see [`api-v2-hosted-viewer-design.md`](api-v2-hosted-viewer-design.md)_
+(HV-1 to HV-17, the recommended defaults). "One viewer, one protocol, two servers": the viewer speaks only `/api/v2/data/...`, served by
+vcell-rest remotely and by the desktop's loopback `FieldViewerServer` locally, with the grid built in the browser and a
+CI golden check that the two servers agree. It answers §7.2 and §7.3 below and the dataset-metadata design's Q-2.
 
 Target: a version of the vtk.wasm viewer (`webapp-viewer/`) that runs in a browser against
-`/api/v1`, with no desktop running, for simulations the viewer is authorized to read (public ones at
+`/api/v2/data`, with no desktop running, for simulations the viewer is authorized to read (public ones at
 least). The desktop's loopback server would keep working for local runs; ideally both would speak
 the same route semantics so `viewer.js` changes only its base URL and auth.
 
@@ -785,7 +948,9 @@ serialization.
 - **Downstream builds**: Java (`mvn compile test-compile -pl vcell-rest -am`, plus `vcell-apiclient`,
   `vcell-client`), `webapp-ng` `ng build`, pyvcell client regeneration and its `make check`.
 - **Old-client compatibility**: run a released prod-line client (8.1) against a master server and
-  the reverse, for the methods being switched, before each release that switches a facade.
+  the reverse, for the methods being switched, before each release that switches a facade. _The reverse (a new
+  client against an old server) is obsolete under D-25 (2026-12-02): desktops ship in lockstep with their server and
+  never meet an older one. The forward half (8.1 desktops against master) remains._
 - **Performance budgets** for data endpoints (payload bytes, latency) measured against the RPC
   baseline, using the stage timing the field viewer already logs.
 - **Telemetry checks** before any removal: the Phase 0 logs, by method and client version.
@@ -797,15 +962,16 @@ serialization.
 | Risk | Mitigation |
 |---|---|
 | Building endpoints before conventions are agreed, then reworking them | Phase 1 gate; pilot in Phase 2 |
-| Data endpoints slower or larger than RPC, regressing the desktop viewer | Binary format decision (D-6), measured budgets, keep RPC fallback until parity |
+| Data endpoints slower or larger than RPC, regressing the desktop viewer | Binary format decision (D-6), measured budgets; the desktop switches only within budget (no RPC fallback, D-25; this mitigation said "keep RPC fallback until parity" before 2026-12-02) |
 | vcell-rest cannot reach backend services the way it needs (D-22) | Decide in Phase 1; prototype the chosen path in the pilot if Phase 3 depends on it |
 | Moving data compute into rest pods causes OOMs (rest limit 1 GB) | Size and limit per request; consider D-22 (c) |
-| Public data endpoints attract the same crawling that broke v0 | D-20 before any public data endpoint ships |
+| Public data endpoints attract the same crawling that broke v0 | D-20 before any public data endpoint ships; D-20's Phase 3 step (decided 2026-12-03) before anonymous data reads are turned on in prod |
+| The desktop has no fallback (D-25), so a vcell-rest outage is a desktop outage | at least 2 replicas and `RollingUpdate` for rest on prod before the master-line release; the cursor-key check ([`RELEASING.md`](RELEASING.md) step 4). _Decided 2026-12-03 (lead architect, decision D)_ |
 | Authorization mistakes when opening data to anonymous users | D-19 explicit model; cross-user and anonymous tests on every endpoint |
 | Wire-format changes force full client releases (as 8.0.2.04 did) | Compatibility rules (D-15); additive changes; version gating |
 | Old clients broken by premature removal | Telemetry by client version; supported-version policy; two-phase retirement |
 | Two state machines diverge further while start/stop is dual-pathed | Resolved 2026-11-30 (#2302): sched is the only writer of job rows |
-| Events: losing or duplicating status events during the switch | Run both paths during transition; cursor-based delivery (D-13) |
+| Events: losing or duplicating status events during the switch | Run both paths during transition; cursor-based delivery (D-13). _No longer holds for signed-in desktop sessions since #2390 (D-25): they apply only v2 job events and drop v0's; v0 `/events` stays for heartbeat, data-job and legacy export events and broadcasts, and guests still read v0 `/events` alone_ |
 | ActiveMQ Classic work creeping in | Follow `docs/MESSAGING.md`: no new Classic machinery |
 | `/api/v0` runs on Restlet 2.4.3, which has no maintained upstream or Maven repository (vendored, #2261) | No new work in vcell-api beyond fixes; retire on the Phase 7–8 schedule |
 | Disclosure of v0 weaknesses through migration PRs | Security fixes follow `SECURITY-FIXES.md`; plan PRs state neutral requirements only |
@@ -815,17 +981,19 @@ serialization.
 ## 10. Decisions needed from the lead architect
 
 1. All of §3 (D-1 to D-24); status in §3.0. Of the four that gate the most work, D-6 and D-19 are
-   decided, and **D-13** and **D-22** were decided on 2026-11-28 (with D-21 and D-24).
+   decided, and **D-13** and **D-22** were decided on 2026-11-28 (with D-21 and D-24). D-6's format and D-7
+   were decided on 2026-12-01 (Arrow IPC; a VCell mesh record).
 2. Whether to restyle existing v1 endpoints to the new guide or leave them (D-1). _Decided: no; they get
    v2 equivalents (style §6.2)._
 3. The candidate grouping in §4, and the pilot group for Phase 2. _Pilot decided 2026-11-28: Preferences._
 4. Scope cuts (D-21): testing framework, `getSpecialUsers`, dead stubs. _Decided 2026-11-28 (§3.5)._
 5. Phase order, in particular whether dispatch/events (Phase 5) goes before data (Phase 3). _Decided 2026-11-28: Phases 3–5 in parallel after the pilot, run control first._
 6. The oldest client version the server must keep serving, and the telemetry threshold for removing
-   a v0 method.
+   a v0 method. _Partly decided 2026-12-03 (decision C, D-16): a per-site minimum client version with forced update;
+   8.1 desktops refused at the move to the master line. The removal threshold is open._
 7. What happens to public v0 URLs (redirect, keep, 410) per pattern.
 8. The hosted field viewer: whether it is in scope for this migration, and which of options A–D
-   (§7.2) to explore.
+   (§7.2) to explore. _Decided 2026-12-01: in scope, option C (§7; hosted viewer design HV-1)._
 9. Anonymous access vs the guest account (#2220), since it decides how public endpoints are
    authorized. _Decided for v2: anonymous access (style §10.3)._
 10. Where `HealthService` and the admin reports live after the `api` pod is gone.

@@ -16,6 +16,7 @@
 
 # import models into model package
 from vcell_client.models.acces_token_representation_record import AccesTokenRepresentationRecord
+from vcell_client.models.access_visibility import AccessVisibility
 from vcell_client.models.annotated_function_dto import AnnotatedFunctionDTO
 from vcell_client.models.announcement import Announcement
 from vcell_client.models.announcement_event import AnnouncementEvent
@@ -41,6 +42,7 @@ from vcell_client.models.dataset_info import DatasetInfo
 from vcell_client.models.dataset_outputs import DatasetOutputs
 from vcell_client.models.dataset_variable import DatasetVariable
 from vcell_client.models.detailed_state import DetailedState
+from vcell_client.models.document_access import DocumentAccess
 from vcell_client.models.document_geometries import DocumentGeometries
 from vcell_client.models.document_geometry import DocumentGeometry
 from vcell_client.models.document_kind import DocumentKind
@@ -77,6 +79,8 @@ from vcell_client.models.math_model_child_summary import MathModelChildSummary
 from vcell_client.models.math_model_summary import MathModelSummary
 from vcell_client.models.math_type import MathType
 from vcell_client.models.mathmodel_ref import MathmodelRef
+from vcell_client.models.mesh_kind import MeshKind
+from vcell_client.models.mesh_summary import MeshSummary
 from vcell_client.models.model_type import ModelType
 from vcell_client.models.n5_export_request import N5ExportRequest
 from vcell_client.models.opt_job_status import OptJobStatus
@@ -104,6 +108,7 @@ from vcell_client.models.run_request_state import RunRequestState
 from vcell_client.models.specialclaim import SPECIALCLAIM
 from vcell_client.models.sampled_curve import SampledCurve
 from vcell_client.models.scheduler_status import SchedulerStatus
+from vcell_client.models.shared_user import SharedUser
 from vcell_client.models.simulation_execution_status_record import SimulationExecutionStatusRecord
 from vcell_client.models.simulation_job import SimulationJob
 from vcell_client.models.simulation_job_event import SimulationJobEvent
@@ -146,6 +151,7 @@ from vcell_client.models.variable_specs import VariableSpecs
 from vcell_client.models.variable_type import VariableType
 from vcell_client.models.vcellopt import Vcellopt
 from vcell_client.models.vcellopt_status import VcelloptStatus
+from vcell_client.models.version_info import VersionInfo
 from vcell_client.models.version_rep import VersionRep
 from vcell_client.models.analytic_curve import AnalyticCurve
 from vcell_client.models.composite_curve import CompositeCurve

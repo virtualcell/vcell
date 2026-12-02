@@ -10,6 +10,10 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
  * (docs/api-v2-dataset-metadata-design.md §2.2). It answers in one read what the desktop asked in four RPC calls
  * (the variables and functions, the saved times, and whether particle data exists).
  *
+ * <p>Spatial results also give the domain's {@code dimension}, {@code origin}, {@code extent} and {@code lengthUnit},
+ * and the {@code meshes} their values are indexed by (docs/api-v2-field-values-mesh-design.md §2.2; the time-series
+ * plan's P-2); all five are null for non-spatial results.
+ *
  * <p>For field data, {@code simulationId} and {@code dataSimulationId} name the field data, {@code jobIndex} is 0,
  * {@code format} is {@link ResultsFormat#FINITE_VOLUME}, {@code resultsFinal} is true, and there are no functions.
  */
@@ -43,5 +47,20 @@ public record DatasetInfo(
                 + "server's order.")
         List<DatasetVariable> variables,
         @Schema(required = true, description = "Which other outputs exist.")
-        DatasetOutputs outputs) {
+        DatasetOutputs outputs,
+        @Schema(description = "Spatial results only: the spatial dimension, 1, 2 or 3; null for non-spatial "
+                + "results.", example = "2")
+        Integer dimension,
+        @Schema(description = "Spatial results only: the origin of the domain, [x, y, z], in lengthUnit.",
+                example = "[0.0, 0.0, 0.0]")
+        List<Double> origin,
+        @Schema(description = "Spatial results only: the extent of the domain, [x, y, z], in lengthUnit.",
+                example = "[10.0, 10.0, 1.0]")
+        List<Double> extent,
+        @Schema(description = "Spatial results only: the unit of lengths, always \"um\" (micrometres).",
+                example = "um")
+        String lengthUnit,
+        @Schema(description = "Spatial results only: the meshes the results are indexed by, each with the saved "
+                + "times it covers; empty while no time is saved.")
+        List<MeshSummary> meshes) {
 }

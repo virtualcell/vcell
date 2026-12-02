@@ -58,6 +58,8 @@ final class RpcCallTelemetry {
 	RpcCallTelemetry succeeded() { this.outcome = Outcome.success; this.errorType = null; this.decided = true; return this; }
 	/** A call refused before it ran (a method the caller may not use); {@code error.type} says why. */
 	RpcCallTelemetry rejected(Throwable cause) { this.outcome = Outcome.failure; this.errorType = typeOf(cause); this.decided = true; return this; }
+	/** A call turned away by a site setting rather than an exception; {@code errorType} names the reason. */
+	RpcCallTelemetry refused(String errorType) { this.outcome = Outcome.failure; this.errorType = errorType; this.decided = true; return this; }
 	RpcCallTelemetry failed(Throwable cause) { this.outcome = Outcome.failure; this.errorType = typeOf(cause); this.decided = true; return this; }
 
 	/** True until an outcome has been recorded. */

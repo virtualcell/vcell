@@ -28,6 +28,7 @@ import cbit.vcell.client.data.MergedDatasetViewerController;
 import cbit.vcell.client.desktop.DocumentWindow;
 import cbit.vcell.client.desktop.biomodel.DocumentEditor;
 import cbit.vcell.client.server.ClientServerInfo;
+import cbit.vcell.client.server.SignInRequired;
 import cbit.vcell.client.server.UserPreferences;
 import cbit.vcell.client.task.*;
 import cbit.vcell.client.desktop.ModelPickerDialog;
@@ -149,7 +150,11 @@ public class ClientRequestManager
 		getClientServerManager().addPropertyChangeListener(this);
 		getClientServerManager().getAsynchMessageManager().addExportListener(this);
 		getClientServerManager().getAsynchMessageManager().addVCellMessageEventListener(this);
-
+		// the Sign in button of a refusal for want of a sign-in: signs in from the window in front, keeping every window
+		SignInGate.setSignIn(() -> {
+			TopLevelWindowManager active = TopLevelWindowManager.activeManager();
+			this.signIn(active != null ? active : this.getMdiManager().getWindowManager(ClientMDIManager.WELCOME_WINDOW_ID));
+		});
 	}
 
 	private static final String GEOMETRY_KEY = "geometry";
@@ -512,9 +517,7 @@ public class ClientRequestManager
 					}
 				};
 
-				if (((DocumentWindowManager) windowManager).getUser() == null
-						|| User.isGuest(((DocumentWindowManager) windowManager).getUser().getName())) {
-					DialogUtils.showErrorDialog(windowManager.getComponent(), User.createGuestErrorMessage("saveDocument"));
+				if (!SignInGate.signedIn((DocumentWindowManager) windowManager, SignInRequired.SAVE)) {
 					return false;
 				}
 
@@ -675,35 +678,35 @@ public class ClientRequestManager
 	}
 
 
-	/** Logs in when no one is, through the browser or as the guest user: the steps VCell starts with, without asking how. */
-	public void logIn(final TopLevelWindowManager requester, boolean guest) {
+	/**
+	 * Connects through the browser's sign-in, or without signing in ({@code notSignedIn}): the steps VCell starts with,
+	 * without asking how. The new connection replaces the current one; no window is closed.
+	 */
+	public void logIn(final TopLevelWindowManager requester, boolean notSignedIn) {
 		Auth0ConnectionUtils auth0ConnectionUtils = getClientServerManager().auth0ConnectionUtils;
 		Hashtable<String, Object> hash = new Hashtable<>();
 		hash.put("currWindowManager", requester);
 		hash.put("login", true);
-		hash.put("guest", guest);
+		hash.put(ClientLogin.NOT_SIGNED_IN, notSignedIn);
 		ClientTaskDispatcher.dispatch(requester.getComponent(), hash, new AsynchClientTask[] {
 				ClientLogin.loginWithAuth0(auth0ConnectionUtils), ClientLogin.connectToServer(auth0ConnectionUtils, getClientServerInfo()) });
 	}
 
-	public void logOut(final TopLevelWindowManager requester){
-		logOut(requester, false);
-	}
-
 	/**
-	 * Ends a guest session, as logging out does, then signs up in the browser (Auth0's sign-up screen) and logs in with
-	 * the new account.
+	 * Signs in (or up, on Auth0's page) from a session that is not signed in, or offline: the open windows and their
+	 * unsaved models stay open, and take the new identity, since the signed-in connection replaces the anonymous one in
+	 * the session every window shares (anonymous-access design AA-11). Nothing is logged out or closed first.
 	 */
-	public void signUpFromGuest(final TopLevelWindowManager requester){
-		logOut(requester, true);
+	public void signIn(final TopLevelWindowManager requester) {
+		logIn(requester, false);
 	}
 
-	// Logs out (from the browser too, unless a guest), back to the welcome window; then, if signing up, signs up and logs in
-	private void logOut(final TopLevelWindowManager requester, boolean thenSignUp){
+	// Logs out (from the browser too, when signed in), back to the welcome window
+	public void logOut(final TopLevelWindowManager requester){
 		StringBuilder dialogMessage = new StringBuilder();
-		dialogMessage.append(thenSignUp ? "Signing up ends your guest session; any open models will close.\n\n"
-				: "You are about to log out of the VCell client.\n\n");
-		if(!User.isGuest(getClientServerInfo().getUsername())){
+		dialogMessage.append("You are about to log out of the VCell client.\n\n");
+		boolean signedIn = getClientServerManager().isSignedIn();
+		if(signedIn){
 			dialogMessage.append("""
                     Because VCell uses a browser-based login,
                     you'll be redirected to a logout page to
@@ -714,7 +717,7 @@ public class ClientRequestManager
 		dialogMessage.append("Do you wish to continue?");
 
 		// logical-window-owned confirm dialog instead of a throw-away always-on-top JDialog
-		String confirm = DialogUtils.showWarningDialog(requester.getComponent(), thenSignUp ? "Sign Up" : "Logout", dialogMessage.toString(),
+		String confirm = DialogUtils.showWarningDialog(requester.getComponent(), "Logout", dialogMessage.toString(),
 				new String[] { "Continue", "Cancel" }, "Continue");
 		if ("Continue".equals(confirm))  {
 			closeAllWindows(false);
@@ -725,7 +728,7 @@ public class ClientRequestManager
 			Hashtable<String, Object> hash = new Hashtable<String, Object>();
 
 			Auth0ConnectionUtils auth0ConnectionUtils = getClientServerManager().auth0ConnectionUtils;
-			if (!getClientServerInfo().getUsername().equals(User.VCELL_GUEST_NAME)){
+			if (signedIn){ // a session that is not signed in has no browser sign-in to end
 				auth0ConnectionUtils.logOut();
 			}
 			Auth0ConnectionUtils.setShowLoginPopUp(true);
@@ -796,13 +799,6 @@ public class ClientRequestManager
 			tasks.add(0, waitTask);
 			tasks.add(task0);
 			tasks.add(refresh);
-			if (thenSignUp) { // the welcome window, now showing, is the one logging in
-				hash.put("login", true);
-				hash.put("guest", false);
-				hash.put("signUp", true);
-				tasks.add(ClientLogin.loginWithAuth0(auth0ConnectionUtils));
-				tasks.add(ClientLogin.connectToServer(auth0ConnectionUtils, getClientServerInfo()));
-			}
 
 			ClientTaskDispatcher.dispatch(null, hash, tasks.toArray(new AsynchClientTask[0]));
 		}
@@ -2353,9 +2349,24 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 
 	}
 
+	/**
+	 * The Publish menu item (docs/api-v2-database-families-design.md §2.7, §4.1): a VCell curator publishes a model
+	 * with its publication, once its owner has made the version public, archived it and asked VCell support. This
+	 * explains the steps; it sends nothing to the server (no B2 PUBLISH, whatever the server).
+	 */
+	public void showPublicationWorkflow(final VCDocumentInfo documentInfo, final TopLevelWindowManager requester) {
+		PopupGenerator.showComponentOKCancelDialog(requester.getComponent(),
+				new JTextArea(PublicationWorkflow.explanation(documentInfo)), "Publishing a model");
+	}
+
 	public void curateDocument(final VCDocumentInfo documentInfo, final int curateType,
 							   final TopLevelWindowManager requester) {
 
+		if (curateType == CurateSpec.PUBLISH) {
+			// the desktop no longer publishes: the publication workflow does (design §4.1)
+			showPublicationWorkflow(documentInfo, requester);
+			return;
+		}
 		if (documentInfo != null) {
 			// see if we have this open
 			String documentID = documentInfo.getVersion().getVersionKey().toString();
@@ -2385,14 +2396,19 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 
 						@Override
 						public void run(Hashtable<String, Object> hashTable) throws Exception {
-							if (documentInfo instanceof BioModelInfo) {
-								getDocumentManager().curate(new CurateSpec((BioModelInfo) documentInfo, curateType));
-							} else if (documentInfo instanceof MathModelInfo) {
-								getDocumentManager().curate(new CurateSpec((MathModelInfo) documentInfo, curateType));
-							} else {
-								throw new RuntimeException(CurateSpec.CURATE_TYPE_ACTIONS[curateType]
-										+ " not supported for VCDocumentInfo type "
-										+ documentInfo.getClass().getName());
+							try {
+								if (documentInfo instanceof BioModelInfo) {
+									getDocumentManager().curate(new CurateSpec((BioModelInfo) documentInfo, curateType));
+								} else if (documentInfo instanceof MathModelInfo) {
+									getDocumentManager().curate(new CurateSpec((MathModelInfo) documentInfo, curateType));
+								} else {
+									throw new RuntimeException(CurateSpec.CURATE_TYPE_ACTIONS[curateType]
+											+ " not supported for VCDocumentInfo type "
+											+ documentInfo.getClass().getName());
+								}
+							} catch (cbit.vcell.server.ChangedButNotRefreshedException e) {
+								// archived; only re-reading its summary failed (design §4.1): not a failure
+								PopupGenerator.showInfoDialog(requester, e.getMessage());
 							}
 						}
 					};
@@ -2980,13 +2996,33 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 			// unsaved simulation ... won't have simulation status
 			return null;
 		}
+		VCSimulationIdentifier vcSimulationIdentifier = simInfo.getAuthoritativeVCSimulationIdentifier();
+		return readOrUnavailable(vcSimulationIdentifier.getSimulationKey(),
+				() -> getClientServerManager().getJobManager().getServerSimulationStatus(vcSimulationIdentifier));
+	}
+
+	/**
+	 * The server's status of a simulation, or, if it could not be read (no answer, a server error, a refused
+	 * sign-in), a "status unavailable" status for it: never null for a failed read, which the windows would show as
+	 * "never ran", and which Stop would take as nothing to stop. Null still means the simulation never ran.
+	 */
+	static SimulationStatus readOrUnavailable(KeyValue simulationKey, java.util.concurrent.Callable<SimulationStatus> read) {
 		try {
-			VCSimulationIdentifier vcSimulationIdentifier = simInfo.getAuthoritativeVCSimulationIdentifier();
-			simStatus = getClientServerManager().getJobManager().getServerSimulationStatus(vcSimulationIdentifier);
+			return read.call();
 		} catch (Throwable exc) {
-			exc.printStackTrace(System.out);
+			lg.warn("reading the status of simulation " + simulationKey + " failed; showing it as unavailable", exc);
+			return SimulationStatus.newStatusUnavailable(simulationKey, null, exc.getMessage());
 		}
-		return simStatus;
+	}
+
+	/**
+	 * True if Stop sends a stop for this simulation: it has jobs not yet done, or its status could not be read (the
+	 * server knows whether a run is active, and answers or refuses the stop). False only for a simulation that never
+	 * ran or whose jobs are all done.
+	 */
+	static boolean stopAsksTheServer(SimulationStatus serverSimulationStatus, int jobCount) {
+		return serverSimulationStatus != null && (serverSimulationStatus.isStatusUnavailable()
+				|| serverSimulationStatus.numberOfJobsDone() < jobCount);
 	}
 
 	public UserPreferences getUserPreferences() {
@@ -4160,9 +4196,7 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 
 	public void runSimulations(final ClientSimManager clientSimManager, final Simulation[] simulations,AsynchClientTask[] endTasks) {
 		DocumentWindowManager documentWindowManager = clientSimManager.getDocumentWindowManager();
-		if (documentWindowManager.getUser() == null || User.isGuest(documentWindowManager.getUser().getName())) {
-			DialogUtils.showErrorDialog(documentWindowManager.getComponent(),
-					User.createGuestErrorMessage("runVCellServerSimulations"));
+		if (!SignInGate.signedIn(documentWindowManager, SignInRequired.RUN_ON_SERVER)) {
 			return;
 		}
 
@@ -4285,9 +4319,7 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 	 */
 	public void saveDocument(final DocumentWindowManager documentWindowManager, boolean replace,
 							 AsynchClientTask closeWindowTask, AsynchClientTask afterSaveTask) {
-		if (documentWindowManager.getUser() == null || User.isGuest(documentWindowManager.getUser().getName())) {
-			DialogUtils.showErrorDialog(documentWindowManager.getComponent(),
-					User.createGuestErrorMessage("saveDocument"));
+		if (!SignInGate.signedIn(documentWindowManager, SignInRequired.SAVE)) {
 			return;
 		}
 
@@ -4413,10 +4445,9 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 		this.saveDocumentAsNew(documentWindowManager, null, new ExportAfterSave()); // never saved, someone else's, or archived/published
 	}
 
-	// a logged-in, non-guest user, connected to the server
+	// signed in, and connected to the server
 	private boolean canSaveToDatabase(DocumentWindowManager documentWindowManager) {
-		User user = documentWindowManager.getUser();
-		if (user == null || User.isGuest(user.getName())) return false;
+		if (!documentWindowManager.isSignedIn()) return false;
 		ConnectionStatus connectionStatus = this.getConnectionStatus();
 		return connectionStatus != null && connectionStatus.getStatus() == ConnectionStatus.CONNECTED;
 	}
@@ -4450,9 +4481,7 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 	 * @param afterSaveTask runs only once the save has succeeded (e.g. {@link ExportAfterSave}); may be null
 	 */
 	public void saveDocumentAsNew(DocumentWindowManager documentWindowManager, AsynchClientTask closeWindowTask, AsynchClientTask afterSaveTask) {
-		if (documentWindowManager.getUser() == null || User.isGuest(documentWindowManager.getUser().getName())) {
-			DialogUtils.showErrorDialog(documentWindowManager.getComponent(),
-					User.createGuestErrorMessage("saveDocument"));
+		if (!SignInGate.signedIn(documentWindowManager, SignInRequired.SAVE)) {
 			return;
 		}
 
@@ -4573,8 +4602,7 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 							if (simInfo != null) {
 								// check for running once more... directly from job status
 								SimulationStatus serverSimulationStatus = getServerSimulationStatus(simInfo);
-								if (serverSimulationStatus != null
-										&& serverSimulationStatus.numberOfJobsDone() < simulations[i].getJobCount()) {
+								if (stopAsksTheServer(serverSimulationStatus, simulations[i].getJobCount())) {
 									SimulationStatus simStatus = getClientServerManager().getJobManager()
 											.stopSimulation(simInfo.getAuthoritativeVCSimulationIdentifier());
 									// updateStatus

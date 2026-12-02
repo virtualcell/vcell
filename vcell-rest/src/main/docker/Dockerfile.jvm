@@ -22,7 +22,10 @@
 # - JAVA_OPTS: set below and replaced wholesale by the deployment (vcell-fluxcd rest.yaml /
 #   export.yaml).
 # - JAVA_DEFAULT_OPTS: run-java.sh's defaults. MaxRAMPercentage=50 matters: plain java would
-#   cap the heap at 25% of the container limit.
+#   cap the heap at 25% of the container limit. --add-opens java.base/java.nio is Apache Arrow's
+#   requirement (/api/v2 bulk arrays, docs/api-v2-field-values-mesh-design.md FM-16); it is here,
+#   not in JAVA_OPTS, because the deployments replace JAVA_OPTS. RestImageJvmOptionsTest starts a
+#   JVM with this line's options and runs Arrow under them.
 # - JAVA_OPTS_APPEND: optional extra options, appended last.
 # The process runs as uid 185 "jboss", group 0, home /home/jboss, as in the ubi8 image:
 # ResourceUtil derives VCell's working directories from user.home.
@@ -62,6 +65,7 @@ ENV JAVA_OPTS="\
 -XX:HeapDumpPath=/dump"
 ENV JAVA_DEFAULT_OPTS="\
 -Duser.timezone=America/New_York \
+--add-opens=java.base/java.nio=ALL-UNNAMED \
 -XX:MaxRAMPercentage=50.0 \
 -XX:+UseParallelGC \
 -XX:MinHeapFreeRatio=10 \

@@ -49,6 +49,9 @@ public class DocumentSimulationStatusPreloadTest {
         final List<String> calls = new ArrayList<>();
         List<DocumentSimulationStatus> view;
         RuntimeException viewFailure;
+        RuntimeException batchFailure;
+        DataAccessException oneFailure;
+        Runnable duringOne;
         final Map<KeyValue, SimulationStatus> byKey = new HashMap<>();
 
         @Override
@@ -75,12 +78,21 @@ public class DocumentSimulationStatusPreloadTest {
                 statuses[i] = byKey.get(simKeys[i]);
             }
             calls.add("by key " + keys);
+            if (batchFailure != null) {
+                throw batchFailure;
+            }
             return statuses;
         }
 
         @Override
-        public SimulationStatus getSimulationStatus(KeyValue simulationKey) {
+        public SimulationStatus getSimulationStatus(KeyValue simulationKey) throws DataAccessException {
             calls.add("one " + simulationKey);
+            if (duringOne != null) {
+                duringOne.run();
+            }
+            if (oneFailure != null) {
+                throw oneFailure;
+            }
             return byKey.get(simulationKey);
         }
 
@@ -102,7 +114,15 @@ public class DocumentSimulationStatusPreloadTest {
 
     private final FakeController controller = new FakeController();
 
+    private final java.util.concurrent.atomic.AtomicLong nanos = new java.util.concurrent.atomic.AtomicLong(0);
+
     private ClientDocumentManager documentManager() {
+        ClientDocumentManager dm = newDocumentManager();
+        dm.setNanoClock(nanos::get);
+        return dm;
+    }
+
+    private ClientDocumentManager newDocumentManager() {
         return new ClientDocumentManager(new SessionManager() {
             @Override
             public VCDataManager getVCDataManager() {
@@ -175,6 +195,118 @@ public class DocumentSimulationStatusPreloadTest {
         assertSame(sa, cached(dm, a));
         assertNull(cached(dm, b), "never ran");
         assertEquals(List.of("biomodel 5"), controller.calls, "both answered from the cache");
+    }
+
+    /**
+     * Review of #2390, 2: a key the controller could not read comes back "status unavailable"; it is not cached (the
+     * next look at it reads it again, never "never ran" from the cache), while the keys read are cached.
+     */
+    @Test
+    public void anUnavailableStatusIsNotCachedAndIsReadAgain() throws Exception {
+        SimulationInfo a = sim("101", null);
+        SimulationInfo b = sim("102", null);
+        controller.viewFailure = new RuntimeException("view failed");
+        controller.byKey.put(new KeyValue("101"), SimulationStatus.newStatusUnavailable(new KeyValue("101"), null, "HTTP 503"));
+        controller.byKey.put(new KeyValue("102"), null);
+        ClientDocumentManager dm = documentManager();
+
+        dm.preloadDocumentSimulationStatus(true, DOC, new SimulationInfo[]{a, b}, authoritativeKeys(a, b));
+
+        assertEquals(List.of("biomodel 5", "by key [101, 102]"), controller.calls);
+        assertNull(cached(dm, b), "never ran, cached");
+        controller.byKey.put(new KeyValue("101"), status());
+        // re-review of #2390, 4: the look right after the preload (ClientSimManager.initHash) does not ask again
+        assertTrue(cached(dm, a).isStatusUnavailable(), "still unavailable for a moment");
+        assertEquals(List.of("biomodel 5", "by key [101, 102]"), controller.calls, "not asked again at once");
+        nanos.addAndGet(java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(ClientDocumentManager.UNAVAILABLE_REREAD_MILLIS));
+        SimulationStatus again = cached(dm, a);
+        assertEquals(List.of("biomodel 5", "by key [101, 102]", "one 101"), controller.calls, "then the unavailable key is read again");
+        assertSame(controller.byKey.get(new KeyValue("101")), again);
+    }
+
+    /**
+     * Re-review of #2390, 3: an unavailable status set from the polled path (a followed simulation gone, 404/403) is
+     * not cached: it is answered for a moment, then read again, not shown until the next reconnect.
+     */
+    @Test
+    public void anUnavailablePolledStatusIsReadAgainLater() throws Exception {
+        ClientDocumentManager dm = documentManager();
+        SimulationStatus running = status();
+        controller.byKey.put(new KeyValue("101"), running);
+        dm.setServerSimulationStatus(new VCSimulationIdentifier(new KeyValue("101"), OWNER),
+                SimulationStatus.newStatusUnavailable(new KeyValue("101"), null, "HTTP 404"));
+        assertTrue(cached(dm, "101").isStatusUnavailable());
+        assertEquals(List.of(), controller.calls);
+        nanos.addAndGet(java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(ClientDocumentManager.UNAVAILABLE_REREAD_MILLIS));
+        assertSame(running, cached(dm, "101"), "read again");
+        assertEquals(List.of("one 101"), controller.calls);
+    }
+
+    /**
+     * Re-review of #2390, round 4, 5: a read that fails does not evict a status another thread (the poller) cached
+     * while it was in flight.
+     */
+    @Test
+    public void aFailedReadDoesNotEvictAStatusCachedMeanwhile() throws Exception {
+        ClientDocumentManager dm = documentManager();
+        SimulationStatus fromThePoller = status();
+        controller.duringOne = () -> dm.setServerSimulationStatus(new VCSimulationIdentifier(new KeyValue("101"), OWNER), fromThePoller);
+        controller.oneFailure = new DataAccessException("Reading the status failed: no answer");
+        org.junit.jupiter.api.Assertions.assertThrows(DataAccessException.class, () -> cached(dm, "101"));
+        controller.duringOne = null;
+        controller.oneFailure = null;
+        assertSame(fromThePoller, cached(dm, "101"), "the poller's status stands");
+        assertEquals(List.of("one 101"), controller.calls, "and is not read again");
+    }
+
+    /**
+     * Re-review of #2390, round 4, 4: a batch that fails as a whole (a RuntimeException: a token refresh on the way)
+     * does not fail the document's open; its keys are answered as unavailable for a moment.
+     */
+    @Test
+    public void aBatchThatFailsAsAWholeDoesNotFailTheOpen() throws Exception {
+        SimulationInfo a = sim("101", null);
+        controller.viewFailure = new RuntimeException("view failed");
+        controller.batchFailure = new RuntimeException("failed to refresh accessToken: connect timed out");
+        ClientDocumentManager dm = documentManager();
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(
+                () -> dm.preloadDocumentSimulationStatus(true, DOC, new SimulationInfo[]{a}, authoritativeKeys(a)));
+        assertTrue(cached(dm, a).isStatusUnavailable(), "unavailable, not never ran");
+        assertEquals(List.of("biomodel 5", "by key [101]"), controller.calls, "not read again one by one at once");
+    }
+
+    /**
+     * Re-review of #2390, round 5, 2: a job event for a simulation whose status could not be read a moment ago does not
+     * read it on the event thread (a hung status endpoint would stall the event poll), nor applies itself to the
+     * remembered unavailable status; outside that window the status is read and the event applied, as before.
+     */
+    @Test
+    public void aJobEventDuringTheUnavailableWindowDoesNotReadOnTheEventThread() throws Exception {
+        KeyValue key = new KeyValue("101");
+        controller.byKey.put(key, null);
+        ClientDocumentManager dm = documentManager();
+        controller.oneFailure = new DataAccessException("Reading the status failed: no answer");
+        org.junit.jupiter.api.Assertions.assertThrows(DataAccessException.class, () -> cached(dm, "101"));
+        controller.oneFailure = null;
+        controller.calls.clear();
+
+        dm.updateServerSimulationStatusFromJobEvent(runningEvent(key));
+        assertEquals(List.of(), controller.calls, "no read on the event thread");
+        assertTrue(cached(dm, "101").isStatusUnavailable(), "not applied to the remembered unavailable status");
+
+        nanos.addAndGet(java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(ClientDocumentManager.UNAVAILABLE_REREAD_MILLIS));
+        dm.updateServerSimulationStatusFromJobEvent(runningEvent(key));
+        assertEquals(List.of("one 101"), controller.calls, "after the window: read, then applied");
+        assertTrue(cached(dm, "101").isRunning());
+    }
+
+    private static cbit.rmi.event.SimulationJobStatusEvent runningEvent(KeyValue key) {
+        cbit.vcell.server.SimulationJobStatus job = new cbit.vcell.server.SimulationJobStatus(
+                org.vcell.util.document.VCellServerID.getServerID("REL"), new VCSimulationIdentifier(key, OWNER), 0, new Date(),
+                cbit.vcell.server.SimulationJobStatus.SchedulerStatus.RUNNING, 32,
+                cbit.vcell.solver.server.SimulationMessage.MESSAGE_JOB_RUNNING_UNKNOWN, null, null);
+        return new cbit.rmi.event.SimulationJobStatusEvent(DocumentSimulationStatusPreloadTest.class,
+                cbit.vcell.solver.Simulation.createSimulationID(key), job, null, null, OWNER.getName());
     }
 
     @Test

@@ -124,10 +124,14 @@ Class | Method | HTTP request | Description
 *BioModelResourceApi* | [**getBioModelVCMLWithHttpInfo**](docs/BioModelResourceApi.md#getBioModelVCMLWithHttpInfo) | **GET** /api/v1/bioModel/{bioModelID}/vcml_download | Get the BioModel in VCML format.
 *BioModelResourceApi* | [**saveBioModel**](docs/BioModelResourceApi.md#saveBioModel) | **POST** /api/v1/bioModel | Save&#39;s the given BioModel. Optional parameters of name and simulations to update due to math changes. Returns saved BioModel as VCML.
 *BioModelResourceApi* | [**saveBioModelWithHttpInfo**](docs/BioModelResourceApi.md#saveBioModelWithHttpInfo) | **POST** /api/v1/bioModel | Save&#39;s the given BioModel. Optional parameters of name and simulations to update due to math changes. Returns saved BioModel as VCML.
+*BioModelsApi* | [**getBioModelAccess**](docs/BioModelsApi.md#getBioModelAccess) | **GET** /api/v2/biomodels/{bioModelId}/access | Get who may read a BioModel
+*BioModelsApi* | [**getBioModelAccessWithHttpInfo**](docs/BioModelsApi.md#getBioModelAccessWithHttpInfo) | **GET** /api/v2/biomodels/{bioModelId}/access | Get who may read a BioModel
 *BioModelsApi* | [**getBioModelCurationStatus**](docs/BioModelsApi.md#getBioModelCurationStatus) | **GET** /api/v2/biomodels/{bioModelId}/curation-status | Get a BioModel&#39;s curation state
 *BioModelsApi* | [**getBioModelCurationStatusWithHttpInfo**](docs/BioModelsApi.md#getBioModelCurationStatusWithHttpInfo) | **GET** /api/v2/biomodels/{bioModelId}/curation-status | Get a BioModel&#39;s curation state
 *BioModelsApi* | [**listBioModelGeometries**](docs/BioModelsApi.md#listBioModelGeometries) | **GET** /api/v2/biomodels/{bioModelId}/geometries | List a BioModel&#39;s geometries
 *BioModelsApi* | [**listBioModelGeometriesWithHttpInfo**](docs/BioModelsApi.md#listBioModelGeometriesWithHttpInfo) | **GET** /api/v2/biomodels/{bioModelId}/geometries | List a BioModel&#39;s geometries
+*BioModelsApi* | [**replaceBioModelAccess**](docs/BioModelsApi.md#replaceBioModelAccess) | **PUT** /api/v2/biomodels/{bioModelId}/access | Set who may read a BioModel
+*BioModelsApi* | [**replaceBioModelAccessWithHttpInfo**](docs/BioModelsApi.md#replaceBioModelAccessWithHttpInfo) | **PUT** /api/v2/biomodels/{bioModelId}/access | Set who may read a BioModel
 *BioModelsApi* | [**replaceBioModelCurationStatus**](docs/BioModelsApi.md#replaceBioModelCurationStatus) | **PUT** /api/v2/biomodels/{bioModelId}/curation-status | Set a BioModel&#39;s curation state
 *BioModelsApi* | [**replaceBioModelCurationStatusWithHttpInfo**](docs/BioModelsApi.md#replaceBioModelCurationStatusWithHttpInfo) | **PUT** /api/v2/biomodels/{bioModelId}/curation-status | Set a BioModel&#39;s curation state
 *ExportResourceApi* | [**exportN5**](docs/ExportResourceApi.md#exportN5) | **POST** /api/v1/export/N5 | 
@@ -154,8 +158,12 @@ Class | Method | HTTP request | Description
 *FieldDataResourceApi* | [**getShapeFromIDWithHttpInfo**](docs/FieldDataResourceApi.md#getShapeFromIDWithHttpInfo) | **GET** /api/v1/fieldData/shape/{fieldDataID} | Get the shape of the field data. That is it&#39;s size, origin, extent, times, and data identifiers.
 *FieldDataResourceApi* | [**save**](docs/FieldDataResourceApi.md#save) | **POST** /api/v1/fieldData/save | Take the generated field data, and save it to the server. User may adjust the analyzed file before uploading to edit defaults.
 *FieldDataResourceApi* | [**saveWithHttpInfo**](docs/FieldDataResourceApi.md#saveWithHttpInfo) | **POST** /api/v1/fieldData/save | Take the generated field data, and save it to the server. User may adjust the analyzed file before uploading to edit defaults.
+*GeometriesApi* | [**getGeometryAccess**](docs/GeometriesApi.md#getGeometryAccess) | **GET** /api/v2/geometries/{geometryId}/access | Get who may read a geometry
+*GeometriesApi* | [**getGeometryAccessWithHttpInfo**](docs/GeometriesApi.md#getGeometryAccessWithHttpInfo) | **GET** /api/v2/geometries/{geometryId}/access | Get who may read a geometry
 *GeometriesApi* | [**listGeometryReferencingDocuments**](docs/GeometriesApi.md#listGeometryReferencingDocuments) | **GET** /api/v2/geometries/{geometryId}/referencing-documents | List documents that use a geometry
 *GeometriesApi* | [**listGeometryReferencingDocumentsWithHttpInfo**](docs/GeometriesApi.md#listGeometryReferencingDocumentsWithHttpInfo) | **GET** /api/v2/geometries/{geometryId}/referencing-documents | List documents that use a geometry
+*GeometriesApi* | [**replaceGeometryAccess**](docs/GeometriesApi.md#replaceGeometryAccess) | **PUT** /api/v2/geometries/{geometryId}/access | Set who may read a geometry
+*GeometriesApi* | [**replaceGeometryAccessWithHttpInfo**](docs/GeometriesApi.md#replaceGeometryAccessWithHttpInfo) | **PUT** /api/v2/geometries/{geometryId}/access | Set who may read a geometry
 *GeometryResourceApi* | [**deleteGeometry**](docs/GeometryResourceApi.md#deleteGeometry) | **DELETE** /api/v1/geometry/{id} | 
 *GeometryResourceApi* | [**deleteGeometryWithHttpInfo**](docs/GeometryResourceApi.md#deleteGeometryWithHttpInfo) | **DELETE** /api/v1/geometry/{id} | 
 *GeometryResourceApi* | [**getGeometrySummaries**](docs/GeometryResourceApi.md#getGeometrySummaries) | **GET** /api/v1/geometry/summaries | 
@@ -168,6 +176,10 @@ Class | Method | HTTP request | Description
 *GeometryResourceApi* | [**saveGeometryWithHttpInfo**](docs/GeometryResourceApi.md#saveGeometryWithHttpInfo) | **POST** /api/v1/geometry | 
 *HelloWorldApi* | [**getHelloWorld**](docs/HelloWorldApi.md#getHelloWorld) | **GET** /api/v1/helloworld | Get hello world message.
 *HelloWorldApi* | [**getHelloWorldWithHttpInfo**](docs/HelloWorldApi.md#getHelloWorldWithHttpInfo) | **GET** /api/v1/helloworld | Get hello world message.
+*ImagesApi* | [**getImageAccess**](docs/ImagesApi.md#getImageAccess) | **GET** /api/v2/images/{imageId}/access | Get who may read an image
+*ImagesApi* | [**getImageAccessWithHttpInfo**](docs/ImagesApi.md#getImageAccessWithHttpInfo) | **GET** /api/v2/images/{imageId}/access | Get who may read an image
+*ImagesApi* | [**replaceImageAccess**](docs/ImagesApi.md#replaceImageAccess) | **PUT** /api/v2/images/{imageId}/access | Set who may read an image
+*ImagesApi* | [**replaceImageAccessWithHttpInfo**](docs/ImagesApi.md#replaceImageAccessWithHttpInfo) | **PUT** /api/v2/images/{imageId}/access | Set who may read an image
 *MathModelResourceApi* | [**deleteMathModel**](docs/MathModelResourceApi.md#deleteMathModel) | **DELETE** /api/v1/mathModel/{id} | 
 *MathModelResourceApi* | [**deleteMathModelWithHttpInfo**](docs/MathModelResourceApi.md#deleteMathModelWithHttpInfo) | **DELETE** /api/v1/mathModel/{id} | 
 *MathModelResourceApi* | [**getSummaries**](docs/MathModelResourceApi.md#getSummaries) | **GET** /api/v1/mathModel/summaries | 
@@ -178,10 +190,14 @@ Class | Method | HTTP request | Description
 *MathModelResourceApi* | [**getVCMLWithHttpInfo**](docs/MathModelResourceApi.md#getVCMLWithHttpInfo) | **GET** /api/v1/mathModel/{id} | 
 *MathModelResourceApi* | [**saveMathModel**](docs/MathModelResourceApi.md#saveMathModel) | **POST** /api/v1/mathModel | 
 *MathModelResourceApi* | [**saveMathModelWithHttpInfo**](docs/MathModelResourceApi.md#saveMathModelWithHttpInfo) | **POST** /api/v1/mathModel | 
+*MathModelsApi* | [**getMathModelAccess**](docs/MathModelsApi.md#getMathModelAccess) | **GET** /api/v2/mathmodels/{mathModelId}/access | Get who may read a MathModel
+*MathModelsApi* | [**getMathModelAccessWithHttpInfo**](docs/MathModelsApi.md#getMathModelAccessWithHttpInfo) | **GET** /api/v2/mathmodels/{mathModelId}/access | Get who may read a MathModel
 *MathModelsApi* | [**getMathModelCurationStatus**](docs/MathModelsApi.md#getMathModelCurationStatus) | **GET** /api/v2/mathmodels/{mathModelId}/curation-status | Get a MathModel&#39;s curation state
 *MathModelsApi* | [**getMathModelCurationStatusWithHttpInfo**](docs/MathModelsApi.md#getMathModelCurationStatusWithHttpInfo) | **GET** /api/v2/mathmodels/{mathModelId}/curation-status | Get a MathModel&#39;s curation state
 *MathModelsApi* | [**listMathModelGeometries**](docs/MathModelsApi.md#listMathModelGeometries) | **GET** /api/v2/mathmodels/{mathModelId}/geometries | List a MathModel&#39;s geometries
 *MathModelsApi* | [**listMathModelGeometriesWithHttpInfo**](docs/MathModelsApi.md#listMathModelGeometriesWithHttpInfo) | **GET** /api/v2/mathmodels/{mathModelId}/geometries | List a MathModel&#39;s geometries
+*MathModelsApi* | [**replaceMathModelAccess**](docs/MathModelsApi.md#replaceMathModelAccess) | **PUT** /api/v2/mathmodels/{mathModelId}/access | Set who may read a MathModel
+*MathModelsApi* | [**replaceMathModelAccessWithHttpInfo**](docs/MathModelsApi.md#replaceMathModelAccessWithHttpInfo) | **PUT** /api/v2/mathmodels/{mathModelId}/access | Set who may read a MathModel
 *MathModelsApi* | [**replaceMathModelCurationStatus**](docs/MathModelsApi.md#replaceMathModelCurationStatus) | **PUT** /api/v2/mathmodels/{mathModelId}/curation-status | Set a MathModel&#39;s curation state
 *MathModelsApi* | [**replaceMathModelCurationStatusWithHttpInfo**](docs/MathModelsApi.md#replaceMathModelCurationStatusWithHttpInfo) | **PUT** /api/v2/mathmodels/{mathModelId}/curation-status | Set a MathModel&#39;s curation state
 *OptimizationResourceApi* | [**getOptimizationStatus**](docs/OptimizationResourceApi.md#getOptimizationStatus) | **GET** /api/v1/optimization/{optId} | Get status, progress, or results of an optimization job
@@ -208,6 +224,8 @@ Class | Method | HTTP request | Description
 *ServerApi* | [**getAnnouncementWithHttpInfo**](docs/ServerApi.md#getAnnouncementWithHttpInfo) | **GET** /api/v2/announcement | Get the announcement
 *ServerApi* | [**getCapabilities**](docs/ServerApi.md#getCapabilities) | **GET** /api/v2/capabilities | Get the server&#39;s capabilities
 *ServerApi* | [**getCapabilitiesWithHttpInfo**](docs/ServerApi.md#getCapabilitiesWithHttpInfo) | **GET** /api/v2/capabilities | Get the server&#39;s capabilities
+*ServerApi* | [**getVersion**](docs/ServerApi.md#getVersion) | **GET** /api/v2/version | Get the server&#39;s version and the supported client versions
+*ServerApi* | [**getVersionWithHttpInfo**](docs/ServerApi.md#getVersionWithHttpInfo) | **GET** /api/v2/version | Get the server&#39;s version and the supported client versions
 *SimulationDataApi* | [**getDatasetInfo**](docs/SimulationDataApi.md#getDatasetInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info | Get the metadata of one job&#39;s results
 *SimulationDataApi* | [**getDatasetInfoWithHttpInfo**](docs/SimulationDataApi.md#getDatasetInfoWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info | Get the metadata of one job&#39;s results
 *SimulationResourceApi* | [**getSimulationStatus**](docs/SimulationResourceApi.md#getSimulationStatus) | **GET** /api/v1/Simulation/{simID}/simulationStatus | Get the status of simulation running

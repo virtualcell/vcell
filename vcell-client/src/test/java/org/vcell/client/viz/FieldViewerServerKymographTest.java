@@ -1,5 +1,7 @@
 package org.vcell.client.viz;
 
+import org.vcell.vis.sampling.FvLineSampler;
+
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -30,7 +32,6 @@ import java.io.File;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -74,7 +75,7 @@ public class FieldViewerServerKymographTest {
 
 	private HttpResponse<String> send(String sim, String query) throws Exception {
 		return HttpClient.newHttpClient().send(
-				HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/kymograph?sim=" + sim + "&job=0" + query)).build(),
+				ViewerRequests.newBuilder(URI.create("http://127.0.0.1:" + port + "/kymograph?sim=" + sim + "&job=0" + query)).build(),
 				HttpResponse.BodyHandlers.ofString());
 	}
 
@@ -257,7 +258,7 @@ public class FieldViewerServerKymographTest {
 		double[] points = doubles(masked.getAsJsonObject("samples").getAsJsonArray("points"));
 		pts.append(points[0]).append(',').append(points[1]).append(',').append(points[2]).append("%3B")
 				.append(points[3 * 8]).append(',').append(points[3 * 8 + 1]).append(',').append(points[3 * 8 + 2]);
-		JsonArray ts = JsonParser.parseString(HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(
+		JsonArray ts = JsonParser.parseString(HttpClient.newHttpClient().send(ViewerRequests.newBuilder(URI.create(
 				"http://127.0.0.1:" + port + "/timeseries?sim=" + SIM_3D + "&job=0&domain=subdomain0&var=s0" + pts)).build(),
 				HttpResponse.BodyHandlers.ofString()).body()).getAsJsonObject().getAsJsonArray("series");
 		Assertions.assertEquals(cells[0], ts.get(0).getAsJsonObject().get("cell").getAsInt());
@@ -309,7 +310,7 @@ public class FieldViewerServerKymographTest {
 			Assertions.assertEquals(in[i], inDomain.get(i).getAsBoolean());
 			pts.append(i > 0 ? ";" : "").append(points[3 * i]).append(',').append(points[3 * i + 1]).append(',').append(points[3 * i + 2]);
 		}
-		JsonObject ts = JsonParser.parseString(HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(
+		JsonObject ts = JsonParser.parseString(HttpClient.newHttpClient().send(ViewerRequests.newBuilder(URI.create(
 				"http://127.0.0.1:" + port + "/timeseries?sim=" + SIM_3D + "&job=0&domain=subdomain0&var=s0"
 						+ pts.toString().replace(";", "%3B"))).build(), HttpResponse.BodyHandlers.ofString()).body()).getAsJsonObject();
 		JsonArray rows = k.getAsJsonArray("values");

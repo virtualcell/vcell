@@ -396,6 +396,7 @@ class AdminApi:
             '400': "Problem",
             '401': "Problem",
             '403': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -508,6 +509,7 @@ class AdminApi:
             '400': "Problem",
             '401': "Problem",
             '403': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -620,6 +622,7 @@ class AdminApi:
             '400': "Problem",
             '401': "Problem",
             '403': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -823,6 +826,7 @@ class AdminApi:
             '401': "Problem",
             '403': "Problem",
             '415': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -896,6 +900,7 @@ class AdminApi:
             '401': "Problem",
             '403': "Problem",
             '415': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -969,6 +974,7 @@ class AdminApi:
             '401': "Problem",
             '403': "Problem",
             '415': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }

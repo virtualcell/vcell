@@ -54,6 +54,8 @@ public class RequestManagerAdapter implements RequestManager {
 	@Override
 	public void curateDocument(VCDocumentInfo vcDocInfo, int curateType, TopLevelWindowManager requester) {}
 	@Override
+	public void showPublicationWorkflow(VCDocumentInfo vcDocInfo, TopLevelWindowManager requester) {}
+	@Override
 	public void deleteDocument(VCDocumentInfo documentInfo,TopLevelWindowManager requester) {}
 	@Override
 	public void deleteDocument(VCDocumentInfo documentInfo,TopLevelWindowManager requester,boolean bDontAsk) {}

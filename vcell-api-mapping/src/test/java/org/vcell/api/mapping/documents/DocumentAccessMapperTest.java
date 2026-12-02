@@ -9,12 +9,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.vcell.api.dto.documents.AccessVisibility;
 import org.vcell.api.dto.documents.DocumentAccess;
 import org.vcell.api.dto.documents.SharedUser;
+import org.vcell.api.dto.problem.FieldError;
 import org.vcell.util.document.GroupAccess;
 import org.vcell.util.document.GroupAccessAll;
 import org.vcell.util.document.GroupAccessNone;
@@ -151,6 +153,84 @@ public class DocumentAccessMapperTest {
         assertEquals(List.of("bob", "alice"), DocumentAccessMapper.memberNames(new DocumentAccess(AccessVisibility.SHARED,
                 List.of(new SharedUser(null, "bob"), new SharedUser(null, "alice")))));
         assertEquals(List.of(), DocumentAccessMapper.memberNames(new DocumentAccess(AccessVisibility.SHARED, null)));
+    }
+
+    // ------------------------------------------------------------------ request validation (design §2.4)
+
+    private static List<String> codes(List<FieldError> errors) {
+        return errors.stream().map(e -> e.field() + ":" + e.code()).toList();
+    }
+
+    private static DocumentAccess shared(SharedUser... users) {
+        return new DocumentAccess(AccessVisibility.SHARED, List.of(users));
+    }
+
+    @Test
+    public void theShapeOfAReplaceIsValidated() {
+        assertEquals(List.of("visibility:required"), codes(DocumentAccessMapper.validateRequest(null)));
+        assertEquals(List.of("visibility:required"), codes(DocumentAccessMapper.validateRequest(new DocumentAccess(null, null))));
+        assertEquals(List.of("visibility:invalid-value"),
+                codes(DocumentAccessMapper.validateRequest(new DocumentAccess(AccessVisibility.UNKNOWN, null))));
+        assertEquals(List.of("sharedWith:members-not-allowed"), codes(DocumentAccessMapper.validateRequest(
+                new DocumentAccess(AccessVisibility.PRIVATE, List.of(new SharedUser(null, "bob"))))));
+        assertEquals(List.of("sharedWith:members-not-allowed"), codes(DocumentAccessMapper.validateRequest(
+                new DocumentAccess(AccessVisibility.PUBLIC, List.of(new SharedUser(null, "bob"))))));
+        assertEquals(List.of("sharedWith:members-required"), codes(DocumentAccessMapper.validateRequest(shared())));
+        assertEquals(List.of("sharedWith:members-required"),
+                codes(DocumentAccessMapper.validateRequest(new DocumentAccess(AccessVisibility.SHARED, null))));
+        assertEquals(List.of("sharedWith[1].userName:required", "sharedWith[2].userName:required"),
+                codes(DocumentAccessMapper.validateRequest(shared(new SharedUser(null, "bob"), new SharedUser("7", null),
+                        new SharedUser(null, " ")))));
+
+        assertEquals(List.of(), DocumentAccessMapper.validateRequest(new DocumentAccess(AccessVisibility.PRIVATE, null)));
+        assertEquals(List.of(), DocumentAccessMapper.validateRequest(new DocumentAccess(AccessVisibility.PUBLIC, List.of())));
+        assertEquals(List.of(), DocumentAccessMapper.validateRequest(shared(new SharedUser(null, "bob"))));
+    }
+
+    @Test
+    public void moreThanTheLimitIsTooLarge() {
+        SharedUser[] max = new SharedUser[DocumentAccess.MAX_SHARED_WITH];
+        Arrays.fill(max, new SharedUser(null, "bob"));
+        SharedUser[] over = new SharedUser[DocumentAccess.MAX_SHARED_WITH + 1];
+        Arrays.fill(over, new SharedUser(null, "bob"));
+        assertEquals(false, DocumentAccessMapper.isTooLarge(shared(max)));
+        assertEquals(true, DocumentAccessMapper.isTooLarge(shared(over)));
+        assertEquals(false, DocumentAccessMapper.isTooLarge(new DocumentAccess(AccessVisibility.PRIVATE, null)));
+    }
+
+    @Test
+    public void membersAreValidatedAgainstTheAccountsFound() {
+        Map<String, User> found = Map.of("bob", BOB, "Carol", CAROL, "alice", ALICE);
+        KeyValue owner = ALICE.getID();
+
+        assertEquals(List.of(), DocumentAccessMapper.validateMembers(
+                shared(new SharedUser(null, "bob"), new SharedUser("103", "Carol")), found, owner));
+        assertEquals(List.of("sharedWith[1].userName:unknown-user"), codes(DocumentAccessMapper.validateMembers(
+                shared(new SharedUser(null, "bob"), new SharedUser(null, "nobody")), found, owner)));
+        // names are matched exactly, as RPC's groupAddUser looks them up
+        assertEquals(List.of("sharedWith[0].userName:unknown-user"), codes(DocumentAccessMapper.validateMembers(
+                shared(new SharedUser(null, "carol")), found, owner)));
+        assertEquals(List.of("sharedWith[0].userName:owner-in-list"), codes(DocumentAccessMapper.validateMembers(
+                shared(new SharedUser(null, "alice")), found, owner)));
+        assertEquals(List.of("sharedWith[2].userName:duplicate-user"), codes(DocumentAccessMapper.validateMembers(
+                shared(new SharedUser(null, "bob"), new SharedUser(null, "Carol"), new SharedUser("102", "bob")), found, owner)));
+        assertEquals(List.of("sharedWith[0].userId:user-id-mismatch"), codes(DocumentAccessMapper.validateMembers(
+                shared(new SharedUser("103", "bob")), found, owner)));
+        // every error is reported, not only the first
+        assertEquals(List.of("sharedWith[0].userName:unknown-user", "sharedWith[1].userName:owner-in-list",
+                        "sharedWith[2].userId:user-id-mismatch", "sharedWith[3].userName:duplicate-user"),
+                codes(DocumentAccessMapper.validateMembers(shared(new SharedUser(null, "nobody"), new SharedUser(null, "alice"),
+                        new SharedUser("1", "bob"), new SharedUser(null, "bob")), found, owner)));
+    }
+
+    @Test
+    public void resolvedMembersAreTheAccountsFoundInTheRequestsOrder() {
+        Map<String, User> found = Map.of("bob", BOB, "Carol", CAROL);
+        assertEquals(List.of(CAROL, BOB), DocumentAccessMapper.resolvedMembers(
+                shared(new SharedUser(null, "Carol"), new SharedUser("102", "bob")), found));
+        assertEquals(List.of(), DocumentAccessMapper.resolvedMembers(new DocumentAccess(AccessVisibility.PUBLIC, null), found));
+        assertThrows(IllegalArgumentException.class, () -> DocumentAccessMapper.resolvedMembers(
+                shared(new SharedUser(null, "nobody")), found));
     }
 
     private static List<String> sortedNames(User[] users) {

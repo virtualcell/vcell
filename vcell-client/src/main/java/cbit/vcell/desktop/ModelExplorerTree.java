@@ -118,9 +118,12 @@ public final class ModelExplorerTree {
 		}
 	}
 
-	/** What the tree is built from. */
+	/**
+	 * What the tree is built from. {@code signedIn}: a VCell user is signed in (the session's, never a name), so the
+	 * user's own folders are listed; a session that is not signed in has none.
+	 */
 	public record Input(Collection<? extends VCDocumentInfo> models, Collection<? extends VCDocumentInfo> geometries, User user,
-			String searchText, SearchOptions options, List<BioModelsNetModelInfo> bioModelsDatabase, Date now) {}
+			boolean signedIn, String searchText, SearchOptions options, List<BioModelsNetModelInfo> bioModelsDatabase, Date now) {}
 
 	private static final Set<String> TUTORIAL_OWNERS = Set.of(
 			VCDocumentDbTreeModel.USER_tutorial, VCDocumentDbTreeModel.USER_tutorial610, VCDocumentDbTreeModel.USER_tutorial611);
@@ -132,9 +135,9 @@ public final class ModelExplorerTree {
 		DefaultMutableTreeNode root = new DefaultMutableTreeNode("Model Explorer");
 		List<VCDocumentInfo> found = ModelExplorerTree.found(input.models(), input);
 		User user = input.user();
-		boolean guest = null == user || User.isGuest(user.getName());
+		boolean ownFolders = null != user && input.signedIn(); // not signed in: no folders of one's own
 
-		if (!guest) {
+		if (ownFolders) {
 			root.add(ModelExplorerTree.modelsFolder(Section.MY_MODELS, found.stream().filter(info -> ModelExplorerTree.isMine(info, user)).toList(), input));
 			root.add(ModelExplorerTree.byOwnerFolder(Section.SHARED, found.stream()
 					.filter(info -> !ModelExplorerTree.isMine(info, user) && ModelExplorerTree.isShared(info)).toList(), input));
@@ -165,12 +168,12 @@ public final class ModelExplorerTree {
 
 		List<VCDocumentInfo> geometries = ModelExplorerTree.found(input.geometries(), input);
 		DefaultMutableTreeNode geometryFolder = ModelExplorerTree.folder(Section.GEOMETRIES);
-		List<VCDocumentInfo> myGeometries = guest ? List.of() : geometries.stream().filter(info -> ModelExplorerTree.isMine(info, user)).toList();
-		List<VCDocumentInfo> sharedGeometries = guest ? List.of() : geometries.stream()
+		List<VCDocumentInfo> myGeometries = !ownFolders ? List.of() : geometries.stream().filter(info -> ModelExplorerTree.isMine(info, user)).toList();
+		List<VCDocumentInfo> sharedGeometries = !ownFolders ? List.of() : geometries.stream()
 				.filter(info -> !ModelExplorerTree.isMine(info, user) && ModelExplorerTree.isShared(info)).toList();
 		List<VCDocumentInfo> publicGeometries = geometries.stream()
 				.filter(info -> !ModelExplorerTree.isMine(info, user) && ModelExplorerTree.isPublic(info)).toList();
-		if (!guest) {
+		if (ownFolders) {
 			geometryFolder.add(ModelExplorerTree.modelsFolder(Section.MY_GEOMETRIES, myGeometries, input));
 			geometryFolder.add(ModelExplorerTree.byOwnerFolder(Section.SHARED_GEOMETRIES, sharedGeometries, input));
 		}

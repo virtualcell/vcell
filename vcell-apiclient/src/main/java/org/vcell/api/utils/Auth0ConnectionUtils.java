@@ -37,21 +37,35 @@ public final class Auth0ConnectionUtils {
         return vcellApiClient.isVCellIdentityMapped();
     }
 
-    public void auth0SignIn(boolean isGuest) throws ApiException {
-        this.auth0SignIn(isGuest, false);
+    public void auth0SignIn(boolean withoutSigningIn) throws ApiException {
+        this.auth0SignIn(withoutSigningIn, false);
     }
 
-    /** As {@link #auth0SignIn(boolean)}, but signing up first, in the browser, if {@code signUp} (not for a guest). */
-    public void auth0SignIn(boolean isGuest, boolean signUp) throws ApiException {
+    /**
+     * Signs in through the browser (signing up first, on Auth0's sign-up screen, if {@code signUp}); or, if
+     * {@code withoutSigningIn}, builds the REST client with no credentials, for a session that is not signed in
+     * (docs/api-v2-anonymous-access-design.md §4.2), which sends no token on any request.
+     */
+    public void auth0SignIn(boolean withoutSigningIn, boolean signUp) throws ApiException {
         try{
             boolean bIgnoreHostMismatch = PropertyLoader.getBooleanProperty(PropertyLoader.sslIgnoreHostMismatch, false);
             boolean bIgnoreCertProblems = PropertyLoader.getBooleanProperty(PropertyLoader.sslIgnoreCertProblems, false);
             boolean ignoreSSLCertProblems = bIgnoreCertProblems || bIgnoreHostMismatch;
-            if (!isGuest) vcellApiClient.authenticate(ignoreSSLCertProblems, signUp);
-            else vcellApiClient.createDefaultQuarkusClient(ignoreSSLCertProblems);
+            if (!withoutSigningIn) vcellApiClient.authenticate(ignoreSSLCertProblems, signUp);
+            else vcellApiClient.createNotSignedInClient(ignoreSSLCertProblems);
         } catch (ApiException | URISyntaxException | IOException | ParseException e){
             throw new RuntimeException(e);
         }
+    }
+
+    /** The browser sign-in's VCell identity is confirmed: it becomes the session's ({@link VCellApiClient#commitSignIn}). */
+    public void commitSignIn() {
+        vcellApiClient.commitSignIn();
+    }
+
+    /** The sign-in did not complete: the session's client stays as it was ({@link VCellApiClient#abandonSignIn}). */
+    public void abandonSignIn() {
+        vcellApiClient.abandonSignIn();
     }
 
     public String getAuth0MappedUser() throws ApiException {

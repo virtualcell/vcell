@@ -3,6 +3,7 @@ package org.vcell.restq.v2.data;
 import cbit.vcell.simdata.DataIdentifier;
 import cbit.vcell.solver.AnnotatedFunction;
 import cbit.vcell.solver.VCSimulationDataIdentifier;
+import cbit.vcell.solvers.CartesianMesh;
 import org.vcell.api.dto.data.ResultsFormat;
 import org.vcell.util.DataAccessException;
 
@@ -33,6 +34,41 @@ public interface DatasetStorage {
 
     /** The metadata of the dataset's stored results, as D1, D2 (D24), D3, D14 and D25's existence answer it. */
     StoredMetadata read(VCSimulationDataIdentifier id) throws DataAccessException;
+
+    // ------------------------------------------------------------------ fields (docs/api-v2-field-values-mesh-design.md, step 4)
+
+    /**
+     * The dataset's mesh, as the data service holds it: the object its {@code Cachetable} keeps, shared by every request
+     * for the dataset. <b>Never change it</b>, and read it only through {@code CartesianMeshFactory} and the mappers,
+     * which never inflate a mesh that has its fields (design row 3 (a)): {@code getMembraneElements} and
+     * {@code getContourElements} inflate whenever their field is null and so replace the fields other threads read.
+     */
+    default CartesianMesh mesh(VCSimulationDataIdentifier id) throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no meshes");
+    }
+
+    /**
+     * The storage part of one saved time's version (design §5.2), from {@code stat}s only: the length and modification
+     * time of the file the {@code .log} names for {@code time} and of the zip holding it, and of {@code .functions}
+     * when {@code function}. A run that saves a later time does not change it, unless that time goes into the same zip.
+     *
+     * @throws DataAccessException the results have no data at exactly this time
+     */
+    default String timeFingerprint(VCSimulationDataIdentifier id, double time, boolean function) throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no fields");
+    }
+
+    /**
+     * The values of {@code variable} at {@code time}, read from storage into an array of the caller's own, never one a
+     * cache shares: a stored variable's block exactly as stored (a Chombo block keeps its sentinel, design row 3 (b)),
+     * a stored function evaluated from its arguments' blocks.
+     *
+     * @param function whether {@code variable} is one of the functions stored with the results
+     */
+    default double[] readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
+            throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no fields");
+    }
 
     /** What {@link #read} found, in domain types; mapped to the wire by {@code DatasetInfoMapper}. */
     final class StoredMetadata {

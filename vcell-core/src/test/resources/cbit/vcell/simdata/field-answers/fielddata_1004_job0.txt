@@ -1,0 +1,64 @@
+
+### D5 getMesh, fresh cache
+== D5 getMesh
+class CartesianMesh
+dimension: 2
+size: 24 16 1
+origin: 0.0 0.0 0.0
+extent: 12.0 8.0 1.0
+volume elements: 384
+membrane elements: 0
+volume regions: 0
+membrane regions: 0
+contour elements: 0
+region tables: 
+  VolumeRegionsMapSubvolume {
+  0
+  // VolRegID SubvolID Volume
+  }
+  MembraneRegionsMapVolumeRegion {
+  0
+  //MemRegID VolReg0 VolReg1 Surface
+  }
+mesh text sha256: f17517a590f6f40c915e778e26350371abd6fad8300abc85f88511c77e6498b2
+volume element region sha256 (int32): 80422bc3d307b4a25bdafcc84ac7fb01cb55a09810e8b0f37bb12e0edb5c48ca
+volume element subvolume sha256 (int32): ! RuntimeException: Volume Region 0 not found!
+membrane inside/outside/region/n0-n3 sha256 (int32): 0 elements e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+membrane area/normal/centroid sha256 (float64): e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+
+### D15 getSimDataBlock, empty OutputContext, fresh cache
+== D2 getDataSetTimes
+2 times
+== D1 getDataIdentifiers
+2 identifiers
+== D19 getDataSetMetadata (post-processing names)
+! DataAccessException: Datasetcontrollerimpl.doDataOperation error: Failed to open file '<root>/primary/schaff/SimID_1004_0_.hdf5' . Is it a HDF5 file?
+== D15 ch0 @ 0.0
+Volume n=384 nan=0 inf=0 first=0.0 last=-0.4575358937753198 sha256=b692f5e5716d7433b02a99231de24b65ee26040a49c550d4963609b1ae8ba08d
+== D15 ch1 @ 0.0
+Volume n=384 nan=0 inf=0 first=0.125 last=-0.7900717875506396 sha256=74cc8cd24ba1cf90f8794dd5d7ccc9061047d10a57398b42a4d8a355a6a4b356
+== D15 ch0 @ 1.0
+Volume n=384 nan=0 inf=0 first=0.8414709848078965 last=-0.9954362533063772 sha256=3d4db2598544172d99c7ad530a74652dd7b44b8f2fe9ee29e32ab2dd5e15a5ea
+== D15 ch1 @ 1.0
+Volume n=384 nan=0 inf=0 first=1.807941969615793 last=-1.8658725066127544 sha256=9f0ea61d467ff3826fddb3ed19f66ab3ae473e249f883b52b87d13711572aca2
+== D15 ch0 @ 1.0000000000000002 (one ulp after the last saved time)
+! DataAccessException: data at time=1.0000000000000002 not found
+
+### D15 getSimDataBlock, OutputContext with one desktop function, fresh cache
+function desktopOutputFunction = ((2.0 * ch0) + t) on null
+== D15 desktopOutputFunction @ 1.0
+Volume n=384 nan=0 inf=0 first=2.682941969615793 last=-0.9908725066127544 sha256=5bee0d0e3b7734961dc841d0c97365cc74823366a369a05474a66b1859f9df43
+
+### D13 getParticleDataBlock, fresh cache
+== D14 getParticleDataExists
+false
+== D13 @ 0.0
+! DataAccessException: particle data doesn't exist for time = 0.0
+== D13 @ 1.0
+! DataAccessException: particle data doesn't exist for time = 1.0
+
+### D23, D21, D22 (VTU), fresh cache, vcell.primarySimdatadir.internal = <root>/primary, vcell.vtk.pythonDir = pythonVtk
+== D23 getVtuVarInfos
+! DataAccessException: cannot process vtk, vcDataId not VCSimulationDataIdentifier
+== D21 getEmptyVtuMeshFiles (time index 0)
+! DataAccessException: cannot process vtk, vcDataId not VCSimulationDataIdentifier

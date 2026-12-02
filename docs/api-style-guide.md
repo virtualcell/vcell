@@ -151,7 +151,7 @@ and generated Java models are verbose, mutable and churn with generator upgrades
 | Module | Java package | Contents | May depend on |
 |---|---|---|---|
 | **`vcell-api-dto`** | `org.vcell.api.dto` (sub-packages per resource family) | Java records only: the request and response bodies of every `/api/v2` endpoint | Jackson and MicroProfile OpenAPI **annotations** only. No VCell module. |
-| **`vcell-api-mapping`** | `org.vcell.api.mapping` | Mappers between DTOs and VCell domain objects, in both directions | `vcell-api-dto` and the domain modules (vcell-core, …) |
+| **`vcell-api-mapping`** | `org.vcell.api.mapping` | Mappers between DTOs and VCell domain objects, in both directions; and the **wire encoders** every server of the API shares (the JSON settings `WireJson`, the Arrow stream encoder `ArrowStream`), so vcell-rest and the desktop's local viewer server write identical bytes ([`api-v2-hosted-viewer-design.md`](api-v2-hosted-viewer-design.md) §6.1). No JAX-RS: each server adapts an encoder to its own HTTP layer | `vcell-api-dto`, the domain modules (vcell-core, …), Jackson and Apache Arrow |
 
 Rules:
 
@@ -332,7 +332,13 @@ Spikes: `tools/api-spikes/java-client/` (now 20 checks), `tools/api-spikes/pytho
 4. **TypeScript client:** `Float64` is mapped (import mapping) onto a hand-written type
    `number | "NaN" | "Infinity" | "-Infinity"` with a `toNumber()` helper. _Verified in the pilot._
 5. **If Arrow is chosen:** Arrow Java needs `--add-opens=java.base/java.nio=ALL-UNNAMED` on the JVM
-   (server and desktop launcher).
+   (server and desktop launcher). _Arrow was chosen (field values design FM-1); the option is in the rest image's
+   `JAVA_DEFAULT_OPTS`, the install4j launchers, `vcell.sh`, the debug-bridge launcher, and the surefire configuration of
+   vcell-api-mapping and vcell-rest (field values design step 2)._ **Every Arrow stream declares its row count**
+   (`vcell.rowCount` in the schema metadata), **and every reader checks it** (Java: `ArrowStream.read` in
+   vcell-api-mapping; pyvcell and TypeScript: sum the batches' rows and compare), because Arrow readers take a clean end
+   of input at a batch boundary for the end of the stream, so a response cut short by a proxy would otherwise read as
+   complete (field values design §2.3).
 6. **Byte order:** IEEE-754 fixes the bit layout of a value, not byte order, so the binary format must
    record it (§2.4): Arrow records it in the stream's schema (`endianness`), Zarr in the array's
    `dtype` (`<f8`). Servers write little-endian. Every platform VCell supports is little-endian; big-endian clients are still handled
@@ -407,10 +413,10 @@ because the desktop now compiles against those records.
 
 | Rule | Tool | Where it runs |
 |---|---|---|
-| §1.1 nouns not verbs; §1.2 no `GET` body; §1.3 discriminated `oneOf`, mode-flag review; §2.1 named DTO schemas; §3.1 documented 401/404; operationId casing | **Spectral** with `tools/spectral/vcell-api.spectral.yaml` | Fast lane, on `tools/openapi.yaml` |
+| §1.1 nouns not verbs; §1.2 no `GET` body; §1.3 discriminated `oneOf`, mode-flag review; §2.1 named DTO schemas; §2.4 an Arrow response also offers JSON and is declared `type: string, format: binary`; §3.1 documented 401/404; operationId casing | **Spectral** with `tools/spectral/vcell-api.spectral.yaml` | Fast lane, on `tools/openapi.yaml` |
 | D-15 compatibility (no silent breaking change, including when restyling existing endpoints) | **oasdiff**: PR spec vs master spec; a breaking change needs an explicit label | Fast lane |
 | §3.1.4 responses match the spec | **swagger-request-validator** (RestAssured filter) in the HTTP tests; **Schemathesis** (spec-driven generated requests) against a test deployment | Quarkus tests; nightly |
-| §2.1 `vcell-api-dto` has no domain dependency; resources return only DTOs; no records in vcell-rest; mappers only in `vcell-api-mapping` | **ArchUnit** tests, and **Maven Enforcer** `bannedDependencies` | Fast lane |
+| §2.1 `vcell-api-dto` has no domain dependency; resources return only DTOs; no records in vcell-rest; mappers and wire encoders only in `vcell-api-mapping`, which has no JAX-RS (`ArrowStreamTest` checks JAX-RS is not on its classpath; `ApiV2ArchitectureTest` that vcell-rest does not write Arrow streams itself) | **ArchUnit** tests, and **Maven Enforcer** `bannedDependencies` | Fast lane |
 | Java compatibility of `vcell-api-dto` for the desktop | **japicmp** (or Revapi) against the previous release | Fast lane |
 | SQL built by concatenation, reflective dispatch on caller input, other VCell-specific bans | **Semgrep** (VCell rules in the repo) and **SpotBugs + FindSecBugs**; **CodeQL** already runs | Fast lane (Semgrep), CI-full (SpotBugs) |
 | Compile-time bug patterns, nullness | **Error Prone** (+ **NullAway** in new modules) | build |
@@ -571,17 +577,25 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
   API versions and optional capabilities the server offers, so a new client can fall back against an
   older server (prod lags master). _Built:_ `GET /api/v2/capabilities` (plan D-16) answers the server
   version, the API areas served and the feature groups offered; a group of v2 endpoints adds its identifier
-  there when it is complete.
+  there when it is complete. _Decided 2026-12-02 (plan D-25):_ **the desktop does not use it and has no RPC
+  fallback.** Its installers ship in lockstep with the server version, so it never meets an older server; it never
+  retries a failed v2 call over RPC (transport errors, `5xx`, `401`; every session), and it uses v2 for every feature
+  that has a v2 endpoint. RPC stays only for features with no v2 endpoint yet, as their only path. Clients that
+  release independently of the server, such as pyvcell, and the hosted viewer use this endpoint. _Decided 2026-12-03
+  (plan D-16, decision C):_ the desktop reads `GET /api/v2/version` instead of `/api/v0/swversion` (built): the server's
+  version and the site's minimum and current desktop versions; below the minimum the desktop must update, and its
+  `/api/v2` requests get `426 client-too-old` (§9.2).
 - **Feature-group identifiers** are `<domain>.<feature>`, lower case, words joined by hyphens. `<domain>` names the
   part of the API the group belongs to: the resource family (the first path segment after `/api/v2/`) when all the
   group's endpoints are under one family (`users.preferences`: `/api/v2/users/me/preferences`; `simulations.runs`:
   `/api/v2/simulations/{simulationId}/runs`), or `documents` when they span the document families (`biomodels`,
   `mathmodels`, `geometries`, `images`, `field-data`). Groups of the `data` area are `data.<feature>`, where the feature
   names what the group serves (`data.dataset-info`: `/api/v2/data/simulations/…/info`). The names stay as served
-  (lead architect, 2026-12-01). _Listed by `/api/v2/capabilities` on master (2026-12-01):_ `users.preferences`,
-  `simulations.runs`, `documents.curation`, `documents.references`, `documents.geometries` and `data.dataset-info`
-  (8.3.7.03 on dev lists the first three; 8.3.7.04 carries the other three). The planned `documents.access` (database-families step 3) and `data.field-data-info` (dataset-metadata step 8)
-  follow the same pattern.
+  (lead architect, 2026-12-01). _Listed by `/api/v2/capabilities` on master (2026-12-02):_ `users.preferences`,
+  `simulations.runs`, `documents.curation`, `documents.references`, `documents.geometries`, `data.dataset-info` and
+  `documents.access` (8.3.7.03 on dev lists the first three; 8.3.7.04 adds the next three; 8.3.7.05 adds
+  `documents.access`). The planned `data.field-data-info` (dataset-metadata step 8) and `data.mesh`,
+  `data.field-values` and `data.particles` (field values and mesh design FM-17) follow the same pattern.
 
 ## 7. Observability
 
@@ -770,6 +784,7 @@ The full internal detail (exception, stack trace, cause) goes to the server log 
 | `410` | Gone: an event-log cursor older than the log's retention (`cursor-expired`). The client re-reads the resources it follows and continues from the head cursor the problem carries (extension member `cursor`). A malformed cursor is `400`. (Added 2026-11-30, run-control design P5-9.) |
 | `412` | Precondition failed (`If-Match` with a stale ETag). |
 | `413` | Request or result over the size limits (D-10). |
+| `426` | A VCell desktop below the site's minimum client version (`client-too-old`; plan D-16, decision C). Answered by a filter in front of every `/api/v2` endpoint but `GET /api/v2/version`, only to `VCell-Client: vcell-desktop` requests; the detail says where to download the current version. |
 | `429` | Rate or cost limit exceeded (§8.3), with `Retry-After`. |
 | `500` | Unexpected server fault: a bug. |
 | `503` | A dependency is unavailable (database, message broker, simulation storage), with `Retry-After`. Clients retry later instead of reporting a bug. |
@@ -783,18 +798,26 @@ each cause maps to its own problem type and status.
   titles and statuses; the `Problem` record is the RFC 9457 body).
 - The spec lists the catalogue, and **every operation documents which problem types it can return**.
 - Adding a problem type is an additive change; renaming or removing one is a breaking change (§6.1).
-- The catalogue on 2026-12-01 (`org.vcell.api.dto.problem.ProblemType`): `bad-request` (400),
+- The catalogue (`org.vcell.api.dto.problem.ProblemType`): `bad-request` (400),
   `validation-failed` (400), `not-authenticated` (401), `account-not-linked` (403), `forbidden` (403),
   `not-found` (404), `no-results` (404), `simulation-running` (409), `too-many-jobs` (409), `wrong-site` (409),
   `document-published` (409), `curation-transition` (409), `cursor-expired` (410), `precondition-failed` (412),
-  `request-too-large` (413), `internal-error` (500), `service-unavailable` (503).
+  `request-too-large` (413), `too-large` (413), `client-too-old` (426), `internal-error` (500), `service-unavailable` (503).
   The four Phase 5 types are defined in
   [`api-v2-run-control-design.md`](api-v2-run-control-design.md) §2.3 and
   [`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.2 (`wrong-site`); `no-results` (a
   readable simulation job with no results yet, distinct from `not-found`) in
   [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) §2.4 (DM-8); `document-published`,
   `curation-transition` (also an owner asking for `published`, which only a curator sets) and `precondition-failed`
-  (a stale `If-Match`) in [`api-v2-database-families-design.md`](api-v2-database-families-design.md) §2.4. Clients map a slug they do not know to `unknown` and fall back on the status.
+  (a stale `If-Match`) in [`api-v2-database-families-design.md`](api-v2-database-families-design.md) §2.4; `too-large`
+  in [`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md) §2.6; `client-too-old` in the migration
+  plan's D-16 (decision C; added with `GET /api/v2/version`, documented on every other `/api/v2` operation by an
+  OpenAPI build filter, `ClientTooOldResponsesFilter`). Clients map a slug they do not know to `unknown` and fall back on the status.
+- **Two `413` types, one rule:** `request-too-large` means the **request body** is too large (the framework's
+  `quarkus.http.limits.max-body-size`, or an endpoint's own body limit); `too-large` means the **response or the
+  computation** would be too large (the JSON form of a bulk array over its cap, whose detail names the Arrow media type;
+  any form over the hard limit, whose detail points to an export; §2.4 rule 4). A framework `413` is always
+  `request-too-large`.
 - **A `4xx` the framework produces with no catalogue type** (`405`, `406`, `415`, …) is answered as
   problems with `type: "about:blank"` (RFC 9457 §4.2.1) and the standard reason phrase as title, not
   given catalogue entries. So is a `404` for a path no endpoint matches (run-control P5-10): `not-found` means

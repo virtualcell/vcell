@@ -11,6 +11,7 @@ from vcell_client.api.field_data_api import FieldDataApi
 from vcell_client.api.geometries_api import GeometriesApi
 from vcell_client.api.geometry_resource_api import GeometryResourceApi
 from vcell_client.api.hello_world_api import HelloWorldApi
+from vcell_client.api.images_api import ImagesApi
 from vcell_client.api.math_models_api import MathModelsApi
 from vcell_client.api.math_model_resource_api import MathModelResourceApi
 from vcell_client.api.optimization_resource_api import OptimizationResourceApi

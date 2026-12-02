@@ -251,6 +251,7 @@ public class RecentModelsPanelTest {
 	private DocumentManager documentManager() {
 		return (DocumentManager) Proxy.newProxyInstance(DocumentManager.class.getClassLoader(), new Class<?>[] {DocumentManager.class}, (proxy, method, args) -> switch (method.getName()) {
 			case "getUser" -> this.user;
+			case "isSignedIn" -> null != this.user;
 			case "getBioModelInfos" -> this.bioModels.toArray(new BioModelInfo[0]);
 			case "getMathModelInfos" -> this.mathModels.toArray(new MathModelInfo[0]);
 			case "getGeometryInfos" -> this.geometries.toArray(new GeometryInfo[0]);

@@ -128,7 +128,13 @@ public String getSQLValueList(KeyValue key, SimulationJobStatus jobStatus, Datab
 **Conventions:**
 - First value is always the primary key
 - Timestamps use `current_timestamp` for server-generated times
-- Strings escaped with `TokenMangler.getSQLEscapedString()`
+- Caller-supplied strings (names and other text from a saved document or a request) are bind parameters: the value list
+  holds `?` and the method appends the value to a `List<Object> bindValues` parameter; the driver runs the statement
+  with `DbDriver.updateBoundSQL(con, sql, ROW_UPDATE_IS_EXPECTED, bindValues.toArray())` (see
+  [Caller-supplied values in SQL](#caller-supplied-values-in-sql))
+- Strings a table already stores escaped (version names and annotations, structure names, expressions, XML fragments)
+  keep `TokenMangler.getSQLEscapedString()`; readers restore them with `getSQLRestoredString()`, so the stored format
+  must not change
 - Dates formatted with `VersionTable.formatDateToOracle()`
 - Null values written as literal `null`
 - Enum values stored as integers via `.getDatabaseNumber()`
@@ -272,6 +278,51 @@ concatenation:
 Table, column and keyword text comes only from `Table`/`Field` definitions, never from a request. Each of these rules
 has a Fast test with a hostile value next to the code it protects (`UserSqlBindingTest`, `SearchQueryLiteralTest`).
 
+When converting a concatenated statement to bind parameters, keep what it matched:
+
+- **Exact matches stay exact.** `DbDriver.getUserFromUserid` binds the user name as `userid = ?`: the same
+  case-sensitive equality as the quoted literal it replaced, and a name with an apostrophe (`o'brien`) now resolves
+  instead of failing.
+- **Values stored escaped are bound escaped.** Version names and dictionary aliases are written through
+  `TokenMangler.getSQLEscapedString` (`'` stored as `&apos;`), so `DbDriver.isNameUsed` and the dictionary alias
+  searches bind the escaped form; binding the raw text would stop matching stored rows.
+- **Numeric columns get typed binds.** Bind a number with `setLong`/`setInt` (or a `BigDecimal`), and a null with
+  `setNull(i, Types.INTEGER)`. A `String`, or `bindParameters`' VARCHAR null, is converted implicitly by Oracle but
+  refused by PostgreSQL for an integer column. `DbDriver.savePublicationRep` parses the endnote id and wittid into
+  numbers before binding them, and refuses one that does not parse.
+- **Dates are bound as text into the same conversion.** `TO_DATE(?, 'yyyy-MM-dd')` with the server-formatted date, so
+  both databases store what they stored before.
+
+`CallerValueBindingSqlTest` (Oracle_IT, both databases) covers the user-name lookup (directly and through
+`groupAddUser`/`groupRemoveUser`), the publication save and delete and `isNameUsed`, with values containing quotes,
+comment markers and statement separators: each is stored or compared as plain text, and no other row changes.
+
+**Insert value lists bind caller-supplied strings.** The model and geometry save path writes names taken from the
+saved VCML through `getSQLValueList(..., bindValues)`: diagram, species context name and SBML name, membrane voltage
+name, SpringSaLaD site and link strings of a species context spec, surface class, pixel class, stimulus, geometric
+region name and size unit, filament, subvolume, data symbol and its field data variable. These columns stored the raw
+text before, so they keep storing it exactly (no escaping); only the way it reaches the database changed. The value
+is bound as `String.valueOf(value)`: the old quoted literal stored a missing name as the text `null`, and several of
+these columns are `NOT NULL`, so binding a SQL NULL would make such a save fail where it used to succeed. A statement
+that also carries a VARCHAR2/CLOB marker (the diagram) goes through the `varchar2_CLOB_update` overload that takes
+`bindValues`; it places the document text among them by counting the `?` placeholders before the marker
+(`DbDriver.placeholdersBefore`, which skips quoted literals). `ModelSaveBindingSqlTest` (Oracle_IT) writes each of these
+with quotes and SQL text in the name and reads it back.
+
+Matching a stored escaped value means escaping the caller's text first: `ModelGeometryOP` binds
+`TokenMangler.getSQLEscapedString(applicationName)`, because application names are stored escaped (a null name binds
+as NULL and matches nothing).
+
+Code that hands `DbDriver` a condition string can bind values too: `DatabaseServerImpl.getBioModelReps(user,
+conditions, conditionValues, ...)` binds `conditionValues` to the conditions' `?` placeholders, between the user keys
+and the row limits. A page is rows `startRow` to `startRow + numRows - 1` (1-based, inclusive) on both databases:
+Oracle binds `rownum <= startRow+numRows-1` and `rnum >= startRow`, PostgreSQL `LIMIT numRows OFFSET startRow-1`. The legacy `/api/v0` BioModel query uses it for the owner, the user's own name, the name pattern
+and the saved-date bounds; the dates are parsed strictly (`setLenient(false)`, the whole text must be a date) and a bad
+one is a 400. It parses a BioModel id from the request path into a `KeyValue`. `BioModelRepsConditionBindingTest`
+(Oracle_IT) covers the bound listing.
+
+The Oracle_IT tests run in `regression.yml` (merge queue, nightly, manual dispatch), not in the fast lane.
+
 ### Cross-database SQL patterns (Oracle and PostgreSQL)
 
 Introduced by `ReferencingDocumentsQuery` (#2357, API v2 Phase 4 step 5) and tested on both databases by
@@ -395,6 +446,26 @@ its member rows match the new member set exactly, hidden flags included (`DbDriv
 parameters); otherwise it inserts a new group. `groupMemberHash` (a CRC32 of the members) only narrows the search.
 `vc_group` has no declared index on `groupMemberHash` (only `grp_grpid` on `groupid`), so the lookup scans the table.
 Tests: `GroupExactMembersSqlTest` (Oracle_IT, Oracle and PostgreSQL), `SharingGroupReuseTest` (vcell-rest).
+
+`/api/v2`'s `PUT …/access` replaces a version's whole setting with `DbDriver.groupReplace` (Phase 4 design §2.6), in
+one transaction and with bind parameters only: the same group rule (the current group kept when its rows equal the
+target set; otherwise an exact match through `findGroupWithExactMembers`, or a new group with RPC's columns and hash),
+the hidden members of the group read kept by a `shared` replace, then `UPDATE … SET privacy = ? WHERE id = ? AND
+versionFlag <> Published AND privacy = <the value read> AND ownerRef = ?` with one row expected, then the delete of the
+version's cached VCML row. Before it, `/api/v2` takes the row lock with `DocumentAccessRow.readForUpdate` and confirms
+the row is as read. **The wait for the version row's lock is bounded, and the bound is set in the database, not with a
+JDBC query timeout**: `SELECT … FOR UPDATE WAIT n` on Oracle (ORA-30006); `SELECT … FOR NO KEY UPDATE` after
+`set_config('lock_timeout', ?, true)` for the transaction on PostgreSQL (SQLState `55P03`). `DbDriver.isLockTimeout`
+recognizes both. `setQueryTimeout` did not end an Oracle statement waiting for a row lock against the test container.
+The bound covers the version row's lock only: on Oracle the cached VCML delete can still wait briefly for a cached VCML
+row that a concurrent cache writer holds. **On PostgreSQL, lock a parent row `FOR NO KEY UPDATE` when only its
+non-key columns change:** a child-row insert (here a `vc_biomodelxml` row, or a new version's `versionPRef`) takes
+`FOR KEY SHARE` on the parent, which `FOR UPDATE` conflicts with (a deadlock with a concurrent cache write, SQLState
+`40P01`); `FOR NO KEY UPDATE` still excludes every other writer of the row. A deadlock the database breaks is answered
+`503` like a lock timeout (`DbDriver.isDeadlock`). The reads behind it are `DocumentAccessRow` (the version row; a group's members with their
+names, by group id; users by exact name), which bypasses `getGroupAccessFromGroupID`'s process-wide cache of every
+group. Tests: `GroupReplaceSqlTest` (Oracle_IT, Oracle and PostgreSQL), `DocumentAccessResourceTest` (vcell-rest, with
+the races and an equivalence run against the RPC calls).
 
 Enforced in SELECT queries via `DatabasePolicySQL.enforceOwnershipSelect()`.
 
@@ -665,7 +736,14 @@ against the version tables (`getVersionableInfos`).
   and curation status come only from the relational rows. Sharing changes (`DbDriver.groupSetPublic`,
   `groupSetPrivate`, `groupAddUser`, `groupRemoveUser`) do not clear the cache, and that is acceptable. Every
   reader is then served the access of the save until something deletes the row (`SharingCharacterizationTest`,
-  vcell-rest). `/api/v2` never decides or reports access or curation status from cached VCML.
+  vcell-rest). `/api/v2`'s sharing write (`DbDriver.groupReplace`) does delete the version's row, after its
+  conditional `UPDATE … SET privacy` and in the same transaction, so the cached VCML shows a v2 change at once
+  (except that a reader whose cache refill read the old rows before the change committed can still write the old
+  VCML back after it: the stale-refill window of a concurrent cache writer); a replace that changes nothing leaves
+  it. Who may read the version is decided by `AccessPolicy`, whose decisions are cached per pod for 60 s: the pod
+  that made the change forgets its decisions about the version at once (`AccessPolicy.accessChanged`, round 8), but
+  **other vcell-rest pods can serve the old decision for up to 60 s**, so a revoked share can still be read there
+  for up to a minute. `/api/v2` never decides or reports access or curation status from cached VCML.
 - **Saved document versions are immutable.** A saved version's model content is not edited in place; a change is a
   new version. An exception needs a very good reason and the lead architect's agreement first, and the edit must
   clear or rewrite the matching XML row in the same transaction. Precedent: `DbDriver.curate` deletes the XML row
@@ -690,7 +768,10 @@ against the version tables (`getVersionableInfos`).
   `UPDATE … SET privacy` also carries `AND versionFlag <> Published` (`updatePrivacyUnlessPublished`, bind
   parameters) and checks the row count, so an owner's sharing change that loses the race to a curator's publish is
   refused ("Cannot change permission of PUBLISHED documents") instead of leaving the version published and not
-  public. Tests: `SharingPublishRaceTest` (PostgreSQL) and `PublishDirectlySqlTest` (`Oracle_IT`).
+  public. Tests: `SharingPublishRaceTest` (PostgreSQL) and `PublishDirectlySqlTest` (`Oracle_IT`). v2's
+  `groupReplace` carries the same condition and also `AND privacy = <the value read>`, a compare-and-set: a lost race
+  to a publish is `409 document-published`, to another sharing change `412` (with `If-Match`) or a re-read and retry
+  (without); nothing of the lost attempt is kept (`DocumentAccessResourceTest`, `GroupReplaceSqlTest`).
 - **`privacy` is a group id from the key sequence**: read it as a long (or `BigDecimal`), never an int, which can
   wrap a group id to 0 (public).
 
@@ -770,6 +851,37 @@ reaches back still reads it. No foreign key. The message is limited by the write
 characters (other than tab and line breaks), at most 3,000 bytes of UTF-8, so it fits `VARCHAR2(4000)` and its event.
 A replace is an `UPDATE` of the site's row, or an `INSERT` when there is none; two concurrent first inserts for one site
 are refused by the unique index, which fails the second request.
+
+### Access tokens (vc_apiaccesstoken)
+
+`vc_apiaccesstoken` (`ApiAccessTokenTable`, `UserDbDriver`) holds the legacy API's tokens (`/api/v0`). vcell-rest
+writes a row per call of `POST /api/v1/users/bearerToken` (a signed-in user). How v0 (`vcell-api` `UserService`,
+`VCellApiApplication.getApiAccessToken`) checks a token:
+
+- It must find the token's row (`UserDbDriver.getApiAccessToken`). A token sent as a **bearer** token must also have a
+  valid JWT (signature, issuer, audience, its own `exp` claim). A token sent in the **cookie** (`org.vcell.auth`, the
+  v0 web pages) is only looked up: its JWT is not verified.
+- It refuses the token once the row's `expireDate` has passed or its `status` is `invalidated`, **as the row was when
+  that v0 process first read it**: `UserService` keeps every row it has read in memory (`accessTokenMap`), with no
+  expiry, for the life of the process. Only its own logout removes an entry. So an invalidation made elsewhere (another
+  v0 pod, or a direct database change) is not seen by a v0 process that has already read the token, until it restarts;
+  expiry is still enforced, from the cached `expireDate`.
+
+- **The guest account shares one token.** `POST /api/v1/users/guestBearerToken` (every "Login as Guest" desktop) no
+  longer writes a row per call. vcell-rest's `GuestTokenService` keeps the current guest token in memory and hands it
+  out while it has more than 3 days left. On a miss (start, renewal) it reads the newest stored guest tokens that are
+  not invalidated and expire between 3 days and 7 days (plus an hour) from now (`UserDbDriver.getReusableApiAccessTokens`,
+  a `SELECT` with bound values, newest `expireDate` first, at most 10 rows) and reuses the first whose JWT verifies
+  with this site's key, so rows another site sharing the database signed with its own key (prod's, on dev) are skipped
+  rather than replaced. Only if none fits does it write a new 7-day row, at most one a minute per process. So pods and
+  restarts share a token, and the table gets about one guest row every 4 days per site. Misses are limited to 60 a
+  minute per process; calls served from memory are not limited. Tests: `GuestTokenReuseSqlTest` (`Oracle_IT`, Oracle
+  and PostgreSQL), `GuestTokenServiceTest`, `UsersApiTest`.
+- **No DDL, nothing deleted.** Existing guest rows (30-day tokens from earlier releases, and those prod's release
+  still writes) stay; a 30-day row becomes reusable only in its last 7 days. There is no index on `userRef`, so the
+  lookup reads the table, once per process per renewal or restart, not per call.
+- **The shared guest token is never invalidated by a logout.** The v0 cookie logout
+  (`VCellCookieAuthenticator.logout`) invalidates the session's token except the guest's, which other desktops hold.
 
 ## Shared-database DDL log
 
