@@ -1,5 +1,6 @@
 package org.vcell.restq.v2.arrow;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -8,6 +9,7 @@ import jakarta.ws.rs.NotAcceptableException;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.jboss.resteasy.reactive.common.util.ServerMediaType;
 import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.api.mapping.arrow.ArrowStream;
 import org.vcell.restq.v2.problems.ProblemException;
@@ -18,7 +20,8 @@ import org.vcell.restq.v2.problems.ProblemException;
  * {@code vcell.api.data.json-max-values} values (100,000), above which the JSON form is {@code 413 too-large} naming the
  * Arrow media type.
  *
- * <p>An endpoint declares {@code @Produces({MediaType.APPLICATION_JSON, ArrowStream.MEDIA_TYPE})}, calls
+ * <p>An endpoint declares {@code @Produces({MediaType.APPLICATION_JSON, ArrowStream.MEDIA_TYPE})}, in that order ({@link #PRODUCES}: the
+ * negotiation reproduces the framework's, which depends on it; ApiV2ArchitectureTest checks it), calls
  * {@link #negotiate} and, for {@link Form#JSON}, {@link #requireWithinJsonCap} before it reads anything; its OpenAPI
  * {@code 200} lists both media types, the Arrow one as {@code type: string, format: binary} (Spectral rules
  * {@code vcell-arrow-also-offers-json} and {@code vcell-arrow-is-binary}), and it documents {@code 413}.
@@ -44,17 +47,49 @@ public class BulkRepresentations {
         return form;
     }
 
+    /** The media types every bulk endpoint produces, in its {@code @Produces} order (JSON first). */
+    public static final String[] PRODUCES = {MediaType.APPLICATION_JSON, ArrowStream.MEDIA_TYPE};
+
+    /** RESTEasy Reactive's negotiation over {@link #PRODUCES}, as its {@code VariableProducesHandler} builds it. */
+    private static final ServerMediaType FRAMEWORK = new ServerMediaType(ServerMediaType.mediaTypesFromArray(PRODUCES),
+            StandardCharsets.UTF_8.name(), false);
+
     /**
-     * The representation an {@code Accept} header asks for (RFC 9110 §12.5.1), or null when it accepts neither. Each
-     * form takes the quality of the most specific range that matches it, so {@code q=0} excludes a form even behind a
-     * wildcard ({@code *}{@code /*, application/json;q=0} is Arrow). The higher quality wins. At equal quality, Arrow
-     * only when the header names it explicitly before anything that matches JSON; otherwise JSON (a wildcard, no
-     * {@code Accept}, JSON named first, as the generated clients send it).
+     * The representation an {@code Accept} header gets, or null for {@code 406}: <b>exactly the media type RESTEasy
+     * Reactive negotiates</b> for an endpoint producing {@link #PRODUCES}, because the framework chooses the response's
+     * writers by its own negotiation ({@code VariableProducesHandler}, {@code ServerMediaType.negotiateProduces}), and an
+     * endpoint answering another form would send a body that is not what its {@code Content-Type} says (#2407 review).
+     * So: the highest client quality wins, and at equal quality the server's order, JSON first ({@code arrow, json} is
+     * JSON; send {@code arrow, application/json;q=0.5} to prefer Arrow, as the hosted viewer does); no {@code Accept}
+     * or {@code *}{@code /*} is JSON. Null (406) where the framework's choice is not one of the two forms (nothing
+     * acceptable, or {@code application/*}, which it negotiates as {@code application/octet-stream}), and where the
+     * header gives the chosen form {@code q=0} (the framework ignores {@code q=0}: {@code *}{@code /*, application/json;q=0}
+     * would get JSON, which the client refused).
      */
-    static Form choose(String acceptHeader) {
-        if (acceptHeader == null || acceptHeader.isBlank()) {
-            return Form.JSON;
+    public static Form choose(String acceptHeader) {
+        java.util.Map.Entry<MediaType, MediaType> negotiated;
+        try {
+            negotiated = FRAMEWORK.negotiateProduces(acceptHeader == null || acceptHeader.isBlank() ? null : acceptHeader);
+        } catch (RuntimeException e) {
+            return null;   // an Accept header the framework cannot parse
         }
+        if (acceptHeader != null && !acceptHeader.isBlank() && negotiated.getValue() == null) {
+            return null;   // nothing acceptable (the framework would fall back to its first type)
+        }
+        MediaType key = negotiated.getKey();
+        Form form = sameType(key, MediaType.APPLICATION_JSON_TYPE) ? Form.JSON : sameType(key, ARROW) ? Form.ARROW : null;
+        if (form == null || acceptHeader == null || acceptHeader.isBlank()) {
+            return form;
+        }
+        return qualities(acceptHeader, form == Form.JSON ? MediaType.APPLICATION_JSON_TYPE : ARROW) > 0 ? form : null;
+    }
+
+    private static boolean sameType(MediaType a, MediaType b) {
+        return a != null && a.getType().equalsIgnoreCase(b.getType()) && a.getSubtype().equalsIgnoreCase(b.getSubtype());
+    }
+
+    /** The quality the most specific range of {@code acceptHeader} matching {@code type} gives it (0 when none does). */
+    private static double qualities(String acceptHeader, MediaType type) {
         List<MediaType> ranges = new ArrayList<>();
         for (String part : acceptHeader.split(",")) {
             if (!part.isBlank()) {
@@ -65,16 +100,7 @@ public class BulkRepresentations {
                 }
             }
         }
-        Match json = match(ranges, MediaType.APPLICATION_JSON_TYPE);
-        Match arrow = match(ranges, ARROW);
-        if (json.quality <= 0 && arrow.quality <= 0) {
-            return null;
-        }
-        if (arrow.quality != json.quality) {
-            return arrow.quality > json.quality ? Form.ARROW : Form.JSON;
-        }
-        boolean arrowNamed = arrow.specificity == 2;
-        return arrowNamed && (arrow.position < json.position || json.specificity < 2) ? Form.ARROW : Form.JSON;
+        return match(ranges, type).quality;
     }
 
     /** The most specific range matching {@code type}: its quality, specificity (0-2) and position in the header. */

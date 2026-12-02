@@ -117,6 +117,13 @@ public class ApiV2ArchitectureTest {
             .should().dependOnClassesThat().resideInAPackage("org.apache.arrow.vector.ipc..")
             .because("the Arrow encoder is vcell-api-mapping's ArrowStream, shared by both servers (style guide §2.1)");
 
+    // 8
+    static final ArchRule ARROW_ENDPOINTS_PRODUCE_JSON_THEN_ARROW = methods()
+            .that().areDeclaredInClassesThat().resideInAPackage(V2_PACKAGE)
+            .and(AN_ENDPOINT)
+            .should(produceJsonThenArrowIfArrowAtAll())
+            .because("BulkRepresentations reproduces RESTEasy Reactive's negotiation over exactly that order (#2407 review)");
+
     private static JavaClasses production;
 
     @BeforeAll
@@ -175,6 +182,12 @@ public class ApiV2ArchitectureTest {
     public void arrowIsEncodedInVcellApiMapping() {
         ARROW_IS_ENCODED_IN_VCELL_API_MAPPING.check(production);
         assertRejects(ARROW_IS_ENCODED_IN_VCELL_API_MAPPING, EncodesArrowItself.class);
+    }
+
+    @Test
+    public void arrowEndpointsProduceJsonThenArrow() {
+        ARROW_ENDPOINTS_PRODUCE_JSON_THEN_ARROW.check(production);
+        assertRejects(ARROW_ENDPOINTS_PRODUCE_JSON_THEN_ARROW, ProducesArrowFirst.class);
     }
 
     /** The rule must fail on the fixture because of the fixture itself, not because it matched nothing. */
@@ -251,6 +264,25 @@ public class ApiV2ArchitectureTest {
             public void check(JavaMethod m, ConditionEvents events) {
                 boolean ok = ACCESS_DECLARATIONS.stream().anyMatch(a -> m.isAnnotatedWith(a) || m.getOwner().isAnnotatedWith(a));
                 events.add(new SimpleConditionEvent(m, ok, m.getFullName() + (ok ? " declares" : " does not declare") + " who may call it"));
+            }
+        };
+    }
+
+    /** An endpoint offering Arrow declares exactly {@code @Produces({application/json, Arrow})}, in that order. */
+    private static ArchCondition<JavaMethod> produceJsonThenArrowIfArrowAtAll() {
+        return new ArchCondition<>("produce exactly [application/json, " + org.vcell.api.mapping.arrow.ArrowStream.MEDIA_TYPE
+                + "] if it produces Arrow") {
+            @Override
+            public void check(JavaMethod m, ConditionEvents events) {
+                if (!m.isAnnotatedWith(jakarta.ws.rs.Produces.class)) {
+                    return;
+                }
+                List<String> produces = List.of(m.getAnnotationOfType(jakarta.ws.rs.Produces.class).value());
+                if (!produces.contains(org.vcell.api.mapping.arrow.ArrowStream.MEDIA_TYPE)) {
+                    return;
+                }
+                boolean ok = produces.equals(List.of(org.vcell.restq.v2.arrow.BulkRepresentations.PRODUCES));
+                events.add(new SimpleConditionEvent(m, ok, m.getFullName() + " produces " + produces));
             }
         };
     }
@@ -337,5 +369,14 @@ public class ApiV2ArchitectureTest {
     public static class DeclaresAV1Error {
         @GET
         public Preference get() throws DataAccessWebException { return null; }
+    }
+
+    @IfBuildProfile("archunit-fixture-never-active")
+    @Path("/api/v2/archunit-fixtures/arrow-first")
+    @Authenticated
+    public static class ProducesArrowFirst {
+        @GET
+        @jakarta.ws.rs.Produces({org.vcell.api.mapping.arrow.ArrowStream.MEDIA_TYPE, jakarta.ws.rs.core.MediaType.APPLICATION_JSON})
+        public Preference get() { return null; }
     }
 }

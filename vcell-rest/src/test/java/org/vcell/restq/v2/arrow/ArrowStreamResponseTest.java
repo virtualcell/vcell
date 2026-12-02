@@ -73,6 +73,37 @@ public class ArrowStreamResponseTest {
         assertEquals(0, ArrowStream.allocatedBytes(), "an Arrow response left buffers allocated");
     }
 
+    /**
+     * For every {@code Accept} of {@link BulkRepresentationsTest#HEADERS} (#2407 review): the body is what its
+     * {@code Content-Type} says, in the form {@link BulkRepresentations#choose} picked, or the answer is 406.
+     */
+    @Test
+    public void everyAcceptGetsTheBodyItsContentTypeSays() throws Exception {
+        for (String accept : BulkRepresentationsTest.HEADERS) {
+            HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(spike + "?values=5")).timeout(TIMEOUT);
+            if (!accept.isEmpty()) {
+                b.header("Accept", accept);
+            }
+            HttpResponse<byte[]> r = http.send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
+            BulkRepresentations.Form form = BulkRepresentations.choose(accept);
+            String type = r.headers().firstValue("Content-Type").orElse("");
+            if (form == null) {
+                assertEquals(406, r.statusCode(), "Accept: " + accept);
+                continue;
+            }
+            assertEquals(200, r.statusCode(), "Accept: " + accept);
+            if (form == BulkRepresentations.Form.ARROW) {
+                assertTrue(type.startsWith(ArrowStream.MEDIA_TYPE), accept + ": " + type);
+                long[] rows = {0};
+                ArrowStream.read(new ByteArrayInputStream(r.body()), batch -> rows[0] += batch.getRowCount());
+                assertEquals(5, rows[0], "Accept: " + accept);
+            } else {
+                assertTrue(type.startsWith("application/json"), accept + ": " + type);
+                assertEquals(5, JsonPath.from(new String(r.body())).getList("values").size(), "Accept: " + accept);
+            }
+        }
+    }
+
     private HttpRequest.Builder request(String query, String accept) {
         return HttpRequest.newBuilder(URI.create(spike + "?" + query)).timeout(TIMEOUT).header("Accept", accept);
     }
@@ -220,14 +251,17 @@ public class ArrowStreamResponseTest {
     public void acceptNegotiation() {
         given().accept("*/*").queryParam("values", 3).get(spike.getPath())
                 .then().statusCode(200).contentType("application/json").body("values.size()", equalTo(3));
-        // what the generated Java client sends (all of the operation's types, JSON first): JSON; Arrow named first: Arrow
+        // what the generated Java client sends (all of the operation's types, JSON first): JSON; a tie is the server's
+        // order, as RESTEasy Reactive negotiates it (#2407 review): JSON; Arrow preferred by quality: Arrow
         given().accept("application/json, " + ARROW + ", application/problem+json").queryParam("values", 3).get(spike.getPath())
                 .then().statusCode(200).contentType("application/json");
         given().accept(ARROW + ", application/json").queryParam("values", 3).get(spike.getPath())
+                .then().statusCode(200).contentType("application/json");
+        given().accept(ARROW + ", application/json;q=0.5").queryParam("values", 3).get(spike.getPath())
                 .then().statusCode(200).contentType(ARROW);
-        // q=0 excludes JSON even behind a wildcard
+        // the framework would answer the refused JSON here: 406
         given().accept("*/*, application/json;q=0").queryParam("values", 3).get(spike.getPath())
-                .then().statusCode(200).contentType(ARROW);
+                .then().statusCode(406).contentType(Problem.MEDIA_TYPE);
         given().accept("text/csv").get(spike.getPath())
                 .then().statusCode(406).contentType(Problem.MEDIA_TYPE).body("type", equalTo(ProblemType.ABOUT_BLANK));
         given().accept("application/json;q=0, " + ARROW + ";q=0, */*").get(spike.getPath())
