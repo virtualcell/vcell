@@ -20,8 +20,9 @@ import org.vcell.restq.v2.ApiV2;
 /**
  * {@code GET /api/v2/capabilities}: the server's version and the API areas and feature groups it serves
  * (migration plan D-16). The desktop reads it once per session and uses {@code /api/v2} for a feature group
- * only if it is listed; otherwise, and against an older server that answers 404, it keeps using RPC. It
- * replaces {@code /api/v0/swversion} for new clients.
+ * only if it is listed; otherwise, and against an older server that answers 404, it keeps using RPC. Its
+ * {@code serverVersion} is also in {@code GET /api/v2/version} ({@link VersionResource}), which the desktop reads in
+ * place of {@code /api/v0/swversion} (decision C).
  *
  * <p>Access (docs/api-style-guide.md §10.3; the access-matrix test is {@code CapabilitiesResourceTest}): public.
  * Anonymous callers, logins without a linked VCell account and users all get the same answer; nothing in it

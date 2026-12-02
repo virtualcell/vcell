@@ -2527,6 +2527,13 @@ paths:
           description: "Problem account-not-linked: the login has no linked VCell\
             \ account; or forbidden: the user is not an administrator, or the login\
             \ is linked to more than one VCell account."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -2589,6 +2596,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem about:blank: the request body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -2757,6 +2771,13 @@ paths:
           description: "Problem account-not-linked (the login has no linked VCell\
             \ account) or forbidden (the user is not a VCell administrator, or the\
             \ login is linked to more than one VCell account)."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -2802,6 +2823,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: there is no announcement."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -2884,6 +2912,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such BioModel, or not one the caller\
             \ can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3012,6 +3047,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem about:blank: the request body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3096,6 +3138,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such BioModel, or not one the caller\
             \ can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3187,6 +3236,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem about:blank: the request body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3258,6 +3314,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such BioModel, or not one the caller\
             \ can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3329,6 +3392,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such BioModel, or not one the caller\
             \ can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3367,6 +3437,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-authenticated: a token was sent but is invalid\
             \ or expired."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3497,6 +3574,13 @@ paths:
           description: "Problem not-found: no such simulation, not one the caller\
             \ can read, or no such job index. Problem no-results: the simulation has\
             \ no results for this job (it has not run, or has written nothing yet)."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3610,6 +3694,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such field data, or not the caller's\
             \ own (administrators read any)."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3692,6 +3783,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such geometry, or not one the caller\
             \ can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3820,6 +3918,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem about:blank: the request body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -3937,6 +4042,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such geometry, or not one the caller\
             \ can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -4020,6 +4132,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such image, or not one the caller can\
             \ read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -4148,6 +4267,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem about:blank: the request body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -4245,6 +4371,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such MathModel, or not one the caller\
             \ can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -4373,6 +4506,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem about:blank: the request body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -4457,6 +4597,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such MathModel, or not one the caller\
             \ can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -4548,6 +4695,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem about:blank: the request body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -4618,6 +4772,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such MathModel, or not one the caller\
             \ can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -4690,6 +4851,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such MathModel, or not one the caller\
             \ can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -4772,6 +4940,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such request of this simulation, or\
             \ not one the caller can see."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -4846,6 +5021,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such simulation, or not one the caller\
             \ can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -4941,6 +5123,13 @@ paths:
           description: "Problem simulation-running (the simulation's latest run, or\
             \ the run its status shows, is active, or a start is pending) or too-many-jobs\
             \ (the scan is over the per-scan limit)."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -5022,6 +5211,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem not-found: no such simulation or run, or not one the\
             \ caller can read."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -5119,6 +5315,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem wrong-site: the run belongs to another VCell site."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -5208,6 +5411,13 @@ paths:
             \ retention, or this server can no longer read it (it was issued before\
             \ a server change, or not issued to you). Its 'cursor' member is a head\
             \ cursor: re-read the resources you follow, then poll with it."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -5248,6 +5458,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem account-not-linked: the login has no linked VCell\
             \ account; or forbidden: the login is linked to more than one VCell account."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -5316,6 +5533,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem about:blank: the request body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -5446,6 +5670,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem account-not-linked: the login has no linked VCell\
             \ account; or forbidden: the login is linked to more than one VCell account."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
         "500":
           content:
             application/problem+json:
@@ -5457,6 +5688,41 @@ paths:
       summary: List your simulation jobs
       tags:
       - Simulations
+      x-accepts: application/json
+  /api/v2/version:
+    get:
+      description: "Returns this server's VCell version, the oldest VCell desktop\
+        \ version this site accepts (minimumClientVersion; null for none), the current\
+        \ desktop version (currentClientVersion) and where to download it. A VCell\
+        \ desktop below minimumClientVersion must be updated: its other /api/v2 requests\
+        \ are answered 426 (client-too-old). This endpoint is never refused that way.\
+        \ Versions compare by MAJOR.MINOR.PATCH.BUILD. Public: no sign-in is needed\
+        \ and the answer is the same for every caller. A token that is sent but invalid\
+        \ or expired gets 401 (not-authenticated)."
+      operationId: getVersion
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionInfo'
+          description: The server's version and the supported client versions.
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+      summary: Get the server's version and the supported client versions
+      tags:
+      - Server
       x-accepts: application/json
 components:
   schemas:
@@ -8222,8 +8488,8 @@ components:
         \ (401), account-not-linked (403), forbidden (403), not-found (404), no-results\
         \ (404), simulation-running (409), too-many-jobs (409), wrong-site (409),\
         \ document-published (409), curation-transition (409), cursor-expired (410),\
-        \ precondition-failed (412), request-too-large (413), too-large (413), internal-error\
-        \ (500), service-unavailable (503)."
+        \ precondition-failed (412), request-too-large (413), too-large (413), client-too-old\
+        \ (426), internal-error (500), service-unavailable (503)."
       properties:
         type:
           description: "The machine-readable problem type: a relative URI /api/problems/<slug>,\
@@ -10554,6 +10820,47 @@ components:
       - queued
       - running
       type: string
+    VersionInfo:
+      description: "This server's VCell version and the desktop versions this site\
+        \ accepts. A VCell desktop reads it when it connects: below minimumClientVersion\
+        \ it must be updated (its /api/v2 requests are answered 426 client-too-old);\
+        \ below currentClientVersion a newer version is available."
+      example:
+        currentClientVersion: Rel_Version_8.3.7_build_07
+        serverVersion: Rel_Version_8.3.7_build_07
+        minimumClientVersion: Rel_Version_8.3.7_build_01
+        downloadUrl: https://vcell.org
+      properties:
+        serverVersion:
+          description: "VCell software version of this server, as configured on it\
+            \ (the string /api/v0/swversion returns). Null if the server has no version\
+            \ configured."
+          example: Rel_Version_8.3.7_build_07
+          nullable: true
+          type: string
+        minimumClientVersion:
+          description: "The oldest VCell desktop version this site accepts. A desktop\
+            \ below it must be updated. Null: no minimum."
+          example: Rel_Version_8.3.7_build_01
+          nullable: true
+          type: string
+        currentClientVersion:
+          description: "The current VCell desktop version for this site, to download.\
+            \ This server's own version unless the site sets another. Null only if\
+            \ neither is configured."
+          example: Rel_Version_8.3.7_build_07
+          nullable: true
+          type: string
+        downloadUrl:
+          description: Where to download the current VCell desktop.
+          example: https://vcell.org
+          type: string
+      required:
+      - currentClientVersion
+      - downloadUrl
+      - minimumClientVersion
+      - serverVersion
+      type: object
     VersionRep:
       example:
         owner:

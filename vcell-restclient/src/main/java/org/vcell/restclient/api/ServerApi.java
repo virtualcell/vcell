@@ -216,4 +216,69 @@ public class ServerApi {
     }
     return localVarRequestBuilder;
   }
+  /**
+   * Get the server&#39;s version and the supported client versions
+   * Returns this server&#39;s VCell version, the oldest VCell desktop version this site accepts (minimumClientVersion; null for none), the current desktop version (currentClientVersion) and where to download it. A VCell desktop below minimumClientVersion must be updated: its other /api/v2 requests are answered 426 (client-too-old). This endpoint is never refused that way. Versions compare by MAJOR.MINOR.PATCH.BUILD. Public: no sign-in is needed and the answer is the same for every caller. A token that is sent but invalid or expired gets 401 (not-authenticated).
+   * @return org.vcell.api.dto.meta.VersionInfo
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.meta.VersionInfo getVersion() throws ApiException {
+    ApiResponse<org.vcell.api.dto.meta.VersionInfo> localVarResponse = getVersionWithHttpInfo();
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get the server&#39;s version and the supported client versions
+   * Returns this server&#39;s VCell version, the oldest VCell desktop version this site accepts (minimumClientVersion; null for none), the current desktop version (currentClientVersion) and where to download it. A VCell desktop below minimumClientVersion must be updated: its other /api/v2 requests are answered 426 (client-too-old). This endpoint is never refused that way. Versions compare by MAJOR.MINOR.PATCH.BUILD. Public: no sign-in is needed and the answer is the same for every caller. A token that is sent but invalid or expired gets 401 (not-authenticated).
+   * @return ApiResponse&lt;org.vcell.api.dto.meta.VersionInfo&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.meta.VersionInfo> getVersionWithHttpInfo() throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getVersionRequestBuilder();
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("getVersion", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.meta.VersionInfo>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.meta.VersionInfo>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder getVersionRequestBuilder() throws ApiException {
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/version";
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Accept", "application/json, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
 }

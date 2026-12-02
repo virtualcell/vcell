@@ -78,6 +78,7 @@ This endpoint does not need any parameter.
 **200** | The user&#39;s preferences. |  -  |
 **401** | Problem not-authenticated: no valid sign-in. |  -  |
 **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
@@ -159,6 +160,7 @@ Name | Type | Description  | Notes
 **401** | Problem not-authenticated: no valid sign-in. |  -  |
 **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
 **410** | Problem cursor-expired: the cursor is older than the log&#39;s retention, or this server can no longer read it (it was issued before a server change, or not issued to you). Its &#39;cursor&#39; member is a head cursor: re-read the resources you follow, then poll with it. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
@@ -239,6 +241,7 @@ Name | Type | Description  | Notes
 **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
 **413** | Problem request-too-large: more than 500 preferences. |  -  |
 **415** | Problem about:blank: the request body is not application/json. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)

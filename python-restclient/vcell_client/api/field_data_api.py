@@ -117,6 +117,7 @@ class FieldDataApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -198,6 +199,7 @@ class FieldDataApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -279,6 +281,7 @@ class FieldDataApi:
             '401': "Problem",
             '403': "Problem",
             '404': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }

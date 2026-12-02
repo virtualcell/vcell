@@ -581,7 +581,10 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
   fallback.** Its installers ship in lockstep with the server version, so it never meets an older server; it never
   retries a failed v2 call over RPC (transport errors, `5xx`, `401`; every session), and it uses v2 for every feature
   that has a v2 endpoint. RPC stays only for features with no v2 endpoint yet, as their only path. Clients that
-  release independently of the server, such as pyvcell, and the hosted viewer use this endpoint.
+  release independently of the server, such as pyvcell, and the hosted viewer use this endpoint. _Decided 2026-12-03
+  (plan D-16, decision C):_ the desktop reads `GET /api/v2/version` instead of `/api/v0/swversion` (built): the server's
+  version and the site's minimum and current desktop versions; below the minimum the desktop must update, and its
+  `/api/v2` requests get `426 client-too-old` (§9.2).
 - **Feature-group identifiers** are `<domain>.<feature>`, lower case, words joined by hyphens. `<domain>` names the
   part of the API the group belongs to: the resource family (the first path segment after `/api/v2/`) when all the
   group's endpoints are under one family (`users.preferences`: `/api/v2/users/me/preferences`; `simulations.runs`:
@@ -781,6 +784,7 @@ The full internal detail (exception, stack trace, cause) goes to the server log 
 | `410` | Gone: an event-log cursor older than the log's retention (`cursor-expired`). The client re-reads the resources it follows and continues from the head cursor the problem carries (extension member `cursor`). A malformed cursor is `400`. (Added 2026-11-30, run-control design P5-9.) |
 | `412` | Precondition failed (`If-Match` with a stale ETag). |
 | `413` | Request or result over the size limits (D-10). |
+| `426` | A VCell desktop below the site's minimum client version (`client-too-old`; plan D-16, decision C). Answered by a filter in front of every `/api/v2` endpoint but `GET /api/v2/version`, only to `VCell-Client: vcell-desktop` requests; the detail says where to download the current version. |
 | `429` | Rate or cost limit exceeded (§8.3), with `Retry-After`. |
 | `500` | Unexpected server fault: a bug. |
 | `503` | A dependency is unavailable (database, message broker, simulation storage), with `Retry-After`. Clients retry later instead of reporting a bug. |
@@ -794,11 +798,11 @@ each cause maps to its own problem type and status.
   titles and statuses; the `Problem` record is the RFC 9457 body).
 - The spec lists the catalogue, and **every operation documents which problem types it can return**.
 - Adding a problem type is an additive change; renaming or removing one is a breaking change (§6.1).
-- The catalogue on 2026-12-01 (`org.vcell.api.dto.problem.ProblemType`): `bad-request` (400),
+- The catalogue (`org.vcell.api.dto.problem.ProblemType`): `bad-request` (400),
   `validation-failed` (400), `not-authenticated` (401), `account-not-linked` (403), `forbidden` (403),
   `not-found` (404), `no-results` (404), `simulation-running` (409), `too-many-jobs` (409), `wrong-site` (409),
   `document-published` (409), `curation-transition` (409), `cursor-expired` (410), `precondition-failed` (412),
-  `request-too-large` (413), `too-large` (413), `internal-error` (500), `service-unavailable` (503).
+  `request-too-large` (413), `too-large` (413), `client-too-old` (426), `internal-error` (500), `service-unavailable` (503).
   The four Phase 5 types are defined in
   [`api-v2-run-control-design.md`](api-v2-run-control-design.md) §2.3 and
   [`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.2 (`wrong-site`); `no-results` (a
@@ -806,7 +810,9 @@ each cause maps to its own problem type and status.
   [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) §2.4 (DM-8); `document-published`,
   `curation-transition` (also an owner asking for `published`, which only a curator sets) and `precondition-failed`
   (a stale `If-Match`) in [`api-v2-database-families-design.md`](api-v2-database-families-design.md) §2.4; `too-large`
-  in [`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md) §2.6. Clients map a slug they do not know to `unknown` and fall back on the status.
+  in [`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md) §2.6; `client-too-old` in the migration
+  plan's D-16 (decision C; added with `GET /api/v2/version`, documented on every other `/api/v2` operation by an
+  OpenAPI build filter, `ClientTooOldResponsesFilter`). Clients map a slug they do not know to `unknown` and fall back on the status.
 - **Two `413` types, one rule:** `request-too-large` means the **request body** is too large (the framework's
   `quarkus.http.limits.max-body-size`, or an endpoint's own body limit); `too-large` means the **response or the
   computation** would be too large (the JSON form of a bulk array over its cap, whose detail names the Arrow media type;

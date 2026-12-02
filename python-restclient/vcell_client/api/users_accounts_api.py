@@ -104,6 +104,7 @@ class UsersAccountsApi:
             '200': "Preferences",
             '401': "Problem",
             '403': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -171,6 +172,7 @@ class UsersAccountsApi:
             '200': "Preferences",
             '401': "Problem",
             '403': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -238,6 +240,7 @@ class UsersAccountsApi:
             '200': "Preferences",
             '401': "Problem",
             '403': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -371,6 +374,7 @@ class UsersAccountsApi:
             '401': "Problem",
             '403': "Problem",
             '410': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -448,6 +452,7 @@ class UsersAccountsApi:
             '401': "Problem",
             '403': "Problem",
             '410': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -525,6 +530,7 @@ class UsersAccountsApi:
             '401': "Problem",
             '403': "Problem",
             '410': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -665,6 +671,7 @@ class UsersAccountsApi:
             '403': "Problem",
             '413': "Problem",
             '415': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -739,6 +746,7 @@ class UsersAccountsApi:
             '403': "Problem",
             '413': "Problem",
             '415': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }
@@ -813,6 +821,7 @@ class UsersAccountsApi:
             '403': "Problem",
             '413': "Problem",
             '415': "Problem",
+            '426': "Problem",
             '500': "Problem"
             
         }

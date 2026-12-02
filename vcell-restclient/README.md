@@ -224,6 +224,8 @@ Class | Method | HTTP request | Description
 *ServerApi* | [**getAnnouncementWithHttpInfo**](docs/ServerApi.md#getAnnouncementWithHttpInfo) | **GET** /api/v2/announcement | Get the announcement
 *ServerApi* | [**getCapabilities**](docs/ServerApi.md#getCapabilities) | **GET** /api/v2/capabilities | Get the server&#39;s capabilities
 *ServerApi* | [**getCapabilitiesWithHttpInfo**](docs/ServerApi.md#getCapabilitiesWithHttpInfo) | **GET** /api/v2/capabilities | Get the server&#39;s capabilities
+*ServerApi* | [**getVersion**](docs/ServerApi.md#getVersion) | **GET** /api/v2/version | Get the server&#39;s version and the supported client versions
+*ServerApi* | [**getVersionWithHttpInfo**](docs/ServerApi.md#getVersionWithHttpInfo) | **GET** /api/v2/version | Get the server&#39;s version and the supported client versions
 *SimulationDataApi* | [**getDatasetInfo**](docs/SimulationDataApi.md#getDatasetInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info | Get the metadata of one job&#39;s results
 *SimulationDataApi* | [**getDatasetInfoWithHttpInfo**](docs/SimulationDataApi.md#getDatasetInfoWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info | Get the metadata of one job&#39;s results
 *SimulationResourceApi* | [**getSimulationStatus**](docs/SimulationResourceApi.md#getSimulationStatus) | **GET** /api/v1/Simulation/{simID}/simulationStatus | Get the status of simulation running
