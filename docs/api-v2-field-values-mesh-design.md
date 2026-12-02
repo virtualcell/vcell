@@ -1,7 +1,7 @@
 # API v2 Phase 3: field values and the mesh (design)
 
-Status: **decided 2026-12-01** (lead architect: the §8.1 defaults FM-1 to FM-17, as recommended). Nothing here is
-built yet. It designs the second and third groups of plan
+Status: **decided 2026-12-01** (lead architect: the §8.1 defaults FM-1 to FM-17, as recommended). Built so far:
+§9 step 3 (DTOs and mappers, #PRNUM), which also decides the JSON shape of the element tables (§2.2). It designs the second and third groups of plan
 Phase 3 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §4, §5): **Field values** (RPC D15, D13,
 D22) and **Mesh / grid** (D5, D21, and D23, which DM-5 moved here). They are designed together because neither is
 usable alone: a field is an array whose meaning is the mesh it is indexed by. It takes the binary wire format that
@@ -235,6 +235,36 @@ record ParticleSpecies(String name, int count, List<List<Double>> positions)  //
     columns `n0`-`n3`, −1 for none), `area`, `normalX`, `normalY`, `normalZ`, `centroidX`, `centroidY`, `centroidZ`
     (float64, from `.meshmetrics`). `?columns=` selects columns (default all); the desktop needs all of them to
     rebuild a `CartesianMesh`, a viewer needs `inside`, `outside`, `region`.
+- **JSON element tables are column-major** (decided in step 3, #PRNUM): one array per column, one entry per element
+  in element index order, beside three scalars, `{"meshId": "0", "meshVersion": "…", "count": 236, "inside": [...],
+  "outside": [...], "region": [...]}` (records `MeshVolumeElements`, `MeshMembraneElements`; a column not asked for
+  is absent). Why: it is the Arrow record batch's own layout, so the two representations differ only in encoding; a
+  column is one typed array for NumPy, pandas or a JS `TypedArray` without a transpose; `?columns=` drops whole
+  arrays; and it is smaller than an array of row objects, which repeat every key per element. The design gave no
+  reason against it. Membrane metrics the results did not store (`MembraneElement.AREA_UNDEFINED`, results without a
+  `.meshmetrics`) are `null` in the metric columns, not the sentinel (style §2.3 rule 1).
+  - **The viewer** (`webapp-viewer/data.js`, `toElementTable`, #2378) assumed this shape and needs no change: it reads
+    `decoded.columns ?? decoded` and keeps the array-valued keys, so `meshId`, `meshVersion` and `count` are skipped.
+    One caveat for later: it types a JSON column as `Int32Array` when every value is an integer, and `JSON.parse`
+    reads `1.0` as `1`, so a **float** column whose values all happen to be integral (`area`, a normal component)
+    would be typed as integers. The viewer asks only for `inside`, `outside` and `region` today; before it reads a
+    metric column in JSON it should type columns by name (`MeshMapper.MEMBRANE_COLUMNS`: the first seven are int32,
+    the rest float64).
+- **Additions found necessary in step 3** (additive to the records above; the desktop could not otherwise rebuild the
+  mesh `getMesh` answers, which `PDEDataViewer`, `PDEDataContextPanel`, `DataInfoProvider` and `MembraneDataInfo`
+  read):
+  - `VolumeRegion.subdomainHandle`: the compartment's handle (`getSubVolumeFromVolumeIndex`,
+    `getVolumeRegionMapSubvolume`); the subdomain *name* is null for results without a `.subdomains` file.
+  - `Mesh.subdomains`, a list of `MeshSubdomain(name, handle, insideSubdomain, outsideSubdomain)`: the `.subdomains`
+    entries, compartments with their handle and membranes with their two compartments
+    (`getMembraneSubdomainNamefromMemIndex`); null when the results have none.
+  - `ElementCenters.CELL_CENTERS` (`origin + (i + 0.5)·extent/N`), sent for **moving boundary** meshes:
+    `CartesianMeshMovingBoundary.getCoordinate` uses cell centres (§1.3), so `nodes` would misplace its elements.
+    Finite volume meshes are `nodes`, as FM-6 says.
+- **The mesh is rebuilt through `cbit.vcell.solvers.CartesianMeshFactory`** (vcell-core), which takes a finite volume
+  mesh apart (regions, per-element regions, subdomain info) and builds one back, and whose `describe` writes
+  everything a rebuild holds. Equivalence compares `describe`, because `CartesianMesh.compareEqual` ignores the extent
+  and the region maps (step 3's tests show both gaps).
 - **`kind`** is the first design's `VariableKind` (volume, membrane, volume-region, membrane-region, …).
 - **No units on values**, as in the first design (results files store none). `lengthUnit` is VCell's fixed µm.
 
@@ -579,7 +609,7 @@ Each step is one PR. Sizes are rough, hand-written lines excluding generated cli
 |---|---|---|---|
 | 1 | Characterize | §7.1: `DataServerAnswers` extended to D5, D13, D15, D21-D23 with new fixtures; the payload harness as a test; the gated dev counts (mesh sizes, families). The counts are recorded here before step 6 | ~500 |
 | 2 | Arrow plumbing | Arrow dependencies (FM-16), a JAX-RS writer for `application/vnd.apache.arrow.stream` with streaming batches, compression media types, `too-large` in the catalogue and `ProblemMapper`, the spec's binary-response declaration (and a Spectral rule that every Arrow response also offers JSON), `--add-opens` in the image; a spike endpoint in tests only | ~400 |
-| 3 | DTOs and mappers | §2.2 records; `DatasetInfo` additions; mappers `CartesianMesh` ↔ DTO (a vcell-core factory), `SimDataBlock` ↔ field, `ParticleDataBlock`; round-trip tests | ~700 |
+| 3 | DTOs and mappers | **Built in #PRNUM.** §2.2 records in `org.vcell.api.dto.data`, with the additions §2.2 lists (`MeshSubdomain`, `VolumeRegion.subdomainHandle`, `ElementCenters.CELL_CENTERS`) and the element tables as column-major records (`MeshVolumeElements`, `MeshMembraneElements`; §2.2 records the decision and the viewer's match); `DatasetInfo` additions (spec regenerated: only `DatasetInfo`, `MeshSummary`, `MeshKind` are reachable before the endpoints); in `org.vcell.api.mapping.data`: `MeshMapper` (`CartesianMesh` ↔ `Mesh` + tables through vcell-core's `CartesianMeshFactory`; moving boundary as structure only; Chombo refused, FM-8), `FieldValuesMapper` (`SimDataBlock` ↔ `FieldValues`; FM-5's `outsideDomain` mask per kind, FM-8's `chomboSentinel` mask, `elementsOf`/`select` for §2.4, the desktop fill `fillFor`: 0.0, NaN for Chombo; `queryOf` an `OutputContext`), `ParticlesMapper` (species sorted by name; `ParticleDataBlock` gains a constructor from positions), `DatasetInfoMapper.withMesh`. Tests read every fixture family through `DataServerImpl` with RPC's serialization: the rebuilt mesh `describe`s the same as RPC's (finite volume 2D, 3D, membranes, particles run); every stored variable comes back bit-identical at its first, middle and last time, and FM-5's premise held on all five finite volume fixtures (state variables are exactly 0.0 outside their domain); functions match inside their domain; Chombo's sentinel is `null` on the wire and NaN on the desktop; a negative control per rule. **For step 4:** the Chombo mask needs the block **before** `DataSetControllerImpl.getSimDataBlock` turns the sentinel into NaN (`VCData.getSimDataBlock`, as the test reads it), and Chombo *functions* were not covered (their blocks are evaluated, not read); the desktop's `toSimDataBlock` takes the block's time stamp as a parameter, since the JSON form carries none (§2.5 says "from the stream metadata") | ~700 |
 | 4 | Data store | field reads on the workers, byte reservations and limits (§4.3), the field cache and DSI flag (§5.1), versions (§5.2), Chombo sentinel → missing, FM-5 domain masking | ~600 |
 | 5 | Mesh | #4-#6 and `info`'s additions; access, error, 304, equivalence tests; `data.mesh` | ~600 |
 | 6 | Field values | #7 with `subdomain`; tests of §7.2-7.3; `data.field-values` | ~600 |
