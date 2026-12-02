@@ -3837,6 +3837,7 @@ public abstract class DbDriver {
         try {
             if(tsop instanceof ModelGeometryOP){
                 ModelGeometryOP modelGeometryOP = (ModelGeometryOP) tsop;
+                List<Object> bindValues = new ArrayList<>();
                 if(modelGeometryOP.getVCDocumentInfo() instanceof BioModelInfo){
                     BioModelInfo bioModelInfo = (BioModelInfo) modelGeometryOP.getVCDocumentInfo();
                     sql =
@@ -3844,11 +3845,13 @@ public abstract class DbDriver {
                                     " FROM " +
                                     SimContextTable.table.getTableName() + "," + BioModelSimContextLinkTable.table.getTableName() +
                                     " WHERE " +
-                                    SimContextTable.table.name.getQualifiedColName() + " = " + sqlLiteral(modelGeometryOP.getBioModelApplicationName()) +
+                                    SimContextTable.table.name.getQualifiedColName() + " = ?" +
                                     " AND " +
                                     BioModelSimContextLinkTable.table.simContextRef.getQualifiedColName() + " = " + SimContextTable.table.id.getQualifiedColName() +
                                     " AND " +
                                     BioModelSimContextLinkTable.table.bioModelRef.getQualifiedColName() + " = " + bioModelInfo.getVersion().getVersionKey().toString();
+                    // application names are stored escaped (VersionTable), so the escaped name is what is compared
+                    bindValues.add(TokenMangler.getSQLEscapedString(modelGeometryOP.getBioModelApplicationName()));
                 } else if(modelGeometryOP.getVCDocumentInfo() instanceof MathModelInfo){
                     MathModelInfo mathModelInfo = (MathModelInfo) modelGeometryOP.getVCDocumentInfo();
                     sql =
@@ -3862,19 +3865,20 @@ public abstract class DbDriver {
                 } else {
                     throw new IllegalArgumentException("UnImplemented VCDocumentInfo type=" + modelGeometryOP.getVCDocumentInfo().getClass().getName());
                 }
-                stmt = con.createStatement();
-                ResultSet rset = stmt.executeQuery(sql);
                 BigDecimal geometryKey = null;
-                if(rset.next()){
-                    geometryKey = rset.getBigDecimal(1);
-                    if(rset.next()){
-                        throw new DataAccessException("Expecting only 1 Geometry but found at least 2");
+                try (PreparedStatement ps = con.prepareStatement(sql)) {
+                    bindParameters(ps, bindValues.toArray());
+                    try (ResultSet rset = ps.executeQuery()) {
+                        if(rset.next()){
+                            geometryKey = rset.getBigDecimal(1);
+                            if(rset.next()){
+                                throw new DataAccessException("Expecting only 1 Geometry but found at least 2");
+                            }
+                        } else {
+                            throw new DataAccessException("No Geometry found using criteria");
+                        }
                     }
-                } else {
-                    throw new DataAccessException("No Geometry found using criteria");
                 }
-                rset.close();
-                stmt.close();
                 return new ModelGeometryOPResults(new KeyValue(geometryKey));
             }
             //
