@@ -707,19 +707,19 @@ public void connect(InteractiveClientServerContext requester) {
 
 /**
  * Connects ({@link #connect(InteractiveClientServerContext)}). Any automatic reconnect still in flight is made stale
- * first (the connection generation moves on, so {@link #reconnect()} will not install what it was building), and, if
- * {@code stopReconnecting} (a sign-in, a login, a new server: anything but Server > Reconnect, which keeps the
- * reconnector going until it succeeds), the reconnector is stopped. Without this a sign-in made while the reconnector
- * counted down was followed by its connection, built for the session before, with no user: the session would say
- * "not signed in" while its REST calls carried the new token.
+ * first (the connection generation moves on, so {@link #reconnect()} will not install what it was building: a
+ * sign-in is never followed by a connection built for the session before, with no user). If {@code stopReconnecting}
+ * (a sign-in, a login, a new server: anything but Server > Reconnect, which keeps the reconnector going until it
+ * succeeds), the reconnector is stopped once the new connection is installed; if this connect fails where a connection
+ * had been, the reconnector is started, so a failed sign-in is retried rather than left disconnected.
  */
 private void connect(InteractiveClientServerContext requester, boolean stopReconnecting) {
 	synchronized (connectionChangeLock) {
+		// an automatic reconnect in flight is stale from now on: it cannot install over this connect
 		connectionGeneration.incrementAndGet();
-		if (stopReconnecting && reconnector != null) {
-			reconnector.stop();
-		}
 	}
+	// a sign-in in progress that was never committed (its dispatch cancelled, say) is dropped
+	abandonPendingSignIn();
 	clearSignInOnlyMarks();
 	asynchMessageManager.stopPolling();
 	reconnectStat = ReconnectStatus.NOT;
@@ -742,9 +742,24 @@ private void connect(InteractiveClientServerContext requester, boolean stopRecon
 	synchronized (connectionChangeLock) {
 		changeConnection(requester, newVCellConnection);
 		if (fieldConnectionStatus.getStatus() == ConnectionStatus.CONNECTED) {
+			// connected: only now is the reconnector no longer needed (a sign-in, a login, a new server)
+			if (stopReconnecting && reconnector != null) {
+				reconnector.stop();
+			}
 			//start polling if haven't already
 			asynchMessageManager.startPolling();
+		} else if (stopReconnecting && fieldConnectionStatus.getStatus() == ConnectionStatus.DISCONNECTED) {
+			// the connect failed where a connection had been (a sign-in with v0 down, say): keep trying, as after any
+			// lost connection, rather than leave the session disconnected with nothing retrying
+			getReconnector().start();
 		}
+	}
+}
+
+/** Drops a browser sign-in that was begun but never committed ({@link org.vcell.api.client.VCellApiClient#abandonSignIn}). */
+private void abandonPendingSignIn() {
+	if (vcellConnectionFactory instanceof RemoteProxyVCellConnectionFactory remote) {
+		remote.getVCellApiClient().abandonSignIn();
 	}
 }
 

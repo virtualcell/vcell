@@ -1,6 +1,7 @@
 package org.vcell.api.server;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Proxy;
@@ -75,6 +76,49 @@ public class ReconnectRaceTest {
                     case "toString" -> "connection of " + user;
                     default -> null;
                 });
+    }
+
+    /** A session connected without signing in, whose sign-in connects ({@code signInFails} false) or fails. */
+    private ClientServerManager anonymousSession(boolean signInFails) throws Exception {
+        VCellConnectionFactory factory = userLoginInfo -> {
+            if (userLoginInfo.getUserName() == null) {
+                return connection(null);
+            }
+            if (signInFails) {
+                throw new RuntimeException("v0 is down: no legacy token");
+            }
+            return connection(OWNER);
+        };
+        VCellApiClient api = new VCellApiClient("localhost", 1, "/api/v0") {
+            @Override
+            public String getVCellUserNameFromAuth0Mapping() {
+                return OWNER.getName();
+            }
+        };
+        ClientServerManager session = new ClientServerManager(factory, ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", null),
+                () -> QUIET, new Auth0ConnectionUtils(api));
+        session.getAsynchMessageManager();
+        session.setVersionCheck("Alpha_Version_devel_build_x", () -> new VersionInfo(null, null, null, null));
+        session.connect(QUIET);
+        assertEquals(ConnectionStatus.CONNECTED, session.getConnectionStatus().getStatus(), "connected, not signed in");
+        return session;
+    }
+
+    @Test
+    public void aSignInThatConnectsStopsTheReconnector() throws Exception {
+        csm = anonymousSession(false);
+        csm.getConnectionStatus().getReconnector().start();   // reconnecting, as after a dropped poll
+        csm.connectNewServer(QUIET, ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", OWNER.getName()));
+        assertTrue(csm.isSignedIn());
+        assertFalse(csm.getConnectionStatus().getReconnector().isActive(), "connected: nothing left to retry");
+    }
+
+    @Test
+    public void aSignInThatFailsKeepsReconnecting() throws Exception {
+        csm = anonymousSession(true);
+        csm.connectNewServer(QUIET, ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", OWNER.getName()));
+        assertEquals(ConnectionStatus.DISCONNECTED, csm.getConnectionStatus().getStatus());
+        assertTrue(csm.getConnectionStatus().getReconnector().isActive(), "the failed sign-in is retried, as any lost connection");
     }
 
     @Test
