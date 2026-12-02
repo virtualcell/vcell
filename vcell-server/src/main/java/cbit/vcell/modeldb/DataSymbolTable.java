@@ -58,7 +58,7 @@ private DataSymbolTable() {
 	addFields(fields);
 }
 
-public String getSQLValueList(DataSymbol dataSymbol,KeyValue simContextKey, KeyFactory keyFactory) throws DataAccessException {
+public String getSQLValueList(DataSymbol dataSymbol,KeyValue simContextKey, KeyFactory keyFactory, java.util.List<Object> bindValues) throws DataAccessException {
 
 	FieldDataSymbol fieldDataSymbol = null;
 	if(dataSymbol instanceof FieldDataSymbol){
@@ -67,13 +67,19 @@ public String getSQLValueList(DataSymbol dataSymbol,KeyValue simContextKey, KeyF
 	StringBuffer buffer = new StringBuffer();
 	buffer.append("(");
 	buffer.append(keyFactory.nextSEQ() + ",");
-	buffer.append("'" + dataSymbol.getName() + "',");
+	buffer.append("?,");
+	bindValues.add(String.valueOf(dataSymbol.getName()));
 	buffer.append("'" + dataSymbol.getDataSymbolType().toString() + "',");
 	buffer.append("'" + TokenMangler.getSQLEscapedString(dataSymbol.getUnitDefinition().getSymbol()) + "',");
 	buffer.append(simContextKey.toString() + ",");
 	buffer.append((fieldDataSymbol != null?fieldDataSymbol.getExternalDataIdentifier().getKey().toString():"null")+",");
-	buffer.append((fieldDataSymbol != null?"'" + fieldDataSymbol.getFieldDataVarName() + "'":"null")+",");
-	buffer.append((fieldDataSymbol != null?"'" + fieldDataSymbol.getFieldDataVarType() + "'":"null")+",");
+	if (fieldDataSymbol != null){
+		buffer.append("?,?,");
+		bindValues.add(String.valueOf(fieldDataSymbol.getFieldDataVarName()));
+		bindValues.add(String.valueOf(fieldDataSymbol.getFieldDataVarType()));
+	}else{
+		buffer.append("null,null,");
+	}
 	buffer.append((fieldDataSymbol != null?fieldDataSymbol.getFieldDataVarTime():"null"));
 
 	buffer.append(")");
@@ -90,13 +96,14 @@ public void saveDataSymbols(Connection con,KeyFactory keyFactory,KeyValue simCon
 			!((FieldDataSymbol)dataSymbols[i]).getExternalDataIdentifier().getOwner().compareEqual(simcontextOwner)){
 			throw new DataAccessException("SimContext not own datasymbol");
 		}
+		java.util.List<Object> bindValues = new java.util.ArrayList<>();
 		String sql = 
 			"INSERT INTO "+DataSymbolTable.table.getTableName()+
 			DataSymbolTable.table.getSQLColumnList()+
 			" VALUES "+
-			getSQLValueList(dataSymbols[i], simContextRef, keyFactory);
+			getSQLValueList(dataSymbols[i], simContextRef, keyFactory, bindValues);
 		
-		DbDriver.updateCleanSQL(con, sql);
+		DbDriver.updateBoundSQL(con, sql, DbDriver.UpdateExpectation.ROW_UPDATE_IS_EXPECTED, bindValues.toArray());
 	}
 }
 public void populateDataSymbols(Connection con,KeyValue simContextRef,DataContext dataContext,User simcontextOwner, VCUnitSystem unitSystem) throws SQLException,DataAccessException{
