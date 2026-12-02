@@ -105,6 +105,24 @@ public class AuthApiClientRefreshTest {
         assertEquals("old", c.getAccessToken(), "nothing replaced");
     }
 
+    /**
+     * Round 9, 3: a refusal is remembered. Later requests (the request interceptor) and later refreshes fail with it,
+     * without sending the dead refresh token to the token endpoint again.
+     */
+    @Test
+    public void aRefusalIsRememberedWithoutAskingTheTokenEndpointAgain() throws Exception {
+        AuthApiClient c = client(tokenEndpoint(403, "{\"error\":\"invalid_grant\",\"error_description\":\"Unknown or invalid refresh token.\"}"),
+                new RefreshToken("rt"), 0);
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:1/api/v2/x"));
+        assertThrows(TokenRefreshRefusedException.class, () -> c.getRequestInterceptor().accept(request));
+        assertEquals(1, calls.get());
+        for (int i = 0; i < 3; i++) {
+            assertThrows(TokenRefreshRefusedException.class, () -> c.getRequestInterceptor().accept(request));
+        }
+        assertThrows(TokenRefreshRefusedException.class, c::refreshAccessToken);
+        assertEquals(1, calls.get(), "the token endpoint was asked once, not once per request");
+    }
+
     /** Round 5, 1: a rate limit is transient even when it carries a refusal code. */
     @Test
     public void aRateLimitIsTransientWhateverItsCode() throws Exception {

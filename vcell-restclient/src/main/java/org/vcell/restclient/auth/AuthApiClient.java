@@ -51,6 +51,13 @@ public class AuthApiClient extends ApiClient {
     private Exception lastFailedRefresh = null;
     private long lastFailedRefreshNanos = 0;
 
+    /**
+     * The refusal of the refresh token, once the token endpoint refused it (or there was none): asking again will not
+     * help, so every later request, and every later {@link #refreshAccessToken}, fails with it without contacting the
+     * token endpoint. A new sign-in replaces this client, and with it the tokens and the refusal.
+     */
+    private TokenRefreshRefusedException refusal = null;
+
     private class RenewingRequestInterceptor implements Consumer<HttpRequest.Builder> {
         @Override
         public void accept(HttpRequest.Builder request) {
@@ -68,6 +75,10 @@ public class AuthApiClient extends ApiClient {
     private synchronized AccessToken freshAccessToken() {
         final long one_minute_ms = 60 * 1000;
         if (System.currentTimeMillis() > accessTokenExpirationTimeMS - one_minute_ms) {
+            if (refusal != null) {
+                // refused for good: the token endpoint is not asked again with the same refresh token
+                throw refusal;
+            }
             if (lastFailedRefresh != null
                     && System.nanoTime() - lastFailedRefreshNanos < java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(FAILED_REFRESH_WINDOW_MILLIS)) {
                 // the refresh just failed on the way: fail with it, do not ask the token endpoint again at once
@@ -109,12 +120,16 @@ public class AuthApiClient extends ApiClient {
 
     /**
      * Exchanges the refresh token for a new access token. A refusal (a {@code 4xx} other than {@code 429} with one of
-     * {@link #REFUSAL_CODES}, or no refresh token) is a {@link TokenRefreshRefusedException}; anything else that fails
-     * (no answer, a timeout, a {@code 5xx}, a {@code 429}, an error page) is an IOException: transient.
+     * {@link #REFUSAL_CODES}, or no refresh token) is a {@link TokenRefreshRefusedException}, remembered: later calls
+     * throw it again without a network call. Anything else that fails (no answer, a timeout, a {@code 5xx}, a
+     * {@code 429}, an error page) is an IOException: transient.
      */
     public synchronized void refreshAccessToken() throws IOException, ParseException {
+        if (refusal != null) {
+            throw refusal;
+        }
         if (refreshToken == null) {
-            throw new TokenRefreshRefusedException("No refresh token available");
+            throw refusal = new TokenRefreshRefusedException("No refresh token available");
         }
 
         // Create the token request
@@ -136,7 +151,7 @@ public class AuthApiClient extends ApiClient {
             String code = errorResponse.getErrorObject() == null ? null : errorResponse.getErrorObject().getCode();
             if (status >= 400 && status < 500 && status != 429 && code != null && REFUSAL_CODES.contains(code)) {
                 // refused: the refresh token is expired, revoked or reused; asking again will not help
-                throw new TokenRefreshRefusedException("the sign-in could not be renewed: " + errorResponse.getErrorObject());
+                throw refusal = new TokenRefreshRefusedException("the sign-in could not be renewed: " + errorResponse.getErrorObject());
             }
             throw new IOException("the token endpoint answered HTTP " + status + (code == null ? "" : " (" + code + ")")
                     + "; the refresh is tried again with the next request");
