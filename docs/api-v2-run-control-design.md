@@ -1089,7 +1089,9 @@ leave open (defaults taken; the lead architect may overturn any):
 >   without sending the refresh token again, until a new sign-in replaces the client. A `401` to a signed-in v2
 >   request is not taken as a lost sign-in on its own (round 9; vcell-rest may briefly fail to verify tokens while it
 >   fetches the provider's keys): it forces one token refresh, and the sign-in is lost only if that refresh is refused
->   or the next request with the refreshed token is answered `401` too. The `401`s of the same burst force no further
+>   or a request with the refreshed token is answered `401` too at least 10 s after the refresh (requests queued behind
+>   the first `401` go out with the new token at once, during the same outage; review of #2394). Only the client of
+>   the current sign-in is heard: a task still running on an earlier sign-in's client reports nothing. The `401`s of the same burst force no further
 >   refresh (at most one forced refresh per 30 s), and the request that got the `401` is not retried; it fails as
 >   before. The disconnect runs on a thread of its own, serialized with connects and reconnects, and only for the
 >   connection the loss was seen on, so it neither undoes a connect half-way nor ends a newer login.
@@ -1103,7 +1105,9 @@ leave open (defaults taken; the lead architect may overturn any):
 >   user is told without the login waiting on it. A later change never replaces the saved preferences with the
 >   defaults plus that change: the save reads the saved preferences first and merges the changed keys onto them (which
 >   are then held); while they still cannot be read, nothing is saved, the change applies to the session, and the
->   user is told once (`UserPreferences.resetToDefaultsAfterFailedLoad`). A guest's preferences stay local (AA-10);
+>   user is told once (`UserPreferences.resetToDefaultsAfterFailedLoad`). The re-read is outside the preferences' lock,
+>   so a change made meanwhile neither waits on the network nor is lost; a reset returns every choice to its default,
+>   so a previous user's choices are never saved into the next user's preferences. A guest's preferences stay local (AA-10);
 > - a simulation still not readable after about an hour of retries (`MAX_RETRYING_FAILURES`; a status this client can
 >   never map, say) is no longer followed; it stays shown as unavailable, which is not cached, so the next look at it
 >   reads it again;
