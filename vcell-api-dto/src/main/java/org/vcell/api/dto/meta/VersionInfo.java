@@ -5,8 +5,9 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 /**
  * The server's version and the desktop versions this site accepts, answered by {@code GET /api/v2/version}
  * (migration plan D-16, decision C). A VCell desktop reads it when it connects: below
- * {@link #minimumClientVersion} it must update and does not connect; below {@link #currentClientVersion} it shows a
- * notice; against a server older than itself it does not connect.
+ * {@link #minimumClientVersion} it must update and does not connect; of an older release (MAJOR.MINOR.PATCH; BUILD is
+ * ignored) than {@link #currentClientVersion} it shows a notice; against a server of an older release than itself it
+ * does not connect.
  *
  * <p>Versions are VCell software version strings ({@code Rel_Version_8.3.7_build_07}), compared by MAJOR, MINOR,
  * PATCH and BUILD; the site and edition prefix does not count.

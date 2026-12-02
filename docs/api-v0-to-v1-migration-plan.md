@@ -300,8 +300,9 @@ _Built (#2402):_
   `/swversion` (its client code is removed): below the minimum, no connection and a blocking "You must update VCell to
   continue" dialog with the download URL in a selectable field (offline work goes on); a server of an older release
   (MAJOR.MINOR.PATCH, decision B), or one that answers `404` for the endpoint (it predates it, so it is older), no
-  connection and a blocking "the server hasn't been updated to this version yet"; between the minimum and the current
-  version, today's non-blocking notice (the welcome window's badge); the endpoint failing otherwise (`5xx`, the
+  connection and a blocking "the server hasn't been updated to this version yet"; at or above the minimum but of an
+  older release than the current version (MAJOR.MINOR.PATCH only; BUILD is ignored, as in today's check), today's
+  non-blocking notice (the welcome window's badge); the endpoint failing otherwise (`5xx`, the
   network), it connects as before. A `426` to an `/api/v2` request mid-session (`ClientTooOldWatch`, built like
   `SignInWatch`) disconnects, serialized with `changeConnection` and for the connection it came on only, and shows the
   must-update dialog once per connection.

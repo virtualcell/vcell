@@ -252,8 +252,9 @@ VCELL_CLIENT_DOWNLOAD_URL=https://vcell.org
   or four dotted numbers (`8.3.7.01`), compared by MAJOR.MINOR.PATCH.BUILD. Unset: no minimum. A desktop below it does
   not connect ("You must update VCell to continue", with the download URL), and a running one is disconnected at its
   next `/api/v2` request, which gets `426 client-too-old`. Offline work goes on.
-- `VCELL_CLIENT_CURRENT_VERSION`: leave unset, so it is the server's own version (lockstep). Desktops between the
-  minimum and it get the non-blocking "newer version available" notice.
+- `VCELL_CLIENT_CURRENT_VERSION`: leave unset, so it is the server's own version (lockstep). Desktops at or above the
+  minimum whose release (MAJOR.MINOR.PATCH; BUILD is ignored) is older than it get the non-blocking "newer version
+  available" notice; a newer BUILD of the same release gives no notice.
 - `VCELL_CLIENT_DOWNLOAD_URL`: unset means `https://vcell.org`.
 - A value that is not a VCell version is logged at `WARN` by vcell-rest at startup and ignored (no minimum). Check
   `GET /api/v2/version` after the rollout: it shows the values in force.
