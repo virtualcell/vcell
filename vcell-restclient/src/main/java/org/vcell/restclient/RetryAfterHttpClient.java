@@ -21,7 +21,11 @@ import javax.net.ssl.SSLParameters;
  * plan D-20): a request answered {@code 429} is sent again once, after the {@code Retry-After} the server gave
  * (default 1 s), if that is at most {@link #MAX_WAIT}; a second {@code 429}, or a longer wait, is returned to the
  * caller, which tells the user that the server is busy. A {@code 429} means the request was not processed, so sending
- * it again is safe for every method. Only {@link #send} retries; the asynchronous sends pass through.
+ * it again is safe for every method, but only a request that can be sent again is: one with no body, or a body held in
+ * memory ({@code ofString}, {@code ofByteArray}). A streamed body ({@code ofInputStream} over a pipe, as the multipart
+ * uploads of field data and solver input are) is consumed by the first send, so its {@code 429} is returned as it is.
+ * The wait is never made on the Swing event thread: there the {@code 429} is returned at once. Only {@link #send}
+ * retries; the asynchronous sends pass through.
  */
 public final class RetryAfterHttpClient extends HttpClient {
 
@@ -43,7 +47,7 @@ public final class RetryAfterHttpClient extends HttpClient {
             return response;
         }
         Duration wait = retryAfter(response);
-        if (wait == null || wait.compareTo(MAX_WAIT) > 0) {
+        if (wait == null || wait.compareTo(MAX_WAIT) > 0 || !replayable(request) || java.awt.EventQueue.isDispatchThread()) {
             return response;
         }
         if (response.body() instanceof InputStream in) {
@@ -51,6 +55,20 @@ public final class RetryAfterHttpClient extends HttpClient {
         }
         Thread.sleep(wait.toMillis());
         return delegate.send(request, responseBodyHandler);
+    }
+
+    /**
+     * Whether {@code request} can be sent again as it was: no body (GET, HEAD, an empty body), or one the JDK holds in
+     * memory ({@code BodyPublishers.ofString}, {@code ofByteArray}), which publishes it again.
+     */
+    static boolean replayable(HttpRequest request) {
+        Optional<HttpRequest.BodyPublisher> body = request.bodyPublisher();
+        if (body.isEmpty() || body.get().contentLength() == 0) {
+            return true;
+        }
+        String publisher = body.get().getClass().getName();
+        return publisher.equals("jdk.internal.net.http.RequestPublishers$ByteArrayPublisher")
+                || publisher.equals("jdk.internal.net.http.RequestPublishers$StringPublisher");
     }
 
     /** The wait the server asked for: {@code Retry-After} in seconds, the default without one; null if unreadable. */

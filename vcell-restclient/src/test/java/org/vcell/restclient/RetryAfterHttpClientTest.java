@@ -57,12 +57,51 @@ public class RetryAfterHttpClientTest {
     }
 
     private int send() throws Exception {
+        return send(HttpRequest.BodyPublishers.ofString("{}"));
+    }
+
+    private int send(HttpRequest.BodyPublisher body) throws Exception {
         HttpClient client = CustomApiClientCode.createHttpClientBuilder(false).build();
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + server.getAddress().getPort() + "/api/v2/x"))
-                .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
+                .POST(body).build();
         HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
         response.body().close();
         return response.statusCode();
+    }
+
+    @Test
+    public void aStreamedBodyIsNotSentAgain() throws Exception {
+        // a multipart upload over a pipe (field data, solver input) is consumed by the first send
+        answers.add(new Object[]{429, "0"});
+        answers.add(new Object[]{200, null});
+        assertEquals(429, send(HttpRequest.BodyPublishers.ofInputStream(() -> new java.io.ByteArrayInputStream("part".getBytes()))));
+        assertEquals(1, requests.get(), "returned as the server's 429, not sent again");
+    }
+
+    @Test
+    public void aBodyWithNoContentIsSentAgain() throws Exception {
+        answers.add(new Object[]{429, "0"});
+        answers.add(new Object[]{200, null});
+        assertEquals(200, send(HttpRequest.BodyPublishers.noBody()));
+        assertEquals(2, requests.get());
+    }
+
+    @Test
+    public void onTheEventThreadNothingWaits() throws Exception {
+        answers.add(new Object[]{429, "0"});
+        answers.add(new Object[]{200, null});
+        int[] status = new int[1];
+        Exception[] failure = new Exception[1];
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            try {
+                status[0] = send();
+            } catch (Exception e) {
+                failure[0] = e;
+            }
+        });
+        if (failure[0] != null) throw failure[0];
+        assertEquals(429, status[0], "the Swing event thread never sleeps for a Retry-After");
+        assertEquals(1, requests.get());
     }
 
     @Test
