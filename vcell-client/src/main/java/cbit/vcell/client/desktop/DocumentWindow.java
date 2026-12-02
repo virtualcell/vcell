@@ -1835,37 +1835,40 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 break;
             }
             case ConnectionStatus.CONNECTED: {
-                status = "Server: " + connStatus.getApihost() + ":" + connStatus.getApiport() + " User: " + connStatus.getUserName();
-                this.getJProgressBarConnection().setString("CONNECTED (" + connStatus.getUserName() + ")");
+                // connected without signing in: no user, so nothing that needs one (anonymous-access design §4.5)
+                boolean signedIn = this.getWindowManager() != null && this.getWindowManager().isSignedIn();
+                String who = signedIn ? connStatus.getUserName() : "not signed in";
+                status = "Server: " + connStatus.getApihost() + ":" + connStatus.getApiport() + " User: " + who;
+                this.getJProgressBarConnection().setString("CONNECTED (" + who + ")");
                 this.getJProgressBarConnection().setValue(100);
-                this.getManageUserMenuItem().setEnabled(true);
-                this.getLoginItem().setEnabled(false);
+                this.getManageUserMenuItem().setEnabled(signedIn);
+                this.getLoginItem().setEnabled(!signedIn);
                 this.getLoginAsGuestItem().setEnabled(false);
                 this.getLogOutMenuItem().setEnabled(true);
                 this.getReconnectUserMenuItem().setEnabled(true);
-                this.getViewJobsMenuItem().setEnabled(true);
+                this.getViewJobsMenuItem().setEnabled(signedIn);
 
                 this.enableOpenMenuItems(true);
 
                 boolean bVersionedDocument = this.getWindowManager() != null && this.getWindowManager().getVCDocument() != null
                         && this.getWindowManager().getVCDocument().getVersion() != null;
                 this.getSaveMenuItem().setEnabled(
-                        bVersionedDocument && !(
+                        signedIn && bVersionedDocument && !(
                                 this.getWindowManager().getVCDocument().getVersion().getFlag().compareEqual(VersionFlag.Archived) ||
                                         this.getWindowManager().getVCDocument().getVersion().getFlag().compareEqual(VersionFlag.Published)
                         )
                 );
-                this.getSave_AsMenuItem().setEnabled(true);
-                this.getSave_VersionMenuItem().setEnabled(bVersionedDocument);
+                this.getSave_AsMenuItem().setEnabled(signedIn);
+                this.getSave_VersionMenuItem().setEnabled(bVersionedDocument && signedIn);
                 this.getJMenuItemRevert().setEnabled(bVersionedDocument);
                 this.getJMenuItemCompare().setEnabled(bVersionedDocument);
                 //getJMenuItemServer().setEnabled(true);
                 this.getTestingFrameworkMenuItem().setVisible(isTestUser);
-                this.getTestingFrameworkMenuItem().setEnabled(true);
-                this.getJMenuItemFieldData().setEnabled(true);
+                this.getTestingFrameworkMenuItem().setEnabled(signedIn);
+                this.getJMenuItemFieldData().setEnabled(signedIn);
 //			getJMenuItemMIRIAM().setEnabled(true);
                 this.getJMenuItemPreferences().setEnabled(true);
-                this.getViewJobsMenuItem().setEnabled(true);
+                this.getViewJobsMenuItem().setEnabled(signedIn);
                 //getJMenuImportPathway().setEnabled(getWindowManager().getVCDocument() instanceof BioModel);
                 this.getPermissionsMenuItem().setEnabled(bVersionedDocument && this.getWindowManager().getVCDocument().getVersion().getOwner().equals(this.getWindowManager().getUser()));
                 this.getGrantPermissionsToVCellSupportMenuItem().setEnabled(bVersionedDocument && this.getWindowManager().getVCDocument().getVersion().getOwner().equals(this.getWindowManager().getUser()));

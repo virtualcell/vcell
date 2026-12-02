@@ -484,7 +484,7 @@ public BigString getMathModelXML(KeyValue mathModelKey) throws DataAccessExcepti
 public org.vcell.util.Preference[] getPreferences() throws DataAccessException {
 
 	if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.getPreferences()");
-	if (isGuest()) {
+	if (notSignedIn()) {
 		// not signed in: local preferences, no server call of any kind (#2387 AA-10)
 		return localPreferences.read();
 	}
@@ -798,7 +798,7 @@ public org.vcell.util.document.VersionInfo groupSetPublic(org.vcell.util.documen
 public void replacePreferences(org.vcell.util.Preference[] preferences) throws DataAccessException {
 
 	if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.replacePreferences()");
-	if (isGuest()) {
+	if (notSignedIn()) {
 		// not signed in: kept on this computer, never sent (#2387 AA-10)
 		try {
 			localPreferences.write(preferences);
@@ -983,12 +983,13 @@ public BigString saveVCImageAs(BigString vcImageXML, String newName) throws Data
 }
 
 /**
- * True for the desktop's guest session (not signed in). Its preferences are local ({@link LocalPreferencesStore}),
- * never read from or sent to a server, over v2 or RPC (#2387 AA-10, accepted by the lead architect 2026-12-02). This
- * route is chosen by the session before any call, never after a v2 failure.
+ * True for a session that is not signed in: connected with no user (docs/api-v2-anonymous-access-design.md §4.1).
+ * Its preferences are local ({@link LocalPreferencesStore}), never read from or sent to a server, over v2 or RPC
+ * (#2387 AA-10, accepted by the lead architect 2026-12-02). This route is chosen by the session before any call,
+ * never after a v2 failure.
  */
-private boolean isGuest() {
-	return userLoginInfo != null && User.isGuest(userLoginInfo.getUserName());
+private boolean notSignedIn() {
+	return userLoginInfo == null || userLoginInfo.getUser() == null;
 }
 
 /**

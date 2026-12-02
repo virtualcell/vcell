@@ -83,21 +83,23 @@ public class SignInGateTest {
 		assertThrows(PastTheGate.class, () -> new NewName().run(signedIn));
 	}
 
-	/** No gate reads a user's name, or shows the guest message, any more: each reads the session's signed-in state. */
+	/**
+	 * The guest account is gone from the desktop (anonymous-access design §4.1): no code of vcell-client or
+	 * vcell-apiclient names it, asks for its token, or shows its message. Each gate reads the session's signed-in state.
+	 */
 	@Test
-	public void noGateReadsTheGuestName() throws IOException {
-		Path main = Path.of("src", "main", "java");
+	public void noDesktopCodeNamesTheGuestAccount() throws IOException {
 		List<String> offenders = new ArrayList<>();
-		try (Stream<Path> files = Files.walk(main)) {
-			for (Path file : files.filter(f -> f.toString().endsWith(".java")).toList()) {
-				String source = Files.readString(file);
-				if (source.contains("createGuestErrorMessage")) offenders.add(file + ": createGuestErrorMessage");
+		for (Path main : List.of(Path.of("src", "main", "java"), Path.of("..", "vcell-apiclient", "src", "main", "java"))) {
+			assertTrue(Files.isDirectory(main), main.toString());
+			try (Stream<Path> files = Files.walk(main)) {
+				for (Path file : files.filter(f -> f.toString().endsWith(".java")).toList()) {
+					String source = Files.readString(file);
+					for (String name : List.of("createGuestErrorMessage", "isGuest(", "VCELL_GUEST", "getGuestLegacy")) {
+						if (source.contains(name)) offenders.add(file + ": " + name);
+					}
+				}
 			}
-		}
-		for (String gateFile : List.of("cbit/vcell/client/task/NewName.java", "cbit/vcell/client/desktop/simulation/SimulationListPanel.java",
-				"cbit/vcell/desktop/DatabaseModelsPanel.java", "cbit/vcell/desktop/ModelExplorerTree.java", "cbit/vcell/desktop/BioModelLoader.java",
-				"cbit/vcell/client/desktop/WelcomePanel.java")) {
-			if (Files.readString(main.resolve(gateFile)).contains("isGuest")) offenders.add(gateFile + ": isGuest");
 		}
 		assertEquals(List.of(), offenders);
 	}

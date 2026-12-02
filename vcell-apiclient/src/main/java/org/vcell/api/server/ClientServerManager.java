@@ -85,7 +85,7 @@ public class ClientServerManager implements ClientServerInterface {
 				case INITIALIZING:
 				case CONNECTED:
 				case DISCONNECTED: {
-					if (userName == null) throw new RuntimeException("userName should be non-null unless NOT_CONNECTED");
+					// null: connected without signing in (docs/api-v2-anonymous-access-design.md §4.1)
 					setUserName(userName);
 					setApihost(apihost);
 					setApiport(apiport);
@@ -296,10 +296,25 @@ void watchSignIn(SignInWatch watch, Runnable onLost) {
  * The session connected (a login, or Server > Reconnect, which connects without signing in again): a lost sign-in is
  * reported again from now on, once.
  */
+/**
+ * Before a connect or reconnect: what the session's client without credentials marked sign-in-only is asked again.
+ * The connect path's own reads (the model lists) would otherwise be refused locally on every attempt, and the session
+ * could never reconnect.
+ */
+private void clearSignInOnlyMarks() {
+	if (vcellConnectionFactory instanceof RemoteProxyVCellConnectionFactory remote) {
+		remote.getVCellApiClient().clearSignInOnlyOperations();
+	}
+}
+
 void connected() {
 	SignInWatch watch = signInWatch;
 	if (watch != null) {
 		watch.signedIn();
+	}
+	// not signed in: what an earlier connection found sign-in-only is asked again (an outage's 401s do not outlive it)
+	if (vcellConnectionFactory instanceof RemoteProxyVCellConnectionFactory remote) {
+		remote.getVCellApiClient().clearSignInOnlyOperations();
 	}
 	ClientTooOldWatch tooOld = clientTooOldWatch;
 	if (tooOld != null) {
@@ -404,8 +419,9 @@ private void changeConnectionSerialized(InteractiveClientServerContext requester
 
 			setConnectionStatus(new ClientConnectionStatus(getClientServerInfo().getUsername(), getClientServerInfo().getApihost(), getClientServerInfo().getApiport(), ConnectionStatus.CONNECTED));
 			connected();
-		} catch (DataAccessException exc) {
-			// unlikely, since we just connected, but it looks like we did loose the connection...
+		} catch (DataAccessException | SignInRequiredException exc) {
+			// unlikely, since we just connected, but it looks like we did loose the connection... (or, not signed in, a
+			// read of the connect path was refused for want of a sign-in: a failed connect, not an error escaping it)
 			lastVCellConnection = getVcellConnection();
 			setVcellConnection(null);
 			setConnectionStatus(new ClientConnectionStatus(getClientServerInfo().getUsername(), getClientServerInfo().getApihost(), getClientServerInfo().getApiport(), ConnectionStatus.DISCONNECTED));
@@ -686,6 +702,7 @@ public void connectNewServer(InteractiveClientServerContext requester, ClientSer
  * Creation date: (5/17/2004 6:26:14 PM)
  */
 public void connect(InteractiveClientServerContext requester) {
+	clearSignInOnlyMarks();
 	asynchMessageManager.stopPolling();
 	reconnectStat = ReconnectStatus.NOT;
 	VersionRefusal refusal = checkClientServerSoftwareVersion(requester,clientServerInfo,VersionCheck.ON_CONNECT);
@@ -779,7 +796,8 @@ private VCellConnection connectToServer(InteractiveClientServerContext requester
 			String apihost = getClientServerInfo().getApihost();
 			Integer apiport = getClientServerInfo().getApiport();
 
-			String username = User.isGuest(getClientServerInfo().getUsername()) ? getClientServerInfo().getUsername() : auth0ConnectionUtils.getAuth0MappedUser();
+			// no user name: a session that is not signed in, which has no Auth0 mapping to ask for
+			String username = getClientServerInfo().getUsername() == null ? null : auth0ConnectionUtils.getAuth0MappedUser();
 			setConnectionStatus(new ClientConnectionStatus(username, apihost, apiport, ConnectionStatus.INITIALIZING));
 			newVCellConnection = vcellConnectionFactory.createVCellConnection(getClientServerInfo().getUserLoginInfo());
 			requester.clearConnectWarning();
@@ -1006,7 +1024,8 @@ public synchronized User getUser() {
 	}else if (getVcellConnection()==null){
 		return null;
 	}else{
-		VCellThreadChecker.checkRemoteInvocation();
+		// the connection's own record, no call to a server: asked often (on the event thread too) while not signed in,
+		// when it is null
 		try {
 			user = getVcellConnection().getUserLoginInfo().getUser();
 			return user;
@@ -1024,13 +1043,13 @@ public synchronized User getUser() {
  */
 /**
  * A VCell user is signed in to this session, with its credentials (docs/api-v2-anonymous-access-design.md §4.1):
- * connected with a user, and not the shared guest account, which is not a sign-in. The one place the session's
- * identity is decided; every login-only feature is gated on it, never on a name.
+ * connected with a user. A session that is not signed in is connected with none (no token, no user), and offline
+ * has no connection. The one place the session's identity is decided; every login-only feature is gated on it,
+ * never on a name.
  */
 @Override
 public boolean isSignedIn() {
-	User u = getUser();
-	return u != null && !User.isGuest(u.getName());
+	return getUser() != null;
 }
 
 
@@ -1120,6 +1139,7 @@ void attemptReconnect( ) {
 void reconnect() {
 	Reconnector rc = getReconnector();
 	rc.notificationPause(true);
+	clearSignInOnlyMarks();
 	try {
 		switch (reconnectStat) {
 		case NOT:
@@ -1145,8 +1165,11 @@ void reconnect() {
 			}
 			synchronized (connectionChangeLock) {
 				changeConnection(requester,connection);
-				rc.stop();
-				asynchMessageManager.startPolling();
+				if (fieldConnectionStatus.getStatus() == ConnectionStatus.CONNECTED) {
+					rc.stop();
+					asynchMessageManager.startPolling();
+				}
+				// otherwise the connection failed as it started (DISCONNECTED): the reconnector keeps trying
 			}
 			return;
 		}

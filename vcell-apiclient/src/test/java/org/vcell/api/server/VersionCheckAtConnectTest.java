@@ -98,24 +98,25 @@ public class VersionCheckAtConnectTest {
         }
     }
 
-    /** Counts connections made; each is a fake connection of the guest. */
+    /**
+     * Counts connections made; each is a fake connection of a session that is not signed in (no user, so no Auth0
+     * mapping is asked for: anonymous-access design §4.2), which is checked like any other.
+     */
     private static final class Factory implements VCellConnectionFactory {
         final AtomicInteger made = new AtomicInteger();
 
         @Override
         public VCellConnection createVCellConnection(UserLoginInfo userLoginInfo) {
             made.incrementAndGet();
-            User user = new User(User.VCELL_GUEST_NAME, new KeyValue("1"));
             UserMetaDbServer db = (UserMetaDbServer) Proxy.newProxyInstance(UserMetaDbServer.class.getClassLoader(),
                     new Class<?>[]{UserMetaDbServer.class}, (proxy, method, args) -> switch (method.getName()) {
-                        case "getVCInfoContainer" -> new VCInfoContainer(user, new VCImageInfo[0], new GeometryInfo[0],
+                        case "getVCInfoContainer" -> new VCInfoContainer(null, new VCImageInfo[0], new GeometryInfo[0],
                                 new MathModelInfo[0], new BioModelInfo[0]);
                         case "getPreferences" -> new Preference[0];
                         case "toString" -> "fake UserMetaDbServer";
                         default -> null;
                     });
-            UserLoginInfo login = new UserLoginInfo(user.getName());
-            login.setUser(user);
+            UserLoginInfo login = new UserLoginInfo(null);
             return (VCellConnection) Proxy.newProxyInstance(VCellConnection.class.getClassLoader(),
                     new Class<?>[]{VCellConnection.class}, (proxy, method, args) -> switch (method.getName()) {
                         case "getUserMetaDbServer" -> db;
@@ -131,7 +132,7 @@ public class VersionCheckAtConnectTest {
 
     private ClientServerManager manager(String clientVersion, ClientServerManager.VersionSource source) {
         csm = new ClientServerManager(factory,
-                ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", User.VCELL_GUEST_NAME),
+                ClientServerInfo.createRemoteServerInfo("localhost", 1, "/api/v0", null),
                 () -> requester, null);
         csm.getAsynchMessageManager();
         csm.setVersionCheck(clientVersion, source);

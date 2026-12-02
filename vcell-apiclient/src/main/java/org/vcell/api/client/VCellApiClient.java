@@ -243,6 +243,26 @@ public class VCellApiClient implements AutoCloseable {
 	}
 
 	/**
+	 * The REST client of a session that is not signed in (docs/api-v2-anonymous-access-design.md §4.2): no credentials,
+	 * and an operation the server answers 401 (or 302) is sign-in-only for the rest of the session, never asked again.
+	 */
+	public void createNotSignedInClient(boolean bIgnoreCertProblems){
+		createDefaultQuarkusClient(bIgnoreCertProblems);
+		signInOnlyOperations = SignInOnlyOperations.watch(apiClient, URI.create(InteractiveLogin.authDomain));
+	}
+
+	/** The marks of the client without credentials, if it is the current client (null otherwise). */
+	private volatile SignInOnlyOperations signInOnlyOperations = null;
+
+	/** A (re)connect asks every operation again: a refusal seen before (an outage, a redirect) does not outlive it. */
+	public void clearSignInOnlyOperations() {
+		SignInOnlyOperations marks = signInOnlyOperations;
+		if (marks != null) {
+			marks.clear();
+		}
+	}
+
+	/**
 	 * A mapper with the generated client's settings ({@code ApiClient.createDefaultObjectMapper}) that reads a
 	 * {@code String} or {@code File} answer as its raw content ({@link CustomObjectMapper}), as text answers such as
 	 * VCML need.
@@ -301,6 +321,7 @@ public class VCellApiClient implements AutoCloseable {
 				this.quarkusURL.toURI(), ignoreSSLCertProblems, signUp);
 		apiClient.setScheme(this.quarkusURL.getProtocol());
 		identify(apiClient);
+		signInOnlyOperations = null;   // a signed-in client marks nothing
 		signInWatch.watch(apiClient, true);
 		signInWatch.signedIn();
 		clientTooOldWatch.watch(apiClient);
@@ -422,16 +443,6 @@ public class VCellApiClient implements AutoCloseable {
 		return accesTokenRepresentationRecord;
 	}
 
-	public AccesTokenRepresentationRecord getGuestLegacyToken() throws ApiException {
-		UsersResourceApi usersResourceApi = new UsersResourceApi(apiClient);
-		AccesTokenRepresentationRecord accesTokenRepresentationRecord = usersResourceApi.getGuestLegacyApiToken();
-
-		// Add AuthCache to the execution context
-		httpClientContext = HttpClientContext.create();
-		httpClientContext.setUserToken(accesTokenRepresentationRecord.getToken());
-
-		return accesTokenRepresentationRecord;
-	}
 	
 
 

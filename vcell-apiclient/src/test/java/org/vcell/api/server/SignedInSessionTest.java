@@ -39,8 +39,10 @@ public class SignedInSessionTest {
                     case "toString" -> "fake UserMetaDbServer";
                     default -> null;
                 });
-        UserLoginInfo login = new UserLoginInfo(user.getName());
-        login.setUser(user);
+        UserLoginInfo login = new UserLoginInfo(user == null ? null : user.getName());
+        if (user != null) {
+            login.setUser(user);
+        }
         return (VCellConnection) Proxy.newProxyInstance(VCellConnection.class.getClassLoader(),
                 new Class<?>[]{VCellConnection.class}, (proxy, method, args) -> switch (method.getName()) {
                     case "getUserMetaDbServer" -> db;
@@ -80,9 +82,10 @@ public class SignedInSessionTest {
     }
 
     @Test
-    public void theGuestAccountIsNotASignIn() {
-        ClientServerManager csm = session(User.VCELL_GUEST_NAME);
-        csm.changeConnection(QUIET, connection(User.VCELL_GUEST));
+    public void connectedWithNoUserIsNotSignedIn() {
+        ClientServerManager csm = session(null);
+        csm.changeConnection(QUIET, connection(null));
+        assertTrue(csm.isStatusConnected(), "connected, without signing in");
         assertFalse(csm.isSignedIn());
         assertFalse(csm.getDocumentManager().isSignedIn());
     }
