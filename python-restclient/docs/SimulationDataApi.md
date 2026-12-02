@@ -5,6 +5,9 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 Method | HTTP request | Description
 ------------- | ------------- | -------------
 [**get_dataset_info**](SimulationDataApi.md#get_dataset_info) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info | Get the metadata of one job&#39;s results
+[**get_mesh**](SimulationDataApi.md#get_mesh) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId} | Get the structure of one mesh of a job&#39;s results
+[**get_mesh_membrane_elements**](SimulationDataApi.md#get_mesh_membrane_elements) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/membrane-elements | Get the membrane element table of a mesh
+[**get_mesh_volume_elements**](SimulationDataApi.md#get_mesh_volume_elements) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/volume-elements | Get the volume element table of a mesh
 
 
 # **get_dataset_info**
@@ -90,6 +93,276 @@ Name | Type | Description  | Notes
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 **503** | Problem service-unavailable: simulation storage did not answer in time, or is busy. Retry after the Retry-After header&#39;s seconds. |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **get_mesh**
+> Mesh get_mesh(simulation_id, job_index, mesh_id, if_none_match=if_none_match)
+
+Get the structure of one mesh of a job's results
+
+Returns one mesh of a job's results, as the dataset's info lists them (meshes): its grid (size, origin, extent, how an element index maps to a position), its volume and membrane regions, and the compartments and membranes they belong to. The per-element tables are separate resources (volume-elements, membrane-elements). Finite volume and moving boundary meshes are served; a Chombo mesh is not (400 unsupported-mesh). Readable by whoever can read the dataset's info. The ETag is the meshVersion; send it back in If-None-Match to get 304 while the mesh has not changed.
+
+### Example
+
+* OAuth Authentication (openId):
+```python
+import time
+import os
+import vcell_client
+from vcell_client.models.mesh import Mesh
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.SimulationDataApi(api_client)
+    simulation_id = '301234567' # str | The simulation.
+    job_index = '0' # str | The job's index, from 0: its parameter scan point.
+    mesh_id = '0' # str | The mesh, as the dataset's info lists it (meshes[].meshId); opaque.
+    if_none_match = '\"9a1c44e0b7d2f315\"' # str | The ETag of a copy the caller already has; 304 if the mesh has not changed since. (optional)
+
+    try:
+        # Get the structure of one mesh of a job's results
+        api_response = api_instance.get_mesh(simulation_id, job_index, mesh_id, if_none_match=if_none_match)
+        print("The response of SimulationDataApi->get_mesh:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling SimulationDataApi->get_mesh: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **simulation_id** | **str**| The simulation. | 
+ **job_index** | **str**| The job&#39;s index, from 0: its parameter scan point. | 
+ **mesh_id** | **str**| The mesh, as the dataset&#39;s info lists it (meshes[].meshId); opaque. | 
+ **if_none_match** | **str**| The ETag of a copy the caller already has; 304 if the mesh has not changed since. | [optional] 
+
+### Return type
+
+[**Mesh**](Mesh.md)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The mesh&#39;s structure. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**304** | Not modified: If-None-Match names the mesh&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**400** | Problem validation-failed: the simulation id is not a number, or the job index not a non-negative whole number (errors[] code invalid-id); or the mesh is not served here (code unsupported-mesh: a Chombo mesh). |  -  |
+**401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+**403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+**404** | Problem not-found: no such simulation, not one the caller can read, no such job index, or no such mesh (non-spatial results have none). Problem no-results: the simulation has no results for this job. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**500** | Problem internal-error: unexpected server error. |  -  |
+**503** | Problem service-unavailable: simulation storage did not answer in time, or is busy. Retry after the Retry-After header&#39;s seconds. |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **get_mesh_membrane_elements**
+> MeshMembraneElements get_mesh_membrane_elements(simulation_id, job_index, mesh_id, columns, if_none_match=if_none_match)
+
+Get the membrane element table of a mesh
+
+Returns one row per membrane element of a finite volume mesh, in element index order (the index field values use), with the columns named in columns, and only those: inside, outside (the volume elements on either side), region (the membrane region), n0-n3 (neighbouring membrane elements, -1 for none), all int32; area, normalX, normalY, normalZ, centroidX, centroidY, centroidZ, float64, null where the results stored no metrics. A viewer needs inside,outside,region; rebuilding the mesh needs all of them. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; the schema metadata carries vcell.meshId, vcell.meshVersion and vcell.rowCount, which a reader must check) or as JSON, column-major, up to the JSON limit of values, counted as rows times columns (413 above it). Moving boundary and Chombo meshes have no element tables (400 unsupported-mesh). Access, ETag and 304 as for the mesh; the ETag also depends on the columns and the representation.
+
+### Example
+
+* OAuth Authentication (openId):
+```python
+import time
+import os
+import vcell_client
+from vcell_client.models.mesh_membrane_elements import MeshMembraneElements
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.SimulationDataApi(api_client)
+    simulation_id = '301234567' # str | The simulation.
+    job_index = '0' # str | The job's index, from 0: its parameter scan point.
+    mesh_id = '0' # str | The mesh, as the dataset's info lists it (meshes[].meshId); opaque.
+    columns = 'inside,outside,region' # str | The columns to return, comma-separated, in any order: inside, outside, region, n0, n1, n2, n3, area, normalX, normalY, normalZ, centroidX, centroidY, centroidZ. There is no default: name the columns you use.
+    if_none_match = '\"5be09c71d2a4f803\"' # str | The ETag of a copy the caller already has; 304 if the table has not changed since. (optional)
+
+    try:
+        # Get the membrane element table of a mesh
+        api_response = api_instance.get_mesh_membrane_elements(simulation_id, job_index, mesh_id, columns, if_none_match=if_none_match)
+        print("The response of SimulationDataApi->get_mesh_membrane_elements:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling SimulationDataApi->get_mesh_membrane_elements: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **simulation_id** | **str**| The simulation. | 
+ **job_index** | **str**| The job&#39;s index, from 0: its parameter scan point. | 
+ **mesh_id** | **str**| The mesh, as the dataset&#39;s info lists it (meshes[].meshId); opaque. | 
+ **columns** | **str**| The columns to return, comma-separated, in any order: inside, outside, region, n0, n1, n2, n3, area, normalX, normalY, normalZ, centroidX, centroidY, centroidZ. There is no default: name the columns you use. | 
+ **if_none_match** | **str**| The ETag of a copy the caller already has; 304 if the table has not changed since. | [optional] 
+
+### Return type
+
+[**MeshMembraneElements**](MeshMembraneElements.md)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The membrane element table, with the columns asked for. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**304** | Not modified: If-None-Match names the table&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**400** | Problem validation-failed: an id in the path is not valid (code invalid-id); columns names no column (code required) or one that is not a column (code unknown-name); or the mesh has no element tables here (code unsupported-mesh: a moving boundary or Chombo mesh). |  -  |
+**401** | Problem not-authenticated: as for the mesh. |  * WWW-Authenticate - Bearer <br>  |
+**403** | Problem forbidden: as for the mesh. |  -  |
+**404** | Problem not-found or no-results: as for the mesh. |  -  |
+**406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+**413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream, or for fewer columns), or the table more rows than one response may carry. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**500** | Problem internal-error: unexpected server error. |  -  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **get_mesh_volume_elements**
+> MeshVolumeElements get_mesh_volume_elements(simulation_id, job_index, mesh_id, if_none_match=if_none_match)
+
+Get the volume element table of a mesh
+
+Returns one row per volume element of a finite volume mesh, in element index order (the index field values use): its volume region (column region, int32). As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; the schema metadata carries vcell.meshId, vcell.meshVersion and vcell.rowCount, which a reader must check) or as JSON, column-major, up to the JSON limit of values (413 above it). Moving boundary and Chombo meshes have no element tables (400 unsupported-mesh). Access, ETag and 304 as for the mesh; the ETag also depends on the representation.
+
+### Example
+
+* OAuth Authentication (openId):
+```python
+import time
+import os
+import vcell_client
+from vcell_client.models.mesh_volume_elements import MeshVolumeElements
+from vcell_client.rest import ApiException
+from pprint import pprint
+
+# Defining the host is optional and defaults to https://vcell.cam.uchc.edu
+# See configuration.py for a list of all supported configuration parameters.
+configuration = vcell_client.Configuration(
+    host = "https://vcell.cam.uchc.edu"
+)
+
+# The client must configure the authentication and authorization parameters
+# in accordance with the API server security policy.
+# Examples for each auth method are provided below, use the example that
+# satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
+
+# Enter a context with an instance of the API client
+with vcell_client.ApiClient(configuration) as api_client:
+    # Create an instance of the API class
+    api_instance = vcell_client.SimulationDataApi(api_client)
+    simulation_id = '301234567' # str | The simulation.
+    job_index = '0' # str | The job's index, from 0: its parameter scan point.
+    mesh_id = '0' # str | The mesh, as the dataset's info lists it (meshes[].meshId); opaque.
+    if_none_match = '\"5be09c71d2a4f803\"' # str | The ETag of a copy the caller already has; 304 if the table has not changed since. (optional)
+
+    try:
+        # Get the volume element table of a mesh
+        api_response = api_instance.get_mesh_volume_elements(simulation_id, job_index, mesh_id, if_none_match=if_none_match)
+        print("The response of SimulationDataApi->get_mesh_volume_elements:\n")
+        pprint(api_response)
+    except Exception as e:
+        print("Exception when calling SimulationDataApi->get_mesh_volume_elements: %s\n" % e)
+```
+
+
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **simulation_id** | **str**| The simulation. | 
+ **job_index** | **str**| The job&#39;s index, from 0: its parameter scan point. | 
+ **mesh_id** | **str**| The mesh, as the dataset&#39;s info lists it (meshes[].meshId); opaque. | 
+ **if_none_match** | **str**| The ETag of a copy the caller already has; 304 if the table has not changed since. | [optional] 
+
+### Return type
+
+[**MeshVolumeElements**](MeshVolumeElements.md)
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+**200** | The volume element table. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**304** | Not modified: If-None-Match names the table&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+**400** | Problem validation-failed: an id in the path is not valid (code invalid-id), or the mesh has no element tables here (code unsupported-mesh: a moving boundary or Chombo mesh). |  -  |
+**401** | Problem not-authenticated: as for the mesh. |  * WWW-Authenticate - Bearer <br>  |
+**403** | Problem forbidden: as for the mesh. |  -  |
+**404** | Problem not-found or no-results: as for the mesh. |  -  |
+**406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+**413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream), or the table more rows than one response may carry. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**500** | Problem internal-error: unexpected server error. |  -  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. |  * Retry-After - Seconds to wait before retrying. <br>  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 

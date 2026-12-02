@@ -4,6 +4,7 @@ import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.List;
 import java.util.Map;
 
 import cbit.vcell.biomodel.BioModel;
@@ -156,6 +157,25 @@ public class DatasetInfoAnonymousOffTest {
                 .get(DatasetInfoResourceTest.info(publicSim, 0));
         DatasetInfoResourceTest.assertProblem(response, 401, ProblemType.NOT_AUTHENTICATED);
         response.then().header("WWW-Authenticate", equalTo("Bearer"));
+    }
+
+    /** The mesh endpoints (field-values design step 5) follow the same switch, before validation or storage. */
+    @Test
+    public void theMeshEndpointsAre401ForAnAnonymousCaller() throws Exception {
+        for (String path : List.of(MeshResourceTest.mesh(publicSim, 0, "0"), MeshResourceTest.volume(publicSim),
+                MeshResourceTest.membrane(publicSim, "inside"), MeshResourceTest.membrane(publicSim, null),
+                MeshResourceTest.mesh("abc", 0, "0"))) {
+            Response response = spec().get(path);
+            DatasetInfoResourceTest.assertProblem(response, 401, ProblemType.NOT_AUTHENTICATED);
+            response.then().header("WWW-Authenticate", equalTo("Bearer"));
+            Response unlinked = spec().auth().oauth2(keycloakClient.getAccessToken(TestOIDCUsers.bob.name())).get(path);
+            DatasetInfoResourceTest.assertProblem(unlinked, 401, ProblemType.NOT_AUTHENTICATED);
+        }
+        assertEquals(0, storage.touched.get(), "refused before storage");
+        // a linked user gets past the switch (this dataset is not spatial: it has no mesh)
+        TestEndpointUtils.mapApiClientToNagios(TestEndpointUtils.createAuthenticatedAPIClient(keycloakClient, testPort, TestOIDCUsers.bob));
+        DatasetInfoResourceTest.assertProblem(spec().auth().oauth2(keycloakClient.getAccessToken(TestOIDCUsers.bob.name()))
+                .get(MeshResourceTest.mesh(publicSim, 0, "0")), 404, ProblemType.NOT_FOUND);
     }
 
     @Test

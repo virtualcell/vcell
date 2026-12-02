@@ -1,6 +1,5 @@
 package org.vcell.restq.v2.data;
 
-import java.io.IOException;
 import java.util.BitSet;
 
 import org.vcell.api.dto.data.FieldValues;
@@ -164,27 +163,7 @@ public final class FieldRead implements AutoCloseable {
      */
     public ArrowStream toArrow() {
         return FieldValuesMapper.toArrow(variable, kind, domain, timeIndex, time, meshId, subdomain, valuesVersion,
-                values, missing, batchValues).guardedBy(new ArrowStream.WriteGuard() {
-            @Override
-            public void started() throws IOException {
-                if (!reservation.start()) {
-                    throw new IOException("this field's response was already written, or its memory released");
-                }
-            }
-
-            @Override
-            public void beforeBatch() throws IOException {
-                if (reservation.isClosed()) {
-                    throw new IOException(reservation.expired() ? "the response passed its write deadline"
-                            : "the response's memory was released");
-                }
-            }
-
-            @Override
-            public void finished(boolean complete) {
-                reservation.close();
-            }
-        });
+                values, missing, batchValues).guardedBy(new ReservationGuard(reservation, "this field's response"));
     }
 
     /** Releases the memory reservation; idempotent. */

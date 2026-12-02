@@ -21,6 +21,12 @@ import { Observable }                                        from 'rxjs';
 // @ts-ignore
 import { DatasetInfo } from '../model/dataset-info';
 // @ts-ignore
+import { Mesh } from '../model/mesh';
+// @ts-ignore
+import { MeshMembraneElements } from '../model/mesh-membrane-elements';
+// @ts-ignore
+import { MeshVolumeElements } from '../model/mesh-volume-elements';
+// @ts-ignore
 import { Problem } from '../model/problem';
 
 // @ts-ignore
@@ -160,6 +166,256 @@ export class SimulationDataService implements SimulationDataServiceInterface {
 
         let localVarPath = `/api/v2/data/simulations/${this.configuration.encodeParam({name: "simulationId", value: simulationId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/jobs/${this.configuration.encodeParam({name: "jobIndex", value: jobIndex, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/info`;
         return this.httpClient.request<DatasetInfo>('get', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
+     * Get the structure of one mesh of a job\&#39;s results
+     * Returns one mesh of a job\&#39;s results, as the dataset\&#39;s info lists them (meshes): its grid (size, origin, extent, how an element index maps to a position), its volume and membrane regions, and the compartments and membranes they belong to. The per-element tables are separate resources (volume-elements, membrane-elements). Finite volume and moving boundary meshes are served; a Chombo mesh is not (400 unsupported-mesh). Readable by whoever can read the dataset\&#39;s info. The ETag is the meshVersion; send it back in If-None-Match to get 304 while the mesh has not changed.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param meshId The mesh, as the dataset\&#39;s info lists it (meshes[].meshId); opaque.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the mesh has not changed since.
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public getMesh(simulationId: string, jobIndex: string, meshId: string, ifNoneMatch?: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<Mesh>;
+    public getMesh(simulationId: string, jobIndex: string, meshId: string, ifNoneMatch?: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<Mesh>>;
+    public getMesh(simulationId: string, jobIndex: string, meshId: string, ifNoneMatch?: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<Mesh>>;
+    public getMesh(simulationId: string, jobIndex: string, meshId: string, ifNoneMatch?: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (simulationId === null || simulationId === undefined) {
+            throw new Error('Required parameter simulationId was null or undefined when calling getMesh.');
+        }
+        if (jobIndex === null || jobIndex === undefined) {
+            throw new Error('Required parameter jobIndex was null or undefined when calling getMesh.');
+        }
+        if (meshId === null || meshId === undefined) {
+            throw new Error('Required parameter meshId was null or undefined when calling getMesh.');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+        if (ifNoneMatch !== undefined && ifNoneMatch !== null) {
+            localVarHeaders = localVarHeaders.set('If-None-Match', String(ifNoneMatch));
+        }
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+            localVarHeaders = localVarHeaders.set('Authorization', 'Bearer ' + localVarCredential);
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/json',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/data/simulations/${this.configuration.encodeParam({name: "simulationId", value: simulationId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/jobs/${this.configuration.encodeParam({name: "jobIndex", value: jobIndex, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/meshes/${this.configuration.encodeParam({name: "meshId", value: meshId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}`;
+        return this.httpClient.request<Mesh>('get', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
+     * Get the membrane element table of a mesh
+     * Returns one row per membrane element of a finite volume mesh, in element index order (the index field values use), with the columns named in columns, and only those: inside, outside (the volume elements on either side), region (the membrane region), n0-n3 (neighbouring membrane elements, -1 for none), all int32; area, normalX, normalY, normalZ, centroidX, centroidY, centroidZ, float64, null where the results stored no metrics. A viewer needs inside,outside,region; rebuilding the mesh needs all of them. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; the schema metadata carries vcell.meshId, vcell.meshVersion and vcell.rowCount, which a reader must check) or as JSON, column-major, up to the JSON limit of values, counted as rows times columns (413 above it). Moving boundary and Chombo meshes have no element tables (400 unsupported-mesh). Access, ETag and 304 as for the mesh; the ETag also depends on the columns and the representation.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param meshId The mesh, as the dataset\&#39;s info lists it (meshes[].meshId); opaque.
+     * @param columns The columns to return, comma-separated, in any order: inside, outside, region, n0, n1, n2, n3, area, normalX, normalY, normalZ, centroidX, centroidY, centroidZ. There is no default: name the columns you use.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the table has not changed since.
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public getMeshMembraneElements(simulationId: string, jobIndex: string, meshId: string, columns: string, ifNoneMatch?: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<MeshMembraneElements>;
+    public getMeshMembraneElements(simulationId: string, jobIndex: string, meshId: string, columns: string, ifNoneMatch?: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<MeshMembraneElements>>;
+    public getMeshMembraneElements(simulationId: string, jobIndex: string, meshId: string, columns: string, ifNoneMatch?: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<MeshMembraneElements>>;
+    public getMeshMembraneElements(simulationId: string, jobIndex: string, meshId: string, columns: string, ifNoneMatch?: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (simulationId === null || simulationId === undefined) {
+            throw new Error('Required parameter simulationId was null or undefined when calling getMeshMembraneElements.');
+        }
+        if (jobIndex === null || jobIndex === undefined) {
+            throw new Error('Required parameter jobIndex was null or undefined when calling getMeshMembraneElements.');
+        }
+        if (meshId === null || meshId === undefined) {
+            throw new Error('Required parameter meshId was null or undefined when calling getMeshMembraneElements.');
+        }
+        if (columns === null || columns === undefined) {
+            throw new Error('Required parameter columns was null or undefined when calling getMeshMembraneElements.');
+        }
+
+        let localVarQueryParameters = new HttpParams({encoder: this.encoder});
+        if (columns !== undefined && columns !== null) {
+          localVarQueryParameters = this.addToHttpParams(localVarQueryParameters,
+            <any>columns, 'columns');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+        if (ifNoneMatch !== undefined && ifNoneMatch !== null) {
+            localVarHeaders = localVarHeaders.set('If-None-Match', String(ifNoneMatch));
+        }
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+            localVarHeaders = localVarHeaders.set('Authorization', 'Bearer ' + localVarCredential);
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/json',
+                'application/vnd.apache.arrow.stream',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/data/simulations/${this.configuration.encodeParam({name: "simulationId", value: simulationId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/jobs/${this.configuration.encodeParam({name: "jobIndex", value: jobIndex, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/meshes/${this.configuration.encodeParam({name: "meshId", value: meshId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/membrane-elements`;
+        return this.httpClient.request<MeshMembraneElements>('get', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                params: localVarQueryParameters,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
+     * Get the volume element table of a mesh
+     * Returns one row per volume element of a finite volume mesh, in element index order (the index field values use): its volume region (column region, int32). As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; the schema metadata carries vcell.meshId, vcell.meshVersion and vcell.rowCount, which a reader must check) or as JSON, column-major, up to the JSON limit of values (413 above it). Moving boundary and Chombo meshes have no element tables (400 unsupported-mesh). Access, ETag and 304 as for the mesh; the ETag also depends on the representation.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param meshId The mesh, as the dataset\&#39;s info lists it (meshes[].meshId); opaque.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the table has not changed since.
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public getMeshVolumeElements(simulationId: string, jobIndex: string, meshId: string, ifNoneMatch?: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<MeshVolumeElements>;
+    public getMeshVolumeElements(simulationId: string, jobIndex: string, meshId: string, ifNoneMatch?: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<MeshVolumeElements>>;
+    public getMeshVolumeElements(simulationId: string, jobIndex: string, meshId: string, ifNoneMatch?: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<MeshVolumeElements>>;
+    public getMeshVolumeElements(simulationId: string, jobIndex: string, meshId: string, ifNoneMatch?: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (simulationId === null || simulationId === undefined) {
+            throw new Error('Required parameter simulationId was null or undefined when calling getMeshVolumeElements.');
+        }
+        if (jobIndex === null || jobIndex === undefined) {
+            throw new Error('Required parameter jobIndex was null or undefined when calling getMeshVolumeElements.');
+        }
+        if (meshId === null || meshId === undefined) {
+            throw new Error('Required parameter meshId was null or undefined when calling getMeshVolumeElements.');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+        if (ifNoneMatch !== undefined && ifNoneMatch !== null) {
+            localVarHeaders = localVarHeaders.set('If-None-Match', String(ifNoneMatch));
+        }
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+            localVarHeaders = localVarHeaders.set('Authorization', 'Bearer ' + localVarCredential);
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/json',
+                'application/vnd.apache.arrow.stream',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/data/simulations/${this.configuration.encodeParam({name: "simulationId", value: simulationId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/jobs/${this.configuration.encodeParam({name: "jobIndex", value: jobIndex, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/meshes/${this.configuration.encodeParam({name: "meshId", value: meshId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/volume-elements`;
+        return this.httpClient.request<MeshVolumeElements>('get', `${this.configuration.basePath}${localVarPath}`,
             {
                 context: localVarHttpContext,
                 responseType: <any>responseType_,

@@ -12,6 +12,7 @@ import cbit.vcell.modeldb.SimulationRep;
 import cbit.vcell.resource.PropertyLoader;
 import cbit.vcell.server.SimulationExecutionStatusPersistent;
 import cbit.vcell.server.SimulationJobStatusPersistent;
+import cbit.vcell.solvers.CartesianMesh;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.google.common.util.concurrent.ExecutionError;
@@ -75,6 +76,10 @@ import org.vcell.util.document.User;
  * ({@code vcell.api.data.inflight-bytes}, released at {@code vcell.api.data.write-timeout} at the latest), size limits
  * ({@code vcell.api.data.field-max-values}, {@code vcell.api.data.json-max-values}) and a field cache
  * ({@code vcell.api.data.field-cache-bytes}).
+ *
+ * <p><b>The mesh</b> (field-values design §2.1 #4-#6; build step 5): {@code info}'s spatial fields ({@link #readInfo}),
+ * {@link #mesh} and {@link #meshTable}, read by a {@link MeshReader} on the same workers, the element tables within
+ * the same memory reservations as fields.
  *
  * <p>The data area's storage objects (the {@code DataSetControllerImpl}, its {@code Cachetable}, the worker pool and its
  * metrics, the field reader) are built on first use, so a pod that never serves the data area never builds them (§3.2).
@@ -180,6 +185,7 @@ public class SimulationDataStore {
     private volatile DatasetStorage storage;
     private volatile StorageReadiness readiness;
     private volatile FieldReader fieldReader;
+    private volatile MeshReader meshReader;
     private volatile boolean metricsRegistered;
     /**
      * {@code vcell.primarySimdatadir.internal}, read when first needed from MicroProfile Config (the environment,
@@ -250,13 +256,7 @@ public class SimulationDataStore {
         String cacheKey = dataset.simulationKey() + "/" + version;
         try {
             // single flight: concurrent misses of one key wait for the one load
-            return infos.get(cacheKey, () -> {
-                DatasetStorage.StoredMetadata stored = store.read(dataset.dataIdentifier());
-                return DatasetInfoMapper.toDto(dataset.simulationKey().toString(), dataset.jobIndex(),
-                        dataset.dataSimulationKey().toString(), version, dataset.resultsFinal(), stored.format,
-                        stored.times, stored.identifiers, stored.functions, stored.particles,
-                        stored.nfsimMolecularConfigurations);
-            });
+            return infos.get(cacheKey, () -> readInfo(store, dataset, version));
         } catch (ExecutionException | UncheckedExecutionException | ExecutionError e) {
             Exception cause = unwrap(e);
             if (cause instanceof DataAccessException dae) {
@@ -267,6 +267,81 @@ public class SimulationDataStore {
             }
             throw new DataAccessException("could not read the metadata of " + dataset + ": " + cause.getMessage(), cause);
         }
+    }
+
+    /**
+     * The dataset's metadata read from storage, on the calling storage worker: what {@code DatasetInfoMapper} maps of
+     * the stored metadata, and for results indexed by a mesh ({@link DatasetInfoMapper#MESH_FORMATS}) the spatial fields
+     * of the mesh the {@code Cachetable} holds (field-values design §2.2, step 5), read without changing it.
+     *
+     * <p>This does not parse the mesh on top of what {@code info} read before: {@code read}'s {@code getDataIdentifiers}
+     * already loads it into the dataset the {@code Cachetable} holds ({@code SimulationData.getVarAndFunctionDataIdentifiers}
+     * calls {@code refreshMeshFile} for every format but COMSOL), and {@code mesh} returns that one (#2407 review,
+     * risk 4: the uncounted memory of cached meshes is the dataset-metadata design's DM-19, not new here).
+     */
+    static DatasetInfo readInfo(DatasetStorage store, ResolvedDataset dataset, String version) throws DataAccessException {
+        DatasetStorage.StoredMetadata stored = store.read(dataset.dataIdentifier());
+        DatasetInfo info = DatasetInfoMapper.toDto(dataset.simulationKey().toString(), dataset.jobIndex(),
+                dataset.dataSimulationKey().toString(), version, dataset.resultsFinal(), stored.format,
+                stored.times, stored.identifiers, stored.functions, stored.particles,
+                stored.nfsimMolecularConfigurations);
+        if (DatasetInfoMapper.MESH_FORMATS.contains(stored.format)) {
+            // results with no mesh at all (NFSim's, which SimulationData does not report as ODE data, so they read as
+            // finite volume) have no
+            // spatial fields, so no mesh endpoint serves them
+            CartesianMesh mesh;
+            try {
+                mesh = store.mesh(dataset.dataIdentifier());
+            } catch (DataAccessException | RuntimeException e) {
+                // the metadata are still the dataset's (#2407 review): it is answered without spatial fields, so the
+                // mesh endpoints answer 404 for it, rather than info becoming a 500
+                lg.warn("{}: its mesh could not be read; info has no spatial fields: {}", dataset, e.getMessage());
+                mesh = null;
+            }
+            if (mesh != null) {
+                info = DatasetInfoMapper.withMesh(info, mesh);
+            }
+        }
+        return info;
+    }
+
+    // ------------------------------------------------------------------ the mesh (field-values design step 5)
+
+    /**
+     * The structure of mesh {@code meshId} of the dataset (design §2.1 #4).
+     *
+     * @throws ProblemException {@code not-found} (a mesh the dataset does not have), {@code validation-failed}
+     *                          ({@code unsupported-mesh}), {@code no-results}, or {@code 503} with {@code Retry-After}
+     */
+    public org.vcell.api.dto.data.Mesh mesh(ResolvedDataset dataset, String meshId) throws DataAccessException {
+        return meshReader().mesh(dataset, meshId);
+    }
+
+    /**
+     * The {@code meshVersion} {@link #mesh} would answer, after the checks that it is served, from {@code stat}s; null
+     * when it cannot be one.
+     */
+    public String meshVersion(ResolvedDataset dataset, String meshId) throws DataAccessException {
+        return meshReader().meshVersion(dataset, meshId);
+    }
+
+    /**
+     * An element table of mesh {@code meshId} (design §2.1 #5, #6) for a response in {@code form}, holding the
+     * response's memory reservation, which the response releases ({@link MeshTableRead}).
+     *
+     * @param columns the membrane columns, in table order; ignored for the volume table
+     * @throws ProblemException as {@link #mesh}, and {@code too-large}, or {@code 503} with no memory reservation free
+     */
+    public MeshTableRead meshTable(ResolvedDataset dataset, String meshId, MeshReader.Table table,
+                                   java.util.Set<String> columns, BulkRepresentations.Form form) throws DataAccessException {
+        return meshReader().table(dataset, meshId, table, columns, form);
+    }
+
+    /** The {@code ETag} {@link #meshTable} would answer, after the checks that it is served; null when it cannot be one. */
+    public String meshTableVersion(ResolvedDataset dataset, String meshId, MeshReader.Table table,
+                                   java.util.Set<String> columns, BulkRepresentations.Form form) throws DataAccessException {
+        String meshVersion = meshReader().meshVersion(dataset, meshId, true);
+        return meshVersion == null ? null : MeshReader.tableVersion(meshVersion, table, columns, form);
     }
 
     /**
@@ -448,6 +523,25 @@ public class SimulationDataStore {
                 dataset -> infoOnWorker(storage(), dataset), maxValues, jsonMaxValues, cacheBytes, batchValues);
     }
 
+    /**
+     * The mesh reader: the same storage, workers and {@code DatasetInfo} reads as fields, and the field reader's memory
+     * reservations, so element tables and fields share one {@code inflight-bytes} budget and one write deadline sweep.
+     */
+    private MeshReader meshReader() {
+        MeshReader r = meshReader;
+        if (r == null) {
+            synchronized (this) {
+                if (meshReader == null) {
+                    meshReader = new MeshReader(this::storage, this::workers, () -> fieldReader().reservations(),
+                            dataset -> infoOnWorker(storage(), dataset), fieldMaxValues, jsonMaxValues,
+                            ArrowStream.DEFAULT_BATCH_VALUES);
+                }
+                r = meshReader;
+            }
+        }
+        return r;
+    }
+
     private DataStorageWorkers workers() {
         DataStorageWorkers w = workers;
         if (w == null) {
@@ -601,6 +695,18 @@ public class SimulationDataStore {
         synchronized (this) {
             fieldReader = inflight == null ? null : newFieldReader(inflight, cacheBytes, maxValues, batchValues);
             return fieldReader;
+        }
+    }
+
+    /**
+     * Replaces the mesh reader with one of these limits (null {@code maxRows}: the configured ones, built on next use);
+     * it shares the field reader's reservations.
+     */
+    public void setMeshLimitsForTesting(Long maxRows, Long jsonMaxValues, Integer batchRows) {
+        synchronized (this) {
+            meshReader = maxRows == null ? null : new MeshReader(this::storage, this::workers,
+                    () -> fieldReader().reservations(), dataset -> infoOnWorker(storage(), dataset), maxRows,
+                    jsonMaxValues, batchRows);
         }
     }
 

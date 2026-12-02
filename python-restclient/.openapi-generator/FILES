@@ -41,6 +41,7 @@ docs/DocumentGeometry.md
 docs/DocumentKind.md
 docs/DocumentLink.md
 docs/Domain.md
+docs/ElementCenters.md
 docs/Event.md
 docs/EventPage.md
 docs/ExportEvent.md
@@ -81,8 +82,13 @@ docs/MathModelSummary.md
 docs/MathModelsApi.md
 docs/MathType.md
 docs/MathmodelRef.md
+docs/MembraneRegion.md
+docs/Mesh.md
 docs/MeshKind.md
+docs/MeshMembraneElements.md
+docs/MeshSubdomain.md
 docs/MeshSummary.md
+docs/MeshVolumeElements.md
 docs/ModelType.md
 docs/N5ExportRequest.md
 docs/OptJobStatus.md
@@ -166,8 +172,8 @@ docs/Vcellopt.md
 docs/VcelloptStatus.md
 docs/VersionInfo.md
 docs/VersionRep.md
+docs/VolumeRegion.md
 test/__init__.py
-test/test_version_info.py
 tox.ini
 vcell_client/__init__.py
 vcell_client/api/__init__.py
@@ -236,6 +242,7 @@ vcell_client/models/document_geometry.py
 vcell_client/models/document_kind.py
 vcell_client/models/document_link.py
 vcell_client/models/domain.py
+vcell_client/models/element_centers.py
 vcell_client/models/event.py
 vcell_client/models/event_page.py
 vcell_client/models/export_event.py
@@ -267,8 +274,13 @@ vcell_client/models/math_model_child_summary.py
 vcell_client/models/math_model_summary.py
 vcell_client/models/math_type.py
 vcell_client/models/mathmodel_ref.py
+vcell_client/models/membrane_region.py
+vcell_client/models/mesh.py
 vcell_client/models/mesh_kind.py
+vcell_client/models/mesh_membrane_elements.py
+vcell_client/models/mesh_subdomain.py
 vcell_client/models/mesh_summary.py
+vcell_client/models/mesh_volume_elements.py
 vcell_client/models/model_type.py
 vcell_client/models/n5_export_request.py
 vcell_client/models/opt_job_status.py
@@ -341,5 +353,6 @@ vcell_client/models/vcellopt.py
 vcell_client/models/vcellopt_status.py
 vcell_client/models/version_info.py
 vcell_client/models/version_rep.py
+vcell_client/models/volume_region.py
 vcell_client/py.typed
 vcell_client/rest.py

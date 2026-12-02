@@ -18,9 +18,10 @@ public final class ResolvedDataset {
 
     /**
      * Changes whenever the representation of {@code DatasetInfo} built from the same files changes, so a server upgrade
-     * that changes the JSON changes every {@code resultsVersion} too (design §4.2).
+     * that changes the JSON changes every {@code resultsVersion} too (design §4.2). {@code /2}: the spatial fields of
+     * field-values design step 5 ({@code dimension}, {@code origin}, {@code extent}, {@code lengthUnit}, {@code meshes}).
      */
-    static final String REPRESENTATION_VERSION = "dataset-info/1";
+    static final String REPRESENTATION_VERSION = "dataset-info/2";
 
     private final KeyValue simulationKey;
     private final int jobIndex;

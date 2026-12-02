@@ -90,6 +90,7 @@ model/document-geometry.ts
 model/document-kind.ts
 model/document-link.ts
 model/domain.ts
+model/element-centers.ts
 model/event-page.ts
 model/event.ts
 model/export-event.ts
@@ -121,8 +122,13 @@ model/math-model-child-summary.ts
 model/math-model-summary.ts
 model/math-type.ts
 model/mathmodel-ref.ts
+model/membrane-region.ts
 model/mesh-kind.ts
+model/mesh-membrane-elements.ts
+model/mesh-subdomain.ts
 model/mesh-summary.ts
+model/mesh-volume-elements.ts
+model/mesh.ts
 model/model-type.ts
 model/models.ts
 model/n5-export-request.ts
@@ -196,5 +202,6 @@ model/vcellopt-status.ts
 model/vcellopt.ts
 model/version-info.ts
 model/version-rep.ts
+model/volume-region.ts
 param.ts
 variables.ts

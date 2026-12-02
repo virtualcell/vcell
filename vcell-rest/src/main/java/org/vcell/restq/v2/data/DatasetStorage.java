@@ -48,6 +48,17 @@ public interface DatasetStorage {
     }
 
     /**
+     * The storage part of the mesh's version (field-values design §5.2, {@code meshVersion}), from {@code stat}s only:
+     * the length and modification time of the dataset's mesh files, {@code .mesh} (and {@code .mesh.hdf5}),
+     * {@code .meshmetrics} and {@code .subdomains}, or a moving boundary run's {@code .h5}.
+     *
+     * @return null when storage has no results files for the dataset
+     */
+    default String meshFingerprint(VCSimulationDataIdentifier id) throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no meshes");
+    }
+
+    /**
      * The storage part of one saved time's version (design §5.2), from {@code stat}s only: the length and modification
      * time of the file the {@code .log} names for {@code time} and of the zip holding it, and of {@code .functions}
      * when {@code function}. A run that saves a later time does not change it, unless that time goes into the same zip.

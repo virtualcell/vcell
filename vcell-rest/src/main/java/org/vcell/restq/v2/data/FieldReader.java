@@ -456,8 +456,17 @@ public final class FieldReader {
      * value batch is 8.1 MB, allocated as 16 MB).
      */
     static long arrowBatchBytes(long values, int batchValues) {
+        return arrowVectorBytes(values, batchValues, 8);
+    }
+
+    /**
+     * The off-heap bytes one fixed-width Arrow vector of {@code width}-byte values allocates for a stream of
+     * {@code values} rows, {@code batchValues} per batch (an element table's int32 or float64 column): its validity
+     * bitmap and values in one buffer, each padded to 8 bytes, rounded up to a power of two.
+     */
+    static long arrowVectorBytes(long values, int batchValues, int width) {
         long rows = Math.max(1, Math.min(values, batchValues));
-        long bytes = roundUp8((rows + 7) / 8) + roundUp8(8 * rows);
+        long bytes = roundUp8((rows + 7) / 8) + roundUp8(width * rows);
         return Long.highestOneBit(bytes - 1) << 1;
     }
 

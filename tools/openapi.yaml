@@ -3417,6 +3417,474 @@ paths:
       security:
       - openId: []
       - {}
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}:
+    get:
+      tags:
+      - Simulation data
+      summary: Get the structure of one mesh of a job's results
+      description: "Returns one mesh of a job's results, as the dataset's info lists\
+        \ them (meshes): its grid (size, origin, extent, how an element index maps\
+        \ to a position), its volume and membrane regions, and the compartments and\
+        \ membranes they belong to. The per-element tables are separate resources\
+        \ (volume-elements, membrane-elements). Finite volume and moving boundary\
+        \ meshes are served; a Chombo mesh is not (400 unsupported-mesh). Readable\
+        \ by whoever can read the dataset's info. The ETag is the meshVersion; send\
+        \ it back in If-None-Match to get 304 while the mesh has not changed."
+      operationId: getMesh
+      parameters:
+      - name: simulationId
+        in: path
+        description: The simulation.
+        required: true
+        schema:
+          type: string
+          example: "301234567"
+      - name: jobIndex
+        in: path
+        description: "The job's index, from 0: its parameter scan point."
+        required: true
+        schema:
+          type: string
+          example: "0"
+      - name: meshId
+        in: path
+        description: "The mesh, as the dataset's info lists it (meshes[].meshId);\
+          \ opaque."
+        required: true
+        schema:
+          type: string
+          example: "0"
+      - name: If-None-Match
+        in: header
+        description: The ETag of a copy the caller already has; 304 if the mesh has
+          not changed since.
+        schema:
+          type: string
+        example: '"9a1c44e0b7d2f315"'
+      responses:
+        "200":
+          description: The mesh's structure.
+          headers:
+            ETag:
+              description: "The mesh's version (meshVersion), quoted."
+              style: simple
+              schema:
+                type: string
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Mesh'
+        "304":
+          description: "Not modified: If-None-Match names the mesh's current version."
+          headers:
+            ETag:
+              description: "The mesh's version (meshVersion), quoted."
+              style: simple
+              schema:
+                type: string
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              style: simple
+              schema:
+                type: string
+        "400":
+          description: "Problem validation-failed: the simulation id is not a number,\
+            \ or the job index not a non-negative whole number (errors[] code invalid-id);\
+            \ or the mesh is not served here (code unsupported-mesh: a Chombo mesh)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              style: simple
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, no such job index, or no such mesh (non-spatial results have\
+            \ none). Problem no-results: the simulation has no results for this job."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "503":
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time, or is busy. Retry after the Retry-After header's seconds."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/membrane-elements:
+    get:
+      tags:
+      - Simulation data
+      summary: Get the membrane element table of a mesh
+      description: "Returns one row per membrane element of a finite volume mesh,\
+        \ in element index order (the index field values use), with the columns named\
+        \ in columns, and only those: inside, outside (the volume elements on either\
+        \ side), region (the membrane region), n0-n3 (neighbouring membrane elements,\
+        \ -1 for none), all int32; area, normalX, normalY, normalZ, centroidX, centroidY,\
+        \ centroidZ, float64, null where the results stored no metrics. A viewer needs\
+        \ inside,outside,region; rebuilding the mesh needs all of them. As an Arrow\
+        \ IPC stream (Accept: application/vnd.apache.arrow.stream; the schema metadata\
+        \ carries vcell.meshId, vcell.meshVersion and vcell.rowCount, which a reader\
+        \ must check) or as JSON, column-major, up to the JSON limit of values, counted\
+        \ as rows times columns (413 above it). Moving boundary and Chombo meshes\
+        \ have no element tables (400 unsupported-mesh). Access, ETag and 304 as for\
+        \ the mesh; the ETag also depends on the columns and the representation."
+      operationId: getMeshMembraneElements
+      parameters:
+      - name: simulationId
+        in: path
+        description: The simulation.
+        required: true
+        schema:
+          type: string
+          example: "301234567"
+      - name: jobIndex
+        in: path
+        description: "The job's index, from 0: its parameter scan point."
+        required: true
+        schema:
+          type: string
+          example: "0"
+      - name: meshId
+        in: path
+        description: "The mesh, as the dataset's info lists it (meshes[].meshId);\
+          \ opaque."
+        required: true
+        schema:
+          type: string
+          example: "0"
+      - name: columns
+        in: query
+        description: "The columns to return, comma-separated, in any order: inside,\
+          \ outside, region, n0, n1, n2, n3, area, normalX, normalY, normalZ, centroidX,\
+          \ centroidY, centroidZ. There is no default: name the columns you use."
+        required: true
+        schema:
+          type: string
+        example: "inside,outside,region"
+      - name: If-None-Match
+        in: header
+        description: The ETag of a copy the caller already has; 304 if the table has
+          not changed since.
+        schema:
+          type: string
+        example: '"5be09c71d2a4f803"'
+      responses:
+        "200":
+          description: "The membrane element table, with the columns asked for."
+          headers:
+            ETag:
+              description: "The table's version, quoted."
+              style: simple
+              schema:
+                type: string
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeshMembraneElements'
+            application/vnd.apache.arrow.stream:
+              schema:
+                format: binary
+                type: string
+        "304":
+          description: "Not modified: If-None-Match names the table's current version."
+          headers:
+            ETag:
+              description: "The table's version, quoted."
+              style: simple
+              schema:
+                type: string
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              style: simple
+              schema:
+                type: string
+        "400":
+          description: "Problem validation-failed: an id in the path is not valid\
+            \ (code invalid-id); columns names no column (code required) or one that\
+            \ is not a column (code unknown-name); or the mesh has no element tables\
+            \ here (code unsupported-mesh: a moving boundary or Chombo mesh)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: as for the mesh."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              style: simple
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: as for the mesh."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found or no-results: as for the mesh."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "406":
+          description: "Problem about:blank: neither JSON nor the Arrow stream is\
+            \ acceptable."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "413":
+          description: "Problem too-large: the JSON form would have more values than\
+            \ its limit (ask for application/vnd.apache.arrow.stream, or for fewer\
+            \ columns), or the table more rows than one response may carry."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "503":
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/volume-elements:
+    get:
+      tags:
+      - Simulation data
+      summary: Get the volume element table of a mesh
+      description: "Returns one row per volume element of a finite volume mesh, in\
+        \ element index order (the index field values use): its volume region (column\
+        \ region, int32). As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream;\
+        \ the schema metadata carries vcell.meshId, vcell.meshVersion and vcell.rowCount,\
+        \ which a reader must check) or as JSON, column-major, up to the JSON limit\
+        \ of values (413 above it). Moving boundary and Chombo meshes have no element\
+        \ tables (400 unsupported-mesh). Access, ETag and 304 as for the mesh; the\
+        \ ETag also depends on the representation."
+      operationId: getMeshVolumeElements
+      parameters:
+      - name: simulationId
+        in: path
+        description: The simulation.
+        required: true
+        schema:
+          type: string
+          example: "301234567"
+      - name: jobIndex
+        in: path
+        description: "The job's index, from 0: its parameter scan point."
+        required: true
+        schema:
+          type: string
+          example: "0"
+      - name: meshId
+        in: path
+        description: "The mesh, as the dataset's info lists it (meshes[].meshId);\
+          \ opaque."
+        required: true
+        schema:
+          type: string
+          example: "0"
+      - name: If-None-Match
+        in: header
+        description: The ETag of a copy the caller already has; 304 if the table has
+          not changed since.
+        schema:
+          type: string
+        example: '"5be09c71d2a4f803"'
+      responses:
+        "200":
+          description: The volume element table.
+          headers:
+            ETag:
+              description: "The table's version, quoted."
+              style: simple
+              schema:
+                type: string
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeshVolumeElements'
+            application/vnd.apache.arrow.stream:
+              schema:
+                format: binary
+                type: string
+        "304":
+          description: "Not modified: If-None-Match names the table's current version."
+          headers:
+            ETag:
+              description: "The table's version, quoted."
+              style: simple
+              schema:
+                type: string
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              style: simple
+              schema:
+                type: string
+        "400":
+          description: "Problem validation-failed: an id in the path is not valid\
+            \ (code invalid-id), or the mesh has no element tables here (code unsupported-mesh:\
+            \ a moving boundary or Chombo mesh)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: as for the mesh."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              style: simple
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: as for the mesh."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found or no-results: as for the mesh."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "406":
+          description: "Problem about:blank: neither JSON nor the Arrow stream is\
+            \ acceptable."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "413":
+          description: "Problem too-large: the JSON form would have more values than\
+            \ its limit (ask for application/vnd.apache.arrow.stream), or the table\
+            \ more rows than one response may carry."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "503":
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
   /api/v2/field-data/{fieldDataId}/referencing-documents:
     get:
       tags:
@@ -6270,6 +6738,17 @@ components:
       properties:
         name:
           type: string
+    ElementCenters:
+      description: "Where a volume element lies. 'nodes': element i of an axis is\
+        \ at origin + i * extent / (N - 1), the first element on the origin and the\
+        \ last on origin + extent (VCell's finite volume solvers); 'cell-centers':\
+        \ element i is at origin + (i + 0.5) * extent / N (the moving boundary solver).\
+        \ On an axis with one element, the element is at origin + extent / 2. A client\
+        \ must accept values it does not know."
+      enum:
+      - nodes
+      - cell-centers
+      type: string
     Event:
       description: "One event: a notification that a resource changed. Branch on 'type'\
         \ and ignore types you do not know; new types may be added."
@@ -6774,6 +7253,144 @@ components:
         versionFlag:
           format: int32
           type: integer
+    MembraneRegion:
+      description: "A membrane region: a connected set of membrane elements between\
+        \ two volume regions. The membrane elements table gives each element's region."
+      required:
+      - index
+      - insideVolumeRegion
+      - outsideVolumeRegion
+      - area
+      type: object
+      properties:
+        index:
+          format: int32
+          description: "The region's index, as the membrane elements table and region\
+            \ variables use it."
+          type: integer
+          example: 0
+        membrane:
+          description: The membrane the region belongs to; null when the results do
+            not name their subdomains (results of old VCell versions).
+          type: string
+          example: pm
+        insideVolumeRegion:
+          format: int32
+          description: The volume region on the solver's inside of the region.
+          type: integer
+          example: 1
+        outsideVolumeRegion:
+          format: int32
+          description: The volume region on the solver's outside of the region.
+          type: integer
+          example: 0
+        area:
+          format: double
+          description: "The region's area, in square micrometres (micrometres in 2D)."
+          type: number
+          example: 88.5
+    Mesh:
+      description: "The structure of one mesh: its grid, its regions and subdomains.\
+        \ Volume element i is the grid point (x, y, z) with i = x + size[0] * (y +\
+        \ size[1] * z). The volume and membrane element tables are separate resources."
+      required:
+      - meshId
+      - kind
+      - dimension
+      - size
+      - origin
+      - extent
+      - elementCenters
+      - volumeElementCount
+      - membraneElementCount
+      - volumeRegions
+      - membraneRegions
+      - meshVersion
+      type: object
+      properties:
+        meshId:
+          description: "The mesh's id, opaque."
+          type: string
+          example: "0"
+        kind:
+          description: The kind of mesh.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/MeshKind'
+        dimension:
+          format: int32
+          description: "The spatial dimension: 1, 2 or 3."
+          type: integer
+          example: 2
+        size:
+          description: "Volume elements per axis, [x, y, z]; 1 on an axis the mesh\
+            \ does not span."
+          type: array
+          items:
+            format: int32
+            type: integer
+          example:
+          - 101
+          - 101
+          - 1
+        origin:
+          description: "The grid's origin, [x, y, z], in micrometres."
+          type: array
+          items:
+            format: double
+            type: number
+          example:
+          - 0.0
+          - 0.0
+          - 0.0
+        extent:
+          description: "The grid's extent, [x, y, z], in micrometres."
+          type: array
+          items:
+            format: double
+            type: number
+          example:
+          - 10.0
+          - 10.0
+          - 1.0
+        elementCenters:
+          description: How a volume element's index maps to a position.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/ElementCenters'
+        volumeElementCount:
+          format: int32
+          description: "The number of volume elements: the product of size."
+          type: integer
+          example: 10201
+        membraneElementCount:
+          format: int32
+          description: The number of membrane elements.
+          type: integer
+          example: 236
+        volumeRegions:
+          description: "The volume regions, in index order; empty for a mesh without\
+            \ regions (moving boundary)."
+          type: array
+          items:
+            $ref: '#/components/schemas/VolumeRegion'
+        membraneRegions:
+          description: "The membrane regions, in index order."
+          type: array
+          items:
+            $ref: '#/components/schemas/MembraneRegion'
+        subdomains:
+          description: "The compartments and membranes of the simulation's math, as\
+            \ its results name them; null when the results do not name them (results\
+            \ of old VCell versions, moving boundary)."
+          type: array
+          items:
+            $ref: '#/components/schemas/MeshSubdomain'
+        meshVersion:
+          description: Opaque version of this mesh; changes whenever it does. Also
+            sent as the response's ETag.
+          type: string
+          example: 9a1c44e0b7d2f315
     MeshKind:
       description: "The kind of mesh: 'cartesian' (a regular grid of volume elements\
         \ with membrane elements between them: VCell's finite volume solvers and field\
@@ -6785,6 +7402,149 @@ components:
       - moving-boundary
       - chombo
       type: string
+    MeshMembraneElements:
+      description: "The membrane element table: each column is an array with one entry\
+        \ per membrane element, in element index order. Only the columns asked for\
+        \ are present. The metric columns (area, normal, centroid) hold null where\
+        \ the results stored no metrics."
+      required:
+      - meshId
+      - meshVersion
+      - count
+      type: object
+      properties:
+        meshId:
+          description: The mesh's id.
+          type: string
+          example: "0"
+        meshVersion:
+          description: "The mesh's version, as in the mesh."
+          type: string
+          example: 9a1c44e0b7d2f315
+        count:
+          format: int32
+          description: "The number of rows: the mesh's membrane element count."
+          type: integer
+          example: 236
+        inside:
+          description: The volume element on the element's inside (of its membrane's
+            inside compartment).
+          type: array
+          items:
+            format: int32
+            type: integer
+        outside:
+          description: The volume element on the element's outside.
+          type: array
+          items:
+            format: int32
+            type: integer
+        region:
+          description: The element's membrane region (an index into the mesh's membraneRegions).
+          type: array
+          items:
+            format: int32
+            type: integer
+        n0:
+          description: "The element's first neighbouring membrane element; -1 for\
+            \ none. Neighbours fill n0 to n3 in order, so a -1 is followed only by\
+            \ -1."
+          type: array
+          items:
+            format: int32
+            type: integer
+        n1:
+          description: The second neighbouring membrane element; -1 for none.
+          type: array
+          items:
+            format: int32
+            type: integer
+        n2:
+          description: The third neighbouring membrane element; -1 for none.
+          type: array
+          items:
+            format: int32
+            type: integer
+        n3:
+          description: The fourth neighbouring membrane element; -1 for none.
+          type: array
+          items:
+            format: int32
+            type: integer
+        area:
+          description: "The element's area, in square micrometres (micrometres in\
+            \ 2D); null where not stored."
+          type: array
+          items:
+            format: double
+            type: number
+        normalX:
+          description: The x component of the element's unit normal; null where not
+            stored.
+          type: array
+          items:
+            format: double
+            type: number
+        normalY:
+          description: The y component of the element's unit normal; null where not
+            stored.
+          type: array
+          items:
+            format: double
+            type: number
+        normalZ:
+          description: The z component of the element's unit normal; null where not
+            stored.
+          type: array
+          items:
+            format: double
+            type: number
+        centroidX:
+          description: "The x coordinate of the element's centroid, in micrometres;\
+            \ null where not stored."
+          type: array
+          items:
+            format: double
+            type: number
+        centroidY:
+          description: The y coordinate of the element's centroid; null where not
+            stored.
+          type: array
+          items:
+            format: double
+            type: number
+        centroidZ:
+          description: The z coordinate of the element's centroid; null where not
+            stored.
+          type: array
+          items:
+            format: double
+            type: number
+    MeshSubdomain:
+      description: "A subdomain of the simulation's math: a compartment (with its\
+        \ handle) or a membrane (with the compartments inside and outside it)."
+      required:
+      - name
+      type: object
+      properties:
+        name:
+          description: "The subdomain's name, as variables name their domain."
+          type: string
+          example: cyt
+        handle:
+          format: int32
+          description: "Compartments only: the handle VCell's math gives it; null\
+            \ for a membrane."
+          type: integer
+          example: 1
+        insideSubdomain:
+          description: "Membranes only: the compartment inside it; null for a compartment."
+          type: string
+          example: cyt
+        outsideSubdomain:
+          description: "Membranes only: the compartment outside it; null for a compartment."
+          type: string
+          example: ec
     MeshSummary:
       description: One mesh of the dataset and the saved times whose values are indexed
         by it.
@@ -6816,6 +7576,36 @@ components:
             \ dataset's times."
           type: integer
           example: 100
+    MeshVolumeElements:
+      description: "The volume element table: each column is an array with one entry\
+        \ per volume element, in element index order."
+      required:
+      - meshId
+      - meshVersion
+      - count
+      - region
+      type: object
+      properties:
+        meshId:
+          description: The mesh's id.
+          type: string
+          example: "0"
+        meshVersion:
+          description: "The mesh's version, as in the mesh."
+          type: string
+          example: 9a1c44e0b7d2f315
+        count:
+          format: int32
+          description: "The number of rows: the mesh's volume element count."
+          type: integer
+          example: 10201
+        region:
+          description: Each volume element's volume region (an index into the mesh's
+            volumeRegions).
+          type: array
+          items:
+            format: int32
+            type: integer
     ModelType:
       enum:
       - BIOMODEL
@@ -8207,6 +8997,38 @@ components:
           type: string
         groupAccess:
           $ref: '#/components/schemas/GroupAccessRep'
+    VolumeRegion:
+      description: "A volume region: a connected set of volume elements in one compartment\
+        \ subdomain. The volume elements table gives each element's region."
+      required:
+      - index
+      - volume
+      - subdomainHandle
+      type: object
+      properties:
+        index:
+          format: int32
+          description: "The region's index, as the volume elements table and region\
+            \ variables use it."
+          type: integer
+          example: 0
+        subdomain:
+          description: The compartment subdomain the region belongs to; null when
+            the results do not name their subdomains (results of old VCell versions).
+          type: string
+          example: cyt
+        volume:
+          format: double
+          description: "The region's volume, in cubic micrometres (square micrometres\
+            \ in 2D)."
+          type: number
+          example: 1250.0
+        subdomainHandle:
+          format: int32
+          description: "The compartment subdomain's handle: the number VCell's math\
+            \ gives it, also in the mesh's subdomains."
+          type: integer
+          example: 1
   securitySchemes:
     openId:
       type: oauth2

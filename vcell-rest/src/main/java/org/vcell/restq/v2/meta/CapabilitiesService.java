@@ -34,7 +34,8 @@ public class CapabilitiesService {
             Capabilities.FEATURE_DOCUMENTS_GEOMETRIES, Capabilities.AREA_CORE,
             // Phase 5 (run control, status, jobs, events, announcement): added by the PR that completes its step 7 (§4.1)
             Capabilities.FEATURE_SIMULATIONS_RUNS, Capabilities.AREA_CORE,
-            Capabilities.FEATURE_DATA_DATASET_INFO, Capabilities.AREA_DATA);
+            Capabilities.FEATURE_DATA_DATASET_INFO, Capabilities.AREA_DATA,
+            Capabilities.FEATURE_DATA_MESH, Capabilities.AREA_DATA);
 
     /** The VCell software version, as {@code /api/v0/swversion} reports it ({@code PropertyLoader.vcellSoftwareVersion}). */
     @ConfigProperty(name = "vcell.softwareVersion")

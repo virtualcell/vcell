@@ -34,10 +34,18 @@ import org.vcell.restq.v2.problems.ServiceUnavailableException;
  * could still close the client's response cleanly, readers check the stream's declared row count
  * ({@link ArrowStream#read}). Failures that can happen before writing (a storage read, a limit) must be raised by the
  * endpoint before it returns the entity, so they become problems.
+ *
+ * <p><b>Registered for {@code Object}, writing only {@link ArrowStream}s.</b> An endpoint that declares a DTO
+ * ({@code RestResponse<D>}, ApiV2ArchitectureTest rule 2) and produces JSON and Arrow by {@code Accept} is served by
+ * RESTEasy Reactive's {@code VariableProducesHandler}, which (3.5.2) looks up writers by the class of the returned
+ * {@code RestResponse}, not of its entity, before the entity is unwrapped; a writer registered for
+ * {@code ArrowStream} is then never among them, and a catch-all writer wrote the stream's {@code toString} (found in
+ * field-values step 5). Registered for {@code Object} with the Arrow media type, this writer is found for any
+ * declared type, and {@link #isWriteable} still accepts only an {@code ArrowStream} entity.
  */
 @Provider
 @Produces(ArrowStream.MEDIA_TYPE)
-public class ArrowStreamBodyWriter implements MessageBodyWriter<ArrowStream> {
+public class ArrowStreamBodyWriter implements MessageBodyWriter<Object> {
 
     /** The {@code Retry-After} of a {@code 503} for exhausted Arrow memory: other streams free theirs as they end. */
     static final int RETRY_AFTER_SECONDS = 10;
@@ -48,8 +56,9 @@ public class ArrowStreamBodyWriter implements MessageBodyWriter<ArrowStream> {
     }
 
     @Override
-    public void writeTo(ArrowStream stream, Class<?> type, Type genericType, Annotation[] annotations, MediaType mediaType,
+    public void writeTo(Object entity, Class<?> type, Type genericType, Annotation[] annotations, MediaType mediaType,
                         MultivaluedMap<String, Object> httpHeaders, OutputStream entityStream) throws IOException {
+        ArrowStream stream = (ArrowStream) entity;
         try {
             stream.writeTo(entityStream);
         } catch (ArrowMemoryExhaustedException e) {
