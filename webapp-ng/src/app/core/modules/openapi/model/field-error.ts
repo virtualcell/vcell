@@ -20,7 +20,7 @@ export interface FieldError {
      */
     field: string;
     /**
-     * Stable machine-readable reason: \'required\', \'too-long\', \'duplicate\', \'invalid-id\' (a path id not of the id\'s form), \'invalid-value\', \'out-of-range\' or \'invalid-cursor\'. Clients branch on this, not on the message; more codes may be added.
+     * Stable machine-readable reason: \'required\', \'too-long\', \'duplicate\', \'invalid-id\' (a path id not of the id\'s form), \'invalid-value\', \'out-of-range\', \'invalid-cursor\', and for a document\'s access: \'unknown-user\', \'owner-in-list\', \'duplicate-user\', \'user-id-mismatch\', \'members-not-allowed\' or \'members-required\'. Clients branch on this, not on the message; more codes may be added.
      */
     code: string;
     /**

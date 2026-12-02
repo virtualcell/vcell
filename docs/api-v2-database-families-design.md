@@ -3,7 +3,7 @@
 Status: **decided 2026-12-01** (lead architect: recommended defaults; Q-1 per its recommendation; Q-2 option B with
 the tightening; Q-3–Q-5 resolved by deferring the dictionary and the testing framework, database content retained).
 Proposed 2026-11-30 (PR #2314). Steps 1 (#2347), 2 (#2348), 2b (#2350), 4a (#2351), 4b (#2353) and 5 (#2357) are
-built (§7); step 3 is in progress; step 7 is not built. It designs plan Phase 4
+built (§7); step 3 is built in #2366 and awaits its pre-merge correctness review; step 7 is not built. It designs plan Phase 4
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5): the database calls the desktop still makes
 over `/api/v0/rpc` (inventory [`api-v0-rpc-inventory.md`](api-v0-rpc-inventory.md) §3.2: B2, B5, B6, B8–B10, B12,
 B13, B15–B22), under the rules of [`api-style-guide.md`](api-style-guide.md), following the pilot's patterns
@@ -386,6 +386,10 @@ claim.
   (style §6.2). A publication editor who owns the version is still refused `published` here.
 - **Readers see whether a document is shared, not with whom** (P4-4). v1 summaries still list members until v1
   retires; v1 may be tightened during the transition (style §6.2) if the lead architect wants it earlier.
+- **The `ETag` follows the same line** (step 3, after its pre-merge review). The owner and administrators get the full
+  tag of (key, `privacy`, curation state), which a replace's `If-Match` is compared with. Any other reader gets a tag
+  made only from what it is shown: the key, the visibility (`private`, `public` or `shared`, not the group) and the
+  curation state. A change of the members of a shared version alone does not change that reader's tag.
 - **#13 for non-owners** lists only readable versions; `unreadableCount` is given only to the owner (who needs it
   to know why a delete is refused) and admins. _Step 5 default:_ so is `hasUnlinkedReferences` (null for anyone
   else), because for another reader it would tell "only rows I cannot see" from "no rows".
@@ -892,7 +896,7 @@ areas).
 | 1 | Characterize today | **Built in #2347** (results: §7.1): the §5.3 tests (the VCML cache after a sharing change: #2347's `SharingCharacterizationTest` shows RPC sharing leaves it stale, §1.2); read-only counts on dev: hidden group members, documents shared with the support account, and BioModel and MathModel versions listed in not-yet-published publications that are not archived or not public (the curators' backlog under the tightened publish, §2.7); telemetry on dev by method and client version for every Phase 4 method | ~300 |
 | 2 | DTOs and mappers | **Built in #2348**: `org.vcell.api.dto.documents` (§2.3's records, `DocumentAccess.MAX_SHARED_WITH` = 100), the catalogue entries `document-published` (409), `curation-transition` (409) and `precondition-failed` (412), with `ProblemMapper` mapping all three back to a `DataAccessException` carrying the detail (§4.1) and a framework `412` to `precondition-failed`; `org.vcell.api.mapping.documents` (`DocumentAccessMapper`, `CurationStatusMapper`, `ReferencingDocumentMapper`, `DocumentGeometriesMapper`) with round trips; style guide §9.3 lists the new types. No endpoint, so the spec changes only in the `Problem` description. Shape defaults taken: below | ~500 |
 | 2b | `AccessPolicy` rules (Q-1) | geometries and images, in `AccessPolicy`: own access first (a primary-key lookup), then reachability through a readable document version, for an image through the chain document version → geometry (`vc_geometry.imageRef`) → image; tests. No rule for a reaction's model: it comes with the dictionary if the dictionary is ever ported (§2.9). The `publicationEditors` role is not built here (Q-1, "Built": step 4b adds it if it checks the role through `AccessPolicy`). **Hard precondition for steps 3 and 5: met (2026-12-01).** The read-only prod index check (Q-1, "Built"; `docs/database-design-patterns.md` DDL log) ran and found all five indexes, so no DDL was needed. **Before step 3. Needs a pre-merge correctness review** (authorization), as #2315 had | ~400 |
-| 3 | Sharing | #1–#8, `DbDriver.groupReplace` and its PostgreSQL and `Oracle_IT` tests, the §5.2 equivalence test, access-matrix and error tests, regenerated spec and clients; feature group `documents.access`. Uses step 2b's geometry and image rules (#5–#8); their prod index precondition is met (2026-12-01). **Needs a pre-merge correctness review** (plan §5.2: in-place edit of saved document rows, `privacy`, and the cached VCML) | ~900 |
+| 3 | Sharing | **Built in #2366** (awaiting its pre-merge correctness review): `org.vcell.restq.v2.documents` `DocumentAccessService` and one resource per type (BioModels, MathModels, Geometries, and the new **Images** tag); reads through `AccessPolicy` (`canReadBioModel`, `canReadMathModel`, `canReadGeometry`, `canReadImage`, `isAdmin`), never holding a pooled connection while it runs; the row and group read by `DocumentAccessRow` (vcell-server; bind parameters; not the process-wide group cache of `getGroupAccessFromGroupID`), never from cached VCML; the write is `DbDriver.groupReplace` in one transaction: names resolved and checked first (`DocumentAccessMapper.validateRequest`, `validateMembers`; the §2.4 codes are now `FieldError` constants), the current group kept when its rows equal the target set, otherwise `findGroupWithExactMembers` or a new group with RPC's columns and hash, then `UPDATE … SET privacy = ? WHERE id = ? AND versionFlag <> ? AND privacy = ? AND ownerRef = ?` (one row expected) and the delete of the version's cached VCML row; feature group `documents.access`. Defaults taken: see §7.2. Tests: `GroupReplaceSqlTest` (`Oracle_IT`, Oracle and PostgreSQL: exact-member reuse, an equal hash with other members, hidden members, the `UPDATE`'s conditions, every type, ids beyond int range, the reads), `DocumentAccessResourceTest` (PostgreSQL: access matrix of §2.5 for the four types and reach for geometries and images, every §2.4 code, 413, one unknown name changes nothing beside the RPC loop's partial edit, cached VCML deleted and rebuilt with the new access, group reuse, hidden members, the §5.2 sequence equal to RPC for the four types, `ETag`/`If-Match`, and the races: a change or a publish between the read and the write), `DocumentAccessApiTest` (generated client), `DocumentAccessMapperTest`. Planned: #1–#8, `DbDriver.groupReplace` and its PostgreSQL and `Oracle_IT` tests, the §5.2 equivalence test, access-matrix and error tests, regenerated spec and clients; feature group `documents.access`. Uses step 2b's geometry and image rules (#5–#8); their prod index precondition is met (2026-12-01). **Needs a pre-merge correctness review** (plan §5.2: in-place edit of saved document rows, `privacy`, and the cached VCML) | ~900 |
 | 4a | Curation (v2) | **Built in #2351**; its pre-merge correctness review is done (plan §5.2): `org.vcell.restq.v2.documents` (`CurationStatusService`, one resource per document type under the new **BioModels** and **MathModels** tags), the owner and flag read from the version row by `DocumentCurationRow` (vcell-server; one bind-parameter lookup by key, `Oracle_IT` test `DocumentCurationRowSqlTest`), never from cached VCML; the archive goes through `DatabaseServerImpl.curate` with `CurateSpec.ARCHIVE`, unchanged, whose `UPDATE` of `versionFlag` and `DELETE` of the cached VCML row share one connection with auto-commit off and one commit (`DBTopLevel.curate0`); a concurrent archive that wins the race answers `200` (the state asked for is stored), a lost race to a curator's publish `409 curation-transition`; review fix: `DbDriver.curate`'s `UPDATE` is now a compare-and-set on the flag it read (`updateVersionFlagIfUnchanged`), so an archive never overwrites a concurrent publish (RPC shares it: only the lost race now fails, instead of overwriting; `docs/database-design-patterns.md`, "Cached VCML"); `CurationStatusMapper.validateRequest` for the body; feature group `documents.curation`. Tests: access matrix (§2.5), transition table (§2.7), cached VCML deleted and rebuilt with the new flag, equivalence with RPC `curate(ARCHIVE)`, a `publicationEditors` owner refused `published`, generated client. Negative controls (owner allowed `published`; cache delete skipped) fail the tests as they should. | ~350 |
 | 4b | Tightened v1 publish (Q-2) | **Built in #2353**; its pre-merge correctness review is done (plan §5.2): `DbDriver.publishDirectly` takes the publication key (v1 from the path, v0 from its request attribute) and, in `DBTopLevel.publishDirectly`'s one transaction, refuses any key not linked to the publication, then any version not archived-or-published and public (one message naming each version and what it lacks; nothing written), then per version in key order runs `UPDATE … SET versionFlag = ? WHERE id = ? AND privacy = ? AND versionFlag IN (?, ?)` (one row expected, else thrown and all rolled back) and deletes the cached VCML row; no `privacy` write. v1 answers a refusal `409` (`ConflictWebException`, a default taken in place of §2.7's 500, see there; logged at INFO, no stack trace), a non-curator `403` and an unknown publication `404`; privacy is read as a long (group ids exceed int range); the RPC sharing calls' `UPDATE` now carries `AND versionFlag <> Published`, closing the owner side of the race (`SharingPublishRaceTest`); the `publishBioModels` description states the rule (spec and clients regenerated, Spectral 0 new, one baseline entry gone); webapp-ng's publication editor no longer says publishing makes models public and keeps the refusal on screen; the release-note text is in the PR (CHANGELOG is written at release cut). Tests: `PublishModelsTest` (PostgreSQL: happy paths, each refusal changes nothing, cache cleared or kept, the owner-makes-private race, v0's entry point) and `PublishDirectlySqlTest` (`Oracle_IT`, Oracle and PostgreSQL). Negative controls (no in-`UPDATE` precondition; no key-membership check; no cache delete) each fail tests. **Changes an existing v1 endpoint's behaviour** (and the legacy v0 publication resource's). Prod keeps the untightened v1 publish until R3, and RPC owner-publish until RPC retires | ~300 |
 | 5 | References and document geometries | **Built in #2357**; its pre-merge correctness review is done (plan §5.2): walk vs SQL decided for SQL (§2.8). `ReferencingDocumentsQuery` (vcell-server; recursive family on `versionPRef`, expanded keyset comparison, bind parameters, no write) and `DocumentGeometriesQuery`; `AccessPolicy.canReadFieldData` (owner and admins, style §10.3; #14); `org.vcell.restq.v2.documents` `ReferencingDocumentsService` (§2.8's paging rules) and `DocumentGeometriesService` (step 2's mappers; the stored child summary gives the order, the version's links the keys; no summary: from the links, by name, logged); resources under the new **Geometries** and **Field data** tags and the BioModels and MathModels tags; `ReferencingDocumentQueryMapper` (`limit` 1–500, default 100; the position `r1\|savedAt\|documentId\|applicationId` inside the sealed cursor); feature groups `documents.references` and `documents.geometries`. Review fixes (same PR): end of rows by the database's count (duplicated link rows), no connection held during access checks, a bounded scan with a sealed cursor (`CursorCodec`, `vcell.api.cursor.key`), `hasUnlinkedReferences` for the owner and admins only, wall-clock dates without `java.sql.Timestamp` (§2.8). Tests: `ReferencingDocumentsSqlTest` (`Oracle_IT`: equivalence with the walk, paging with 1–3 rows a page, a duplicated link row, a version saved in New York's daylight-saving gap, plans), `CursorCodecTest`, `AccessPolicySqlTest` (field-data rows), `ReferencingDocumentsResourceTest` (access matrix for #13–#16, unreadable rows counted per page, opaque cursors, a bounded scan with empty pages, a duplicated link row, paging where three and two applications share a `(savedAt, documentId)`, forged cursors, `limit` bounds, equivalence with RPC `findReferences` and `ModelGeometryOP`, `GET` deletes nothing, generated client), `ReferencingDocumentQueryMapperTest`. Negative controls (the application key dropped from the keyset; the access checks skipped; branch descendants dropped; the deduplicated count deciding the end; dates through `Timestamp`; unsealed cursors; an unbounded scan; `hasUnlinkedReferences` for every reader) each fail tests. #13 uses step 2b's geometry rule; its prod index precondition is met (2026-12-01) | ~700 |
@@ -998,3 +1002,75 @@ _Built in step 1 (tests only, no production code). The test classes say what eac
   `getSimulationStatus`, `getSpecialUsers`, from developers' 8.3.5–8.3.7 desktops). **None of the Phase 4 methods
   was called**, and no publication route was. Prod's release does not write the line yet, so the numbers that
   decide retiring the RPC handlers (Phases 7–8) start when it does.
+
+### 7.2 Step 3 defaults (sharing)
+
+_Taken while building step 3, where §2.4–§2.6 left a choice open. The lead architect may overturn any of them._
+
+- **The final `UPDATE` always compares `privacy` with the value read**, not only when `If-Match` is sent
+  (`docs/database-design-patterns.md`, "Cached VCML": an in-place edit is a compare-and-set on the value it read). The
+  hidden members a shared replace keeps are those of the group read, so a write over a concurrent change could
+  otherwise drop or invent one. When the compare fails: `If-Match` sent, `412`; no `If-Match`, the request reads the
+  version again and retries (at most 3 attempts, then `412`), so without a precondition the last writer wins, as §2.6
+  intends.
+- **The owner restriction is a bind parameter** (`… AND ownerRef = ?`), the condition
+  `DatabasePolicySQL.enforceOwnershipUpdate` writes with the owner's key inlined.
+- **A replace that changes nothing writes nothing**: the same visibility, or for `shared` a member set equal to the
+  current group's rows (hidden members included), answers `200` without an `UPDATE`, and the cached VCML row stays.
+  Every replace, changing or not, first takes the version's row lock in its transaction with a locking read
+  (`DocumentAccessRow.readForUpdate`: `FOR UPDATE` on Oracle, `FOR NO KEY UPDATE` on PostgreSQL), which waits for
+  any writer of the row, and confirms the
+  row is still what was read: a version deleted meanwhile is `404`; one whose `privacy` or curation state changed
+  meanwhile is handled as a lost compare-and-set (`409` if published, `412` with `If-Match`, otherwise read again and
+  retried), so a `200` never shows another writer's setting as this request's result. The guarded `UPDATE` keeps its
+  own conditions (not published, `privacy` as read, the owner's row) as a second line, tested in `GroupReplaceSqlTest`.
+- **The wait for the version row's lock is bounded, by the database.** The locking read waits at most
+  `vcell.api.sharing.lock-timeout-seconds` (default 10; checked at start-up, at least 1) for the version row's lock
+  another writer holds: `FOR UPDATE WAIT n` on Oracle (ORA-30006), `lock_timeout` set for the transaction on
+  PostgreSQL (SQLState `55P03`, which then also limits every later statement of the transaction). Past it, nothing is
+  written and the answer is `503 service-unavailable` with `Retry-After` (a lock held elsewhere is transient).
+  `DbDriver.isLockTimeout` recognizes both (`GroupReplaceSqlTest`). The limit is on the version row's lock only: on
+  Oracle the cached VCML delete can still wait briefly for a cached VCML row that a concurrent cache writer holds.
+  A JDBC query timeout (`setQueryTimeout`) was tried first and dropped: against the Oracle test container it did not
+  end a statement waiting for a row lock (the test hung until killed), so the limit is set where the wait happens.
+- **PostgreSQL locks the row `FOR NO KEY UPDATE`, not `FOR UPDATE`** (second review of #2366). Inserting a child row
+  (a cached VCML row of the version in `vc_biomodelxml`, a new version whose `versionPRef` is this one) takes `FOR KEY
+  SHARE` on the version's row, which `FOR UPDATE` conflicts with: a concurrent cache write could deadlock with a
+  replace, and an owner's save could hold a replace into a false `503`. `FOR NO KEY UPDATE` still excludes every
+  other writer of the row (`aConcurrentCachedVcmlInsertDoesNotBlockTheReplace`, and `GroupReplaceSqlTest` on both
+  engines). As a safety net, a deadlock the database breaks (PostgreSQL `40P01`, Oracle ORA-00060;
+  `DbDriver.isDeadlock`) is also answered `503` with `Retry-After`, nothing written.
+- **Groups v2 writes are the groups RPC writes.** The equivalence test also runs v2 first: RPC, reaching the same
+  member set one user at a time, reuses the group v2 wrote, and RPC's reader `DbDriver.getGroupAccessFromGroupID`
+  (which checks each group's stored hash against its rows) builds it. `GroupReplaceSqlTest` checks every stored hash
+  against `GroupAccess.calculateHash` computed in the test, not with v2's own helper.
+- **`public` and `private` drop hidden members**, as RPC's `groupSetPublic` and `groupSetPrivate` do and as step 2's
+  mapper documents (`DocumentAccessMapper.toGroupAccess`); only a `shared` replace keeps them (§2.6 step 3, P4-3). A
+  `private` that kept them would read back as `shared` to the owner. Dev has no hidden members (§7.1, count 1).
+- **Geometries and images have no cached VCML row of their own**, so a change of their access deletes nothing. The
+  cached VCML of the documents that embed them is not cleared: §2.6 step 6 names the version's own row, and the
+  cached VCML is not authoritative for access.
+- **Order of the checks**: the path id and the body's shape first (`400`, `413`), then readability (`404`), owner
+  (`403`), published (`409`) and `If-Match` (`412`) on the row read, then the names (`400`, in the write's
+  transaction, before anything is written).
+- **`ETag`**: a strong tag, the first 16 bytes of SHA-256, in hex: of `key|privacy|versionFlag` for the owner and
+  administrators, of `key|visibility|versionFlag` for any other reader (§2.5). `If-Match` follows RFC 9110: `*`
+  matches any existing version, a list matches if any entry does, a weak tag never matches.
+- **Weak tags through the ingress: not an issue on dev (checked 2026-12-01, read-only).** nginx turns a strong `ETag`
+  weak when it compresses a response. Dev's ingress-nginx controller ConfigMap (`kube-system/rke2-ingress-nginx-controller`)
+  does not set `use-gzip`, which defaults to off, and no annotation on dev's ingress mentions gzip; a 166 KB
+  `application/json` response (`GET /api/v1/publications`) requested with `Accept-Encoding: gzip` came back with no
+  `Content-Encoding`. So `If-Match` keeps strict comparison. If compression is ever turned on, accepting `W/"x"` as
+  matching `"x"` here would be safe (the tag is computed from row state, not from the bytes sent), as a documented
+  deviation from RFC 9110.
+- **`unknown-user` names the entries it refuses** (`sharedWith[i].userName` and the name in the message): the same
+  information RPC's `groupAddUser` gives, one name at a time, to the owner who sent the names.
+- **A concurrent reader can put back a cached VCML row with the earlier access.** A reader that loaded the version
+  before the change commits, and writes the missing cache row after the change's delete, stores the VCML of the
+  earlier access. This is acceptable because the cached VCML is not authoritative for access (§2.6 step 6;
+  `docs/database-design-patterns.md`, "Cached VCML"), and `DbDriver.curate` has the same window.
+- **Members are read with their names straight from `vc_group` and `vc_userinfo`** (`DocumentAccessRow.access`,
+  bind parameter), not through `DbDriver.getGroupAccessFromGroupID`, which loads every group into a process-wide
+  cache. A group with no rows, or whose stored hash does not match its rows, is a `500`, as RPC's reader refuses it.
+- **The publication editor column of §2.5** is tested by making `vcellNagios` a publication editor for one test: it
+  reads and is refused as any other user. The role is not consulted by these endpoints.

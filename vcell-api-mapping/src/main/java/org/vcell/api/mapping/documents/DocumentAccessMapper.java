@@ -4,11 +4,14 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.vcell.api.dto.documents.AccessVisibility;
 import org.vcell.api.dto.documents.DocumentAccess;
 import org.vcell.api.dto.documents.SharedUser;
+import org.vcell.api.dto.problem.FieldError;
 import org.vcell.util.document.GroupAccess;
 import org.vcell.util.document.GroupAccessAll;
 import org.vcell.util.document.GroupAccessNone;
@@ -25,6 +28,9 @@ import org.vcell.util.document.User;
  *       its <b>normal</b> members. Hidden members never reach the wire (P4-3); group ids and hashes neither.
  *       Members are listed only to the owner and administrators (P4-4): the caller decides, with
  *       {@code withMembers}.</li>
+ *   <li>Request validation, in two steps (§2.4, §2.6 steps 1-2): the shape of the body ({@link #validateRequest}),
+ *       then its members against the accounts the server found ({@link #validateMembers}). A refused request
+ *       changes nothing.</li>
  *   <li>Wire to domain: the {@link GroupAccess} a replace stores, given the group the server found or created for
  *       the member set (§2.6 step 4) and the hidden members it keeps (P4-3). The hash is computed with
  *       {@link GroupAccess#calculateHash}, the function RPC's group methods use, so the rows are the same.</li>
@@ -86,6 +92,114 @@ public final class DocumentAccessMapper {
     /** Domain to wire: one member, by id and name. */
     public static SharedUser toDto(User user) {
         return new SharedUser(user.getID() == null ? null : user.getID().toString(), user.getName());
+    }
+
+    // ------------------------------------------------------------------ request validation
+
+    /**
+     * The field errors of a {@code PUT …/access} body's shape (design §2.4), before any lookup: {@code visibility}
+     * missing ({@code required}) or unknown ({@code invalid-value}); members with {@code private} or {@code public}
+     * ({@code members-not-allowed}); {@code shared} with none ({@code members-required}); a member without a user
+     * name ({@code required}). Empty when the shape is valid. More than {@link DocumentAccess#MAX_SHARED_WITH}
+     * members is not a field error but {@code 413}: see {@link #isTooLarge}.
+     */
+    public static List<FieldError> validateRequest(DocumentAccess access) {
+        if (access == null || access.visibility() == null) {
+            return List.of(new FieldError("visibility", FieldError.REQUIRED,
+                    "Send the visibility: 'private', 'public' or 'shared'."));
+        }
+        if (access.visibility() == AccessVisibility.UNKNOWN) {
+            return List.of(new FieldError("visibility", FieldError.INVALID_VALUE,
+                    "The visibility is one of 'private', 'public' or 'shared'."));
+        }
+        List<SharedUser> sharedWith = access.sharedWith() == null ? List.of() : access.sharedWith();
+        if (access.visibility() != AccessVisibility.SHARED) {
+            if (!sharedWith.isEmpty()) {
+                return List.of(new FieldError("sharedWith", FieldError.MEMBERS_NOT_ALLOWED,
+                        "Users are listed only with visibility 'shared'; send an empty list (or none) with '"
+                                + access.visibility().value() + "'."));
+            }
+            return List.of();
+        }
+        if (sharedWith.isEmpty()) {
+            return List.of(new FieldError("sharedWith", FieldError.MEMBERS_REQUIRED,
+                    "Visibility 'shared' needs at least one user; to share with no one, send 'private'."));
+        }
+        List<FieldError> errors = new ArrayList<>();
+        for (int i = 0; i < sharedWith.size(); i++) {
+            SharedUser u = sharedWith.get(i);
+            if (u == null || u.userName() == null || u.userName().isBlank()) {
+                errors.add(new FieldError("sharedWith[" + i + "].userName", FieldError.REQUIRED, "Send the user's VCell user name."));
+            }
+        }
+        return List.copyOf(errors);
+    }
+
+    /** True when a request lists more members than a replace accepts ({@link DocumentAccess#MAX_SHARED_WITH}; 413). */
+    public static boolean isTooLarge(DocumentAccess access) {
+        return access != null && access.sharedWith() != null && access.sharedWith().size() > DocumentAccess.MAX_SHARED_WITH;
+    }
+
+    /**
+     * The field errors of a {@code shared} request's members against the accounts the server found (design §2.4,
+     * §2.6 step 2), for a body {@link #validateRequest} accepted: a name with no account ({@code unknown-user}), the
+     * owner ({@code owner-in-list}), one user listed twice ({@code duplicate-user}), and a {@code userId} that is not
+     * the named user's id ({@code user-id-mismatch}). Empty when every member is valid; then
+     * {@link #resolvedMembers} gives the users to store.
+     *
+     * @param usersByName the accounts with the requested names (exact match), by name; a missing name is unknown
+     * @param ownerKey    the version's owner
+     */
+    public static List<FieldError> validateMembers(DocumentAccess access, Map<String, User> usersByName, KeyValue ownerKey) {
+        List<FieldError> errors = new ArrayList<>();
+        Map<KeyValue, Integer> firstIndex = new HashMap<>();
+        List<SharedUser> sharedWith = access.sharedWith() == null ? List.of() : access.sharedWith();
+        for (int i = 0; i < sharedWith.size(); i++) {
+            SharedUser requested = sharedWith.get(i);
+            String field = "sharedWith[" + i + "]";
+            User user = usersByName.get(requested.userName());
+            if (user == null) {
+                errors.add(new FieldError(field + ".userName", FieldError.UNKNOWN_USER,
+                        "No VCell user is named '" + requested.userName() + "'."));
+                continue;
+            }
+            if (requested.userId() != null && !requested.userId().equals(user.getID().toString())) {
+                errors.add(new FieldError(field + ".userId", FieldError.USER_ID_MISMATCH,
+                        "'" + requested.userId() + "' is not the id of user '" + requested.userName() + "'."));
+            }
+            if (user.getID().equals(ownerKey)) {
+                errors.add(new FieldError(field + ".userName", FieldError.OWNER_IN_LIST,
+                        "The owner always has access; do not list '" + requested.userName() + "'."));
+                continue;
+            }
+            Integer first = firstIndex.putIfAbsent(user.getID(), i);
+            if (first != null) {
+                errors.add(new FieldError(field + ".userName", FieldError.DUPLICATE_USER,
+                        "'" + requested.userName() + "' is listed already, as sharedWith[" + first + "]."));
+            }
+        }
+        return List.copyOf(errors);
+    }
+
+    /**
+     * The users a valid {@code shared} request names, in its order, as the server found them (with their ids); for a
+     * request {@link #validateMembers} accepted. Empty for {@code private} and {@code public}.
+     *
+     * @throws IllegalArgumentException for a name not in {@code usersByName}
+     */
+    public static List<User> resolvedMembers(DocumentAccess access, Map<String, User> usersByName) {
+        if (access.visibility() != AccessVisibility.SHARED || access.sharedWith() == null) {
+            return List.of();
+        }
+        List<User> users = new ArrayList<>();
+        for (SharedUser requested : access.sharedWith()) {
+            User user = usersByName.get(requested.userName());
+            if (user == null) {
+                throw new IllegalArgumentException("unknown user " + requested.userName());
+            }
+            users.add(user);
+        }
+        return List.copyOf(users);
     }
 
     // ------------------------------------------------------------------ wire to domain

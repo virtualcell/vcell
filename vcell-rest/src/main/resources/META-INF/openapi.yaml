@@ -10,6 +10,8 @@ tags:
     description: "MathModels: saved math model documents, their curation state and settings."
   - name: Geometries
     description: "Geometries: saved geometries and the documents that use them."
+  - name: Images
+    description: "Images: saved geometry images and who may read them."
   - name: Simulations
     description: "Simulations: start and stop runs, follow them, and list their jobs."
   - name: Field data

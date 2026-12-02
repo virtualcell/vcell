@@ -22,6 +22,8 @@ api/geometry-resource.service.ts
 api/geometry-resource.serviceInterface.ts
 api/hello-world.service.ts
 api/hello-world.serviceInterface.ts
+api/images.service.ts
+api/images.serviceInterface.ts
 api/math-model-resource.service.ts
 api/math-model-resource.serviceInterface.ts
 api/math-models.service.ts
@@ -53,6 +55,7 @@ encoder.ts
 git_push.sh
 index.ts
 model/acces-token-representation-record.ts
+model/access-visibility.ts
 model/analytic-curve.ts
 model/annotated-function-dto.ts
 model/announcement-event.ts
@@ -81,6 +84,7 @@ model/dataset-info.ts
 model/dataset-outputs.ts
 model/dataset-variable.ts
 model/detailed-state.ts
+model/document-access.ts
 model/document-geometries.ts
 model/document-geometry.ts
 model/document-kind.ts
@@ -144,6 +148,7 @@ model/run-request-kind.ts
 model/run-request-state.ts
 model/sampled-curve.ts
 model/scheduler-status.ts
+model/shared-user.ts
 model/simulation-execution-status-record.ts
 model/simulation-job-event.ts
 model/simulation-job-page.ts

@@ -2,6 +2,7 @@
 .gitignore
 README.md
 docs/AccesTokenRepresentationRecord.md
+docs/AccessVisibility.md
 docs/AdminApi.md
 docs/AdminResourceApi.md
 docs/AnalyticCurve.md
@@ -34,6 +35,7 @@ docs/DatasetInfo.md
 docs/DatasetOutputs.md
 docs/DatasetVariable.md
 docs/DetailedState.md
+docs/DocumentAccess.md
 docs/DocumentGeometries.md
 docs/DocumentGeometry.md
 docs/DocumentKind.md
@@ -71,6 +73,7 @@ docs/HtcJobID.md
 docs/HumanReadableExportData.md
 docs/ISize.md
 docs/Identity.md
+docs/ImagesApi.md
 docs/JobState.md
 docs/MathModelChildSummary.md
 docs/MathModelResourceApi.md
@@ -108,6 +111,7 @@ docs/SPECIALCLAIM.md
 docs/SampledCurve.md
 docs/SchedulerStatus.md
 docs/ServerApi.md
+docs/SharedUser.md
 docs/SimulationDataApi.md
 docs/SimulationExecutionStatusRecord.md
 docs/SimulationJob.md
@@ -160,13 +164,16 @@ docs/Vcellopt.md
 docs/VcelloptStatus.md
 docs/VersionRep.md
 test/__init__.py
+test/test_access_visibility.py
 test/test_admin_api.py
 test/test_bio_models_api.py
 test/test_capabilities.py
 test/test_curation_state.py
 test/test_curation_status.py
+test/test_document_access.py
 test/test_document_link.py
 test/test_field_error.py
+test/test_images_api.py
 test/test_job_state.py
 test/test_math_models_api.py
 test/test_preference.py
@@ -175,6 +182,7 @@ test/test_problem.py
 test/test_run_request_kind.py
 test/test_run_request_state.py
 test/test_server_api.py
+test/test_shared_user.py
 test/test_simulation_job.py
 test/test_simulation_job_page.py
 test/test_simulation_job_summary.py
@@ -198,6 +206,7 @@ vcell_client/api/field_data_resource_api.py
 vcell_client/api/geometries_api.py
 vcell_client/api/geometry_resource_api.py
 vcell_client/api/hello_world_api.py
+vcell_client/api/images_api.py
 vcell_client/api/math_model_resource_api.py
 vcell_client/api/math_models_api.py
 vcell_client/api/optimization_resource_api.py
@@ -217,6 +226,7 @@ vcell_client/configuration.py
 vcell_client/exceptions.py
 vcell_client/models/__init__.py
 vcell_client/models/acces_token_representation_record.py
+vcell_client/models/access_visibility.py
 vcell_client/models/analytic_curve.py
 vcell_client/models/annotated_function_dto.py
 vcell_client/models/announcement.py
@@ -245,6 +255,7 @@ vcell_client/models/dataset_info.py
 vcell_client/models/dataset_outputs.py
 vcell_client/models/dataset_variable.py
 vcell_client/models/detailed_state.py
+vcell_client/models/document_access.py
 vcell_client/models/document_geometries.py
 vcell_client/models/document_geometry.py
 vcell_client/models/document_kind.py
@@ -307,6 +318,7 @@ vcell_client/models/run_request_kind.py
 vcell_client/models/run_request_state.py
 vcell_client/models/sampled_curve.py
 vcell_client/models/scheduler_status.py
+vcell_client/models/shared_user.py
 vcell_client/models/simulation_execution_status_record.py
 vcell_client/models/simulation_job.py
 vcell_client/models/simulation_job_event.py
