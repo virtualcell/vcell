@@ -257,8 +257,9 @@ vcell-client and vcell-apiclient.
 
 | Today | Proposed |
 |---|---|
-| Welcome: "Log In / Sign Up", "Try as Guest", "Use Offline" | "Sign in / Sign up", **"Continue without signing in"** (AA-1 on "Use Offline") |
+| Welcome: "Log In / Sign Up", "Try as Guest", "Use Offline" | **"Sign in / Sign up"** (primary, default-focused) and "Continue without signing in" (secondary); AA-1 on "Use Offline", AA-2 on startup (§4.6) |
 | "Logged in as a guest" | "Not signed in" (connected), "Offline" (not connected) |
+| (none: the Account menu only) | a persistent status-bar button in every main window of a session not signed in: **"Not signed in — Sign in"** (§4.6) |
 | Account menu "Login as Guest" | removed; "Sign in…" stays |
 | `vcellguest not allowed to do 'saveDocument'. Register for free during login to use all VCell features.` (`User.java:68-70`) | "Sign in to save models to the VCell database." / "Sign in to run simulations on the VCell servers." / "Sign in to view these results." |
 | "Signing up ends your guest session; any open models will close." (`ClientRequestManager.java:704`) | "Signing in keeps your open models." (AA-11) |
@@ -270,6 +271,32 @@ Each site in §2.5 becomes `!signedIn` (save, Save As, run on the server, `canSa
 Model Explorer's own folders, Recent Models). `SimulationListPanel.java:1297` reads the user's name and must read
 `signedIn` instead, since a session with no user has no name. Signing in from a session that is not signed in keeps the
 open windows (AA-11). Each window's document manager takes the new identity, and unsaved models stay open.
+
+### 4.6 Startup and the sign-in control (AA-2)
+
+Continuing without signing in is **never sticky**: it lasts for the session it was chosen in.
+
+- **Every launch without a saved login shows the welcome window.** Its primary button, focused by default (Enter
+  presses it), is **"Sign in / Sign up"**. "Continue without signing in" is the secondary choice beside it. Choosing it
+  is not remembered: nothing is written to the desktop's properties, and the next launch shows the welcome window
+  again. Today the login choice is kept as one flag, `showLoginPopUp` in `properties.json`
+  (`Auth0ConnectionUtils.java:77-102`), cleared only by a signed-in connect (`ClientLogin.java:146`) and set again by
+  logging out (`ClientRequestManager.java:731`); continuing without signing in leaves it as it is.
+- **A saved login logs in as now** (`ClientLogin.loginIfStillLoggedIn`, `ClientLogin.java:91-100`), without the
+  welcome window's choice.
+- **A persistent sign-in control.** In every main window (the document windows and the welcome window's status row)
+  of a session that is not signed in, the status bar shows a button **"Not signed in — Sign in"**. It is visible for as
+  long as the session is not signed in, not hidden in a menu, and starts the same sign-in as the welcome window's
+  primary button (keeping open models, AA-11). It is replaced by the signed-in user's name after sign-in. The Account
+  menu's "Sign in…" stays as well.
+- **Offline sessions** (the server unreachable, AA-1) show "Offline — Sign in", which retries the connection and then
+  signs in.
+
+**AA-2b, the alternative (not the default).** Remember "Continue without signing in" across launches, but only if
+every later launch still shows a prominent "Sign in" button on the splash or welcome screen before the session
+starts, with the same persistent status-bar control afterwards. A remembered choice would then skip only the question,
+never the visible way to sign in. It is not the default because it hides the choice in a setting the user may forget
+they made, and the lead architect asked that not signing in should not stick.
 
 ---
 
@@ -431,7 +458,7 @@ Each step is one PR unless noted. "Negative control" is the check that the test 
 | 2 | `401`, not `302` (narrowed) | Dev is done (vcell-fluxcd #74). Here: a vcell-rest test that pins the answer, and the prod item in `docs/RELEASING.md`. Stage, island and remote follow in vcell-fluxcd when convenient; prod with its first `/api/v2` release, with the lead architect's OK (AA-9) | `@QuarkusTest` with the `service` type: anonymous to a login-only v2 endpoint is `401 not-authenticated` problem JSON. Control: the same request under `hybrid` is `302` | 1 (style §9) |
 | 3 | Desktop identity | `signedIn` on the session; every gate of §2.5 on it; `SimulationListPanel:1297`; the guest messages of §4.4; check why `BioModelLoader` refuses a guest and drop the refusal if the v1 read works | unit tests per gate with no user (refused) and a signed-in user (allowed, the control); `DatabaseModelsPanelTest` reworded for "not signed in" | 6 |
 | 4 | Desktop no-token session | the no-user connection (§4.2): no legacy token, a refusing `RpcSender` (no RPC fallback, AA-13), the client guest allowlist deleted, v1 reads, v2 status and data reads per capability, the announcement poll as heartbeat, no v0 `/events`, local preferences, **the version check from capabilities' `serverVersion` in place of `/api/v0/swversion`**. Its result viewing depends on the pending decision on dataset-metadata steps 7–9 (§6.2) | a recording HTTP stub: **no request carries `Authorization`**, **no request goes to `/api/v0`** except `/contactus` (and `/swversion` against a stub without capabilities, the old-server case); no login-only route is requested while browsing, opening, viewing status and results; three failed announcement polls trigger a reconnect. Control: the same script signed in sends `Authorization` and is allowed the login-only routes | 6 |
-| 5 | Desktop UI | Welcome window and Account menu (§4.4); the prompts of §4.3; "Not signed in" status | swing-debug on dev: browse, open, status, results (dev has anonymous data reads on), every login-only action offers sign-in and sends nothing. Control: on a local stack with `VCELL_API_DATA_ANONYMOUS=false`, results show "Sign in to view results" | 6 |
+| 5 | Desktop UI | Welcome window and Account menu (§4.4); startup and the persistent "Not signed in — Sign in" status-bar button (§4.6, AA-2); the prompts of §4.3 | swing-debug on dev: browse, open, status, results (dev has anonymous data reads on), every login-only action offers sign-in and sends nothing; the welcome window's default-focused button is "Sign in / Sign up"; the status-bar button is present in every main window of a session not signed in and starts sign-in. Restart after "Continue without signing in": the welcome window shows again and `properties.json` is unchanged. Controls: after signing in the button is gone; with a saved login the next launch skips the welcome choice; on a local stack with `VCELL_API_DATA_ANONYMOUS=false`, results show "Sign in to view results" | 6 |
 | 6 | Sign in mid-session | signing in from "not signed in" keeps windows open (AA-11) | open an unsaved model, sign in, model still open and savable. Control: today's sign-up path closes it (`ClientRequestManager.java:704`) | 6 |
 | 7 | Documentation | the documents of §9; plan D-18 → "partly decided: anonymous access for public data, and the guest account and guest token retired; the signed-in legacy token stays open" | — | with step 5 |
 | 8 | Release | dev (Alpha installers) first; prod per AA-3 and plan §5.1 rule 1 (the lead architect's permission) | dev smoke: a session not signed in on the Alpha installer, telemetry shows no `guestBearerToken` from that version | 6 |
@@ -449,7 +476,7 @@ arriving only with Bulk results narrows step 4's non-spatial results without blo
 | # | Question | Recommended default | Why |
 |---|---|---|---|
 | AA-1 | Keep "Use Offline" beside "Continue without signing in"? | **Merge them.** "Continue without signing in" connects anonymously, and the session is offline only if the server can't be reached | one choice instead of three; offline is what anonymous becomes with no network |
-| AA-2 | At startup with no saved login: ask, or connect anonymously? | Ask on first launch. Later launches without a saved login continue without signing in, without asking. A saved login logs in as now | #2220's direction (connect by default, sign in when needed) without surprising a first-time user |
+| AA-2 | At startup with no saved login: ask, or connect anonymously? | **Not sticky** (§4.6). Every launch without a saved login shows the welcome window with "Sign in / Sign up" as the primary, default-focused button and "Continue without signing in" as a secondary choice that is not remembered. A session that is not signed in shows a persistent status-bar button "Not signed in — Sign in". A saved login logs in as now. **AA-2b (alternative):** remember "continue without signing in" only if later launches show a prominent "Sign in" button on the splash or welcome screen | the lead architect (2026-12-02): not signing in should not stick unless an obvious sign-in button is always in view; the default keeps both |
 | AA-3 | Production before D-20: anonymous result reads are off (DM-22), but guests on production can view public results today over RPC | **Accept the narrower experience.** On a site without anonymous data reads, "Sign in to view results"; the release follows the plan's ordinary prod gate. Depends on the pending decision on dataset-metadata steps 7–9 (manifest, 2026-12-02; §6.2): if they are deferred, result viewing without sign-in waits for them on every site | keeps guest code out of new desktops. The alternatives: hold the prod release until D-20, or keep the guest path as a fallback where anonymous reads are off. Both prolong the guest account |
 | AA-4 | Non-spatial results (D6), post-processing (D18) and NFSim species (D25) have no v2 read | Not offered without sign-in until their groups ship: D6 and D25 with **Bulk results**, Phase 3's last group; D18 with "Time series and derived data" (plan §4). Pulling D6 forward is a separate decision, not part of this design | no new v0 work; follows Phase 3's agreed order |
 | AA-5 | When does `guestBearerToken` retire? | With v0's legacy tokens in Phase 8 (#1979), after Phase 7 signals. Earlier only if the guest route alone meets Phase 7's thresholds. The read-only token count of step 0 runs only with the lead architect's OK | the token is useful only on v0; old installers keep calling v0 |
@@ -478,4 +505,5 @@ arriving only with Bulk results narrows step 4's non-spatial results without blo
 | `docs/api-v0-rpc-inventory.md` | §2.1, §2.3, §3 column G, §7, §8 item 1, §9.3 (the client allowlist goes in Phase 6, the server's in Phase 8) |
 | `docs/RELEASING.md` | the prod `QUARKUS_OIDC_APPLICATION_TYPE=service` item (added with this proposal) |
 | `docs/api-v2-migration-manifest.md` | this document's status; the `302` row moved out once recorded |
-| `vcell-client/UserDocumentation/pages/Introduction/Login.md`, `Account.md` | "Continue without signing in" in place of Guest and Login as Guest |
+| `vcell-client/UserDocumentation/pages/Introduction/Login.md` | the welcome window as in §4.6: **Sign in / Sign up** (the default button) and **Continue without signing in** ("browse and open public models and run them on your computer; sign in to save, to run on the VCell servers and, where the site requires it, to view results"). Not signing in is not remembered: the welcome window appears at each launch until you sign in, and while you are not signed in the status bar shows **Not signed in — Sign in**. The Guest and Skip entries go (AA-1) |
+| `vcell-client/UserDocumentation/pages/Introduction/Account.md` | "Login as Guest" removed; "Sign in…" and the status-bar button described |
