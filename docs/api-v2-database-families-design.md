@@ -680,15 +680,27 @@ telemetry by client version shows no calls (D-24, Phase 7).
   `GET /api/v2/capabilities` is read once per session for all four groups; a server that does not answer it, or
   does not serve the `core` area, means RPC for every group. `-Dvcell.api.v2.documents=v2|rpc` overrides the check
   for testing, as 8a's `vcell.api.v2.runControl` does.
-- **`replaceAccess`.** `DocumentManager.replaceAccess(VersionInfo, DocumentAccessSetting)` and
-  `DocumentManager.getAccess(VersionInfo)`. _Default:_ the design's `ACLState` is a vcell-client class that vcell-core
+- **`replaceAccess`.** `DocumentManager.replaceAccess(VersionInfo, DocumentAccessSetting read,
+  DocumentAccessSetting requested)` and `DocumentManager.getAccess(VersionInfo)`. _Default:_ the design's `ACLState` is a vcell-client class that vcell-core
   cannot see, so the setting is a vcell-core record (`cbit.vcell.server.DocumentAccessSetting`: visibility, member
   names, and the `ETag` of the read it came from); `ACLState` converts to and from it. The dialog reads the access
   when it opens (over v2 with its tag; otherwise the summary this session holds, without a tag) and calls only
   `replaceAccess`. On servers without `documents.access` that runs the dialog's former loop unchanged, now in
-  `ClientDocumentManager`; its per-user errors are thrown together at the end.
-- **Sharing refusals** (`cbit.vcell.server.AccessChangeRefusedException`, with a reason): `412` says the access
-  changed elsewhere, nothing was changed, and the dialog opens again on a fresh read; `409 document-published` says
+  `ClientDocumentManager`; its per-user errors are thrown together at the end. "Specific users" with nobody listed
+  stays a shared setting with no members, so on a public or private version the loop changes nothing, as before.
+- **No v2 replace without `If-Match`** (review of #2377). The facade refuses a replace whose setting has no tag.
+  When the dialog's setting has none (it was built from the summary before a reconnect switched the session to v2,
+  or the answer lost its `ETag`), `replaceAccess` reads the access again first and sends the change with the fresh
+  tag only if the access is still what the dialog was built from; otherwise it reports `CHANGED_ELSEWHERE`.
+- **What the dialog guards over v2** (`AccessPermissionsChange`, review of #2377). Nothing changed in the dialog:
+  nothing is sent (a version shared only with members hidden from its owner shows an empty list, and replacing it
+  would drop them). A shared version that would become private (the list emptied, or Private chosen): the user
+  confirms first. "Specific users" with nobody on a private or public version: nothing is sent, as the loop did.
+  On older servers the dialog does exactly what it did before.
+- **Sharing refusals** (`cbit.vcell.server.AccessChangeRefusedException`, with a reason): `412` is followed by one
+  fresh read; if the version already has exactly the access asked for (the JDK client resent a `PUT` whose first copy
+  took effect), the change is reported as made; otherwise the user is told the access changed elsewhere, nothing was
+  changed, and the dialog opens again on a fresh read, where edits not yet applied must be made again; `409 document-published` says
   published versions stay public; `503` says another change holds the version and to try again in a moment
   (_default:_ no automatic retry, the dialog is not reopened); `400`/`413` list one line per refused name, as the
   loop's error list did, and the dialog opens again. A transport failure, a timeout or another `5xx` is reported as
@@ -699,7 +711,9 @@ telemetry by client version shows no calls (D-24, Phase 7).
 - **The group methods** (`groupAddUser` ...) are read, change, replace with `If-Match` over v2. _Default:_ a hidden
   member cannot be added or removed over v2 (not on the wire, P4-3; no desktop caller does).
 - **After a change** the version's summary is read over v1 and replaces the cached one (P4-23); the cached document
-  XML is dropped, as the RPC path does.
+  XML is dropped, as the RPC path does. If that read fails after the change (or an archive) was made,
+  `ChangedButNotRefreshedException` tells the user it was made and to reconnect to refresh, as information, not an
+  error; the cached summary and XML are dropped.
 - **Flat references.** `DocumentManager.findReferencingDocuments` answers `cbit.vcell.server.ReferencingDocuments`
   (rows, `hasUnlinkedReferences`, `unreadableCount` summed over the pages). Over v2 it reads every page of #13/#14
   (500 a page; a guard stops after 10,000 pages); a transport failure, `5xx` or `401` on any page reads the whole list
@@ -710,19 +724,22 @@ telemetry by client version shows no calls (D-24, Phase 7).
 - **`UserMetaDbServer`** gains default methods for the whole-setting access calls and the flat list, so vcell-server's
   `LocalUserMetaDbServer` is unchanged (no server change); only the desktop's connection implements them.
 - **Publish.** `RequestManager.showPublicationWorkflow`: the menu item (label kept) explains the three steps for the
-  selected version (make it public, archive it, ask a curator to publish it with its publication) and, on OK, opens
-  the website's publications pages at the API's host and port (`/publications`, `PublicationWorkflow`). Every
-  Publish entry point goes there (the model list's menu, the database window, `curateDocument(PUBLISH)`), and the
-  facade refuses `CurateSpec.PUBLISH` whatever the server.
+  selected version: make it public, archive it, then contact VCell support (vcell_support@uchc.edu, the address
+  Help > Contact VCell Support opens) with the publication's reference and the model's ID. The website's
+  `/publications` pages are not offered: they need a sign-in and are read-only for anyone who is not a curator
+  (review of #2377). Every Publish entry point goes there (the model list's menu, the database window,
+  `curateDocument(PUBLISH)`), and the facade refuses `CurateSpec.PUBLISH` whatever the server, with the same text.
 - **Tests.** `DocumentFamiliesV2FacadeTest` (fakes: capability on, off, absent, per group, override; each fallback
   rule; `If-Match`, `412`, `409`, `503`, `400`, ambiguous writes; Publish never sent; flat lists equal to the RPC
   helper's; document geometries), `DocumentFamiliesV2FacadeHttpTest` (the generated client against a stub server:
   `ETag` read and sent back, cursor, problem bodies), `ReplaceAccessTest` (vcell-core: one replace with the group, the
-  unchanged loop without it), `PublicationWorkflowTest` and `ListedModelActionsTest` (vcell-client), and
+  re-read of a setting without a tag, the unchanged loop without the group), `AccessPermissionsChangeTest` (what the
+  dialog sends, asks and reopens on), `PublicationWorkflowTest` and `ListedModelActionsTest` (vcell-client), a
+  flat-list test whose server rows are written out by hand, not built by the helper, and
   `DocumentFamiliesDesktopClientTest` (vcell-rest, PostgreSQL: the facade over the generated client against the real
   server, with `DatabaseServerImpl` as the RPC side: real tags, `412`, `409`, `400`, the v1 summary after a change,
   and the flat list and document geometries equal to the RPC fallback's). vcell-rest gains vcell-apiclient as a
-  test-scoped dependency for it. Twelve negative controls, each failing its guard test, are listed in the PR.
+  test-scoped dependency for it. The negative controls, each failing its guard test, are listed in the PR.
 - **Not done here:** the debug-bridge check on dev, which needs a dev release that carries #2366 and this PR.
 
 ### 4.2 Other consumers

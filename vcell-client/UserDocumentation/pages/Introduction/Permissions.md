@@ -28,14 +28,28 @@ having any difficulties with the model. To remove a user from the list of users 
 has been shared, the specific user login name is selected from the list of "Users Granted Access"
 and the **Remove User** button is clicked.
 
-Pressing **OK** applies the whole setting in the dialog at once. If one of the user names is not a
-VCell user, nothing is changed: the dialog lists each name that was refused and opens again so you
-can correct it.
+How **OK** applies your choice depends on the VCell server you are connected to.
 
-If the model's permissions were changed somewhere else (in another VCell window or on another
-computer) after you opened the dialog, VCell does not overwrite that change: it says so, changes
-nothing, and opens the dialog again showing the current permissions, so you can make your change
+On current servers, the whole setting in the dialog is applied as one change, or not at all:
+
+- If you changed nothing, pressing **OK** changes nothing.
+- If one of the user names is not a VCell user, nothing is changed. VCell lists each name that was
+  refused and opens the dialog again, showing the permissions as they are now: your other edits
+  are not kept, so make them again.
+- If the model's permissions were changed somewhere else (in another VCell window or on another
+  computer) after you opened the dialog, VCell does not overwrite that change: it says so, changes
+  nothing, and opens the dialog again showing the current permissions, so you can make your change
+  again.
+- If no user is left in the list of a shared model (or you choose **Private** for it), VCell asks
+  before making it private, since everyone it was shared with loses access.
+- If the server is busy with another change of the same model, VCell asks you to try again in a
+  moment; nothing was changed.
+- If the change was made but the model list could not be updated, VCell says so; use
+  **Server > Reconnect** to refresh the list.
+
+On older servers, the users you added and removed are changed one at a time. If a name is refused,
+the other additions and removals are still made; VCell lists the refused names and opens the dialog
 again.
 
-The permissions of a **published** version cannot be changed: published versions stay public. If the
-server is busy with another change of the same model, VCell asks you to try again in a moment.
+On any server, the permissions of a **published** version cannot be changed: published versions stay
+public.
