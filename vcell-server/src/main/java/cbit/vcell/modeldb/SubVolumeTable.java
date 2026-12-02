@@ -119,12 +119,13 @@ public ImageSubVolume getImageSubVolume(KeyValue key, ResultSet rset, cbit.image
  * @param key KeyValue
  * @param modelName java.lang.String
  */
-public String getSQLValueList(InsertHashtable hash, KeyValue key, Geometry geom, SubVolume sv,KeyValue geomKey, int ordinalValue) throws DataAccessException {
+public String getSQLValueList(InsertHashtable hash, KeyValue key, Geometry geom, SubVolume sv,KeyValue geomKey, int ordinalValue, java.util.List<Object> bindValues) throws DataAccessException {
 
 	StringBuffer buffer = new StringBuffer();
 	buffer.append("(");
 	buffer.append(key + ",");
-	buffer.append("'" + sv.getName() + "',");
+	buffer.append("?,");
+	bindValues.add(sv.getName());
 	if (sv instanceof ImageSubVolume) {
 		ImageSubVolume isv = (ImageSubVolume) sv;
 		KeyValue pixelClassKey = hash.getDatabaseKey(isv.getPixelClass());

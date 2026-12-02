@@ -44,12 +44,13 @@ private SurfaceClassTable() {
 	addFields(fields);
 }
 
-public String getSQLValueList(InsertHashtable hash, KeyValue key, Geometry geom, SurfaceClass surfaceClass,KeyValue geomKey) throws DataAccessException {
+public String getSQLValueList(InsertHashtable hash, KeyValue key, Geometry geom, SurfaceClass surfaceClass,KeyValue geomKey, java.util.List<Object> bindValues) throws DataAccessException {
 
 	StringBuffer buffer = new StringBuffer();
 	buffer.append("(");
 	buffer.append(key + ",");
-	buffer.append("'" + surfaceClass.getName() + "',");
+	buffer.append("?,");
+	bindValues.add(surfaceClass.getName());
 	buffer.append(geomKey + ",");
 	Set<SubVolume> subvolumeSet = surfaceClass.getAdjacentSubvolumes();
 	Iterator<SubVolume> subvolIter = subvolumeSet.iterator();

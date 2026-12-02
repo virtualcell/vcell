@@ -99,7 +99,7 @@ public SpeciesContext getSpeciesContext(java.sql.ResultSet rset, KeyValue keyVal
  * @param key KeyValue
  * @param modelName java.lang.String
  */
-public String getSQLValueList(InsertHashtable hash, KeyValue key, SpeciesContext speciesContext, KeyValue modelKey) throws DataAccessException {
+public String getSQLValueList(InsertHashtable hash, KeyValue key, SpeciesContext speciesContext, KeyValue modelKey, java.util.List<Object> bindValues) throws DataAccessException {
 
 	int defaultCharge = 0;
 	KeyValue speciesKey = hash.getDatabaseKey(speciesContext.getSpecies());
@@ -114,13 +114,15 @@ public String getSQLValueList(InsertHashtable hash, KeyValue key, SpeciesContext
 	buffer.append(modelKey+",");
 	buffer.append(speciesKey+",");
 	buffer.append(structureKey+",");
-	buffer.append("'"+speciesContext.getName()+"',");
+	buffer.append("?,");
+	bindValues.add(speciesContext.getName());
 	//buffer.append("'"+speciesContext.getDiffusionRate()+"'" + ",");
 	//buffer.append("'"+speciesContext.getInitialValue()+"'" + ",");
 	buffer.append("'"+OVERRIDE_TRUE+"',");
 	buffer.append("'"+speciesPattern+"',");
 	if(speciesContext.getSbmlName() != null) {
-		buffer.append("'"+speciesContext.getSbmlName()+"'");
+		buffer.append("?");
+		bindValues.add(speciesContext.getSbmlName());
 	} else {
 		buffer.append("NULL");
 	}

@@ -5585,10 +5585,30 @@ public abstract class DbDriver {
             Field targetVarchar2Field,
             DatabaseSyntax dbSyntax)
             throws SQLException, DataAccessException{
+        varchar2_CLOB_update(con, sql, data, targetTable, targetID, targetCLOBField, targetVarchar2Field, dbSyntax, new Object[0]);
+    }
+
+    /**
+     * As above, for marked SQL that also has {@code ?} placeholders for caller-supplied values; {@code bindValues}
+     * are bound to them in order. The data itself is stored exactly as the version without bind values stores it
+     * (escaped in the VARCHAR2 column, as given in the CLOB/TEXT column).
+     */
+    public final static void varchar2_CLOB_update(
+            Connection con,
+            String sql,//marked sql
+            String data,
+            Table targetTable,//Where data gets stored
+            KeyValue targetID,//for clob if necessary
+            Field targetCLOBField,
+            Field targetVarchar2Field,
+            DatabaseSyntax dbSyntax,
+            Object[] bindValues)
+            throws SQLException, DataAccessException{
 
         if(targetCLOBField.getSqlDataType() != SQLDataType.clob_text){
             throw new DataAccessException("unexpected clob field SQLDataType " + targetCLOBField.getSqlDataType());
         }
+        boolean bBound = bindValues != null && bindValues.length > 0;
 
         int marker_index;
         if((marker_index = sql.indexOf(INSERT_CLOB_HERE)) != -1){
@@ -5602,7 +5622,11 @@ public abstract class DbDriver {
                             marker_index,
                             marker_index + INSERT_CLOB_HERE.length(),
                             "EMPTY_CLOB()");
-                    int changed = updateCleanSQL(con, sb.toString());
+                    if(bBound){
+                        updateBoundSQL(con, sb.toString(), UpdateExpectation.ROW_UPDATE_IS_EXPECTED, bindValues);
+                    } else {
+                        updateCleanSQL(con, sb.toString());
+                    }
                     updateCleanLOB(
                             con,
                             targetTable.id.getUnqualifiedColName(),
@@ -5622,7 +5646,12 @@ public abstract class DbDriver {
                             marker_index,
                             marker_index + INSERT_CLOB_HERE.length(),
                             "?");
-                    int changed = updatePreparedCleanSQL(con, sb.toString(), data);
+                    if(bBound){
+                        updateBoundSQL(con, sb.toString(), UpdateExpectation.ROW_UPDATE_IS_EXPECTED,
+                                withValueAt(bindValues, placeholdersBefore(sql, marker_index), data));
+                    } else {
+                        updatePreparedCleanSQL(con, sb.toString(), data);
+                    }
                     break;
                 }
                 default:{
@@ -5631,6 +5660,16 @@ public abstract class DbDriver {
             }
         } else if((marker_index = sql.indexOf(INSERT_VARCHAR2_HERE)) != -1){
             //Store in VARCHAR2
+            if(bBound){
+                StringBuffer sb = new StringBuffer(sql);
+                sb.replace(
+                        marker_index,
+                        marker_index + INSERT_VARCHAR2_HERE.length(),
+                        "?");
+                updateBoundSQL(con, sb.toString(), UpdateExpectation.ROW_UPDATE_IS_EXPECTED,
+                        withValueAt(bindValues, placeholdersBefore(sql, marker_index), TokenMangler.getSQLEscapedString(data)));
+                return;
+            }
             StringBuffer sb = new StringBuffer(sql);
             sb.replace(
                     marker_index,
@@ -5643,6 +5682,32 @@ public abstract class DbDriver {
         } else {
             throw new RuntimeException("Expected charchar2_CLOB Marker Not Found in sql");
         }
+    }
+
+    /**
+     * The number of {@code ?} placeholders in {@code sql} before {@code end}, not counting any inside a quoted
+     * literal.
+     */
+    static int placeholdersBefore(String sql, int end){
+        int count = 0;
+        boolean inLiteral = false;
+        for(int i = 0; i < end; i++){
+            char c = sql.charAt(i);
+            if(c == '\''){
+                inLiteral = !inLiteral;
+            } else if(c == '?' && !inLiteral){
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static Object[] withValueAt(Object[] values, int index, Object value){
+        Object[] result = new Object[values.length + 1];
+        System.arraycopy(values, 0, result, 0, index);
+        result[index] = value;
+        System.arraycopy(values, index, result, index + 1, values.length - index);
+        return result;
     }
 
 }

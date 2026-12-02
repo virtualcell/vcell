@@ -62,7 +62,7 @@ private GeometricRegionTable() {
  * @param key KeyValue
  * @param modelName java.lang.String
  */
-public String getSQLValueList(KeyValue key, SurfaceGeometricRegion surfaceRegion, KeyValue volRegion1Key, KeyValue volRegion2Key, KeyValue geomKey) throws DataAccessException {
+public String getSQLValueList(KeyValue key, SurfaceGeometricRegion surfaceRegion, KeyValue volRegion1Key, KeyValue volRegion2Key, KeyValue geomKey, java.util.List<Object> bindValues) throws DataAccessException {
 	StringBuffer buffer = new StringBuffer();
 	
 	if (volRegion1Key == null){
@@ -74,11 +74,13 @@ public String getSQLValueList(KeyValue key, SurfaceGeometricRegion surfaceRegion
 	
 	buffer.append("(");
 	buffer.append(key + ",");
-	buffer.append("'" + surfaceRegion.getName() + "',");
+	buffer.append("?,");
+	bindValues.add(surfaceRegion.getName());
 	buffer.append(TYPE_SURFACE + ",");
 	buffer.append(geomKey + ",");
 	buffer.append(surfaceRegion.getSize() + ",");
-	buffer.append("'" + surfaceRegion.getSizeUnit().getSymbol() + "',");
+	buffer.append("?,");
+	bindValues.add(surfaceRegion.getSizeUnit().getSymbol());
 	buffer.append(volRegion1Key + ",");
 	buffer.append(volRegion2Key + ",");
 	buffer.append("NULL,");
@@ -93,7 +95,7 @@ public String getSQLValueList(KeyValue key, SurfaceGeometricRegion surfaceRegion
  * @param key KeyValue
  * @param modelName java.lang.String
  */
-public String getSQLValueList(KeyValue key, VolumeGeometricRegion volumeRegion, KeyValue subvolumeKey, KeyValue geomKey) throws DataAccessException {
+public String getSQLValueList(KeyValue key, VolumeGeometricRegion volumeRegion, KeyValue subvolumeKey, KeyValue geomKey, java.util.List<Object> bindValues) throws DataAccessException {
 	StringBuffer buffer = new StringBuffer();
 
 	if (subvolumeKey == null){
@@ -102,11 +104,13 @@ public String getSQLValueList(KeyValue key, VolumeGeometricRegion volumeRegion, 
 	
 	buffer.append("(");
 	buffer.append(key + ",");
-	buffer.append("'" + volumeRegion.getName() + "',");
+	buffer.append("?,");
+	bindValues.add(volumeRegion.getName());
 	buffer.append(TYPE_VOLUME + ",");
 	buffer.append(geomKey + ",");
 	buffer.append(volumeRegion.getSize() + ",");
-	buffer.append("'" + volumeRegion.getSizeUnit().getSymbol() + "',");
+	buffer.append("?,");
+	bindValues.add(volumeRegion.getSizeUnit().getSymbol());
 	buffer.append("NULL,");
 	buffer.append("NULL,");
 	buffer.append(volumeRegion.getRegionID() + ",");

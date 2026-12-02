@@ -85,7 +85,7 @@ private SpeciesContextSpecTable() {
  * @return java.lang.String
  * @param Key KeyValue
  */
-public String getSQLValueList(KeyValue Key, KeyValue simContextKey, SpeciesContextSpec speciesContextSpec, KeyValue scKey) {
+public String getSQLValueList(KeyValue Key, KeyValue simContextKey, SpeciesContextSpec speciesContextSpec, KeyValue scKey, java.util.List<Object> bindValues) {
 
 	StringBuffer buffer = new StringBuffer();
 	buffer.append("(");
@@ -178,18 +178,21 @@ public String getSQLValueList(KeyValue Key, KeyValue simContextKey, SpeciesConte
 	if(speciesContextSpec.getInternalLinkSet() == null || speciesContextSpec.getInternalLinkSet().size() == 0) {
 		buffer.append(" NULL " + ",");
 	} else {
-		buffer.append("'" + getInternalLinksSQL(speciesContextSpec) + "'" + ",");
+		buffer.append("?,");
+		bindValues.add(getInternalLinksSQL(speciesContextSpec));
 	}
 	if(speciesContextSpec.getSiteAttributesMap() == null || speciesContextSpec.getSiteAttributesMap().size() == 0) {
 		buffer.append(" NULL " + ",");
 	} else {
-		buffer.append("'" + getSiteAttributesSQL(speciesContextSpec) + "'" + ",");
+		buffer.append("?,");
+		bindValues.add(getSiteAttributesSQL(speciesContextSpec));
 	}
 	// ATTENTION: the last entry ends with a ")" instead of a "," because it needs to close the parenthesis opened at the beginning of this method
 	if(speciesContextSpec.getStructuralSiteAttributesMap() == null || speciesContextSpec.getStructuralSiteAttributesMap().size() == 0) {
 		buffer.append(" NULL " + ")");
 	} else {
-		buffer.append("'" + getStructuralSiteAttributesSQL(speciesContextSpec) + "'" + ")");
+		buffer.append("?)");
+		bindValues.add(getStructuralSiteAttributesSQL(speciesContextSpec));
 	}
 	return buffer.toString();
 }

@@ -69,7 +69,7 @@ private StimulusTable() {
  * @param key KeyValue
  * @param modelName java.lang.String
  */
-public String getSQLValueList(InsertHashtable hash, KeyValue Key, KeyValue simContextKey, ElectricalStimulus stimulus) throws DataAccessException {
+public String getSQLValueList(InsertHashtable hash, KeyValue Key, KeyValue simContextKey, ElectricalStimulus stimulus, java.util.List<Object> bindValues) throws DataAccessException {
 
 	KeyValue structureKey = hash.getDatabaseKey(stimulus.getElectrode().getFeature());
 	if (structureKey==null){
@@ -108,7 +108,8 @@ public String getSQLValueList(InsertHashtable hash, KeyValue Key, KeyValue simCo
 	buffer.append(Key + ",");
 	buffer.append(structureKey + ",");
 	buffer.append(simContextKey + ",");
-	buffer.append("'"+stimulus.getName()+"',");
+	buffer.append("?,");
+	bindValues.add(stimulus.getName());
 	buffer.append(stimulusType+",");
 	buffer.append("'"+TokenMangler.getSQLEscapedString(exp.infix())+"',");
 	buffer.append(stimulus.getElectrode().getPosition().getX()+",");

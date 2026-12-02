@@ -86,13 +86,14 @@ public Diagram getDiagram(ResultSet rset, DatabaseSyntax dbSyntax) throws SQLExc
  * @param key KeyValue
  * @param modelName java.lang.String
  */
-public String getSQLValueList(KeyValue key, Diagram diagram, KeyValue modelID, KeyValue structID, DatabaseSyntax dbSyntax) {
+public String getSQLValueList(KeyValue key, Diagram diagram, KeyValue modelID, KeyValue structID, DatabaseSyntax dbSyntax, java.util.List<Object> bindValues) {
 	switch (dbSyntax){
 	case ORACLE:{
 		StringBuffer buffer = new StringBuffer();
 		buffer.append("(");
 		buffer.append(key+",");
-		buffer.append("'"+diagram.getName()+"',");
+		buffer.append("?,");
+		bindValues.add(diagram.getName());
 		buffer.append(modelID+",");
 		buffer.append(structID+",");
 		buffer.append("EMPTY_CLOB()"+","); //keep for compatibility with release site
@@ -111,7 +112,8 @@ public String getSQLValueList(KeyValue key, Diagram diagram, KeyValue modelID, K
 		StringBuffer buffer = new StringBuffer();
 		buffer.append("(");
 		buffer.append(key+",");
-		buffer.append("'"+diagram.getName()+"',");
+		buffer.append("?,");
+		bindValues.add(diagram.getName());
 		buffer.append(modelID+",");
 		buffer.append(structID+",");
 		buffer.append("null"+","); //keep for compatibility with release site
