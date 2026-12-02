@@ -16,6 +16,170 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 _(Release-manager scratchpad. Populated at release-cut time.)_
 
+## [8.3.7.07] - 2026-12-02
+
+**Highlights.** The desktop now uses `/api/v2` for every feature that has a v2 endpoint, with no RPC fallback and
+no capability check (plan D-25): a failed v2 call is reported, never repeated over RPC. **A desktop from this release
+needs a server from the same release**, so desktops and servers ship in lockstep (`docs/RELEASING.md`). Instead of
+the fallback, the desktop recovers over v2: a run whose status cannot be read shows "status unavailable" (never
+"running" or "never ran") until v2 answers again, and a lost sign-in disconnects the session and asks the user once
+to log in again. A guest's preferences are kept in a local file. The round 9 review fixes follow on: a preferences
+read that fails no longer blocks login, a single `401` is confirmed by one token refresh before the sign-in counts
+as lost, and simulation data file names no longer depend on the default locale. Concurrent reads of one
+simulation's results no longer lose functions or mix up function values. vcell-rest gzips JSON responses when the
+client sends `Accept-Encoding: gzip`. For moving prod to the master line, vcell-api gains the site setting
+`VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` (off by default), which turns 8.1 desktop logins away with one short message,
+and `tools/release/send-broadcast.sh` sends or clears a broadcast message. vcell-api's v0 event queue is now bounded (20,000 events, 24 hours), with the broadcast kept apart. On the server side,
+`/api/v2`'s data store gains its field reads, with memory limits and a field cache; no endpoint uses them yet.
+
+### Added
+- Desktop client, "status unavailable" (#2390, #2394): `SimulationStatus.newStatusUnavailable` keeps the last known
+  status in its details, marked "may be out of date". A followed simulation whose v2 status reads fail 12 times in a
+  row is shown as unavailable and read again every 60 s until v2 answers, for about an hour; a `404` or `403` shows
+  it as unavailable and stops following it. A run left to the event feed that has had no job event of its own for
+  5 minutes gets one v2 status read, even while other runs' events arrive. A failed read in the document windows,
+  the run queue and the testing framework shows "status unavailable" (the run queue as "Status unavailable (last
+  known: …)"), not "never ran" or "running"; an unavailable status is never cached and is read again after 30 s.
+  Stop on an unavailable status sends the v2 stop. Opening a document while vcell-rest does not answer costs about
+  one 15 s timeout, not one per simulation.
+- Desktop client, lost sign-in (`SignInWatch`, #2390, #2394): a refused token refresh, or a `401` to a signed-in
+  `/api/v2` request that one forced token refresh does not cure, ends the session: polling stops, the desktop
+  disconnects without automatic reconnects and asks the user, once per sign-in, to log in again. A `401` to the
+  refreshed token counts only 10 s after the refresh, and at most one forced refresh is made every 30 s. A guest's
+  `401` is not a lost sign-in. The disconnect is serialized with connects and acts only on the connection the loss
+  was reported on, so it never ends a newer login. Every successful connect, Server > Reconnect included, re-arms
+  the watch.
+- Guest preferences are local (#2390; anonymous-access AA-10): a guest session reads and writes its preferences in
+  `local-preferences.properties` in the VCell home directory and makes no preference call to the server. An entry
+  that cannot be read is skipped.
+- vcell-api (`/api/v0`), site setting `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` (property
+  `vcell.legacy.client.refusal.message`, #2396). Unset or blank (the default) means off. When set, the RPC
+  `getPreferences`, which every 8.1 desktop login (guests included) calls right after connecting, answers `500` with
+  a serialized `RuntimeException` carrying the message (no stack trace), which an 8.1 desktop shows as "Server
+  connection failed:" followed by the message. A request whose `VCell-Client-Version` names 8.3 or later is never
+  refused, and every other RPC is unchanged. The text is trimmed, cut to 500 characters and stripped of control
+  characters other than line breaks. Each refusal logs one INFO line with a running count, and the call's telemetry
+  line gets `error.type=LegacyClientRefused`.
+- `tools/release/send-broadcast.sh <namespace> "<text>"|clear` (#2397): sends one broadcast message to every running
+  desktop on a site, or clears it, through a STOMP frame sent inside the `activemqint` pod. Rehearsed on dev with an
+  8.1.9.03 desktop. Prod needs the lead architect's permission.
+- `/api/v2` data store, field reads (#2386; no endpoint yet): `FieldReader` validates a request and checks the size
+  limits (`413 too-large`) before any block is read; reads the field from its cache or from storage; and marks
+  Chombo's sentinel and the values outside the domain missing. Every read reserves the memory its response will hold
+  from a fixed budget without waiting (`ByteReservations`): a full budget is `503` with `Retry-After: 10`, a read that
+  could never fit is `413`. A field whose size the mesh gives only after the read (Chombo, moving-boundary non-volume
+  kinds) reserves its upper bound first, at most a quarter of the budget, and is resized after the read (#2394).
+  Fields are cached (weighed, 20-minute expiry, single flight); a field over a quarter of the cache is not cached.
+  Each field has a version built from its files' sizes and modification times, so a live run that saves later times
+  keeps earlier fields' versions. New settings and gauges are listed under Notes for API consumers.
+### Changed
+- Desktop client, no RPC fallback and no capability check for `/api/v2` (plan D-25, #2390):
+  - run control, the jobs dialog, simulation status reads, sharing, archive, references, document geometries and
+    preferences use v2 only; a transport error, `5xx` or `401` is reported, never repeated over RPC. Start, stop,
+    sharing and archive no longer have RPC branches;
+  - the desktop no longer reads `GET /api/v2/capabilities` (the endpoint stays on the server; pyvcell keeps its own
+    check);
+  - RPC stays only for features with no v2 endpoint: job queries that v2's jobs list cannot express (another user's
+    jobs, a site, a host, a job or task id, start or end times, a start row other than the first), test-suite
+    operations other than the document geometries, and everything already RPC-only (data reads, the dictionary and
+    the rest of the RPC inventory). The route is chosen from the query, never after a failure;
+  - the event feed reads v2 events for every signed-in session. The v0 `/events` feed keeps running as the heartbeat
+    and the carrier of data-job events, legacy export events and broadcasts, but its job events are dropped. The
+    desktop no longer reads v1 `/export/status`;
+  - a v2 preferences read with no answer or a `5xx` is retried once over v2 after 2 s; a write is never retried.
+- Desktop client, preferences (#2394): a failed preferences read no longer blocks login or Server > Reconnect. The
+  failure is logged, the defaults are used for this session, the session stays connected, and the user is told
+  without the login waiting on the notice. A later preference change then reads the saved preferences first and
+  merges the change onto them, so the defaults never overwrite them; while they still cannot be read, nothing is
+  saved, the change applies to this session only, and the user is told once. A preferences reset also clears the
+  generic preferences, so one user's choices are never saved into the next user's.
+- Desktop client, token refresh (`AuthApiClient`, #2390, #2394): the refresh is single-flight, with 10 s connect and
+  15 s read timeouts. A refusal is any `4xx` except `429` that carries an OAuth refusal code (Auth0 answers a dead
+  refresh token with `403 invalid_grant`), or no refresh token; it is remembered, so later requests fail at once
+  without asking the token endpoint again until a new sign-in. Anything else (no answer, a `5xx`, a `429`, an error
+  page) is transient: that call fails, and calls in the next 5 s fail with the same failure instead of each trying
+  again. A refresh answered without a new refresh token keeps the one held.
+- vcell-rest: JSON responses (`application/json`, `application/problem+json`) are added to
+  `quarkus.http.compress-media-types`, so every v1 and v2 JSON response is gzipped when the client sends
+  `Accept-Encoding: gzip`. Without that header the body is sent as before. On Quarkus 3.5.2 an error response from an
+  exception mapper (`application/problem+json`) is still sent uncompressed. (#2395)
+- vcell-core, simulation data: `DataSetControllerImpl` gains a `blockCaching` constructor flag (the `/api/v2` data
+  store turns it off and caches fields itself); existing callers keep caching blocks. (#2386)
+- vcell-api (`/api/v0/events`): the in-memory event queue (`EventStore`, #2399) holds at most 20,000 job, export and
+  data events, none older than 24 hours (the v2 event log's retention); the oldest go first. Previously every event
+  was kept for the life of the api pod. A WARN, at most once a minute, reports when the cap drops an event less than
+  a minute old. The broadcast has its own slot outside both limits, as before: one at a time, replaced by the next,
+  removed by `clear` or a pod restart.
+### Removed
+- Desktop system properties `-Dvcell.api.v2.runControl=v2|rpc` and `-Dvcell.api.v2.documents=v2|rpc`, with the
+  capability checks they overrode, and the guest's RPC preferences route. (#2390)
+
+### Fixed
+- Concurrent reads of one simulation's results, in the data service and the `/api/v2` data store alike: functions
+  could be lost (`no stored function for the function identifier …`), and two functions evaluated at the same time
+  that use one variable at different argument positions could return wrong values without an error. Function
+  lookups and simplification are now done under the dataset's lock, and each evaluation binds private copies of the
+  dataset's identifiers. (#2386)
+- Simulation data file names and HDF5 paths (post-processing statistics, Smoldyn output, Chombo and VCell
+  simulation files, moving-boundary VTK files) are built with `Locale.ROOT`, so results read correctly under a
+  default locale whose digits are not ASCII. (#2394)
+- `SimulationStatus.isJob0Completed()` is false for a status with no jobs instead of throwing. (#2390)
+
+### Changed (build and CI)
+- CI: the `CI-Test-group-Quarkus` job uploads vcell-rest's surefire XML reports as the artifact
+  `surefire-reports-quarkus` (kept 14 days), including on failure, since the job log is too long for GitHub to keep
+  in full. (#2395)
+- Tests: `CursorTextLocaleTest` is `@Isolated`: it sets the JVM's default locale, which made simulation-fixture
+  tests running beside it fail intermittently with `no simResults` (#2392). `SignInWatchTest`, `SignInLostTest`,
+  `AuthApiClientRefreshTest`, `LocalPreferencesStoreTest`, `FailedStatusReadTest`, `SimulationRunQueueUnavailableTest`,
+  `SimulationStatusUnavailableTest`, `UserPreferencesResetTest` and the rewritten facade, event-session and
+  preferences tests, which assert zero RPC calls and no capabilities request (#2390); `PreferencesDoNotGateLoginTest`,
+  `PreferencesNotOverwrittenTest`, `SignInLostSerializedTest` and `LocaleIndependentFileNamesTest` (#2394);
+  `FieldReaderTest`, `ByteReservationsTest`, `FieldReadSettingsCheckTest`, `FieldRequestsTest`,
+  `ConcurrentFunctionEvaluationTest`, `ConcurrentFunctionEvaluationControlsTest` and
+  `DataSetControllerImplBlockCachingTest` (#2386); `LegacyClientRefusalTest` and `RpcLegacyClientRefusalTest` (#2396);
+  a JSON gzip case in `ArrowStreamResponseTest` (#2395); `EventStoreBoundTest` (#2399).
+- Docs: round 9 corrections (#2393) and the round 9 decisions A–J, closing review round 9 (#2398): a single
+  master-line prod release replaces the proposed R2 and R3; order and rollback; the version endpoint and forced
+  update (plan D-16); vcell-rest availability on prod; "no RPC for guests" is desktop-only; `RELEASING.md`'s
+  "Before the first prod release from the master line" (prerequisites 9 to 12). `RELEASING.md` gains "Moving prod to
+  the master line: retiring 8.1 desktops" (#2396) and its notice plan (#2397). Field values design step 4 (#2386,
+  #2394); run-control design §4.1 (sign-in loss, preferences, export completions) (#2390, #2394). The 8.3.7.06 entry
+  and the 8.2 release notes use neutral wording for #2388 (#2398). Plan Phase 0 item 3: the webapp-ng
+  `/api/v0/mathmodel/{key}` link is left as it is, since nothing serves a math model to an unauthenticated link yet
+  (#2399).
+
+### Notes for API consumers
+- **Lockstep: a desktop needs a server of its own release.** The desktop has no RPC fallback and does not check
+  capabilities (D-25), so a desktop installed against an older server calls v2 endpoints that server lacks, and
+  fails. Publish a release's installers only after its server rollout on that site is verified, and never roll a
+  server back past a release whose desktop is published (`docs/RELEASING.md`, decision B).
+- **JSON is gzipped on request**: every `/api/v1` and `/api/v2` JSON response carries `Content-Encoding: gzip` when
+  the request sends `Accept-Encoding: gzip`.
+  `application/problem+json` error responses are not compressed yet on Quarkus 3.5.2; they are listed, so a later
+  Quarkus will compress them. No change without the header.
+- **Known gap, export completions**: the desktop no longer reads v1 `/export/status`. An export completion reaches it
+  as a v2 `export` event or a v0 event; if the export pod's event writer drops one ("export event(s) lost" in its
+  log), no download prompt appears for that export. A v2 export-status read (Phase 3) closes this.
+- **Guests**: the jobs dialog, references and document geometries answer a guest with v2's `401` (RPC refused these
+  too; only the message differs). Guest status reads stay anonymous over v2.
+- **New settings, vcell-rest** (#2386): `vcell.api.data.field-max-values` (default 16,777,216 values; a larger field
+  is `413 too-large` before it is read), `vcell.api.data.inflight-bytes` (256 MiB), `vcell.api.data.field-cache-bytes`
+  (64 MiB), `vcell.api.data.write-timeout` (5 min: a response still holding its reservation is closed) and
+  `vcell.api.data.unwritten-timeout` (60 s: a reservation whose response has not started writing is released).
+  **vcell-rest refuses to start** unless `unwritten-timeout` ≥ `vcell.api.data.timeout` + 10 s and ≤ `write-timeout`
+  (`FieldReadSettingsCheck`); the defaults pass. New gauges `vcell_api_data_inflight_bytes` and
+  `vcell_api_data_field_cache_bytes`.
+- **New setting, vcell-api** (#2396): `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE`, off by default. Set it on a site only at
+  the cutover to the master line, in the same change (an 8.1 desktop that gets past login against a master-line
+  server cannot open a model that has simulations). Recommended text: "This version of VCell is no longer supported.
+  Please download the current version from https://vcell.org." See `docs/RELEASING.md`, "Moving prod to the master
+  line". A refused call is logged at INFO and marked `error.type=LegacyClientRefused` in vcell-api's RPC telemetry.
+- `/api/v0/events` (#2399): a client that polls less often than the queue turns over (20,000 events, or 24 hours)
+  can miss events; desktops poll about every 3 s. The broadcast is unaffected.
+- CI: the Quarkus job's surefire reports are a workflow artifact, `surefire-reports-quarkus`.
+- No `/api/v1` or `/api/v2` schema changes and no new endpoints; `tools/openapi.yaml` is unchanged.
+
 ## [8.3.7.06] - 2026-12-02
 
 **Highlights.** A desktop client built from this release, connected to a server that lists the matching feature
