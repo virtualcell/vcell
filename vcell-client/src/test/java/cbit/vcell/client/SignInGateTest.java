@@ -74,7 +74,7 @@ public class SignInGateTest {
 	public void savingANewModelNeedsASignIn() {
 		Hashtable<String, Object> notSignedIn = new Hashtable<>();
 		notSignedIn.put(CommonTask.DOCUMENT_WINDOW_MANAGER.name, new Window(ME, false));
-		IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> new NewName().run(notSignedIn));
+		RuntimeException refused = assertThrows(cbit.vcell.client.server.SignInRequiredException.class, () -> new NewName().run(notSignedIn));
 		assertEquals(SignInRequired.SAVE, refused.getMessage());
 
 		// the control: signed in, the task goes past the gate (to the document, which this stub refuses to give)

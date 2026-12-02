@@ -1295,7 +1295,7 @@ private void massConservationButtonAdjust() {
  */
 private void runSimulations() {
 	if(!getSimulationWorkspace().isSignedIn()) {
-		DialogUtils.showErrorDialog(this, SignInRequired.RUN_ON_SERVER);
+		DialogUtils.showErrorDialog(this, SignInRequired.RUN_ON_SERVER, null, null, cbit.vcell.client.SignInGate.signInAction());
 		return;
 	}
 	final ArrayList<Simulation> simList = new ArrayList<Simulation>();

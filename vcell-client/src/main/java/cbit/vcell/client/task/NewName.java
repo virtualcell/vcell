@@ -46,7 +46,7 @@ public class NewName extends AsynchClientTask {
 public void run(Hashtable<String, Object> hashTable) throws java.lang.Exception {
 	DocumentWindowManager documentWindowManager = (DocumentWindowManager)hashTable.get(CommonTask.DOCUMENT_WINDOW_MANAGER.name);
 	if(!documentWindowManager.isSignedIn()){
-		throw new IllegalArgumentException(SignInRequired.SAVE);
+		throw new cbit.vcell.client.server.SignInRequiredException(SignInRequired.SAVE); // shown with a Sign in button
 	}
 	VCDocument document = documentWindowManager.getVCDocument();
 	if (document.getDocumentType() == VCDocumentType.MATHMODEL_DOC) {
