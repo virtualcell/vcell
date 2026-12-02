@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,7 +45,8 @@ public class V2EventFeedTest {
     private static final OffsetDateTime T = OffsetDateTime.parse("2026-12-01T10:00:00-05:00");
 
     private final SimulationControllerV2FacadeTest.FakeV2 v2 = new SimulationControllerV2FacadeTest.FakeV2();
-    private final V2EventFeed feed = new V2EventFeed();
+    private final long[] nanos = {1_000_000_000L};
+    private final V2EventFeed feed = new V2EventFeed(Duration.ofSeconds(60), () -> nanos[0]);
     private final List<Object> received = new ArrayList<>();   // events, and "resync"
 
     private final V2EventFeed.Listener listener = new V2EventFeed.Listener() {
@@ -75,6 +77,10 @@ public class V2EventFeedTest {
 
     private boolean poll() throws ApiException {
         return feed.poll(v2, OWNER, listener);
+    }
+
+    private void advanceSeconds(long seconds) {
+        nanos[0] += Duration.ofSeconds(seconds).toNanos();
     }
 
     @Test
@@ -190,12 +196,123 @@ public class V2EventFeedTest {
         v2.eventPages.add(SimulationControllerV2FacadeTest.problem(503, "internal-error", null));
         assertThrows(ApiException.class, this::poll);
         assertEquals(List.of("resync"), received);
+        advanceSeconds(60);
         v2.eventPages.add(page("head2", false));
         poll();
         assertEquals(List.of("resync", "resync"), received, "once more, after the head");
         v2.eventPages.add(page("c3", false));
         poll();
         assertEquals(2, received.size(), "and only once");
+    }
+
+    /** Round 8, fix 1: the owed resync after a failed start at the head also waits for the rate limit's interval. */
+    @Test
+    public void aResyncOwedWithinTheIntervalWaitsForIt() throws Exception {
+        v2.eventPages.add(page("c1", false));
+        poll();
+        v2.eventPages.add(expired(null));
+        v2.eventPages.add(SimulationControllerV2FacadeTest.problem(503, "internal-error", null));
+        assertThrows(ApiException.class, this::poll);
+        v2.eventPages.add(page("head2", false));
+        poll();
+        assertEquals(List.of("resync"), received, "the owed resync is deferred: the last one was just now");
+        advanceSeconds(59);
+        v2.eventPages.add(page("c3", false));
+        poll();
+        assertEquals(List.of("resync"), received);
+        advanceSeconds(1);
+        v2.eventPages.add(page("c4", false));
+        poll();
+        assertEquals(List.of("resync", "resync"), received, "done at the first poll after the interval");
+    }
+
+    /**
+     * Round 8, fix 1: a server that answers {@code 410} to every cursor (replicas with different cursor keys, say) would
+     * have the desktop re-read every cached run status on every poll. Resyncs are at most one per interval; in between
+     * the feed continues from the problem's head cursor without one, and the one owed is done once the interval passes.
+     */
+    @Test
+    public void aServerThatAlwaysAnswers410ResyncsAtMostOncePerInterval() throws Exception {
+        v2.eventPages.add(page("c1", false));
+        poll();
+        for (int i = 0; i < 12; i++) {   // a poll every 5 s for a minute
+            v2.eventPages.add(expired("h" + i));
+            v2.eventPages.add(expired("h" + i));
+            assertThrows(ApiException.class, this::poll, "the second 410 in one poll is still an error");
+            assertEquals("h" + i, feed.cursor(), "the feed continues from the problem's head cursor");
+            advanceSeconds(5);
+        }
+        assertEquals(List.of("resync"), received, "one resync in the first minute, not one per poll");
+        v2.eventPages.add(expired("h12"));
+        v2.eventPages.add(expired("h12"));
+        assertThrows(ApiException.class, this::poll);
+        assertEquals(List.of("resync", "resync"), received, "the next one after the interval");
+    }
+
+    /** Round 8, fix 1: the same for a server that refuses every cursor as invalid (no head cursor: from the head). */
+    @Test
+    public void aServerThatRefusesEveryCursorResyncsAtMostOncePerInterval() throws Exception {
+        v2.eventPages.add(page("c1", false));
+        poll();
+        for (int i = 0; i < 12; i++) {
+            v2.eventPages.add(invalidCursor());
+            v2.eventPages.add(page("head" + i, false));
+            assertFalse(poll());
+            assertEquals("head" + i, feed.cursor());
+            advanceSeconds(5);
+        }
+        assertEquals(List.of("resync"), received);
+        v2.eventPages.add(page("c2", false));
+        poll();
+        assertEquals(List.of("resync", "resync"), received,
+                "the resync deferred within the interval is done at the first poll after it, even without a new refusal");
+        v2.eventPages.add(page("c3", false));
+        poll();
+        assertEquals(2, received.size(), "and only once");
+    }
+
+    @Test
+    public void theIntervalIsConfigurable() {
+        String old = System.getProperty(V2EventFeed.MIN_RESYNC_INTERVAL_PROPERTY);
+        try {
+            System.clearProperty(V2EventFeed.MIN_RESYNC_INTERVAL_PROPERTY);
+            assertEquals(Duration.ofSeconds(60), new V2EventFeed().minResyncInterval());
+            System.setProperty(V2EventFeed.MIN_RESYNC_INTERVAL_PROPERTY, "300");
+            assertEquals(Duration.ofSeconds(300), new V2EventFeed().minResyncInterval());
+            System.setProperty(V2EventFeed.MIN_RESYNC_INTERVAL_PROPERTY, String.valueOf(Long.MAX_VALUE));
+            assertEquals(Duration.ofDays(1), new V2EventFeed().minResyncInterval(),
+                    "review of round 8: clamped to a day, so the interval in nanoseconds cannot overflow");
+            System.setProperty(V2EventFeed.MIN_RESYNC_INTERVAL_PROPERTY, "86401");
+            assertEquals(Duration.ofDays(1), new V2EventFeed().minResyncInterval());
+            System.setProperty(V2EventFeed.MIN_RESYNC_INTERVAL_PROPERTY, "soon");
+            assertEquals(Duration.ofSeconds(60), new V2EventFeed().minResyncInterval(), "an unreadable value: the default");
+        } finally {
+            if (old == null) {
+                System.clearProperty(V2EventFeed.MIN_RESYNC_INTERVAL_PROPERTY);
+            } else {
+                System.setProperty(V2EventFeed.MIN_RESYNC_INTERVAL_PROPERTY, old);
+            }
+        }
+    }
+
+    /**
+     * Review of round 8: an interval set past a day is clamped, so the rate limit keeps working (an overflowed
+     * interval in nanoseconds would throw or never defer).
+     */
+    @Test
+    public void aHugeIntervalIsClampedAndStillLimitsResyncs() throws Exception {
+        long[] clock = {0};
+        V2EventFeed huge = new V2EventFeed(Duration.ofSeconds(Long.MAX_VALUE), () -> clock[0]);
+        assertEquals(Duration.ofDays(1), huge.minResyncInterval());
+        v2.eventPages.add(page("c1", false));
+        huge.poll(v2, OWNER, listener);
+        for (int i = 0; i < 3; i++) {
+            v2.eventPages.add(expired("h" + i));
+            v2.eventPages.add(page("n" + i, false));
+            huge.poll(v2, OWNER, listener);
+            clock[0] += Duration.ofHours(1).toNanos();
+        }
+        assertEquals(List.of("resync"), received, "one resync, then deferred");
     }
 
     @Test
@@ -299,6 +416,7 @@ public class V2EventFeedTest {
         assertEquals(List.of(received.get(0), "resync"), received, "the same announcement is not shown twice");
 
         v2.announcement = new Announcement("maintenance moved to 2pm", T);
+        advanceSeconds(60);
         v2.eventPages.add(expired("h3"));
         v2.eventPages.add(page("h4", false));
         poll();

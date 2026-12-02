@@ -71,6 +71,8 @@ final class V2EventSession {
 
     private V2EventFeed feed = null;
     private String feedUser = null;
+    /** A dropped feed owed a resync (review of round 8): the next feed resyncs at its start at the head. */
+    private boolean resyncCarried = false;
     private int consecutiveFailures = 0;
     /** Broadcast texts remembered for de-duplication: at most this many ... */
     static final int REMEMBERED_BROADCASTS = 10;
@@ -107,7 +109,7 @@ final class V2EventSession {
     static final MessageEvent ANNOUNCEMENT_CLEARED = new VCellMessageEvent(V2EventSession.class, "announcement-cleared",
             new MessageData(""), -1, null);
 
-    /** Tests: the monotonic clock (nanoseconds) of the broadcast window. */
+    /** Tests: the monotonic clock (nanoseconds) of the broadcast window and of the feed's resync rate limit. */
     synchronized void setNanoClock(LongSupplier nanoClock) {
         this.nanoClock = nanoClock;
     }
@@ -126,6 +128,14 @@ final class V2EventSession {
         if (feed != null) {
             lg.info("events: this session reads v0 events; the v2 event feed starts at the head when it is used again");
         }
+        dropFeed();
+    }
+
+    /** Drops the feed, carrying a resync it still owed to the next one. */
+    private void dropFeed() {
+        if (feed != null && feed.resyncPending()) {
+            resyncCarried = true;
+        }
         feed = null;
         feedUser = null;
     }
@@ -136,8 +146,13 @@ final class V2EventSession {
             return Result.NONE;
         }
         if (feed == null || !caller.getName().equals(feedUser)) {
-            feed = new V2EventFeed();
+            dropFeed();
+            feed = new V2EventFeed(V2EventFeed.minResyncIntervalFromProperty(), () -> nanoClock.getAsLong());
             feedUser = caller.getName();
+            if (resyncCarried) {
+                resyncCarried = false;
+                feed.oweResync();   // the dropped feed's resync was deferred or owed: the cached statuses are read again
+            }
         }
         List<MessageEvent> events = new ArrayList<>();
         boolean[] resync = {false};

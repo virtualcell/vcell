@@ -3,6 +3,7 @@ package cbit.vcell.client;
 import java.util.HashSet;
 
 import org.vcell.util.DataAccessException;
+import org.vcell.util.PermissionException;
 import org.vcell.util.document.VersionInfo;
 
 import cbit.vcell.client.desktop.ACLState;
@@ -30,6 +31,9 @@ import cbit.vcell.server.DocumentAccessSetting.Visibility;
  *       so; a change that was made but whose summary could not be read again is reported as made; an unknown outcome
  *       (a timeout, a server error) is reported and the dialog does not reopen.</li>
  * </ul>
+ *
+ * <p>A refusal for lack of permission ({@link PermissionException}, a {@code RuntimeException}: not the owner, or the
+ * sign-in expired) is shown as a message on any server, never left to escape as an unexpected error (round 8).
  */
 public final class AccessPermissionsChange {
 
@@ -45,7 +49,8 @@ public final class AccessPermissionsChange {
     }
 
     static final String CONFIRM_PRIVATE = "No user is left in the list, so this version will become private: only you "
-            + "will be able to open it. Users it was shared with whom the list does not show lose access too.\n\n"
+            + "will be able to open it. The users it was shared with, including any the list does not show, lose access "
+            + "within a minute.\n\n"
             + "Make it private?";
 
     private AccessPermissionsChange() {
@@ -86,12 +91,21 @@ public final class AccessPermissionsChange {
                     || e.reason() == AccessChangeRefusedException.Reason.INVALID) {
                 ui.reopen();
             }
+        } catch (PermissionException e) {
+            ui.showError(notAllowed(e));   // nothing was changed
         } catch (DataAccessException e) {
             if (!oneChange) {
                 throw e;   // as before on older servers: the task reports it
             }
             ui.showError(e.getMessage());   // e.g. a timeout: the change may or may not have been made
         }
+    }
+
+    /** The message for a refusal for lack of permission: the server's reason when it gave one. */
+    static String notAllowed(PermissionException e) {
+        String reason = e.getMessage();
+        return "Who may read this version was not changed. "
+                + (reason == null || reason.isBlank() ? "You are not allowed to change it." : reason);
     }
 
     /** The same choice in the dialog: the same type and the same users, in any order. */

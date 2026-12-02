@@ -1,6 +1,7 @@
 package cbit.vcell.clientdb;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -18,7 +19,9 @@ import java.util.Map;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.vcell.util.DataAccessException;
+import org.vcell.util.PermissionException;
 import org.vcell.util.document.BioModelInfo;
+import org.vcell.util.document.CurateSpec;
 import org.vcell.util.document.GroupAccess;
 import org.vcell.util.document.GroupAccessNone;
 import org.vcell.util.document.GroupAccessSome;
@@ -187,6 +190,52 @@ public class ReplaceAccessTest {
         assertEquals(List.of("getDocumentAccess"), server.calls, "no replace without a tag");
     }
 
+    /**
+     * Round 8, fix 5: a summary with a member hidden from the owner and a v2 read of the same unchanged version (which
+     * never lists hidden members, P4-3) are the same access, so the change is sent; and the hidden member, which the
+     * dialog listed, is not sent as a normal member (v2 keeps hidden members itself).
+     */
+    @Test
+    public void aSummaryWithHiddenMembersMatchesTheV2ReadOfTheSameAccess() throws Exception {
+        server.v2 = true;
+        GroupAccessSome some = group(new User[]{ASMITH, BWONG}, new boolean[]{false, true});   // bwong hidden
+        DocumentAccessSetting fromSummary = DocumentAccessSetting.fromGroupAccess(some);
+        assertEquals(List.of("asmith", "bwong"), fromSummary.memberNames(), "the dialog lists both, as always");
+        assertEquals(List.of("bwong"), fromSummary.hiddenMemberNames());
+        DocumentAccessSetting v2Read = new DocumentAccessSetting(DocumentAccessSetting.Visibility.SHARED, List.of("asmith"), "\"fresh\"");
+        assertTrue(v2Read.sameAccess(fromSummary));
+        assertTrue(fromSummary.sameAccess(v2Read));
+        assertFalse(fromSummary.sameAccess(new DocumentAccessSetting(DocumentAccessSetting.Visibility.SHARED, List.of("asmith", "cdoe"), null)),
+                "a visible change is still a change");
+
+        server.answers.put("getDocumentAccess", v2Read);
+        server.answers.put("replaceDocumentAccess", info(some));
+        // the user added cdoe in a dialog built from the summary (asmith, bwong listed)
+        documentManager().replaceAccess(info(some), fromSummary, DocumentAccessSetting.shared(List.of("asmith", "bwong", "cdoe")));
+        assertEquals(List.of("getDocumentAccess", "replaceDocumentAccess "
+                + DocumentAccessSetting.shared(List.of("asmith", "cdoe")).withETag("\"fresh\"")), server.calls,
+                "sent with the fresh tag, without the hidden member");
+    }
+
+    /**
+     * Round 8, fix 6: a refused curation reaches the user as the server's message, not prefixed with a Java class name;
+     * a {@link DataAccessException} (a refusal the facade mapped) keeps its type.
+     */
+    @Test
+    public void aRefusedCurationShowsTheMessageOnly() {
+        BioModelInfo model = info(new GroupAccessNone());
+        DataAccessException refusal = new DataAccessException("BioModel 201 is published: it cannot be archived.");
+        server.answers.put("curate", refusal);
+        DataAccessException e = assertThrows(DataAccessException.class,
+                () -> documentManager().curate(new CurateSpec(model, CurateSpec.ARCHIVE)));
+        assertSame(refusal, e);
+
+        server.answers.put("curate", new PermissionException("Only the owner can archive BioModel 201."));
+        e = assertThrows(DataAccessException.class, () -> documentManager().curate(new CurateSpec(model, CurateSpec.ARCHIVE)));
+        assertEquals("Only the owner can archive BioModel 201.", e.getMessage());
+        assertFalse(e.getMessage().contains("Exception"), e.getMessage());
+    }
+
     @Test
     public void aChangeMadeWhoseSummaryCouldNotBeReadDropsTheCachedOne() throws Exception {
         server.v2 = true;
@@ -258,6 +307,50 @@ public class ReplaceAccessTest {
         assertTrue(e.getMessage().contains("Error adding user 'nobody' : no such user"), e.getMessage());
         assertEquals(List.of("groupAddUser nobody", "groupAddUser asmith", "groupRemoveUser bwong"), server.calls,
                 "the dialog's loop: the other changes are still made");
+    }
+
+    /**
+     * Review of round 8: on a server without {@code documents.access}, a permission refusal part-way through the
+     * one-user-at-a-time loop leaves the earlier calls made. That is not "not changed": it is reported as possibly
+     * part-made ({@link AccessChangeRefusedException.Reason#PARTIAL}), and the cached summary is read again.
+     */
+    @Test
+    public void withoutTheAccessGroupAPermissionRefusalAfterAChangeIsReportedAsPartial() throws Exception {
+        GroupAccessSome before = group(new User[]{BWONG}, new boolean[]{false});
+        BioModelInfo after = info(group(new User[]{BWONG, ASMITH}, new boolean[]{false, false}));
+        Map<String, Object> adds = new HashMap<>();
+        adds.put("asmith", after);
+        adds.put("cdoe", new PermissionException("sign-in expired"));
+        server.answers.put("groupAddUser", adds);
+        server.answers.put("getBioModelInfos", new BioModelInfo[]{after});
+        ClientDocumentManager documentManager = documentManager();
+        AccessChangeRefusedException e = assertThrows(AccessChangeRefusedException.class, () -> documentManager
+                .replaceAccess(info(before), null, DocumentAccessSetting.shared(List.of("bwong", "asmith", "cdoe"))));
+        assertEquals(AccessChangeRefusedException.Reason.PARTIAL, e.reason());
+        assertTrue(e.getMessage().contains("Some changes may have been made"), e.getMessage());
+        assertFalse(e.getMessage().contains("not changed"), e.getMessage());
+        assertEquals(List.of("groupAddUser asmith", "groupAddUser cdoe", "getBioModelInfos"), server.calls,
+                "the summary is read again after the partial change");
+        assertSame(after, documentManager.getBioModelInfo(KEY), "the cached summary is the fresh one");
+    }
+
+    @Test
+    public void withoutTheAccessGroupAPermissionRefusalBeforeAnyChangeIsNotChanged() {
+        GroupAccessSome before = group(new User[]{BWONG}, new boolean[]{false});
+        server.answers.put("groupAddUser", new PermissionException("not the owner"));
+        assertThrows(PermissionException.class, () -> documentManager()
+                .replaceAccess(info(before), null, DocumentAccessSetting.shared(List.of("bwong", "asmith"))));
+        assertEquals(List.of("groupAddUser asmith"), server.calls, "nothing was made, nothing is read again");
+    }
+
+    /** Review of round 8: a curation whose outcome is unknown is not reported as "not changed". */
+    @Test
+    public void aCurationWithAnUnknownOutcomeDoesNotSayNotChanged() {
+        server.answers.put("curate", new IllegalStateException());
+        DataAccessException e = assertThrows(DataAccessException.class,
+                () -> documentManager().curate(new CurateSpec(info(new GroupAccessNone()), CurateSpec.ARCHIVE)));
+        assertTrue(e.getMessage().contains("may or may not have been changed"), e.getMessage());
+        assertFalse(e.getMessage().contains("was not changed"), e.getMessage());
     }
 
     @Test

@@ -33,6 +33,8 @@ How **OK** applies your choice depends on the VCell server you are connected to.
 On current servers, the whole setting in the dialog is applied as one change, or not at all:
 
 - If you changed nothing, pressing **OK** changes nothing.
+- Some users a model is shared with can be hidden from its owner. The dialog does not show them, and
+  your change keeps them: they are only removed when you make the model **Private** or **Public**.
 - If one of the user names is not a VCell user, nothing is changed. VCell lists each name that was
   refused and opens the dialog again, showing the permissions as they are now: your other edits
   are not kept, so make them again.
@@ -41,7 +43,9 @@ On current servers, the whole setting in the dialog is applied as one change, or
   nothing, and opens the dialog again showing the current permissions, so you can make your change
   again.
 - If no user is left in the list of a shared model (or you choose **Private** for it), VCell asks
-  before making it private, since everyone it was shared with loses access.
+  before making it private, since everyone it was shared with loses access (within a minute).
+- If you are not allowed to change the model's permissions (it is not yours, or your sign-in has
+  expired), VCell says so and changes nothing.
 - If the server is busy with another change of the same model, VCell asks you to try again in a
   moment; nothing was changed.
 - If the change was made but the model list could not be updated, VCell says so; use

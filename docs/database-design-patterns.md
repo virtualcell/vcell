@@ -737,8 +737,13 @@ against the version tables (`getVersionableInfos`).
   `groupSetPrivate`, `groupAddUser`, `groupRemoveUser`) do not clear the cache, and that is acceptable. Every
   reader is then served the access of the save until something deletes the row (`SharingCharacterizationTest`,
   vcell-rest). `/api/v2`'s sharing write (`DbDriver.groupReplace`) does delete the version's row, after its
-  conditional `UPDATE … SET privacy` and in the same transaction, so a v2 change is served at once; a replace that
-  changes nothing leaves it. `/api/v2` never decides or reports access or curation status from cached VCML.
+  conditional `UPDATE … SET privacy` and in the same transaction, so the cached VCML shows a v2 change at once
+  (except that a reader whose cache refill read the old rows before the change committed can still write the old
+  VCML back after it: the stale-refill window of a concurrent cache writer); a replace that changes nothing leaves
+  it. Who may read the version is decided by `AccessPolicy`, whose decisions are cached per pod for 60 s: the pod
+  that made the change forgets its decisions about the version at once (`AccessPolicy.accessChanged`, round 8), but
+  **other vcell-rest pods can serve the old decision for up to 60 s**, so a revoked share can still be read there
+  for up to a minute. `/api/v2` never decides or reports access or curation status from cached VCML.
 - **Saved document versions are immutable.** A saved version's model content is not edited in place; a change is a
   new version. An exception needs a very good reason and the lead architect's agreement first, and the edit must
   clear or rewrite the matching XML row in the same transaction. Precedent: `DbDriver.curate` deletes the XML row

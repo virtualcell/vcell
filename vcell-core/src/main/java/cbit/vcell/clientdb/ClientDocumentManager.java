@@ -296,8 +296,14 @@ public void curate(CurateSpec curateSpec) throws DataAccessException{
 		// archived, but the summary could not be read again: drop the cached one so the next read fetches it
 		forgetCachedInfo(curateSpec.getVCDocumentInfo());
 		throw e;
+	}catch(DataAccessException e){
+		throw e;   // a refusal (published, not found, changed meanwhile ...): its message is for the user
 	}catch(Exception e){
-		throw new DataAccessException(e.getClass().getName()+" "+e.getMessage(), e);
+		// e.g. PermissionException (not the owner): the message only, never a Java class name (review round 8, fix 6)
+		String message = e.getMessage();
+		throw new DataAccessException(message == null || message.isBlank()
+				? "The document's curation status may or may not have been changed: the server's answer could not be read. "
+				+ "Use Server > Reconnect to see its current status." : message, e);
 	}
 	try{
 		
@@ -531,7 +537,8 @@ public VersionInfo replaceAccess(VersionInfo versionInfo, DocumentAccessSetting 
 	try{
 		// never a v2 change without If-Match: a read without a tag (this session's summary, read before a reconnect
 		// switched to v2, or an answer that lost its ETag) is read again, and the change is sent only if the access is
-		// still what the dialog was built from
+		// still what the dialog was built from; only the visible members are compared, since the v2 read never lists
+		// hidden ones and the summary does (review round 8, fix 5)
 		String tag = read == null ? null : read.eTag();
 		if (tag == null){
 			DocumentAccessSetting fresh = dbServer.getDocumentAccess(versionInfo.getVersionType(), key);
@@ -543,8 +550,11 @@ public VersionInfo replaceAccess(VersionInfo versionInfo, DocumentAccessSetting 
 			}
 			tag = fresh.eTag();
 		}
+		// a dialog built from the summary lists hidden members too; v2 keeps them itself and must not be sent them as
+		// normal members (review round 8, fix 5)
+		DocumentAccessSetting toSend = read == null ? requested : requested.withoutMembers(read.hiddenMemberNames());
 		// one PUT with If-Match (design §4.1, P4-22); a refusal changes nothing and is never repeated over RPC
-		newVersionInfo = dbServer.replaceDocumentAccess(versionInfo.getVersionType(), key, requested.withETag(tag));
+		newVersionInfo = dbServer.replaceDocumentAccess(versionInfo.getVersionType(), key, toSend.withETag(tag));
 	}catch(ChangedButNotRefreshedException e){
 		forgetCachedInfo(versionInfo);
 		throw e;
@@ -569,6 +579,27 @@ public VersionInfo replaceAccess(VersionInfo versionInfo, DocumentAccessSetting 
 	xmlHash.remove(key);
 	fireDatabaseUpdate(new DatabaseEvent(this, DatabaseEvent.UPDATE, versionInfo, newVersionInfo));
 	return newVersionInfo;
+}
+
+
+/**
+ * After a change that may have been made only in part: drops the cached summary, and reads it again where this
+ * manager can read one summary (BioModel, MathModel, geometry), announcing it as a change does, so the permissions
+ * dialog opened again shows the current access. A failed re-read only leaves the summary dropped.
+ */
+private void refreshCachedInfo(VersionInfo versionInfo){
+	forgetCachedInfo(versionInfo);
+	KeyValue key = versionInfo.getVersion().getVersionKey();
+	try{
+		VersionInfo fresh = versionInfo instanceof BioModelInfo ? getBioModelInfo(key)
+				: versionInfo instanceof MathModelInfo ? getMathModelInfo(key)
+				: versionInfo instanceof GeometryInfo ? getGeometryInfo(key) : null;
+		if (fresh != null){
+			fireDatabaseUpdate(new DatabaseEvent(this, DatabaseEvent.UPDATE, versionInfo, fresh));
+		}
+	}catch(Exception e){
+		lg.warn("reading the summary of " + key + " again after a partial access change failed; it is read when next needed", e);
+	}
 }
 
 
@@ -641,6 +672,8 @@ private VersionInfo replaceAccessOneChangeAtATime(VersionInfo selectedVersionInf
 
 	VersionInfo vInfo = selectedVersionInfo;
 	StringBuilder errorNames = new StringBuilder();
+	int made = 0;   // calls that changed the access: a refusal after one leaves the setting part-way (review round 8)
+	try {
 	//Add Users to Group Access List
 	for (String needToAddUser : needToAddUserList) {
 		try {
@@ -653,6 +686,7 @@ private VersionInfo replaceAccessOneChangeAtATime(VersionInfo selectedVersionInf
 			} else if (selectedVersionInfo instanceof VCImageInfo vcii) {
 				vInfo = addUserToGroup(vcii, needToAddUser);
 			}
+			made++;
 		} catch (ObjectNotFoundException e) {
 			errorNames.append("Error changing permissions.\n").append(selectedVersionInfo.getVersionType().getTypeName()).append(" \"").append(selectedVersionInfo.getVersion().getName()).append("\" edition (").append(selectedVersionInfo.getVersion().getDate()).append(")\nnot found, ").append("your model list may be out of date, please go to menu Server->Reconnect to refresh the model list").append("\n");
 			break;
@@ -672,9 +706,20 @@ private VersionInfo replaceAccessOneChangeAtATime(VersionInfo selectedVersionInf
 			} else if (selectedVersionInfo instanceof VCImageInfo) {
 				vInfo = removeUserFromGroup((VCImageInfo) selectedVersionInfo, needToRemoveUser);
 			}
+			made++;
 		} catch (DataAccessException e) {
 			errorNames.append("Error Removing user '").append(needToRemoveUser).append("'\n  -----").append(e.getMessage()).append("\n");
 		}
+	}
+	}catch(PermissionException e){
+		if (made == 0){
+			throw e;   // refused before anything changed: nothing was changed
+		}
+		// earlier calls of the loop were made and stay: the access is part-way between the old and the new setting
+		refreshCachedInfo(selectedVersionInfo);
+		throw new AccessChangeRefusedException(AccessChangeRefusedException.Reason.PARTIAL,
+				"Not all of the changes were made" + (e.getMessage() == null || e.getMessage().isBlank() ? "." : ": " + e.getMessage())
+				+ "\nSome changes may have been made. Open Permissions... again to see the current access.", e);
 	}
 	if (!errorNames.isEmpty()) {
 		throw new AccessChangeRefusedException(AccessChangeRefusedException.Reason.INVALID, errorNames.toString(), null);

@@ -205,6 +205,9 @@ public class DocumentAccessService {
             Write write = write(caller, type, key, row, requested);
             if (write.result().outcome() != SharingOutcome.CONFLICT) {
                 if (write.result().outcome() == SharingOutcome.CHANGED) {
+                    // committed: this pod's cached access decisions about the version (and those reaching through it)
+                    // are forgotten, so a revoked share takes effect here at once; other pods within AccessPolicy's TTL
+                    accessPolicy.accessChanged(key);
                     lg.info("sharing: {} {} {} -> {} by user {} ({})", type.label, id, describe(row.privacy()),
                             describe(write.after().row().privacy()), caller.getName(), caller.getID());
                 }

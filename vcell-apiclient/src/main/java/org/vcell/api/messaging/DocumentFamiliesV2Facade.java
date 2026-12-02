@@ -428,17 +428,35 @@ public class DocumentFamiliesV2Facade {
     private ReferencingDocuments readAllReferencePages(String id, boolean fieldData) throws ApiException, DataAccessException {
         List<ReferencingDocumentPage> pages = new ArrayList<>();
         String cursor = null;
-        do {
+        boolean restarted = false;
+        while (true) {
             if (pages.size() >= MAX_REFERENCE_PAGES) {
                 throw new DataAccessException("the server's list of referencing documents did not end after "
                         + MAX_REFERENCE_PAGES + " pages");
             }
-            ReferencingDocumentPage page = fieldData
-                    ? v2.listFieldDataReferencingDocuments(id, cursor, REFERENCE_PAGE_LIMIT)
-                    : v2.listGeometryReferencingDocuments(id, cursor, REFERENCE_PAGE_LIMIT);
+            ReferencingDocumentPage page;
+            try {
+                page = fieldData
+                        ? v2.listFieldDataReferencingDocuments(id, cursor, REFERENCE_PAGE_LIMIT)
+                        : v2.listGeometryReferencingDocuments(id, cursor, REFERENCE_PAGE_LIMIT);
+            } catch (ApiException e) {
+                if (cursor == null || restarted || !SimulationControllerV2Facade.isInvalidCursor(e)) {
+                    throw e;
+                }
+                // the cursor of the last page does not open here (another replica's key, a server restarted with a
+                // new one): read the list again from its first page, once (review round 8, fix 3)
+                lg.warn("documents: the server refused the paging cursor (invalid-cursor); reading the referencing documents again from the first page");
+                restarted = true;
+                pages.clear();
+                cursor = null;
+                continue;
+            }
             pages.add(page);
             cursor = page == null ? null : page.nextCursor();
-        } while (cursor != null);
+            if (cursor == null) {
+                break;
+            }
+        }
         return toDomain(pages);
     }
 

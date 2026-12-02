@@ -699,6 +699,12 @@ telemetry by client version shows no calls (D-24, Phase 7).
   would drop them). A shared version that would become private (the list emptied, or Private chosen): the user
   confirms first. "Specific users" with nobody on a private or public version: nothing is sent, as the loop did.
   On older servers the dialog does exactly what it did before.
+- **Hidden members are not shown and not changed by the dialog over v2** (review round 8). The v2 read never lists
+  members hidden from the owner (P4-3), and a v2 replace keeps them. A dialog built from the session's summary (a
+  session that switched to v2 while it was open) lists them, as the RPC dialog always did, but they are compared and
+  sent as visible members only: the access counts as unchanged if only hidden members differ, and their names are
+  left out of the request. Making the version private or public drops them, as RPC's `groupSetPrivate` and
+  `groupSetPublic` do.
 - **Sharing refusals** (`cbit.vcell.server.AccessChangeRefusedException`, with a reason): `412` is followed by one
   fresh read; if the version already has exactly the access asked for (the JDK client resent a `PUT` whose first copy
   took effect), the change is reported as made; otherwise the user is told the access changed elsewhere, nothing was
@@ -1148,3 +1154,8 @@ _Taken while building step 3, where §2.4–§2.6 left a choice open. The lead a
   cache. A group with no rows, or whose stored hash does not match its rows, is a `500`, as RPC's reader refuses it.
 - **The publication editor column of §2.5** is tested by making `vcellNagios` a publication editor for one test: it
   reads and is refused as any other user. The role is not consulted by these endpoints.
+- **An access change flushes every reach decision on the pod** (review round 8). After a replace that changes the
+  access, `AccessPolicy.accessChanged` forgets, on the pod that made it, the version's own decisions and every
+  cached results, geometry and image decision of every caller, since which of them reach through the version is not
+  known locally. A burst of real changes therefore makes the pod re-run those queries. The rate limits of D-20 (plan
+  §D-20) must cover `PUT …/access` (#2, #4, #6, #8) for this reason, as well as for the writes themselves.
