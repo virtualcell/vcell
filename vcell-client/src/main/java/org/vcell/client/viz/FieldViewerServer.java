@@ -18,6 +18,7 @@ import org.vcell.vis.sampling.PointSeries;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -568,8 +569,14 @@ public final class FieldViewerServer {
 		String requested = ex.getRequestURI().getPath();
 		Path file = root.resolve(INDEX_HTML);
 		if (requested != null && !requested.equals("/")) {
-			Path candidate = root.resolve(requested.substring(1)).normalize();
-			if (!candidate.startsWith(root) || !Files.isRegularFile(candidate)) {
+			Path candidate;
+			try {
+				candidate = root.resolve(requested.substring(1)).normalize();
+			} catch (InvalidPathException e) {
+				// a NUL or another character no file name can hold (%00 decodes to one): no such file
+				candidate = null;
+			}
+			if (candidate == null || !candidate.startsWith(root) || !Files.isRegularFile(candidate)) {
 				respond(ex, 404, "text/plain; charset=utf-8",
 						"not found".getBytes(StandardCharsets.UTF_8));
 				return;

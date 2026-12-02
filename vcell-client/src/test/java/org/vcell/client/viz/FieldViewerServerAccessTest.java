@@ -206,6 +206,37 @@ public class FieldViewerServerAccessTest {
 		}
 	}
 
+	/**
+	 * Spellings of a data route's path: each is either that route, so it requires the token, or not a route at all,
+	 * so it falls through to the page's files, where there is no such file (404). None answers data without the
+	 * token. {@code %67} is {@code g}: the server routes on the decoded path, so it is {@code /grid} itself.
+	 */
+	@Test
+	public void aDataRouteSpelledAnotherWayNeedsTheTokenOrIsNotFound() throws Exception {
+		String host = "127.0.0.1:" + port;
+		String auth = "Authorization: Bearer " + FieldViewerServer.sessionToken();
+		String query = "?sim=" + SIM + "&job=0&domain=Cyt";
+		String[][] cases = { { "/%67rid", "401", "200" }, { "/grid/", "404", "404" }, { "//grid", "404", "404" },
+				{ "/grid;x", "404", "404" }, { "/%67rid/", "404", "404" }, { "/info/", "404", "404" } };
+		for (String[] c : cases) {
+			Assertions.assertEquals(Integer.parseInt(c[1]), rawStatus("GET", c[0] + query, host), c[0] + " without the token");
+			Assertions.assertEquals(Integer.parseInt(c[2]), rawStatus("GET", c[0] + query, host, auth), c[0] + " with it");
+		}
+		// the control: the route itself
+		Assertions.assertEquals(401, rawStatus("GET", "/grid" + query, host));
+		Assertions.assertEquals(200, rawStatus("GET", "/grid" + query, host, auth));
+	}
+
+	/** A path no file name can hold (a NUL) is a 404, not a dropped connection. */
+	@Test
+	public void aPathWithANulIsNotFound() throws Exception {
+		String host = "127.0.0.1:" + port;
+		for (String path : new String[] { "/x%00", "/x%00.js", "/vendor/%00", "/grid%00" }) {
+			Assertions.assertEquals(404, rawStatus("GET", path, host), path);
+		}
+		Assertions.assertEquals(404, send(HttpRequest.newBuilder(uri("/x%00", ""))).statusCode());
+	}
+
 	@Test
 	public void aRequestNamingAnotherHostIsRefused() throws Exception {
 		String auth = "Authorization: Bearer " + FieldViewerServer.sessionToken();
