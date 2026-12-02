@@ -272,6 +272,29 @@ concatenation:
 Table, column and keyword text comes only from `Table`/`Field` definitions, never from a request. Each of these rules
 has a Fast test with a hostile value next to the code it protects (`UserSqlBindingTest`, `SearchQueryLiteralTest`).
 
+When converting a concatenated statement to bind parameters, keep what it matched:
+
+- **Exact matches stay exact.** `DbDriver.getUserFromUserid` binds the user name as `userid = ?`: the same
+  case-sensitive equality as the quoted literal it replaced, and a name with an apostrophe (`o'brien`) now resolves
+  instead of failing.
+- **Values stored escaped are bound escaped.** Version names and dictionary aliases are written through
+  `TokenMangler.getSQLEscapedString` (`'` stored as `&apos;`), so `DbDriver.isNameUsed` and the dictionary alias
+  searches bind the escaped form; binding the raw text would stop matching stored rows.
+- **Numeric columns get typed binds.** Bind a number with `setLong`/`setInt` (or a `BigDecimal`), and a null with
+  `setNull(i, Types.INTEGER)`. A `String`, or `bindParameters`' VARCHAR null, is converted implicitly by Oracle but
+  refused by PostgreSQL for an integer column. `DbDriver.savePublicationRep` parses the endnote id and wittid into
+  numbers before binding them, and refuses one that does not parse.
+- **Dates are bound as text into the same conversion.** `TO_DATE(?, 'yyyy-MM-dd')` with the server-formatted date, so
+  both databases store what they stored before.
+
+`CallerValueBindingSqlTest` (Oracle_IT, both databases) covers the user-name lookup (directly and through
+`groupAddUser`/`groupRemoveUser`), the publication save and delete and `isNameUsed`, with values containing quotes,
+comment markers and statement separators: each is stored or compared as plain text, and no other row changes.
+
+Code that hands `DbDriver` a condition string (the legacy `/api/v0` `RestDatabaseService` queries) quotes a caller's
+text with `DbDriver.sqlLiteral`, parses an id into a `KeyValue`, and re-formats a parsed date before it enters the
+condition.
+
 ### Cross-database SQL patterns (Oracle and PostgreSQL)
 
 Introduced by `ReferencingDocumentsQuery` (#2357, API v2 Phase 4 step 5) and tested on both databases by
