@@ -62,8 +62,9 @@ public class NoTokenSessionHttpTest {
                 status = 200;
                 body = "{\"bioModelSummaries\":[],\"mathModelSummaries\":[],\"geometrySummaries\":[],\"vcImageSummaries\":[]}";
             } else if (path.endsWith("/vcml_download")) {
-                status = 200;
-                body = "\"<vcml/>\"";
+                status = 200;   // as dev answers it: raw XML, not a JSON string
+                contentType = "text/xml;charset=UTF-8";
+                body = "<vcml/>";
             } else if (path.equals("/api/v1/users/bearerToken")) {
                 status = 200;
                 body = "{\"token\":\"legacy-token\",\"creationDateSeconds\":1,\"expireDateSeconds\":2,\"userId\":\"owner\",\"userKey\":\"17\"}";
@@ -105,7 +106,7 @@ public class NoTokenSessionHttpTest {
     /** Browse, open, read run status, poll the announcement, and ask for results. */
     private void browseOpenStatusResults(VCellConnection connection) throws Exception {
         connection.getUserMetaDbServer().getVCInfoContainer();
-        connection.getUserMetaDbServer().getBioModelXML(new KeyValue("303256593"));
+        assertEquals("<vcml/>", connection.getUserMetaDbServer().getBioModelXML(new KeyValue("303256593")).toString(), "opened");
         SimulationControllerV2Facade simulations = (SimulationControllerV2Facade) connection.getSimulationController();
         try {
             simulations.getSimulationStatus(new KeyValue("1001"));
