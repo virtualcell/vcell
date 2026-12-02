@@ -360,12 +360,11 @@ public class RestDatabaseService {
 		SimpleDateFormat df = new SimpleDateFormat("yyyy/MM/dd",Locale.US);
 
 		if (savedLow != null && savedLow.length()>0){
-			df.parse(savedLow);
-			conditions.add("(" + BioModelTable.table.versionDate.getQualifiedColName() + " >= to_date('" + savedLow + "', 'yyyy/mm/dd'))");
+			// the parsed date, formatted again: only a date reaches the SQL text
+			conditions.add("(" + BioModelTable.table.versionDate.getQualifiedColName() + " >= to_date('" + df.format(df.parse(savedLow)) + "', 'yyyy/mm/dd'))");
 		}
 		if (savedHigh != null && savedHigh.length()>0){
-			df.parse(savedHigh);
-			conditions.add("(" + BioModelTable.table.versionDate.getQualifiedColName() + " <= to_date('" + savedHigh + "', 'yyyy/mm/dd'))");
+			conditions.add("(" + BioModelTable.table.versionDate.getQualifiedColName() + " <= to_date('" + df.format(df.parse(savedHigh)) + "', 'yyyy/mm/dd'))");
 		}
 		if (bioModelName != null && bioModelName.trim().length()>0){
 			String pattern = bioModelName.trim();
@@ -409,7 +408,7 @@ public class RestDatabaseService {
 			//
 			// return all models owned by me (none if not authenticated).
 			//
-			conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " = '" + vcellUser.getName() + "')");
+			conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " = " + DbDriver.sqlLiteral(vcellUser.getName()) + ")");
 
 		}else if (categoryParam.equals(VCellApiApplication.CATEGORY_PUBLIC)){
 			//
@@ -419,7 +418,7 @@ public class RestDatabaseService {
 			//
 			conditions.add("(" + BioModelTable.table.privacy.getQualifiedColName() + " = " + GroupAccess.GROUPACCESS_ALL + ")");
 			if (ownerParam!=null && ownerParam.trim().length()>0){
-				conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " = '" + ownerParam + "')");
+				conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " = " + DbDriver.sqlLiteral(ownerParam) + ")");
 			}
 			conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " != '" + VCellApiApplication.USERNAME_TUTORIAL + "')");
 			conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " != '" + VCellApiApplication.USERNAME_EDUCATION + "')");
@@ -442,10 +441,10 @@ public class RestDatabaseService {
 			// we will display all shared models (even if owned by this user)
 			//
 			if (!vcellUser.compareEqual(VCellApiApplication.DUMMY_USER)){
-				conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " != '" + vcellUser.getName() + "')");
+				conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " != " + DbDriver.sqlLiteral(vcellUser.getName()) + ")");
 			}
 			if (ownerParam!=null && ownerParam.trim().length()>0){
-				conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " = '" + ownerParam + "')");
+				conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " = " + DbDriver.sqlLiteral(ownerParam) + ")");
 			}
 			conditions.add("(" + BioModelTable.table.privacy.getQualifiedColName() + " != " + GroupAccess.GROUPACCESS_ALL + ")");
 			conditions.add("(" + BioModelTable.table.privacy.getQualifiedColName() + " != " + GroupAccess.GROUPACCESS_NONE + ")");
@@ -454,7 +453,7 @@ public class RestDatabaseService {
 			// not a pseudo-owner (like shared, public, education, tutorial) return all from this user that we have permission for
 			//
 			if (ownerParam!=null && ownerParam.length()>0){
-				conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " = '" + ownerParam + "')");
+				conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " = " + DbDriver.sqlLiteral(ownerParam) + ")");
 			}
 		}
 
@@ -664,7 +663,7 @@ public class RestDatabaseService {
 		ArrayList<String> conditions = new ArrayList<String>();
 		String bioModelID = (String)resource.getRequestAttributes().get(VCellApiApplication.BIOMODELID);
 		if (bioModelID != null){
-			conditions.add("(" + BioModelTable.table.id.getQualifiedColName() + " = " + bioModelID + ")");
+			conditions.add("(" + BioModelTable.table.id.getQualifiedColName() + " = " + new KeyValue(bioModelID) + ")");
 		}else{
 			throw new RuntimeException(VCellApiApplication.BIOMODELID+" not specified");
 		}
