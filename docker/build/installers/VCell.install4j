@@ -112,6 +112,8 @@
 java.desktop/sun.awt.image=ALL-UNNAMED
 --add-exports
 java.desktop/sun.font=ALL-UNNAMED
+--add-opens
+java.base/java.nio=ALL-UNNAMED
 -Dvcell.autoflushlog=true
 -Dvcell.thirdPartyLicense=thirdpartylicenses.txt
 -Dvcell.softwareVersion=${compiler:SoftwareVersionString}
@@ -160,6 +162,8 @@ java.desktop/sun.font=ALL-UNNAMED
 java.desktop/sun.awt.image=ALL-UNNAMED
 --add-exports
 java.desktop/sun.font=ALL-UNNAMED
+--add-opens
+java.base/java.nio=ALL-UNNAMED
 -Dvcell.autoflushlog=true
 -Dvcell.thirdPartyLicense=thirdpartylicenses.txt
 -Dvcell.softwareVersion=${compiler:SoftwareVersionString}
@@ -200,6 +204,8 @@ java.desktop/sun.font=ALL-UNNAMED
 java.desktop/sun.awt.image=ALL-UNNAMED
 --add-exports
 java.desktop/sun.font=ALL-UNNAMED
+--add-opens
+java.base/java.nio=ALL-UNNAMED
 -Dvcell.autoflushlog=true
 -Dvcell.thirdPartyLicense=thirdpartylicenses.txt
 -Dvcell.serverHost=${compiler:rmiHosts}
@@ -237,6 +243,8 @@ java.desktop/sun.font=ALL-UNNAMED
 java.desktop/sun.awt.image=ALL-UNNAMED
 --add-exports
 java.desktop/sun.font=ALL-UNNAMED
+--add-opens
+java.base/java.nio=ALL-UNNAMED
 -Dvcell.autoflushlog=true
 -Dvcell.thirdPartyLicense=thirdpartylicenses.txt
 -Dvcell.serverHost=${compiler:rmiHosts}

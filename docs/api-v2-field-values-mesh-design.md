@@ -272,10 +272,19 @@ record ParticleSpecies(String name, int count, List<List<Double>> positions)  //
 
 **Bulk arrays are Apache Arrow IPC streams** (`application/vnd.apache.arrow.stream`), FM-1:
 
-- One record batch for one field: a single `float64` column `value` with Arrow's **validity bitmap** for missing values
-  (style §2.3 rule 1), native NaN and ±Infinity, little-endian. Schema metadata (`vcell.*` keys) carries what the JSON
-  form carries outside `values`: variable, kind, domain, timeIndex, time, meshId, subdomain, valuesVersion. So the
-  stream is self-describing (style §2.4 rule 2).
+- A field is a single `float64` column `value` with Arrow's **validity bitmap** for missing values (style §2.3 rule 1),
+  native NaN and ±Infinity, little-endian, in **one or more record batches** of at most 1 M values each (§4.3; corrected
+  2026-12-01, step 2: this said "one record batch"). Readers read until the stream ends. Schema metadata (`vcell.*`
+  keys) carries what the JSON form carries outside `values`: variable, kind, domain, timeIndex, time, meshId,
+  subdomain, valuesVersion. So the stream is self-describing (style §2.4 rule 2).
+- **Every stream declares its row count** (`vcell.rowCount` in the schema metadata; for a field, its number of values;
+  `vcell.batchRows` gives the batch size), and **every reader checks it** (added 2026-12-01, step 2's review). Arrow's
+  readers, Java's and pyarrow's, take a clean end of input at a message boundary for the end of the stream, so a hop
+  (nginx, HTTP/2) that closes the client's response cleanly after an upstream abort would deliver a short result that
+  reads as complete; the missing end-of-stream marker alone protects nothing. Java consumers (the desktop facade, the
+  local viewer server's tests) read through `ArrowStream.read` in vcell-api-mapping, which throws
+  `ShortArrowStreamException`; pyvcell and the hosted viewer sum the batches' rows and compare. The server also refuses
+  to end a stream whose producer wrote a different count.
 - Element tables are one record batch with the columns of §2.2; particles one batch with `species` (dictionary-encoded
   string), `x`, `y`, `z` (float64).
 - **No Arrow buffer compression.** Compression is HTTP's: `Content-Encoding: gzip` when the client sends
@@ -411,6 +420,7 @@ on the heap (DSI reads the whole block, `DataSet.java:102-111`), and 16 workers 
 |---|---|---|
 | `vcell.api.data.field-max-values` | 16,777,216 (128 MB of float64) | a field, element table or particle set larger than this is `413 too-large` before it is read (the block size is in the `.sim` header, `DataBlock`; the mesh size in the mesh); the problem points to an export |
 | `vcell.api.data.json-max-values` | 100,000 | the JSON form's cap (FM-2) |
+| `vcell.api.data.arrow-max-bytes` | 268,435,456 (256 MB) | limit of all off-heap Arrow memory (step 2). Arrow's buffers (`arrow-memory-unsafe`) are outside the heap **and** outside `MaxDirectMemorySize`, so this is their only bound; a response that cannot allocate before sending anything is `503` + `Retry-After: 10`, after that it is aborted. Stage B sizes it with the pod |
 | `vcell.api.data.inflight-bytes` | 256 MB in stage A (rest has 1000 Mi), sized to the pod in stage B | a read reserves `8 × values` (twice for functions, which hold their arguments) before it starts, without waiting; none free is `503` + `Retry-After` at once, like a full worker pool (DM-9) |
 | `vcell.api.data.field-cache-bytes` | 64 MB | §5.1 |
 | `vcell.api.data.workers`, `.secondary-workers`, `.timeout` | as the first design (16, 4, 30 s) | the timeout covers the read, not the client's download |
@@ -418,6 +428,10 @@ on the heap (DSI reads the whole block, `DataSet.java:102-111`), and 16 workers 
 
 - **Streaming.** The response is written from the `double[]` in record-batch chunks of 1 M values, so the server holds
   the array once, not an encoded copy; the reservation is released when the stream ends or the client disconnects.
+  **Step 4's `inflight-bytes` reservation must count the off-heap batch buffer too**, not only the heap array: one
+  batch of 1 M float64 values with its validity bitmap is about 8.1 MB off-heap (Arrow rounds allocations up to a power
+  of two, so reserve 16 MB per stream), held for the whole stream; `arrow-max-bytes` above is the backstop, not the
+  budget.
   RPC holds three copies (§1.1).
 - **A slow client** holds its reservation while it downloads. vcell-rest sets no `quarkus.http.idle-timeout`
   (`application.properties` has none), so Quarkus's default of 30 minutes applies; step 4 adds a per-response write
@@ -480,8 +494,10 @@ so a job change or a function edit no longer re-reads the mesh.
   in the first design §2.6.
 - **Arrow on the desktop.** The facade reads Arrow with `arrow-vector`, which needs
   `--add-opens=java.base/java.nio=ALL-UNNAMED` (style §2.5 rule 5): added to the install4j vmoptions and the dev
-  launch scripts in the step that switches the facade. Without it the facade falls back to JSON under the cap and RPC
-  above it, and logs once.
+  launch scripts in step 2. Without it the facade falls back to JSON under the cap and RPC above it, and logs once: it
+  asks `ArrowStream.available()` (vcell-api-mapping), which answers false instead of throwing, because Arrow's
+  allocator is created on first use, not when the class loads. It reads every stream through `ArrowStream.read`, which
+  checks `vcell.rowCount` (§2.3).
 - **Gate:** the facade switch ships only after §7.4's measurements meet the budget.
 
 ### 6.2 Field viewer, hosted viewer, pyvcell
@@ -590,7 +606,7 @@ blocks step 9 and is brought to the lead architect with the numbers.
 | FM-13 | Field cache | a separate weighed cache (64 MB), functions included; DSI's block caching off in v2 | the shared `Cachetable` cannot hold fields over 62,500 values on v2's budget and evicts datasets for smaller ones (§1.1) | decided (default) |
 | FM-14 | Field `ETag` | per time's data file, not the dataset's `resultsVersion` | a live run changes `.log` at every save; earlier fields do not change | decided (default) |
 | FM-15 | Anonymous and guests | as DM-22 (on by default; prod off until D-20); guests gain D13 | the same results, the same rule; D-20 must weight field reads by cost | decided (default) |
-| FM-16 | Arrow dependency | `arrow-vector` + `arrow-memory-unsafe` (not `-netty`, which couples to Quarkus's Netty) in vcell-rest and vcell-apiclient; `--add-opens java.base/java.nio` in the rest image and the desktop launcher | Arrow Java needs it (style §2.5 rule 5); the facade falls back without it | decided (default) |
+| FM-16 | Arrow dependency | `arrow-vector` + `arrow-memory-unsafe` (not `-netty`, which couples to Quarkus's Netty) in vcell-rest and vcell-apiclient; `--add-opens java.base/java.nio` in the rest image and the desktop launcher. _Amended 2026-12-01 (review round 8): Arrow is declared by **vcell-api-mapping**, which holds the Arrow encoder both servers share (hosted viewer design §6.1), and so reaches vcell-rest and vcell-apiclient through it; vcell-rest keeps only a thin JAX-RS `MessageBodyWriter` adapter_ | Arrow Java needs it (style §2.5 rule 5); the facade falls back without it | decided (default) |
 | FM-17 | Feature groups | `data.mesh`, `data.field-values`, `data.particles` (area `data`) | the desktop switches each independently (DM-12) | decided (default) |
 
 ### 8.2 Open questions (no defensible default)
@@ -607,14 +623,14 @@ Each step is one PR. Sizes are rough, hand-written lines excluding generated cli
 | # | PR | Contents | Size |
 |---|---|---|---|
 | 1 | Characterize | §7.1: `DataServerAnswers` extended to D5, D13, D15, D21-D23 with new fixtures; the payload harness as a test; the gated dev counts (mesh sizes, families). The counts are recorded here before step 6 | ~500 |
-| 2 | Arrow plumbing | Arrow dependencies (FM-16), a JAX-RS writer for `application/vnd.apache.arrow.stream` with streaming batches, compression media types, `too-large` in the catalogue and `ProblemMapper`, the spec's binary-response declaration (and a Spectral rule that every Arrow response also offers JSON), `--add-opens` in the image; a spike endpoint in tests only | ~400 |
+| 2 | Arrow plumbing | Arrow dependencies (FM-16), a JAX-RS writer for `application/vnd.apache.arrow.stream` with streaming batches, compression media types, `too-large` in the catalogue and `ProblemMapper`, the spec's binary-response declaration (and a Spectral rule that every Arrow response also offers JSON), `--add-opens` in the image; a spike endpoint in tests only. _PR #2379: the encoder is in vcell-api-mapping (FM-16 amended), the writer a thin adapter in vcell-rest; `--add-opens` also in the desktop launchers_ | ~400 |
 | 3 | DTOs and mappers | **Built in #2380.** §2.2 records in `org.vcell.api.dto.data`, with the additions §2.2 lists (`MeshSubdomain`, `VolumeRegion.subdomainHandle`, `ElementCenters.CELL_CENTERS`) and the element tables as column-major records (`MeshVolumeElements`, `MeshMembraneElements`; §2.2 records the decision and the viewer's match); `DatasetInfo` additions (spec regenerated: only `DatasetInfo`, `MeshSummary`, `MeshKind` are reachable before the endpoints); in `org.vcell.api.mapping.data`: `MeshMapper` (`CartesianMesh` ↔ `Mesh` + tables through vcell-core's `CartesianMeshFactory`; moving boundary as structure only; Chombo refused, FM-8), `FieldValuesMapper` (`SimDataBlock` ↔ `FieldValues`; FM-5's `outsideDomain` mask per kind, FM-8's `chomboSentinel` mask, `elementsOf`/`select` for §2.4, the desktop fill `fillFor`: 0.0, NaN for Chombo; `queryOf` an `OutputContext`), `ParticlesMapper` (species sorted by name; `ParticleDataBlock` gains a constructor from positions), `DatasetInfoMapper.withMesh`. Tests read every fixture family through `DataServerImpl` with RPC's serialization: the rebuilt mesh `describe`s the same as RPC's (finite volume 2D, 3D, membranes, particles run); every stored variable comes back bit-identical at its first, middle and last time, and FM-5's premise held on all five finite volume fixtures (state variables are exactly 0.0 outside their domain); functions match inside their domain; Chombo's sentinel is `null` on the wire and NaN on the desktop; a negative control per rule. Review fixes: the synthetic mesh of `SyntheticMeshTest` (handles that are not region ids, a compartment of two regions, two membranes) with its controls; `toCartesianMesh` refuses tables of another `meshId`/`meshVersion`; `CartesianMeshFactory` never inflates a mesh that has its fields (test: a mesh holding its compressed bytes, mapped from 8 threads, keeps the same field objects). **For step 4:** (a) **map from the cached mesh without mutating it.** RPC's `writeObject` leaves the cached mesh's compressed bytes beside its fields, and `CartesianMesh.inflate` then replaces the fields whenever it runs again: the factory and mappers never call it on a mesh that has its fields and read the membrane and contour elements from the fields, but `CartesianMesh.getMembraneElements` and `getContourElements` inflate again whenever their field is null (contour elements always are), so other code that calls them on the shared mesh races RPC; take a private copy (the serialized bytes, inflated once) if anything else must; (b) **never read a Chombo block through `DataSetControllerImpl.getSimDataBlock` or any shared block**: it writes NaN over the sentinel in the block's own array, which is the block `cacheTable0` keeps, so after one RPC read the cached block holds no sentinel and FM-8's mask finds nothing (`FieldValuesMapperTest.aChomboBlockReadThroughRpcHasLostItsSentinel`). Read the stored block (`VCData.getSimDataBlock`, which reads the file each time) or copy before converting; (c) Chombo *functions* were not covered (their blocks are evaluated, not read); (d) the desktop's `toSimDataBlock` takes the block's time stamp as a parameter, since the JSON form carries none (§2.5 says "from the stream metadata") | ~700 |
 | 4 | Data store | field reads on the workers, byte reservations and limits (§4.3), the field cache and DSI flag (§5.1), versions (§5.2), Chombo sentinel → missing, FM-5 domain masking. Two constraints from step 3 (row 3, (a) and (b)): map from the cached mesh **without mutating it** (no `inflate` on a mesh that has its fields; a private copy if other code must call `getMembraneElements`/`getContourElements` on it), and read Chombo blocks **from storage, not through `getSimDataBlock` or any shared block**, or copy before converting | ~600 |
 | 5 | Mesh | #4-#6 and `info`'s additions; access, error, 304, equivalence tests; `data.mesh` | ~600 |
 | 6 | Field values | #7 with `subdomain`; tests of §7.2-7.3; `data.field-values` | ~600 |
 | 7 | Client functions | #8 and its limits; equivalence with the same `OutputContext` | ~300 |
 | 8 | Particles | #9; `data.particles` | ~300 |
-| 9 | Desktop | facade for D5, D13, D15 (§6.1), the desktop LRU, `--add-opens` in the launcher; `StageTimer` on `/field` and `/grid`; the live measurement of §7.4 recorded here; switch only within budget | ~600 |
+| 9 | Desktop | facade for D5, D13, D15 (§6.1), the desktop LRU (the launcher's `--add-opens` landed in step 2); `StageTimer` on `/field` and `/grid`; the live measurement of §7.4 recorded here; switch only within budget | ~600 |
 | 10 | Field data | #4-#7 under `{fd}`; `FieldDataWindowManager` through the facade | ~300 |
 | 11 | pyvcell (its repository) | `get_mesh`, `get_field`, pyarrow | ~250 |
 

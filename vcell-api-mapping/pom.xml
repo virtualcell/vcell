@@ -28,6 +28,18 @@
             <version>${project.version}</version>
         </dependency>
 
+        <!-- Arrow IPC streams, the binary form of /api/v2 bulk arrays (docs/api-v2-field-values-mesh-design.md FM-1,
+             FM-16): the encoder lives here so vcell-rest and the desktop's local viewer server write identical bytes
+             (docs/api-v2-hosted-viewer-design.md §6.1). Versions and exclusions are in the parent pom. -->
+        <dependency>
+            <groupId>org.apache.arrow</groupId>
+            <artifactId>arrow-vector</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.arrow</groupId>
+            <artifactId>arrow-memory-unsafe</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
@@ -46,4 +58,16 @@
             <version>${jackson-datatype.version}</version>
         </dependency>
     </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- Arrow (FM-16) needs java.nio opened, as the rest image and the desktop launchers do -->
+                    <argLine>--add-opens=java.base/java.nio=ALL-UNNAMED</argLine>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
 </project>

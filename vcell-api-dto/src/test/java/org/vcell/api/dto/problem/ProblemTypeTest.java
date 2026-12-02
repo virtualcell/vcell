@@ -62,4 +62,14 @@ public class ProblemTypeTest {
         assertEquals("/api/problems/precondition-failed", ProblemType.PRECONDITION_FAILED.type());
         assertEquals(ProblemType.CURATION_TRANSITION, ProblemType.fromType("/api/problems/curation-transition"));
     }
+
+    @Test
+    public void tooLargeIsA413DistinctFromRequestTooLarge() {
+        // a result over a size limit (field values design §2.6), not a request body over one
+        assertEquals(413, ProblemType.TOO_LARGE.status());
+        assertEquals("/api/problems/too-large", ProblemType.TOO_LARGE.type());
+        assertEquals(ProblemType.TOO_LARGE, ProblemType.fromType("/api/problems/too-large"));
+        assertEquals(ProblemType.REQUEST_TOO_LARGE, ProblemType.fromType("/api/problems/request-too-large"));
+        assertEquals(false, ProblemType.TOO_LARGE.title().equals(ProblemType.REQUEST_TOO_LARGE.title()));
+    }
 }
