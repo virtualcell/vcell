@@ -149,6 +149,12 @@ public class DataSetControllerImpl implements SimDataConstants,DataJobListenerHo
 	};
 	
 	private boolean dataCachingEnabled = true;
+	/**
+	 * Whether stored variables' blocks are put into the Cachetable; {@link #dataCachingEnabled} returns to it after a
+	 * time series turns caching off. The /api/v2 data area turns it off (docs/api-v2-field-values-mesh-design.md
+	 * section 5.1, FM-13): it caches fields in a cache of its own, and its Cachetable holds datasets only.
+	 */
+	private final boolean blockCaching;
 	
 	private HashMap<User, Vector<ExternalDataIdentifier>>
 	userExtDataIDH =
@@ -370,9 +376,24 @@ public class DataSetControllerImpl implements SimDataConstants,DataJobListenerHo
  * This method was created by a SmartGuide.
  */
 	public DataSetControllerImpl (Cachetable aCacheTable, File primaryDir, File secondDir) throws FileNotFoundException {
+		this(aCacheTable, primaryDir, secondDir, true);
+	}
+
+/**
+ * @param blockCaching false: blocks of stored variables are never put into {@code aCacheTable}, which then holds
+ *                     datasets ({@link VCData}) only; every block is read from storage
+ */
+	public DataSetControllerImpl (Cachetable aCacheTable, File primaryDir, File secondDir, boolean blockCaching) throws FileNotFoundException {
 		this.cacheTable0 = aCacheTable;
 		this.primaryRootDirectory = primaryDir;
 		this.secondaryRootDirectory = secondDir;
+		this.blockCaching = blockCaching;
+		this.dataCachingEnabled = blockCaching;
+	}
+
+	/** False when blocks of stored variables are never cached (the constructor's {@code blockCaching}). */
+	public boolean isBlockCaching() {
+		return blockCaching;
 	}
 
 
@@ -3339,7 +3360,7 @@ public TimeSeriesJobResults getTimeSeriesValues(OutputContext outputContext,fina
 			throw new DataAccessException(e.getClass().getName()+"\n"+e.getMessage());
 		}
 	}finally{
-		dataCachingEnabled = true;
+		dataCachingEnabled = blockCaching;
 		if(failException != null){
 			fireDataJobEventIfNecessary(timeSeriesJobSpec.getVcDataJobID(),
 				MessageEvent.DATA_FAILURE, vcdID, 0.0, null,failException);

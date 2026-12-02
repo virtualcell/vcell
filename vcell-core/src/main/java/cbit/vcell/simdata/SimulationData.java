@@ -898,6 +898,26 @@ private synchronized void indexPDEdataTimes( ) throws DataAccessException {
 }
 }
 
+/**
+ * The files that hold the data of one saved time, found without opening them: the data file the .log names for the
+ * time (it may not exist on its own when it is stored in a zip) and the zip holding it, or null when there is none.
+ * For a version of that time's data (docs/api-v2-field-values-mesh-design.md section 5.2): their lengths and
+ * modification times change when, and only when, the time's data can have changed.
+ *
+ * @throws DataAccessException the results have no data at exactly this time
+ */
+public synchronized File[] getPDEDataFilesOf(double time) throws DataAccessException {
+	getDataTimes();   // refreshes the .log when it has changed
+	File pdeFile = getPDEDataFile(time);
+	File zipFile;
+	try {
+		zipFile = getPDEDataZipFile(time);
+	} catch (DataAccessException e) {
+		zipFile = null;
+	}
+	return new File[] { pdeFile, zipFile };
+}
+
 private synchronized File getPDEDataFile(double time) throws DataAccessException {
 	//
 	// take a snapshot in time
