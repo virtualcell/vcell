@@ -22,7 +22,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.vcell.api.dto.events.Announcement;
 import org.vcell.api.dto.events.EventPage;
-import org.vcell.api.dto.meta.Capabilities;
 import org.vcell.api.dto.problem.Problem;
 import org.vcell.api.dto.simulations.JobState;
 import org.vcell.api.dto.simulations.RunRequestKind;
@@ -51,8 +50,9 @@ import cbit.vcell.solver.VCSimulationIdentifier;
 
 /**
  * The desktop's /api/v2 run-control facade (docs/api-v2-run-control-design.md §4.1, step 8a) against a fake v2
- * client and a fake RPC controller: the capability gate and its override, start through its request to its run,
- * stop, status mapping (including {@code dataSimulationId}), and the problems mapped to RPC's messages.
+ * client and a fake RPC controller that counts its calls: always v2, with no capability check and no RPC fallback
+ * (decision of 2026-12-02), start through its request to its run, stop, status mapping (including
+ * {@code dataSimulationId}), and the problems mapped to RPC's messages.
  */
 @Tag("Fast")
 public class SimulationControllerV2FacadeTest {
@@ -67,8 +67,6 @@ public class SimulationControllerV2FacadeTest {
     /** A v2 client whose answers the test queues; every call is recorded. */
     static class FakeV2 implements SimulationRunsClient {
         final List<String> calls = new ArrayList<>();
-        Capabilities capabilities = offering(SimulationControllerV2Facade.FEATURE_GROUP);
-        ApiException capabilitiesFailure;
         final Deque<Object> startAnswers = new ArrayDeque<>();
         final Deque<Object> requestAnswers = new ArrayDeque<>();
         final Deque<Object> stopAnswers = new ArrayDeque<>();
@@ -77,15 +75,6 @@ public class SimulationControllerV2FacadeTest {
         final Deque<Object> jobPages = new ArrayDeque<>();
         final Deque<Object> eventPages = new ArrayDeque<>();
         Object announcement = problem(404, "not-found", "no announcement");
-
-        @Override
-        public Capabilities getCapabilities() throws ApiException {
-            calls.add("capabilities");
-            if (capabilitiesFailure != null) {
-                throw capabilitiesFailure;
-            }
-            return capabilities;
-        }
 
         @Override
         public SimulationRunRequest startSimulationRun(String simulationId) throws ApiException {
@@ -154,7 +143,7 @@ public class SimulationControllerV2FacadeTest {
         }
 
         List<String> v2Calls() {
-            return calls.stream().filter(c -> !c.equals("capabilities")).toList();
+            return List.copyOf(calls);
         }
 
         @SuppressWarnings("unchecked")
@@ -228,21 +217,13 @@ public class SimulationControllerV2FacadeTest {
     private final FakeRpc rpc = new FakeRpc();
     private final Polled polled = new Polled();
 
-    private SimulationControllerV2Facade facade(String override) {
-        SimulationControllerV2Facade f = new SimulationControllerV2Facade(rpc, v2, () -> override, 0);
+    private SimulationControllerV2Facade facade() {
+        SimulationControllerV2Facade f = new SimulationControllerV2Facade(rpc, v2, 0);
         f.setPolledStatusListener(polled);
         return f;
     }
 
-    private SimulationControllerV2Facade facade() {
-        return facade(null);
-    }
-
     // ------------------------------------------------------------------ records
-
-    static Capabilities offering(String... groups) {
-        return new Capabilities("Rel_Version_8.3.7_build_01", List.of(Capabilities.AREA_CORE), List.of(groups));
-    }
 
     static ApiException problem(int status, String slug, String detail) {
         String body = "{\"type\":\"/api/problems/" + slug + "\",\"title\":\"t\",\"status\":" + status
@@ -278,88 +259,94 @@ public class SimulationControllerV2FacadeTest {
         return new SimulationRunRequest(requestId, SIM, SIM, RunRequestKind.START, state, runId, problem, null, null);
     }
 
-    // ------------------------------------------------------------------ the capability gate
+    // ------------------------------------------------------------------ always v2, never a fallback (2026-12-02)
 
     @Test
-    public void withoutThePhase5FeatureGroupEverythingGoesOverRpc() throws Exception {
-        v2.capabilities = offering(Capabilities.FEATURE_USERS_PREFERENCES);
-        SimulationControllerV2Facade f = facade();
+    public void everyCallGoesOverV2WithoutACapabilityCheck() throws Exception {
+        v2.startAnswers.add(request("41", RunRequestState.PENDING, null, null));
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.COMPLETED, false, job(SIM, 2, 0, JobState.COMPLETED, true)));
+        v2.stopAnswers.add(runStatus(SIM, SIM, 2, SimulationState.COMPLETED, false, job(SIM, 2, 0, JobState.COMPLETED, true)).latestRun());
+        v2.documentAnswer = new SimulationRunStatuses(List.of(neverRan(SIM, SIM)));
+        v2.jobPages.add(new SimulationJobPage(List.of(), null));
+        SimulationControllerV2Facade f = facadeWithCaller();
         f.startSimulation(SIM_ID, 1);
         f.stopSimulation(SIM_ID);
         f.getSimulationStatus(new KeyValue(SIM));
         f.getSimulationStatus(new KeyValue[]{new KeyValue(SIM)});
-        assertNull(f.getBioModelSimulationStatuses(new KeyValue("5")), "no document view: the caller reads by key");
-        assertFalse(f.usesV2());
-        assertEquals(List.of("capabilities"), v2.calls, "the check is made once per session, and nothing else over v2");
-        assertEquals(List.of("start 1001", "stop 1001", "status 1001", "status[] 1"), rpc.calls);
-    }
-
-    @Test
-    public void anOlderServerWithoutTheCapabilitiesEndpointUsesRpc() throws Exception {
-        v2.capabilitiesFailure = problem(404, "not-found", null);
-        SimulationControllerV2Facade f = facade();
-        f.startSimulation(SIM_ID, 1);
-        f.startSimulation(SIM_ID, 1);
-        assertEquals(List.of("capabilities"), v2.calls);
-        assertEquals(List.of("start 1001", "start 1001"), rpc.calls);
-    }
-
-    @Test
-    public void noAnswerToTheCheckMeansRpcForTheSession() throws Exception {
-        v2.capabilitiesFailure = transportFailure();
-        SimulationControllerV2Facade f = facade();
-        f.getSimulationStatus(new KeyValue(SIM));
-        v2.capabilitiesFailure = null;   // the server answers later: the decision stands
-        f.getSimulationStatus(new KeyValue(SIM));
-        assertEquals(List.of("capabilities"), v2.calls);
-        assertEquals(List.of("status 1001", "status 1001"), rpc.calls);
-    }
-
-    @Test
-    public void theFeatureGroupOutsideTheCoreAreaIsNotEnough() throws Exception {
-        v2.capabilities = new Capabilities("v", List.of(Capabilities.AREA_DATA), List.of(SimulationControllerV2Facade.FEATURE_GROUP));
-        assertFalse(facade().usesV2());
-    }
-
-    @Test
-    public void theAdvertisedFeatureGroupSwitchesToV2() throws Exception {
-        v2.startAnswers.add(request("41", RunRequestState.PENDING, null, null));
-        SimulationControllerV2Facade f = facade();
-        f.startSimulation(SIM_ID, 1);
-        assertTrue(f.usesV2());
-        assertEquals(List.of("capabilities", "start 1001"), v2.calls);
+        assertNotNull(f.getBioModelSimulationStatuses(new KeyValue("5")));
+        assertNotNull(f.getMathModelSimulationStatuses(new KeyValue("6")));
+        f.getSimpleJobStatus(dialogQuery(200));
+        assertEquals(List.of("start 1001", "status 1001", "stop 1001 run 2", "status 1001", "status 1001", "biomodel 5", "mathmodel 6",
+                "jobs cursor=null limit=200 states=[WAITING, QUEUED, DISPATCHED, RUNNING] sim=null hasData=null from=true to=true"),
+                v2.calls, "no capabilities request, nothing else first");
         assertEquals(List.of(), rpc.calls);
     }
 
+    /** The failures the facade used to answer over RPC: no answer, a server error, a refused token. */
+    static List<ApiException> failuresThatUsedToFallBack() {
+        return List.of(transportFailure(), problem(500, "internal-error", "boom"),
+                new ApiException(502, "HTTP 502", null, "<html>bad gateway</html>"), problem(503, "service-unavailable", null),
+                problem(401, "not-authenticated", "sign in again"));
+    }
+
     @Test
-    public void theOverrideForcesV2WithoutAskingTheServer() throws Exception {
-        v2.capabilities = offering();   // not advertised
-        v2.startAnswers.add(request("41", RunRequestState.PENDING, null, null));
-        SimulationControllerV2Facade f = facade("v2");
-        f.startSimulation(SIM_ID, 1);
-        assertEquals(List.of("start 1001"), v2.calls);
+    public void aFailedStatusReadIsReportedAndNeverRetriedOverRpc() {
+        for (ApiException failure : failuresThatUsedToFallBack()) {
+            v2.status(SIM, failure);
+            SimulationControllerV2Facade f = facade();
+            assertThrows(DataAccessException.class, () -> f.getSimulationStatus(new KeyValue(SIM)), failure.getMessage());
+            assertThrows(DataAccessException.class, () -> f.getSimulationStatus(new KeyValue[]{new KeyValue(SIM)}), failure.getMessage());
+            assertTrue(f.watched().isEmpty());
+        }
+        assertEquals(0, rpc.calls.size(), "zero RPC calls: " + rpc.calls);
+    }
+
+    @Test
+    public void aFailedDocumentViewIsReportedAndNeverRetriedOverRpc() {
+        for (ApiException failure : failuresThatUsedToFallBack()) {
+            v2.documentAnswer = failure;
+            assertThrows(DataAccessException.class, () -> facade().getBioModelSimulationStatuses(new KeyValue("5")), failure.getMessage());
+            assertThrows(DataAccessException.class, () -> facade().getMathModelSimulationStatuses(new KeyValue("6")), failure.getMessage());
+        }
+        assertEquals(0, rpc.calls.size(), "zero RPC calls: " + rpc.calls);
+    }
+
+    @Test
+    public void aFailedJobQueryIsReportedAndNeverRetriedOverRpc() {
+        for (ApiException failure : failuresThatUsedToFallBack()) {
+            v2.jobPages.add(failure);
+            assertThrows(DataAccessException.class, () -> facadeWithCaller().getSimpleJobStatus(dialogQuery(200)), failure.getMessage());
+            // a failure on a later page too: the partial rows are not shown, and nothing is read over RPC
+            v2.jobPages.add(new SimulationJobPage(List.of(jobRow(SIM, 0, JobState.RUNNING)), "c2"));
+            v2.jobPages.add(failure);
+            assertThrows(DataAccessException.class, () -> facadeWithCaller().getSimpleJobStatus(dialogQuery(200)), failure.getMessage());
+        }
+        assertEquals(0, rpc.calls.size(), "zero RPC calls: " + rpc.calls);
+    }
+
+    @Test
+    public void aFailedStartOrStopIsReportedAndNeverRetriedOverRpc() {
+        for (ApiException failure : failuresThatUsedToFallBack()) {
+            v2.startAnswers.add(failure);
+            assertThrows(DataAccessException.class, () -> facade().startSimulation(SIM_ID, 1), failure.getMessage());
+            v2.status(SIM, failure);
+            assertThrows(DataAccessException.class, () -> facade().stopSimulation(SIM_ID), failure.getMessage());
+        }
+        assertEquals(0, rpc.calls.size(), "zero RPC calls: " + rpc.calls);
+    }
+
+    @Test
+    public void aRefusedTokenIsReportedWithTheProblemsText() {
+        v2.status(SIM, problem(401, "not-authenticated", "sign in again"));
+        DataAccessException e = assertThrows(DataAccessException.class, () -> facade().getSimulationStatus(new KeyValue(SIM)));
+        assertTrue(e.getMessage().contains("sign in again"), e.getMessage());
         assertEquals(List.of(), rpc.calls);
-    }
-
-    @Test
-    public void theOverrideForcesRpcEvenWhenAdvertised() throws Exception {
-        SimulationControllerV2Facade f = facade("rpc");
-        f.startSimulation(SIM_ID, 1);
-        assertEquals(List.of(), v2.calls);
-        assertEquals(List.of("start 1001"), rpc.calls);
-    }
-
-    @Test
-    public void anUnknownOverrideValueFallsBackToTheCheck() throws Exception {
-        v2.capabilities = offering();
-        assertFalse(facade("maybe").usesV2());
-        assertEquals(List.of("capabilities"), v2.calls);
     }
 
     // ------------------------------------------------------------------ the jobs dialog (#7, step 8b)
 
     private SimulationControllerV2Facade facadeWithCaller() {
-        SimulationControllerV2Facade f = new SimulationControllerV2Facade(rpc, v2, () -> OWNER, () -> null, 0);
+        SimulationControllerV2Facade f = new SimulationControllerV2Facade(rpc, v2, () -> OWNER, 0);
         f.setPolledStatusListener(polled);
         return f;
     }
@@ -421,6 +408,7 @@ public class SimulationControllerV2FacadeTest {
         assertNull(SimulationControllerV2Facade.statesOf(none), "RPC adds no state condition when none is checked");
     }
 
+    /** No v2 endpoint answers these queries, so RPC is their only path: chosen by the query, not after a failure. */
     @Test
     public void aJobQueryV2CannotSayGoesOverRpc() throws Exception {
         SimulationControllerV2Facade f = facadeWithCaller();
@@ -441,29 +429,10 @@ public class SimulationControllerV2FacadeTest {
     }
 
     @Test
-    public void withoutThePhase5FeatureGroupJobsGoOverRpc() throws Exception {
-        v2.capabilities = offering(Capabilities.FEATURE_USERS_PREFERENCES);
-        facadeWithCaller().getSimpleJobStatus(dialogQuery(200));
-        assertEquals(List.of(), v2.v2Calls());
-        assertEquals(List.of("jobs"), rpc.calls);
-    }
-
-    @Test
     public void withoutACallerJobsGoOverRpc() throws Exception {
         facade().getSimpleJobStatus(dialogQuery(200));
         assertEquals(List.of(), v2.v2Calls());
         assertEquals(List.of("jobs"), rpc.calls);
-    }
-
-    @Test
-    public void aJobQueryFallsBackToRpcForOneCallOnATransportFailure() throws Exception {
-        v2.jobPages.add(transportFailure());
-        v2.jobPages.add(new SimulationJobPage(List.of(), null));
-        SimulationControllerV2Facade f = facadeWithCaller();
-        f.getSimpleJobStatus(dialogQuery(200));
-        assertEquals(List.of("jobs"), rpc.calls);
-        f.getSimpleJobStatus(dialogQuery(200));
-        assertEquals(List.of("jobs"), rpc.calls, "the next query is over v2 again");
     }
 
     /**
@@ -623,16 +592,6 @@ public class SimulationControllerV2FacadeTest {
         f.eventsStopped();
         assertTrue(f.watched().containsKey(new KeyValue(SIM)));
         assertTrue(f.leftToEvents().isEmpty());
-    }
-
-    @Test
-    public void aJobQueryThatFailsOnALaterPageFallsBackToRpcAndDropsThePartialRows() throws Exception {
-        v2.jobPages.add(new SimulationJobPage(List.of(jobRow(SIM, 0, JobState.RUNNING), jobRow(SIM, 1, JobState.RUNNING)), "c2"));
-        v2.jobPages.add(transportFailure());
-        SimpleJobStatus[] rows = facadeWithCaller().getSimpleJobStatus(dialogQuery(200));
-        assertEquals(0, rows.length, "RPC's answer, not page 1 of v2's");
-        assertEquals(List.of("jobs"), rpc.calls);
-        assertEquals(2, v2.v2Calls().size());
     }
 
     // ------------------------------------------------------------------ start
@@ -858,17 +817,6 @@ public class SimulationControllerV2FacadeTest {
     }
 
     @Test
-    public void aStatusReadFallsBackToRpcForOneCallOnATransportFailure() throws Exception {
-        v2.status(SIM, transportFailure());
-        SimulationControllerV2Facade f = facade();
-        assertEquals(rpc.status, f.getSimulationStatus(new KeyValue(SIM)));
-        assertEquals(List.of("status 1001"), rpc.calls);
-        v2.status(SIM, neverRan(SIM, SIM));
-        assertNull(f.getSimulationStatus(new KeyValue(SIM)), "the next read uses v2 again");
-        assertTrue(f.usesV2());
-    }
-
-    @Test
     public void aRefusedStatusReadIsReportedNotRetriedOverRpc() {
         v2.status(SIM, problem(403, "forbidden", "linked to more than one VCell user"));
         DataAccessException e = assertThrows(DataAccessException.class, () -> facade().getSimulationStatus(new KeyValue(SIM)));
@@ -914,12 +862,11 @@ public class SimulationControllerV2FacadeTest {
     }
 
     @Test
-    public void aDocumentViewThatCannotBeReadFallsBackToReadingByKey() throws Exception {
-        v2.documentAnswer = transportFailure();
-        assertNull(facade().getBioModelSimulationStatuses(new KeyValue("5")));
+    public void aDocumentViewThatCannotBeReadIsReported() throws Exception {
         v2.documentAnswer = problem(404, "not-found", null);
         assertInstanceOf(DataAccessException.class,
                 assertThrows(DataAccessException.class, () -> facade().getBioModelSimulationStatuses(new KeyValue("5"))));
+        assertEquals(List.of(), rpc.calls);
     }
 
     // ------------------------------------------------------------------ the poller's lifetime and failures
@@ -934,7 +881,7 @@ public class SimulationControllerV2FacadeTest {
                 return runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false));
             }
         };
-        SimulationControllerV2Facade f = new SimulationControllerV2Facade(rpc, counting, () -> "v2", 20);
+        SimulationControllerV2Facade f = new SimulationControllerV2Facade(rpc, counting, 20);
         f.getSimulationStatus(new KeyValue(SIM));   // active: followed, which starts the poll thread
         long deadline = System.currentTimeMillis() + 5000;
         while (polls.get() < 3 && System.currentTimeMillis() < deadline) {
@@ -1028,7 +975,7 @@ public class SimulationControllerV2FacadeTest {
                 return runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false));
             }
         };
-        SimulationControllerV2Facade f = new SimulationControllerV2Facade(rpc, throwing, () -> "v2", 0);
+        SimulationControllerV2Facade f = new SimulationControllerV2Facade(rpc, throwing, 0);
         f.getSimulationStatus(new KeyValue(SIM));
         f.pollOnce();   // the Error is caught and counted
         f.pollOnce();

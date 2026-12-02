@@ -7,7 +7,6 @@ import java.util.List;
 import org.vcell.api.client.VCellApiClient;
 import org.vcell.api.dto.events.Announcement;
 import org.vcell.api.dto.events.EventPage;
-import org.vcell.api.dto.meta.Capabilities;
 import org.vcell.api.dto.simulations.JobState;
 import org.vcell.api.dto.simulations.SimulationJobPage;
 import org.vcell.api.dto.simulations.SimulationRun;
@@ -18,24 +17,21 @@ import org.vcell.restclient.ApiException;
 
 /**
  * The {@code /api/v2} calls the desktop's run-control facade and event feed make (docs/api-v2-run-control-design.md
- * §2.1 #1-#7, #9, #10, #12, and D-16's capabilities), as one seam: production uses the generated client
- * ({@link #of}); tests use a fake.
+ * §2.1 #1-#7, #9, #10, #12), as one seam: production uses the generated client ({@link #of}); tests use a fake. The
+ * desktop does not read {@code GET /api/v2/capabilities} (decision of 2026-12-02), so it is not here.
  * Every method throws the generated client's {@link ApiException}: code 0 for a transport failure or a timeout,
  * otherwise the HTTP status with the RFC 9457 problem as the response body.
  */
 public interface SimulationRunsClient {
 
     /**
-     * Read timeout of the reads (capabilities, run status, run requests, document views): the poll runs on one thread,
-     * and the capability check holds the facade's decision lock, so neither may wait on a hung server for long.
+     * Read timeout of the reads (run status, run requests, document views, jobs, events): the poll runs on one thread,
+     * so it may not wait on a hung server for long.
      */
     Duration READ_TIMEOUT = Duration.ofSeconds(15);
 
     /** Read timeout of start and stop, which vcell-rest records in the database before it answers. */
     Duration ACTION_TIMEOUT = Duration.ofSeconds(30);
-
-    /** {@code GET /api/v2/capabilities}. */
-    Capabilities getCapabilities() throws ApiException;
 
     /** #1 {@code POST /api/v2/simulations/{simulationId}/runs}. */
     SimulationRunRequest startSimulationRun(String simulationId) throws ApiException;
@@ -72,11 +68,6 @@ public interface SimulationRunsClient {
      */
     static SimulationRunsClient of(VCellApiClient apiClient) {
         return new SimulationRunsClient() {
-            @Override
-            public Capabilities getCapabilities() throws ApiException {
-                return apiClient.getServerApi(READ_TIMEOUT).getCapabilities();
-            }
-
             @Override
             public SimulationRunRequest startSimulationRun(String simulationId) throws ApiException {
                 return apiClient.getSimulationsApi(ACTION_TIMEOUT).startSimulationRun(simulationId);

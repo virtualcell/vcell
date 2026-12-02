@@ -274,8 +274,8 @@ public void simulationJobStatusChanged(cbit.rmi.event.SimulationJobStatusEvent s
 				&& firstAnnouncement(failureKey(simJobStatusEvent.getVCSimulationIdentifier().getSimulationKey(), jobStatus));
 		boolean newData = simJobStatusEvent.getTimepoint() != null;
 		if (!changed && !newData && !newFailure) {
-			// nothing to tell the windows: the same change already came (a v2 session applies v0's and v2's job events),
-			// or an older event that the status ignored
+			// nothing to tell the windows: the same change already came (a v2 event replayed, or a polled status that
+			// showed it first), or an older event that the status ignored
 			return;
 		}
 		fireSimStatusEvent(new SimStatusEvent(this, simJobStatusEvent.getVCSimulationIdentifier(), newData, newFailure, jobStatus.getJobIndex()));

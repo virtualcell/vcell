@@ -20,7 +20,6 @@ import java.util.function.Supplier;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.vcell.api.dto.meta.Capabilities;
 import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.Problem;
 import org.vcell.api.dto.problem.ProblemType;
@@ -50,25 +49,22 @@ import cbit.vcell.server.SimulationStatus;
 import cbit.vcell.solver.VCSimulationIdentifier;
 
 /**
- * The desktop's {@link SimulationController}: run control and run status over {@code /api/v2} when the server
- * offers them, the RPC controller otherwise (docs/api-v2-run-control-design.md §4.1, step 8a). Callers do not
- * change: the facade returns the domain {@link SimulationStatus} the RPC path returns, rebuilt by the shared
- * mappers ({@code vcell-api-mapping}).
+ * The desktop's {@link SimulationController}: run control, run status and the caller's job queries over
+ * {@code /api/v2} (docs/api-v2-run-control-design.md §4.1, steps 8a and 8b). Callers do not change: the facade
+ * returns the domain {@link SimulationStatus} the RPC path returned, rebuilt by the shared mappers
+ * ({@code vcell-api-mapping}).
  *
- * <p><b>v2 or RPC, once per session</b> (§4.1 point 1). The first call decides, and the decision holds for this
- * connection: v2 only if {@code GET /api/v2/capabilities} lists the Phase 5 feature group {@value #FEATURE_GROUP}
- * in the {@code core} area. A server without the endpoint (an older server), one that does not list the group, or
- * no answer at all (the request failed or timed out) means RPC for the session. The system property
- * {@value #OVERRIDE_PROPERTY} overrides the check for testing: {@code v2} (or {@code true}) forces v2, {@code rpc}
- * (or {@code false}) forces RPC.
+ * <p><b>Always v2, never a fallback</b> (the lead architect's decision of 2026-12-02). The facade does not read
+ * {@code GET /api/v2/capabilities} and has no developer override: every call with a v2 endpoint goes over v2, and a
+ * v2 failure (no answer, a timeout, a 5xx, a 401 or any other problem) is reported as a failure, never repeated over
+ * RPC. The only RPC call left is a job query that no v2 endpoint can answer ({@link #getSimpleJobStatus}).
  *
- * <p><b>Start and stop never fall back per call</b> (§4.1 point 2, §2.5): a timeout or a 5xx may have taken
- * effect, so the error is reported and neither v2 nor RPC repeats the call. Problems map to the messages RPC
- * shows today; see {@link #startSimulation} and {@link #stopSimulation}.
+ * <p><b>Start and stop</b> (§4.1 point 2, §2.5): a timeout or a 5xx may have taken effect, so the error is reported
+ * and the call is not repeated. Problems map to the messages RPC showed; see {@link #startSimulation} and
+ * {@link #stopSimulation}.
  *
- * <p><b>Status reads may fall back per call</b> (§4.1 point 3) to RPC on a transport failure, a 5xx or a refused
- * token (401); other problems are reported, and a simulation the caller cannot see ({@code 404}) has no status, as
- * one that never ran.
+ * <p><b>Status reads</b> report every problem, except that a simulation the caller cannot see ({@code 404}) has no
+ * status, as one that never ran.
  *
  * <p><b>Polling while v2 events do not arrive</b> (§4.2's loop for a client without events). A v2 start answers with
  * a request, not a run (§2.1 #1), and stops are carried out by sched in its next pass. So the facade follows each
@@ -88,21 +84,12 @@ import cbit.vcell.solver.VCSimulationIdentifier;
  * count. When none has arrived for that long, or the feed fails ({@link #eventsStopped}), the runs left to events are
  * followed by polling again.
  *
- * <p><b>Job queries</b> (#7, step 8b): {@link #getSimpleJobStatus} reads the caller's own jobs over v2 when the
- * query can be said there, RPC otherwise.
+ * <p><b>Job queries</b> (#7, step 8b): {@link #getSimpleJobStatus} reads the caller's own jobs over v2; a query no
+ * v2 endpoint can answer (another user's jobs, a compute host ...) stays on RPC, its only path.
  */
 public class SimulationControllerV2Facade implements SimulationController {
 
     private static final Logger lg = LogManager.getLogger(SimulationControllerV2Facade.class);
-
-    /**
-     * The Phase 5 feature group in {@code GET /api/v2/capabilities}: run control, status, jobs and events, switched
-     * to together (§4.1): {@link Capabilities#FEATURE_SIMULATIONS_RUNS}, which step 7's server lists.
-     */
-    public static final String FEATURE_GROUP = Capabilities.FEATURE_SIMULATIONS_RUNS;
-
-    /** Developer override of the capability check: {@code v2}/{@code true} or {@code rpc}/{@code false}. */
-    public static final String OVERRIDE_PROPERTY = "vcell.api.v2.runControl";
 
     /**
      * Milliseconds between polls of a followed simulation. The design gives no interval for the desktop; this is the
@@ -119,10 +106,7 @@ public class SimulationControllerV2Facade implements SimulationController {
     private final SimulationController rpc;
     private final SimulationRunsClient v2;
     private final Supplier<User> caller;
-    private final Supplier<String> override;
     private final long pollIntervalMillis;
-    private final Object decisionLock = new Object();
-    private volatile Boolean useV2 = null;
     private volatile PolledSimulationStatusListener listener = null;
     private final Map<KeyValue, Watch> watched = new ConcurrentHashMap<>();
     private final Object pollerLock = new Object();
@@ -143,37 +127,33 @@ public class SimulationControllerV2Facade implements SimulationController {
      */
     private final Map<KeyValue, Watch> leftToEvents = new ConcurrentHashMap<>();
     private final AtomicBoolean pollFailureLogged = new AtomicBoolean(false);
-    private final AtomicBoolean statusFallbackLogged = new AtomicBoolean(false);
     private final AtomicBoolean unreadableLogged = new AtomicBoolean(false);
     private final AtomicBoolean jobRowSkippedLogged = new AtomicBoolean(false);
 
     /**
-     * @param rpc                the RPC controller, used when this server has no v2 run control and as the per-call
-     *                           fallback of status reads
+     * @param rpc                the RPC controller, used only for job queries no v2 endpoint can answer
+     *                           ({@link #getSimpleJobStatus}); never for a call that failed over v2
      * @param v2                 the v2 calls (with their timeouts, {@link SimulationRunsClient#of})
-     * @param caller             the signed-in user, who owns the jobs #7 answers; null (or a null user) keeps job
-     *                           queries on RPC
-     * @param override           the developer override's value (normally the system property), read once
+     * @param caller             the signed-in user, who owns the jobs #7 answers; null (or a null user): no caller
+     *                           for #7, so job queries stay on RPC
      * @param pollIntervalMillis the poll interval; {@code <= 0} to poll only through {@link #pollOnce()} (tests)
      */
     public SimulationControllerV2Facade(SimulationController rpc, SimulationRunsClient v2, Supplier<User> caller,
-                                        Supplier<String> override, long pollIntervalMillis) {
+                                        long pollIntervalMillis) {
         this.rpc = rpc;
         this.v2 = v2;
         this.caller = caller == null ? () -> null : caller;
-        this.override = override;
         this.pollIntervalMillis = pollIntervalMillis;
     }
 
-    /** As the five-argument constructor, without a caller: job queries stay on RPC (tests). */
-    public SimulationControllerV2Facade(SimulationController rpc, SimulationRunsClient v2, Supplier<String> override,
-                                        long pollIntervalMillis) {
-        this(rpc, v2, null, override, pollIntervalMillis);
+    /** As the four-argument constructor, without a caller: job queries stay on RPC (tests). */
+    public SimulationControllerV2Facade(SimulationController rpc, SimulationRunsClient v2, long pollIntervalMillis) {
+        this(rpc, v2, null, pollIntervalMillis);
     }
 
-    /** Production wiring: the override is the system property {@value #OVERRIDE_PROPERTY}; polls every 5 s. */
+    /** Production wiring: polls every 5 s. */
     public SimulationControllerV2Facade(SimulationController rpc, SimulationRunsClient v2, Supplier<User> caller) {
-        this(rpc, v2, caller, () -> System.getProperty(OVERRIDE_PROPERTY), POLL_INTERVAL_MILLIS);
+        this(rpc, v2, caller, POLL_INTERVAL_MILLIS);
     }
 
     /** The v2 calls of this connection (the desktop's event feed reads #9 and #10 through them). */
@@ -268,58 +248,6 @@ public class SimulationControllerV2Facade implements SimulationController {
         return closed;
     }
 
-    // ------------------------------------------------------------------ the decision
-
-    /**
-     * True if this session uses /api/v2 for run control and status; decided on the first call (§4.1 point 1). The
-     * capabilities read has a read timeout ({@link SimulationRunsClient#READ_TIMEOUT}), so a hung server cannot hold
-     * the decision lock indefinitely.
-     */
-    public boolean usesV2() {
-        Boolean decided = useV2;
-        if (decided == null) {
-            synchronized (decisionLock) {
-                if (useV2 == null) {
-                    useV2 = decide();
-                }
-                decided = useV2;
-            }
-        }
-        return decided;
-    }
-
-    private boolean decide() {
-        String forced = override.get();
-        if (forced != null && !forced.isBlank()) {
-            String f = forced.trim().toLowerCase();
-            if (f.equals("v2") || f.equals("true")) {
-                lg.warn("run control: /api/v2 forced by -D" + OVERRIDE_PROPERTY + "=" + forced + " (capability check skipped)");
-                return true;
-            }
-            if (f.equals("rpc") || f.equals("false")) {
-                lg.info("run control: RPC forced by -D" + OVERRIDE_PROPERTY + "=" + forced);
-                return false;
-            }
-            lg.warn("run control: ignoring -D" + OVERRIDE_PROPERTY + "=" + forced + " (use v2 or rpc)");
-        }
-        try {
-            Capabilities capabilities = v2.getCapabilities();
-            boolean offered = capabilities != null && capabilities.servesArea(Capabilities.AREA_CORE)
-                    && capabilities.offersFeatureGroup(FEATURE_GROUP);
-            lg.info("run control: " + (offered ? "/api/v2" : "RPC") + " for this session (server "
-                    + (capabilities == null ? "?" : capabilities.serverVersion()) + " "
-                    + (offered ? "offers " : "does not offer ") + FEATURE_GROUP + ")");
-            return offered;
-        } catch (ApiException e) {
-            // no capabilities endpoint (an older server: 404), no answer or a timeout: the older path, for the session
-            lg.info("run control: RPC for this session (GET /api/v2/capabilities failed: " + problemText(e, problemOf(e)) + ")");
-            return false;
-        } catch (RuntimeException e) {
-            lg.warn("run control: RPC for this session (GET /api/v2/capabilities unreadable)", e);
-            return false;
-        }
-    }
-
     // ------------------------------------------------------------------ start
 
     /**
@@ -341,9 +269,6 @@ public class SimulationControllerV2Facade implements SimulationController {
      */
     @Override
     public SimulationStatus startSimulation(VCSimulationIdentifier vcSimID, int numSimulationJobs) throws DataAccessException, RemoteProxyException {
-        if (!usesV2()) {
-            return rpc.startSimulation(vcSimID, numSimulationJobs);
-        }
         KeyValue key = vcSimID.getSimulationKey();
         SimulationRunRequest request;
         try {
@@ -404,9 +329,6 @@ public class SimulationControllerV2Facade implements SimulationController {
      */
     @Override
     public SimulationStatus stopSimulation(VCSimulationIdentifier vcSimID) throws DataAccessException, RemoteProxyException {
-        if (!usesV2()) {
-            return rpc.stopSimulation(vcSimID);
-        }
         KeyValue key = vcSimID.getSimulationKey();
         SimulationRun run;
         try {
@@ -451,21 +373,15 @@ public class SimulationControllerV2Facade implements SimulationController {
     /**
      * The simulation's status from #4, as the server resolves it ({@code dataSimulationId}, §2.9): the caller's key
      * is asked as is, never resolved to a parent here. Null if it never ran, if the caller cannot see it (404), or if
-     * it holds a job state this client does not know (then it is followed until it can be read).
+     * it holds a job state this client does not know (then it is followed until it can be read). Any other failure, a
+     * transport failure, timeout, 5xx or 401 included, is reported.
      */
     @Override
     public SimulationStatus getSimulationStatus(KeyValue simulationKey) throws DataAccessException, RemoteProxyException {
-        if (!usesV2()) {
-            return rpc.getSimulationStatus(simulationKey);
-        }
         SimulationRunStatus runStatus;
         try {
             runStatus = v2.getSimulationRunStatus(simulationKey.toString());
         } catch (ApiException e) {
-            if (fallsBackPerCall(e)) {
-                logStatusFallback("GET run-status", e);
-                return rpc.getSimulationStatus(simulationKey);
-            }
             if (typeOf(problemOf(e)) == ProblemType.NOT_FOUND) {
                 return null;
             }
@@ -477,9 +393,6 @@ public class SimulationControllerV2Facade implements SimulationController {
     /** One #4 read per key, in order; an entry is null for a simulation that never ran or cannot be seen. */
     @Override
     public SimulationStatus[] getSimulationStatus(KeyValue[] simKeys) throws DataAccessException, RemoteProxyException {
-        if (!usesV2()) {
-            return rpc.getSimulationStatus(simKeys);
-        }
         SimulationStatus[] statuses = new SimulationStatus[simKeys.length];
         for (int i = 0; i < simKeys.length; i++) {
             statuses[i] = getSimulationStatus(simKeys[i]);
@@ -498,22 +411,15 @@ public class SimulationControllerV2Facade implements SimulationController {
     }
 
     /**
-     * #5/#6: every linked simulation's status with the key the server answered for ({@code dataSimulationId}). Null
-     * (read by key) on the RPC path, and when the view could not be read for a reason a status read falls back on.
+     * #5/#6: every linked simulation's status with the key the server answered for ({@code dataSimulationId}). A
+     * failed read is reported (the document's preload then reads the statuses by key, #4, over v2 as well).
      */
     private List<DocumentSimulationStatus> documentStatuses(boolean bioModel, KeyValue documentKey) throws DataAccessException {
-        if (!usesV2()) {
-            return null;
-        }
         SimulationRunStatuses view;
         try {
             view = bioModel ? v2.listBioModelSimulationRunStatuses(documentKey.toString())
                     : v2.listMathModelSimulationRunStatuses(documentKey.toString());
         } catch (ApiException e) {
-            if (fallsBackPerCall(e)) {
-                logStatusFallback(bioModel ? "GET biomodel run statuses" : "GET mathmodel run statuses", e);
-                return null;
-            }
             throw statusRefused(e);
         }
         List<DocumentSimulationStatus> statuses = new ArrayList<>();
@@ -529,27 +435,23 @@ public class SimulationControllerV2Facade implements SimulationController {
     }
 
     /**
-     * The jobs dialog's query: the caller's own jobs from #7 (step 8b) when this session uses v2 and the query can be
-     * said there, RPC otherwise. #7 answers only the caller's jobs and filters by state, submit time, simulation and
-     * data, so a query that names another user, a site, a compute host, a job or task id, start or end times, or a
-     * start row other than the first goes over RPC, as before. Pages (newest first) are read until
-     * {@code maxRows} rows or the last page. A transport failure, 5xx or {@code 401} falls back to RPC for this call
-     * (a read is safe to repeat); other problems are reported. A row with a job state this client does not know is
-     * left out.
+     * The jobs dialog's query: the caller's own jobs from #7 (step 8b). #7 answers only the caller's jobs and filters
+     * by state, submit time, simulation and data, so a query that names another user, a site, a compute host, a job
+     * or task id, start or end times, or a start row other than the first has no v2 endpoint that answers it and goes
+     * over RPC, its only path, as does a query without a caller. That route follows from the query, before any call,
+     * never from a failure. Pages (newest first) are read until {@code maxRows} rows or the last page. Every failure,
+     * a transport failure, 5xx or {@code 401} included, is reported, never repeated over RPC. A row with a job state
+     * this client does not know is left out.
      */
     @Override
     public SimpleJobStatus[] getSimpleJobStatus(SimpleJobStatusQuerySpec spec) throws DataAccessException, RemoteProxyException {
         User owner = caller.get();
-        if (owner == null || !expressibleOnV2(spec, owner) || !usesV2()) {
+        if (owner == null || !expressibleOnV2(spec, owner)) {
             return rpc.getSimpleJobStatus(spec);
         }
         try {
             return listMyJobs(spec, owner);
         } catch (ApiException e) {
-            if (fallsBackPerCall(e)) {
-                logStatusFallback("GET simulation-jobs", e);
-                return rpc.getSimpleJobStatus(spec);
-            }
             throw statusRefused(e);
         }
     }
@@ -917,11 +819,6 @@ public class SimulationControllerV2Facade implements SimulationController {
         return e.getCode() == 0 || e.getCode() >= 500 || e.getCause() instanceof IOException;
     }
 
-    /** Status reads fall back to RPC for one call on these (§4.1 point 3; the pilot's 401 rule). */
-    private static boolean fallsBackPerCall(ApiException e) {
-        return isAmbiguous(e) || e.getCode() == 401;
-    }
-
     /**
      * The text a user sees for a failed call: the problem's title, detail and request id; without an RFC 9457 body,
      * the HTTP status (or, with no answer at all, what went wrong on the way).
@@ -967,12 +864,4 @@ public class SimulationControllerV2Facade implements SimulationController {
         }
     }
 
-    private void logStatusFallback(String call, ApiException e) {
-        String message = "run control: " + call + " failed (" + problemText(e, problemOf(e)) + "); reading this status over RPC";
-        if (statusFallbackLogged.compareAndSet(false, true)) {
-            lg.warn(message, e);
-        } else if (lg.isDebugEnabled()) {
-            lg.debug(message, e);
-        }
-    }
 }

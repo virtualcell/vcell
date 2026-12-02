@@ -21,7 +21,6 @@ import org.vcell.api.dto.events.Announcement;
 import org.vcell.api.dto.events.SimulationJobEvent;
 import org.vcell.api.dto.simulations.SimulationJob;
 import org.vcell.api.dto.events.EventPage;
-import org.vcell.api.dto.meta.Capabilities;
 import org.vcell.api.dto.simulations.JobState;
 import org.vcell.api.dto.simulations.SimulationJobPage;
 import org.vcell.api.dto.simulations.SimulationRun;
@@ -49,8 +48,9 @@ import cbit.vcell.server.SimulationStatus;
 import cbit.vcell.solver.VCSimulationIdentifier;
 
 /**
- * How the desktop's event poll uses v2 events in a v2 session (docs/api-v2-run-control-design.md §4.1 point 4;
- * step 8b): which v0 events it keeps, the feed per user, and what a failure of the v2 feed does.
+ * How the desktop's event poll uses v2 events (docs/api-v2-run-control-design.md §4.1 point 4; step 8b): always, with
+ * no capability check (decision of 2026-12-02); which v0 events it keeps (only those v2 does not carry), the feed per
+ * user, and what a failure of the v2 feed does.
  */
 @Tag("Fast")
 public class V2EventSessionTest {
@@ -75,11 +75,6 @@ public class V2EventSessionTest {
         @Override
         public Announcement getAnnouncement() throws ApiException {
             throw new ApiException(404, "none");
-        }
-
-        @Override
-        public Capabilities getCapabilities() {
-            return new Capabilities("v", List.of(Capabilities.AREA_CORE), List.of(Capabilities.FEATURE_SIMULATIONS_RUNS));
         }
 
         @Override
@@ -148,32 +143,15 @@ public class V2EventSessionTest {
     };
 
     private final FakeEvents v2 = new FakeEvents();
-    private final SimulationControllerV2Facade facade = new SimulationControllerV2Facade(NO_RPC, v2, () -> null, 0);
+    private final SimulationControllerV2Facade facade = new SimulationControllerV2Facade(NO_RPC, v2, 0);
     private final V2EventSession session = new V2EventSession();
 
     @Test
-    public void aSessionReadsV2EventsOnlyWhenTheServerListsTheFeatureGroup() {
-        assertSame(facade, V2EventSession.sourceOf(facade), "simulations.runs listed: v2 events");
-
-        FakeEvents older = new FakeEvents() {
-            @Override
-            public Capabilities getCapabilities() {
-                return new Capabilities("v", List.of(Capabilities.AREA_CORE), List.of(Capabilities.FEATURE_USERS_PREFERENCES));
-            }
-        };
-        SimulationControllerV2Facade withoutGroup = new SimulationControllerV2Facade(NO_RPC, older, () -> null, 0);
-        assertNull(V2EventSession.sourceOf(withoutGroup), "not listed: v0 /events and v1 export status, as today");
-
-        FakeEvents noEndpoint = new FakeEvents() {
-            @Override
-            public Capabilities getCapabilities() {
-                throw new RuntimeException("404");
-            }
-        };
-        assertNull(V2EventSession.sourceOf(new SimulationControllerV2Facade(NO_RPC, noEndpoint, () -> null, 0)));
+    public void everyRemoteSessionReadsV2EventsWithoutACapabilityCheck() {
+        assertSame(facade, V2EventSession.sourceOf(facade), "v2 events, whatever the server's capabilities");
+        assertEquals(List.of(), v2.calls, "choosing makes no request at all");
         assertNull(V2EventSession.sourceOf(NO_RPC), "a controller that is not the facade (a local connection)");
         assertNull(V2EventSession.sourceOf(null));
-        assertEquals(List.of(), older.calls, "no event read is made by the gate");
     }
 
     static MessageEvent broadcast(String text) {
@@ -193,17 +171,19 @@ public class V2EventSessionTest {
     }
 
     /**
-     * Review of #2365, risk 2: in a v2 session v0's job events still apply (sched may not write v2 events), and so do
-     * data-job and legacy export events, which v2 does not carry.
+     * Decision of 2026-12-02: v0 {@code /events} is read only for what v2 does not carry (data-job and legacy export
+     * events, broadcasts), not as a fallback, so v0's job events are dropped; v2's carry them (and where sched writes
+     * none, the facade polls v2).
      */
     @Test
-    public void aV2SessionAppliesEveryV0EventKind() {
+    public void v0IsKeptOnlyForTheEventsV2DoesNotCarry() {
         MessageEvent job = new SimulationJobStatusEvent(this, "SimID_1001", null, null, null, OWNER.getName());
         MessageEvent dataJob = new DataJobEvent(new VCDataJobID(9L, OWNER, true), 0, new KeyValue("1001"), "SimID_1001_0_", 0.5);
         MessageEvent legacyExport = exportDone(5L);
+        MessageEvent oldBroadcast = broadcast("maintenance at noon");
         MessageEvent v2Job = new SimulationJobStatusEvent(this, "SimID_1001", null, null, null, OWNER.getName());
-        MessageEvent[] merged = session.merge(new MessageEvent[]{job, dataJob, legacyExport}, List.of(v2Job));
-        assertEquals(List.of(job, dataJob, legacyExport, v2Job), List.of(merged), "v0's, then v2's, none dropped");
+        MessageEvent[] merged = session.merge(new MessageEvent[]{job, dataJob, legacyExport, oldBroadcast}, List.of(v2Job));
+        assertEquals(List.of(dataJob, legacyExport, oldBroadcast, v2Job), List.of(merged), "v0's job event dropped, v0's others then v2's");
         assertEquals(0, session.merge(null, List.of()).length);
     }
 
@@ -247,21 +227,6 @@ public class V2EventSessionTest {
         assertEquals(1, session.merge(new MessageEvent[0], List.of(broadcast("maintenance"))).length);
         assertEquals(1, session.merge(new MessageEvent[0],
                 List.of(V2EventSession.ANNOUNCEMENT_CLEARED, broadcast("maintenance"))).length, "the marker itself is not delivered");
-    }
-
-    /**
-     * Second-pass review of #2365, 7: completions delivered over RPC (v1 export status) are remembered, so a switch to
-     * v2 does not prompt again; completions v2 delivered are not delivered again over RPC after a switch back; an RPC
-     * session otherwise delivers what it read, as before.
-     */
-    @Test
-    public void exportCompletionsAreDeliveredOnceAcrossSessionSwitches() {
-        assertEquals(1, session.rpcSessionEvents(new MessageEvent[]{exportDone(21L)}).length);
-        assertEquals(0, session.merge(new MessageEvent[0], List.of(exportDone(21L))).length, "RPC to v2: not again");
-        assertEquals(1, session.merge(new MessageEvent[0], List.of(exportDone(22L))).length);
-        assertEquals(0, session.rpcSessionEvents(new MessageEvent[]{exportDone(22L)}).length, "v2 to RPC: not again");
-        assertEquals(1, session.rpcSessionEvents(new MessageEvent[]{exportDone(21L)}).length,
-                "an RPC session's own repeat is delivered as before 8b");
     }
 
     /** Review of #2365, risk 4: an export's completion prompts one download, however often a feed brings it. */
@@ -308,7 +273,7 @@ public class V2EventSessionTest {
         session.poll(facade, OWNER);
         v2.pages.add(new EventPage(List.of(), "c1", false));
         session.poll(facade, OWNER);
-        session.reset();   // a poll of a session on RPC
+        session.reset();   // a guest's poll
         v2.pages.add(new EventPage(List.of(), "head2", false));
         session.poll(facade, OWNER);
         assertEquals("events after=null", v2.calls.get(2));
@@ -352,7 +317,7 @@ public class V2EventSessionTest {
         v2.pages.add(new EventPage(List.of(), "h4", false));
         assertFalse(session.poll(facade, OWNER).resync(), "the second, 5 s later, is deferred");
 
-        session.reset();   // the session went to RPC before the deferred resync was done
+        session.reset();   // a guest's poll came before the deferred resync was done
         v2.pages.add(new EventPage(List.of(), "head", false));
         assertTrue(session.poll(facade, OWNER).resync(), "the next v2 feed resyncs at its start at the head");
         v2.pages.add(new EventPage(List.of(), "c5", false));

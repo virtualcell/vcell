@@ -41,7 +41,6 @@ import cbit.vcell.server.SimpleJobStatusQuerySpec;
 public class V2EventsAndJobsHttpTest {
 
     private static final User OWNER = new User("owner", new KeyValue("17"));
-    private static final String CAPABILITIES = "{\"serverVersion\":\"v\",\"areas\":[\"core\"],\"featureGroups\":[\"simulations.runs\"]}";
     private static final String NOT_FOUND = "{\"type\":\"/api/problems/not-found\",\"title\":\"Not found\",\"status\":404}";
 
     private HttpServer server;
@@ -178,7 +177,6 @@ public class V2EventsAndJobsHttpTest {
 
     @Test
     public void theJobsDialogsQueryOnTheWire() throws Exception {
-        answer("GET /api/v2/capabilities", 200, CAPABILITIES);
         answer("GET /api/v2/users/me/simulation-jobs", 200, "{\"items\":[{\"simulationId\":\"1001\",\"simulationName\":\"sim1\","
                 + "\"runId\":\"2\",\"jobIndex\":0,\"taskId\":\"32\",\"state\":\"running\",\"message\":\"running\","
                 + "\"solver\":\"Combined Stiff Solver (IDA/CVODE)\",\"submittedAt\":\"2026-12-01T14:59:00Z\",\"hasData\":false,"
@@ -186,7 +184,7 @@ public class V2EventsAndJobsHttpTest {
                 + "\"nextCursor\":\"k2\"}");
         answer("GET /api/v2/users/me/simulation-jobs", 200, "{\"items\":[]}");
         SimulationControllerV2Facade facade = new SimulationControllerV2Facade(new SimulationControllerV2FacadeTest.FakeRpc(),
-                client(), () -> OWNER, () -> null, 0);
+                client(), () -> OWNER, 0);
         SimpleJobStatusQuerySpec spec = SimulationControllerV2FacadeTest.dialogQuery(200);
         spec.submitLowMS = null;
         spec.submitHighMS = null;
@@ -198,7 +196,6 @@ public class V2EventsAndJobsHttpTest {
         assertEquals("Combined Stiff Solver (IDA/CVODE)",
                 rows[0].simulationMetadata.solverTaskDesc.getSolverDescription().getDisplayLabel());
         assertEquals(List.of(
-                "GET /api/v2/capabilities",
                 "GET /api/v2/users/me/simulation-jobs?limit=200&state=WAITING&state=QUEUED&state=DISPATCHED&state=RUNNING",
                 "GET /api/v2/users/me/simulation-jobs?cursor=k2&limit=199&state=WAITING&state=QUEUED&state=DISPATCHED&state=RUNNING"),
                 requests, "the server reads state values in any case (SimulationJobQueryMapper.stateOf)");
