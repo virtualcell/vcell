@@ -6,7 +6,7 @@
 > All of this initiative's documents are listed in [`api-v2-migration-manifest.md`](api-v2-migration-manifest.md). The style guide is
 > [`api-style-guide.md`](api-style-guide.md).
 
-Status: **in progress**, updated 2026-12-02. Decisions are recorded where they are made: their status in §3.0,
+Status: **in progress**, updated 2026-12-03. Decisions are recorded where they are made: their status in §3.0,
 the rules in the style guide, the release plan in §5.1. Anything marked **PROPOSED** is still open.
 Inventory and evidence:
 [`api-v0-rpc-inventory.md`](api-v0-rpc-inventory.md) (section numbers below like "inv §3.1" refer
@@ -77,7 +77,7 @@ the trade-offs visible, not to recommend; where an option is marked "(today)" it
 v1 endpoints do (inv §5.1). The intent is that the agreed answers become a short API style guide
 (Phase 1 deliverable) that every new endpoint is reviewed against.
 
-### 3.0 Decision status (2026-12-02)
+### 3.0 Decision status (2026-12-03)
 
 | D | Status | Where |
 |---|---|---|
@@ -100,19 +100,21 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-17 | decided | style §1.4, §5 |
 | D-18 | partly decided 2026-12-02: anonymous access for public data; the guest account `vcellguest` and its guest token retired, through [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) (all defaults accepted, PR #2387); the signed-in legacy token (`/users/bearerToken`) is still open | style §10.3; anonymous-access design |
 | D-19 | decided; roles come from VCell's database | style §10 |
-| D-20 | partly; limits and numbers open | style §8.3–8.4 |
+| D-20 | partly; limits and numbers open. _2026-12-03:_ a Phase 3 build step (limits and quotas for anonymous reads), ahead of the hosted viewer's anonymous-read step; a prerequisite for anonymous data reads on prod | style §8.3–8.4; Phase 3 below |
 | D-21 | decided 2026-11-28 | §3.5 below |
 | D-22 | decided 2026-11-28: API areas, one image configured at run time | §3.5 below |
 | D-23 | decided | style §3 |
 | D-24 | decided 2026-11-28 | §3.6 below |
-| D-25 | decided 2026-12-02 (lead architect): **the desktop has no RPC fallback.** No per-call fallback (transport errors, `5xx`, `401`; every session, signed in or not), and no capability check per feature group: the desktop uses v2 for every feature that has a v2 endpoint. Supersedes the RPC-fallback part of D-24 and of §5.1 rule 3, §6 and §9. pyvcell keeps its own capability check; the capabilities endpoint (D-16) stays on the server | D-25 below the table |
+| D-25 | decided 2026-12-02 (lead architect): **the desktop has no RPC fallback.** No per-call fallback (transport errors, `5xx`, `401`; every session, signed in or not), and no capability check per feature group: the desktop uses v2 for every feature that has a v2 endpoint. Supersedes the RPC-fallback part of D-24 and of §5.1 rule 3, §6 and §9. pyvcell keeps its own capability check; the capabilities endpoint (D-16) stays on the server. Point 2 clarified 2026-12-03 (per-group desktop switches) | D-25 below the table |
 
 **D-25. The desktop has no RPC fallback.** _Decided 2026-12-02 by the lead architect._
 
 1. **No per-call fallback.** The desktop never retries a failed v2 call over RPC: not on transport errors, not on
    `5xx`, not on `401`. This applies to every session, signed in or not.
 2. **No capability check.** The desktop no longer reads `GET /api/v2/capabilities` per feature group to choose
-   between v2 and RPC. It uses v2 for every feature that has a v2 endpoint.
+   between v2 and RPC. It uses v2 for every feature that has a v2 endpoint. _Clarified 2026-12-03 (lead architect):_
+   a feature's desktop switch is a step of its group (with that group's gates, e.g. field values §7.4); until that
+   step ships, its RPC path is the feature's only path, not a fallback.
 3. **RPC remains only for features with no v2 endpoint yet,** as their only path, until their v2 group ships. That is
    not a fallback.
 4. **Why.** Desktop installers ship in lockstep with the server version ([`RELEASING.md`](RELEASING.md); the
@@ -286,6 +288,10 @@ _Guest question decided 2026-12-02 (lead architect, all defaults):_ (a). A deskt
 token and uses only endpoints that admit anonymous callers; the guest token endpoint is deprecated in Phase 7 and
 retired in Phase 8; the `vcellguest` row and its data are kept. Design:
 [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md). The signed-in legacy token stays open.
+_Scope decided 2026-12-03 (lead architect, decision E):_ "no RPC for guests" applies to the desktop only. The
+master-line release carries anonymous-access steps 3–6, so no released master-line desktop uses the guest token or
+RPC. The server keeps `guestBearerToken` and the read-only guest allowlist for 8.1 installs until Phase 8 (AA-5),
+although 8.1 installs are refused at the cutover anyway (D-16, decision C).
 
 **D-19. Authorization model for data and documents.** Agree, per resource family, who may read: owner,
 group members (`GroupAccess`), public, anonymous. Simulation results especially need an explicit rule.
@@ -472,8 +478,11 @@ and low-risk first; keep the old server path until telemetry says it is unused.
    plan's PRs.
 3. **Small v0 fixes** found in the inventory (inv §8): reconcile the guest allowlists, drop dead
    client stubs, fix the dead webapp-ng `/mathmodel` link, bound the event deque. Each independent.
-   _Not started (2026-11-28)._
-4. **Correct #2220's table** (v1 SBML/OMEX/BNGL/diagram downloads are 501 stubs). _Not started (2026-11-28)._
+   _Updated 2026-12-03 (lead architect):_ the guest allowlists are partly done (#2388 decided the guest-allowlist
+   difference; the client side goes with anonymous-access step 4). The dead client stubs move to Phase 6. Fixing
+   webapp-ng's `/api/v0/mathmodel` link and bounding the v0 `/events` in-memory deque are in progress in one small PR.
+4. **Correct #2220's table** (v1 SBML/OMEX/BNGL/diagram downloads are 501 stubs). _Closed 2026-12-03: overtaken by
+   the anonymous-access design (#2387); a pointer is on issue #2220._
 
 ### Phase 1 — Design agreement (gate)
 
@@ -551,6 +560,16 @@ Design of the second and third groups (field values and the mesh; D-6's format a
 _Status 2026-12-01:_ steps 1 (#2343), 2 (#2344), 3 (#2315), 4 (#2342), 5 (#2345) and 6 (#2352: the dataset-info
 endpoint) built; step 6's dev counts (design §6.4) were recorded 2026-12-01.
 Field values and mesh: steps 1 (#2374; dev counts not yet run), 2 (#2379), 3 (#2380), 4 (#2386) built.
+
+_Decided 2026-12-03 (lead architect):_
+
+- **Dataset-metadata steps 7–9** (decision H): step 7 (the desktop) is built together with field-values step 9 (the
+  desktop), in the same release; step 8 (field-data info) is built with field-values step 10 (field data); step 9
+  (pyvcell) is built now. Dataset-metadata §8 records it.
+- **A D-20 step** (decision F): limits and quotas for anonymous reads, built in this phase ahead of the hosted
+  viewer's anonymous-read step (R3 in [`api-v2-hosted-viewer-design.md`](api-v2-hosted-viewer-design.md) §8). It is a
+  prerequisite for turning anonymous data reads on in prod (`VCELL_API_DATA_ANONYMOUS`, DM-22). Its design (the
+  numbers, where limits are enforced) is still to be agreed with the lead architect (§3.5 D-20; style §8.3–8.4).
 
 ### Phase 4 — Database families
 

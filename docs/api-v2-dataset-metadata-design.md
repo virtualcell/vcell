@@ -767,6 +767,13 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
 | 8 | Field-data info | #2 and its tests; `FieldDataWindowManager` through the facade; add the feature group `data.field-data-info` (area `data`) to `/api/v2/capabilities` | ~300 |
 | 9 | pyvcell (its repository) | spec, `get_dataset_info`, `export_n5` with real times, variables and job index | ~200 |
 
+- **When steps 7–9 are built** (decided 2026-12-03 by the lead architect, decision H). **Step 7** (the desktop) is
+  built together with field-values step 9 (the desktop's mesh and field-value facade,
+  [`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md) §9) and ships in the same release.
+  **Step 8** (field-data info) is built with field-values step 10 (field data). **Step 9** (pyvcell) is built now.
+  Under plan D-25 (point 2, clarified 2026-12-03), until step 7 ships the desktop reads dataset info over RPC as its
+  only path, not as a fallback.
+
 - **Step 2 as built (2026-12-01).** The gate answers a refused area before routing; a path of a served area that
   matches no endpoint got the framework's no-route `404` (then `not-found`; P5-10's `about:blank` for it came with
   step 6), so the `WARN` line and the counter, not the body, tell a misrouted request apart. The channel
