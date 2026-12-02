@@ -529,6 +529,62 @@ public class SimulationDataStoreTest {
         assertEquals(info, store.datasetInfo(d), "the second read is the cached one");
     }
 
+    /**
+     * Field reads through the store (field-values design step 4): resolution, then the field reader on the store's
+     * workers, its configured limits, the cache and the release of the reservation; and {@code 503} with
+     * {@code Retry-After} when the memory budget is spent.
+     */
+    @Test
+    public void readsAFieldOfTheFiniteVolumeFixtureWithinItsMemoryBudget() throws Exception {
+        DatabaseServerImpl db = new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory());
+        TestEndpointUtils.insertAdminsSimulation(db, agroalConnectionFactory);
+        KeyValue sim = new KeyValue("597714292");
+        User admin = TestEndpointUtils.administratorUser;
+        ranWithData(admin, sim, 16);
+        File simdata = new File(SimulationDataStoreTest.class.getResource("/simdata").getPath());
+        store.setStorageForTesting(new SimulationStorage(simdata, null, 500_000));
+        ResolvedDataset d = store.resolve(admin, sim, 0);
+        DatasetInfo info = store.datasetInfo(d);
+        String variable = info.variables().stream()
+                .filter(v -> !v.function() && v.kind() == org.vcell.api.dto.data.VariableKind.VOLUME)
+                .findFirst().orElseThrow().name();
+        org.vcell.restq.v2.arrow.BulkRepresentations.Form arrow = org.vcell.restq.v2.arrow.BulkRepresentations.Form.ARROW;
+        try {
+            String version = store.fieldValuesVersion(d, variable, 1, null, arrow);
+            FieldRead first = store.fieldValues(d, variable, 1, null, arrow);
+            assertEquals(225, first.size(), "15 x 15");
+            assertEquals(version, first.valuesVersion());
+            long oneField = first.reservedBytes();
+            assertTrue(oneField > 8 * 225, "the array and the Arrow batch are reserved");
+            first.toArrow().writeTo(new java.io.ByteArrayOutputStream());
+            assertTrue(first.released(), "the stream released its reservation");
+            try (FieldRead second = store.fieldValues(d, variable, 1, null, arrow)) {
+                assertTrue(second.fromCache());
+            }
+
+            // a budget of one field: a second response while the first is held is 503 at once
+            FieldReader tight = store.setFieldLimitsForTesting(oneField + 100, 64L << 20, 1L << 24, 1 << 20);
+            try (FieldRead held = store.fieldValues(d, variable, 0, null, arrow)) {
+                ServiceUnavailableException e = assertThrows(ServiceUnavailableException.class,
+                        () -> store.fieldValues(d, variable, 2, null, arrow));
+                assertEquals(SimulationDataStore.FIELD_RETRY_AFTER_SECONDS, e.retryAfterSeconds());
+            }
+            assertEquals(0, tight.reservations().reservedBytes());
+            store.fieldValues(d, variable, 2, null, arrow).close();   // free again
+        } finally {
+            store.setFieldLimitsForTesting(null, null, null, null);
+        }
+    }
+
+    @Test
+    public void theConfiguredFieldLimitsAreTheDesigns() {
+        org.eclipse.microprofile.config.Config config = org.eclipse.microprofile.config.ConfigProvider.getConfig();
+        assertEquals(16_777_216L, config.getValue("vcell.api.data.field-max-values", Long.class));
+        assertEquals(268_435_456L, config.getValue("vcell.api.data.inflight-bytes", Long.class));
+        assertEquals(67_108_864L, config.getValue("vcell.api.data.field-cache-bytes", Long.class));
+        assertEquals(Duration.ofMinutes(5), config.getValue("vcell.api.data.write-timeout", Duration.class));
+    }
+
     // ------------------------------------------------------------------ storage stand-ins
 
     /** Fails the test if touched: resolution must not read storage. */
