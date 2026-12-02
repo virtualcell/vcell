@@ -561,7 +561,7 @@ blocks step 9 and is brought to the lead architect with the numbers.
 | FM-13 | Field cache | a separate weighed cache (64 MB), functions included; DSI's block caching off in v2 | the shared `Cachetable` cannot hold fields over 62,500 values on v2's budget and evicts datasets for smaller ones (§1.1) | decided (default) |
 | FM-14 | Field `ETag` | per time's data file, not the dataset's `resultsVersion` | a live run changes `.log` at every save; earlier fields do not change | decided (default) |
 | FM-15 | Anonymous and guests | as DM-22 (on by default; prod off until D-20); guests gain D13 | the same results, the same rule; D-20 must weight field reads by cost | decided (default) |
-| FM-16 | Arrow dependency | `arrow-vector` + `arrow-memory-unsafe` (not `-netty`, which couples to Quarkus's Netty) in vcell-rest and vcell-apiclient; `--add-opens java.base/java.nio` in the rest image and the desktop launcher | Arrow Java needs it (style §2.5 rule 5); the facade falls back without it | decided (default) |
+| FM-16 | Arrow dependency | `arrow-vector` + `arrow-memory-unsafe` (not `-netty`, which couples to Quarkus's Netty) in vcell-rest and vcell-apiclient; `--add-opens java.base/java.nio` in the rest image and the desktop launcher. _Amended 2026-12-01 (review round 8): Arrow is declared by **vcell-api-mapping**, which holds the Arrow encoder both servers share (hosted viewer design §6.1), and so reaches vcell-rest and vcell-apiclient through it; vcell-rest keeps only a thin JAX-RS `MessageBodyWriter` adapter_ | Arrow Java needs it (style §2.5 rule 5); the facade falls back without it | decided (default) |
 | FM-17 | Feature groups | `data.mesh`, `data.field-values`, `data.particles` (area `data`) | the desktop switches each independently (DM-12) | decided (default) |
 
 ### 8.2 Open questions (no defensible default)
@@ -585,7 +585,7 @@ Each step is one PR. Sizes are rough, hand-written lines excluding generated cli
 | 6 | Field values | #7 with `subdomain`; tests of §7.2-7.3; `data.field-values` | ~600 |
 | 7 | Client functions | #8 and its limits; equivalence with the same `OutputContext` | ~300 |
 | 8 | Particles | #9; `data.particles` | ~300 |
-| 9 | Desktop | facade for D5, D13, D15 (§6.1), the desktop LRU, `--add-opens` in the launcher; `StageTimer` on `/field` and `/grid`; the live measurement of §7.4 recorded here; switch only within budget | ~600 |
+| 9 | Desktop | facade for D5, D13, D15 (§6.1), the desktop LRU (the launcher's `--add-opens` landed in step 2); `StageTimer` on `/field` and `/grid`; the live measurement of §7.4 recorded here; switch only within budget | ~600 |
 | 10 | Field data | #4-#7 under `{fd}`; `FieldDataWindowManager` through the facade | ~300 |
 | 11 | pyvcell (its repository) | `get_mesh`, `get_field`, pyarrow | ~250 |
 

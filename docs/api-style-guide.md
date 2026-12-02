@@ -151,7 +151,7 @@ and generated Java models are verbose, mutable and churn with generator upgrades
 | Module | Java package | Contents | May depend on |
 |---|---|---|---|
 | **`vcell-api-dto`** | `org.vcell.api.dto` (sub-packages per resource family) | Java records only: the request and response bodies of every `/api/v2` endpoint | Jackson and MicroProfile OpenAPI **annotations** only. No VCell module. |
-| **`vcell-api-mapping`** | `org.vcell.api.mapping` | Mappers between DTOs and VCell domain objects, in both directions | `vcell-api-dto` and the domain modules (vcell-core, …) |
+| **`vcell-api-mapping`** | `org.vcell.api.mapping` | Mappers between DTOs and VCell domain objects, in both directions; and the **wire encoders** every server of the API shares (the JSON settings `WireJson`, the Arrow stream encoder `ArrowStream`), so vcell-rest and the desktop's local viewer server write identical bytes ([`api-v2-hosted-viewer-design.md`](api-v2-hosted-viewer-design.md) §6.1). No JAX-RS: each server adapts an encoder to its own HTTP layer | `vcell-api-dto`, the domain modules (vcell-core, …), Jackson and Apache Arrow |
 
 Rules:
 
@@ -332,7 +332,9 @@ Spikes: `tools/api-spikes/java-client/` (now 20 checks), `tools/api-spikes/pytho
 4. **TypeScript client:** `Float64` is mapped (import mapping) onto a hand-written type
    `number | "NaN" | "Infinity" | "-Infinity"` with a `toNumber()` helper. _Verified in the pilot._
 5. **If Arrow is chosen:** Arrow Java needs `--add-opens=java.base/java.nio=ALL-UNNAMED` on the JVM
-   (server and desktop launcher).
+   (server and desktop launcher). _Arrow was chosen (field values design FM-1); the option is in the rest image's
+   `JAVA_DEFAULT_OPTS`, the install4j launchers, `vcell.sh`, the debug-bridge launcher, and the surefire configuration of
+   vcell-api-mapping and vcell-rest (field values design step 2)._
 6. **Byte order:** IEEE-754 fixes the bit layout of a value, not byte order, so the binary format must
    record it (§2.4): Arrow records it in the stream's schema (`endianness`), Zarr in the array's
    `dtype` (`<f8`). Servers write little-endian. Every platform VCell supports is little-endian; big-endian clients are still handled
@@ -407,10 +409,10 @@ because the desktop now compiles against those records.
 
 | Rule | Tool | Where it runs |
 |---|---|---|
-| §1.1 nouns not verbs; §1.2 no `GET` body; §1.3 discriminated `oneOf`, mode-flag review; §2.1 named DTO schemas; §3.1 documented 401/404; operationId casing | **Spectral** with `tools/spectral/vcell-api.spectral.yaml` | Fast lane, on `tools/openapi.yaml` |
+| §1.1 nouns not verbs; §1.2 no `GET` body; §1.3 discriminated `oneOf`, mode-flag review; §2.1 named DTO schemas; §2.4 an Arrow response also offers JSON and is declared `type: string, format: binary`; §3.1 documented 401/404; operationId casing | **Spectral** with `tools/spectral/vcell-api.spectral.yaml` | Fast lane, on `tools/openapi.yaml` |
 | D-15 compatibility (no silent breaking change, including when restyling existing endpoints) | **oasdiff**: PR spec vs master spec; a breaking change needs an explicit label | Fast lane |
 | §3.1.4 responses match the spec | **swagger-request-validator** (RestAssured filter) in the HTTP tests; **Schemathesis** (spec-driven generated requests) against a test deployment | Quarkus tests; nightly |
-| §2.1 `vcell-api-dto` has no domain dependency; resources return only DTOs; no records in vcell-rest; mappers only in `vcell-api-mapping` | **ArchUnit** tests, and **Maven Enforcer** `bannedDependencies` | Fast lane |
+| §2.1 `vcell-api-dto` has no domain dependency; resources return only DTOs; no records in vcell-rest; mappers and wire encoders only in `vcell-api-mapping`, which has no JAX-RS (`ArrowStreamTest` checks JAX-RS is not on its classpath; `ApiV2ArchitectureTest` that vcell-rest does not write Arrow streams itself) | **ArchUnit** tests, and **Maven Enforcer** `bannedDependencies` | Fast lane |
 | Java compatibility of `vcell-api-dto` for the desktop | **japicmp** (or Revapi) against the previous release | Fast lane |
 | SQL built by concatenation, reflective dispatch on caller input, other VCell-specific bans | **Semgrep** (VCell rules in the repo) and **SpotBugs + FindSecBugs**; **CodeQL** already runs | Fast lane (Semgrep), CI-full (SpotBugs) |
 | Compile-time bug patterns, nullness | **Error Prone** (+ **NullAway** in new modules) | build |
@@ -787,14 +789,20 @@ each cause maps to its own problem type and status.
   `validation-failed` (400), `not-authenticated` (401), `account-not-linked` (403), `forbidden` (403),
   `not-found` (404), `no-results` (404), `simulation-running` (409), `too-many-jobs` (409), `wrong-site` (409),
   `document-published` (409), `curation-transition` (409), `cursor-expired` (410), `precondition-failed` (412),
-  `request-too-large` (413), `internal-error` (500), `service-unavailable` (503).
+  `request-too-large` (413), `too-large` (413), `internal-error` (500), `service-unavailable` (503).
   The four Phase 5 types are defined in
   [`api-v2-run-control-design.md`](api-v2-run-control-design.md) §2.3 and
   [`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.2 (`wrong-site`); `no-results` (a
   readable simulation job with no results yet, distinct from `not-found`) in
   [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) §2.4 (DM-8); `document-published`,
   `curation-transition` (also an owner asking for `published`, which only a curator sets) and `precondition-failed`
-  (a stale `If-Match`) in [`api-v2-database-families-design.md`](api-v2-database-families-design.md) §2.4. Clients map a slug they do not know to `unknown` and fall back on the status.
+  (a stale `If-Match`) in [`api-v2-database-families-design.md`](api-v2-database-families-design.md) §2.4; `too-large`
+  in [`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md) §2.6. Clients map a slug they do not know to `unknown` and fall back on the status.
+- **Two `413` types, one rule:** `request-too-large` means the **request body** is too large (the framework's
+  `quarkus.http.limits.max-body-size`, or an endpoint's own body limit); `too-large` means the **response or the
+  computation** would be too large (the JSON form of a bulk array over its cap, whose detail names the Arrow media type;
+  any form over the hard limit, whose detail points to an export; §2.4 rule 4). A framework `413` is always
+  `request-too-large`.
 - **A `4xx` the framework produces with no catalogue type** (`405`, `406`, `415`, …) is answered as
   problems with `type: "about:blank"` (RFC 9457 §4.2.1) and the standard reason phrase as title, not
   given catalogue entries. So is a `404` for a path no endpoint matches (run-control P5-10): `not-found` means
