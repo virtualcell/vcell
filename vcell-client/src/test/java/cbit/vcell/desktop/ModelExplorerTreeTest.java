@@ -189,8 +189,28 @@ public class ModelExplorerTreeTest {
 	}
 
 	@Test
+	public void noFoldersOfOnesOwnWhenNotSignedIn() {
+		BioModelInfo mine = this.bioModel("Mine", ME, new GroupAccessNone(), VersionFlag.Current, null, 7, 1);
+		BioModelInfo uncurated = this.bioModel("Public", ANN, new GroupAccessAll(), VersionFlag.Current, null, 12, 1);
+
+		// the session's state decides, not the user's name: the same user, not signed in, has no folders of its own
+		DefaultMutableTreeNode notSignedIn = ModelExplorerTree.build(new ModelExplorerTree.Input(List.of(mine, uncurated), List.of(), ME, false,
+				"", SearchOptions.defaults(), null, NOW));
+		assertEquals(List.of(Section.PUBLIC, Section.TUTORIALS, Section.GEOMETRIES, Section.BIOMODELS_DATABASE), ModelExplorerTreeTest.sections(notSignedIn));
+		DefaultMutableTreeNode geometries = this.folder(notSignedIn, Section.GEOMETRIES);
+		assertEquals(1, geometries.getChildCount()); // public geometries only
+		assertEquals(Section.PUBLIC_GEOMETRIES, ((Folder) ((DefaultMutableTreeNode) geometries.getChildAt(0)).getUserObject()).getSection());
+
+		// the control: signed in, My Models and Shared With Me come back
+		DefaultMutableTreeNode signedIn = ModelExplorerTree.build(new ModelExplorerTree.Input(List.of(mine, uncurated), List.of(), ME, true,
+				"", SearchOptions.defaults(), null, NOW));
+		assertEquals(List.of(Section.MY_MODELS, Section.SHARED, Section.PUBLIC, Section.TUTORIALS, Section.GEOMETRIES, Section.BIOMODELS_DATABASE),
+				ModelExplorerTreeTest.sections(signedIn));
+	}
+
+	@Test
 	public void theBioModelsDatabaseSaysWhileItLoads() {
-		DefaultMutableTreeNode root = ModelExplorerTree.build(new ModelExplorerTree.Input(List.of(), List.of(), ME, "", SearchOptions.defaults(), null, NOW));
+		DefaultMutableTreeNode root = ModelExplorerTree.build(new ModelExplorerTree.Input(List.of(), List.of(), ME, true, "", SearchOptions.defaults(), null, NOW));
 		assertEquals("BioModels Database (loading...)", this.folder(root, Section.BIOMODELS_DATABASE).toString());
 	}
 
@@ -230,7 +250,7 @@ public class ModelExplorerTreeTest {
 		List<BioModelsNetModelInfo> database = List.of(new BioModelsNetModelInfo("BIOMD1", "Calcium model", "link", true),
 				new BioModelsNetModelInfo("BIOMD2", "Glycolysis", "link", true),
 				new BioModelsNetModelInfo("BIOMD3", "Calcium, unsupported", "link", false)); // VCell can't import it
-		return ModelExplorerTree.build(new ModelExplorerTree.Input(models, List.of(), ME, search, SearchOptions.defaults(), database, NOW));
+		return ModelExplorerTree.build(new ModelExplorerTree.Input(models, List.of(), ME, true, search, SearchOptions.defaults(), database, NOW));
 	}
 
 	private DefaultMutableTreeNode folder(DefaultMutableTreeNode parent, Section section) {

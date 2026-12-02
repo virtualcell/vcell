@@ -232,10 +232,30 @@ public class VCellApiClient implements AutoCloseable {
 			setPort(quarkusURL.getPort());
 			setBasePath(quarkusURL.getPath());
 			setScheme(quarkusURL.getProtocol());
+			// the generated default mapper's settings (unknown fields ignored, D-15), but reading text answers such
+			// as vcml_download's XML as text, which the generated mapper fails on: without it a session that is not
+			// signed in could not open a model
+			setObjectMapper(textReadingDefaultMapper());
 		}};
 		identify(apiClient);
 		signInWatch.watch(apiClient, false);
 		clientTooOldWatch.watch(apiClient);
+	}
+
+	/**
+	 * A mapper with the generated client's settings ({@code ApiClient.createDefaultObjectMapper}) that reads a
+	 * {@code String} or {@code File} answer as its raw content ({@link CustomObjectMapper}), as text answers such as
+	 * VCML need.
+	 */
+	static com.fasterxml.jackson.databind.ObjectMapper textReadingDefaultMapper() {
+		CustomObjectMapper mapper = new CustomObjectMapper();
+		mapper.setSerializationInclusion(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL);
+		mapper.configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+		mapper.configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_INVALID_SUBTYPE, false);
+		mapper.enable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_ENUMS_USING_TO_STRING);
+		mapper.enable(com.fasterxml.jackson.databind.DeserializationFeature.READ_ENUMS_USING_TO_STRING);
+		mapper.disable(com.fasterxml.jackson.databind.DeserializationFeature.ADJUST_DATES_TO_CONTEXT_TIME_ZONE);
+		return mapper;
 	}
 
 	/** The watch on this client's sign-in: the desktop sets its listener (prompt to sign in again). */

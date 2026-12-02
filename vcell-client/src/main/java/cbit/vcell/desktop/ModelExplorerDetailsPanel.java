@@ -602,7 +602,7 @@ public class ModelExplorerDetailsPanel extends JPanel {
 		titleRow.add(open, BorderLayout.EAST); // the model's Open: at the top of the diagram, which opening shows
 		section.add(titleRow, BorderLayout.NORTH);
 		String unavailable = this.modelLoader.unavailable();
-		if (null != unavailable) { // known not to load (a guest): say why, rather than trying and showing an error
+		if (null != unavailable) { // known not to load: say why, rather than trying and showing an error
 			JLabel warning = new JLabel("<html><div style='text-align:center'>" + unavailable + "</div></html>", SwingConstants.CENTER);
 			warning.setName("ModelExplorerReactionDiagramUnavailable");
 			warning.setForeground(VCellColors.getWarningForeground());

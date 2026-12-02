@@ -54,7 +54,6 @@ import cbit.vcell.solver.*;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.vcell.util.NumberUtils;
-import org.vcell.util.document.User;
 import org.vcell.util.gui.DefaultScrollTableActionManager;
 import org.vcell.util.gui.DefaultScrollTableCellRenderer;
 import org.vcell.util.gui.DialogUtils;
@@ -70,6 +69,7 @@ import cbit.vcell.client.desktop.biomodel.BioModelEditor;
 import cbit.vcell.client.desktop.biomodel.DocumentEditorSubPanel;
 import cbit.vcell.client.desktop.biomodel.IssueManager;
 import cbit.vcell.client.desktop.biomodel.SimulationConsolePanel;
+import cbit.vcell.client.server.SignInRequired;
 import cbit.vcell.client.server.UserPreferences;
 import cbit.vcell.client.task.AsynchClientTask;
 import cbit.vcell.client.task.ClientTaskDispatcher;
@@ -1294,8 +1294,8 @@ private void massConservationButtonAdjust() {
  * Comment
  */
 private void runSimulations() {
-	if(User.isGuest(getSimulationWorkspace().getLoggedInUser().getName())) {
-		DialogUtils.showErrorDialog(this, User.createGuestErrorMessage("runVCellServerSimulations"));
+	if(!getSimulationWorkspace().isSignedIn()) {
+		DialogUtils.showErrorDialog(this, SignInRequired.RUN_ON_SERVER);
 		return;
 	}
 	final ArrayList<Simulation> simList = new ArrayList<Simulation>();

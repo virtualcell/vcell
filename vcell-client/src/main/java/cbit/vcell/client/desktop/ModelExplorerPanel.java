@@ -505,7 +505,7 @@ public class ModelExplorerPanel extends JPanel {
 				List<VCDocumentInfo> models = new ArrayList<>(List.of(documentManager.getBioModelInfos()));
 				models.addAll(List.of(documentManager.getMathModelInfos()));
 				List<VCDocumentInfo> geometries = new ArrayList<>(List.of(documentManager.getGeometryInfos()));
-				return ModelExplorerTree.build(new ModelExplorerTree.Input(models, geometries, user, searchText, options, bioModelsDatabase, new Date()));
+				return ModelExplorerTree.build(new ModelExplorerTree.Input(models, geometries, user, documentManager.isSignedIn(), searchText, options, bioModelsDatabase, new Date()));
 			}
 
 			@Override
