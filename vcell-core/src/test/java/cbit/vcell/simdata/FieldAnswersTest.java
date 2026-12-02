@@ -58,14 +58,14 @@ public class FieldAnswersTest {
 		FieldAnswers.Fixture fd = fixture("fielddata_1004");
 		FieldAnswers.install(fd, a);
 		FieldAnswers.install(fd, b);
-		// rewrite b's field data with its last value of ch0 at t=0 one ulp away
+		// rewrite b's field data with an interior value of ch0 at t=0 one ulp away
 		Path userDir = b.resolve("primary").resolve(DataServerAnswers.OWNER.getName());
 		DataServerImpl server = FieldAnswers.newServer(b);
 		var id = FieldAnswers.identifier(fd, 0);
 		double[] v = server.getSimDataBlock(new OutputContext(new cbit.vcell.solver.AnnotatedFunction[0]), DataServerAnswers.OWNER, id, "ch0", 0.0).getData();
 		assertTrue(v.length > 10);
 		byte[] zip = Files.readAllBytes(userDir.resolve("SimID_1004_0_00.zip"));
-		Files.write(userDir.resolve("SimID_1004_0_00.zip"), nudge(zip, "SimID_1004_0_0000.sim", v[v.length - 1]));
+		Files.write(userDir.resolve("SimID_1004_0_00.zip"), nudge(zip, "SimID_1004_0_0000.sim", v[v.length / 2]));
 		assertNotEquals(FieldAnswers.record(fd, 0, a), FieldAnswers.record(fd, 0, b));
 	}
 

@@ -288,13 +288,13 @@ Nucleus | 0.0 | 3959 | 3015
 cytosol_ec_membrane | 0.0 | 6067 | 6053
 Nucleus_cytosol_membrane | 0.0 | 1765 | 1764
    wrote into storage: primary/schaff/SimID_1003_0_Nucleus.fvindex, primary/schaff/SimID_1003_0_Nucleus.visMesh, primary/schaff/SimID_1003_0_Nucleus.vtu, primary/schaff/SimID_1003_0_Nucleus_cytosol_membrane.fvindex, primary/schaff/SimID_1003_0_Nucleus_cytosol_membrane.visMesh, primary/schaff/SimID_1003_0_Nucleus_cytosol_membrane.vtu, primary/schaff/SimID_1003_0_cytosol.fvindex, primary/schaff/SimID_1003_0_cytosol.visMesh, primary/schaff/SimID_1003_0_cytosol.vtu, primary/schaff/SimID_1003_0_cytosol_ec_membrane.fvindex, primary/schaff/SimID_1003_0_cytosol_ec_membrane.visMesh, primary/schaff/SimID_1003_0_cytosol_ec_membrane.vtu, primary/schaff/SimID_1003_0_ec.fvindex, primary/schaff/SimID_1003_0_ec.visMesh, primary/schaff/SimID_1003_0_ec.vtu
-== D22 getVtuMeshData projectionZ (ec) @ 0.2
+== D22 getVtuMeshData projectionZ (ec) stored @ 0.2
 n=110800 nan=0 sorted sha256=46bfccc7443bcdaea5215bacb25bdf28812a21cfcf32f6370c135e896307a02f
-== D22 getVtuMeshData C_cyt (cytosol) @ 0.2
+== D22 getVtuMeshData C_cyt (cytosol) stored @ 0.2
 n=12210 nan=0 sorted sha256=ad1f5f34486ebc80c690aad563f47d48e554b96fe6699686d424c9fa5ef26089
-== D22 getVtuMeshData RanC_nuc (Nucleus) @ 0.2
+== D22 getVtuMeshData RanC_nuc (Nucleus) stored @ 0.2
 n=3015 nan=0 sorted sha256=3b6a76bc2dfc98cdef65d014bc5e4983b4f9049738e89c6fb46682de88b40e28
-== D22 getVtuMeshData s2 (cytosol_ec_membrane) @ 0.2
+== D22 getVtuMeshData s2 (cytosol_ec_membrane) stored @ 0.2
 n=6053 nan=0 sorted sha256=8ea0c2a6c064a26471928746d8be675e8445b563acd738236ac445d235580012
-== D22 getVtuMeshData projectionZ (Nucleus_cytosol_membrane) @ 0.2
+== D22 getVtuMeshData projectionZ (Nucleus_cytosol_membrane) stored @ 0.2
 ! DataAccessException: failed to retrieve VTK files: Index 6053 out of bounds for length 5041

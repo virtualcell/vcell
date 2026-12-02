@@ -124,5 +124,5 @@ regionId | (cell)  regionId | cell | VARIABLEDOMAIN_VOLUME | true | CellData | n
 1 domains (domain | time | points | cells)
 cell | 0.0 | 600 | 405
    wrote into storage: primary/schaff/SimID_1000_0_cell.fvindex, primary/schaff/SimID_1000_0_cell.visMesh, primary/schaff/SimID_1000_0_cell.vtu
-== D22 getVtuMeshData A (cell) @ 0.2
+== D22 getVtuMeshData A (cell) stored @ 0.2
 n=405 nan=0 sorted sha256=235bff81c252d22362ee127825d53a6cc73e12e5a8638e074d2be9d503304a15

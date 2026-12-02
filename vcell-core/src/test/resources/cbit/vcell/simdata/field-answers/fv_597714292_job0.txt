@@ -159,9 +159,9 @@ EC | 0.0 | 152 | 96
 Cyt | 0.0 | 156 | 129
 Cyt_EC_membrane | 0.0 | 52 | 0
    wrote into storage: primary/schaff/SimID_597714292_0_Cyt.fvindex, primary/schaff/SimID_597714292_0_Cyt.visMesh, primary/schaff/SimID_597714292_0_Cyt.vtu, primary/schaff/SimID_597714292_0_Cyt_EC_membrane.fvindex, primary/schaff/SimID_597714292_0_Cyt_EC_membrane.visMesh, primary/schaff/SimID_597714292_0_Cyt_EC_membrane.vtu, primary/schaff/SimID_597714292_0_EC.fvindex, primary/schaff/SimID_597714292_0_EC.visMesh, primary/schaff/SimID_597714292_0_EC.vtu
-== D22 getVtuMeshData vobj_EC0_size (EC) @ 2.0
+== D22 getVtuMeshData vobj_EC0_size (EC) function @ 2.0
 n=96 nan=0 sorted sha256=14da7146f940578ab73eb20ee82156bfbdcc8f7c130a7eb38b6cc7367172ada0
-== D22 getVtuMeshData Dex (Cyt) @ 2.0
+== D22 getVtuMeshData Dex (Cyt) stored @ 2.0
 n=129 nan=0 sorted sha256=6bcfb7f059f7b0806e5ee268166618a408eeca71bc19e0ce373282c1da8b56a2
-== D22 getVtuMeshData sobj_Cyt1_EC0_size (Cyt_EC_membrane) @ 2.0
+== D22 getVtuMeshData sobj_Cyt1_EC0_size (Cyt_EC_membrane) function @ 2.0
 n=52 nan=0 sorted sha256=1ced426d8defcfe0de4a2fb208488d4c084b830cd19f1f3cb81f5bdbcd3252ec

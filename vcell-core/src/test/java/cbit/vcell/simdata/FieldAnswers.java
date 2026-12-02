@@ -210,10 +210,18 @@ public final class FieldAnswers {
 			r.callWritingStorage("D21 getEmptyVtuMeshFiles (time index 0)", () -> vtuMeshes(vtuServer.getEmptyVtuMeshFiles(owner, id, 0)));
 			if (infos != null && times != null && times.length > 0) {
 				double last = times[times.length - 1];
-				Set<String> domainsDone = new TreeSet<>();
+				// per domain: the first non-mesh variable (often a function or a post-processing variable), and the first
+				// stored variable (no function expression: a state or post-processing variable) when that is a different one
+				Set<String> firstDone = new TreeSet<>();
+				Set<String> stateDone = new TreeSet<>();
 				for (VtuVarInfo info : infos) {
-					if (info.bMeshVariable || !domainsDone.add(String.valueOf(info.domainName))) continue;
-					r.callWritingStorage("D22 getVtuMeshData " + info.name + " (" + info.domainName + ") @ " + last,
+					if (info.bMeshVariable) continue;
+					String domain = String.valueOf(info.domainName);
+					boolean first = firstDone.add(domain);
+					boolean state = info.functionExpression == null && stateDone.add(domain);
+					if (!first && !state) continue;
+					r.callWritingStorage("D22 getVtuMeshData " + info.name + " (" + info.domainName + ")"
+									+ (info.functionExpression == null ? " stored" : " function") + " @ " + last,
 							() -> sortedValues(vtuServer.getVtuMeshData(owner, empty, id, info, last)));
 				}
 			}

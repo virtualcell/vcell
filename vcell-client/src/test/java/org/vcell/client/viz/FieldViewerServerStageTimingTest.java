@@ -86,9 +86,14 @@ public class FieldViewerServerStageTimingTest {
 			stop();
 		}
 
+		/** StageTimer's warn-level prefix for a request over {@link StageTimer#SLOW_MILLIS}; the debug line has none. */
+		static final String SLOW_PREFIX = "slow field viewer request: ";
+
 		@Override
 		public void append(LogEvent event) {
-			messages.add(event.getMessage().getFormattedMessage());
+			String m = event.getMessage().getFormattedMessage();
+			// a slow CI runner may cross the 5 s threshold: the same line then arrives at warn level with the prefix
+			messages.add(m.startsWith(SLOW_PREFIX) ? m.substring(SLOW_PREFIX.length()) : m);
 		}
 
 		String single(String prefix) {

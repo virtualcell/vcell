@@ -174,7 +174,7 @@ membraneIndex | (subdomain1.vol0_Membrane)  membraneIndex | subdomain1.vol0_Memb
 subdomain1.vol0 | 0.0 | 907 | 280
 subdomain1.vol0_Membrane | 0.0 | 446 | 888
    wrote into storage: primary/schaff/SimID_104116603_0_subdomain1.vol0.chomboindex, primary/schaff/SimID_104116603_0_subdomain1.vol0.vtu, primary/schaff/SimID_104116603_0_subdomain1.vol0_Membrane.chomboindex, primary/schaff/SimID_104116603_0_subdomain1.vol0_Membrane.vtu
-== D22 getVtuMeshData C_cyt (subdomain1.vol0) @ 1.0
+== D22 getVtuMeshData C_cyt (subdomain1.vol0) stored @ 1.0
 n=280 nan=0 sorted sha256=6bced05200d77486a097c678768768b7a266298fed882bd40bfefcbc739a68ee
-== D22 getVtuMeshData s2 (subdomain1.vol0_Membrane) @ 1.0
+== D22 getVtuMeshData s2 (subdomain1.vol0_Membrane) stored @ 1.0
 n=888 nan=0 sorted sha256=63bb6e964157b7ef9ca83568894a49252076c330961c934ce087bcd25927880b

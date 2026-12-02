@@ -229,9 +229,9 @@ subdomain0 | 0.0 | 7712 | 7392
 subdomain1 | 0.0 | 2928 | 2809
 subdomain0_subdomain1_membrane | 0.0 | 236 | 0
    wrote into storage: primary/schaff/SimID_1771409053_0_subdomain0.fvindex, primary/schaff/SimID_1771409053_0_subdomain0.visMesh, primary/schaff/SimID_1771409053_0_subdomain0.vtu, primary/schaff/SimID_1771409053_0_subdomain0_subdomain1_membrane.fvindex, primary/schaff/SimID_1771409053_0_subdomain0_subdomain1_membrane.visMesh, primary/schaff/SimID_1771409053_0_subdomain0_subdomain1_membrane.vtu, primary/schaff/SimID_1771409053_0_subdomain1.fvindex, primary/schaff/SimID_1771409053_0_subdomain1.visMesh, primary/schaff/SimID_1771409053_0_subdomain1.vtu
-== D22 getVtuMeshData vobj_subdomain00_size (subdomain0) @ 1.0
+== D22 getVtuMeshData vobj_subdomain00_size (subdomain0) function @ 1.0
 n=7392 nan=0 sorted sha256=7bc2c71517cf3d34593f8b23a554443fff5857166bbbac2171a242a162d8c3b0
-== D22 getVtuMeshData C_cyt (subdomain1) @ 1.0
+== D22 getVtuMeshData C_cyt (subdomain1) stored @ 1.0
 n=2809 nan=0 sorted sha256=8d164e771462e8cf1824dd2fe231c278936c52f43d67edd9bedf2e20f37c1f60
-== D22 getVtuMeshData s2 (subdomain0_subdomain1_membrane) @ 1.0
+== D22 getVtuMeshData s2 (subdomain0_subdomain1_membrane) stored @ 1.0
 n=236 nan=0 sorted sha256=7db7237b6d90804bfb6ed0835cec260800baf202d40becbeac137fb18fa0dafe
