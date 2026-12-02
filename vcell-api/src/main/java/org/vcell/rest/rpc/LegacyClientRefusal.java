@@ -17,9 +17,10 @@ import cbit.vcell.resource.PropertyLoader;
  * {@code getPreferences} right after connecting (8.1.9.03 {@code ClientServerManager.changeConnection}). When that call
  * answers HTTP 500 with a compressed, serialized exception as the body, the 8.1 client takes the exception's message
  * and shows "Server connection failed:" followed by that message, with no stack trace, and stays disconnected.
- * Master-line desktops never call this RPC: a signed-in session reads its preferences from {@code /api/v2} and a
- * guest's are local (#2387 AA-10). Refusing this one method therefore reaches only old desktops; every other RPC is
- * left alone.
+ * Current master-line desktops do not call this RPC: a signed-in session reads its preferences from {@code /api/v2}
+ * and a guest's are local (#2387 AA-10). Master-line builds before 8.3.5.02 still call it and send no
+ * {@code VCell-Client-Version} header, so they are refused like 8.1 (dev and stage installs only). Builds from
+ * 8.3.5.02 send the header and are exempt. Every other RPC is left alone.
  * <p>
  * <b>The setting.</b> {@link PropertyLoader#legacyClientRefusalMessage}, in a container
  * {@code VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE}. Unset or blank means off. The text is cleaned ({@link #clean}).

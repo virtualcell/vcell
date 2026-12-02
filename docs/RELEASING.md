@@ -302,7 +302,7 @@ server must end in one short message, not a wall of exception text. The mechanis
 
 - **`VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE`** (property `vcell.legacy.client.refusal.message`). When set and not
   blank, vcell-api answers the v0 RPC `getPreferences` with that message, which every 8.1 login calls right after
-  connecting. Every other RPC is unchanged, and master-line desktops never call this one. A desktop that sends
+  connecting. Every other RPC is unchanged. Current master-line desktops do not call this one; master-line builds before 8.3.5.02 still do and are refused like 8.1 (dev and stage installs only), while builds from 8.3.5.02 send `VCell-Client-Version` and are exempt. A desktop that sends
   `VCell-Client-Version` 8.3 or later is never refused. Unset or blank means off. The text is cut to 500 characters
   and control characters other than line breaks are dropped. Code: `org.vcell.rest.rpc.LegacyClientRefusal`.
 - **Where:** vcell-fluxcd `kustomize/config/<site>/api.env` (the `api-config` ConfigMap of the `api` deployment),
