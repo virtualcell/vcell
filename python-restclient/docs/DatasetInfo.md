@@ -14,6 +14,11 @@ Name | Type | Description | Notes
 **times** | **List[float]** | The saved times, ascending. Always finite numbers. | 
 **variables** | [**List[DatasetVariable]**](DatasetVariable.md) | The variables and the functions stored with the results, in the server&#39;s order. | 
 **outputs** | [**DatasetOutputs**](DatasetOutputs.md) |  | 
+**dimension** | **int** | Spatial results only: the spatial dimension, 1, 2 or 3; null for non-spatial results. | [optional] 
+**origin** | **List[float]** | Spatial results only: the origin of the domain, [x, y, z], in lengthUnit. | [optional] 
+**extent** | **List[float]** | Spatial results only: the extent of the domain, [x, y, z], in lengthUnit. | [optional] 
+**length_unit** | **str** | Spatial results only: the unit of lengths, always \&quot;um\&quot; (micrometres). | [optional] 
+**meshes** | [**List[MeshSummary]**](MeshSummary.md) | Spatial results only: the meshes the results are indexed by, each with the saved times it covers; empty while no time is saved. | [optional] 
 
 ## Example
 

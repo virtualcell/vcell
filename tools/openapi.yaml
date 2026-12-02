@@ -5748,6 +5748,44 @@ components:
           type: object
           allOf:
           - $ref: '#/components/schemas/DatasetOutputs'
+        dimension:
+          format: int32
+          description: "Spatial results only: the spatial dimension, 1, 2 or 3; null\
+            \ for non-spatial results."
+          type: integer
+          example: 2
+        origin:
+          description: "Spatial results only: the origin of the domain, [x, y, z],\
+            \ in lengthUnit."
+          type: array
+          items:
+            format: double
+            type: number
+          example:
+          - 0.0
+          - 0.0
+          - 0.0
+        extent:
+          description: "Spatial results only: the extent of the domain, [x, y, z],\
+            \ in lengthUnit."
+          type: array
+          items:
+            format: double
+            type: number
+          example:
+          - 10.0
+          - 10.0
+          - 1.0
+        lengthUnit:
+          description: "Spatial results only: the unit of lengths, always \"um\" (micrometres)."
+          type: string
+          example: um
+        meshes:
+          description: "Spatial results only: the meshes the results are indexed by,\
+            \ each with the saved times it covers; empty while no time is saved."
+          type: array
+          items:
+            $ref: '#/components/schemas/MeshSummary'
     DatasetOutputs:
       description: Which outputs of the dataset exist besides its variables. Their
         content is read elsewhere.
@@ -6471,6 +6509,48 @@ components:
         versionFlag:
           format: int32
           type: integer
+    MeshKind:
+      description: "The kind of mesh: 'cartesian' (a regular grid of volume elements\
+        \ with membrane elements between them: VCell's finite volume solvers and field\
+        \ data), 'moving-boundary' (a regular grid whose front moves; only the grid\
+        \ is described), or 'chombo' (the Chombo embedded boundary solver's grid).\
+        \ A client must accept values it does not know."
+      enum:
+      - cartesian
+      - moving-boundary
+      - chombo
+      type: string
+    MeshSummary:
+      description: One mesh of the dataset and the saved times whose values are indexed
+        by it.
+      required:
+      - meshId
+      - kind
+      - fromTimeIndex
+      - toTimeIndex
+      type: object
+      properties:
+        meshId:
+          description: "The mesh's id, opaque: name it as given."
+          type: string
+          example: "0"
+        kind:
+          description: The kind of mesh.
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/MeshKind'
+        fromTimeIndex:
+          format: int32
+          description: "The first saved time it covers, an index into the dataset's\
+            \ times."
+          type: integer
+          example: 0
+        toTimeIndex:
+          format: int32
+          description: "The last saved time it covers (inclusive), an index into the\
+            \ dataset's times."
+          type: integer
+          example: 100
     ModelType:
       enum:
       - BIOMODEL

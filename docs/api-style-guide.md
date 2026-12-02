@@ -584,10 +584,11 @@ Spectral enforces: an `@Tag` on every operation that is declared at the top leve
   `/api/v2/simulations/{simulationId}/runs`), or `documents` when they span the document families (`biomodels`,
   `mathmodels`, `geometries`, `images`, `field-data`). Groups of the `data` area are `data.<feature>`, where the feature
   names what the group serves (`data.dataset-info`: `/api/v2/data/simulations/…/info`). The names stay as served
-  (lead architect, 2026-12-01). _Listed by `/api/v2/capabilities` on master (2026-12-01):_ `users.preferences`,
-  `simulations.runs`, `documents.curation`, `documents.references`, `documents.geometries` and `data.dataset-info`
-  (8.3.7.03 on dev lists the first three; 8.3.7.04 carries the other three). The planned `documents.access` (database-families step 3) and `data.field-data-info` (dataset-metadata step 8)
-  follow the same pattern.
+  (lead architect, 2026-12-01). _Listed by `/api/v2/capabilities` on master (2026-12-02):_ `users.preferences`,
+  `simulations.runs`, `documents.curation`, `documents.references`, `documents.geometries`, `data.dataset-info` and
+  `documents.access` (8.3.7.03 on dev lists the first three; 8.3.7.04 adds the next three; 8.3.7.05 adds
+  `documents.access`). The planned `data.field-data-info` (dataset-metadata step 8) and `data.mesh`,
+  `data.field-values` and `data.particles` (field values and mesh design FM-17) follow the same pattern.
 
 ## 7. Observability
 

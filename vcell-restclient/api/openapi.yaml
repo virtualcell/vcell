@@ -6304,10 +6304,10 @@ components:
         \ other outputs exist."
       example:
         outputs: "{}"
-        dataSimulationId: "301234500"
-        times:
-        - 0.8008281904610115
-        - 0.8008281904610115
+        extent:
+        - 10.0
+        - 10.0
+        - 1.0
         variables:
         - expression: Ca_cyt * 2.0
           hidden: true
@@ -6327,11 +6327,30 @@ components:
           name: Ca_cyt
           functionOrigin: functionOrigin
           error: error
+        origin:
+        - 0.0
+        - 0.0
+        - 0.0
+        format: format
+        simulationId: "301234567"
+        dataSimulationId: "301234500"
+        times:
+        - 0.8008281904610115
+        - 0.8008281904610115
         resultsFinal: true
         jobIndex: 0
-        format: format
+        lengthUnit: um
         resultsVersion: 4f9c2a17e0b3d685
-        simulationId: "301234567"
+        dimension: 2
+        meshes:
+        - kind: kind
+          toTimeIndex: 100
+          fromTimeIndex: 0
+          meshId: "0"
+        - kind: kind
+          toTimeIndex: 100
+          fromTimeIndex: 0
+          meshId: "0"
       properties:
         simulationId:
           description: "The simulation as the request names it (for field data: the\
@@ -6382,6 +6401,44 @@ components:
           - $ref: '#/components/schemas/DatasetOutputs'
           description: Which other outputs exist.
           type: object
+        dimension:
+          description: "Spatial results only: the spatial dimension, 1, 2 or 3; null\
+            \ for non-spatial results."
+          example: 2
+          format: int32
+          type: integer
+        origin:
+          description: "Spatial results only: the origin of the domain, [x, y, z],\
+            \ in lengthUnit."
+          example:
+          - 0.0
+          - 0.0
+          - 0.0
+          items:
+            format: double
+            type: number
+          type: array
+        extent:
+          description: "Spatial results only: the extent of the domain, [x, y, z],\
+            \ in lengthUnit."
+          example:
+          - 10.0
+          - 10.0
+          - 1.0
+          items:
+            format: double
+            type: number
+          type: array
+        lengthUnit:
+          description: "Spatial results only: the unit of lengths, always \"um\" (micrometres)."
+          example: um
+          type: string
+        meshes:
+          description: "Spatial results only: the meshes the results are indexed by,\
+            \ each with the saved times it covers; empty while no time is saved."
+          items:
+            $ref: '#/components/schemas/MeshSummary'
+          type: array
       required:
       - dataSimulationId
       - format
@@ -7605,6 +7662,53 @@ components:
         versionFlag:
           format: int32
           type: integer
+      type: object
+    MeshKind:
+      description: "The kind of mesh: 'cartesian' (a regular grid of volume elements\
+        \ with membrane elements between them: VCell's finite volume solvers and field\
+        \ data), 'moving-boundary' (a regular grid whose front moves; only the grid\
+        \ is described), or 'chombo' (the Chombo embedded boundary solver's grid).\
+        \ A client must accept values it does not know."
+      enum:
+      - cartesian
+      - moving-boundary
+      - chombo
+      type: string
+    MeshSummary:
+      description: One mesh of the dataset and the saved times whose values are indexed
+        by it.
+      example:
+        kind: kind
+        toTimeIndex: 100
+        fromTimeIndex: 0
+        meshId: "0"
+      properties:
+        meshId:
+          description: "The mesh's id, opaque: name it as given."
+          example: "0"
+          type: string
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/MeshKind'
+          description: The kind of mesh.
+          type: string
+        fromTimeIndex:
+          description: "The first saved time it covers, an index into the dataset's\
+            \ times."
+          example: 0
+          format: int32
+          type: integer
+        toTimeIndex:
+          description: "The last saved time it covers (inclusive), an index into the\
+            \ dataset's times."
+          example: 100
+          format: int32
+          type: integer
+      required:
+      - fromTimeIndex
+      - kind
+      - meshId
+      - toTimeIndex
       type: object
     ModelType:
       enum:

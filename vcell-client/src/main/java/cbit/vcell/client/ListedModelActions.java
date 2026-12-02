@@ -117,7 +117,9 @@ public class ListedModelActions {
 		JMenuItem archive = ListedModelActions.item("Archive", () -> this.owner.getRequestManager().curateDocument(model, CurateSpec.ARCHIVE, this.owner));
 		ListedModelActions.enable(archive, owned && !archived && !published, owned ? "Already " + (published ? "published" : "archived") : notYours);
 		menu.add(archive);
-		JMenuItem publish = ListedModelActions.item("Publish", () -> this.owner.getRequestManager().curateDocument(model, CurateSpec.PUBLISH, this.owner));
+		// a curator publishes through the publication workflow; this explains the steps and opens it, and sends nothing
+		// to the server (docs/api-v2-database-families-design.md §4.1)
+		JMenuItem publish = ListedModelActions.item("Publish", () -> this.owner.getRequestManager().showPublicationWorkflow(model, this.owner));
 		ListedModelActions.enable(publish, owned, notYours);
 		menu.add(publish);
 		JMenuItem delete = ListedModelActions.item("Delete...", () -> this.owner.getRequestManager().deleteDocument(model, this.owner)); // asks first

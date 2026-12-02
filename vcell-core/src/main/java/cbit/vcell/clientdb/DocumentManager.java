@@ -29,6 +29,8 @@ import cbit.vcell.numericstest.TestSuiteNew;
 import cbit.vcell.numericstest.TestSuiteOP;
 import cbit.vcell.numericstest.TestSuiteOPResults;
 import cbit.vcell.parser.ExpressionException;
+import cbit.vcell.server.DocumentAccessSetting;
+import cbit.vcell.server.ReferencingDocuments;
 import cbit.vcell.server.SessionManager;
 import cbit.vcell.server.SimulationStatus;
 import cbit.vcell.solver.VCSimulationIdentifier;
@@ -168,6 +170,49 @@ public TestSuiteOPResults doTestSuiteOP(TestSuiteOP tsop) throws DataAccessExcep
  * @param key cbit.sql.KeyValue
  */
 ReferenceQueryResult findReferences(ReferenceQuerySpec sqs) throws DataAccessException;
+
+
+/**
+ * The saved document versions that use a geometry or a field data, as one flat list (what the "Models Using
+ * Geometry" and field-data references dialogs show; docs/api-v2-database-families-design.md §4.1): over /api/v2 when
+ * the server offers it, otherwise RPC's reference graph flattened by the same rule.
+ */
+ReferencingDocuments findReferencingDocuments(ReferenceQuerySpec rqs) throws DataAccessException;
+
+
+/**
+ * The access setting of a version, as the permissions dialog shows it when it opens. Over /api/v2 (the server offers
+ * {@code documents.access}) it is read from the server and carries the read's {@code ETag}; otherwise it is the
+ * version's summary as this session holds it, without a tag.
+ */
+DocumentAccessSetting getAccess(VersionInfo versionInfo) throws DataAccessException;
+
+
+/**
+ * True if {@link #replaceAccess} changes a version's access in one change over /api/v2 (the server offers
+ * {@code documents.access}); false means the users are changed one at a time over RPC, as the dialog always did.
+ * Asked when the dialog is accepted, since a reconnect can change it while the dialog is open.
+ */
+boolean replacesAccessInOneChange() throws DataAccessException;
+
+
+/**
+ * Replaces the access setting of a version with the one the permissions dialog shows when it is accepted
+ * (design §4.1, P4-22). Over /api/v2 it is one change, conditional on the tag of {@code read}, the setting the
+ * dialog was built from. A v2 change is never sent without that condition: when {@code read} has no tag (it came
+ * from this session's summary, or the answer lost its {@code ETag}), the access is read again first, and if it is no
+ * longer what the dialog was built from, nothing is sent ({@code CHANGED_ELSEWHERE}). Without {@code documents.access}
+ * the users to add and remove are changed one at a time over RPC, exactly as the dialog always did. Answers the
+ * version's new summary, which replaces the cached one.
+ *
+ * @param read      the setting the dialog was built from ({@link #getAccess})
+ * @param requested the setting the dialog shows when accepted
+ * @throws cbit.vcell.server.AccessChangeRefusedException the server refused the change and changed nothing (changed
+ *         elsewhere since the read, published, busy, or an invalid user list)
+ * @throws cbit.vcell.server.ChangedButNotRefreshedException the change was made, but the summary could not be read
+ *         again; the cached one is dropped
+ */
+VersionInfo replaceAccess(VersionInfo versionInfo, DocumentAccessSetting read, DocumentAccessSetting requested) throws DataAccessException;
 
 	public void generatePDF(BioModel biomodel, java.io.FileOutputStream fos) throws Exception;
 
