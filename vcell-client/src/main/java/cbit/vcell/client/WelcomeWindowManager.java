@@ -61,6 +61,12 @@ public class WelcomeWindowManager extends TopLevelWindowManager {
 		this.panel.showVersionMismatch(clientServerManager.getVersionMismatch());
 	}
 
+	/** Tests: the welcome window with no request manager behind it. */
+	WelcomeWindowManager() {
+		super(null);
+		this.panel = new WelcomePanel(this);
+	}
+
 	@Override
 	public Component getComponent() {
 		return this.panel;
@@ -114,14 +120,17 @@ public class WelcomeWindowManager extends TopLevelWindowManager {
 		ClientTaskDispatcher.dispatch(this.panel, hash, tasks, false);
 	}
 
-	/** Logs in through the browser, or as the guest user. */
-	public void logIn(boolean guest) {
-		((ClientRequestManager) this.getRequestManager()).logIn(this, guest);
+	/**
+	 * Signs in (or up) through the browser. From a session that is not signed in, the open models stay open (AA-11);
+	 * offline, it connects first.
+	 */
+	public void signIn() {
+		((ClientRequestManager) this.getRequestManager()).signIn(this);
 	}
 
-	/** Ends a guest session and signs up in the browser, logging in with the new account. */
-	public void signUp() {
-		((ClientRequestManager) this.getRequestManager()).signUpFromGuest(this);
+	/** Connects without signing in (anonymous-access design §4.2); offline if the server can't be reached. Not remembered. */
+	public void continueWithoutSigningIn() {
+		((ClientRequestManager) this.getRequestManager()).logIn(this, true);
 	}
 
 	public void logOut() {

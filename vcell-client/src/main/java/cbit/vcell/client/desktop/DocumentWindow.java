@@ -76,7 +76,8 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
     private JMenuItem ivjAbout_BoxMenuItem = null;
     private JMenuItem ivjManageUser = null;
     private JMenuItem loginMenuItem = null;
-    private JMenuItem loginAsGuestMenuItem = null;
+    /** In the status bar of a session that is not signed in, or offline: the way to sign in, always in view (AA-2). */
+    private JButton signInButton = null;
     private JMenuItem ivjLogoutUser = null;
     private JMenuItem ivjCloseMenuItem = null;
     private JMenuBar ivjDocumentWindowJMenuBar = null;
@@ -225,11 +226,8 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                         Desktop.getDesktop().browse(new URI("https://vcell-stage.cam.uchc.edu/profile"));
                     }
                 }
-                if (e.getSource() == DocumentWindow.this.getLoginItem()) {
-                    DocumentWindow.this.login(false);
-                }
-                if (e.getSource() == DocumentWindow.this.getLoginAsGuestItem()) {
-                    DocumentWindow.this.login(true);
+                if (e.getSource() == DocumentWindow.this.getLoginItem() || e.getSource() == DocumentWindow.this.getSignInButton()) {
+                    DocumentWindow.this.login();
                 }
                 if (e.getSource() == DocumentWindow.this.getPermissionsMenuItem()) {
                     DocumentWindow.this.getWindowManager().getRequestManager().accessPermissions(DocumentWindow.this, DocumentWindow.this.getWindowManager().getVCDocument());
@@ -415,20 +413,25 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
         if (this.loginMenuItem == null) {
             this.loginMenuItem = new javax.swing.JMenuItem();
             this.loginMenuItem.setName("LoginMenuItem");
-            this.loginMenuItem.setText("Login");
+            this.loginMenuItem.setText("Sign in...");
             this.loginMenuItem.setEnabled(false);
         }
         return this.loginMenuItem;
     }
 
-    private JMenuItem getLoginAsGuestItem() {
-        if (this.loginAsGuestMenuItem == null) {
-            this.loginAsGuestMenuItem = new javax.swing.JMenuItem();
-            this.loginAsGuestMenuItem.setName("LoginAsGuestMenuItem");
-            this.loginAsGuestMenuItem.setText("Login as Guest");
-            this.loginAsGuestMenuItem.setEnabled(false);
+    /**
+     * The status bar's sign-in control (docs/api-v2-anonymous-access-design.md §4.6): "Not signed in — Sign in" while
+     * connected without signing in, "Offline — Sign in" while not connected; gone once signed in. It starts the same
+     * sign-in as Account > Sign in..., which keeps the open models (AA-11).
+     */
+    JButton getSignInButton() {
+        if (this.signInButton == null) {
+            this.signInButton = new JButton(WelcomePanel.NOT_SIGNED_IN_SIGN_IN);
+            this.signInButton.setName("StatusBarSignIn");
+            this.signInButton.setToolTipText("Sign in to save models, run simulations on the VCell servers and see your own models");
+            this.signInButton.setVisible(false);
         }
-        return this.loginAsGuestMenuItem;
+        return this.signInButton;
     }
 
     private JMenuItem getManageUserMenuItem() {
@@ -1132,7 +1135,6 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 this.ivjServerMenu.setName("ServerMenu");
                 this.ivjServerMenu.setText("Account");
                 this.ivjServerMenu.add(this.getLoginItem());
-                this.ivjServerMenu.add(this.getLoginAsGuestItem());
                 this.ivjServerMenu.add(this.getLogOutMenuItem());
                 this.ivjServerMenu.add(this.getManageUserMenuItem());
                 this.ivjServerMenu.add(this.getChange_ProxyMenuItem());
@@ -1234,6 +1236,13 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 gbc.fill = GridBagConstraints.VERTICAL;
                 gbc.insets = new Insets(4, 4, 4, 4);
                 this.ivjStatusBarPane.add(this.getJProgressBarConnection(), gbc);
+
+                gridx++;
+                gbc = new GridBagConstraints();
+                gbc.gridx = gridx;
+                gbc.gridy = 0;
+                gbc.insets = new Insets(2, 2, 2, 2);
+                this.ivjStatusBarPane.add(this.getSignInButton(), gbc);
 
                 gridx++;
                 gbc = new GridBagConstraints();
@@ -1527,7 +1536,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
         this.getLogOutMenuItem().addActionListener(this.ivjEventHandler);
         this.getReconnectUserMenuItem().addActionListener(this.ivjEventHandler);
         this.getLoginItem().addActionListener(this.ivjEventHandler);
-        this.getLoginAsGuestItem().addActionListener(this.ivjEventHandler);
+        this.getSignInButton().addActionListener(this.ivjEventHandler);
 //	getImageJServiceMenuItem().addActionListener(ivjEventHandler);
         this.getJMenuItemRevert().addActionListener(this.ivjEventHandler);
         this.getJMenuItemCompare().addActionListener(this.ivjEventHandler);
@@ -1642,7 +1651,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
         }
     }
 
-    private void login(boolean asGuest) {
+    private void login() {
         Hashtable<String, Object> hash = new Hashtable();
         VCellConnectionFactory vcellConnectionFactory = VCellClientMain.injector.getInstance(VCellConnectionFactory.class);
 
@@ -1664,9 +1673,8 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
             pathPrefix = "";
         }
 
-        ClientLogin.LoginOptions loginType = asGuest ?
-                ClientLogin.LoginOptions.GUEST_LOGIN : ClientLogin.LoginOptions.STANDARD_LOGIN;
-        AsynchClientTask task1a = ClientLogin.popupLogin(loginType);
+        // signs in, keeping this and every other open window and its models (AA-11)
+        AsynchClientTask task1a = ClientLogin.popupLogin(ClientLogin.LoginOptions.STANDARD_LOGIN);
         AsynchClientTask task1b = ClientLogin.loginWithAuth0(((RemoteProxyVCellConnectionFactory)vcellConnectionFactory).getAuth0ConnectionUtils());
         AsynchClientTask task2 = ClientLogin.connectToServer(((RemoteProxyVCellConnectionFactory)vcellConnectionFactory).getAuth0ConnectionUtils(),
                 ClientServerInfo.createRemoteServerInfo(host, Integer.parseInt(port), pathPrefix, null));
@@ -1813,7 +1821,8 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 this.getJProgressBarConnection().setValue(0);
                 this.getManageUserMenuItem().setEnabled(false);
                 this.getLoginItem().setEnabled(true);
-                this.getLoginAsGuestItem().setEnabled(true);
+                this.getSignInButton().setText(WelcomePanel.OFFLINE_SIGN_IN);
+                this.getSignInButton().setVisible(true);
                 this.getLogOutMenuItem().setEnabled(false);
                 this.getReconnectUserMenuItem().setEnabled(false);
                 this.getViewJobsMenuItem().setEnabled(false);
@@ -1843,7 +1852,8 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 this.getJProgressBarConnection().setValue(100);
                 this.getManageUserMenuItem().setEnabled(signedIn);
                 this.getLoginItem().setEnabled(!signedIn);
-                this.getLoginAsGuestItem().setEnabled(false);
+                this.getSignInButton().setText(WelcomePanel.NOT_SIGNED_IN_SIGN_IN);
+                this.getSignInButton().setVisible(!signedIn);
                 this.getLogOutMenuItem().setEnabled(true);
                 this.getReconnectUserMenuItem().setEnabled(true);
                 this.getViewJobsMenuItem().setEnabled(signedIn);
@@ -1880,7 +1890,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 this.getJProgressBarConnection().setValue(0);
                 this.getManageUserMenuItem().setEnabled(false);
                 this.getLoginItem().setEnabled(false);
-                this.getLoginAsGuestItem().setEnabled(false);
+                this.getSignInButton().setVisible(false);
                 this.getLogOutMenuItem().setEnabled(false);
                 this.getReconnectUserMenuItem().setEnabled(false);
                 this.enableOpenMenuItems(false);
@@ -1905,7 +1915,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 this.getJProgressBarConnection().setValue(0);
                 this.getManageUserMenuItem().setEnabled(false);
                 this.getLoginItem().setEnabled(false);
-                this.getLoginAsGuestItem().setEnabled(false);
+                this.getSignInButton().setVisible(false);
                 this.getLogOutMenuItem().setEnabled(false);
                 this.getReconnectUserMenuItem().setEnabled(true);
                 this.enableOpenMenuItems(false);

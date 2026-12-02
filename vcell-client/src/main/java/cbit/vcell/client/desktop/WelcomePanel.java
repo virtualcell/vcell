@@ -28,9 +28,11 @@ import javax.swing.event.PopupMenuListener;
 import java.awt.*;
 
 /**
- * What the welcome window shows. Before the user picks how to log in (or not to): VCell's logo and a welcome, centered,
- * with a prompt and the ways to log in under them, and any version mismatch below those. After: the logo at the left,
- * beside it who is logged in (with a button to log out, or to go back to the ways to log in), and at the right buttons
+ * What the welcome window shows. Before the user picks whether to sign in: VCell's logo and a welcome, centered, with a
+ * prompt and the two choices under them ("Sign in / Sign up", the default, and "Continue without signing in"), and any
+ * version mismatch below those. Not signing in is never remembered: every launch without a saved login asks again
+ * (docs/api-v2-anonymous-access-design.md §4.6, AA-2). After: the logo at the left, beside it who is signed in (with a
+ * button to log out) or, not signed in or offline, a button to sign in that stays in view, and at the right buttons
  * for new models; any version mismatch below those; whether the window stays open after a model opens; and, once
  * logged in, tabs of the models the user saved most recently and of the databases' models. VCell's version is in the
  * window's title.
@@ -82,13 +84,10 @@ public class WelcomePanel extends JPanel {
 			return super.getPreferredSize();
 		}
 	};
-	private final JButton logInButton = new JButton("Log In / Sign Up");
-	private final JButton guestButton = new JButton("Try as Guest");
-	private final JButton notNowButton = new JButton("Use Offline");
+	private final JButton logInButton = new JButton(SIGN_IN_SIGN_UP);
+	private final JButton continueButton = new JButton(CONTINUE_WITHOUT_SIGNING_IN);
 	private final JLabel accountStatus = new JLabel();
-	private final JButton accountButton = new JButton(); // Log Out; Go Back, to the login choices, for a guest or offline
-	private final JButton signUpButton = new JButton("Sign Up"); // for a guest
-	private final Component signUpGap = Box.createHorizontalStrut(6);
+	private final JButton accountButton = new JButton(); // Log Out; or, not signed in or offline, the way to sign in
 	private final HelpButton accountHelp = new HelpButton("WelcomeAccountHelp", "logging in"); // beside the heading, or who is logged in
 	private final JPanel headingRow = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0)); // over the login choices: a prompt to pick one
 	private final JPanel statusRow = new JPanel(new FlowLayout(FlowLayout.TRAILING, 0, 0)); // who is logged in
@@ -96,8 +95,8 @@ public class WelcomePanel extends JPanel {
 	private DocumentManager documentManager = null;
 	private int state = ConnectionStatus.NOT_CONNECTED;
 	private boolean loggedOut = true; // not connected, or a login that failed to connect
-	private boolean guest = false; // logged in as the guest user
-	private boolean loginOptionsDismissed = false; // "Use Offline": a "Go Back" button in their place
+	private boolean notSignedIn = false; // connected without signing in
+	private boolean loginOptionsDismissed = false; // "Continue without signing in" chosen: offline, if the server can't be reached
 	private final CautionIcon caution = new CautionIcon();
 	private final JLabel versionNotice = new JLabel("Version mismatch", this.caution, SwingConstants.LEADING);
 	private final HelpButton versionHelp = new HelpButton("WelcomeVersionHelp", "the version mismatch");
@@ -113,6 +112,15 @@ public class WelcomePanel extends JPanel {
 	private int fittedWidth = -1; // the window's width as last fitted here: a different one, its user gave it
 	private Boolean arrangedForChoosing = null; // how the header is laid out: for the login choices, or after them
 	private Timer cautionPulse = null;
+
+	/** The welcome window's primary choice, focused by default (anonymous-access design §4.4). */
+	public static final String SIGN_IN_SIGN_UP = "Sign in / Sign up";
+	/** Its secondary choice: connects without signing in, and is not remembered (AA-1, AA-2). */
+	public static final String CONTINUE_WITHOUT_SIGNING_IN = "Continue without signing in";
+	/** The control, always in view, of a session that is not signed in (§4.6). */
+	public static final String NOT_SIGNED_IN_SIGN_IN = "Not signed in — Sign in";
+	/** The same, offline: retries the connection, then signs in. */
+	public static final String OFFLINE_SIGN_IN = "Offline — Sign in";
 
 	public WelcomePanel(WelcomeWindowManager manager) {
 		super(new BorderLayout(0, 14));
@@ -198,8 +206,9 @@ public class WelcomePanel extends JPanel {
 	/** Who is logged in, and their recent models; called as the connection changes, and on every status update. */
 	public void updateConnectionStatus(ConnectionStatus status, DocumentManager documentManager) {
 		int state = null == status ? ConnectionStatus.NOT_CONNECTED : status.getStatus();
-		// logging out offers the ways to log in again, even if they were put away before
-		if (ConnectionStatus.NOT_CONNECTED == state && ConnectionStatus.NOT_CONNECTED != this.state) this.loginOptionsDismissed = false;
+		// logging out offers the choices again, even if they were put away before; a connection that failed to start
+		// (offline, after "Continue without signing in") does not
+		if (ConnectionStatus.NOT_CONNECTED == state && ConnectionStatus.CONNECTED == this.state) this.loginOptionsDismissed = false;
 		this.state = state;
 		// Logged in, the models stay through a dropped connection and the reconnecting after it (no shrinking and
 		// growing as the connection comes and goes); they go only on logging out
@@ -207,21 +216,23 @@ public class WelcomePanel extends JPanel {
 		// not signed in: the session's state, never the user's name (anonymous-access design §4.1)
 		boolean signedIn = ConnectionStatus.CONNECTED == state && null != documentManager && documentManager.isSignedIn();
 		this.accountStatus.setText(switch (state) {
-			case ConnectionStatus.CONNECTED -> !signedIn ? "Logged in as a guest" : "Logged in as " + status.getUserName();
-			case ConnectionStatus.INITIALIZING -> reconnecting ? "Reconnecting..." : "Logging in...";
+			case ConnectionStatus.CONNECTED -> !signedIn ? "Not signed in" : "Signed in as " + status.getUserName();
+			case ConnectionStatus.INITIALIZING -> reconnecting ? "Reconnecting..." : "Connecting...";
 			case ConnectionStatus.DISCONNECTED -> "Disconnected from the VCell server";
-			default -> "Not logged in";
+			default -> "Offline";
 		});
-		// a login that failed to connect offers the ways to log in again, to try once more
+		// a login that failed to connect offers the choices again, to try once more
 		this.loggedOut = ConnectionStatus.NOT_CONNECTED == state || ConnectionStatus.DISCONNECTED == state && !reconnecting;
-		if (ConnectionStatus.CONNECTED == state) this.guest = !signedIn; // and while reconnecting
-		if (this.loggedOut) this.guest = false;
-		this.accountButton.setText(this.loggedOut || this.guest ? "Go Back" : "Log Out");
+		if (ConnectionStatus.CONNECTED == state) this.notSignedIn = !signedIn; // and while reconnecting
+		if (this.loggedOut) this.notSignedIn = false;
+		// not signed in, or offline: the way to sign in, in view for as long as that lasts; it says why itself
+		boolean signInShown = this.loggedOut || this.notSignedIn;
+		this.accountButton.setText(this.loggedOut ? OFFLINE_SIGN_IN : this.notSignedIn ? NOT_SIGNED_IN_SIGN_IN : "Log Out");
+		this.accountStatus.setVisible(!signInShown);
 		this.accountButton.setEnabled(ConnectionStatus.INITIALIZING != state);
 		this.showLoading(ConnectionStatus.INITIALIZING == state);
-		this.signUpButton.setVisible(this.guest && !this.loggedOut);
-		this.signUpGap.setVisible(this.signUpButton.isVisible());
 		this.showAccountCard(this.loggedOut && !this.loginOptionsDismissed ? LOGIN_OPTIONS : ACCOUNT_STATUS);
+		this.suggestNextStep(); // the sign-in control comes and goes with the card unchanged
 		DocumentManager current = ConnectionStatus.CONNECTED == state ? documentManager : reconnecting ? this.documentManager : null;
 		if (current != this.documentManager) { // status updates come often; only a new login changes the lists
 			this.documentManager = current;
@@ -247,13 +258,13 @@ public class WelcomePanel extends JPanel {
 		else this.loadingWheelTurns.stop();
 	}
 
-	// On logging in: Recent Models, but not for a guest (guests can't save models); and the tab to start at, the
-	// database's models if there are no recent ones (a guest, or a new user)
+	// On connecting: Recent Models, but not when not signed in (no models of one's own); and the tab to start at, the
+	// database's models if there are no recent ones (not signed in, or a new user)
 	private void chooseModelTabs() {
 		int recentIndex = this.modelTabs.indexOfComponent(this.recentModels);
-		if (this.guest && recentIndex >= 0) this.modelTabs.removeTabAt(recentIndex);
-		if (!this.guest && recentIndex < 0) this.modelTabs.insertTab("Recent Models", null, this.recentModels, null, 0);
-		this.modelTabs.setSelectedComponent(this.guest || !this.recentModels.hasModels() ? this.databaseModels : this.recentModels);
+		if (this.notSignedIn && recentIndex >= 0) this.modelTabs.removeTabAt(recentIndex);
+		if (!this.notSignedIn && recentIndex < 0) this.modelTabs.insertTab("Recent Models", null, this.recentModels, null, 0);
+		this.modelTabs.setSelectedComponent(this.notSignedIn || !this.recentModels.hasModels() ? this.databaseModels : this.recentModels);
 		this.searchField.setText(""); // a new login starts with every model
 		this.searchOptions.reset();
 		this.showSearchOptions(false);
@@ -410,41 +421,36 @@ public class WelcomePanel extends JPanel {
 		}
 	}
 
-	// The ways to log in when no one is; otherwise who is, with a button to log out
+	// The two choices when no one is signed in; otherwise who is, with a button to log out, or the way to sign in
 	private JComponent createAccount() {
 		this.logInButton.setName("WelcomeLogIn");
-		this.guestButton.setName("WelcomeGuest");
-		this.notNowButton.setName("WelcomeNotNow");
-		this.logInButton.addActionListener(e -> this.manager.logIn(false));
-		this.guestButton.addActionListener(e -> this.manager.logIn(true));
-		this.notNowButton.addActionListener(e -> {
+		this.continueButton.setName("WelcomeContinue");
+		this.logInButton.addActionListener(e -> this.manager.signIn());
+		this.continueButton.addActionListener(e -> {
+			// connects without signing in (offline, if the server can't be reached); never remembered (AA-2)
 			this.loginOptionsDismissed = true;
 			this.showAccountCard(ACCOUNT_STATUS);
+			this.manager.continueWithoutSigningIn();
 		});
 		// side by side beside the logo; a version mismatch goes below them, rather than beside
-		JPanel options = new JPanel(new GridLayout(1, 3, 6, 0)); // each as wide as the widest, centered under the welcome
+		JPanel options = new JPanel(new GridLayout(1, 2, 6, 0)); // each as wide as the widest, centered under the welcome
 		options.setOpaque(false);
 		options.add(this.logInButton);
-		options.add(this.guestButton);
-		options.add(this.notNowButton);
+		options.add(this.continueButton);
 
 		this.accountStatus.setName("WelcomeAccountStatus");
 		this.accountButton.setName("WelcomeAccountButton");
 		this.accountButton.addActionListener(e -> {
-			if (!this.loggedOut) {
-				this.manager.logOut(); // a guest's Go Back too: ending the guest session brings back the login choices
-			} else { // offline: bring back the login choices
-				this.loginOptionsDismissed = false;
-				this.showAccountCard(LOGIN_OPTIONS);
+			if (this.loggedOut || this.notSignedIn) {
+				this.manager.signIn(); // keeps any open models (AA-11); offline, it connects first
+			} else {
+				this.manager.logOut();
 			}
 		});
-		this.signUpButton.setName("WelcomeSignUp");
-		this.signUpButton.addActionListener(e -> this.manager.signUp());
-		this.signUpButton.setVisible(false);
-		this.signUpGap.setVisible(false);
-		// who is logged in (with what logging in does, on a help icon beside it), and the buttons below, their own
-		// widths, all at the right
-		this.accountHelp.setExplanation("<html>You stay logged in, even when VCell restarts, until you log out.</html>");
+		// who is signed in (with what signing in does, on a help icon beside it), and the button below, its own width,
+		// all at the right
+		this.accountHelp.setExplanation("<html>Once signed in, you stay signed in, even when VCell restarts, until you log out.<br>"
+				+ "Continuing without signing in is not remembered: VCell asks again at its next start.</html>");
 		this.accountHelp.setPage(HelpIds.LOGIN);
 		this.accountHelp.setLeadingGap(6);
 		this.versionHelp.setLeadingGap(6);
@@ -456,8 +462,6 @@ public class WelcomePanel extends JPanel {
 		accountButtonHolder.setOpaque(false);
 		accountButtonHolder.add(Box.createHorizontalGlue());
 		accountButtonHolder.add(this.accountButton);
-		accountButtonHolder.add(this.signUpGap);
-		accountButtonHolder.add(this.signUpButton);
 		JPanel status = new JPanel(new BorderLayout(0, 4));
 		status.setOpaque(false);
 		status.add(this.statusRow, BorderLayout.NORTH);
@@ -471,7 +475,7 @@ public class WelcomePanel extends JPanel {
 		this.account.add(centeredOptions, LOGIN_OPTIONS);
 		this.account.add(status, ACCOUNT_STATUS);
 		this.headingRow.setOpaque(false);
-		this.headingRow.add(WelcomePanel.heading("Please select a login option"));
+		this.headingRow.add(WelcomePanel.heading("Sign in, or continue without signing in"));
 		JPanel section = new JPanel(new BorderLayout(0, 6));
 		section.setOpaque(false);
 		section.add(this.headingRow, BorderLayout.NORTH);
@@ -524,11 +528,12 @@ public class WelcomePanel extends JPanel {
 	}
 
 	// The button the user is most likely after, as the window's default (drawn by the theme as the one to press, and
-	// pressed by Enter): logging in or signing up, while choosing; signing up, for a guest; none, otherwise
+	// pressed by Enter): signing in or up, while choosing; signing in, when not signed in or offline; none, otherwise
 	private void suggestNextStep() {
 		JRootPane rootPane = SwingUtilities.getRootPane(this);
 		if (null == rootPane) return; // not in its window yet: addNotify() sets it then
-		JButton suggested = LOGIN_OPTIONS.equals(this.accountCard) ? this.logInButton : this.signUpButton.isVisible() ? this.signUpButton : null;
+		JButton suggested = LOGIN_OPTIONS.equals(this.accountCard) ? this.logInButton
+				: this.loggedOut || this.notSignedIn ? this.accountButton : null;
 		if (rootPane.getDefaultButton() != suggested) rootPane.setDefaultButton(suggested);
 	}
 
