@@ -1,0 +1,141 @@
+package org.vcell.api.messaging;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.vcell.api.client.VCellApiClient;
+import org.vcell.util.document.KeyValue;
+import org.vcell.util.document.ReferenceQuerySpec;
+import org.vcell.util.document.VersionableType;
+
+import cbit.vcell.server.AccessChangeRefusedException;
+import cbit.vcell.server.DocumentAccessSetting;
+import cbit.vcell.server.ReferencingDocuments;
+
+/**
+ * The facade over the generated client ({@link DocumentsClient#of}) against a stub HTTP server: the paths it calls,
+ * that the {@code ETag} header is read and sent back as {@code If-Match}, that the reference cursor goes back as the
+ * {@code cursor} query parameter, and that a problem body reaches the facade's mapping. The behaviour itself is tested
+ * in {@link DocumentFamiliesV2FacadeTest}.
+ */
+@Tag("Fast")
+public class DocumentFamiliesV2FacadeHttpTest {
+
+    private HttpServer server;
+    /** "METHOD path?query [If-Match]" per request. */
+    private final List<String> requests = new CopyOnWriteArrayList<>();
+    private final DocumentFamiliesV2FacadeTest.FakeLegacy rpc = new DocumentFamiliesV2FacadeTest.FakeLegacy();
+
+    private static final String CAPABILITIES = "{\"serverVersion\":\"v\",\"areas\":[\"core\"],\"featureGroups\":"
+            + "[\"documents.access\",\"documents.curation\",\"documents.geometries\",\"documents.references\"]}";
+    private static final String TAG = "\"0123456789abcdef0123456789abcdef\"";
+
+    /** Answers each "METHOD path[?query]" with {status, body[, etag]}; anything else is 404. */
+    private DocumentFamiliesV2Facade facade(Map<String, Object[]> answers) throws Exception {
+        server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        server.createContext("/", exchange -> {
+            String query = exchange.getRequestURI().getRawQuery();
+            String key = exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath() + (query == null ? "" : "?" + query);
+            String ifMatch = exchange.getRequestHeaders().getFirst("If-Match");
+            requests.add(key + (ifMatch == null ? "" : " If-Match=" + ifMatch));
+            exchange.getRequestBody().readAllBytes();
+            Object[] answer = answers.getOrDefault(key, new Object[]{404,
+                    "{\"type\":\"about:blank\",\"title\":\"Not Found\",\"status\":404}"});
+            int status = (Integer) answer[0];
+            byte[] bytes = ((String) answer[1]).getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", status < 400 ? "application/json" : "application/problem+json");
+            if (answer.length > 2) {
+                exchange.getResponseHeaders().add("ETag", (String) answer[2]);
+            }
+            exchange.sendResponseHeaders(status, bytes.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(bytes);
+            }
+            exchange.close();
+        });
+        server.start();
+        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
+        apiClient.createDefaultQuarkusClient(true);
+        return new DocumentFamiliesV2Facade(rpc, DocumentsClient.of(apiClient), () -> null);
+    }
+
+    @AfterEach
+    public void stop() {
+        if (server != null) {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    public void theETagOfTheReadGoesBackAsIfMatch() throws Exception {
+        DocumentFamiliesV2Facade f = facade(Map.of(
+                "GET /api/v2/capabilities", new Object[]{200, CAPABILITIES},
+                "GET /api/v2/biomodels/201/access", new Object[]{200,
+                        "{\"visibility\":\"shared\",\"sharedWith\":[{\"userId\":\"17\",\"userName\":\"asmith\"}]}", TAG},
+                "PUT /api/v2/biomodels/201/access", new Object[]{200, "{\"visibility\":\"public\",\"sharedWith\":[]}", "\"t2\""}));
+        DocumentAccessSetting read = f.getDocumentAccess(VersionableType.BioModelMetaData, new KeyValue("201"));
+        assertEquals(TAG, read.eTag());
+        assertEquals(List.of("asmith"), read.memberNames());
+        f.replaceDocumentAccess(VersionableType.BioModelMetaData, new KeyValue("201"), DocumentAccessSetting.publicAccess().withETag(read.eTag()));
+        assertEquals(List.of("GET /api/v2/capabilities", "GET /api/v2/biomodels/201/access",
+                "PUT /api/v2/biomodels/201/access If-Match=" + TAG), requests);
+        assertEquals(List.of("readSummary 201"), rpc.calls);
+    }
+
+    @Test
+    public void aPreconditionFailedBodyReachesTheMapping() throws Exception {
+        DocumentFamiliesV2Facade f = facade(Map.of(
+                "GET /api/v2/capabilities", new Object[]{200, CAPABILITIES},
+                "PUT /api/v2/images/88/access", new Object[]{412,
+                        "{\"type\":\"/api/problems/precondition-failed\",\"title\":\"t\",\"status\":412}"}));
+        AccessChangeRefusedException e = assertThrows(AccessChangeRefusedException.class, () -> f.replaceDocumentAccess(
+                VersionableType.VCImage, new KeyValue("88"), DocumentAccessSetting.privateAccess().withETag(TAG)));
+        assertEquals(AccessChangeRefusedException.Reason.CHANGED_ELSEWHERE, e.reason());
+        assertTrue(requests.contains("PUT /api/v2/images/88/access If-Match=" + TAG), requests.toString());
+    }
+
+    @Test
+    public void referencePagesAreReadWithTheirCursor() throws Exception {
+        DocumentFamiliesV2Facade f = facade(Map.of(
+                "GET /api/v2/capabilities", new Object[]{200, CAPABILITIES},
+                "GET /api/v2/geometries/500/referencing-documents?limit=500", new Object[]{200,
+                        "{\"items\":[{\"kind\":\"mathmodel\",\"documentId\":\"300\",\"name\":\"Diffusion\",\"ownerName\":\"jdoe\","
+                                + "\"savedAt\":\"2026-04-01T04:30:00-04:00\"}],\"nextCursor\":\"abc\",\"unreadableCount\":1}"},
+                "GET /api/v2/geometries/500/referencing-documents?cursor=abc&limit=500", new Object[]{200,
+                        "{\"items\":[{\"kind\":\"biomodel\",\"documentId\":\"210\",\"name\":\"Calcium wave\",\"ownerName\":\"jdoe\","
+                                + "\"savedAt\":\"2026-03-01T07:00:00-05:00\",\"applicationName\":\"3D spatial\"}],\"unreadableCount\":2}"}));
+        ReferencingDocuments refs = f.listReferencingDocuments(new ReferenceQuerySpec(VersionableType.Geometry, new KeyValue("500")));
+        assertEquals(List.of("300", "210"), refs.rows().stream().map(r -> r.documentKey().toString()).toList());
+        assertEquals(3, refs.unreadableCount());
+        assertEquals(java.time.Instant.parse("2026-04-01T08:30:00Z"), refs.rows().get(0).savedAt().toInstant());
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    @Test
+    public void curationAndGeometriesUseTheirPaths() throws Exception {
+        DocumentFamiliesV2Facade f = facade(Map.of(
+                "GET /api/v2/capabilities", new Object[]{200, CAPABILITIES},
+                "PUT /api/v2/mathmodels/301/curation-status", new Object[]{200, "{\"state\":\"archived\"}"},
+                "GET /api/v2/mathmodels/301/geometries", new Object[]{200,
+                        "{\"geometries\":[{\"geometryId\":\"513\",\"geometryName\":\"g\",\"dimension\":3}]}"}));
+        f.curate(new org.vcell.util.document.CurateSpec(DocumentFamiliesV2FacadeTest.mathModelInfo(new KeyValue("301")),
+                org.vcell.util.document.CurateSpec.ARCHIVE));
+        cbit.vcell.numericstest.ModelGeometryOPResults r = (cbit.vcell.numericstest.ModelGeometryOPResults) f.doTestSuiteOP(
+                new cbit.vcell.numericstest.ModelGeometryOP(DocumentFamiliesV2FacadeTest.mathModelInfo(new KeyValue("301"))));
+        assertEquals(new KeyValue("513"), r.getGeometryKey());
+        assertEquals(List.of("GET /api/v2/capabilities", "PUT /api/v2/mathmodels/301/curation-status",
+                "GET /api/v2/mathmodels/301/geometries"), requests);
+    }
+}
