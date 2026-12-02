@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.time.OffsetDateTime;
 import java.util.ArrayDeque;
+import java.time.Duration;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
@@ -325,6 +327,47 @@ public class V2EventSessionTest {
         v2.pages.add(new EventPage(List.of(), "head2", false));
         session.poll(reconnected, new User("other", new KeyValue("18")));
         assertEquals("events after=null", v2.calls.get(2));
+    }
+
+    private static ApiException expired(String head) {
+        return new ApiException(410, "HTTP 410", null,
+                "{\"type\":\"/api/problems/cursor-expired\",\"title\":\"t\",\"status\":410,\"cursor\":\"" + head + "\"}");
+    }
+
+    /**
+     * Review of round 8: a resync deferred by the rate limit is not lost when the session drops the feed (it went to
+     * RPC, or another user signed in): the next v2 feed resyncs once at its start at the head.
+     */
+    @Test
+    public void aDeferredResyncIsCarriedToTheNextFeed() {
+        AtomicLong nanos = new AtomicLong();
+        session.setNanoClock(nanos::get);
+        v2.pages.add(new EventPage(List.of(), "c1", false));
+        session.poll(facade, OWNER);
+        v2.pages.add(expired("h1"));
+        v2.pages.add(new EventPage(List.of(), "h2", false));
+        assertTrue(session.poll(facade, OWNER).resync(), "the first expiry resyncs");
+        nanos.addAndGet(Duration.ofSeconds(5).toNanos());
+        v2.pages.add(expired("h3"));
+        v2.pages.add(new EventPage(List.of(), "h4", false));
+        assertFalse(session.poll(facade, OWNER).resync(), "the second, 5 s later, is deferred");
+
+        session.reset();   // the session went to RPC before the deferred resync was done
+        v2.pages.add(new EventPage(List.of(), "head", false));
+        assertTrue(session.poll(facade, OWNER).resync(), "the next v2 feed resyncs at its start at the head");
+        v2.pages.add(new EventPage(List.of(), "c5", false));
+        assertFalse(session.poll(facade, OWNER).resync(), "once");
+
+        // the same across a change of user
+        nanos.addAndGet(Duration.ofSeconds(120).toNanos());
+        v2.pages.add(expired("h6"));
+        v2.pages.add(new EventPage(List.of(), "h7", false));
+        assertTrue(session.poll(facade, OWNER).resync());
+        v2.pages.add(expired("h8"));
+        v2.pages.add(new EventPage(List.of(), "h9", false));
+        assertFalse(session.poll(facade, OWNER).resync(), "deferred");
+        v2.pages.add(new EventPage(List.of(), "head2", false));
+        assertTrue(session.poll(facade, new User("other", new KeyValue("18"))).resync(), "carried to the next user's feed");
     }
 
     @Test

@@ -279,6 +279,11 @@ public class V2EventFeedTest {
             assertEquals(Duration.ofSeconds(60), new V2EventFeed().minResyncInterval());
             System.setProperty(V2EventFeed.MIN_RESYNC_INTERVAL_PROPERTY, "300");
             assertEquals(Duration.ofSeconds(300), new V2EventFeed().minResyncInterval());
+            System.setProperty(V2EventFeed.MIN_RESYNC_INTERVAL_PROPERTY, String.valueOf(Long.MAX_VALUE));
+            assertEquals(Duration.ofDays(1), new V2EventFeed().minResyncInterval(),
+                    "review of round 8: clamped to a day, so the interval in nanoseconds cannot overflow");
+            System.setProperty(V2EventFeed.MIN_RESYNC_INTERVAL_PROPERTY, "86401");
+            assertEquals(Duration.ofDays(1), new V2EventFeed().minResyncInterval());
             System.setProperty(V2EventFeed.MIN_RESYNC_INTERVAL_PROPERTY, "soon");
             assertEquals(Duration.ofSeconds(60), new V2EventFeed().minResyncInterval(), "an unreadable value: the default");
         } finally {
@@ -288,6 +293,26 @@ public class V2EventFeedTest {
                 System.setProperty(V2EventFeed.MIN_RESYNC_INTERVAL_PROPERTY, old);
             }
         }
+    }
+
+    /**
+     * Review of round 8: an interval set past a day is clamped, so the rate limit keeps working (an overflowed
+     * interval in nanoseconds would throw or never defer).
+     */
+    @Test
+    public void aHugeIntervalIsClampedAndStillLimitsResyncs() throws Exception {
+        long[] clock = {0};
+        V2EventFeed huge = new V2EventFeed(Duration.ofSeconds(Long.MAX_VALUE), () -> clock[0]);
+        assertEquals(Duration.ofDays(1), huge.minResyncInterval());
+        v2.eventPages.add(page("c1", false));
+        huge.poll(v2, OWNER, listener);
+        for (int i = 0; i < 3; i++) {
+            v2.eventPages.add(expired("h" + i));
+            v2.eventPages.add(page("n" + i, false));
+            huge.poll(v2, OWNER, listener);
+            clock[0] += Duration.ofHours(1).toNanos();
+        }
+        assertEquals(List.of("resync"), received, "one resync, then deferred");
     }
 
     @Test

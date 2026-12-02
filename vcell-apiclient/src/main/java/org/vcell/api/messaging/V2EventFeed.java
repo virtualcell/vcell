@@ -79,6 +79,9 @@ public final class V2EventFeed {
     /** Default of the shortest time between two resyncs. */
     public static final long DEFAULT_MIN_RESYNC_INTERVAL_SECONDS = 60;
 
+    /** The largest interval the property may set (one day): longer values are clamped to it. */
+    public static final long MAX_MIN_RESYNC_INTERVAL_SECONDS = 86_400;
+
     /** System property (seconds) overriding {@link #DEFAULT_MIN_RESYNC_INTERVAL_SECONDS}. */
     public static final String MIN_RESYNC_INTERVAL_PROPERTY = "vcell.api.v2.events.minResyncIntervalSeconds";
 
@@ -104,7 +107,7 @@ public final class V2EventFeed {
      * A feed with this shortest time between two resyncs, read on this monotonic clock (nanoseconds).
      */
     public V2EventFeed(Duration minResyncInterval, LongSupplier nanoClock) {
-        this.minResyncInterval = Objects.requireNonNull(minResyncInterval);
+        this.minResyncInterval = clamp(Objects.requireNonNull(minResyncInterval));
         this.nanoClock = Objects.requireNonNull(nanoClock);
     }
 
@@ -115,7 +118,10 @@ public final class V2EventFeed {
             try {
                 long seconds = Long.parseLong(value.trim());
                 if (seconds >= 0) {
-                    return Duration.ofSeconds(seconds);
+                    if (seconds > MAX_MIN_RESYNC_INTERVAL_SECONDS) {
+                        lg.warn("events: " + MIN_RESYNC_INTERVAL_PROPERTY + "=" + value + " is more than a day; using one day");
+                    }
+                    return clamp(Duration.ofSeconds(seconds));
                 }
             } catch (NumberFormatException e) {
                 // fall through to the default
@@ -128,6 +134,28 @@ public final class V2EventFeed {
     /** The shortest time between two resyncs. */
     public Duration minResyncInterval() {
         return minResyncInterval;
+    }
+
+    /** At most {@value #MAX_MIN_RESYNC_INTERVAL_SECONDS} s, so the interval in nanoseconds cannot overflow. */
+    private static Duration clamp(Duration interval) {
+        Duration max = Duration.ofSeconds(MAX_MIN_RESYNC_INTERVAL_SECONDS);
+        return interval.isNegative() ? Duration.ZERO : interval.compareTo(max) > 0 ? max : interval;
+    }
+
+    /**
+     * Whether this feed owes a resync it has not done yet (deferred by the rate limit, or owed after a failed start at
+     * the head). A session that drops the feed carries it to the next one ({@link #oweResync}).
+     */
+    public synchronized boolean resyncPending() {
+        return resyncDeferred || resyncOwed;
+    }
+
+    /**
+     * A resync owed from an earlier feed (dropped with one pending): done at this feed's first start at the head,
+     * before any event after it is delivered.
+     */
+    public synchronized void oweResync() {
+        resyncOwed = true;
     }
 
     /** The cursor the next poll continues from; null before the first poll (tests and logging). */
