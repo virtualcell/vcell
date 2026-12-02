@@ -315,21 +315,37 @@ public String getPreparedStatement_BioModelReps(String conditions, OrderBy order
 }
 
 public void setPreparedStatement_BioModelReps(PreparedStatement stmt, User user, int startRow, int numRows, DatabaseSyntax dbSyntax) throws SQLException{
+	setPreparedStatement_BioModelReps(stmt, user, new Object[0], startRow, numRows, dbSyntax);
+}
+
+/**
+ * Binds the user (twice), then {@code conditionValues} to the {@code ?} placeholders of the additional conditions,
+ * then the row limits.
+ */
+public void setPreparedStatement_BioModelReps(PreparedStatement stmt, User user, Object[] conditionValues, int startRow, int numRows, DatabaseSyntax dbSyntax) throws SQLException{
 	if (user == null) {
 		throw new IllegalArgumentException("Improper parameters for getBioModelRepsSQL");
 	}
 	BigDecimal userKey = new BigDecimal(user.getID().toString());
 	stmt.setBigDecimal(1, userKey);
 	stmt.setBigDecimal(2, userKey);
+	int n = (conditionValues == null) ? 0 : conditionValues.length;
+	for (int i = 0; i < n; i++){
+		if (conditionValues[i] == null){
+			stmt.setNull(3 + i, java.sql.Types.VARCHAR);
+		}else{
+			stmt.setObject(3 + i, conditionValues[i]);
+		}
+	}
 	if (startRow <= 1){
-		stmt.setInt(3, numRows);
+		stmt.setInt(3 + n, numRows);
 	}else{
 		if (dbSyntax == DatabaseSyntax.ORACLE) {
-			stmt.setInt(3, startRow + numRows - 1);
+			stmt.setInt(3 + n, startRow + numRows - 1);
 		}else if (dbSyntax == DatabaseSyntax.POSTGRES) {
-			stmt.setInt(3, startRow + numRows - 1);
+			stmt.setInt(3 + n, startRow + numRows - 1);
 		}else throw new RuntimeException("unexpected database syntax "+dbSyntax);
-		stmt.setInt(4, startRow);
+		stmt.setInt(4 + n, startRow);
 	}
 }
 
