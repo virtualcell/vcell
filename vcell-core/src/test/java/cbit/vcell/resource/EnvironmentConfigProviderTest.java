@@ -130,6 +130,15 @@ public class EnvironmentConfigProviderTest {
 		assertNull(provider.getConfigValue(null));
 	}
 
+	/** The name docs/RELEASING.md tells a site to set (the legacy desktop refusal of vcell-api). */
+	@Test
+	public void theLegacyClientRefusalMessageIsReadFromItsDocumentedName() {
+		Assumptions.assumeTrue(System.getProperty(PropertyLoader.legacyClientRefusalMessage) == null);
+		EnvironmentConfigProvider fromEnvironment = new EnvironmentConfigProvider(
+				Map.of("VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE", "please update"));
+		assertEquals("please update", fromEnvironment.getConfigValue(PropertyLoader.legacyClientRefusalMessage));
+	}
+
 	/**
 	 * PropertyLoader must see values that only the environment supplies, which is why its
 	 * startup validation resolves each declared property rather than enumerating config names:
