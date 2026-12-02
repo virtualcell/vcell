@@ -3,7 +3,9 @@ package org.vcell.restq.v2.arrow;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -163,6 +165,28 @@ public class ArrowStreamResponseTest {
     @Test
     public void gzipStreamsBatchByBatchToo() throws Exception {
         assertStreams(true);
+    }
+
+    @Test
+    public void jsonIsGzippedWhenAsked() throws Exception {
+        // lead architect, 2026-12-02: JSON responses are compressed (quarkus.http.compress-media-types)
+        HttpResponse<byte[]> plain = http.send(request("values=50000", "application/json").build(), HttpResponse.BodyHandlers.ofByteArray());
+        HttpResponse<byte[]> zipped = http.send(request("values=50000", "application/json").header("Accept-Encoding", "gzip").build(),
+                HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200, zipped.statusCode());
+        assertNull(plain.headers().firstValue("Content-Encoding").orElse(null), "no gzip unless asked");
+        assertEquals("gzip", zipped.headers().firstValue("Content-Encoding").orElse(null), "JSON is gzipped");
+        assertArrayEquals(plain.body(), new GZIPInputStream(new ByteArrayInputStream(zipped.body())).readAllBytes(),
+                "the same JSON either way");
+
+        HttpResponse<byte[]> problem = http.send(request("values=100001", "application/json").header("Accept-Encoding", "gzip").build(),
+                HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(413, problem.statusCode());
+        assertTrue(problem.headers().firstValue("Content-Type").orElse("").startsWith("application/problem+json"));
+        // Quarkus 3.5.2 sends an error response from an exception mapper uncompressed (Content-Encoding: identity)
+        // although application/problem+json is listed; problem bodies are small, so this is accepted. Re-check at the
+        // Quarkus upgrade.
+        assertNotEquals("gzip", problem.headers().firstValue("Content-Encoding").orElse(null), "as of Quarkus 3.5.2");
     }
 
     @Test
