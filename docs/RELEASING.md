@@ -269,6 +269,10 @@ the lead architect's permission for prod (§5.1 rule 1):
 5. **The check of sched's 2 s event-insert timeout on the real Oracle path:** whether the route from sched to
    prod's database carries out-of-band breaks
    ([`sched-event-log-proposal.md`](sched-event-log-proposal.md) §3.7).
+6. **`VCELL_SWAGGER_UI_AUDIENCE` in prod's `rest.env`**, with the release that carries #2368 (Swagger UI
+   sign-in). It was deliberately left out of vcell-fluxcd #73.
+7. **The Auth0 callback URLs for Swagger UI**, per [`swagger-ui-sign-in.md`](swagger-ui-sign-in.md)
+   (issue #2369).
 
 ## vcell.org transcription
 

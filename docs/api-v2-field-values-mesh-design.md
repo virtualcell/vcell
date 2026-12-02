@@ -458,10 +458,9 @@ so a job change or a function edit no longer re-reads the mesh.
 
 - **Desktop field viewer:** unchanged; it reads through `VCDataManager`, so it gets v2 through the facade. Its VTU
   (Chombo, MovingBoundary) and FEniCSx paths stay on RPC.
-- **Hosted viewer (plan §7).** For finite volume, #3-#7 and #9 are what option B or C needs: the grid is built in the
-  browser from #4/#5/#6 (the field viewer's grid builder ported, or vtk.wasm's threshold on the region labels, salad
-  design §8.10), fields per domain with `subdomain=`, particles per time. Option A (port the loopback routes into
-  vcell-rest) would call the same data store. Either way, nothing in this group blocks the choice.
+- **Hosted viewer (plan §7, option C decided 2026-12-01).** For finite volume, #3-#7 and #9 are what it needs: the
+  browser builds the grid from #4/#5/#6 with `grid.js`, a port of `CartesianMeshMapping` (HV-4, not vtk.wasm's
+  threshold), fields per domain with `subdomain=`, particles per time.
 - **pyvcell:** `get_mesh(sim, job)` (NumPy arrays from the element tables) and `get_field(sim, variable, time_index,
   job)` (a NumPy array via pyarrow, missing as a masked array). pyarrow becomes a pyvcell dependency; JSON is the
   fallback below the cap.

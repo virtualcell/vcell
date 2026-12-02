@@ -248,14 +248,14 @@ weight and only reduces bytes through the client.
   The code is `LoopbackAccess` (vcell-client) and the top of `viewer.js`; the tests are
   `FieldViewerServerAccessTest` and `webapp-viewer/test/test_session_token.py`.
 
-  **What is not built is the packaging.** Nothing produces or ships that directory:
-  `VCell.install4j` has no entry for web content, and the media builds stage none. So in an
-  installed client the directory is absent and the fallback URL points at a dev server that is not
-  running. The content is [`webapp-viewer/`](../webapp-viewer/), a standalone page extracted from
-  `webapp-ng`: `index.html` plus one module, no framework and no bundler, so **the directory is the
-  deployable** and the only build-time action is downloading the ~12 MB wasm bundle. What remains is
-  a `dirEntry` mounting it at `webviewer` and CI wiring to fetch the bundle and stage it, tracked in
-  [#1851](https://github.com/virtualcell/vcell/issues/1851).
+  **Packaging is built** ([#1851](https://github.com/virtualcell/vcell/issues/1851), closed).
+  `docker/build/Dockerfile-clientgen-dev` copies the page into `/vcellclient/webviewer`, and
+  `VCell.install4j` mounts that directory at `webviewer` in the installed client. The content is
+  [`webapp-viewer/`](../webapp-viewer/), a standalone page extracted from `webapp-ng`, with no
+  framework and no bundler, so **the directory is the deployable** and the only build-time action is
+  downloading the ~12 MB wasm bundle (`assets/`, fetched by CI before the image is built). The
+  Dockerfile copies files by name, so every module the page imports (today `viewer.js` imports
+  `data.js`) must be listed there as well; a round 8 PR adds a check for this.
 
   The extraction settled what was previously an open packaging question — whether to ship the whole
   webapp or a local-only configuration of it. Neither: as an Angular route the viewer used no Angular
