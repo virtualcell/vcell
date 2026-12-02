@@ -43,6 +43,8 @@ public class ExceptionHandler {
                 return new PermissionException(message);
             case 404:
                 return new ObjectNotFoundException(message, e);
+            case 429: // still too many requests after the client's one retry (RetryAfterHttpClient)
+                return new DataAccessException(org.vcell.api.mapping.problem.ProblemMapper.SERVER_BUSY, e);
             default:
                 return new RuntimeException(message, e);
         }

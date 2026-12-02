@@ -99,6 +99,10 @@ public final class ProblemMapper {
      * served in that form, and the detail says what to ask for instead (docs/api-v2-field-values-mesh-design.md §2.6).
      */
     public static Exception toDomainException(Problem problem) {
+        if (problem != null && problem.status() == 429) {
+            // still too many requests after the one retry the client makes (RetryAfterHttpClient)
+            return new DataAccessException(SERVER_BUSY);
+        }
         ProblemType type = problem == null ? ProblemType.UNKNOWN : ProblemType.fromType(problem.type());
         String message = message(problem);
         return switch (type) {
@@ -110,6 +114,12 @@ public final class ProblemMapper {
                     new DataAccessException(message);
         };
     }
+
+    /**
+     * What a {@code 429 Too Many Requests} is reported as, once the client's one retry after {@code Retry-After} was
+     * answered {@code 429} too (docs/api-v2-anonymous-access-design.md §4.3; plan D-20).
+     */
+    public static final String SERVER_BUSY = "The server is busy; try again shortly.";
 
     private static String message(Problem problem) {
         if (problem == null) {
