@@ -16,6 +16,171 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 _(Release-manager scratchpad. Populated at release-cut time.)_
 
+## [8.3.7.05] - 2026-12-01
+
+**Highlights.** On dev, `/api/v2` adds sharing: who may read a BioModel, MathModel, geometry or image version can
+be read and replaced in one request (`GET`/`PUT …/access`, feature group `documents.access`). A desktop client built
+from this release, connected to a server that lists `simulations.runs`, now follows job, export and announcement
+events through the `/api/v2` event log and fills the jobs dialog from the `/api/v2` job query. It also fixes the
+desktop's cache of simulation statuses, which three threads updated without synchronization. Every `/api/v2` paging
+cursor is now opaque and integrity-protected, so a cursor held across the upgrade gets one `400` or `410`, after
+which the client restarts or resyncs. Swagger UI (`/q/swagger-ui/`) signs in the way the webapp does, with one
+OAuth2 authorization-code flow and PKCE. The release also records the decided designs for field values and the
+mesh (Arrow IPC for bulk arrays) and for the hosted 3D field viewer. Before deploying, see Notes for API consumers
+for `VCELL_SWAGGER_UI_AUDIENCE` and the one Auth0 dashboard step.
+
+### Added
+- `/api/v2` sharing: `getBioModelAccess`/`replaceBioModelAccess` (`GET`/`PUT /api/v2/biomodels/{bioModelId}/access`),
+  `getMathModelAccess`/`replaceMathModelAccess` (`/api/v2/mathmodels/{mathModelId}/access`),
+  `getGeometryAccess`/`replaceGeometryAccess` (`/api/v2/geometries/{geometryId}/access`) and
+  `getImageAccess`/`replaceImageAccess` (`/api/v2/images/{imageId}/access`, new tag `Images`), feature group
+  `documents.access` (area `core`). They replace the RPC calls `groupAddUser`, `groupRemoveUser`, `groupSetPrivate`
+  and `groupSetPublic` with one replace of the whole setting (`private`, `public`, or `shared` with up to 100 users
+  by name), in one transaction. The RPC handlers are unchanged.
+  - **Read** (sign-in optional): whoever can read the version, through `AccessPolicy`; geometries and images also
+    through a document version that uses them. The user list goes to the owner and administrators only; other
+    readers get the visibility, with `sharedWith` absent. Anyone else gets `404`.
+  - **Replace**: the owner only. Other readers, administrators included, get `403`; a published version gets `409
+    document-published`. Every user name is resolved before anything is written, so an unknown name, the owner, a
+    duplicate or a mismatched `userId` refuses the whole request (`400`) and nothing changes. The RPC dialog's
+    per-name loop applied part of such an edit.
+  - **The write**: the version's row is locked (bounded wait) and confirmed to be as read; a `vc_group` group is
+    reused only on an exact member match (as RPC since #2356), otherwise a new one is written with RPC's columns and
+    hash; the `UPDATE` compares `privacy` with the value read and excludes published versions; the version's cached
+    VCML row is deleted in the same transaction. Hidden members of the group read are kept by a `shared` replace
+    and dropped by `public` and `private`, as in RPC. A replace that changes nothing writes nothing. No DDL.
+  - **Concurrency**: strong `ETag` (for the owner and administrators from key, `privacy` and `versionFlag`; for other
+    readers from what they are shown) and `If-Match`. A setting changed since it was read gets `412`; without
+    `If-Match` a change found at write time is re-read and retried, at most 3 attempts. (#2366)
+- Desktop client, `/api/v2` events (`V2EventFeed`, `V2EventSession`, run from `AsynchMessageManager`'s existing
+  poll): it starts at the head of `GET /api/v2/users/me/events`, reads the announcement once, follows `nextCursor`
+  (up to 20 pages of 500 per poll while `hasMore`), and maps events to the listeners the v0 feed uses. On `410
+  cursor-expired`, or `400 invalid-cursor`, it reads every cached simulation status again, announces only what
+  changed in the gap, re-reads the announcement and continues from the problem's cursor, or from the head. In a v2
+  session `/api/v1` export status is no longer read; the v0 `/events` poll keeps running as the heartbeat and for
+  data-job and legacy export events, and the two feeds are merged: job events from both apply, a broadcast text is
+  shown once within 2 minutes, and an export completion is delivered once per export job. While `simulation-job`
+  events have arrived in the last 90 s, the facade's polling follows only pending starts. The cursor is kept across
+  reconnects that stay on v2. (#2365)
+- Desktop client, jobs dialog: `SimulationController.getSimpleJobStatus` reads `GET
+  /api/v2/users/me/simulation-jobs` when the session uses v2 and the query can be expressed there (the dialog's own
+  queries always can), following `nextCursor` up to the row limit. Other queries go over RPC as before, and a
+  transport failure, 5xx or `401` falls back to RPC for that call. Both features sit behind 8a's check on
+  `simulations.runs` (#2341); against a server that does not list it the desktop behaves as before. (#2365)
+
+### Changed
+- `/api/v2` cursors: the job-query cursors (`/users/me/simulation-jobs`, `/admin/simulation-jobs`) and the event
+  cursor (`/users/me/events`) are now sealed with `CursorCodec` (key `vcell.api.cursor.key`), as the reference
+  listings' cursors have been since #2357, so every `/api/v2` cursor is opaque and integrity-protected. Each is bound
+  to its listing: a job cursor to the endpoint, the owner and every filter (not `limit`); an event cursor to the
+  caller. The plain text is fixed width (`j2|…`, `v2|…`, with `Locale.ROOT`), so every job cursor has one length and
+  every event cursor another. A job page whose last row has a submit date outside 1970–9999 is returned with
+  `nextCursor` null and a WARN, where it used to answer `500`. (#2367)
+- Swagger UI signs in like the webapp: OAuth2 authorization code with PKCE, the webapp's public Auth0 SPA client, no
+  client secret, scopes `openid profile email`, and the site URL as the Auth0 audience. A new OpenAPI filter,
+  `OAuth2AuthorizationCodeSecurityFilter`, replaces the generated `openIdConnect` scheme with an `oauth2`
+  `authorizationCode` flow under the same name, `openId`, in `tools/openapi.yaml` at build time and in the served
+  `/q/openapi` at start-up. The Authorize dialog now offers that one flow. The unused `oauth2-implicit-*`,
+  `oidc-open-id-connect-url` and `oidc-issuer-url` settings and the `%dev` Swagger UI client are removed. All
+  `quarkus.swagger-ui.*` settings are fixed at build time, so the client id, PKCE and scopes are set once in
+  `application.properties` and only the audience varies per site. (#2368)
+- Sharing over RPC: when a curator publishes a version between the sharing call's read and its update, the refusal
+  is no longer logged at ERROR with a stack trace (`updatePrivacyUnlessPublished` uses `ROW_UPDATE_IS_POSSIBLE`).
+  The other 0-row outcomes of that update are logged at TRACE too; every caller still checks the count and reports
+  them as before. (#2367)
+
+### Fixed
+- Desktop client: the cache of simulation statuses (`ClientDocumentManager`) was a `HashMap` written by the Swing
+  thread, the event poll and the v2 status poll without synchronization. It is now `SimulationStatusCache`, over a
+  `ConcurrentHashMap`: a cache miss reads the server outside any lock and keeps an entry another thread cached
+  meanwhile, and a job event is applied atomically. (#2365)
+- `/api/v2` job queries: the keyset position and the `submittedFrom`/`submittedTo` bounds were bound as
+  `java.sql.Timestamp`, which moved a time inside a daylight-saving gap by an hour under the pods' America/New_York
+  zone, so paging could repeat a row and a bound could miss one. Dates are now read as `LocalDateTime` and bound by
+  `ReferencingDocumentsQuery.bindDate`, and bounds are rounded to the column's precision (seconds on Oracle,
+  microseconds on PostgreSQL). (#2367)
+- `/api/v2` reference listings: a page that ended at a version saved before 1970 came back with a cursor that the
+  next request refused with `400`. The encoder now refuses what the decoder refuses, and such a page is returned
+  with `nextCursor` null and a WARN, as the job query does. (#2370)
+
+### Changed (build and CI)
+- Tests: `GroupReplaceSqlTest` (`Oracle_IT`, Oracle and PostgreSQL), `DocumentAccessResourceTest` (127 cases),
+  `DocumentAccessApiTest`, `DocumentAccessSettingsCheckTest` and `DocumentAccessMapperTest` (#2366);
+  `V2EventFeedTest`, `V2EventSessionTest`, `ClientJobManagerResyncTest`, `AsynchMessageManagerV2PollTest`,
+  `V2EventsAndJobsHttpTest`, `SimulationStatusCacheTest`, `SimulationStatusRaceTest` and `MyEventsDesktopClientTest`,
+  plus 17 cases in `SimulationControllerV2FacadeTest` (#2365); `CursorTextLocaleTest`, a daylight-saving case in
+  `SimulationJobQuerySqlTest`, a log-level case in `PublishDirectlySqlTest`, and D19 (`getDataSetMetadata`'s
+  `varNames` equal `info`'s non-function variable names after `t`) in `DatasetInfoEquivalenceTest` (#2367);
+  `OAuth2AuthorizationCodeSecurityFilterTest` and `SwaggerUiSignInTest` (#2368).
+- vcell-rest tests: `ParestDataDirTestResource` gives each test run its own optimization result folder, so result
+  files left by earlier local runs no longer make `OptimizationE2ETest` see a new job as already complete. (#2370)
+- Docs: round 7 corrections: plan status lines, the manifest, a new `RELEASING.md` section "Before the first prod
+  release that serves `/api/v2`", and a "Cross-database SQL patterns" section in `database-design-patterns.md`
+  (#2362). Round 7 decisions: feature-group names stay as served (style §6.3), the image-through-geometry access rule
+  confirmed, the legacy JMS export path treated as unused by `/api/v2`, the DM-7 sample accepted, and the
+  reference-listing page shape accepted (#2363). Run-control design §4.1 "As built in step 8b" (#2365); the job and
+  event cursors and the wall-clock date binds in the style guide §1.2, run-control §2.6 and §3.3 (#2367); sharing in
+  the database-families design §7.2 and `database-design-patterns.md` (#2366); `docs/swagger-ui-sign-in.md` (#2368).
+- Decided designs (no code): `docs/api-v2-field-values-mesh-design.md`, Phase 3 field values and the mesh, decided
+  2026-12-01 (FM-1 to FM-17): Arrow IPC stream for bulk arrays (D-6) and a VCell mesh record (D-7) (#2371).
+  `docs/api-v2-hosted-viewer-design.md`, the hosted 3D field viewer, decided 2026-12-01 as plan §7 option C, one
+  viewer and one protocol served by vcell-rest and the desktop's loopback server (HV-1 to HV-17; it also decides the
+  dataset-metadata design's Q-2) (#2372).
+
+### Notes for API consumers
+- New `/api/v2` endpoints, in the generated Java, Python and Angular clients (new `ImagesApi`, and new operations in
+  `BioModelsApi`, `MathModelsApi` and `GeometriesApi`):
+  - feature group `documents.access`: `getBioModelAccess`, `replaceBioModelAccess`, `getMathModelAccess`,
+    `replaceMathModelAccess`, `getGeometryAccess`, `replaceGeometryAccess`, `getImageAccess` and `replaceImageAccess`,
+    with schemas `DocumentAccess`, `SharedUser` and `AccessVisibility` (`private`, `public`, `shared`). The same body
+    is read and written. `sharedWith` is null (absent) for readers other than the owner and administrators.
+  - `GET` takes an optional sign-in. Its errors: `400 validation-failed` (`invalid-id`), `401` for an invalid token,
+    `403` for a login linked to several accounts, and `404 not-found` for a version the caller cannot read. A login
+    with no linked account reads as anonymous.
+  - `PUT` requires a linked account and takes an optional `If-Match` with the `ETag` from `GET` (`*` matches; a
+    weak tag never does). Its errors: `400 validation-failed` with the new field-error codes `unknown-user`,
+    `owner-in-list`, `duplicate-user`, `user-id-mismatch`, `members-not-allowed` and `members-required` (listed in
+    `FieldError.code`); `403 forbidden` for a reader who is not the owner; `404`; `409 document-published`; `412
+    precondition-failed`; `413 request-too-large` for more than 100 users; and `503 service-unavailable` with
+    `Retry-After: 2` when another writer held the version's row past the lock wait (or the database chose this
+    request in a deadlock), with nothing changed. Sending the setting the version already has answers `200` and
+    writes nothing.
+- `GET /api/v2/capabilities` now also lists `documents.access`.
+- Cursors: the job-query cursors and the event cursor are now opaque and integrity-protected, like the reference
+  listings'. Pass `nextCursor` back exactly as received, and for the job queries with the same filters. A cursor
+  held across this upgrade gets one refusal:
+  - **job queries** (`listMySimulationJobs`, `listSimulationJobs`): `400 validation-failed` (`invalid-cursor`), also
+    for a cursor sent with other filters; restart the listing at the first page.
+  - **events** (`listMyEvents`): `410 cursor-expired` with a head cursor in the problem's `cursor`, the same signal
+    as for an expired cursor: re-read the resources you follow, then continue from that cursor. `410` now also
+    answers a cursor of the right form that this server can no longer read (issued before a server change or under
+    another key, or issued to another user). `400 invalid-cursor` remains for input not in a cursor's form, or dated
+    in the future.
+  - pyvcell and the desktop client treat cursors as opaque strings; the desktop (#2365) handles both answers.
+- Security scheme (`api-breaking-change` label; nothing changes on the wire): in `components.securitySchemes`,
+  `openId` changes from `openIdConnect` to `oauth2` with one `authorizationCode` flow (Auth0 `/authorize` and
+  `/oauth/token`, scopes `openid`, `profile`, `email`). Tokens are sent and validated as before (`Authorization:
+  Bearer`), and every operation's security requirement still names `openId`. oasdiff reports
+  `api-security-component-type-changed`. In the generated clients: the Java client's sources are unchanged; the
+  Python `Configuration.auth_settings()` now sends `Authorization: Bearer <access_token>` when `access_token` is set
+  (callers that set the header themselves are unaffected); the Angular `Configuration` registers an `openId`
+  credential from `accessToken` and sets the header only when one exists (the webapp sets none, so its Auth0
+  interceptor still adds it).
+- Configuration:
+  - `vcell.swagger-ui.audience` (`VCELL_SWAGGER_UI_AUDIENCE`, vcell-rest, read at start-up): the Auth0 audience,
+    normally the site URL, added to the served spec's authorization URL as `?audience=…`. Without it Auth0 issues a
+    token the API does not accept. vcell-fluxcd #73 (merged) sets it for dev and stage. **Prod's `rest.env` does not
+    have it yet**: add `VCELL_SWAGGER_UI_AUDIENCE=https://vcell.cam.uchc.edu` before a prod release carries #2368.
+    vcell-fluxcd #73 also removes the unused `quarkus.swagger-ui.oauth-client-id`/`-secret` keys from `rest-secrets`.
+  - **Auth0 dashboard, one manual step per site** before anyone uses Swagger UI's Authorize button: add
+    `https://<site>/q/swagger-ui/oauth2-redirect.html` to the SPA client's Allowed Callback URLs
+    (`docs/swagger-ui-sign-in.md`).
+  - `vcell.api.sharing.lock-timeout-seconds` (`VCELL_API_SHARING_LOCK_TIMEOUT_SECONDS`), default 10: how long a
+    replace of a version's access waits for a row lock another writer holds, enforced by the database (`FOR UPDATE
+    WAIT n` on Oracle, `FOR NO KEY UPDATE` with `lock_timeout` on PostgreSQL). Past it the answer is `503` with
+    `Retry-After`. A value below 1 refuses start-up with a message naming the setting.
+- No `/api/v1/` schema changes in this build. The security-scheme change above applies to the whole spec.
+
 ## [8.3.7.04] - 2026-12-01
 
 **Highlights.** VCell can now import and run SED-ML archives whose models are VCell's own VCML export. Each such
