@@ -454,7 +454,9 @@ and low-risk first; keep the old server path until telemetry says it is unused.
    plan's PRs.
 3. **Small v0 fixes** found in the inventory (inv §8): reconcile the guest allowlists, drop dead
    client stubs, fix the dead webapp-ng `/mathmodel` link, bound the event deque. Each independent.
-   _Not started (2026-11-28)._
+   _Not started (2026-11-28)._ _PR #2399 (2026-12-02): the event deque is bounded (20,000 events, 24 h; the broadcast
+   kept apart). The `/mathmodel` link is left as it is: nothing serves a math model to a plain, unauthenticated link
+   (no v0 route; anonymous v1 model reads return 500)._
 4. **Correct #2220's table** (v1 SBML/OMEX/BNGL/diagram downloads are 501 stubs). _Not started (2026-11-28)._
 
 ### Phase 1 — Design agreement (gate)
