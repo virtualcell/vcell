@@ -51,7 +51,8 @@ public class RemoteProxyVCellConnectionFactory implements VCellConnectionFactory
 	//MUST keep sycnhronized with org.vcell.rest.rpc.RpcRestlet
 	static {
 		String[] temp =  new String[] {
-				// "getVCInfoContainer" retired: now served by REST GET /api/v1/vcInfoContainer
+				// "getVCInfoContainer" retired: now served by REST GET /api/v1/vcInfoContainer. The server's list keeps it
+				// (a read) for older desktops; every entry on both lists is a read, as the guest account is read-only.
 				"getBioModelXML",
 				"getMathModelXML",
 				"getSimulationStatus",

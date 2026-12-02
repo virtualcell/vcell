@@ -208,7 +208,8 @@ public class UsersApiTest {
     }
 
     /**
-     * Every guest user has the same exact specifications, the only difference will be the session token they use to identify themselves.
+     * Every guest user has the same exact specifications, and shares one token: guest token issuance is limited to one
+     * reused token, not a new one per caller.
      * @throws ApiException
      */
     @Test
@@ -230,7 +231,54 @@ public class UsersApiTest {
 
         Assertions.assertEquals(guestApiToken.getUserId(), secondGuestApiToken.getUserId());
         Assertions.assertEquals(guestApiToken.getUserKey(), secondGuestApiToken.getUserKey());
-        Assertions.assertNotEquals(guestApiToken.getToken(), secondGuestApiToken.getToken());
+        Assertions.assertEquals(guestApiToken.getToken(), secondGuestApiToken.getToken());
+    }
+
+    /**
+     * Many anonymous calls write at most one guest token row, and the token they share is one the legacy API (v0)
+     * accepts as before: a stored, unexpired, signed token of the guest account, valid for at least 3 days and at most
+     * the 7-day lifetime.
+     */
+    @Test
+    public void testGuestTokenIssuanceWritesAtMostOneRow() throws Exception {
+        UsersResourceApi anonymousApi = new UsersResourceApi(TestEndpointUtils.createUnAuthenticatedAPIClient(testPort));
+        long rowsBefore = countGuestTokenRows();
+        java.util.Set<String> tokens = new java.util.HashSet<>();
+        for (int i = 0; i < 50; i++) {
+            tokens.add(new UsersResourceApi(TestEndpointUtils.createUnAuthenticatedAPIClient(testPort)).getGuestLegacyApiToken().getToken());
+            tokens.add(anonymousApi.getGuestLegacyApiToken().getToken());
+        }
+        long rowsAfter = countGuestTokenRows();
+        Assertions.assertTrue(rowsAfter - rowsBefore <= 1, "guest token rows written: " + (rowsAfter - rowsBefore));
+        Assertions.assertEquals(1, tokens.size(), "one shared guest token");
+
+        // what the legacy API checks (vcell-api UserService.getApiAccessToken, VCellApiApplication.getApiAccessToken)
+        String token = tokens.iterator().next();
+        Assertions.assertTrue(JWTUtils.verifyJWS(token));
+        cbit.vcell.modeldb.ApiAccessToken stored = new cbit.vcell.modeldb.AdminDBTopLevel(agroalConnectionFactory).getApiAccessToken(token, true);
+        Assertions.assertNotNull(stored);
+        Assertions.assertEquals("vcellguest", stored.getUser().getName());
+        Assertions.assertFalse(stored.isExpired());
+        Assertions.assertEquals(cbit.vcell.modeldb.ApiAccessToken.AccessTokenStatus.created, stored.getStatus());
+        long msLeft = stored.getExpiration().getTime() - System.currentTimeMillis();
+        // issued moments ago in this run, with a 7-day lifetime (PostgreSQL stores the date without its time of day)
+        Assertions.assertTrue(msLeft > java.time.Duration.ofDays(5).toMillis(), "a fresh 7-day token: " + msLeft);
+        Assertions.assertTrue(msLeft <= java.time.Duration.ofDays(7).toMillis() + java.time.Duration.ofHours(1).toMillis(),
+                "no more than the 7-day lifetime: " + msLeft);
+    }
+
+    private long countGuestTokenRows() throws SQLException {
+        Object lock = new Object();
+        java.sql.Connection con = agroalConnectionFactory.getConnection(lock);
+        try (java.sql.PreparedStatement ps = con.prepareStatement("SELECT COUNT(*) FROM vc_apiaccesstoken WHERE userref = ?")) {
+            ps.setLong(1, Long.parseLong(org.vcell.util.document.User.VCELL_GUEST.getID().toString()));
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getLong(1);
+            }
+        } finally {
+            agroalConnectionFactory.release(con, lock);
+        }
     }
 }
 

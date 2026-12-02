@@ -12,6 +12,7 @@ import org.apache.logging.log4j.Logger;
 import org.vcell.api.types.events.*;
 import org.vcell.rest.server.ClientTopicMessageCollector;
 import org.vcell.util.Compare;
+import org.vcell.util.document.User;
 import org.vcell.api.types.utils.DTOModelTransformerV0;
 
 import java.util.ArrayList;
@@ -196,12 +197,18 @@ public class RestEventService {
 	}
 	
 	
+	/**
+	 * The events after {@code lasttimestamp} for {@code userid}: those addressed to the user and those addressed to
+	 * nobody (broadcasts). The guest account is shared by every guest desktop, so the guest gets broadcasts only, never
+	 * job, export or data events.
+	 */
 	public EventWrapper[] query(String userid, long lasttimestamp) {
+		boolean bGuest = User.isGuest(userid);
 		ArrayList<EventWrapper> eventList = new ArrayList<EventWrapper>();
 		Iterator<EventWrapper> iter = events.iterator();
 		while (iter.hasNext()) {
 			EventWrapper eventWrapper = iter.next();
-			if (eventWrapper.timestamp > lasttimestamp && (eventWrapper.userid==null || eventWrapper.userid.equals(userid))) {
+			if (eventWrapper.timestamp > lasttimestamp && (eventWrapper.userid==null || (!bGuest && eventWrapper.userid.equals(userid)))) {
 				if (lg.isTraceEnabled()) lg.trace("returning event to userid: ("+eventWrapper.id+", "+eventWrapper.timestamp+", "+eventWrapper.userid+", "+eventWrapper.eventJSON+")");
 				eventList.add(0, eventWrapper);
 			}
