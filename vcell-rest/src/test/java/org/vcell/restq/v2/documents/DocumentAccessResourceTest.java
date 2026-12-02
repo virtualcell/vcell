@@ -917,10 +917,11 @@ public class DocumentAccessResourceTest {
     /**
      * Round 8, fix 4: revoking a share takes effect at once on the pod that made the change. The member's read is
      * cached by {@code AccessPolicy} (60 s); the replace forgets this pod's decisions about the version, so the next
-     * read is 404, not the cached allow. (Other pods keep theirs for up to the TTL.)
+     * read is 404, not the cached allow. (Other pods keep theirs for up to the TTL.) Not for a MathModel: the test
+     * MathModel uses a geometry another user owns, so alice (the only owner with a login besides bob) cannot save it.
      */
     @ParameterizedTest
-    @EnumSource(Kind.class)
+    @EnumSource(value = Kind.class, names = {"BIOMODEL", "GEOMETRY", "IMAGE"})
     public void aRevokedShareTakesEffectAtOnceOnThisPod(Kind kind) throws Exception {
         KeyValue key = document(kind, ADMIN);
         put(Caller.ALICE, kind, key, body("shared", NAGIOS.getName())).then().statusCode(200);
