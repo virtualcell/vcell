@@ -301,6 +301,10 @@ void connected() {
 	if (watch != null) {
 		watch.signedIn();
 	}
+	// not signed in: what an earlier connection found sign-in-only is asked again (an outage's 401s do not outlive it)
+	if (vcellConnectionFactory instanceof RemoteProxyVCellConnectionFactory remote) {
+		remote.getVCellApiClient().clearSignInOnlyOperations();
+	}
 	ClientTooOldWatch tooOld = clientTooOldWatch;
 	if (tooOld != null) {
 		tooOld.rearm();

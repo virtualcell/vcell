@@ -33,6 +33,10 @@ public class SignInOnlyOperationsTest {
     private HttpServer server;
     private final List<String> requests = new CopyOnWriteArrayList<>();
     private volatile int status = 401;
+    /** Where a 302 points. */
+    private volatile String location = PROVIDER + "/authorize";
+    private static final String PROVIDER = "https://login.example";
+    private SignInOnlyOperations marks;
 
     @BeforeEach
     public void start() throws Exception {
@@ -43,7 +47,7 @@ public class SignInOnlyOperationsTest {
             byte[] body = ("{\"type\":\"/api/problems/not-authenticated\",\"title\":\"t\",\"status\":" + status + "}").getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/problem+json");
             if (status == 302) {
-                exchange.getResponseHeaders().add("Location", "https://login.example/authorize");
+                exchange.getResponseHeaders().add("Location", location);
             }
             exchange.sendResponseHeaders(status, body.length);
             try (OutputStream out = exchange.getResponseBody()) {
@@ -66,7 +70,7 @@ public class SignInOnlyOperationsTest {
         client.setPort(server.getAddress().getPort());
         client.setBasePath("");
         if (watched) {
-            SignInOnlyOperations.watch(client);
+            marks = SignInOnlyOperations.watch(client, URI.create(PROVIDER));
         }
         return client;
     }
@@ -82,12 +86,43 @@ public class SignInOnlyOperationsTest {
     }
 
     @Test
-    public void a302FromAHybridSiteMarksItToo() {
+    public void a302ToTheOidcProviderMarksIt() {
         status = 302;
-        ServerApi server = new ServerApi(client(true));
-        assertThrows(ApiException.class, server::getAnnouncement);
-        assertThrows(SignInRequiredException.class, server::getAnnouncement);
+        SimulationsApi simulations = new SimulationsApi(client(true));
+        assertThrows(ApiException.class, () -> simulations.getSimulationRunStatus("1001"));
+        assertThrows(SignInRequiredException.class, () -> simulations.getSimulationRunStatus("1001"));
         assertEquals(1, requests.size());
+    }
+
+    @Test
+    public void aRedirectElsewhereIsNotASignIn() {
+        // the control: a 302 to a maintenance page (not the OIDC provider) marks nothing; both requests are sent
+        status = 302;
+        location = "https://vcell.example/maintenance.html";
+        SimulationsApi simulations = new SimulationsApi(client(true));
+        assertThrows(ApiException.class, () -> simulations.getSimulationRunStatus("1001"));
+        assertThrows(ApiException.class, () -> simulations.getSimulationRunStatus("1001"));
+        assertEquals(2, requests.size());
+    }
+
+    @Test
+    public void theHeartbeatAndTheVersionCheckAreNeverMarked() {
+        ServerApi server = new ServerApi(client(true));
+        for (int i = 0; i < 2; i++) {
+            assertThrows(ApiException.class, server::getAnnouncement);
+            assertThrows(ApiException.class, server::getVersion);
+        }
+        assertEquals(4, requests.size(), "each asked every time, 401 or not");
+    }
+
+    @Test
+    public void aReconnectClearsTheMarks() {
+        SimulationsApi simulations = new SimulationsApi(client(true));
+        assertThrows(ApiException.class, () -> simulations.getSimulationRunStatus("1001"));
+        assertThrows(SignInRequiredException.class, () -> simulations.getSimulationRunStatus("1001"));
+        marks.clear();   // as ClientServerManager.connected() does on every (re)connect
+        assertThrows(ApiException.class, () -> simulations.getSimulationRunStatus("1001"));
+        assertEquals(2, requests.size(), "asked again after the reconnect");
     }
 
     @Test
