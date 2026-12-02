@@ -335,12 +335,30 @@ server must end in one short message, not a wall of exception text. The mechanis
 - **Each refusal** writes one INFO line from `LegacyClientRefusal` ("refused legacy desktop login", with a running
   count) and the RPC call's telemetry line with `error.type=LegacyClientRefused`.
 
+**Notice plan** (adopted by the lead architect, 2026-12-03, after the dev rehearsal of 2026-12-02/03 with an 8.1.9.03
+desktop against the master line; evidence kept in the rehearsal worktree `.claude/worktrees/rehearsal-81`, which is
+kept for further rehearsals with 8.1 or older desktops):
+
+| When | Channel | Reaches | How it shows on 8.1 |
+|---|---|---|---|
+| ~3 weeks before, plus a reminder a few days before | Email | registered users | — |
+| Notice period | Broadcast (`tools/release/send-broadcast.sh <ns> "<text>"`, `clear` to remove) | signed-in desktops | a modal info dialog, at once and at every fresh login while set (not on Reconnect); no title on macOS; the URL cannot be clicked. Guests miss it (their `/events` polling fails against master) |
+| Notice period | Alert page `https://vcell.org/webstart/VCell_alert/VCell_Alert.html` | every desktop on every site, guests included | its `<title>` blinks as a red "Administrator Notification" line on the bottom row for about 45 s; clicking it opens the page, which carries the full explanation and the download links. A 404 hides it, so publishing the page reaches prod too: it is an announcement step |
+| Cutover | Updater offer: the new installers published to `webstart/Rel` | everyone who starts the desktop | the standard "New version available" wizard at startup, before login; the user can decline |
+| Cutover | `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` | every 8.1 login, guests included | the version-mismatch warning, then "Server connection failed:" and the message |
+
+**The refusal must be switched on in the same step as the cutover, never after it.** An 8.1 desktop that gets past
+login against a master-line server cannot open a model that has simulations: `SimulationStatus` was pinned (`0705624b52`)
+to the master line's serialization ID, not 8.1's (`6709479586984159029`), and about 35 other serialized classes
+changed without a pin. The pin is left as it is (lead architect, 2026-12-03): changing it would break the master-line
+desktops built since, and the refusal keeps 8.1 from reaching those calls.
+
 Steps, each for prod with the lead architect's permission (plan §5.1 rule 1):
 
-1. **Advance notice.** Email users with the date and the download link. Post a broadcast message, which running 8.1
-   desktops show; how that broadcast displays on 8.1 is being rehearsed on dev (2026-12-02).
+1. **Advance notice.** Email (with the date and the download link), the broadcast, and the alert page, as in the
+   table above. Clear the broadcast and take the alert page down after the cutover.
 2. **At the cutover**, with the master-line release: set `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` in prod's
-   `api.env` to force legacy desktops to update, with the recommended text above.
+   `api.env` in the same change, with the recommended text above.
 3. **Afterwards**, count the refusals in the logs to see how many 8.1 installs are still trying to log in.
 
 ## vcell.org transcription
