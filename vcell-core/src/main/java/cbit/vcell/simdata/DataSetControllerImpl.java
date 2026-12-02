@@ -909,7 +909,9 @@ private SimDataBlock evaluateFunction(
 
 	Expression exp = new Expression(function.getExpression());
 	exp = SolverUtilities.substituteSizeAndNormalFunctions(exp, function.getFunctionType().getVariableDomain());
-	exp.bindExpression(simData);
+	// private copies of the identifiers: the loop below numbers them (setIndex), and the dataset's own are shared by
+	// every concurrent evaluation (PrivateDataSetIdentifiers)
+	exp.bindExpression(new PrivateDataSetIdentifiers(simData));
 	exp = fieldFunctionSubstitution(outputContext, vcdID, exp);
 	
 	//
@@ -3514,8 +3516,8 @@ private void adjustMembraneAdjacentVolumeValues(
 				outsideExp = new Expression(varName+OutsideVariable.OUTSIDE_VARIABLE_SUFFIX);
 			}
 			if(insideExp != null && outsideExp != null){
-				insideExp.bindExpression(vcData);
-				outsideExp.bindExpression(vcData);
+				insideExp.bindExpression(new PrivateDataSetIdentifiers(vcData));
+				outsideExp.bindExpression(new PrivateDataSetIdentifiers(vcData));
 				Domain domain = null; //TODO domain
 				insideFunction = new AnnotatedFunction("",insideExp,domain,"",VariableType.MEMBRANE, FunctionCategory.PREDEFINED);
 				outsideFunction = new AnnotatedFunction("",outsideExp,domain,"",VariableType.MEMBRANE,FunctionCategory.PREDEFINED);

@@ -322,7 +322,9 @@ private void addFunctionToListInternal(AnnotatedFunction function){
 }
 
 
-public AnnotatedFunction simplifyFunction(AnnotatedFunction function) throws ExpressionException {
+// synchronized: reads the function and identifier lists that getFunctions rebuilds. The result is bound to private
+// copies of the identifiers (PrivateDataSetIdentifiers), so evaluating it never numbers the shared ones.
+public synchronized AnnotatedFunction simplifyFunction(AnnotatedFunction function) throws ExpressionException {
 	// attempt to bind function and substitute
 	AnnotatedFunction simpleFunction = null;
 	try {
@@ -360,7 +362,7 @@ public AnnotatedFunction simplifyFunction(AnnotatedFunction function) throws Exp
 			}
 		}
 		exp = exp.flatten();
-		exp.bindExpression(this);
+		exp.bindExpression(new PrivateDataSetIdentifiers(this));
 		simpleFunction.setExpression(exp);
 	} catch (Exception ex) {
 		throw new ExpressionException(ex.getMessage());
@@ -453,7 +455,8 @@ public synchronized double[] getDataTimes() throws DataAccessException {
 
 
 
-public SymbolTableEntry getEntry(String identifier) {
+// synchronized: reads, and for _INSIDE/_OUTSIDE names extends, the identifier list getFunctions rebuilds
+public synchronized SymbolTableEntry getEntry(String identifier) {
 	SymbolTableEntry entry = null;
 
 	entry = ReservedMathSymbolEntries.getEntry(identifier,false);
@@ -1825,7 +1828,7 @@ public static String createSimIDWithJobIndex(KeyValue fieldDataKey,int jobIndex,
 	return name;
 }
 
-public void getEntries(Map<String, SymbolTableEntry> entryMap) {
+public synchronized void getEntries(Map<String, SymbolTableEntry> entryMap) {
 	ReservedMathSymbolEntries.getAll(entryMap, false);
 	for (DataSetIdentifier dsi : dataSetIdentifierList) {
 		entryMap.put(dsi.getName(), dsi);
