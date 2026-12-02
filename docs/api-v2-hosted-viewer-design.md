@@ -1,7 +1,7 @@
 # API v2: the hosted 3D field viewer (design)
 
 Status: **decided 2026-12-01** (lead architect: the §9.1 defaults HV-1 to HV-17, as recommended, which decides plan §7
-([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md)): option C). Nothing here is built yet. It designs
+([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md)): option C). Built so far (§8): L1 (#2375) and V1 (#2378); the rest is not. It designs
 the viewer's data layer. §9 lists every decision.
 
 **The recommendation: one viewer, one protocol, two servers.**
@@ -20,7 +20,7 @@ the viewer's data layer. §9 lists every decision.
 - **CI proves the two servers agree** on shared golden files (§7).
 
 Abbreviations: FVS = `vcell-client/src/main/java/org/vcell/client/viz/FieldViewerServer.java`, FBV =
-`.../viz/FenicsBundleViews.java`, VJS = `webapp-viewer/viewer.js`, TS = the time-series plan, FM-n / DM-n = decisions of
+`vcell-core/src/main/java/org/vcell/vis/sampling/FenicsBundleViews.java` (moved by L1), VJS = `webapp-viewer/viewer.js`, TS = the time-series plan, FM-n / DM-n = decisions of
 #2371 / the dataset-metadata design. Line numbers are from `master` at `23220f936d`.
 
 ---
@@ -44,7 +44,7 @@ Abbreviations: FVS = `vcell-client/src/main/java/org/vcell/client/viz/FieldViewe
 - **Everything the viewer computes on is server-side Java in vcell-client**, but its dependencies are all in
   vcell-core: `FvLineSampler`, `FvMembraneCurve`, `BodyFittedKymograph`, `PointSeries`, `MembraneArc`, `FenicsBundleViews`
   import only `cbit.vcell.*`, `org.vcell.solver.fenics.*`, `org.vcell.util.*` and `org.vcell.vis.*` classes that live
-  in vcell-core (checked by import, 2026-12-01). They can move.
+  in vcell-core (checked by import, 2026-12-01). L1 (#2375) moved them to `org.vcell.vis.sampling` in vcell-core.
 
 ## 2. Route by route
 
@@ -172,11 +172,12 @@ existing `buildGrid` (VJS:518) unchanged, so smoothing stays bit-identical to th
   JSON settings and Arrow writer, moved into `vcell-api-mapping` so neither server owns them. The **readers differ**:
   `VCDataManager` / `BundleStore` locally (FVS today), `DataSetControllerImpl` remotely (DM-10). The sampling classes
   (`FvLineSampler`, `FvMembraneCurve`, `BodyFittedKymograph`, `PointSeries`, `MembraneArc`, and the bundle logic of
-  `FenicsBundleViews`) move from vcell-client to vcell-core (§1 shows nothing stops them) so both servers run them.
+  `FenicsBundleViews`) are in vcell-core (`org.vcell.vis.sampling`, moved by L1, #2375), so both servers run them.
 - **Loopback credential (HV-8).** A random 256-bit token per server start. `viewerUrl` (FVS:474-480) puts it in the URL
   **fragment** (`#token=…`), which the browser never sends to a server or in `Referer`; the viewer sends it as
-  `Authorization: Bearer`. v2 routes refuse a missing or wrong token with `401 not-authenticated` and a non-loopback
-  `Host` with `400`; they send no CORS headers except for the configured developer viewer origin
+  `Authorization: Bearer`. v2 routes refuse a missing or wrong token with `401 not-authenticated`. As built in L1 (#2375),
+  today's routes answer a non-loopback `Host` with `403`, the page's own files included; the v2 routes' code for it
+  is pending the lead architect's decision (default `403`). v2 routes send no CORS headers except for the configured developer viewer origin
   (`PropertyLoader.fieldViewerUrl`, FVS:476). The static page needs no token.
 - **Concurrency.** `heavy` (FVS:233-276) stays, now answering `503` + `Retry-After` problems. Local limits are the
   desktop's own (no D-20 tier).
@@ -240,8 +241,8 @@ Each step is one PR. "Needs" names what must be merged first; L = local, R = rem
 
 | # | Step | Needs |
 |---|---|---|
-| V1 | Data layer (`data.js`) over **today's** routes; `grid.js` port with its golden test, fed today's `/grid` as the reference. **PR #2378** | nothing |
-| L1 | Move the sampling classes to vcell-core; loopback token (HV-8) on today's routes | nothing |
+| V1 | Data layer (`data.js`) over **today's** routes; `grid.js` port with its golden test, fed today's `/grid` as the reference. **Built in #2378** | nothing |
+| L1 | Move the sampling classes to vcell-core; loopback token (HV-8) on today's routes. **Built in #2375** | nothing |
 | L2 | FVS serves the v2 routes, every family, through `vcell-api-mapping`; `unstructured` mesh kind DTOs (HV-5) and `PathPoints` (§4.1) | #2371 steps 2-3 (Arrow writer, DTOs, mappers); TS DTOs |
 | V2 | Viewer switches to v2 (local); golden files recorded from L2; browser tests on v2 | L2, V1 |
 | L3 | Remove the old routes | one release after V2 |
