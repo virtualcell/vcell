@@ -19,7 +19,9 @@ import java.util.Map;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.vcell.util.DataAccessException;
+import org.vcell.util.PermissionException;
 import org.vcell.util.document.BioModelInfo;
+import org.vcell.util.document.CurateSpec;
 import org.vcell.util.document.GroupAccess;
 import org.vcell.util.document.GroupAccessNone;
 import org.vcell.util.document.GroupAccessSome;
@@ -213,6 +215,25 @@ public class ReplaceAccessTest {
         assertEquals(List.of("getDocumentAccess", "replaceDocumentAccess "
                 + DocumentAccessSetting.shared(List.of("asmith", "cdoe")).withETag("\"fresh\"")), server.calls,
                 "sent with the fresh tag, without the hidden member");
+    }
+
+    /**
+     * Round 8, fix 6: a refused curation reaches the user as the server's message, not prefixed with a Java class name;
+     * a {@link DataAccessException} (a refusal the facade mapped) keeps its type.
+     */
+    @Test
+    public void aRefusedCurationShowsTheMessageOnly() {
+        BioModelInfo model = info(new GroupAccessNone());
+        DataAccessException refusal = new DataAccessException("BioModel 201 is published: it cannot be archived.");
+        server.answers.put("curate", refusal);
+        DataAccessException e = assertThrows(DataAccessException.class,
+                () -> documentManager().curate(new CurateSpec(model, CurateSpec.ARCHIVE)));
+        assertSame(refusal, e);
+
+        server.answers.put("curate", new PermissionException("Only the owner can archive BioModel 201."));
+        e = assertThrows(DataAccessException.class, () -> documentManager().curate(new CurateSpec(model, CurateSpec.ARCHIVE)));
+        assertEquals("Only the owner can archive BioModel 201.", e.getMessage());
+        assertFalse(e.getMessage().contains("Exception"), e.getMessage());
     }
 
     @Test

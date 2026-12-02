@@ -296,8 +296,13 @@ public void curate(CurateSpec curateSpec) throws DataAccessException{
 		// archived, but the summary could not be read again: drop the cached one so the next read fetches it
 		forgetCachedInfo(curateSpec.getVCDocumentInfo());
 		throw e;
+	}catch(DataAccessException e){
+		throw e;   // a refusal (published, not found, changed meanwhile ...): its message is for the user
 	}catch(Exception e){
-		throw new DataAccessException(e.getClass().getName()+" "+e.getMessage(), e);
+		// e.g. PermissionException (not the owner): the message only, never a Java class name (review round 8, fix 6)
+		String message = e.getMessage();
+		throw new DataAccessException(message == null || message.isBlank()
+				? "The document's curation status was not changed: the server's answer could not be read." : message, e);
 	}
 	try{
 		

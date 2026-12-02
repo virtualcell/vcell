@@ -1,6 +1,7 @@
 package cbit.vcell.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -12,6 +13,7 @@ import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.vcell.util.DataAccessException;
+import org.vcell.util.PermissionException;
 import org.vcell.util.document.BioModelInfo;
 import org.vcell.util.document.GroupAccessNone;
 import org.vcell.util.document.KeyValue;
@@ -178,6 +180,30 @@ public class AccessPermissionsChangeTest {
         accept(shared, ACLState.PRIVATE_TYPE);
         assertEquals(List.of(AccessPermissionsChange.CONFIRM_PRIVATE), messages);
         assertTrue(messages.get(0).contains("lose access within a minute"), messages.get(0));
+    }
+
+    /**
+     * Round 8, fix 6: a refusal for lack of permission ({@code PermissionException}, a {@code RuntimeException}: not the
+     * owner, an expired sign-in) is shown as a message, over v2 and on older servers, not left to escape.
+     */
+    @Test
+    public void aPermissionRefusalIsShownAsAMessage() throws Exception {
+        for (boolean v2 : new boolean[]{true, false}) {
+            oneChange = v2;
+            ui.clear();
+            messages.clear();
+            failure = new PermissionException("Only the owner of BioModel 201 can change who may read it.");
+            accept(read(Visibility.PRIVATE), ACLState.PUBLIC_TYPE);
+            assertEquals(List.of("error"), ui, "v2 " + v2 + ": shown, the dialog not reopened");
+            assertEquals("Who may read this version was not changed. Only the owner of BioModel 201 can change who may "
+                    + "read it.", messages.get(0));
+        }
+        ui.clear();
+        messages.clear();
+        failure = new PermissionException(null);
+        accept(read(Visibility.PRIVATE), ACLState.PUBLIC_TYPE);
+        assertEquals("Who may read this version was not changed. You are not allowed to change it.", messages.get(0));
+        assertFalse(messages.get(0).contains("Exception"));
     }
 
     @Test
