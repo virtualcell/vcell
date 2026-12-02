@@ -232,6 +232,9 @@ temp*.err
 vcell-core/src/test/resources/simdata/n5/N5ExportData/
 !vcell-core/src/test/resources/simdata/n5/ezequiel23/SimID_1136922340_0_.log
 !vcell-core/src/test/resources/simdata/n5/ezequiel23/SimID_1136922340_0_00.zip
+# field values and mesh characterization fixtures (docs/api-v2-field-values-mesh-design.md §7.1)
+!vcell-core/src/test/resources/cbit/vcell/simdata/fields/*/SimID_*.log
+!vcell-core/src/test/resources/cbit/vcell/simdata/fields/*/SimID_*.zip
 
 docker/swarm/zeke_env.txt
 
