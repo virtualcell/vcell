@@ -11,7 +11,7 @@ import java.util.Locale;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.vcell.api.mapping.documents.ReferencingDocumentQueryMapper;
 import org.vcell.api.mapping.events.EventCursor;
 import org.vcell.api.mapping.simulations.SimulationJobQueryMapper;
@@ -25,7 +25,11 @@ import cbit.vcell.server.SimulationJobQuery;
  * cursors open on every replica.
  */
 @Tag("Fast")
-@ResourceLock("jvmDefaultLocale") // sets the JVM's default locale; tests that do take this lock
+// Sets the JVM-wide default locale, which every String.format/NumberFormat in the process reads. A ResourceLock
+// protects only from tests that take the same lock, and the code that reads the default locale is everywhere:
+// fixture readers running alongside wrote HDF5 dataset paths ("time" + six Thai zeros) and failed with "no simResults"
+// (DatasetInfoMeshTest, MeshMapperTest, FieldValuesMapperTest). Isolated runs this class with nothing else.
+@Isolated("sets the JVM's default locale")
 public class CursorTextLocaleTest {
 
     private static final Locale THAI_DIGITS = Locale.forLanguageTag("th-TH-u-nu-thai");
