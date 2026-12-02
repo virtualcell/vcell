@@ -21,14 +21,16 @@ import org.apache.arrow.memory.RootAllocator;
 import org.apache.arrow.vector.Float8Vector;
 import org.apache.arrow.vector.VectorSchemaRoot;
 import org.apache.arrow.vector.ipc.ArrowStreamReader;
+import org.apache.arrow.vector.types.pojo.Schema;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * The shared Arrow encoder (docs/api-v2-field-values-mesh-design.md §2.3, FM-1): what it writes is read back by Arrow
- * Java's own reader, batch by batch, with missing values distinct from NaN; each batch reaches the output before the
- * next is produced; a failure leaves no end-of-stream marker; no Arrow memory outlives a stream.
+ * The shared Arrow encoder and reader (docs/api-v2-field-values-mesh-design.md §2.3, §4.3, FM-1): what it writes reads
+ * back batch by batch, with missing values distinct from NaN; each batch reaches the output before the next is produced;
+ * a failure or a wrong row count leaves no end-of-stream marker; a stream cut cleanly at a batch boundary is detected
+ * as short; the off-heap memory limit holds; no Arrow memory outlives a stream.
  */
 @Tag("Fast")
 public class ArrowStreamTest {
@@ -38,34 +40,65 @@ public class ArrowStreamTest {
 
     @AfterEach
     public void noArrowMemoryOutlivesAStream() {
+        ArrowStream.setMaxBytes(ArrowStream.DEFAULT_MAX_BYTES);
         assertEquals(0, ArrowStream.allocatedBytes(), "a stream left Arrow buffers allocated");
     }
 
+    /** Reads with the checking reader; each batch's values, missing ones as -12345 and recorded in {@code missingOut}. */
     private static List<double[]> readBatches(byte[] bytes, BitSet missingOut, Map<String, String> metadataOut) throws IOException {
         List<double[]> batches = new ArrayList<>();
+        int[] base = {0};
+        Schema schema = ArrowStream.read(new ByteArrayInputStream(bytes), root -> {
+            Float8Vector v = (Float8Vector) root.getVector("value");
+            double[] batch = new double[root.getRowCount()];
+            for (int i = 0; i < batch.length; i++) {
+                if (v.isNull(i)) {
+                    missingOut.set(base[0] + i);
+                    batch[i] = -12345.0;
+                } else {
+                    batch[i] = v.get(i);
+                }
+            }
+            batches.add(batch);
+            base[0] += batch.length;
+        });
+        if (metadataOut != null) {
+            metadataOut.putAll(schema.getCustomMetadata());
+        }
+        return batches;
+    }
+
+    /** Arrow Java's own reader, without the row-count check: the batch count it reads. */
+    private static int plainArrowReaderBatches(byte[] bytes) throws IOException {
+        int batches = 0;
         try (BufferAllocator allocator = new RootAllocator();
              ArrowStreamReader reader = new ArrowStreamReader(new ByteArrayInputStream(bytes), allocator)) {
-            VectorSchemaRoot root = reader.getVectorSchemaRoot();
-            if (metadataOut != null) {
-                metadataOut.putAll(root.getSchema().getCustomMetadata());
-            }
-            int base = 0;
             while (reader.loadNextBatch()) {
-                Float8Vector v = (Float8Vector) root.getVector("value");
-                double[] batch = new double[root.getRowCount()];
-                for (int i = 0; i < batch.length; i++) {
-                    if (v.isNull(i)) {
-                        missingOut.set(base + i);
-                        batch[i] = -12345.0;
-                    } else {
-                        batch[i] = v.get(i);
-                    }
-                }
-                batches.add(batch);
-                base += batch.length;
+                batches++;
             }
         }
         return batches;
+    }
+
+    /** An output that records how many bytes it held at each flush. */
+    private static final class FlushRecorder extends OutputStream {
+        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        final List<Integer> flushes = new ArrayList<>();
+
+        @Override
+        public void write(int b) {
+            bytes.write(b);
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) {
+            bytes.write(b, off, len);
+        }
+
+        @Override
+        public void flush() {
+            flushes.add(bytes.size());
+        }
     }
 
     @Test
@@ -97,8 +130,8 @@ public class ArrowStreamTest {
             }
         }
         assertTrue(Double.isNaN(all[3]), "NaN stays NaN, distinct from missing");
-        assertEquals("C_cyt", metadata.get("vcell.variable"));
-        assertEquals("3", metadata.get("vcell.timeIndex"));
+        assertEquals(Map.of("vcell.variable", "C_cyt", "vcell.timeIndex", "3", ArrowStream.ROW_COUNT_KEY, "25",
+                ArrowStream.BATCH_ROWS_KEY, "10"), metadata);
         byte[] bytes = out.toByteArray();
         assertArrayEquals(EOS, Arrays.copyOfRange(bytes, bytes.length - EOS.length, bytes.length), "ends with EOS");
     }
@@ -114,63 +147,116 @@ public class ArrowStreamTest {
 
     @Test
     public void eachBatchIsFlushedBeforeTheNextIsProduced() throws IOException {
-        // a sink that records how many bytes had been flushed each time the producer is asked for the next batch
-        List<Integer> flushedAt = new ArrayList<>();
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        int[] flushed = {0};
-        OutputStream out = new OutputStream() {
-            @Override
-            public void write(int b) {
-                bytes.write(b);
-            }
-
-            @Override
-            public void write(byte[] b, int off, int len) {
-                bytes.write(b, off, len);
-            }
-
-            @Override
-            public void flush() {
-                flushed[0] = bytes.size();
-            }
-        };
-        double[] values = new double[30];
-        new ArrowStream(ArrowStream.float64Column("value", values, null, null, 10).schema(), (root, sink) -> {
+        FlushRecorder out = new FlushRecorder();
+        List<Integer> heldWhenAsked = new ArrayList<>();
+        new ArrowStream(new Schema(List.of(ArrowStream.float64Field("value"))), 30, (root, sink) -> {
             Float8Vector v = (Float8Vector) root.getVector(0);
+            v.allocateNew(10);
             for (int b = 0; b < 3; b++) {
-                flushedAt.add(flushed[0]);
-                v.allocateNew(10);
+                heldWhenAsked.add(out.bytes.size());
                 for (int i = 0; i < 10; i++) {
                     v.set(i, b * 10 + i);
                 }
                 v.setValueCount(10);
                 sink.writeBatch(10);
-                assertEquals(bytes.size(), flushed[0], "batch " + b + " written and flushed by writeBatch");
+                assertEquals(out.bytes.size(), (int) out.flushes.get(out.flushes.size() - 1),
+                        "batch " + b + " written and flushed by writeBatch");
             }
         }).writeTo(out);
-        assertTrue(flushedAt.get(1) > flushedAt.get(0) && flushedAt.get(2) > flushedAt.get(1),
-                "every earlier batch had reached the output: " + flushedAt);
+        assertTrue(heldWhenAsked.get(1) > heldWhenAsked.get(0) && heldWhenAsked.get(2) > heldWhenAsked.get(1),
+                "every earlier batch had reached the output: " + heldWhenAsked);
     }
 
     @Test
     public void aFailingProducerLeavesTheStreamUnterminated() {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        ArrowStream failing = new ArrowStream(ArrowStream.float64Column("value", new double[0], null, null, 1).schema(),
-                (root, sink) -> {
-                    Float8Vector v = (Float8Vector) root.getVector(0);
-                    v.allocateNew(2);
-                    v.set(0, 1.0);
-                    v.set(1, 2.0);
-                    v.setValueCount(2);
-                    sink.writeBatch(2);
-                    throw new IOException("storage failed");
-                });
+        ArrowStream failing = new ArrowStream(new Schema(List.of(ArrowStream.float64Field("value"))), 4, (root, sink) -> {
+            Float8Vector v = (Float8Vector) root.getVector(0);
+            v.allocateNew(2);
+            v.set(0, 1.0);
+            v.set(1, 2.0);
+            v.setValueCount(2);
+            sink.writeBatch(2);
+            throw new IOException("storage failed");
+        });
         IOException e = assertThrows(IOException.class, () -> failing.writeTo(out));
         assertEquals("storage failed", e.getMessage());
-        byte[] bytes = out.toByteArray();
+        assertNoEos(out.toByteArray());
+    }
+
+    @Test
+    public void aProducerWritingFewerRowsThanDeclaredLeavesTheStreamUnterminated() {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ArrowStream wrong = new ArrowStream(new Schema(List.of(ArrowStream.float64Field("value"))), 5, (root, sink) -> {
+            Float8Vector v = (Float8Vector) root.getVector(0);
+            v.allocateNew(2);
+            v.setValueCount(2);
+            sink.writeBatch(2);
+        });
+        IOException e = assertThrows(IOException.class, () -> wrong.writeTo(out));
+        assertTrue(e.getMessage().contains("2 rows, not the 5"), e.getMessage());
+        assertNoEos(out.toByteArray());
+    }
+
+    private static void assertNoEos(byte[] bytes) {
         assertTrue(bytes.length > EOS.length, "the first batch was written");
         assertFalse(Arrays.equals(EOS, Arrays.copyOfRange(bytes, bytes.length - EOS.length, bytes.length)),
-                "no end-of-stream marker after a failure");
+                "no end-of-stream marker");
+    }
+
+    /**
+     * The review-round finding: a stream cut cleanly at a batch boundary (a hop closing the response after an upstream
+     * abort) reads as complete with Arrow's own reader. The checking reader detects it from the declared row count.
+     */
+    @Test
+    public void aStreamCutAtABatchBoundaryIsDetectedAsShort() throws IOException {
+        FlushRecorder out = new FlushRecorder();
+        ArrowStream.float64Column("value", new double[30], null, null, 10).writeTo(out);
+        byte[] whole = out.bytes.toByteArray();
+        byte[] cut = Arrays.copyOf(whole, out.flushes.get(0));   // the schema and the first batch, nothing after
+
+        assertEquals(1, plainArrowReaderBatches(cut), "Arrow's reader takes the cut stream for a complete one-batch stream");
+        ShortArrowStreamException e = assertThrows(ShortArrowStreamException.class,
+                () -> ArrowStream.read(new ByteArrayInputStream(cut), batch -> { }));
+        assertEquals(30, e.declaredRows());
+        assertEquals(10, e.readRows());
+        // control: the whole stream passes the same check
+        assertEquals(3, readBatches(whole, new BitSet(), null).size());
+    }
+
+    @Test
+    public void aStreamWithoutARowCountIsRefused() throws IOException {
+        // written by plain Arrow, as another producer might
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (BufferAllocator allocator = new RootAllocator();
+             VectorSchemaRoot root = VectorSchemaRoot.create(new Schema(List.of(ArrowStream.float64Field("value"))), allocator)) {
+            org.apache.arrow.vector.ipc.ArrowStreamWriter writer = new org.apache.arrow.vector.ipc.ArrowStreamWriter(root, null, out);
+            writer.start();
+            root.setRowCount(0);
+            writer.writeBatch();
+            writer.end();
+        }
+        IOException e = assertThrows(IOException.class, () -> ArrowStream.read(new ByteArrayInputStream(out.toByteArray()), b -> { }));
+        assertTrue(e.getMessage().contains(ArrowStream.ROW_COUNT_KEY), e.getMessage());
+    }
+
+    @Test
+    public void anAllocationOverTheLimitIsMemoryExhaustedBeforeAnythingIsFlushed() throws IOException {
+        ArrowStream.setMaxBytes(64 * 1024);
+        double[] values = new double[100_000];   // 800 KB in one batch: over the limit
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ArrowMemoryExhaustedException e = assertThrows(ArrowMemoryExhaustedException.class,
+                () -> ArrowStream.float64Column("value", values, null, null, 100_000).writeTo(out));
+        assertTrue(e.nothingFlushed());
+        // control: the same values in 1,000-value batches fit, because a stream holds one batch at a time
+        ByteArrayOutputStream ok = new ByteArrayOutputStream();
+        ArrowStream.float64Column("value", values, null, null, 1_000).writeTo(ok);
+        assertEquals(100, readBatches(ok.toByteArray(), new BitSet(), null).size());
+    }
+
+    @Test
+    public void arrowIsAvailableUnderTheTestJvmsOptions() {
+        assertTrue(ArrowStream.available(), "surefire's argLine opens java.nio");
     }
 
     @Test
