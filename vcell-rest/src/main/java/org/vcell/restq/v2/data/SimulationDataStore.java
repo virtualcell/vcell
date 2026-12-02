@@ -157,6 +157,10 @@ public class SimulationDataStore {
     @ConfigProperty(name = "vcell.api.data.write-timeout", defaultValue = "5m")
     Duration writeTimeout;
 
+    /** The longest a field response may take to start writing before its reservation is released (design §4.3). */
+    @ConfigProperty(name = "vcell.api.data.unwritten-timeout", defaultValue = "60s")
+    Duration unwrittenTimeout;
+
     /** The simulation's owner and scan count: what resolution needs of its row. */
     private static final class SimulationRow {
         final User owner;
@@ -440,7 +444,7 @@ public class SimulationDataStore {
 
     private FieldReader newFieldReader(long inflight, long cacheBytes, long maxValues, int batchValues) {
         return new FieldReader(this::storage, this::workers,
-                new ByteReservations(inflight, writeTimeout, FIELD_RETRY_AFTER_SECONDS),
+                new ByteReservations(inflight, writeTimeout, unwrittenTimeout, FIELD_RETRY_AFTER_SECONDS),
                 dataset -> infoOnWorker(storage(), dataset), maxValues, jsonMaxValues, cacheBytes, batchValues);
     }
 

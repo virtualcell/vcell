@@ -96,6 +96,31 @@ public class ByteReservationsTest {
     }
 
     @Test
+    public void anUnstartedResponseExpiresAtTheUnwrittenTimeoutAStartedOneAtTheWriteDeadline() {
+        ByteReservations b = new ByteReservations(1000, Duration.ofMinutes(5), Duration.ofSeconds(60), 10);
+        ByteReservations.Reservation unstarted = b.open("never written");
+        ByteReservations.Reservation started = b.open("being written");
+        unstarted.resize(100);
+        started.resize(100);
+        assertTrue(started.start());
+        assertFalse(started.start(), "a second write is refused");
+        long now = System.nanoTime();
+        assertEquals(0, b.expireOverdue(now + Duration.ofSeconds(59).toNanos()), "control: before either deadline");
+        assertEquals(1, b.expireOverdue(now + Duration.ofSeconds(61).toNanos()));
+        assertTrue(unstarted.isClosed());
+        assertFalse(started.isClosed(), "a started response keeps its reservation until the write deadline");
+        assertFalse(unstarted.start(), "a released reservation cannot start writing");
+        assertEquals(1, b.expireOverdue(now + Duration.ofMinutes(5).toNanos() + 1));
+        assertEquals(0, b.reservedBytes());
+    }
+
+    @Test
+    public void theUnwrittenTimeoutIsAtMostTheWriteDeadline() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new ByteReservations(1000, Duration.ofSeconds(30), Duration.ofSeconds(60), 10));
+    }
+
+    @Test
     public void concurrentReservationsNeverExceedTheBudget() throws Exception {
         ByteReservations b = budget(10_000);
         ExecutorService pool = Executors.newFixedThreadPool(8);

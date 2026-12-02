@@ -583,6 +583,7 @@ public class SimulationDataStoreTest {
         assertEquals(268_435_456L, config.getValue("vcell.api.data.inflight-bytes", Long.class));
         assertEquals(67_108_864L, config.getValue("vcell.api.data.field-cache-bytes", Long.class));
         assertEquals(Duration.ofMinutes(5), config.getValue("vcell.api.data.write-timeout", Duration.class));
+        assertEquals(Duration.ofSeconds(60), config.getValue("vcell.api.data.unwritten-timeout", Duration.class));
     }
 
     // ------------------------------------------------------------------ storage stand-ins

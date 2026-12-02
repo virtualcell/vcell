@@ -31,6 +31,7 @@ import org.vcell.api.mapping.data.FieldValuesMapper;
 import org.vcell.api.mapping.data.MeshMapper;
 import org.vcell.restq.v2.arrow.BulkRepresentations;
 import org.vcell.restq.v2.problems.ProblemException;
+import org.vcell.restq.v2.problems.ServiceUnavailableException;
 import org.vcell.util.DataAccessException;
 
 /**
@@ -60,11 +61,18 @@ import org.vcell.util.DataAccessException;
  * variables and stored functions both: a function costs 5× a stored read even warm (§1.4). The cached arrays are
  * shared by every response that reads them and are never changed.
  *
- * <p><b>The reservation</b> counts every copy the response holds while it is written: the whole field's
- * {@code double[]} (twice while a function is evaluated, as it holds its arguments' blocks: dropped to once after the
- * read), a subdomain's selected copy, a JSON form's boxed list ({@value #JSON_BYTES_PER_VALUE} bytes a value), and an
- * Arrow form's off-heap record batch ({@link #arrowBatchBytes}: Arrow rounds a 1 M-value batch up to 16 MB). Cache hits
- * reserve the array too: an entry evicted while it is written is still held by the response.
+ * <p><b>The reservation</b> counts every array the read and its response hold: the whole field's {@code double[]}, its
+ * mask and the mask built while it is read; while a function is evaluated, one block per argument besides
+ * ({@link #argumentSizes}: a function of k arguments holds k + 1 arrays, and a membrane function of a volume
+ * variable's {@code _INSIDE}/{@code _OUTSIDE} values holds volume-sized ones; dropped after the read, and
+ * {@code field-max-values} applies to the largest); a subdomain's copy, mask and element list; a JSON form's boxed
+ * list ({@value #JSON_BYTES_PER_VALUE} bytes a value), and an Arrow form's off-heap record batch
+ * ({@link #arrowBatchBytes}: Arrow rounds a 1 M-value batch up to 16 MB). Cache hits reserve the array too: an entry
+ * evicted while it is written is still held by the response. The masking itself holds nothing per element beyond the
+ * mask ({@code FieldValuesMapper.outsideDomain} reads the region of each element from the mesh).
+ *
+ * <p><b>A read its request gave up on</b> (the worker timeout) goes on until storage answers, as a stalled read cannot
+ * be interrupted ({@link DataStorageWorkers}); its memory is not counted from then on, and what it read is not cached.
  */
 public final class FieldReader {
 
@@ -84,6 +92,16 @@ public final class FieldReader {
     @FunctionalInterface
     public interface InfoSource {
         DatasetInfo info(ResolvedDataset dataset) throws DataAccessException;
+    }
+
+    /**
+     * A read that finished after its request gave up: its result is not cached, and a concurrent request waiting for
+     * the same field answers {@code 503} with {@code Retry-After} (its retry finds storage answering again).
+     */
+    static final class AbandonedReadException extends ServiceUnavailableException {
+        AbandonedReadException(int retryAfterSeconds) {
+            super("The read of this field took too long. Try again later.", retryAfterSeconds, null);
+        }
     }
 
     /** A cache entry: a whole field's values, masked. Never changed once cached. */
@@ -198,9 +216,15 @@ public final class FieldReader {
         }
         int whole = expectedValues(mesh, v.kind());
         requireWithinFieldMax(whole);
-        int[] elements = subdomain == null ? null : FieldValuesMapper.elementsOf(mesh, v.kind(), subdomain);
-        int selected = elements == null ? whole : elements.length;
+        boolean sub = subdomain != null;
+        // counted, not listed: the element list is allocated only once it is reserved
+        int selected = sub ? FieldValuesMapper.countOf(mesh, v.kind(), subdomain) : whole;
         requireWithinJsonCap(form, selected);
+        // a function's evaluation holds one block per argument besides its result: their sizes, the largest in the limit
+        long[] arguments = v.function() ? argumentSizes(info, v, mesh, whole) : new long[0];
+        for (long a : arguments) {
+            requireWithinFieldMax(a);
+        }
         // 3. the version, from stats
         String block = blockVersion(dataset, variable, timeIndex, time, store.timeFingerprint(id, time, v.function()));
         String valuesVersion = valuesVersion(block, subdomain, form);
@@ -212,28 +236,36 @@ public final class FieldReader {
         boolean fromCache = field != null;
         if (fromCache) {
             int n = field.values.length;
-            reservation.resize(reservedBytes(n, elements == null ? n : selected, elements != null, form));
+            reservation.resize(reservedBytes(n, sub ? selected : n, sub, form));
         } else {
-            long evaluating = v.function() ? 8L * Math.max(whole, 0) : 0;
-            reservation.resize(reservedBytes(whole, selected, elements != null, form) + evaluating);
-            Callable<CachedField> load = () -> load(store, id, v, time, mesh, info.format(), whole);
+            reservation.resize(reservedBytes(whole, selected, sub, form) + evaluationBytes(arguments));
+            Callable<CachedField> load = () -> {
+                CachedField loaded = load(store, id, v, time, mesh, info.format(), whole);
+                if (reservation.isClosed()) {
+                    // the request gave up (the worker timeout) while this read went on: what it read is not cached,
+                    // as nothing reserved it, and concurrent waiters for the same field are told to retry
+                    throw new AbandonedReadException(reservations.retryAfterSeconds());
+                }
+                return loaded;
+            };
             if (cacheable) {
                 field = cached(key, load);
             } else {
                 field = call(load);
                 if (!sizeKnown && fits(field.values.length)) {
-                    cache.put(key, field);   // no single flight for these (Chombo, moving boundary: small or rare)
+                    cache.put(key, field);   // no single flight for these (Chombo, moving boundary non-volume: rare)
                 }
             }
         }
         if (!sizeKnown) {
             // a mesh that does not give the size up front (Chombo, moving boundary): the checks after the read
             requireWithinFieldMax(field.values.length);
-            selected = elements == null ? field.values.length : selected;
+            selected = sub ? selected : field.values.length;
             requireWithinJsonCap(form, selected);
         }
         // the function's arguments are gone: the response holds the field, a subdomain's copy and its stream
-        reservation.resize(reservedBytes(field.values.length, selected, elements != null, form));
+        reservation.resize(reservedBytes(field.values.length, selected, sub, form));
+        int[] elements = sub ? FieldValuesMapper.elementsOf(mesh, v.kind(), subdomain) : null;
         double[] values = elements == null ? field.values : FieldValuesMapper.select(field.values, elements);
         BitSet missing = elements == null ? field.missing : FieldValuesMapper.select(field.missing, elements);
         return new FieldRead(variable, v.kind(), v.domain(), timeIndex, time, MeshMapper.MESH_ID, subdomain,
@@ -271,13 +303,14 @@ public final class FieldReader {
     // ------------------------------------------------------------------ sizes and limits
 
     /**
-     * The number of values of a {@code kind} field on {@code mesh}, from the mesh alone; -1 when the mesh does not say
-     * (Chombo and moving boundary meshes, which {@code CartesianMeshFactory} does not take apart). Reads only what the
-     * factory reads, so it never inflates the shared mesh.
+     * The number of values of a {@code kind} field on {@code mesh}, from the mesh alone: a volume field has one per grid
+     * element on every mesh; on Chombo and moving boundary meshes, which {@code CartesianMeshFactory} does not take
+     * apart, any other kind is -1 (not known before the read). Reads only what the factory reads, so it never inflates
+     * the shared mesh (its getters inflate only a missing field, and a mesh read from files has them all).
      */
     static int expectedValues(CartesianMesh mesh, VariableKind kind) {
         if (MeshMapper.kindOf(mesh) != org.vcell.api.dto.data.MeshKind.CARTESIAN || !CartesianMeshFactory.isRepresentable(mesh)) {
-            return -1;
+            return kind == VariableKind.VOLUME && mesh.getISize() != null ? mesh.getISize().getXYZ() : -1;
         }
         return switch (kind) {
             case VOLUME -> mesh.getISize().getXYZ();
@@ -292,17 +325,109 @@ public final class FieldReader {
     }
 
     /**
-     * The bytes a response holds while it is written (class comment): the whole field and its mask, a subdomain's
-     * copy, the JSON form's boxed values or the Arrow form's off-heap batch.
+     * The bytes a response holds while it is written (class comment): the whole field, its mask and the mask being
+     * built while it is read; a subdomain's copy, its mask and its element list; the JSON form's boxed values or the
+     * Arrow form's off-heap batch.
      */
     long reservedBytes(int whole, int selected, boolean subdomain, BulkRepresentations.Form form) {
         long n = Math.max(whole, 0);
         long s = Math.max(selected, 0);
-        long bytes = 8 * n + n / 8;
+        long bytes = 8 * n + 2 * (n / 8 + 8);
         if (subdomain) {
-            bytes += 8 * s + s / 8;
+            bytes += 8 * s + (s / 8 + 8) + 4 * s;
         }
         return bytes + (form == BulkRepresentations.Form.JSON ? JSON_BYTES_PER_VALUE * s : arrowBatchBytes(s, batchValues));
+    }
+
+    /** The bytes a function's evaluation holds besides its result: one array per argument ({@link #argumentSizes}). */
+    static long evaluationBytes(long[] argumentSizes) {
+        long bytes = 0;
+        for (long a : argumentSizes) {
+            bytes += 8 * Math.max(a, 0);
+        }
+        return bytes;
+    }
+
+    /**
+     * The sizes of the arrays a stored function's evaluation holds besides its result, as
+     * {@code DataSetControllerImpl.evaluateFunction} reads them: functions it uses are substituted by their expressions
+     * first ({@code SimulationData.simplifyFunction}), then each distinct symbol that is a stored variable is one block
+     * of that variable's kind, and each {@code X_INSIDE} or {@code X_OUTSIDE} symbol one block of {@code X} (a volume
+     * block for a membrane function of a volume variable). Time and space ({@code t, x, y, z}) hold nothing. A size the
+     * mesh does not give before the read (Chombo and moving boundary non-volume kinds) is taken as the field's own, or
+     * 0 when that is not known either. An expression that cannot be parsed is taken as one argument of the field's size.
+     */
+    static long[] argumentSizes(DatasetInfo info, DatasetVariable function, CartesianMesh mesh, int whole) {
+        java.util.Set<String> symbols = new java.util.LinkedHashSet<>();
+        try {
+            cbit.vcell.math.VariableType.VariableDomain domain =
+                    org.vcell.api.mapping.data.DatasetVariableMapper.toVariableType(function.kind()).getVariableDomain();
+            collectArguments(info, function, domain, symbols, new java.util.HashSet<>());
+        } catch (cbit.vcell.parser.ExpressionException | RuntimeException e) {
+            return new long[]{Math.max(whole, 0)};
+        }
+        long volume = Math.max(expectedValues(mesh, VariableKind.VOLUME), 0);
+        long[] sizes = new long[symbols.size()];
+        int i = 0;
+        for (String symbol : symbols) {
+            DatasetVariable v = FieldValuesMapper.variableOf(info, symbol);
+            String base = baseOfInsideOutside(symbol);
+            if (v == null && base != null) {
+                v = FieldValuesMapper.variableOf(info, base);
+            }
+            long size;
+            if (v != null && FieldValuesMapper.FIELD_KINDS.contains(v.kind())) {
+                int expected = expectedValues(mesh, v.kind());
+                size = expected >= 0 ? expected : Math.max(whole, 0);
+            } else {
+                // a symbol the results store but the dataset's variables do not list (a region size such as
+                // vcRegionVolume, a normal): read as a block of a size not known here, so bounded by the largest
+                size = Math.max(volume, Math.max(whole, 0));
+            }
+            sizes[i++] = size;
+        }
+        return sizes;
+    }
+
+    /** {@code t, x, y, z}: evaluation reads no block for them. */
+    private static final java.util.Set<String> SPACE_AND_TIME = java.util.Set.of("t", "x", "y", "z");
+
+    /**
+     * The data symbols of {@code function} as evaluation sees them: region-size and normal functions replaced as
+     * {@code SolverUtilities.substituteSizeAndNormalFunctions} replaces them for the evaluated function's domain, and the
+     * functions it uses replaced by their own symbols.
+     */
+    private static void collectArguments(DatasetInfo info, DatasetVariable function,
+                                         cbit.vcell.math.VariableType.VariableDomain domain, java.util.Set<String> symbols,
+                                         java.util.Set<String> expanding) throws cbit.vcell.parser.ExpressionException {
+        if (function.expression() == null || !expanding.add(function.name())) {
+            return;   // a cycle cannot be evaluated anyway
+        }
+        cbit.vcell.parser.Expression exp = cbit.vcell.solver.SolverUtilities.substituteSizeAndNormalFunctions(
+                new cbit.vcell.parser.Expression(function.expression()), domain);
+        String[] names = exp.getSymbols();
+        for (String name : names == null ? new String[0] : names) {
+            if (SPACE_AND_TIME.contains(name)) {
+                continue;
+            }
+            DatasetVariable v = FieldValuesMapper.variableOf(info, name);
+            if (v != null && v.function()) {
+                collectArguments(info, v, domain, symbols, expanding);
+            } else {
+                symbols.add(name);
+            }
+        }
+    }
+
+    /** {@code X} of {@code X_INSIDE} or {@code X_OUTSIDE}; null for any other name. */
+    private static String baseOfInsideOutside(String name) {
+        for (String suffix : new String[]{cbit.vcell.math.InsideVariable.INSIDE_VARIABLE_SUFFIX,
+                cbit.vcell.math.OutsideVariable.OUTSIDE_VARIABLE_SUFFIX}) {
+            if (name.endsWith(suffix)) {
+                return name.substring(0, name.length() - suffix.length());
+            }
+        }
+        return null;
     }
 
     /**

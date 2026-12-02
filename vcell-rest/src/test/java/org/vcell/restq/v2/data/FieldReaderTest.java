@@ -93,6 +93,9 @@ public class FieldReaderTest {
 
     static final long BIG = 1L << 30;
 
+    /** The membrane of {@link #FV_2D} ({@code .subdomains}). */
+    static final String MEMBRANE_2D = "subdomain0_subdomain1_membrane";
+
     @TempDir
     Path root;
 
@@ -179,6 +182,11 @@ public class FieldReaderTest {
             return own.getVCData(id()).getSimDataBlock(NONE, variable, time).getData().clone();
         }
 
+        /** Adds a stored function to the results ({@code .functions} line format), as a solver would have written it. */
+        void addFunction(String line) throws IOException {
+            Files.writeString(file(".functions").toPath(), line + "\n", StandardOpenOption.APPEND);
+        }
+
         File file(String suffix) {
             return new File(userDir, "SimID_" + simKey + "_0_" + suffix);
         }
@@ -201,6 +209,11 @@ public class FieldReaderTest {
     private static DatasetVariable volumeVariableWithDomain(DatasetInfo info) {
         return fieldVariables(info, false).stream()
                 .filter(v -> v.kind() == VariableKind.VOLUME && v.domain() != null).findFirst().orElseThrow();
+    }
+
+    /** The heap a whole-mesh read of {@code n} values holds: the array, its mask and the mask built while reading. */
+    static long heap(long n) {
+        return 8 * n + 2 * (n / 8 + 8);
     }
 
     private static double[] values(FieldRead read) {
@@ -387,7 +400,7 @@ public class FieldReaderTest {
         FieldRead read = r.read(v, 0, null, Form.ARROW);
         int n = read.size();
         long offHeap = FieldReader.arrowBatchBytes(n, ArrowStream.DEFAULT_BATCH_VALUES);
-        assertEquals(8L * n + n / 8 + offHeap, read.reservedBytes(), "heap array and mask, plus the off-heap batch");
+        assertEquals(heap(n) + offHeap, read.reservedBytes(), "heap array and mask, plus the off-heap batch");
         assertEquals(read.reservedBytes(), r.reservations.reservedBytes());
 
         AtomicLong peak = new AtomicLong();
@@ -419,7 +432,7 @@ public class FieldReaderTest {
         String v = volumeVariableWithDomain(r.info()).name();
         FieldRead read = r.read(v, 0, null, Form.JSON);
         int n = read.size();
-        assertEquals(8L * n + n / 8 + FieldReader.JSON_BYTES_PER_VALUE * n, read.reservedBytes());
+        assertEquals(heap(n) + FieldReader.JSON_BYTES_PER_VALUE * n, read.reservedBytes());
         assertEquals(n, read.toDto().values().size());
         read.close();
         read.close();   // idempotent
@@ -428,7 +441,7 @@ public class FieldReaderTest {
 
     @Test
     public void noReservationFreeIs503AtOnceAndFreeAgainWhenTheFirstEnds() throws Exception {
-        long one = 8L * 10_201 + 10_201 / 8 + FieldReader.arrowBatchBytes(10_201, ArrowStream.DEFAULT_BATCH_VALUES);
+        long one = heap(10_201) + FieldReader.arrowBatchBytes(10_201, ArrowStream.DEFAULT_BATCH_VALUES);
         Rig r = new Rig(FV_2D, one + one / 2, 64L << 20, 1L << 24, 100_000, ArrowStream.DEFAULT_BATCH_VALUES,
                 Duration.ofSeconds(30), Duration.ofMinutes(5));
         DatasetInfo info = r.info();
@@ -447,16 +460,30 @@ public class FieldReaderTest {
         }
     }
 
-    /** "Twice for functions": a function needs room for its arguments while it is evaluated, then holds what a variable does. */
+    /** The stored volume function with the most arguments, and the bytes its evaluation holds besides its result. */
+    private static DatasetVariable widestVolumeFunction(Rig r, DatasetInfo info) throws Exception {
+        CartesianMesh mesh = r.storage.mesh(r.id());
+        return fieldVariables(info, true).stream().filter(x -> x.kind() == VariableKind.VOLUME)
+                .max(java.util.Comparator.comparingInt(x -> FieldReader.argumentSizes(info, x, mesh, 10_201).length))
+                .orElseThrow();
+    }
+
+    /** A function holds one block per argument while it is evaluated, then what a stored variable does. */
     @Test
-    public void aFunctionReservesTwiceTheArrayWhileItIsEvaluated() throws Exception {
-        long one = 8L * 10_201 + 10_201 / 8 + FieldReader.arrowBatchBytes(10_201, ArrowStream.DEFAULT_BATCH_VALUES);
-        long extra = 8L * 10_201;
+    public void aFunctionReservesABlockPerArgumentWhileItIsEvaluated() throws Exception {
+        long one = heap(10_201) + FieldReader.arrowBatchBytes(10_201, ArrowStream.DEFAULT_BATCH_VALUES);
+        Rig probe = rig(FV_2D);
+        DatasetInfo probeInfo = probe.info();
+        DatasetVariable widest = widestVolumeFunction(probe, probeInfo);
+        long[] arguments = FieldReader.argumentSizes(probeInfo, widest, probe.storage.mesh(probe.id()), 10_201);
+        assertTrue(arguments.length >= 2, widest.name() + " = " + widest.expression() + ": a function of several arguments");
+        long extra = FieldReader.evaluationBytes(arguments);
+        assertEquals(8L * 10_201 * arguments.length, extra, "each argument a volume block");
         // another response holds one field; what is left fits a stored field but not a function's arguments too
         Rig r = new Rig(FV_2D, 2 * one + extra - 1, 64L << 20, 1L << 24, 100_000, ArrowStream.DEFAULT_BATCH_VALUES,
                 Duration.ofSeconds(30), Duration.ofMinutes(5));
         DatasetInfo info = r.info();
-        DatasetVariable f = fieldVariables(info, true).stream().filter(x -> x.kind() == VariableKind.VOLUME).findFirst().orElseThrow();
+        DatasetVariable f = widest;
         String stored = volumeVariableWithDomain(info).name();
         try (FieldRead held = r.read(stored, 1, null, Form.ARROW)) {
             assertThrows(ServiceUnavailableException.class, () -> r.read(f.name(), 0, null, Form.ARROW));
@@ -473,6 +500,104 @@ public class FieldReaderTest {
                 Duration.ofSeconds(30), Duration.ofMinutes(5));
         try (FieldRead function = roomy.read(f.name(), 0, null, Form.ARROW)) {
             assertEquals(one, function.reservedBytes(), "after the evaluation it holds what a stored variable does");
+        }
+    }
+
+    /**
+     * The blocks a function's evaluation really reads (counted inside the data service's own evaluation, one array per
+     * nested {@code getSimDataBlock}) are exactly the argument sizes the reservation counts, for every stored function
+     * of the fixtures, and for a membrane function of a volume variable's inside and outside values.
+     */
+    @Test
+    public void theReservedArgumentsAreTheBlocksTheEvaluationReads() throws Exception {
+        int functions = 0;
+        int multiArgument = 0;
+        for (String[] fixture : List.of(FV_2D, FV_3D_MEMBRANE)) {
+            Rig r = rig(fixture);
+            String volume = null;
+            if (fixture == FV_2D) {
+                volume = volumeVariableWithDomain(r.info()).name();
+                r.addFunction(MEMBRANE_2D + "::jump_mem; (" + volume + "_INSIDE - " + volume
+                        + "_OUTSIDE); ; Membrane_VariableType; false");
+            }
+            DatasetInfo info = r.info();
+            CartesianMesh mesh = r.storage.mesh(r.id());
+            CountingController counting = new CountingController(r.userDir.getParentFile());
+            for (DatasetVariable f : fieldVariables(info, true)) {
+                long[] reserved = FieldReader.argumentSizes(info, f, mesh, FieldReader.expectedValues(mesh, f.kind()));
+                List<Integer> read = counting.argumentArrays(r.id(), f.name(), info.times().get(0));
+                long[] sortedReserved = reserved.clone();
+                java.util.Arrays.sort(sortedReserved);
+                int[] sortedRead = read.stream().mapToInt(Integer::intValue).sorted().toArray();
+                String what = f.name() + " = " + f.expression() + ": reserved " + java.util.Arrays.toString(sortedReserved)
+                        + ", read " + java.util.Arrays.toString(sortedRead);
+                assertEquals(sortedRead.length, sortedReserved.length, "one reserved array per array read: " + what);
+                for (int i = 0; i < sortedRead.length; i++) {
+                    assertTrue(sortedReserved[i] >= sortedRead[i], "each at least as large: " + what);
+                }
+                functions++;
+                if (reserved.length >= 2) multiArgument++;
+            }
+            if (volume != null) {
+                DatasetVariable jump = FieldValuesMapper.variableOf(info, "jump_mem");
+                long[] sizes = FieldReader.argumentSizes(info, jump, mesh, FieldReader.expectedValues(mesh, VariableKind.MEMBRANE));
+                long v = mesh.getISize().getXYZ();
+                assertArrayEquals(new long[]{v, v}, sizes, "a membrane function of X_INSIDE and X_OUTSIDE holds two volume blocks");
+                assertEquals(List.of((int) v, (int) v), counting.argumentArrays(r.id(), "jump_mem", info.times().get(0)),
+                        "and evaluation reads exactly those");
+            }
+        }
+        assertTrue(functions > 0 && multiArgument > 0, functions + " functions, " + multiArgument + " of several arguments");
+    }
+
+    /** {@code field-max-values} applies to the largest array an evaluation holds: here a volume block for a membrane field. */
+    @Test
+    public void aMembraneFunctionOfVolumeValuesIsLimitedByItsVolumeArguments() throws Exception {
+        Rig probe = rig(FV_2D);
+        CartesianMesh mesh = probe.storage.mesh(probe.id());
+        int membrane = FieldReader.expectedValues(mesh, VariableKind.MEMBRANE);
+        assertTrue(membrane > 0 && membrane < mesh.getISize().getXYZ());
+        Rig r = new Rig(FV_2D, BIG, 64L << 20, membrane, 100_000, ArrowStream.DEFAULT_BATCH_VALUES,
+                Duration.ofSeconds(30), Duration.ofMinutes(5));
+        String volume = volumeVariableWithDomain(r.info()).name();
+        r.addFunction(MEMBRANE_2D + "::jump_mem; (" + volume + "_INSIDE - " + volume + "_OUTSIDE); ; Membrane_VariableType; false");
+        r.addFunction(MEMBRANE_2D + "::xy_mem; (x + 2.0 * y); ; Membrane_VariableType; false");
+        try (FieldRead control = r.read("xy_mem", 0, null, Form.ARROW)) {
+            assertEquals(membrane, control.size(), "control: a membrane field of this size, without arguments, is within the limit");
+        }
+        ProblemException e = assertThrows(ProblemException.class, () -> r.read("jump_mem", 0, null, Form.ARROW));
+        assertEquals(ProblemType.TOO_LARGE, e.type(), "its volume arguments are over the limit");
+        assertEquals(1, r.reader.storageReads(), "refused before it was evaluated (only the control was read)");
+        assertEquals(0, r.reservations.reservedBytes());
+    }
+
+    /** The data service's controller, counting the arrays a function's evaluation reads for its arguments. */
+    static final class CountingController extends DataSetControllerImpl {
+        private final ThreadLocal<Integer> depth = ThreadLocal.withInitial(() -> 0);
+        private final ThreadLocal<List<Integer>> nested = ThreadLocal.withInitial(ArrayList::new);
+
+        CountingController(File primary) throws IOException {
+            super(new Cachetable(Cachetable.minute, 10_000_000L), primary, primary, false);
+        }
+
+        @Override
+        public SimDataBlock getSimDataBlock(OutputContext outputContext, org.vcell.util.document.VCDataIdentifier vcdID,
+                                            String varName, double time) throws DataAccessException {
+            depth.set(depth.get() + 1);
+            try {
+                SimDataBlock block = super.getSimDataBlock(outputContext, vcdID, varName, time);
+                if (depth.get() > 1) nested.get().add(block.getData().length);
+                return block;
+            } finally {
+                depth.set(depth.get() - 1);
+            }
+        }
+
+        /** The lengths of the arrays read for {@code function}'s arguments while it is evaluated once. */
+        List<Integer> argumentArrays(VCSimulationDataIdentifier id, String function, double time) throws DataAccessException {
+            nested.get().clear();
+            getSimDataBlock(NONE, id, function, time);
+            return new ArrayList<>(nested.get());
         }
     }
 
@@ -509,7 +634,8 @@ public class FieldReaderTest {
         String v = volumeVariableWithDomain(r.info()).name();
         CountDownLatch storageAnswers = new CountDownLatch(1);
         CountDownLatch reading = new CountDownLatch(1);
-        r.storage = new DelegatingStorage(r.simulationStorage) {
+        CountDownLatch readDone = new CountDownLatch(1);
+        DatasetStorage slow = new DelegatingStorage(r.simulationStorage) {
             @Override
             public double[] readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
                     throws DataAccessException {
@@ -519,16 +645,94 @@ public class FieldReaderTest {
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
-                return super.readField(id, variable, time, function);
+                try {
+                    return super.readField(id, variable, time, function);
+                } finally {
+                    readDone.countDown();
+                }
             }
         };
+        r.storage = slow;
         assertThrows(ServiceUnavailableException.class, () -> r.read(v, 0, null, Form.ARROW));
         assertTrue(reading.await(5, TimeUnit.SECONDS));
         assertEquals(0, r.reservations.reservedBytes(), "the request released the stalled read's reservation");
         storageAnswers.countDown();
-        r.workers.close();
+        assertTrue(readDone.await(5, TimeUnit.SECONDS));
+        // the abandoned read finished: what it read was reserved by nobody, so it was not cached
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (r.workers.busy() > 0 && System.nanoTime() < deadline) Thread.sleep(10);
+        assertEquals(0, r.reader.cachedFields(), "an abandoned read is not cached");
+        r.storage = r.simulationStorage;
+        try (FieldRead again = r.read(v, 0, null, Form.ARROW)) {
+            assertFalse(again.fromCache(), "the next request reads storage again");
+        }
         assertEquals(0, r.reservations.reservedBytes());
         assertEquals(0, r.reservations.openCount());
+    }
+
+    @Test
+    public void aBodyNeverWrittenIsReleasedAtTheUnwrittenTimeout() throws Exception {
+        Rig r = rig(FV_2D);
+        String v = volumeVariableWithDomain(r.info()).name();
+        long unwritten = ByteReservations.DEFAULT_UNWRITTEN_TIMEOUT.toNanos();
+        FieldRead neverWritten = r.read(v, 0, null, Form.ARROW);
+        neverWritten.toArrow();   // the entity is built, but its writer never runs
+        FieldRead written = r.read(v, 1, null, Form.ARROW);
+        ByteArrayOutputStream partial = new ByteArrayOutputStream();
+        // control: a response being written is held until the write deadline, not the unwritten one
+        java.util.concurrent.atomic.AtomicReference<FieldRead> inFlight = new java.util.concurrent.atomic.AtomicReference<>(written);
+        ArrowStream stream = written.toArrow();
+        CountDownLatch firstBatch = new CountDownLatch(1);
+        CountDownLatch finish = new CountDownLatch(1);
+        Thread writer = new Thread(() -> {
+            try {
+                stream.writeTo(new OutputStream() {
+                    @Override
+                    public void write(int b) {
+                        partial.write(b);
+                    }
+
+                    @Override
+                    public void write(byte[] b, int off, int len) {
+                        partial.write(b, off, len);
+                    }
+
+                    @Override
+                    public void flush() {
+                        firstBatch.countDown();
+                        try {
+                            finish.await(10, TimeUnit.SECONDS);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }
+                });
+            } catch (IOException e) {
+                // not expected
+            }
+        });
+        writer.start();
+        assertTrue(firstBatch.await(10, TimeUnit.SECONDS));
+        assertEquals(1, r.reservations.expireOverdue(System.nanoTime() + unwritten + 1), "only the unwritten one");
+        assertTrue(neverWritten.released());
+        assertFalse(inFlight.get().released(), "control: the one being written keeps its reservation");
+        finish.countDown();
+        writer.join(10_000);
+        assertTrue(written.released(), "released when its stream ended");
+        assertEquals(0, r.reservations.reservedBytes());
+    }
+
+    @Test
+    public void aSecondWriteOfTheSameStreamIsRefused() throws Exception {
+        Rig r = rig(FV_2D);
+        FieldRead read = r.read(volumeVariableWithDomain(r.info()).name(), 0, null, Form.ARROW);
+        ArrowStream stream = read.toArrow();
+        stream.writeTo(new ByteArrayOutputStream());
+        ByteArrayOutputStream second = new ByteArrayOutputStream();
+        assertThrows(IOException.class, () -> stream.writeTo(second));
+        assertEquals(0, second.size(), "nothing written the second time");
+        assertThrows(IOException.class, () -> read.toArrow().writeTo(new ByteArrayOutputStream()), "nor by a new stream");
+        assertEquals(0, r.reservations.reservedBytes());
     }
 
     @Test
@@ -790,7 +994,7 @@ public class FieldReaderTest {
         double[] rpc = r.rpcBlock(v.name(), info.times().get(0)).getData();
         try (FieldRead read = r.read(v.name(), 0, null, Form.ARROW)) {
             assertArrayEquals(rpc, values(read));
-            assertEquals(8L * rpc.length + rpc.length / 8 + FieldReader.arrowBatchBytes(rpc.length, ArrowStream.DEFAULT_BATCH_VALUES),
+            assertEquals(heap(rpc.length) + FieldReader.arrowBatchBytes(rpc.length, ArrowStream.DEFAULT_BATCH_VALUES),
                     read.reservedBytes());
         }
         try (FieldRead again = r.read(v.name(), 0, null, Form.ARROW)) {

@@ -135,23 +135,36 @@ public final class FieldRead implements AutoCloseable {
         reservation.onExpiry(closeConnection);
     }
 
-    /** The JSON form (FM-2); the endpoint closes this read when the response completes. */
+    /**
+     * The JSON form (FM-2); the endpoint closes this read when the response completes. Building it counts as the
+     * response's writing having started ({@code unwritten-timeout} no longer applies).
+     */
     public FieldValues toDto() {
+        reservation.start();
         return FieldValuesMapper.toDto(variable, kind, domain, timeIndex, time, meshId, subdomain, valuesVersion,
                 values, missing);
     }
 
     /**
      * The Arrow form (FM-1): writing it releases the reservation when the stream ends, however it ends, and aborts it
-     * before the next batch once the write deadline has passed.
+     * before the next batch once the reservation is released (a deadline passed). It can be written once: a second
+     * {@code writeTo}, or one after the reservation was released, is refused with an {@code IOException}.
      */
     public ArrowStream toArrow() {
         return FieldValuesMapper.toArrow(variable, kind, domain, timeIndex, time, meshId, subdomain, valuesVersion,
                 values, missing, batchValues).guardedBy(new ArrowStream.WriteGuard() {
             @Override
+            public void started() throws IOException {
+                if (!reservation.start()) {
+                    throw new IOException("this field's response was already written, or its memory released");
+                }
+            }
+
+            @Override
             public void beforeBatch() throws IOException {
-                if (reservation.expired()) {
-                    throw new IOException("the response passed its write deadline");
+                if (reservation.isClosed()) {
+                    throw new IOException(reservation.expired() ? "the response passed its write deadline"
+                            : "the response's memory was released");
                 }
             }
 
