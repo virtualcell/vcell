@@ -3,8 +3,9 @@
 **Status: decided 2026-12-02 (all defaults).** The lead architect accepted every recommended default of §8 on
 2026-12-02 (PR #2387): AA-1 to AA-12 are decided as their defaults, AA-2 in its revised form (the welcome window is not
 sticky, and a session that is not signed in shows a persistent "Not signed in — Sign in" control). **AA-13 is superseded
-by plan D-25** (the desktop has no RPC fallback and no capability check, for any session). Building it is on hold until
-review round 9. This document changes no code.
+by plan D-25** (the desktop has no RPC fallback and no capability check, for any session). Building it was on hold until
+review round 9, which closed 2026-12-03. Steps 3–6 (§7) are prerequisites of the master-line prod release (decision E,
+2026-12-03; §5.3). This document changes no code.
 
 **Goal (lead architect, 2026-12-02).** The desktop sometimes runs without a login. Today it does so by signing in as
 the shared guest user `vcellguest` with a server-issued legacy token. That goes away. A desktop that is not signed in
@@ -137,8 +138,8 @@ session; the desktop change that does it is a separate PR (#2390).
 `QUARKUS_OIDC_APPLICATION_TYPE=service` (vcell-fluxcd #74, `kustomize/config/dev/rest.env:29`), so an anonymous request
 to a login-only `/api/v2` endpoint on dev gets `401`. Stage, prod, island and remote still run `hybrid`
 (`kustomize/config/{stage,prod,island,remote}/rest.env`), where the same request is redirected (`302`). Prod switches
-with a release, with the lead architect's OK (`docs/RELEASING.md`, "Before the first prod release that serves
-`/api/v2`"). The generated Java client does not follow redirects (no `followRedirects` in `vcell-restclient` or
+with a release, with the lead architect's OK (`docs/RELEASING.md`, "Before the first prod release from the
+master line"). The generated Java client does not follow redirects (no `followRedirects` in `vcell-restclient` or
 `vcell-apiclient`), so on a hybrid site the facades see a `302` `ApiException`: preferences fall back (any
 non-404/405/501 does), and the document-family reads report it as an error.
 
@@ -374,6 +375,12 @@ The name and shape are AA-8.
 
 ### 5.3 RPC and v0
 
+- **Scope of "no RPC for guests"** (decided 2026-12-03 by the lead architect, decision E). It applies to the **desktop
+  only**. The master-line release carries steps 3–6 (§7), so no released master-line desktop uses the guest token or
+  RPC. The server keeps `guestBearerToken` and the read-only guest allowlist for 8.1 installs until Phase 8 (AA-5).
+  8.1 installs are refused at the cutover anyway (plan D-16, decision C; `docs/RELEASING.md`, "Moving prod to the
+  master line").
+
 - **No new v0 work.** The server's guest allowlist stays until v0 retires (Phase 8); the client's goes with the Phase 6
   desktop change (§4.2). Phase 0 item 3 (reconcile them) stays as planned and is the only change before then.
 - **`/contactus`** (desktop error reports) is a v0 route. Sessions that are not signed in keep using it, without a user
@@ -428,10 +435,10 @@ raw exception (`RemoteProxyVCellConnectionFactory.java:203-204`).
 - **A site with `vcell.api.data.anonymous=false`** (production until D-20, DM-22) answers anonymous data reads `401`.
   The desktop then shows "Sign in to view results" for public results for the rest of the session (§4.2). Guests on production can view them today through
   RPC, so this is a narrower experience on production until D-20. AA-3 decides whether that is accepted or held.
-- **The desktop's use of dataset info waits on a pending decision.** Whether dataset-metadata steps 7–9 (desktop,
-  field-data info, pyvcell) are deferred until field values has a desktop step is open (manifest, "Decisions not yet in
-  a merged document", 2026-12-02). Until the desktop reads dataset info over v2 at all, a session that is not signed in
-  has no result viewing on any site. §7 step 4 and AA-3 both depend on that decision.
+- **The desktop's use of dataset info comes with field values' desktop step.** Decided 2026-12-03 (decision H):
+  dataset-metadata step 7 (the desktop) is built with field-values step 9, in the same release; step 8 with
+  field-values step 10; step 9 (pyvcell) now (dataset-metadata §8). Until the desktop reads dataset info over v2, a
+  session that is not signed in has no result viewing on any site. §7 step 4 and AA-3 follow from it.
 
 ### 6.3 The anonymous `302`
 
@@ -472,7 +479,7 @@ Each step is one PR unless noted. "Negative control" is the check that the test 
 | 1 | Capabilities (for the hosted viewer and pyvcell; the desktop does not read it, D-25) | `anonymousReads` (AA-8, §5.1) in `CapabilitiesService`, reflecting `vcell.api.data.anonymous`; spec and clients regenerated | `@QuarkusTest`: the data groups are listed with the switch on and absent with it off (the control); the core groups always listed; a test that every listed group has at least one operation with optional sign-in in the generated spec, and `users.preferences` (none) is never listed (control) | 3 |
 | 2 | `401`, not `302` (narrowed) | Dev is done (vcell-fluxcd #74). Here: a vcell-rest test that pins the answer, and the prod item in `docs/RELEASING.md`. Stage, island and remote follow in vcell-fluxcd when convenient; prod with its first `/api/v2` release, with the lead architect's OK (AA-9) | `@QuarkusTest` with the `service` type: anonymous to a login-only v2 endpoint is `401 not-authenticated` problem JSON. Control: the same request under `hybrid` is `302` | 1 (style §9) |
 | 3 | Desktop identity | `signedIn` on the session; every gate of §2.5 on it; `SimulationListPanel:1297`; the guest messages of §4.4; check why `BioModelLoader` refuses a guest and drop the refusal if the v1 read works | unit tests per gate with no user (refused) and a signed-in user (allowed, the control); `DatabaseModelsPanelTest` reworded for "not signed in" | 6 |
-| 4 | Desktop no-token session | the no-user connection (§4.2): no legacy token, a refusing `RpcSender` (no RPC fallback, D-25), the client guest allowlist deleted, v1 reads, v2 status and data reads, a `401` on a read marking that feature sign-in-only for the session, the announcement poll as heartbeat, no v0 `/events`, local preferences (#2390 already applies them to guests), the version check on `/api/v0/swversion` as now. Its result viewing depends on the pending decision on dataset-metadata steps 7–9 (§6.2) | a recording HTTP stub: **no request carries `Authorization`**, **no request goes to `/api/v0`** except `/contactus` and `/swversion`; no login-only route is requested while browsing, opening, viewing status and results; three failed announcement polls trigger a reconnect. Control: the same script signed in sends `Authorization` and is allowed the login-only routes | 6 |
+| 4 | Desktop no-token session | the no-user connection (§4.2): no legacy token, a refusing `RpcSender` (no RPC fallback, D-25), the client guest allowlist deleted, v1 reads, v2 status and data reads, a `401` on a read marking that feature sign-in-only for the session, the announcement poll as heartbeat, no v0 `/events`, local preferences (#2390 already applies them to guests), the version check on `/api/v0/swversion` as now (until the version endpoint of plan D-16, decision C, replaces it for master-line desktops; then `/swversion` leaves the allowed list below). Its result viewing comes with dataset-metadata step 7 and field-values step 9 (§6.2, decision H) | a recording HTTP stub: **no request carries `Authorization`**, **no request goes to `/api/v0`** except `/contactus` and `/swversion`; no login-only route is requested while browsing, opening, viewing status and results; three failed announcement polls trigger a reconnect. Control: the same script signed in sends `Authorization` and is allowed the login-only routes | 6 |
 | 5 | Desktop UI | Welcome window and Account menu (§4.4); startup and the persistent "Not signed in — Sign in" status-bar button (§4.6, AA-2); the prompts of §4.3 | swing-debug on dev: browse, open, status, results (dev has anonymous data reads on), every login-only action offers sign-in and sends nothing; the welcome window's default-focused button is "Sign in / Sign up"; the status-bar button is present in every main window of a session not signed in and starts sign-in. Restart after "Continue without signing in": the welcome window shows again and `properties.json` is unchanged. Controls: after signing in the button is gone; with a saved login the next launch skips the welcome choice; on a local stack with `VCELL_API_DATA_ANONYMOUS=false`, results show "Sign in to view results" | 6 |
 | 6 | Sign in mid-session | signing in from "not signed in" keeps windows open (AA-11) | open an unsaved model, sign in, model still open and savable. Control: today's sign-up path closes it (`ClientRequestManager.java:704`) | 6 |
 | 7 | Documentation | the documents of §9; plan D-18 → "partly decided: anonymous access for public data, and the guest account and guest token retired; the signed-in legacy token stays open" | — | with step 5 |
@@ -481,7 +488,7 @@ Each step is one PR unless noted. "Negative control" is the check that the test 
 | 10 | Retirement | `guestBearerToken` → `410` in v1's error shape (AA-7); the server allowlist with `RpcRestlet`; `User.VCELL_GUEST*` with vcell-api; clients regenerated; account and rows kept | `@QuarkusTest`: `410` with a `VCellHTTPError` body. Control: `bearerToken` unchanged for a signed-in caller until it retires too | 8 |
 
 Steps 3–6 belong to the desktop cut-over, but step 3 is independent and can land at any time. Step 4 does not need
-step 1 (D-25: the desktop reads no capabilities), and its result viewing needs the pending decision on dataset-metadata steps 7–9 (§6.2). D6 and D25
+step 1 (D-25: the desktop reads no capabilities), and its result viewing comes with dataset-metadata step 7 and field-values step 9 (§6.2, decision H). D6 and D25
 arriving only with Bulk results narrows step 4's non-spatial results without blocking it (AA-4).
 
 ---
@@ -492,7 +499,7 @@ arriving only with Bulk results narrows step 4's non-spatial results without blo
 |---|---|---|---|---|
 | AA-1 | Keep "Use Offline" beside "Continue without signing in"? | **Merge them.** "Continue without signing in" connects anonymously, and the session is offline only if the server can't be reached | one choice instead of three; offline is what anonymous becomes with no network | decided (default) |
 | AA-2 | At startup with no saved login: ask, or connect anonymously? | **Not sticky** (§4.6). Every launch without a saved login shows the welcome window with "Sign in / Sign up" as the primary, default-focused button and "Continue without signing in" as a secondary choice that is not remembered. A session that is not signed in shows a persistent status-bar button "Not signed in — Sign in". A saved login logs in as now. **AA-2b (alternative):** remember "continue without signing in" only if later launches show a prominent "Sign in" button on the splash or welcome screen | the lead architect (2026-12-02): not signing in should not stick unless an obvious sign-in button is always in view; the default keeps both | decided (default, as revised: not sticky; persistent "Not signed in — Sign in" control) |
-| AA-3 | Production before D-20: anonymous result reads are off (DM-22), but guests on production can view public results today over RPC | **Accept the narrower experience.** On a site without anonymous data reads, "Sign in to view results"; the release follows the plan's ordinary prod gate. Depends on the pending decision on dataset-metadata steps 7–9 (manifest, 2026-12-02; §6.2): if they are deferred, result viewing without sign-in waits for them on every site | keeps guest code out of new desktops. The alternatives: hold the prod release until D-20, or keep the guest path as a fallback where anonymous reads are off. Both prolong the guest account | decided (default) |
+| AA-3 | Production before D-20: anonymous result reads are off (DM-22), but guests on production can view public results today over RPC | **Accept the narrower experience.** On a site without anonymous data reads, "Sign in to view results"; the release follows the plan's ordinary prod gate. Result viewing without sign-in waits, on every site, for dataset-metadata step 7 and field-values step 9, which are built together (decision H, 2026-12-03; §6.2) | keeps guest code out of new desktops. The alternatives: hold the prod release until D-20, or keep the guest path as a fallback where anonymous reads are off. Both prolong the guest account | decided (default) |
 | AA-4 | Non-spatial results (D6), post-processing (D18) and NFSim species (D25) have no v2 read | Not offered without sign-in until their groups ship: D6 and D25 with **Bulk results**, Phase 3's last group; D18 with "Time series and derived data" (plan §4). Pulling D6 forward is a separate decision, not part of this design | no new v0 work; follows Phase 3's agreed order | decided (default) |
 | AA-5 | When does `guestBearerToken` retire? | With v0's legacy tokens in Phase 8 (#1979), after Phase 7 signals. Earlier only if the guest route alone meets Phase 7's thresholds. The read-only token count of step 0 runs only with the lead architect's OK | the token is useful only on v0; old installers keep calling v0 | decided (default) |
 | AA-6 | The guest user's data | Keep the row, preferences, tokens and documents. No DDL, no deletes, no early token invalidation. Never reuse the name or key. Decide on any documents it owns after step 0 shows whether they exist | shared-database rules 4 and 6 | decided (default) |

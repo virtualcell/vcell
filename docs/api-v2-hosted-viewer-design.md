@@ -259,7 +259,9 @@ Each step is one PR. "Needs" names what must be merged first; L = local, R = rem
 | R5 | MovingBoundary (and Chombo, if counted worth it) remotely, built in memory | R4; FM-9 revisited |
 
 V1 and L1 can start now; L2 starts when #2371's step 3 lands; nothing in #2371 waits on this design. Prod exposure
-follows the release plan (plan §5.1) and DM-22: anonymous hosted viewing on prod waits for D-20.
+follows the release plan (plan §5.1) and DM-22: anonymous hosted viewing on prod waits for D-20. _Decided 2026-12-03
+(lead architect, decision F):_ D-20 is a build step of plan Phase 3 (limits and quotas for anonymous reads), built
+ahead of R3's anonymous reads; it is a prerequisite for turning anonymous data reads on in prod.
 
 ## 9. Decisions
 

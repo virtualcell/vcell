@@ -69,7 +69,7 @@ version is harmless. The other side of the race is closed too: an owner's sharin
 while it ran (its `UPDATE` carries `AND versionFlag <> 3`), so a published version stays public.
 
 _Before API v2 step 4b_ the publish made each version public and published in one step, whatever its state; prod
-keeps that behaviour until the release that carries step 4b (R3).
+keeps that behaviour until the release that carries step 4b (the master-line release, plan §5.1).
 
 ### Selective Publishing
 
