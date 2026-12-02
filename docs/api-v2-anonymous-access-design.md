@@ -13,8 +13,9 @@ sends **no token**, uses only endpoints that admit anonymous callers, and never 
 **Related records.** D-18 in the plan (`docs/api-v0-to-v1-migration-plan.md` §3.0: "partly: anonymous access for public
 data, `vcellguest` retired in v2; the legacy token is open"), style guide §10.3 ("The shared `vcellguest` account is
 retired in `/api/v2`"), issue #2220 (the anonymous connection mode, shelved), DM-15 and DM-22
-(`docs/api-v2-dataset-metadata-design.md` §2.5), HV-11 (`docs/api-v2-hosted-viewer-design.md`), and the open question
-on the anonymous `302` (manifest, "Decisions not yet in a merged document", 2026-12-02).
+(`docs/api-v2-dataset-metadata-design.md` §2.5), HV-11 (`docs/api-v2-hosted-viewer-design.md`), and the anonymous
+`302` (§2.6, §6.3, AA-9): no longer an open question in the manifest; dev now answers `401`, resolved by switching dev's
+OIDC application type to `service` (vcell-fluxcd #74), and the other sites follow (AA-9).
 
 Line numbers are against `origin/master` at `f2fcfec951` (2026-12-02).
 
@@ -57,14 +58,14 @@ Line numbers are against `origin/master` at `f2fcfec951` (2026-12-02).
 | Name and key constants | `vcell-core/.../util/document/User.java:40-41` (`VCELL_GUEST_NAME = "vcellguest"`, `VCELL_GUEST` with key `140220477`) | the token endpoint (§2.2), the desktop (§2.5), v0 (§2.3) |
 | `User.isGuest(name)`, `User.createGuestErrorMessage(op)` | `User.java:68-73` | every desktop gate (§2.5); v0's RPC refusal and telemetry (§2.3) |
 | The user row | a real `vc_userinfo` row on the shared database (#2220: added in 2018); the test database mirrors it, `vcell-rest/src/main/resources/scripts/init.sql:117` | the token endpoint names it; tests |
-| Rows it owns | its legacy tokens in `vc_apiaccesstoken` (one per guest session before #2388; since then one shared token, renewed about monthly, §2.2), its preferences (read by every guest through `getPreferences`) and any documents saved under it. **A read-only count of what it owns is step 0 of §7** | — |
+| Rows it owns | its legacy tokens in `vc_apiaccesstoken` (one per guest session before #2388; since then one shared 7-day token, renewed when it has 3 days or less left, so about one new row every 4 days per site, §2.2), its preferences (read by every guest through `getPreferences`) and any documents saved under it. **A read-only count of what it owns is step 0 of §7** | — |
 
 ### 2.2 Token issuance (vcell-rest, `/api/v1`)
 
 | What | Where | Notes |
 |---|---|---|
 | `POST /api/v1/users/guestBearerToken` (`getGuestLegacyApiToken`) | `vcell-rest/.../restq/handlers/UsersResource.java:264-276` | No security annotation; answers an anonymous caller with the shared guest token (`GuestTokenService.guestToken()`), and `null` for a signed-in caller. In `tools/openapi.yaml` (`/api/v1/users/guestBearerToken`) with no `security` |
-| Token creation | `GuestTokenService` (`vcell-rest/.../services/GuestTokenService.java:24-52`, #2388): one shared token, reused until 3 days before it expires (`RENEW_WITHIN`, `:52`), then a new one; lookups are limited per process (429 over the limit). New tokens go through `UserRestService.generateApiAccessToken` (`UserRestService.java:246-264`), lifetime 30 days (`:299-304`), and `UserDbDriver.generateApiAccessToken`, one `vc_apiaccesstoken` row each (table `ApiAccessTokenTable.java:30`) | about one row per site per 27 days, not one per session |
+| Token creation | `GuestTokenService` (`vcell-rest/.../services/GuestTokenService.java:24-52`, #2388): one shared token, reused until 3 days before it expires (`RENEW_WITHIN`, `:52`), then a new one; lookups are limited per process (429 over the limit). New tokens live 7 days (`LIFETIME`, `:51`) and go through `UserRestService.generateApiAccessToken` with that expiry (`UserRestService.java:256-264`; the 30-day lifetime at `:299-304` is the signed-in token's, and the guest token's before #2388), and `UserDbDriver.generateApiAccessToken`, one `vc_apiaccesstoken` row each (table `ApiAccessTokenTable.java:30`). Matches `database-design-patterns.md` ("The guest account shares one token") | about one row per site every 4 days, not one per session |
 | The signed-in counterpart | `POST /api/v1/users/bearerToken`, `UsersResource.java:248-262`, `@RolesAllowed("user")` | not part of this design; it retires with v0 (D-18's "legacy token is open") |
 | Generated clients | Java `vcell-restclient/.../api/UsersResourceApi.java:186-197`; Python `python-restclient/vcell_client/api/users_resource_api.py:314-543`; TypeScript `webapp-ng/src/app/core/modules/openapi/api/users-resource.service.ts:181-217`; pyvcell's own copy (`../pyvcell/pyvcell/_internal/api/vcell_client/api/users_resource_api.py`) | **only the desktop calls it** (§2.4): webapp-ng, python-restclient, pyvcell and vcell-ai have no caller outside the generated code |
 | Spectral baseline | `baseline.txt` beside `tools/spectral/vcell-api.spectral.yaml`, lines 76, 136, 313, 391, 474 | legacy violations of this route |
@@ -258,7 +259,7 @@ vcell-client and vcell-apiclient.
 
 | Answer | Not signed in | Signed in |
 |---|---|---|
-| `401 not-authenticated` (or `302` from a site still on `hybrid`) | "Sign in to …" with a **Sign in** button; the feature is marked sign-in-only for the session; never retried | the error is reported (D-25: no RPC fallback) |
+| `401 not-authenticated` (or `302` from a site still on `hybrid`) | "Sign in to …" with a **Sign in** button; the feature is marked sign-in-only for the session; never retried | the session is lost (D-25: no RPC fallback). As built in #2390, `SignInWatch` (in `VCellApiClient`) tells `ClientServerManager.signInLost` once per sign-in: the desktop stops polling, disconnects without automatic reconnects, and asks the user to sign in again. After review round 9's fixes it does so only once a forced token refresh has also failed |
 | `403 account-not-linked` | — (no token is sent) | "Your login has no VCell account yet: claim or create one" (unchanged path, `ClientLogin.java:134-145`) |
 | `403 forbidden` | — | "You don't have permission to …" (unchanged) |
 | `404 not-found` | "Not found, or not public. If it was shared with you, sign in to open it." | "Not found, or not shared with you" |
@@ -388,8 +389,10 @@ The name and shape are AA-8.
   `DELETE`, under shared-database rule 6 ("retiring code never drops data") and rule 4 (every DDL needs the lead
   architect's OK). Prod's 8.1 desktops keep using the account on the same database until prod moves to the master line
   and later.
-- **Tokens expire on their own.** Each lasts 30 days (`UserRestService.java:299-304`). Once issuance stops, the last
-  guest token stops working 30 days later. Invalidating outstanding tokens early would be an `UPDATE` of shared rows,
+- **Tokens expire on their own.** A guest token issued since #2388 lasts 7 days (`GuestTokenService.LIFETIME`);
+  rows from earlier releases, and those prod's 8.1 release still writes, last 30 days (`UserRestService.java:299-304`).
+  Once issuance stops on a site, its last guest token stops working within 7 days; a 30-day row written by prod's 8.1
+  release lasts until its own expiry. Invalidating outstanding tokens early would be an `UPDATE` of shared rows,
   and is not proposed (AA-6).
 - **The name and key are never reused** for another account.
 - **Documents it owns stay readable as they are now.** Public ones stay public; private ones stay readable by the
