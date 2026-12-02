@@ -1,4 +1,4 @@
-package org.vcell.client.viz;
+package org.vcell.vis.sampling;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -35,20 +35,20 @@ import cbit.vcell.solvers.CartesianMesh;
  * {@code /timeseries?points=} and the desktop map a point). The two end elements of an axis are half as
  * wide as the others.
  */
-final class FvLineSampler {
+public final class FvLineSampler {
 
 	private static final Logger LG = LogManager.getLogger(FvLineSampler.class);
 
 	/** Vertices of a kymograph path, a straight line being two. */
-	static final int MAX_PATH_VERTICES = 64;
+	public static final int MAX_PATH_VERTICES = 64;
 
-	enum Sampling {
+	public enum Sampling {
 		/** the desktop's {@code SpatialSelectionVolume} sampling, with membrane crossings */
 		VOXEL_CROSSING("voxel-crossing"),
 		/** the fallback lattice walk, one sample per voxel crossed, no membrane crossings */
 		DDA("dda");
 
-		final String json;
+		public final String json;
 
 		Sampling(String json) {
 			this.json = json;
@@ -64,8 +64,8 @@ final class FvLineSampler {
 	 * @param arcLength the accumulated distance from the first sample, in the mesh's units
 	 * @param points each sample's lab-frame point
 	 */
-	record Samples(Sampling sampling, int[] volumeIndex, int[] membraneIndex, double[] arcLength, double[][] points) {
-		int size() {
+	public record Samples(Sampling sampling, int[] volumeIndex, int[] membraneIndex, double[] arcLength, double[][] points) {
+		public int size() {
 			return volumeIndex.length;
 		}
 	}
@@ -81,7 +81,7 @@ final class FvLineSampler {
 	 * @return the path to sample, at least two vertices
 	 * @throws IllegalArgumentException (a 400) for a vertex outside the mesh or a path of zero length
 	 */
-	static double[][] checkPath(CartesianMesh mesh, double[][] path) {
+	public static double[][] checkPath(CartesianMesh mesh, double[][] path) {
 		double[] origin = { mesh.getOrigin().getX(), mesh.getOrigin().getY(), mesh.getOrigin().getZ() };
 		double[] extent = { mesh.getExtent().getX(), mesh.getExtent().getY(), mesh.getExtent().getZ() };
 		int[] size = { mesh.getSizeX(), mesh.getSizeY(), mesh.getSizeZ() };
@@ -114,7 +114,7 @@ final class FvLineSampler {
 	 * The samples along a checked path ({@link #checkPath}): the desktop's sampling, or the DDA walk when
 	 * that throws or returns something unusable.
 	 */
-	static Samples sample(CartesianMesh mesh, double[][] path) {
+	public static Samples sample(CartesianMesh mesh, double[][] path) {
 		try {
 			Samples s = desktopSamples(mesh, path);
 			if (usable(mesh, s)) {
@@ -128,7 +128,7 @@ final class FvLineSampler {
 	}
 
 	/** Exactly the desktop kymograph's sampling of a volume variable along this polyline. */
-	static Samples desktopSamples(CartesianMesh mesh, double[][] path) {
+	public static Samples desktopSamples(CartesianMesh mesh, double[][] path) {
 		Coordinate[] coords = new Coordinate[path.length];
 		for (int i = 0; i < path.length; i++) {
 			coords[i] = new Coordinate(path[i][0], path[i][1], path[i][2]);
@@ -168,7 +168,7 @@ final class FvLineSampler {
 	 * steps diagonally into the next voxel, never through the zero-length stretches of its neighbours.
 	 * Arc length is measured along the path.
 	 */
-	static Samples dda(CartesianMesh mesh, double[][] path) {
+	public static Samples dda(CartesianMesh mesh, double[][] path) {
 		double[] origin = { mesh.getOrigin().getX(), mesh.getOrigin().getY(), mesh.getOrigin().getZ() };
 		double[] extent = { mesh.getExtent().getX(), mesh.getExtent().getY(), mesh.getExtent().getZ() };
 		int[] size = { mesh.getSizeX(), mesh.getSizeY(), mesh.getSizeZ() };
@@ -271,7 +271,7 @@ final class FvLineSampler {
 	}
 
 	/** The point at arc length {@code s} along the polyline. */
-	static double[] pointAt(double[][] path, double s) {
+	public static double[] pointAt(double[][] path, double s) {
 		double walked = 0;
 		for (int i = 1; i < path.length; i++) {
 			double len = distance(path[i - 1], path[i]);
@@ -286,7 +286,7 @@ final class FvLineSampler {
 		return path[path.length - 1].clone();
 	}
 
-	static double length(double[][] path) {
+	public static double length(double[][] path) {
 		double l = 0;
 		for (int i = 1; i < path.length; i++) {
 			l += distance(path[i - 1], path[i]);

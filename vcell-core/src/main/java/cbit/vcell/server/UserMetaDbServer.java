@@ -474,4 +474,45 @@ BigString saveVCImage(BigString vcImageXML) throws DataAccessException, RemotePr
  * @exception RemoteProxyException The exception description.
  */
 BigString saveVCImageAs(BigString vcImageXML, String newName) throws DataAccessException, RemoteProxyException;
+
+
+// ---------------------------------------------------------------------------------------------------------------
+// API v2 Phase 4 (docs/api-v2-database-families-design.md §4.1): the desktop's connection reads and replaces a
+// version's whole access setting in one call, and lists the documents that use a geometry or field data as one flat
+// list. The defaults are for connections that do neither (a server-side connection): the desktop's connection
+// overrides them, over /api/v2 when the server offers the feature group and over RPC otherwise.
+
+/**
+ * True if this connection reads and replaces a version's access through {@link #getDocumentAccess} and
+ * {@link #replaceDocumentAccess} (the server offers the {@code documents.access} feature group); false means the
+ * group methods ({@link #groupAddUser} ...), one change at a time.
+ */
+default boolean replacesDocumentAccess() {
+	return false;
+}
+
+/**
+ * The access setting of one version, with the {@code ETag} of this read. Only when {@link #replacesDocumentAccess()}.
+ */
+default DocumentAccessSetting getDocumentAccess(VersionableType vType, KeyValue key) throws DataAccessException, ObjectNotFoundException, RemoteProxyException {
+	throw new UnsupportedOperationException("this connection does not read a document's access setting");
+}
+
+/**
+ * Replaces the access setting of one version in one change, sending the setting's {@code ETag} as the precondition,
+ * and answers the version's summary as it is now. Only when {@link #replacesDocumentAccess()}.
+ *
+ * @throws AccessChangeRefusedException the server refused the change and changed nothing
+ */
+default VersionInfo replaceDocumentAccess(VersionableType vType, KeyValue key, DocumentAccessSetting setting) throws DataAccessException, ObjectNotFoundException, RemoteProxyException {
+	throw new UnsupportedOperationException("this connection does not replace a document's access setting");
+}
+
+/**
+ * The saved document versions that use a geometry ({@code rqs} of {@link VersionableType#Geometry}) or a field data
+ * ({@code rqs} of an {@link ExternalDataIdentifier}), as one flat list.
+ */
+default ReferencingDocuments listReferencingDocuments(ReferenceQuerySpec rqs) throws DataAccessException, ObjectNotFoundException, RemoteProxyException {
+	throw new UnsupportedOperationException("this connection does not list referencing documents");
+}
 }

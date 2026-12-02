@@ -2353,9 +2353,24 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 
 	}
 
+	/**
+	 * The Publish menu item (docs/api-v2-database-families-design.md §2.7, §4.1): a VCell curator publishes a model
+	 * with its publication, once its owner has made the version public, archived it and asked VCell support. This
+	 * explains the steps; it sends nothing to the server (no B2 PUBLISH, whatever the server).
+	 */
+	public void showPublicationWorkflow(final VCDocumentInfo documentInfo, final TopLevelWindowManager requester) {
+		PopupGenerator.showComponentOKCancelDialog(requester.getComponent(),
+				new JTextArea(PublicationWorkflow.explanation(documentInfo)), "Publishing a model");
+	}
+
 	public void curateDocument(final VCDocumentInfo documentInfo, final int curateType,
 							   final TopLevelWindowManager requester) {
 
+		if (curateType == CurateSpec.PUBLISH) {
+			// the desktop no longer publishes: the publication workflow does (design §4.1)
+			showPublicationWorkflow(documentInfo, requester);
+			return;
+		}
 		if (documentInfo != null) {
 			// see if we have this open
 			String documentID = documentInfo.getVersion().getVersionKey().toString();
@@ -2385,14 +2400,19 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 
 						@Override
 						public void run(Hashtable<String, Object> hashTable) throws Exception {
-							if (documentInfo instanceof BioModelInfo) {
-								getDocumentManager().curate(new CurateSpec((BioModelInfo) documentInfo, curateType));
-							} else if (documentInfo instanceof MathModelInfo) {
-								getDocumentManager().curate(new CurateSpec((MathModelInfo) documentInfo, curateType));
-							} else {
-								throw new RuntimeException(CurateSpec.CURATE_TYPE_ACTIONS[curateType]
-										+ " not supported for VCDocumentInfo type "
-										+ documentInfo.getClass().getName());
+							try {
+								if (documentInfo instanceof BioModelInfo) {
+									getDocumentManager().curate(new CurateSpec((BioModelInfo) documentInfo, curateType));
+								} else if (documentInfo instanceof MathModelInfo) {
+									getDocumentManager().curate(new CurateSpec((MathModelInfo) documentInfo, curateType));
+								} else {
+									throw new RuntimeException(CurateSpec.CURATE_TYPE_ACTIONS[curateType]
+											+ " not supported for VCDocumentInfo type "
+											+ documentInfo.getClass().getName());
+								}
+							} catch (cbit.vcell.server.ChangedButNotRefreshedException e) {
+								// archived; only re-reading its summary failed (design §4.1): not a failure
+								PopupGenerator.showInfoDialog(requester, e.getMessage());
 							}
 						}
 					};

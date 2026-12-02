@@ -1,4 +1,4 @@
-package org.vcell.client.viz;
+package org.vcell.vis.sampling;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -58,34 +58,34 @@ import cbit.vcell.solver.SimulationSymbolTable;
  * without the point map (written by vcell-fenics {@value #ADJACENT_MAPS_AFTER} or older), membrane normals,
  * region sizes, field data and gradients, region variables, and anything else the bundle cannot supply.
  */
-final class FenicsFunctions {
+public final class FenicsFunctions {
 
 	private static final Logger LG = LogManager.getLogger(FenicsFunctions.class);
 
 	/** No functions: a run registered without its simulation. */
-	static final FenicsFunctions NONE = new FenicsFunctions(List.of(), Set.of());
+	public static final FenicsFunctions NONE = new FenicsFunctions(List.of(), Set.of());
 
 	/** the last vcell-fenics release whose bundles have no membrane-to-volume point maps */
-	static final String ADJACENT_MAPS_AFTER = "0.1.1";
+	public static final String ADJACENT_MAPS_AFTER = "0.1.1";
 
 	/** One function: its flattened expression (constants substituted), its declared domain (null: any) and kind. */
-	record Definition(String name, Expression expression, String domain, boolean membrane, String error) {
+	public record Definition(String name, Expression expression, String domain, boolean membrane, String error) {
 	}
 
 	/** A membrane's compartments in the VCell math: {@code X_INSIDE} is X in {@code inside}, {@code X_OUTSIDE} in {@code outside}. */
-	record Sides(String inside, String outside) {
+	public record Sides(String inside, String outside) {
 	}
 
 	private final Map<String, Definition> definitions = new LinkedHashMap<>();
 	private final Set<String> regionVariables;
 	private final Map<String, Sides> membranes;
 
-	FenicsFunctions(List<Definition> definitions, Set<String> regionVariables) {
+	public FenicsFunctions(List<Definition> definitions, Set<String> regionVariables) {
 		this(definitions, regionVariables, Map.of());
 	}
 
 	/** @param membranes each membrane's inside and outside compartments, from the math */
-	FenicsFunctions(List<Definition> definitions, Set<String> regionVariables, Map<String, Sides> membranes) {
+	public FenicsFunctions(List<Definition> definitions, Set<String> regionVariables, Map<String, Sides> membranes) {
 		for (Definition d : definitions) {
 			this.definitions.put(d.name(), d);
 		}
@@ -97,7 +97,7 @@ final class FenicsFunctions {
 	 * The functions of {@code simulation}'s job {@code jobIndex}, as the finite-volume solver would write them,
 	 * or {@link #NONE} if they cannot be derived (logged).
 	 */
-	static FenicsFunctions fromSimulation(Simulation simulation, int jobIndex) {
+	public static FenicsFunctions fromSimulation(Simulation simulation, int jobIndex) {
 		if (simulation == null) {
 			return NONE;
 		}
@@ -150,16 +150,16 @@ final class FenicsFunctions {
 		return exp.flatten();
 	}
 
-	boolean isEmpty() {
+	public boolean isEmpty() {
 		return definitions.isEmpty();
 	}
 
-	boolean has(String name) {
+	public boolean has(String name) {
 		return definitions.containsKey(name);
 	}
 
 	/** the functions that can be evaluated on {@code domain} of {@code bundle}, in definition order */
-	List<String> namesFor(FenicsBundle bundle, String domain) {
+	public List<String> namesFor(FenicsBundle bundle, String domain) {
 		List<String> names = new ArrayList<>();
 		for (Definition d : definitions.values()) {
 			try {
@@ -173,7 +173,7 @@ final class FenicsFunctions {
 	}
 
 	/** the domain a function is drawn on when a request names none: its declared one, else the first it compiles on */
-	String domainOf(FenicsBundle bundle, String name) {
+	public String domainOf(FenicsBundle bundle, String name) {
 		Definition d = definitions.get(name);
 		if (d == null) {
 			throw new IllegalArgumentException("unknown function '" + name + "'");
@@ -202,7 +202,7 @@ final class FenicsFunctions {
 	 * {@code name} ready to evaluate on {@code domain}; an {@link IllegalArgumentException} (a 400) saying why
 	 * it cannot be.
 	 */
-	Compiled compile(FenicsBundle bundle, String domain, String name) {
+	public Compiled compile(FenicsBundle bundle, String domain, String name) {
 		Definition d = definitions.get(name);
 		if (d == null) {
 			throw new IllegalArgumentException("unknown function '" + name + "'");
@@ -358,7 +358,7 @@ final class FenicsFunctions {
 	 * {@link #domains}{@code [k]}: the function's own domain, or on a membrane an adjacent compartment, whose values
 	 * are carried to the membrane's vertices through the bundle's point map before evaluation.
 	 */
-	static final class Compiled {
+	public static final class Compiled {
 		final String name;
 		final String[] variables;
 		final String[] domains;

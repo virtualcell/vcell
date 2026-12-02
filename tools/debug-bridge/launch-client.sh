@@ -107,6 +107,7 @@ CP+="$(cat "$DEP_CP_FILE")"
 vmopts=(
   --add-exports java.desktop/sun.awt.image=ALL-UNNAMED
   --add-exports java.desktop/sun.font=ALL-UNNAMED   # font fallback for a chosen font family (VCellFonts)
+  --add-opens java.base/java.nio=ALL-UNNAMED        # Apache Arrow, /api/v2 bulk arrays (FM-16)
   "-Dvcell.installDir=$(winpath "$INSTALL_DIR")"
   -Dvcell.autoflushlog=true
   "-Dvcell.softwareVersion=$VERSION"

@@ -1,5 +1,11 @@
 package org.vcell.client.viz;
 
+import org.vcell.vis.sampling.BodyFittedKymograph;
+import org.vcell.vis.sampling.FenicsBundleViews;
+import org.vcell.vis.sampling.FenicsFunctions;
+import org.vcell.vis.sampling.MembraneArc;
+import org.vcell.vis.sampling.PointSeries;
+
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -21,7 +27,6 @@ import java.io.File;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -69,7 +74,7 @@ public class FenicsFunctionsTest {
 
 	private HttpResponse<String> send(String sim, String route, String query) throws Exception {
 		return HttpClient.newHttpClient().send(
-				HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + route + "?sim=" + sim + "&job=0" + query)).build(),
+				ViewerRequests.newBuilder(URI.create("http://127.0.0.1:" + port + route + "?sim=" + sim + "&job=0" + query)).build(),
 				HttpResponse.BodyHandlers.ofString());
 	}
 

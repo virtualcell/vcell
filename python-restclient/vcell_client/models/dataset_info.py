@@ -19,11 +19,12 @@ import re  # noqa: F401
 import json
 
 
-from typing import Any, ClassVar, Dict, List, Union
+from typing import Any, ClassVar, Dict, List, Optional, Union
 from pydantic import BaseModel, StrictBool, StrictFloat, StrictInt, StrictStr
 from pydantic import Field
 from vcell_client.models.dataset_outputs import DatasetOutputs
 from vcell_client.models.dataset_variable import DatasetVariable
+from vcell_client.models.mesh_summary import MeshSummary
 from vcell_client.models.results_format import ResultsFormat
 try:
     from typing import Self
@@ -43,7 +44,12 @@ class DatasetInfo(BaseModel):
     times: List[Union[StrictFloat, StrictInt]] = Field(description="The saved times, ascending. Always finite numbers.")
     variables: List[DatasetVariable] = Field(description="The variables and the functions stored with the results, in the server's order.")
     outputs: DatasetOutputs
-    __properties: ClassVar[List[str]] = ["simulationId", "jobIndex", "dataSimulationId", "resultsVersion", "resultsFinal", "format", "times", "variables", "outputs"]
+    dimension: Optional[StrictInt] = Field(default=None, description="Spatial results only: the spatial dimension, 1, 2 or 3; null for non-spatial results.")
+    origin: Optional[List[Union[StrictFloat, StrictInt]]] = Field(default=None, description="Spatial results only: the origin of the domain, [x, y, z], in lengthUnit.")
+    extent: Optional[List[Union[StrictFloat, StrictInt]]] = Field(default=None, description="Spatial results only: the extent of the domain, [x, y, z], in lengthUnit.")
+    length_unit: Optional[StrictStr] = Field(default=None, description="Spatial results only: the unit of lengths, always \"um\" (micrometres).", alias="lengthUnit")
+    meshes: Optional[List[MeshSummary]] = Field(default=None, description="Spatial results only: the meshes the results are indexed by, each with the saved times it covers; empty while no time is saved.")
+    __properties: ClassVar[List[str]] = ["simulationId", "jobIndex", "dataSimulationId", "resultsVersion", "resultsFinal", "format", "times", "variables", "outputs", "dimension", "origin", "extent", "lengthUnit", "meshes"]
 
     model_config = {
         "populate_by_name": True,
@@ -91,6 +97,13 @@ class DatasetInfo(BaseModel):
         # override the default output from pydantic by calling `to_dict()` of outputs
         if self.outputs:
             _dict['outputs'] = self.outputs.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of each item in meshes (list)
+        _items = []
+        if self.meshes:
+            for _item in self.meshes:
+                if _item:
+                    _items.append(_item.to_dict())
+            _dict['meshes'] = _items
         return _dict
 
     @classmethod
@@ -116,7 +129,12 @@ class DatasetInfo(BaseModel):
             "format": obj.get("format"),
             "times": obj.get("times"),
             "variables": [DatasetVariable.from_dict(_item) for _item in obj.get("variables")] if obj.get("variables") is not None else None,
-            "outputs": DatasetOutputs.from_dict(obj.get("outputs")) if obj.get("outputs") is not None else None
+            "outputs": DatasetOutputs.from_dict(obj.get("outputs")) if obj.get("outputs") is not None else None,
+            "dimension": obj.get("dimension"),
+            "origin": obj.get("origin"),
+            "extent": obj.get("extent"),
+            "lengthUnit": obj.get("lengthUnit"),
+            "meshes": [MeshSummary.from_dict(_item) for _item in obj.get("meshes")] if obj.get("meshes") is not None else None
         })
         return _obj
 

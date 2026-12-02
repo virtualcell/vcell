@@ -14,7 +14,6 @@ import org.vcell.solver.fenics.FenicsBundle;
 import java.io.File;
 import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 
 /**
@@ -50,7 +49,7 @@ public class FenicsBundleParticlesTest {
 
 	private HttpResponse<String> request(String path, String sim, String query) throws Exception {
 		return HttpClient.newHttpClient().send(
-				HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path + "?sim=" + sim + "&job=0" + query)).build(),
+				ViewerRequests.newBuilder(URI.create("http://127.0.0.1:" + port + path + "?sim=" + sim + "&job=0" + query)).build(),
 				HttpResponse.BodyHandlers.ofString());
 	}
 

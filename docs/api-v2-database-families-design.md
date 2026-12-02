@@ -3,7 +3,7 @@
 Status: **decided 2026-12-01** (lead architect: recommended defaults; Q-1 per its recommendation; Q-2 option B with
 the tightening; Q-3–Q-5 resolved by deferring the dictionary and the testing framework, database content retained).
 Proposed 2026-11-30 (PR #2314). Steps 1 (#2347), 2 (#2348), 2b (#2350), 4a (#2351), 4b (#2353) and 5 (#2357) are
-built (§7); step 3 is in progress; step 7 is not built. It designs plan Phase 4
+built (§7); step 3 is built in #2366; step 7 is built in #2377 and awaits its pre-merge correctness review. It designs plan Phase 4
 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5): the database calls the desktop still makes
 over `/api/v0/rpc` (inventory [`api-v0-rpc-inventory.md`](api-v0-rpc-inventory.md) §3.2: B2, B5, B6, B8–B10, B12,
 B13, B15–B22), under the rules of [`api-style-guide.md`](api-style-guide.md), following the pilot's patterns
@@ -386,6 +386,10 @@ claim.
   (style §6.2). A publication editor who owns the version is still refused `published` here.
 - **Readers see whether a document is shared, not with whom** (P4-4). v1 summaries still list members until v1
   retires; v1 may be tightened during the transition (style §6.2) if the lead architect wants it earlier.
+- **The `ETag` follows the same line** (step 3, after its pre-merge review). The owner and administrators get the full
+  tag of (key, `privacy`, curation state), which a replace's `If-Match` is compared with. Any other reader gets a tag
+  made only from what it is shown: the key, the visibility (`private`, `public` or `shared`, not the group) and the
+  curation state. A change of the members of a shared version alone does not change that reader's tag.
 - **#13 for non-owners** lists only readable versions; `unreadableCount` is given only to the owner (who needs it
   to know why a delete is refused) and admins. _Step 5 default:_ so is `hasUnlinkedReferences` (null for anyone
   else), because for another reader it would tell "only rows I cannot see" from "no rows".
@@ -555,8 +559,9 @@ owner-publish for released clients until RPC retires (Phases 7–8).
     the same on every replica); unset, the server logs an ERROR and uses a per-process random key, so a cursor then
     opens only on the pod that issued it. The text sealed is fixed-width
     (`r1|uuuu-MM-dd'T'HH:mm:ss.SSSSSS|<documentId, 19 digits>|<applicationId, 19 digits>`), so every cursor has the
-    same length, and only that form opens. _Known limit:_ a position dated before 1970 or after 9999 is refused as a
-    cursor; no saved version predates VCell's database, so this is not expected to occur.
+    same length, and only that form opens. _Known limit:_ a position dated before 1970 or after 9999 cannot be sealed; a
+    page whose last examined row has such a date ends with `nextCursor` null and a WARN (#2370), as the job queries do
+    since #2367. No saved version predates VCell's database, so this is not expected to occur.
   - **`unreadableCount`** counts the rows left out among those the request examined; with the cursor above, the pages'
     counts add up to the total.
   - **`hasUnlinkedReferences`** is true only when no row at all uses the object, readable or not, and something still
@@ -638,7 +643,8 @@ A missing endpoint, or a group not listed, means RPC for that group for the sess
 
 **Rules per call.**
 
-- **Reads** (#1, 9, 13–16) fall back to RPC per call on a transport failure or `5xx`. A `404` or `403` is final
+- **Reads** (#9, 13–16) fall back to RPC per call on a transport failure, `5xx` or `401` (a guest); #1 (the access
+  read) never falls back (no RPC read carries a tag). A `404` or `403` is final
   (the facade never repeats over RPC what the v2 policy refused). `400` and `413` are reported.
 - **Writes** (#2, 4, 6, 8, 10, 12) **never fall back per call** after an ambiguous failure (timeout, `5xx`); the
   error is reported, as Phase 5 does for start and stop. Problems map back to the exceptions the dialogs already show
@@ -653,7 +659,7 @@ A missing endpoint, or a group not listed, means RPC for that group for the sess
 | CDM `addUserToGroup`/`removeUserFromGroup`/`setGroupPrivate`/`setGroupPublic` | kept for the fallback; with v2 they become `GET`, modify, `PUT` with `If-Match` |
 | the `VersionInfo` CDM caches after a change | re-read through the v1 summary the facade already maps (§1.7), so `GroupAccess` mapping stays in one place (P4-23) |
 | `curate` (B2), Archive | `PUT …/curation-status` with `archived`; then the v1 summary re-read |
-| `curate` (B2), Publish (menus `ListedModelActions.java:117-120`, `DatabaseWindowManager.java:268, 964`) | **no call.** The menu item explains the steps (share with everyone, archive, then ask a curator to publish it with its publication) and opens the publication workflow in the browser (webapp-ng's publications pages); the desktop no longer sends B2 `PUBLISH`, whatever the server. Released desktops keep their RPC owner-publish until RPC retires |
+| `curate` (B2), Publish (menus `ListedModelActions.java:117-120`, `DatabaseWindowManager.java:268, 964`) | **no call.** The menu item explains the curator workflow (make it public, archive it, then ask a curator to publish it with its publication) and says to contact VCell support (vcell_support@uchc.edu); the website's `/publications` pages are not offered. The desktop no longer sends B2 `PUBLISH`, whatever the server. Released desktops keep their RPC owner-publish until RPC retires |
 | `findReferences` (B6) for a geometry or field data | #13 or #14 (all pages). Both dialogs move from walking a `VersionableFamily` to a flat list; one helper builds the same flat list from the RPC graph for the fallback |
 | `ModelGeometryOP` (B5) in `getGeometryFromDocumentSelection` | #15 or #16; the desktop already has the application names and dimensions from the child summary, and matches the chosen application in the response |
 | `getDatabaseSpecies` (B9 a and b), B8, B10, B12, B13, B18 (the dictionary, §2.9) | unchanged (RPC) |
@@ -665,6 +671,78 @@ A missing endpoint, or a group not listed, means RPC for that group for the sess
 **Compatibility.** A new desktop against an older server (prod lags master) finds no feature group and uses RPC.
 An old desktop against a new server keeps using RPC, which keeps working (plan §6). The RPC handlers stay until
 telemetry by client version shows no calls (D-24, Phase 7).
+
+**As built (step 7, PR #2377).** The table above is followed, with these shapes and defaults:
+
+- **Where the switch lives.** `org.vcell.api.messaging.DocumentFamiliesV2Facade` (vcell-apiclient) holds the
+  decision and the rules; `LocalUserMetaDbServerMessaging` delegates `curate`, `doTestSuiteOP` and the four group
+  methods to it, and its RPC bodies become the facade's `Legacy` seam. The v2 calls are one seam too
+  (`DocumentsClient`, over the generated client with a 15 s read timeout and a 30 s write timeout, longer than the
+  server's 10 s wait for the version row's lock, so a busy row answers `503` before the desktop gives up).
+  `GET /api/v2/capabilities` is read once per session for all four groups; a server that does not answer it, or
+  does not serve the `core` area, means RPC for every group. `-Dvcell.api.v2.documents=v2|rpc` overrides the check
+  for testing, as 8a's `vcell.api.v2.runControl` does.
+- **`replaceAccess`.** `DocumentManager.replaceAccess(VersionInfo, DocumentAccessSetting read,
+  DocumentAccessSetting requested)` and `DocumentManager.getAccess(VersionInfo)`. _Default:_ the design's `ACLState` is a vcell-client class that vcell-core
+  cannot see, so the setting is a vcell-core record (`cbit.vcell.server.DocumentAccessSetting`: visibility, member
+  names, and the `ETag` of the read it came from); `ACLState` converts to and from it. The dialog reads the access
+  when it opens (over v2 with its tag; otherwise the summary this session holds, without a tag) and calls only
+  `replaceAccess`. On servers without `documents.access` that runs the dialog's former loop unchanged, now in
+  `ClientDocumentManager`; its per-user errors are thrown together at the end. "Specific users" with nobody listed
+  stays a shared setting with no members, so on a public or private version the loop changes nothing, as before.
+- **No v2 replace without `If-Match`** (review of #2377). The facade refuses a replace whose setting has no tag.
+  When the dialog's setting has none (it was built from the summary before a reconnect switched the session to v2,
+  or the answer lost its `ETag`), `replaceAccess` reads the access again first and sends the change with the fresh
+  tag only if the access is still what the dialog was built from; otherwise it reports `CHANGED_ELSEWHERE`.
+- **What the dialog guards over v2** (`AccessPermissionsChange`, review of #2377). Nothing changed in the dialog:
+  nothing is sent (a version shared only with members hidden from its owner shows an empty list, and replacing it
+  would drop them). A shared version that would become private (the list emptied, or Private chosen): the user
+  confirms first. "Specific users" with nobody on a private or public version: nothing is sent, as the loop did.
+  On older servers the dialog does exactly what it did before.
+- **Sharing refusals** (`cbit.vcell.server.AccessChangeRefusedException`, with a reason): `412` is followed by one
+  fresh read; if the version already has exactly the access asked for (the JDK client resent a `PUT` whose first copy
+  took effect), the change is reported as made; otherwise the user is told the access changed elsewhere, nothing was
+  changed, and the dialog opens again on a fresh read, where edits not yet applied must be made again; `409 document-published` says
+  published versions stay public; `503` says another change holds the version and to try again in a moment
+  (_default:_ no automatic retry, the dialog is not reopened); `400`/`413` list one line per refused name, as the
+  loop's error list did, and the dialog opens again. A transport failure, a timeout or another `5xx` is reported as
+  "may or may not have been made". No sharing write is repeated over RPC.
+- **The access read is not answered from RPC** (_default_): RPC has no read of one version's access, and the summary
+  the desktop holds carries no tag, so a replace based on it could overwrite a change made elsewhere. A failed read
+  is reported and the dialog does not open.
+- **The group methods** (`groupAddUser` ...) are read, change, replace with `If-Match` over v2. _Default:_ a hidden
+  member cannot be added or removed over v2 (not on the wire, P4-3; no desktop caller does).
+- **After a change** the version's summary is read over v1 and replaces the cached one (P4-23); the cached document
+  XML is dropped, as the RPC path does. If that read fails after the change (or an archive) was made,
+  `ChangedButNotRefreshedException` tells the user it was made and to reconnect to refresh, as information, not an
+  error; the cached summary and XML are dropped.
+- **Flat references.** `DocumentManager.findReferencingDocuments` answers `cbit.vcell.server.ReferencingDocuments`
+  (rows, `hasUnlinkedReferences`, `unreadableCount` summed over the pages). Over v2 it reads every page of #13/#14
+  (500 a page; a guard stops after 10,000 pages); a transport failure, `5xx` or `401` on any page reads the whole list
+  over RPC instead, flattened by `ReferencingDocumentMapper.toPage`, the helper the server's rows are checked
+  against. Both dialogs show the rows newest first. _Defaults:_ the field-data dialog lists one row per application,
+  as §7's step 2 allows; when the owner is told of versions it cannot read (`unreadableCount`), the dialogs say how
+  many and that they keep the object from being deleted.
+- **`UserMetaDbServer`** gains default methods for the whole-setting access calls and the flat list, so vcell-server's
+  `LocalUserMetaDbServer` is unchanged (no server change); only the desktop's connection implements them.
+- **Publish.** `RequestManager.showPublicationWorkflow`: the menu item (label kept) explains the three steps for the
+  selected version: make it public, archive it, then contact VCell support (vcell_support@uchc.edu, the address
+  Help > Contact VCell Support opens) with the publication's reference and the model's ID. The website's
+  `/publications` pages are not offered: they need a sign-in and are read-only for anyone who is not a curator
+  (review of #2377). Every Publish entry point goes there (the model list's menu, the database window,
+  `curateDocument(PUBLISH)`), and the facade refuses `CurateSpec.PUBLISH` whatever the server, with the same text.
+- **Tests.** `DocumentFamiliesV2FacadeTest` (fakes: capability on, off, absent, per group, override; each fallback
+  rule; `If-Match`, `412`, `409`, `503`, `400`, ambiguous writes; Publish never sent; flat lists equal to the RPC
+  helper's; document geometries), `DocumentFamiliesV2FacadeHttpTest` (the generated client against a stub server:
+  `ETag` read and sent back, cursor, problem bodies), `ReplaceAccessTest` (vcell-core: one replace with the group, the
+  re-read of a setting without a tag, the unchanged loop without the group), `AccessPermissionsChangeTest` (what the
+  dialog sends, asks and reopens on), `PublicationWorkflowTest` and `ListedModelActionsTest` (vcell-client), a
+  flat-list test whose server rows are written out by hand, not built by the helper, and
+  `DocumentFamiliesDesktopClientTest` (vcell-rest, PostgreSQL: the facade over the generated client against the real
+  server, with `DatabaseServerImpl` as the RPC side: real tags, `412`, `409`, `400`, the v1 summary after a change,
+  and the flat list and document geometries equal to the RPC fallback's). vcell-rest gains vcell-apiclient as a
+  test-scoped dependency for it. The negative controls, each failing its guard test, are listed in the PR.
+- **Not done here:** the debug-bridge check on dev, which needs a dev release that carries #2366 and this PR.
 
 ### 4.2 Other consumers
 
@@ -741,7 +819,7 @@ telemetry by client version shows no calls (D-24, Phase 7).
 - Java, Python and TypeScript clients regenerated; `mvn compile test-compile -pl vcell-rest -am`; webapp-ng builds.
 - Facade tests mirroring `LocalUserMetaDbServerMessagingPreferencesTest`: v2 path, each feature group missing →
   RPC, `404` final, per-call fallback on `5xx` for reads only, `If-Match` sent on access writes.
-- The permissions dialog, archive, the Publish menu (it sends no B2 `PUBLISH` and opens the publication workflow),
+- The permissions dialog, archive, the Publish menu (it sends no B2 `PUBLISH`; it explains the curator workflow and names VCell support),
   "find models using geometry" and field-data references checked in the running client against dev through the
   debug bridge (`tools/debug-bridge/`).
 - **Live, gated test** against dev (pattern `LiveVCInfoContainerRoundTripTest`): for a sample of the caller's own
@@ -851,7 +929,7 @@ pointing to the publication workflow (§2.4 explains the choice over `403`). The
 `PUT /api/v1/publications/{id}/publish` (and its v2 successor later), which now requires every listed version to be
 archived and public and clears the cached VCML (§2.7). That **changes an existing v1 endpoint**, allowed during the
 transition, and is a user-facing workflow change for curators. The desktop's Publish menu sends users to the
-publication workflow (§4.1). Built in steps 4a, 4b and 7 (§7); 4b needs a pre-merge correctness review.
+publication workflow (§4.1). Built in steps 4a, 4b and 7 (§7); 4b's pre-merge correctness review is done.
 
 **Q-3 (was P4-12). D-21's telemetry test for B5.** D-21 drops the testing framework if prod telemetry shows no calls
 for 30 days, but `doTestSuiteOP` also carries `ModelGeometryOP`, which ordinary users make (§1.6), so the test as
@@ -892,11 +970,11 @@ areas).
 | 1 | Characterize today | **Built in #2347** (results: §7.1): the §5.3 tests (the VCML cache after a sharing change: #2347's `SharingCharacterizationTest` shows RPC sharing leaves it stale, §1.2); read-only counts on dev: hidden group members, documents shared with the support account, and BioModel and MathModel versions listed in not-yet-published publications that are not archived or not public (the curators' backlog under the tightened publish, §2.7); telemetry on dev by method and client version for every Phase 4 method | ~300 |
 | 2 | DTOs and mappers | **Built in #2348**: `org.vcell.api.dto.documents` (§2.3's records, `DocumentAccess.MAX_SHARED_WITH` = 100), the catalogue entries `document-published` (409), `curation-transition` (409) and `precondition-failed` (412), with `ProblemMapper` mapping all three back to a `DataAccessException` carrying the detail (§4.1) and a framework `412` to `precondition-failed`; `org.vcell.api.mapping.documents` (`DocumentAccessMapper`, `CurationStatusMapper`, `ReferencingDocumentMapper`, `DocumentGeometriesMapper`) with round trips; style guide §9.3 lists the new types. No endpoint, so the spec changes only in the `Problem` description. Shape defaults taken: below | ~500 |
 | 2b | `AccessPolicy` rules (Q-1) | geometries and images, in `AccessPolicy`: own access first (a primary-key lookup), then reachability through a readable document version, for an image through the chain document version → geometry (`vc_geometry.imageRef`) → image; tests. No rule for a reaction's model: it comes with the dictionary if the dictionary is ever ported (§2.9). The `publicationEditors` role is not built here (Q-1, "Built": step 4b adds it if it checks the role through `AccessPolicy`). **Hard precondition for steps 3 and 5: met (2026-12-01).** The read-only prod index check (Q-1, "Built"; `docs/database-design-patterns.md` DDL log) ran and found all five indexes, so no DDL was needed. **Before step 3. Needs a pre-merge correctness review** (authorization), as #2315 had | ~400 |
-| 3 | Sharing | #1–#8, `DbDriver.groupReplace` and its PostgreSQL and `Oracle_IT` tests, the §5.2 equivalence test, access-matrix and error tests, regenerated spec and clients; feature group `documents.access`. Uses step 2b's geometry and image rules (#5–#8); their prod index precondition is met (2026-12-01). **Needs a pre-merge correctness review** (plan §5.2: in-place edit of saved document rows, `privacy`, and the cached VCML) | ~900 |
+| 3 | Sharing | **Built in #2366**; its pre-merge correctness review is done (plan §5.2): `org.vcell.restq.v2.documents` `DocumentAccessService` and one resource per type (BioModels, MathModels, Geometries, and the new **Images** tag); reads through `AccessPolicy` (`canReadBioModel`, `canReadMathModel`, `canReadGeometry`, `canReadImage`, `isAdmin`), never holding a pooled connection while it runs; the row and group read by `DocumentAccessRow` (vcell-server; bind parameters; not the process-wide group cache of `getGroupAccessFromGroupID`), never from cached VCML; the write is `DbDriver.groupReplace` in one transaction: names resolved and checked first (`DocumentAccessMapper.validateRequest`, `validateMembers`; the §2.4 codes are now `FieldError` constants), the current group kept when its rows equal the target set, otherwise `findGroupWithExactMembers` or a new group with RPC's columns and hash, then `UPDATE … SET privacy = ? WHERE id = ? AND versionFlag <> ? AND privacy = ? AND ownerRef = ?` (one row expected) and the delete of the version's cached VCML row; feature group `documents.access`. Defaults taken: see §7.2. Tests: `GroupReplaceSqlTest` (`Oracle_IT`, Oracle and PostgreSQL: exact-member reuse, an equal hash with other members, hidden members, the `UPDATE`'s conditions, every type, ids beyond int range, the reads), `DocumentAccessResourceTest` (PostgreSQL: access matrix of §2.5 for the four types and reach for geometries and images, every §2.4 code, 413, one unknown name changes nothing beside the RPC loop's partial edit, cached VCML deleted and rebuilt with the new access, group reuse, hidden members, the §5.2 sequence equal to RPC for the four types, `ETag`/`If-Match`, and the races: a change or a publish between the read and the write), `DocumentAccessApiTest` (generated client), `DocumentAccessMapperTest`. Planned: #1–#8, `DbDriver.groupReplace` and its PostgreSQL and `Oracle_IT` tests, the §5.2 equivalence test, access-matrix and error tests, regenerated spec and clients; feature group `documents.access`. Uses step 2b's geometry and image rules (#5–#8); their prod index precondition is met (2026-12-01). A risky area under plan §5.2 (in-place edit of saved document rows, `privacy`, and the cached VCML) | ~900 |
 | 4a | Curation (v2) | **Built in #2351**; its pre-merge correctness review is done (plan §5.2): `org.vcell.restq.v2.documents` (`CurationStatusService`, one resource per document type under the new **BioModels** and **MathModels** tags), the owner and flag read from the version row by `DocumentCurationRow` (vcell-server; one bind-parameter lookup by key, `Oracle_IT` test `DocumentCurationRowSqlTest`), never from cached VCML; the archive goes through `DatabaseServerImpl.curate` with `CurateSpec.ARCHIVE`, unchanged, whose `UPDATE` of `versionFlag` and `DELETE` of the cached VCML row share one connection with auto-commit off and one commit (`DBTopLevel.curate0`); a concurrent archive that wins the race answers `200` (the state asked for is stored), a lost race to a curator's publish `409 curation-transition`; review fix: `DbDriver.curate`'s `UPDATE` is now a compare-and-set on the flag it read (`updateVersionFlagIfUnchanged`), so an archive never overwrites a concurrent publish (RPC shares it: only the lost race now fails, instead of overwriting; `docs/database-design-patterns.md`, "Cached VCML"); `CurationStatusMapper.validateRequest` for the body; feature group `documents.curation`. Tests: access matrix (§2.5), transition table (§2.7), cached VCML deleted and rebuilt with the new flag, equivalence with RPC `curate(ARCHIVE)`, a `publicationEditors` owner refused `published`, generated client. Negative controls (owner allowed `published`; cache delete skipped) fail the tests as they should. | ~350 |
 | 4b | Tightened v1 publish (Q-2) | **Built in #2353**; its pre-merge correctness review is done (plan §5.2): `DbDriver.publishDirectly` takes the publication key (v1 from the path, v0 from its request attribute) and, in `DBTopLevel.publishDirectly`'s one transaction, refuses any key not linked to the publication, then any version not archived-or-published and public (one message naming each version and what it lacks; nothing written), then per version in key order runs `UPDATE … SET versionFlag = ? WHERE id = ? AND privacy = ? AND versionFlag IN (?, ?)` (one row expected, else thrown and all rolled back) and deletes the cached VCML row; no `privacy` write. v1 answers a refusal `409` (`ConflictWebException`, a default taken in place of §2.7's 500, see there; logged at INFO, no stack trace), a non-curator `403` and an unknown publication `404`; privacy is read as a long (group ids exceed int range); the RPC sharing calls' `UPDATE` now carries `AND versionFlag <> Published`, closing the owner side of the race (`SharingPublishRaceTest`); the `publishBioModels` description states the rule (spec and clients regenerated, Spectral 0 new, one baseline entry gone); webapp-ng's publication editor no longer says publishing makes models public and keeps the refusal on screen; the release-note text is in the PR (CHANGELOG is written at release cut). Tests: `PublishModelsTest` (PostgreSQL: happy paths, each refusal changes nothing, cache cleared or kept, the owner-makes-private race, v0's entry point) and `PublishDirectlySqlTest` (`Oracle_IT`, Oracle and PostgreSQL). Negative controls (no in-`UPDATE` precondition; no key-membership check; no cache delete) each fail tests. **Changes an existing v1 endpoint's behaviour** (and the legacy v0 publication resource's). Prod keeps the untightened v1 publish until R3, and RPC owner-publish until RPC retires | ~300 |
 | 5 | References and document geometries | **Built in #2357**; its pre-merge correctness review is done (plan §5.2): walk vs SQL decided for SQL (§2.8). `ReferencingDocumentsQuery` (vcell-server; recursive family on `versionPRef`, expanded keyset comparison, bind parameters, no write) and `DocumentGeometriesQuery`; `AccessPolicy.canReadFieldData` (owner and admins, style §10.3; #14); `org.vcell.restq.v2.documents` `ReferencingDocumentsService` (§2.8's paging rules) and `DocumentGeometriesService` (step 2's mappers; the stored child summary gives the order, the version's links the keys; no summary: from the links, by name, logged); resources under the new **Geometries** and **Field data** tags and the BioModels and MathModels tags; `ReferencingDocumentQueryMapper` (`limit` 1–500, default 100; the position `r1\|savedAt\|documentId\|applicationId` inside the sealed cursor); feature groups `documents.references` and `documents.geometries`. Review fixes (same PR): end of rows by the database's count (duplicated link rows), no connection held during access checks, a bounded scan with a sealed cursor (`CursorCodec`, `vcell.api.cursor.key`), `hasUnlinkedReferences` for the owner and admins only, wall-clock dates without `java.sql.Timestamp` (§2.8). Tests: `ReferencingDocumentsSqlTest` (`Oracle_IT`: equivalence with the walk, paging with 1–3 rows a page, a duplicated link row, a version saved in New York's daylight-saving gap, plans), `CursorCodecTest`, `AccessPolicySqlTest` (field-data rows), `ReferencingDocumentsResourceTest` (access matrix for #13–#16, unreadable rows counted per page, opaque cursors, a bounded scan with empty pages, a duplicated link row, paging where three and two applications share a `(savedAt, documentId)`, forged cursors, `limit` bounds, equivalence with RPC `findReferences` and `ModelGeometryOP`, `GET` deletes nothing, generated client), `ReferencingDocumentQueryMapperTest`. Negative controls (the application key dropped from the keyset; the access checks skipped; branch descendants dropped; the deduplicated count deciding the end; dates through `Timestamp`; unsealed cursors; an unbounded scan; `hasUnlinkedReferences` for every reader) each fail tests. #13 uses step 2b's geometry rule; its prod index precondition is met (2026-12-01) | ~700 |
-| 7 | Desktop | facade switches, `replaceAccess`, flat reference lists with the RPC helper, capability checks, fallback rules; the Publish menu sends users to the publication workflow and no longer sends B2 `PUBLISH` (§4.1); user help (`vcell-client/UserDocumentation/pages/DatabaseSources/VCellDatabase.md`) updated for the Publish menu; facade tests; debug-bridge check on dev | ~950 |
+| 7 | Desktop | **Built in #2377**; its pre-merge correctness review is done (plan §5.2) (ships to prod only with the server release that carries steps 3–5; as built: §4.1): facade switches, `replaceAccess`, flat reference lists with the RPC helper, capability checks, fallback rules; the Publish menu explains the curator workflow, says to contact VCell support, and no longer sends B2 `PUBLISH` (§4.1); user help (`vcell-client/UserDocumentation/pages/DatabaseSources/VCellDatabase.md`) updated for the Publish menu; facade tests; debug-bridge check on dev | ~950 |
 
 Step 6 (dictionary and reactions) and step 8 (B8/B10 stubs) of the proposal are withdrawn (§2.9, Q-5).
 
@@ -998,3 +1076,75 @@ _Built in step 1 (tests only, no production code). The test classes say what eac
   `getSimulationStatus`, `getSpecialUsers`, from developers' 8.3.5–8.3.7 desktops). **None of the Phase 4 methods
   was called**, and no publication route was. Prod's release does not write the line yet, so the numbers that
   decide retiring the RPC handlers (Phases 7–8) start when it does.
+
+### 7.2 Step 3 defaults (sharing)
+
+_Taken while building step 3, where §2.4–§2.6 left a choice open. The lead architect may overturn any of them._
+
+- **The final `UPDATE` always compares `privacy` with the value read**, not only when `If-Match` is sent
+  (`docs/database-design-patterns.md`, "Cached VCML": an in-place edit is a compare-and-set on the value it read). The
+  hidden members a shared replace keeps are those of the group read, so a write over a concurrent change could
+  otherwise drop or invent one. When the compare fails: `If-Match` sent, `412`; no `If-Match`, the request reads the
+  version again and retries (at most 3 attempts, then `412`), so without a precondition the last writer wins, as §2.6
+  intends.
+- **The owner restriction is a bind parameter** (`… AND ownerRef = ?`), the condition
+  `DatabasePolicySQL.enforceOwnershipUpdate` writes with the owner's key inlined.
+- **A replace that changes nothing writes nothing**: the same visibility, or for `shared` a member set equal to the
+  current group's rows (hidden members included), answers `200` without an `UPDATE`, and the cached VCML row stays.
+  Every replace, changing or not, first takes the version's row lock in its transaction with a locking read
+  (`DocumentAccessRow.readForUpdate`: `FOR UPDATE` on Oracle, `FOR NO KEY UPDATE` on PostgreSQL), which waits for
+  any writer of the row, and confirms the
+  row is still what was read: a version deleted meanwhile is `404`; one whose `privacy` or curation state changed
+  meanwhile is handled as a lost compare-and-set (`409` if published, `412` with `If-Match`, otherwise read again and
+  retried), so a `200` never shows another writer's setting as this request's result. The guarded `UPDATE` keeps its
+  own conditions (not published, `privacy` as read, the owner's row) as a second line, tested in `GroupReplaceSqlTest`.
+- **The wait for the version row's lock is bounded, by the database.** The locking read waits at most
+  `vcell.api.sharing.lock-timeout-seconds` (default 10; checked at start-up, at least 1) for the version row's lock
+  another writer holds: `FOR UPDATE WAIT n` on Oracle (ORA-30006), `lock_timeout` set for the transaction on
+  PostgreSQL (SQLState `55P03`, which then also limits every later statement of the transaction). Past it, nothing is
+  written and the answer is `503 service-unavailable` with `Retry-After` (a lock held elsewhere is transient).
+  `DbDriver.isLockTimeout` recognizes both (`GroupReplaceSqlTest`). The limit is on the version row's lock only: on
+  Oracle the cached VCML delete can still wait briefly for a cached VCML row that a concurrent cache writer holds.
+  A JDBC query timeout (`setQueryTimeout`) was tried first and dropped: against the Oracle test container it did not
+  end a statement waiting for a row lock (the test hung until killed), so the limit is set where the wait happens.
+- **PostgreSQL locks the row `FOR NO KEY UPDATE`, not `FOR UPDATE`** (second review of #2366). Inserting a child row
+  (a cached VCML row of the version in `vc_biomodelxml`, a new version whose `versionPRef` is this one) takes `FOR KEY
+  SHARE` on the version's row, which `FOR UPDATE` conflicts with: a concurrent cache write could deadlock with a
+  replace, and an owner's save could hold a replace into a false `503`. `FOR NO KEY UPDATE` still excludes every
+  other writer of the row (`aConcurrentCachedVcmlInsertDoesNotBlockTheReplace`, and `GroupReplaceSqlTest` on both
+  engines). As a safety net, a deadlock the database breaks (PostgreSQL `40P01`, Oracle ORA-00060;
+  `DbDriver.isDeadlock`) is also answered `503` with `Retry-After`, nothing written.
+- **Groups v2 writes are the groups RPC writes.** The equivalence test also runs v2 first: RPC, reaching the same
+  member set one user at a time, reuses the group v2 wrote, and RPC's reader `DbDriver.getGroupAccessFromGroupID`
+  (which checks each group's stored hash against its rows) builds it. `GroupReplaceSqlTest` checks every stored hash
+  against `GroupAccess.calculateHash` computed in the test, not with v2's own helper.
+- **`public` and `private` drop hidden members**, as RPC's `groupSetPublic` and `groupSetPrivate` do and as step 2's
+  mapper documents (`DocumentAccessMapper.toGroupAccess`); only a `shared` replace keeps them (§2.6 step 3, P4-3). A
+  `private` that kept them would read back as `shared` to the owner. Dev has no hidden members (§7.1, count 1).
+- **Geometries and images have no cached VCML row of their own**, so a change of their access deletes nothing. The
+  cached VCML of the documents that embed them is not cleared: §2.6 step 6 names the version's own row, and the
+  cached VCML is not authoritative for access.
+- **Order of the checks**: the path id and the body's shape first (`400`, `413`), then readability (`404`), owner
+  (`403`), published (`409`) and `If-Match` (`412`) on the row read, then the names (`400`, in the write's
+  transaction, before anything is written).
+- **`ETag`**: a strong tag, the first 16 bytes of SHA-256, in hex: of `key|privacy|versionFlag` for the owner and
+  administrators, of `key|visibility|versionFlag` for any other reader (§2.5). `If-Match` follows RFC 9110: `*`
+  matches any existing version, a list matches if any entry does, a weak tag never matches.
+- **Weak tags through the ingress: not an issue on dev (checked 2026-12-01, read-only).** nginx turns a strong `ETag`
+  weak when it compresses a response. Dev's ingress-nginx controller ConfigMap (`kube-system/rke2-ingress-nginx-controller`)
+  does not set `use-gzip`, which defaults to off, and no annotation on dev's ingress mentions gzip; a 166 KB
+  `application/json` response (`GET /api/v1/publications`) requested with `Accept-Encoding: gzip` came back with no
+  `Content-Encoding`. So `If-Match` keeps strict comparison. If compression is ever turned on, accepting `W/"x"` as
+  matching `"x"` here would be safe (the tag is computed from row state, not from the bytes sent), as a documented
+  deviation from RFC 9110.
+- **`unknown-user` names the entries it refuses** (`sharedWith[i].userName` and the name in the message): the same
+  information RPC's `groupAddUser` gives, one name at a time, to the owner who sent the names.
+- **A concurrent reader can put back a cached VCML row with the earlier access.** A reader that loaded the version
+  before the change commits, and writes the missing cache row after the change's delete, stores the VCML of the
+  earlier access. This is acceptable because the cached VCML is not authoritative for access (§2.6 step 6;
+  `docs/database-design-patterns.md`, "Cached VCML"), and `DbDriver.curate` has the same window.
+- **Members are read with their names straight from `vc_group` and `vc_userinfo`** (`DocumentAccessRow.access`,
+  bind parameter), not through `DbDriver.getGroupAccessFromGroupID`, which loads every group into a process-wide
+  cache. A group with no rows, or whose stored hash does not match its rows, is a `500`, as RPC's reader refuses it.
+- **The publication editor column of §2.5** is tested by making `vcellNagios` a publication editor for one test: it
+  reads and is refused as any other user. The role is not consulted by these endpoints.

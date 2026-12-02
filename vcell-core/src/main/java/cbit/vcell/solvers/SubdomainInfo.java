@@ -77,6 +77,16 @@ public class SubdomainInfo implements Serializable {
 		this.membraneSubdomainInfos = membraneSubdomainInfos;
 	}
 	
+	/** The compartment subdomains, in file order (a copy). */
+	public CompartmentSubdomainInfo[] getCompartmentSubdomainInfos() {
+		return compartmentSubdomainInfos.clone();
+	}
+
+	/** The membrane subdomains, in file order (a copy). */
+	public MembraneSubdomainInfo[] getMembraneSubdomainInfos() {
+		return membraneSubdomainInfos.clone();
+	}
+
 	public String getCompartmentSubdomainName(int handle) throws MathException {
 		for (CompartmentSubdomainInfo csi : compartmentSubdomainInfos) {
 			if (csi.getHandle() == handle) {

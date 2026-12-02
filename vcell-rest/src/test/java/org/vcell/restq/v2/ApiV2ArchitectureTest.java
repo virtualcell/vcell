@@ -53,7 +53,9 @@ import org.vcell.restq.errors.exceptions.DataAccessWebException;
  *   <li>no records in v2 code: wire types are declared in vcell-api-dto (§2.1 rule 1);</li>
  *   <li>nothing in vcell-rest constructs a DTO: mapping lives in vcell-api-mapping (§2.1 rule 3);</li>
  *   <li>every v2 endpoint declares who may call it (§10.1);</li>
- *   <li>no v2 endpoint declares a v1 error type, which would document v1's JSON error body on it (§9).</li>
+ *   <li>no v2 endpoint declares a v1 error type, which would document v1's JSON error body on it (§9);</li>
+ *   <li>vcell-rest does not encode Arrow streams itself: the encoder is vcell-api-mapping's, shared with the desktop's
+ *   local viewer server so both write identical bytes (§2.1; docs/api-v2-hosted-viewer-design.md §6.1).</li>
  * </ol>
  * Each rule also runs against deliberately broken fixtures (below, and {@link V2ResourceOutsideTheV2Package}),
  * which it must reject: a negative control that keeps a rule from passing vacuously.
@@ -109,6 +111,12 @@ public class ApiV2ArchitectureTest {
             .and(AN_ENDPOINT)
             .should(declareNoV1ErrorTypes());
 
+    // 7
+    static final ArchRule ARROW_IS_ENCODED_IN_VCELL_API_MAPPING = noClasses()
+            .that().resideInAPackage("org.vcell.restq..")
+            .should().dependOnClassesThat().resideInAPackage("org.apache.arrow.vector.ipc..")
+            .because("the Arrow encoder is vcell-api-mapping's ArrowStream, shared by both servers (style guide §2.1)");
+
     private static JavaClasses production;
 
     @BeforeAll
@@ -161,6 +169,12 @@ public class ApiV2ArchitectureTest {
     public void v2EndpointsDeclareNoV1ErrorTypes() {
         V2_ENDPOINTS_DECLARE_NO_V1_ERRORS.check(production);
         assertRejects(V2_ENDPOINTS_DECLARE_NO_V1_ERRORS, DeclaresAV1Error.class);
+    }
+
+    @Test
+    public void arrowIsEncodedInVcellApiMapping() {
+        ARROW_IS_ENCODED_IN_VCELL_API_MAPPING.check(production);
+        assertRejects(ARROW_IS_ENCODED_IN_VCELL_API_MAPPING, EncodesArrowItself.class);
     }
 
     /** The rule must fail on the fixture because of the fixture itself, not because it matched nothing. */
@@ -309,6 +323,12 @@ public class ApiV2ArchitectureTest {
     public static class DeclaresNoAccess {
         @GET
         public Preference get() { return null; }
+    }
+
+    public static class EncodesArrowItself {
+        public void write(org.apache.arrow.vector.VectorSchemaRoot root, java.io.OutputStream out) throws java.io.IOException {
+            new org.apache.arrow.vector.ipc.ArrowStreamWriter(root, null, out).start();
+        }
     }
 
     @IfBuildProfile("archunit-fixture-never-active")

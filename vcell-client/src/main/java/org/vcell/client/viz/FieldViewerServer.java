@@ -1,8 +1,24 @@
 package org.vcell.client.viz;
 
+import static org.vcell.vis.sampling.KymographLimits.checkValueLimit;
+import static org.vcell.vis.sampling.KymographLimits.maxKymographValues;
+import static org.vcell.vis.sampling.KymographLimits.strideCount;
+import static org.vcell.vis.sampling.SamplingJson.appendDoubles;
+import static org.vcell.vis.sampling.SamplingJson.jsonEscape;
+
+import org.vcell.vis.sampling.BodyFittedKymograph;
+import org.vcell.vis.sampling.FenicsBundleViews;
+import org.vcell.vis.sampling.FenicsFunctions;
+import org.vcell.vis.sampling.FvLineSampler;
+import org.vcell.vis.sampling.FvMembraneCurve;
+import org.vcell.vis.sampling.KymographLimits;
+import org.vcell.vis.sampling.KymographLimits.TooManyValuesException;
+import org.vcell.vis.sampling.PointSeries;
+
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -65,7 +81,9 @@ import cbit.vcell.solver.VCSimulationDataIdentifier;
  * the dataset they want, which is what lets one server on one port drive several viewer windows at
  * once.
  * <p>
- * Binds to the loopback interface only. Never throws out of {@link #start()}: a visualization
+ * Binds to the loopback interface only, and the local viewer server requires a per-session token on its
+ * data routes ({@link LoopbackAccess}): the desktop passes it to the page in the URL fragment
+ * ({@link #tokenFragment()}). Never throws out of {@link #start()}: a visualization
  * convenience must not be able to take down the client.
  */
 public final class FieldViewerServer {
@@ -98,6 +116,14 @@ public final class FieldViewerServer {
 	private static final double SINC_PASS_BAND = 0.05;
 
 	private static HttpServer server;
+
+	/** What a results window says when there is no viewer page to open (see {@link #viewerUrl(int, String)}). */
+	public static final String VIEWER_PAGE_MISSING = "The 3D viewer page is missing from this VCell installation "
+			+ "(no 'webviewer' folder). Reinstall VCell, or set vcell.fieldViewer.staticDir to a built webapp-viewer "
+			+ "directory, or vcell.fieldViewer.url to a viewer you serve yourself.";
+
+	/** This start's token, loopback {@code Host} check and allowed origins; null while stopped. */
+	private static volatile LoopbackAccess access;
 
 	/**
 	 * Registered datasets, keyed by simulation and job. Comparing results side by side is normal,
@@ -215,20 +241,6 @@ public final class FieldViewerServer {
 	}
 
 	/**
-	 * Raised when a kymograph would return more values than {@link #maxKymographValues()}; a 400 whose JSON
-	 * also carries {@code suggestedTstep}, the smallest stride over the saved times that fits.
-	 */
-	static final class TooManyValuesException extends IllegalArgumentException {
-		private static final long serialVersionUID = 1L;
-		final int suggestedTstep;
-
-		TooManyValuesException(String message, int suggestedTstep) {
-			super(message);
-			this.suggestedTstep = suggestedTstep;
-		}
-	}
-
-	/**
 	 * Heavy jobs run one at a time: a kymograph, and a multi-point time series on Chombo or MovingBoundary
 	 * (which reads every saved time over the remote seam). One more may wait for its turn, up to
 	 * {@link #heavyWaitMillis()}, in {@link #HEAVY_JOB_WAITER}; any other gets a 503 at once, so a long job
@@ -320,39 +332,6 @@ public final class FieldViewerServer {
 		return timesAndValues;
 	}
 
-	/** Samples × returned times per kymograph; {@code -Dvcell.fieldViewer.maxKymographValues} overrides it. */
-	static final int DEFAULT_MAX_KYMOGRAPH_VALUES = 500_000;
-
-	static int maxKymographValues() {
-		return Integer.getInteger("vcell.fieldViewer.maxKymographValues", DEFAULT_MAX_KYMOGRAPH_VALUES);
-	}
-
-	/** How many of {@code nTimes} saved times a stride of {@code tstep} returns: indices 0, k, 2k, … as {@link TimeSeriesJobSpec} steps. */
-	static int strideCount(int nTimes, int tstep) {
-		return (nTimes - 1) / tstep + 1;
-	}
-
-	/**
-	 * Refuses a kymograph of {@code nSamples} over the times a stride returns when that is more values than
-	 * the limit, suggesting the smallest stride that fits.
-	 */
-	static void checkValueLimit(int nSamples, int nTimes, int tstep) {
-		int limit = maxKymographValues();
-		if ((long) nSamples * strideCount(nTimes, tstep) <= limit) {
-			return;
-		}
-		if (nSamples > limit) {
-			throw new IllegalArgumentException("the line has " + nSamples + " samples, more than the limit of "
-					+ limit + " values per kymograph; draw a shorter line");
-		}
-		int k = Math.max(tstep + 1, (int) Math.ceil((double) nSamples * nTimes / limit));
-		while ((long) nSamples * strideCount(nTimes, k) > limit) {
-			k++;
-		}
-		throw new TooManyValuesException(nSamples + " samples × " + strideCount(nTimes, tstep) + " times is more than "
-				+ limit + " values; use tstep=" + k, k);
-	}
-
 	private FieldViewerServer() {
 	}
 
@@ -407,18 +386,24 @@ public final class FieldViewerServer {
 		if (s == null) {
 			return -1;
 		}
-		s.createContext("/health", ex -> respond(ex, 200, "text/plain", "ok".getBytes(StandardCharsets.UTF_8)));
-		s.createContext("/info", wrap(FieldViewerServer::handleInfo));
-		s.createContext("/grid", wrap(FieldViewerServer::handleGrid));
-		s.createContext("/field", wrap(FieldViewerServer::handleField));
-		s.createContext("/timeseries", wrap(FieldViewerServer::handleTimeSeries));
-		s.createContext("/stats", wrap(FieldViewerServer::handleStats));
-		s.createContext("/kymograph", wrap(FieldViewerServer::handleKymograph));
-		s.createContext("/particles", wrap(FieldViewerServer::handleParticles));
+		// a new token at every start: the local viewer server requires a per-session token
+		LoopbackAccess a = LoopbackAccess.create(s.getAddress().getPort(), developerViewerUrl());
 		Path viewerRoot = staticRoot();
+		// Everything that is not exactly a data route: the page's files when this server serves the page, else 404.
+		HttpHandler pageFiles = a.page(viewerRoot != null
+				? ex -> serveStatic(ex, viewerRoot)
+				: ex -> respond(ex, 404, "text/plain; charset=utf-8", "not found".getBytes(StandardCharsets.UTF_8)));
+		dataRoute(s, "/health", a.data(ex -> respond(ex, 200, "text/plain", "ok".getBytes(StandardCharsets.UTF_8))), pageFiles);
+		dataRoute(s, "/info", a.data(wrap(FieldViewerServer::handleInfo)), pageFiles);
+		dataRoute(s, "/grid", a.data(wrap(FieldViewerServer::handleGrid)), pageFiles);
+		dataRoute(s, "/field", a.data(wrap(FieldViewerServer::handleField)), pageFiles);
+		dataRoute(s, "/timeseries", a.data(wrap(FieldViewerServer::handleTimeSeries)), pageFiles);
+		dataRoute(s, "/stats", a.data(wrap(FieldViewerServer::handleStats)), pageFiles);
+		dataRoute(s, "/kymograph", a.data(wrap(FieldViewerServer::handleKymograph)), pageFiles);
+		dataRoute(s, "/particles", a.data(wrap(FieldViewerServer::handleParticles)), pageFiles);
 		if (viewerRoot != null) {
 			// least-specific context: the data routes above still win, this catches the rest
-			s.createContext("/", ex -> serveStatic(ex, viewerRoot));
+			s.createContext("/", pageFiles);
 			LG.info("field viewer page served from {}", viewerRoot);
 		}
 		// four threads: a heavy job (one at a time, see HEAVY_JOBS) must not starve the viewer's other requests
@@ -428,9 +413,26 @@ public final class FieldViewerServer {
 			return t;
 		}));
 		s.start();
+		access = a;
 		server = s;
 		LG.info("VCell field viewer server listening on http://127.0.0.1:{}", s.getAddress().getPort());
 		return s.getAddress().getPort();
+	}
+
+	/**
+	 * A data route that answers only its own path. An {@link HttpServer} context matches every path that merely
+	 * starts with its own, so {@code /grid} would otherwise also take the page's module {@code /grid.js} (and
+	 * {@code /field} a {@code /field-values.js}): the browser loads modules without the token, so the page would get
+	 * a 401 instead of its script. Any other path under the context goes to {@code otherwise}, the page's files.
+	 */
+	private static void dataRoute(HttpServer s, String path, HttpHandler route, HttpHandler otherwise) {
+		s.createContext(path, ex -> {
+			if (path.equals(ex.getRequestURI().getPath())) {
+				route.handle(ex);
+			} else {
+				otherwise.handle(ex);
+			}
+		});
 	}
 
 	private static HttpServer bind(int port) {
@@ -467,17 +469,85 @@ public final class FieldViewerServer {
 		return dir.toAbsolutePath().normalize();
 	}
 
+	/** True when a developer viewer is configured ({@link PropertyLoader#fieldViewerUrl}), where the page is opened if this server serves none. */
+	public static boolean hasDeveloperViewer() {
+		return developerViewerUrl() != null;
+	}
+
+	/** {@link PropertyLoader#fieldViewerUrl} when it is set (a developer's viewer), else null: there is no default. */
+	static String developerViewerUrl() {
+		String url = PropertyLoader.getProperty(PropertyLoader.fieldViewerUrl, null);
+		return url == null || url.isBlank() ? null : url.trim();
+	}
+
 	/**
 	 * The viewer page URL for a dataset, as a results window opens it: this server's own page when it
 	 * serves one (same origin as the data), else {@link PropertyLoader#fieldViewerUrl} (a developer's
 	 * viewer), with the dataset in the query.
+	 *
+	 * @throws IllegalStateException ({@link #VIEWER_PAGE_MISSING}) when there is neither
 	 */
 	public static String viewerUrl(int port, String simKey, int jobIndex) {
-		String viewer = isServingViewerPage() ? "http://127.0.0.1:" + port + "/"
-				: PropertyLoader.getProperty(PropertyLoader.fieldViewerUrl, "http://localhost:4400/");
-		return viewer + (viewer.contains("?") ? "&" : "?")
-				+ "base=" + java.net.URLEncoder.encode("http://127.0.0.1:" + port, StandardCharsets.UTF_8)
-				+ "&sim=" + java.net.URLEncoder.encode(simKey, StandardCharsets.UTF_8) + "&job=" + jobIndex;
+		return viewerUrl(port, "base=" + java.net.URLEncoder.encode("http://127.0.0.1:" + port, StandardCharsets.UTF_8)
+				+ "&sim=" + java.net.URLEncoder.encode(simKey, StandardCharsets.UTF_8) + "&job=" + jobIndex);
+	}
+
+	/**
+	 * The viewer page URL with {@code query} (already encoded, no leading {@code ?}) added to the page's own
+	 * query, and this start's token added to its fragment ({@code #token=…}). A configured viewer URL that has
+	 * a query or a fragment of its own keeps them: the query goes before the fragment, and the token is one
+	 * more fragment parameter.
+	 *
+	 * @throws IllegalStateException ({@link #VIEWER_PAGE_MISSING}) when this server serves no page and no
+	 *         developer viewer is configured
+	 */
+	public static String viewerUrl(int port, String query) {
+		String viewer = isServingViewerPage() ? "http://127.0.0.1:" + port + "/" : developerViewerUrl();
+		if (viewer == null) {
+			throw new IllegalStateException(VIEWER_PAGE_MISSING);
+		}
+		String fragment = null;
+		int hash = viewer.indexOf('#');
+		if (hash >= 0) {
+			fragment = viewer.substring(hash + 1);
+			viewer = viewer.substring(0, hash);
+		}
+		StringBuilder url = new StringBuilder(viewer);
+		if (!query.isEmpty()) {
+			url.append(viewer.contains("?") ? (viewer.endsWith("?") || viewer.endsWith("&") ? "" : "&") : "?")
+					.append(query);
+		}
+		LoopbackAccess a = access;
+		String token = a == null ? null : "token=" + a.token();
+		if (fragment != null || token != null) {
+			url.append('#');
+			if (fragment != null && !fragment.isEmpty()) {
+				url.append(fragment);
+				if (token != null) {
+					url.append('&');
+				}
+			}
+			if (token != null) {
+				url.append(token);
+			}
+		}
+		return url.toString();
+	}
+
+	/**
+	 * The URL fragment that hands this start's token to the viewer page, {@code #token=…}, to end the URL the
+	 * desktop opens with. A fragment is never sent to a server or in a {@code Referer}; the page sends the
+	 * token back as {@code Authorization: Bearer}. Empty while the server is stopped.
+	 */
+	public static String tokenFragment() {
+		LoopbackAccess a = access;
+		return a == null ? "" : "#token=" + a.token();
+	}
+
+	/** This start's token, for tests that call the server as the page does; null while stopped. */
+	static String sessionToken() {
+		LoopbackAccess a = access;
+		return a == null ? null : a.token();
 	}
 
 	/** True when the page is served from this server, so callers can point the browser at us. */
@@ -499,8 +569,14 @@ public final class FieldViewerServer {
 		String requested = ex.getRequestURI().getPath();
 		Path file = root.resolve(INDEX_HTML);
 		if (requested != null && !requested.equals("/")) {
-			Path candidate = root.resolve(requested.substring(1)).normalize();
-			if (!candidate.startsWith(root) || !Files.isRegularFile(candidate)) {
+			Path candidate;
+			try {
+				candidate = root.resolve(requested.substring(1)).normalize();
+			} catch (InvalidPathException e) {
+				// a NUL or another character no file name can hold (%00 decodes to one): no such file
+				candidate = null;
+			}
+			if (candidate == null || !candidate.startsWith(root) || !Files.isRegularFile(candidate)) {
 				respond(ex, 404, "text/plain; charset=utf-8",
 						"not found".getBytes(StandardCharsets.UTF_8));
 				return;
@@ -537,6 +613,7 @@ public final class FieldViewerServer {
 			server.stop(0);
 			server = null;
 		}
+		access = null;
 		meshCache.clear();
 		domainIndexCache.clear();
 		mbGridCache.clear();
@@ -1582,7 +1659,7 @@ public final class FieldViewerServer {
 	 * <p>
 	 * Samples outside the variable's domain are gaps (null), since the raw array would give another
 	 * compartment's numbers there; {@code raw=1} keeps the raw values, as the desktop shows them. A heavy job
-	 * ({@link #heavy}), refused over {@link #maxKymographValues()} with a suggested {@code tstep}.
+	 * ({@link #heavy}), refused over {@link KymographLimits#maxKymographValues()} with a suggested {@code tstep}.
 	 */
 	private static String handleKymograph(HttpExchange ex) throws Exception {
 		Map<String, String> q = query(ex);
@@ -2366,29 +2443,12 @@ public final class FieldViewerServer {
 	}
 
 	private static void respond(HttpExchange ex, int status, String contentType, byte[] body) throws IOException {
+		// cross-origin reads, where allowed, were already granted per origin by LoopbackAccess
 		ex.getResponseHeaders().set("Content-Type", contentType);
-		// the viewer page is served from a different origin (the webapp), so it must be allowed to read this
-		ex.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
 		ex.sendResponseHeaders(status, body.length);
 		try (OutputStream os = ex.getResponseBody()) {
 			os.write(body);
 		}
-	}
-
-	/** JSON has no NaN or Infinity literal, so non-finite values (blanked cells) go out as null. */
-	static void appendDoubles(StringBuilder sb, double[] values, int count) {
-		sb.append('[');
-		for (int i = 0; i < count; i++) {
-			if (i > 0) {
-				sb.append(',');
-			}
-			if (Double.isFinite(values[i])) {
-				sb.append(values[i]);
-			} else {
-				sb.append("null");
-			}
-		}
-		sb.append(']');
 	}
 
 	private static Map<String, String> query(HttpExchange ex) {
@@ -2411,9 +2471,5 @@ public final class FieldViewerServer {
 
 	private static String urlDecode(String s) {
 		return java.net.URLDecoder.decode(s, StandardCharsets.UTF_8);
-	}
-
-	static String jsonEscape(String s) {
-		return String.valueOf(s).replace("\\", "\\\\").replace("\"", "\\\"");
 	}
 }

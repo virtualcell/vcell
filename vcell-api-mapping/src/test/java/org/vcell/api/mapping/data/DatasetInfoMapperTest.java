@@ -190,7 +190,7 @@ public class DatasetInfoMapperTest {
         }
         variables.add(new DatasetVariable("zzz_IF_x", "zzz_IF_x", VariableKind.VOLUME, "cyt", false, true, null, null, null));
         DatasetInfo wire = new DatasetInfo("11", 0, "11", "v7", false, ResultsFormat.CHOMBO, List.of(0.0, 0.5, 1.0),
-                List.copyOf(variables), new DatasetOutputs(false, true));
+                List.copyOf(variables), new DatasetOutputs(false, true), null, null, null, null, null);
 
         DatasetInfo back = DatasetInfoMapper.toDto(wire.simulationId(), wire.jobIndex(), wire.dataSimulationId(),
                 wire.resultsVersion(), wire.resultsFinal(), wire.format(), DatasetInfoMapper.toTimes(wire),
@@ -213,7 +213,7 @@ public class DatasetInfoMapperTest {
         assertEquals(FunctionCategory.PREDEFINED, DatasetVariableMapper.toCategory(null));
         // the format is not part of any RPC answer, so an unknown format does not stop the desktop
         DatasetInfo info = new DatasetInfo("1", 0, "1", "v", true, ResultsFormat.UNKNOWN, List.of(0.0),
-                List.of(future), new DatasetOutputs(false, false));
+                List.of(future), new DatasetOutputs(false, false), null, null, null, null, null);
         assertEquals(1, DatasetInfoMapper.toDataIdentifiers(info).length);
     }
 
@@ -265,7 +265,7 @@ public class DatasetInfoMapperTest {
         DatasetInfo info = DatasetInfoMapper.toFieldDataDto(fd, "fv1", new double[]{0.0}, ids);
         assertEquals(new DatasetInfo("8123", 0, "8123", "fv1", true, ResultsFormat.FINITE_VOLUME, List.of(0.0),
                 List.of(new DatasetVariable("channel0", "channel0", VariableKind.VOLUME, "cell", false, false, null, null, null)),
-                new DatasetOutputs(false, false)), info);
+                new DatasetOutputs(false, false), null, null, null, null, null), info);
         assertIdentifiersEqual(ids, DatasetInfoMapper.toDataIdentifiers(info));
         DataIdentifier[] withFunction = {new DataIdentifier("f", VariableType.VOLUME, null, true, "f")};
         assertThrows(IllegalArgumentException.class, () -> DatasetInfoMapper.toFieldDataDto(fd, "fv1", null, withFunction));

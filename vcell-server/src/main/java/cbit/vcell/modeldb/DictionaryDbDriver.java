@@ -12,6 +12,7 @@ package cbit.vcell.modeldb;
 
 import java.math.BigDecimal;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -203,18 +204,18 @@ public class DictionaryDbDriver {
                         + compoundAliasTable.name
                         + ")"
                         + " LIKE "
-                        + "'"
-                        + TokenMangler.getSQLEscapedString(likeString).toUpperCase()
-                        + "'"
+                        + "?"
                         + " ORDER BY "
                         + "UPPER("
                         + compoundAliasTable.name
                         + ")";
 
-        Statement stmt = con.createStatement();
+        PreparedStatement stmt = con.prepareStatement(sql);
         java.util.Vector<String> nameList = new java.util.Vector<String>();
         try {
-            ResultSet rset = stmt.executeQuery(sql);
+            // aliases are stored escaped (TokenMangler.getSQLEscapedString), so the escaped pattern is bound
+            stmt.setString(1, TokenMangler.getSQLEscapedString(likeString).toUpperCase());
+            ResultSet rset = stmt.executeQuery();
             while (rset.next()) {
 
                 String name =
@@ -667,18 +668,18 @@ public class DictionaryDbDriver {
                         + enzymeAliasTable.name
                         + ")"
                         + " LIKE "
-                        + "'"
-                        + TokenMangler.getSQLEscapedString(likeString).toUpperCase()
-                        + "'"
+                        + "?"
                         + " ORDER BY "
                         + "UPPER("
                         + enzymeAliasTable.name
                         + ")";
 
-        Statement stmt = con.createStatement();
+        PreparedStatement stmt = con.prepareStatement(sql);
         java.util.Vector<String> nameList = new java.util.Vector<String>();
         try {
-            ResultSet rset = stmt.executeQuery(sql);
+            // aliases are stored escaped (TokenMangler.getSQLEscapedString), so the escaped pattern is bound
+            stmt.setString(1, TokenMangler.getSQLEscapedString(likeString).toUpperCase());
+            ResultSet rset = stmt.executeQuery();
             while (rset.next()) {
 
                 String name =
@@ -745,18 +746,18 @@ public class DictionaryDbDriver {
                         + proteinAliasTable.name
                         + ")"
                         + " LIKE "
-                        + "'"
-                        + TokenMangler.getSQLEscapedString(likeString).toUpperCase()
-                        + "'"
+                        + "?"
                         + " ORDER BY"
                         + " UPPER("
                         + proteinAliasTable.name
                         + ")";
 
-        Statement stmt = con.createStatement();
+        PreparedStatement stmt = con.prepareStatement(sql);
         java.util.Vector<String> nameList = new java.util.Vector<String>();
         try {
-            ResultSet rset = stmt.executeQuery(sql);
+            // aliases are stored escaped (TokenMangler.getSQLEscapedString), so the escaped pattern is bound
+            stmt.setString(1, TokenMangler.getSQLEscapedString(likeString).toUpperCase());
+            ResultSet rset = stmt.executeQuery();
             while (rset.next()) {
 
                 String name =
@@ -1268,13 +1269,9 @@ public class DictionaryDbDriver {
                         + compoundTable.getTableName()
                         + " WHERE "
                         + compoundTable.keggID
-                        + " = '"
-                        + compound.getFormalID()
-                        + "'";
+                        + " = ?";
 
-        //System.out.println(sql);
-
-        DbDriver.updateCleanSQL(con, sql);
+        DbDriver.updateBoundSQL(con, sql, DbDriver.UpdateExpectation.ROW_UPDATE_IS_EXPECTED, compound.getFormalID());
     }
 
 
@@ -1406,13 +1403,9 @@ public class DictionaryDbDriver {
                         + enzymeTable.getTableName()
                         + " WHERE "
                         + enzymeTable.ecNumber
-                        + " = '"
-                        + enzyme.getFormalID()
-                        + "'";
+                        + " = ?";
 
-        //System.out.println(sql);
-
-        DbDriver.updateCleanSQL(con, sql);
+        DbDriver.updateBoundSQL(con, sql, DbDriver.UpdateExpectation.ROW_UPDATE_IS_EXPECTED, enzyme.getFormalID());
     }
 
 
@@ -1562,13 +1555,9 @@ public class DictionaryDbDriver {
                         + proteinTable.getTableName()
                         + " WHERE "
                         + proteinTable.accessionNumber
-                        + " = '"
-                        + protein.getFormalID()
-                        + "'";
+                        + " = ?";
 
-        //System.out.println(sql);
-
-        DbDriver.updateCleanSQL(con, sql);
+        DbDriver.updateBoundSQL(con, sql, DbDriver.UpdateExpectation.ROW_UPDATE_IS_EXPECTED, protein.getFormalID());
     }
 
 

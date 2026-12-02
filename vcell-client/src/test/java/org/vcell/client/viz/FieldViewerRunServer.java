@@ -71,7 +71,7 @@ public final class FieldViewerRunServer {
 				new File(new File(root, owner.getName()), "SimID_" + simKey + "_" + job + "_.subdomains"));
 		FieldViewerServer.register(vcdID, dataManager, subdomains, "run " + simKey);
 		int port = FieldViewerServer.start();
-		System.out.println("RUN http://127.0.0.1:" + port + "/?sim=" + simKey + "&job=" + job);
+		System.out.println("RUN http://127.0.0.1:" + port + "/?sim=" + simKey + "&job=" + job + FieldViewerServer.tokenFragment());
 		System.out.flush();
 		Thread.currentThread().join();
 	}

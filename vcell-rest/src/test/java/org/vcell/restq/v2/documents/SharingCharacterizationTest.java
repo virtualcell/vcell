@@ -47,7 +47,7 @@ import java.util.TreeSet;
  *   ({@code DatabaseWindowManager.accessPermissions}) turns one edit into one B19 per added name and one B20 per
  *   removed name, collecting per-name errors and carrying on. {@link #applyLikeThePermissionsDialog} does the same.
  *   An edit with one unknown name therefore applies the others. <i>Expected on the RPC path</i>; with v2's
- *   {@code PUT …/access} (§2.6) nothing changes, asserted in step 3.</li>
+ *   {@code PUT …/access} (§2.6) nothing changes: {@code DocumentAccessResourceTest.anEditWithOneUnknownNameChangesNothing}.</li>
  *   <li><b>The cached VCML after a sharing change</b> (§1.2). A sharing change leaves the version's
  *   {@code vc_biomodelxml} row in place, so a later read serves the access the version had when the row was
  *   written. {@code curate} deletes the row, so the next read is regenerated with the current access and flag.</li>

@@ -170,4 +170,20 @@ public class ProblemMapperTest {
         assertEquals(ProblemType.PRECONDITION_FAILED.type(),
                 ProblemMapper.forStatus(412, "Precondition Failed", null, null).type());
     }
+
+    @Test
+    public void tooLargeIsADataAccessExceptionCarryingTheDetail() {
+        // field values design §2.6: the request was valid; the detail names what to ask for instead
+        Problem p = ProblemMapper.problem(ProblemType.TOO_LARGE,
+                "The result has 150000 values, over the JSON limit of 100000. Ask for application/vnd.apache.arrow.stream.",
+                "/api/v2/data/simulations/301234567/jobs/0/field-values", "req-12345678", null);
+        assertEquals("/api/problems/too-large", p.type());
+        assertEquals(413, p.status());
+        Exception e = ProblemMapper.toDomainException(p);
+        assertEquals(DataAccessException.class, e.getClass());
+        assertTrue(e.getMessage().contains("application/vnd.apache.arrow.stream"), e.getMessage());
+        // a framework 413 (a request body over quarkus.http.limits.max-body-size) is still request-too-large
+        assertEquals(ProblemType.REQUEST_TOO_LARGE.type(), ProblemMapper.forStatus(413, "Request Entity Too Large", null, null).type());
+        assertInstanceOf(IllegalArgumentException.class, back(ProblemType.REQUEST_TOO_LARGE));
+    }
 }

@@ -1,6 +1,7 @@
 # API v2 Phase 5: run control, status and jobs, events (design)
 
-Status: **proposed** 2026-11-28; **in progress** 2026-11-30. Built so far: step 1 (#2281); sched fixes A, B1, C
+Status: **decided 2026-11-28**; server steps 1-7 and 9, and desktop 8a and 8b (#2341, #2365), built; step 10 on pyvcell
+`main`, unreleased. Built so far, in detail: step 1 (#2281); sched fixes A, B1, C
 and D–G (#2283–#2287, #2294–#2296; [`sched-status-guard-proposal.md`](sched-status-guard-proposal.md),
 [`sched-stop-robustness-proposal.md`](sched-stop-robustness-proposal.md)); step 2 (2a #2298, 2b #2303, 2c #2302;
 DDL applied 2026-11-30; [`sched-run-request-proposal.md`](sched-run-request-proposal.md)); step 4 (#2299; §2.2

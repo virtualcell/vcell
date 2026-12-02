@@ -1,4 +1,4 @@
-package org.vcell.client.viz;
+package org.vcell.vis.sampling;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -23,21 +23,21 @@ import org.vcell.vis.vtk.VtuGridParser;
  * </ul>
  * Built on one mesh: a membrane that moves or is remeshed is refused by the caller.
  */
-final class MembraneArc {
+public final class MembraneArc {
 
 	/** How far from the membrane a waypoint may lie: this many lengths of the nearest line cell. */
-	static final double REACH = 4;
+	public static final double REACH = 4;
 
 	/** The arc's samples, in order along it. */
-	final double[][] waypoints; // the snapped waypoints: the arc's "path"
-	final double[][] points;
-	final double[] arcLength;
+	public final double[][] waypoints; // the snapped waypoints: the arc's "path"
+	public final double[][] points;
+	public final double[] arcLength;
 	/** each sample's value is {@code (1 − w)·v[a] + w·v[b]}; a mesh vertex has {@code a == b}, {@code w == 0} */
-	final int[] a;
-	final int[] b;
-	final double[] w;
+	public final int[] a;
+	public final int[] b;
+	public final double[] w;
 	/** the mesh vertex at each sample, or -1 for a snapped end inside a cell */
-	final int[] vertex;
+	public final int[] vertex;
 
 	private MembraneArc(double[][] waypoints, List<Sample> samples) {
 		this.waypoints = waypoints;
@@ -59,16 +59,16 @@ final class MembraneArc {
 		}
 	}
 
-	int size() {
+	public int size() {
 		return points.length;
 	}
 
-	double length() {
+	public double length() {
 		return arcLength[arcLength.length - 1];
 	}
 
 	/** The arc's values in one row of P1 (per-vertex) values. */
-	double[] values(double[] vertexValues) {
+	public double[] values(double[] vertexValues) {
 		double[] v = new double[points.length];
 		for (int i = 0; i < v.length; i++) {
 			v[i] = w[i] == 0 ? vertexValues[a[i]] : (1 - w[i]) * vertexValues[a[i]] + w[i] * vertexValues[b[i]];
@@ -103,7 +103,7 @@ final class MembraneArc {
 	 *             two waypoints lie on separate pieces of it, the arc has zero length, or it has more than
 	 *             {@code maxSamples} samples
 	 */
-	static MembraneArc build(VtuGridParser.VtuGrid grid, double[][] waypoints, int maxSamples) {
+	public static MembraneArc build(VtuGridParser.VtuGrid grid, double[][] waypoints, int maxSamples) {
 		for (int type : grid.cellTypes) {
 			if (type != VtuGridParser.VTK_LINE) {
 				throw new IllegalArgumentException("membrane curves are served on 2D membranes (line meshes) only;"
