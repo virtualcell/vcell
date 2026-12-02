@@ -548,9 +548,8 @@ public class FieldDataWindowManager
 
         ReferenceQuerySpec rqs = new ReferenceQuerySpec(targetExtDataID);
 
-        // one row per BioModel application, and per MathModel, that uses the field data, newest first: over /api/v2
-        // when the server offers it, RPC's graph flattened by the same rule otherwise
-        // (docs/api-v2-database-families-design.md §4.1)
+        // one row per BioModel application, and per MathModel, that uses the field data, newest first: over /api/v2,
+        // with no RPC fallback (docs/api-v2-database-families-design.md §4.1)
         ReferencingDocuments references = getRequestManager().getDocumentManager().findReferencingDocuments(rqs);
         List<String[]> choices = new ArrayList<String[]>();
 

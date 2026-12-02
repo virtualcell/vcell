@@ -135,7 +135,8 @@ public class DatabaseWindowManager extends TopLevelWindowManager {
         final DocumentManager docManager = getRequestManager().getDocumentManager();
 
         // the access as the server has it now, with the ETag the change sends back as If-Match (over /api/v2), or as
-        // this session's summary has it on servers without documents.access (docs/api-v2-database-families-design.md §4.1)
+        // this session's summary has it on a connection that does not replace access (not the desktop's remote
+        // connection, which always does; docs/api-v2-database-families-design.md §4.1)
         AsynchClientTask task0 = new AsynchClientTask("reading access permissions", AsynchClientTask.TASKTYPE_NONSWING_BLOCKING) {
             @Override
             public void run(Hashtable<String, Object> hashTable) throws Exception {
@@ -525,7 +526,7 @@ public class DatabaseWindowManager extends TopLevelWindowManager {
 
                 ReferenceQuerySpec rqs = new ReferenceQuerySpec(VersionableType.Geometry, selectedDocument.getVersion().getVersionKey());
                 // one row per BioModel application, and per MathModel, that uses the geometry, newest first: over
-                // /api/v2 when the server offers it, RPC's graph flattened by the same rule otherwise (design §4.1)
+                // /api/v2, with no RPC fallback (design §4.1)
                 ReferencingDocuments references = getRequestManager().getDocumentManager().findReferencingDocuments(rqs);
                 Map<String, ReferencingDocuments.Row> choices = new LinkedHashMap<>();
                 for (ReferencingDocuments.Row row : references.rows()) {

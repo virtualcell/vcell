@@ -498,7 +498,7 @@ public ReferenceQueryResult findReferences(ReferenceQuerySpec rqs) throws DataAc
 
 public ReferencingDocuments findReferencingDocuments(ReferenceQuerySpec rqs) throws DataAccessException {
 	try{
-		// /api/v2 when the server offers documents.references, RPC's graph flattened otherwise (design §4.1)
+		// /api/v2 for the desktop's remote connection, with no RPC fallback (design §4.1)
 		return getSessionManager().getUserMetaDbServer().listReferencingDocuments(rqs);
 	}catch(RemoteProxyException e){
 		handleRemoteProxyException(e);

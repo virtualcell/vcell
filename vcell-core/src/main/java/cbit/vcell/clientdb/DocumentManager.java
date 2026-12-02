@@ -174,24 +174,24 @@ ReferenceQueryResult findReferences(ReferenceQuerySpec sqs) throws DataAccessExc
 
 /**
  * The saved document versions that use a geometry or a field data, as one flat list (what the "Models Using
- * Geometry" and field-data references dialogs show; docs/api-v2-database-families-design.md §4.1): over /api/v2 when
- * the server offers it, otherwise RPC's reference graph flattened by the same rule.
+ * Geometry" and field-data references dialogs show; docs/api-v2-database-families-design.md §4.1): over /api/v2 for
+ * the desktop's remote connection, with no RPC fallback.
  */
 ReferencingDocuments findReferencingDocuments(ReferenceQuerySpec rqs) throws DataAccessException;
 
 
 /**
- * The access setting of a version, as the permissions dialog shows it when it opens. Over /api/v2 (the server offers
- * {@code documents.access}) it is read from the server and carries the read's {@code ETag}; otherwise it is the
- * version's summary as this session holds it, without a tag.
+ * The access setting of a version, as the permissions dialog shows it when it opens. Over /api/v2 (the desktop's
+ * remote connection) it is read from the server and carries the read's {@code ETag}; on a connection that does not
+ * replace access it is the version's summary as this session holds it, without a tag.
  */
 DocumentAccessSetting getAccess(VersionInfo versionInfo) throws DataAccessException;
 
 
 /**
- * True if {@link #replaceAccess} changes a version's access in one change over /api/v2 (the server offers
- * {@code documents.access}); false means the users are changed one at a time over RPC, as the dialog always did.
- * Asked when the dialog is accepted, since a reconnect can change it while the dialog is open.
+ * True if {@link #replaceAccess} changes a version's access in one change over /api/v2 (always, for the desktop's
+ * remote connection); false means the users are changed one at a time through the connection's group methods.
+ * Asked when the dialog is accepted, since a reconnect can change the connection while the dialog is open.
  */
 boolean replacesAccessInOneChange() throws DataAccessException;
 

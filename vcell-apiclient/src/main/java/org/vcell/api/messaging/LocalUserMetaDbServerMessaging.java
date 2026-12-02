@@ -58,8 +58,8 @@ public class LocalUserMetaDbServerMessaging implements UserMetaDbServer {
 	private final UserLoginInfo userLoginInfo;
 	private static Logger lg = LogManager.getLogger(LocalUserMetaDbServerMessaging.class);
 	/**
-	 * Sharing, curation, references and document geometries over /api/v2 when the server offers their feature groups,
-	 * RPC otherwise (docs/api-v2-database-families-design.md §4.1, build step 7).
+	 * Sharing, curation, references and document geometries over /api/v2, with no RPC fallback
+	 * (docs/api-v2-database-families-design.md §4.1, build step 7; decision of 2026-12-02).
 	 */
 	private final DocumentFamiliesV2Facade documentsV2;
 
@@ -86,22 +86,8 @@ public TreeMap<SpecialUser.SPECIAL_CLAIM,TreeMap<User,String>> getSpecialUsers()
 }
 
 public org.vcell.util.document.VCDocumentInfo curate(CurateSpec curateSpec) throws DataAccessException, ObjectNotFoundException {
-	// Archive over /api/v2 when the server offers documents.curation; Publish is never sent (design §4.1)
+	// Archive over /api/v2; Publish is never sent (design §4.1)
 	return documentsV2.curate(curateSpec);
-}
-
-private org.vcell.util.document.VCDocumentInfo rpcCurate(CurateSpec curateSpec) throws DataAccessException {
-
-	try {
-		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.curate(curatespec="+curateSpec.toString()+")");
-		return dbServerProxy.curate(curateSpec);
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage());
-	}
 }
 
 /**
@@ -227,7 +213,7 @@ public void deleteVCImage(org.vcell.util.document.KeyValue key) throws DataAcces
 
 
 public cbit.vcell.numericstest.TestSuiteOPResults doTestSuiteOP(cbit.vcell.numericstest.TestSuiteOP tsop) throws DataAccessException {
-	// ModelGeometryOP over /api/v2 when the server offers documents.geometries; the testing framework stays on RPC
+	// ModelGeometryOP over /api/v2; the testing framework has no v2 endpoint and stays on RPC
 	return documentsV2.doTestSuiteOP(tsop);
 }
 
@@ -726,23 +712,8 @@ public VCInfoContainer getVCInfoContainer() throws DataAccessException {
  * @exception java.rmi.RemoteException The exception description.
  */
 public org.vcell.util.document.VersionInfo groupAddUser(org.vcell.util.document.VersionableType vType, org.vcell.util.document.KeyValue key,String addUserToGroup, boolean isHidden) throws DataAccessException, ObjectNotFoundException {
-	// over /api/v2 (read, change, replace with If-Match) when the server offers documents.access (design §4.1)
+	// over /api/v2: read, change, replace with If-Match (design §4.1)
 	return documentsV2.groupAddUser(vType, key, addUserToGroup, isHidden);
-}
-
-private org.vcell.util.document.VersionInfo rpcGroupAddUser(org.vcell.util.document.VersionableType vType, org.vcell.util.document.KeyValue key,String addUserToGroup, boolean isHidden) throws DataAccessException {
-
-	try {
-		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.groupAddUser(vType="+vType.getTypeName()+", Key="+key+", userToAdd="+addUserToGroup+", isHidden="+isHidden+")");
-		VersionInfo newVersionInfo = dbServerProxy.groupAddUser(vType,key,addUserToGroup,isHidden);
-		return newVersionInfo;
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage());
-	}
 }
 
 
@@ -754,23 +725,8 @@ private org.vcell.util.document.VersionInfo rpcGroupAddUser(org.vcell.util.docum
  * @exception java.rmi.RemoteException The exception description.
  */
 public org.vcell.util.document.VersionInfo groupRemoveUser(org.vcell.util.document.VersionableType vType, org.vcell.util.document.KeyValue key,String userRemoveFromGroup,boolean isHiddenFromOwner) throws DataAccessException, ObjectNotFoundException {
-	// over /api/v2 (read, change, replace with If-Match) when the server offers documents.access (design §4.1)
+	// over /api/v2: read, change, replace with If-Match (design §4.1)
 	return documentsV2.groupRemoveUser(vType, key, userRemoveFromGroup, isHiddenFromOwner);
-}
-
-private org.vcell.util.document.VersionInfo rpcGroupRemoveUser(org.vcell.util.document.VersionableType vType, org.vcell.util.document.KeyValue key,String userRemoveFromGroup,boolean isHiddenFromOwner) throws DataAccessException {
-
-	try {
-		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.groupRemoveUser(vType="+vType.getTypeName()+", Key="+key+", userRemoveFromGroup="+userRemoveFromGroup+")");
-		VersionInfo newVersionInfo = dbServerProxy.groupRemoveUser(vType,key,userRemoveFromGroup,isHiddenFromOwner);
-		return newVersionInfo;
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage());
-	}
 }
 
 
@@ -782,23 +738,8 @@ private org.vcell.util.document.VersionInfo rpcGroupRemoveUser(org.vcell.util.do
  * @exception java.rmi.RemoteException The exception description.
  */
 public org.vcell.util.document.VersionInfo groupSetPrivate(org.vcell.util.document.VersionableType vType, org.vcell.util.document.KeyValue key) throws DataAccessException, ObjectNotFoundException {
-	// over /api/v2 (read, change, replace with If-Match) when the server offers documents.access (design §4.1)
+	// over /api/v2: read, change, replace with If-Match (design §4.1)
 	return documentsV2.groupSetPrivate(vType, key);
-}
-
-private org.vcell.util.document.VersionInfo rpcGroupSetPrivate(org.vcell.util.document.VersionableType vType, org.vcell.util.document.KeyValue key) throws DataAccessException {
-
-	try {
-		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.groupSetPrivate(vType="+vType.getTypeName()+", Key="+key+")");
-		VersionInfo newVersionInfo = dbServerProxy.groupSetPrivate(vType,key);
-		return newVersionInfo;
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage());
-	}
 }
 
 
@@ -810,23 +751,8 @@ private org.vcell.util.document.VersionInfo rpcGroupSetPrivate(org.vcell.util.do
  * @exception java.rmi.RemoteException The exception description.
  */
 public org.vcell.util.document.VersionInfo groupSetPublic(org.vcell.util.document.VersionableType vType, org.vcell.util.document.KeyValue key) throws DataAccessException, ObjectNotFoundException {
-	// over /api/v2 (read, change, replace with If-Match) when the server offers documents.access (design §4.1)
+	// over /api/v2: read, change, replace with If-Match (design §4.1)
 	return documentsV2.groupSetPublic(vType, key);
-}
-
-private org.vcell.util.document.VersionInfo rpcGroupSetPublic(org.vcell.util.document.VersionableType vType, org.vcell.util.document.KeyValue key) throws DataAccessException {
-
-	try {
-		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.groupSetPublic(vType="+vType.getTypeName()+", Key="+key+")");
-		VersionInfo newVersionInfo = dbServerProxy.groupSetPublic(vType,key);
-		return newVersionInfo;
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage());
-	}
 }
 
 
@@ -1074,38 +1000,8 @@ public ReferencingDocuments listReferencingDocuments(ReferenceQuerySpec rqs) thr
 	return documentsV2.listReferencingDocuments(rqs);
 }
 
-/** The RPC calls the database-families facade switches from, and the v1 summary reads it answers with after a v2 write. */
+/** The test-suite operations without a v2 endpoint (RPC), and the v1 summary reads the facade answers with after a v2 write. */
 private class LegacyDocumentCalls implements DocumentFamiliesV2Facade.Legacy {
-	@Override
-	public VersionInfo groupAddUser(VersionableType type, KeyValue key, String userName, boolean hidden) throws DataAccessException {
-		return rpcGroupAddUser(type, key, userName, hidden);
-	}
-
-	@Override
-	public VersionInfo groupRemoveUser(VersionableType type, KeyValue key, String userName, boolean hidden) throws DataAccessException {
-		return rpcGroupRemoveUser(type, key, userName, hidden);
-	}
-
-	@Override
-	public VersionInfo groupSetPrivate(VersionableType type, KeyValue key) throws DataAccessException {
-		return rpcGroupSetPrivate(type, key);
-	}
-
-	@Override
-	public VersionInfo groupSetPublic(VersionableType type, KeyValue key) throws DataAccessException {
-		return rpcGroupSetPublic(type, key);
-	}
-
-	@Override
-	public VCDocumentInfo curate(CurateSpec curateSpec) throws DataAccessException {
-		return rpcCurate(curateSpec);
-	}
-
-	@Override
-	public ReferenceQueryResult findReferences(ReferenceQuerySpec rqs) throws DataAccessException {
-		return LocalUserMetaDbServerMessaging.this.findReferences(rqs);
-	}
-
 	@Override
 	public cbit.vcell.numericstest.TestSuiteOPResults doTestSuiteOP(cbit.vcell.numericstest.TestSuiteOP op) throws DataAccessException {
 		return rpcDoTestSuiteOP(op);

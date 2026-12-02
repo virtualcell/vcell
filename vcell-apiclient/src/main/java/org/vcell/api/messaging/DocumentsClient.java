@@ -10,7 +10,6 @@ import org.vcell.api.dto.documents.CurationStatus;
 import org.vcell.api.dto.documents.DocumentAccess;
 import org.vcell.api.dto.documents.DocumentGeometries;
 import org.vcell.api.dto.documents.ReferencingDocumentPage;
-import org.vcell.api.dto.meta.Capabilities;
 import org.vcell.restclient.ApiClient;
 import org.vcell.restclient.ApiException;
 import org.vcell.restclient.ApiResponse;
@@ -19,13 +18,13 @@ import org.vcell.restclient.api.FieldDataApi;
 import org.vcell.restclient.api.GeometriesApi;
 import org.vcell.restclient.api.ImagesApi;
 import org.vcell.restclient.api.MathModelsApi;
-import org.vcell.restclient.api.ServerApi;
 import org.vcell.util.document.VersionableType;
 
 /**
  * The {@code /api/v2} calls the desktop's database-families facade makes (docs/api-v2-database-families-design.md
- * §2.1 #1-#16 as the desktop uses them, and D-16's capabilities), as one seam: production uses the generated client
- * ({@link #of}); tests use a fake, or the generated client signed in as a test user ({@link #over}). Every method
+ * §2.1 #1-#16 as the desktop uses them), as one seam: production uses the generated client ({@link #of}); tests use
+ * a fake, or the generated client signed in as a test user ({@link #over}). The desktop does not read
+ * {@code GET /api/v2/capabilities} (decision of 2026-12-02), so it is not here. Every method
  * throws the generated client's {@link ApiException}: code 0 for a transport failure or a timeout, otherwise the HTTP
  * status with the RFC 9457 problem as the response body.
  *
@@ -34,7 +33,7 @@ import org.vcell.util.document.VersionableType;
  */
 public interface DocumentsClient {
 
-    /** Read timeout of the reads (capabilities, access, references, geometries). */
+    /** Read timeout of the reads (access, references, geometries). */
     Duration READ_TIMEOUT = Duration.ofSeconds(15);
 
     /**
@@ -47,9 +46,6 @@ public interface DocumentsClient {
     /** A document version's access and the {@code ETag} of the answer that carried it (null if the server sent none). */
     record TaggedAccess(DocumentAccess access, String eTag) {
     }
-
-    /** {@code GET /api/v2/capabilities}. */
-    Capabilities getCapabilities() throws ApiException;
 
     /** #1, #3, #5, #7 {@code GET …/access}. */
     TaggedAccess getAccess(VersionableType type, String id) throws ApiException;
@@ -101,11 +97,6 @@ public interface DocumentsClient {
      */
     static DocumentsClient over(Function<Duration, ApiClient> clients) {
         return new DocumentsClient() {
-            @Override
-            public Capabilities getCapabilities() throws ApiException {
-                return new ServerApi(clients.apply(READ_TIMEOUT)).getCapabilities();
-            }
-
             @Override
             public TaggedAccess getAccess(VersionableType type, String id) throws ApiException {
                 ApiClient c = clients.apply(READ_TIMEOUT);

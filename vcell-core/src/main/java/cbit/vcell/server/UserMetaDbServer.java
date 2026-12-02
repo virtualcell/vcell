@@ -480,11 +480,11 @@ BigString saveVCImageAs(BigString vcImageXML, String newName) throws DataAccessE
 // API v2 Phase 4 (docs/api-v2-database-families-design.md §4.1): the desktop's connection reads and replaces a
 // version's whole access setting in one call, and lists the documents that use a geometry or field data as one flat
 // list. The defaults are for connections that do neither (a server-side connection): the desktop's connection
-// overrides them, over /api/v2 when the server offers the feature group and over RPC otherwise.
+// overrides them, over /api/v2 with no RPC fallback and no capability check (decision of 2026-12-02).
 
 /**
  * True if this connection reads and replaces a version's access through {@link #getDocumentAccess} and
- * {@link #replaceDocumentAccess} (the server offers the {@code documents.access} feature group); false means the
+ * {@link #replaceDocumentAccess} (always, for the desktop's remote connection); false means the
  * group methods ({@link #groupAddUser} ...), one change at a time.
  */
 default boolean replacesDocumentAccess() {

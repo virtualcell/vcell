@@ -18,8 +18,8 @@ import org.vcell.util.document.User;
  *
  * <p>Read over {@code /api/v2} ({@code GET …/access}), it carries the {@code ETag} of that read, which a replace
  * sends back as {@code If-Match}, so a change made elsewhere meanwhile is refused (412) instead of overwritten. Built
- * from the summary the desktop already holds (servers without the {@code documents.access} feature group), it has no
- * tag.
+ * from the summary the desktop already holds (a connection that does not replace access, not the desktop's remote
+ * connection), it has no tag.
  *
  * <p><b>Hidden members</b> (members hidden from the owner, P4-3) are never on the v2 wire: a v2 read lists the normal
  * members only. The desktop's summary ({@link #fromGroupAccess}) lists them too, after the normal ones, as the dialog

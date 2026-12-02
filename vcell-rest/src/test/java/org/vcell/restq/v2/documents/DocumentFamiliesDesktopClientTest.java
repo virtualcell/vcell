@@ -1,7 +1,6 @@
 package org.vcell.restq.v2.documents;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -39,6 +38,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.vcell.api.messaging.DocumentFamiliesV2Facade;
 import org.vcell.api.messaging.DocumentsClient;
+import org.vcell.api.mapping.documents.ReferencingDocumentMapper;
 import org.vcell.restclient.ApiClient;
 import org.vcell.restclient.ApiException;
 import org.vcell.restclient.api.BioModelResourceApi;
@@ -55,7 +55,6 @@ import org.vcell.util.document.BioModelInfo;
 import org.vcell.util.document.CurateSpec;
 import org.vcell.util.document.GroupAccessSome;
 import org.vcell.util.document.KeyValue;
-import org.vcell.util.document.ReferenceQueryResult;
 import org.vcell.util.document.ReferenceQuerySpec;
 import org.vcell.util.document.User;
 import org.vcell.util.document.VCDocumentInfo;
@@ -69,8 +68,9 @@ import org.vcell.util.document.VersionableType;
  * ({@link DocumentsClient#over}), with the RPC side played by {@link DatabaseServerImpl} as the RPC {@code db} handler
  * calls it and the summaries read over v1 as the desktop reads them. The facade's rules are tested in vcell-apiclient
  * against fakes; this test pins what they rest on: the real {@code ETag}, {@code If-Match}, 412, 409 and 400 answers,
- * the summary re-read after a change (P4-23), and the flat reference list and document geometries equal to what the
- * RPC fallback builds.
+ * the summary re-read after a change (P4-23), and the flat reference list and document geometries over v2 equal to
+ * what the RPC {@code db} handler answers for the same data (the desktop no longer falls back to it, decision of
+ * 2026-12-02; it is the reference the v2 answers are checked against).
  *
  * <p>Caller: bob, linked to vcellNagios. Fixtures are owned by vcellNagios.
  */
@@ -143,44 +143,16 @@ public class DocumentFamiliesDesktopClientTest {
 
     // ------------------------------------------------------------------ the desktop's facade, wired to this server
 
-    /** The RPC side as the db handler runs it for bob (vcellNagios); summaries read over v1, as the desktop does. */
+    /**
+     * The facade's non-v2 side: the RPC test-suite operations as the db handler runs them for bob (vcellNagios), and the
+     * summaries read over v1, as the desktop does. Every RPC call is recorded: the v2 paths must make none.
+     */
     final class Rpc implements DocumentFamiliesV2Facade.Legacy {
         final List<String> calls = new ArrayList<>();
         final DatabaseServerImpl db;
 
         Rpc() throws DataAccessException {
             db = new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory());
-        }
-
-        @Override
-        public VersionInfo groupAddUser(VersionableType type, KeyValue key, String userName, boolean hidden) {
-            throw new AssertionError("no RPC write expected");
-        }
-
-        @Override
-        public VersionInfo groupRemoveUser(VersionableType type, KeyValue key, String userName, boolean hidden) {
-            throw new AssertionError("no RPC write expected");
-        }
-
-        @Override
-        public VersionInfo groupSetPrivate(VersionableType type, KeyValue key) {
-            throw new AssertionError("no RPC write expected");
-        }
-
-        @Override
-        public VersionInfo groupSetPublic(VersionableType type, KeyValue key) {
-            throw new AssertionError("no RPC write expected");
-        }
-
-        @Override
-        public VCDocumentInfo curate(CurateSpec curateSpec) {
-            throw new AssertionError("no RPC write expected");
-        }
-
-        @Override
-        public ReferenceQueryResult findReferences(ReferenceQuerySpec rqs) throws DataAccessException {
-            calls.add("findReferences");
-            return db.findReferences(NAGIOS, rqs);
         }
 
         @Override
@@ -202,8 +174,8 @@ public class DocumentFamiliesDesktopClientTest {
         }
     }
 
-    private DocumentFamiliesV2Facade facade(Rpc rpc, String override) {
-        return new DocumentFamiliesV2Facade(rpc, DocumentsClient.over(timeout -> bob), () -> override);
+    private DocumentFamiliesV2Facade facade(Rpc rpc) {
+        return new DocumentFamiliesV2Facade(rpc, DocumentsClient.over(timeout -> bob));
     }
 
     private KeyValue savedBioModel() throws Exception {
@@ -215,18 +187,15 @@ public class DocumentFamiliesDesktopClientTest {
     // ------------------------------------------------------------------ sharing
 
     @Test
-    public void theServerOffersTheFourGroupsSoTheDesktopSwitchesThem() throws Exception {
-        DocumentFamiliesV2Facade f = facade(new Rpc(), null);
-        for (String group : DocumentFamiliesV2Facade.FEATURE_GROUPS) {
-            assertTrue(f.offers(group), group);
-        }
+    public void theDesktopReplacesTheWholeAccessSettingOverV2() throws Exception {
+        assertTrue(facade(new Rpc()).replacesDocumentAccess(), "no capability check decides it");
     }
 
     @Test
     public void aChangeSendsTheReadsTagAndTheSummaryReadAfterwardsShowsIt() throws Exception {
         KeyValue key = savedBioModel();
         Rpc rpc = new Rpc();
-        DocumentFamiliesV2Facade f = facade(rpc, null);
+        DocumentFamiliesV2Facade f = facade(rpc);
 
         DocumentAccessSetting read = f.getDocumentAccess(VersionableType.BioModelMetaData, key);
         assertEquals(DocumentAccessSetting.Visibility.PRIVATE, read.visibility());
@@ -258,7 +227,7 @@ public class DocumentFamiliesDesktopClientTest {
     public void archiveThenAPublishedVersionsAccessIsRefusedAndPublishIsNeverSent() throws Exception {
         KeyValue key = savedBioModel();
         Rpc rpc = new Rpc();
-        DocumentFamiliesV2Facade f = facade(rpc, null);
+        DocumentFamiliesV2Facade f = facade(rpc);
         BioModelInfo current = (BioModelInfo) rpc.readSummary(VersionableType.BioModelMetaData, key);
 
         VCDocumentInfo archived = f.curate(new CurateSpec(current, CurateSpec.ARCHIVE));
@@ -280,7 +249,7 @@ public class DocumentFamiliesDesktopClientTest {
     // ------------------------------------------------------------------ references and document geometries
 
     @Test
-    public void theFlatReferenceListOverV2EqualsTheRpcFallbacks() throws Exception {
+    public void theFlatReferenceListOverV2EqualsWhatRpcAnswers() throws Exception {
         long g = geometry("shared geometry", 3);
         long math = math(g);
         long olderApp = app("older", g, math);
@@ -291,10 +260,11 @@ public class DocumentFamiliesDesktopClientTest {
         ReferenceQuerySpec rqs = new ReferenceQuerySpec(VersionableType.Geometry, new KeyValue(Long.toString(g)));
 
         Rpc rpc = new Rpc();
-        ReferencingDocuments overV2 = facade(rpc, null).listReferencingDocuments(rqs);
-        assertEquals(List.of(), rpc.calls, "read over v2");
-        ReferencingDocuments overRpc = facade(rpc, "rpc").listReferencingDocuments(rqs);
-        assertEquals(List.of("findReferences"), rpc.calls, "read over RPC");
+        ReferencingDocuments overV2 = facade(rpc).listReferencingDocuments(rqs);
+        assertEquals(List.of(), rpc.calls, "read over v2, nothing over RPC");
+        // what the RPC db handler answers, flattened by the helper the desktop used before v2
+        ReferencingDocuments overRpc = DocumentFamiliesV2Facade.toDomain(List.of(
+                ReferencingDocumentMapper.toPage(rpc.db.findReferences(NAGIOS, rqs), false)));
 
         assertEquals(4, overV2.rows().size(), overV2.toString());
         assertEquals(rowsAsText(overRpc.rows()), rowsAsText(overV2.rows()));
@@ -305,7 +275,7 @@ public class DocumentFamiliesDesktopClientTest {
     }
 
     @Test
-    public void documentGeometriesOverV2EqualTheRpcFallbacks() throws Exception {
+    public void documentGeometriesOverV2EqualWhatRpcAnswers() throws Exception {
         long g3 = geometry("cube", 3), g2 = geometry("slice", 2);
         long m3 = math(g3), m2 = math(g2);
         long bm = bioModel(new BioModelChildSummary(new String[]{"z cube", "a slice"},
@@ -317,12 +287,11 @@ public class DocumentFamiliesDesktopClientTest {
         BioModelInfo info = rpc.db.getBioModelInfo(NAGIOS, new KeyValue(Long.toString(bm)));
         for (String application : List.of("z cube", "a slice")) {
             ModelGeometryOP op = new ModelGeometryOP(info, application);
-            KeyValue overV2 = ((ModelGeometryOPResults) facade(rpc, null).doTestSuiteOP(op)).getGeometryKey();
-            KeyValue overRpc = ((ModelGeometryOPResults) facade(rpc, "rpc").doTestSuiteOP(op)).getGeometryKey();
+            KeyValue overV2 = ((ModelGeometryOPResults) facade(rpc).doTestSuiteOP(op)).getGeometryKey();
+            KeyValue overRpc = ((ModelGeometryOPResults) rpc.db.doTestSuiteOP(NAGIOS, op)).getGeometryKey();
             assertEquals(overRpc, overV2, application);
         }
-        assertEquals(List.of("doTestSuiteOP", "doTestSuiteOP"), rpc.calls, "only the forced-RPC reads went over RPC");
-        assertFalse(rpc.calls.contains("findReferences"));
+        assertEquals(List.of(), rpc.calls, "every read over v2, nothing over RPC");
     }
 
     /** A row without the time of day: the RPC walk keeps only the day on PostgreSQL (ReferencingDocumentsResourceTest). */

@@ -4,9 +4,6 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
-import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Supplier;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -18,7 +15,6 @@ import org.vcell.api.dto.documents.DocumentGeometries;
 import org.vcell.api.dto.documents.ReferencingDocument;
 import org.vcell.api.dto.documents.ReferencingDocumentPage;
 import org.vcell.api.dto.documents.SharedUser;
-import org.vcell.api.dto.meta.Capabilities;
 import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.Problem;
 import org.vcell.api.dto.problem.ProblemType;
@@ -31,7 +27,6 @@ import org.vcell.util.ObjectNotFoundException;
 import org.vcell.util.PermissionException;
 import org.vcell.util.document.CurateSpec;
 import org.vcell.util.document.KeyValue;
-import org.vcell.util.document.ReferenceQueryResult;
 import org.vcell.util.document.ReferenceQuerySpec;
 import org.vcell.util.document.VCDocumentInfo;
 import org.vcell.util.document.VersionInfo;
@@ -49,35 +44,25 @@ import cbit.vcell.server.ReferencingDocuments;
 
 /**
  * The desktop's database-family calls (sharing, curation, references, document geometries) over {@code /api/v2}
- * when the server offers them, RPC otherwise (docs/api-v2-database-families-design.md §4.1, build step 7).
- * {@code LocalUserMetaDbServerMessaging} delegates these methods here; callers above it do not change, except the
- * permissions dialog, which reads and replaces a version's whole access setting ({@link #getDocumentAccess},
- * {@link #replaceDocumentAccess}), and the two reference dialogs, which show a flat list
- * ({@link #listReferencingDocuments}).
+ * (docs/api-v2-database-families-design.md §4.1, build step 7). {@code LocalUserMetaDbServerMessaging} delegates these
+ * methods here; callers above it do not change, except the permissions dialog, which reads and replaces a version's
+ * whole access setting ({@link #getDocumentAccess}, {@link #replaceDocumentAccess}), and the two reference dialogs,
+ * which show a flat list ({@link #listReferencingDocuments}).
  *
- * <p><b>v2 or RPC, per feature group, once per session</b> (§4.1, D-16). The first call reads
- * {@code GET /api/v2/capabilities}, and the answer holds for this connection: a group is used over v2 only if it is
- * listed and the {@code core} area is served. A server without the endpoint (an older server), or no answer at all,
- * means RPC for every group for the session. The system property {@value #OVERRIDE_PROPERTY} overrides the check for
- * testing: {@code v2} (or {@code true}) uses every group, {@code rpc} (or {@code false}) none.
- *
+ * <p><b>Always v2, never a fallback</b> (the lead architect's decision of 2026-12-02). The facade does not read
+ * {@code GET /api/v2/capabilities} and has no developer override:
  * <ul>
- *   <li>{@code documents.access}: the permissions dialog reads the access with its {@code ETag} and replaces it in one
- *       {@code PUT} with {@code If-Match}. The group methods ({@link #groupAddUser} ...) become read, modify, replace
- *       with {@code If-Match}.</li>
- *   <li>{@code documents.curation}: Archive is {@code PUT …/curation-status} with {@code archived}.</li>
- *   <li>{@code documents.references}: every page of #13 or #14.</li>
- *   <li>{@code documents.geometries}: {@code ModelGeometryOP} is #15 or #16.</li>
+ *   <li>sharing: the permissions dialog reads the access with its {@code ETag} and replaces it in one {@code PUT} with
+ *       {@code If-Match}. The group methods ({@link #groupAddUser} ...) are read, modify, replace with
+ *       {@code If-Match}.</li>
+ *   <li>curation: Archive is {@code PUT …/curation-status} with {@code archived}.</li>
+ *   <li>references: every page of #13 or #14.</li>
+ *   <li>document geometries: {@code ModelGeometryOP} is #15 or #16.</li>
  * </ul>
- *
- * <p><b>Reads fall back to RPC per call</b> on a transport failure, a timeout, a {@code 5xx} or a refused token
- * ({@code 401}: a guest, whom RPC refuses too): references and document geometries. Any other problem is final: the
- * facade never repeats over RPC what the v2 policy refused ({@code 404}, {@code 403}). The access read has no RPC
- * counterpart that carries a tag, so its failure is reported (see {@link #getDocumentAccess}).
- *
- * <p><b>Writes never fall back</b> (access replace, archive): not after a refusal ({@code 4xx}), and not after an
- * ambiguous failure (a timeout or {@code 5xx} may have taken effect). The error is reported; see
- * {@link #replaceDocumentAccess} and {@link #curate}.
+ * A v2 failure, of a read or a write, is reported and never repeated over RPC: not after a refusal ({@code 4xx}, a
+ * {@code 401} included), and not after no answer, a timeout or a {@code 5xx} (a write may have taken effect). The only
+ * RPC call left is a test-suite operation other than {@code ModelGeometryOP}, which has no v2 endpoint (the testing
+ * framework is not ported, §1.6).
  *
  * <p><b>Publish is never sent</b> (§4.1, decided 2026-12-01): a curator publishes through the publication workflow, so
  * {@link #curate} refuses {@link CurateSpec#PUBLISH} whatever the server; released desktops keep RPC's owner-publish
@@ -86,14 +71,6 @@ import cbit.vcell.server.ReferencingDocuments;
 public class DocumentFamiliesV2Facade {
 
     private static final Logger lg = LogManager.getLogger(DocumentFamiliesV2Facade.class);
-
-    /** Developer override of the capability check: {@code v2}/{@code true} or {@code rpc}/{@code false}. */
-    public static final String OVERRIDE_PROPERTY = "vcell.api.v2.documents";
-
-    /** The four Phase 4 feature groups the desktop switches (§4.1), each on its own. */
-    public static final List<String> FEATURE_GROUPS = List.of(Capabilities.FEATURE_DOCUMENTS_ACCESS,
-            Capabilities.FEATURE_DOCUMENTS_CURATION, Capabilities.FEATURE_DOCUMENTS_REFERENCES,
-            Capabilities.FEATURE_DOCUMENTS_GEOMETRIES);
 
     /** The page size the reference dialogs ask for: the endpoint's maximum (§2.2). */
     static final int REFERENCE_PAGE_LIMIT = 500;
@@ -114,23 +91,13 @@ public class DocumentFamiliesV2Facade {
             + "Support) with the publication's reference and the model's ID, and ask for it to be published.";
 
     /**
-     * The RPC calls this facade switches from, the v1 summary reads it answers with after a v2 write (P4-23: the
-     * {@code GroupAccess} mapping stays in one place), as one seam: {@code LocalUserMetaDbServerMessaging} provides
-     * them; tests use a fake.
+     * The calls this facade makes outside v2's database families, as one seam: {@code LocalUserMetaDbServerMessaging}
+     * provides them; tests use a fake. The RPC test-suite operations other than {@code ModelGeometryOP} (no v2
+     * endpoint), and the v1 summary reads the facade answers with after a v2 write (P4-23: the {@code GroupAccess}
+     * mapping stays in one place).
      */
     public interface Legacy {
-        VersionInfo groupAddUser(VersionableType type, KeyValue key, String userName, boolean hidden) throws DataAccessException;
-
-        VersionInfo groupRemoveUser(VersionableType type, KeyValue key, String userName, boolean hidden) throws DataAccessException;
-
-        VersionInfo groupSetPrivate(VersionableType type, KeyValue key) throws DataAccessException;
-
-        VersionInfo groupSetPublic(VersionableType type, KeyValue key) throws DataAccessException;
-
-        VCDocumentInfo curate(CurateSpec curateSpec) throws DataAccessException;
-
-        ReferenceQueryResult findReferences(ReferenceQuerySpec rqs) throws DataAccessException;
-
+        /** RPC, for a test-suite operation that has no v2 endpoint (never a {@code ModelGeometryOP}). */
         TestSuiteOPResults doTestSuiteOP(TestSuiteOP op) throws DataAccessException;
 
         /** The version's summary as the server has it now (v1 {@code …/summary}), mapped to the desktop's info. */
@@ -139,97 +106,34 @@ public class DocumentFamiliesV2Facade {
 
     private final Legacy rpc;
     private final DocumentsClient v2;
-    private final Supplier<String> override;
-    private final Object decisionLock = new Object();
-    private volatile Set<String> offered = null;
-    private final AtomicBoolean fallbackLogged = new AtomicBoolean(false);
 
     /**
-     * @param rpc      the RPC calls and v1 summary reads
-     * @param v2       the v2 calls (with their timeouts, {@link DocumentsClient#of})
-     * @param override the developer override's value (normally the system property), read once
+     * @param rpc the test-suite operations without a v2 endpoint, and the v1 summary reads
+     * @param v2  the v2 calls (with their timeouts, {@link DocumentsClient#of})
      */
-    public DocumentFamiliesV2Facade(Legacy rpc, DocumentsClient v2, Supplier<String> override) {
+    public DocumentFamiliesV2Facade(Legacy rpc, DocumentsClient v2) {
         this.rpc = rpc;
         this.v2 = v2;
-        this.override = override == null ? () -> null : override;
-    }
-
-    /** Production wiring: the override is the system property {@value #OVERRIDE_PROPERTY}. */
-    public DocumentFamiliesV2Facade(Legacy rpc, DocumentsClient v2) {
-        this(rpc, v2, () -> System.getProperty(OVERRIDE_PROPERTY));
-    }
-
-    // ------------------------------------------------------------------ the decision
-
-    /** True if this session uses /api/v2 for the feature group; decided for all four groups on the first call. */
-    public boolean offers(String featureGroup) {
-        Set<String> decided = offered;
-        if (decided == null) {
-            synchronized (decisionLock) {
-                if (offered == null) {
-                    offered = decide();
-                }
-                decided = offered;
-            }
-        }
-        return decided.contains(featureGroup);
-    }
-
-    private Set<String> decide() {
-        String forced = override.get();
-        if (forced != null && !forced.isBlank()) {
-            String f = forced.trim().toLowerCase();
-            if (f.equals("v2") || f.equals("true")) {
-                lg.warn("documents: /api/v2 forced by -D" + OVERRIDE_PROPERTY + "=" + forced + " (capability check skipped)");
-                return Set.copyOf(FEATURE_GROUPS);
-            }
-            if (f.equals("rpc") || f.equals("false")) {
-                lg.info("documents: RPC forced by -D" + OVERRIDE_PROPERTY + "=" + forced);
-                return Set.of();
-            }
-            lg.warn("documents: ignoring -D" + OVERRIDE_PROPERTY + "=" + forced + " (use v2 or rpc)");
-        }
-        try {
-            Capabilities capabilities = v2.getCapabilities();
-            if (capabilities == null || !capabilities.servesArea(Capabilities.AREA_CORE)) {
-                lg.info("documents: RPC for this session (the server does not serve the core area)");
-                return Set.of();
-            }
-            List<String> groups = new ArrayList<>();
-            for (String group : FEATURE_GROUPS) {
-                if (capabilities.offersFeatureGroup(group)) {
-                    groups.add(group);
-                }
-            }
-            lg.info("documents: /api/v2 for " + groups + ", RPC for the rest (server " + capabilities.serverVersion() + ")");
-            return Set.copyOf(groups);
-        } catch (ApiException e) {
-            // no capabilities endpoint (an older server: 404), no answer or a timeout: the older path, for the session
-            lg.info("documents: RPC for this session (GET /api/v2/capabilities failed: " + problemText(e, problemOf(e)) + ")");
-            return Set.of();
-        } catch (RuntimeException e) {
-            lg.warn("documents: RPC for this session (GET /api/v2/capabilities unreadable)", e);
-            return Set.of();
-        }
     }
 
     // ------------------------------------------------------------------ sharing
 
-    /** True if the permissions dialog reads and replaces the whole access setting over v2 ({@code documents.access}). */
+    /**
+     * True: the permissions dialog always reads and replaces the whole access setting over v2 (the desktop no longer
+     * changes access one user at a time over RPC).
+     */
     public boolean replacesDocumentAccess() {
-        return offers(Capabilities.FEATURE_DOCUMENTS_ACCESS);
+        return true;
     }
 
     /**
      * The access setting of one version with the {@code ETag} of this read (#1, #3, #5, #7), which the replace sends
-     * back as {@code If-Match}. Only when {@link #replacesDocumentAccess()}.
+     * back as {@code If-Match}.
      *
      * <p>A failed read is reported, not answered over RPC: RPC has no read of one version's access, and the summary
      * the desktop holds carries no tag, so a replace based on it could overwrite a change made elsewhere.
      */
     public DocumentAccessSetting getDocumentAccess(VersionableType type, KeyValue key) throws DataAccessException {
-        requireAccessGroup();
         DocumentsClient.TaggedAccess read;
         try {
             read = v2.getAccess(type, key.toString());
@@ -255,7 +159,6 @@ public class DocumentFamiliesV2Facade {
      */
     public VersionInfo replaceDocumentAccess(VersionableType type, KeyValue key, DocumentAccessSetting setting)
             throws DataAccessException {
-        requireAccessGroup();
         if (setting.eTag() == null || setting.eTag().isBlank()) {
             // never a replace without If-Match: without it the last writer wins (the caller reads again first)
             throw new DataAccessException("The access of " + describe(type, key) + " was not changed: the server's answer "
@@ -299,12 +202,9 @@ public class DocumentFamiliesV2Facade {
         }
     }
 
-    /** B19: over v2 ({@code documents.access}), read, add the user, replace with {@code If-Match}; RPC otherwise. */
+    /** B19: over v2, read, add the user, replace with {@code If-Match}. */
     public VersionInfo groupAddUser(VersionableType type, KeyValue key, String userName, boolean hidden)
             throws DataAccessException {
-        if (!replacesDocumentAccess()) {
-            return rpc.groupAddUser(type, key, userName, hidden);
-        }
         refuseHidden(hidden);
         DocumentAccessSetting current = getDocumentAccess(type, key);
         List<String> names = current.visibility() == Visibility.SHARED ? new ArrayList<>(current.memberNames()) : new ArrayList<>();
@@ -317,9 +217,6 @@ public class DocumentFamiliesV2Facade {
     /** B20: over v2, read, remove the user (the last one makes the version private, as RPC does), replace. */
     public VersionInfo groupRemoveUser(VersionableType type, KeyValue key, String userName, boolean hidden)
             throws DataAccessException {
-        if (!replacesDocumentAccess()) {
-            return rpc.groupRemoveUser(type, key, userName, hidden);
-        }
         refuseHidden(hidden);
         DocumentAccessSetting current = getDocumentAccess(type, key);
         if (current.visibility() != Visibility.SHARED || !current.memberNames().contains(userName)) {
@@ -332,30 +229,14 @@ public class DocumentFamiliesV2Facade {
 
     /** B21: over v2, read for the tag, replace with private. */
     public VersionInfo groupSetPrivate(VersionableType type, KeyValue key) throws DataAccessException {
-        if (!replacesDocumentAccess()) {
-            return rpc.groupSetPrivate(type, key);
-        }
         DocumentAccessSetting current = getDocumentAccess(type, key);
         return replaceDocumentAccess(type, key, DocumentAccessSetting.privateAccess().withETag(current.eTag()));
     }
 
     /** B22: over v2, read for the tag, replace with public. */
     public VersionInfo groupSetPublic(VersionableType type, KeyValue key) throws DataAccessException {
-        if (!replacesDocumentAccess()) {
-            return rpc.groupSetPublic(type, key);
-        }
         DocumentAccessSetting current = getDocumentAccess(type, key);
         return replaceDocumentAccess(type, key, DocumentAccessSetting.publicAccess().withETag(current.eTag()));
-    }
-
-    /**
-     * The whole-setting calls exist only over v2: on a server without {@code documents.access} the desktop changes
-     * access one user at a time over RPC (the callers check {@link #replacesDocumentAccess()} first).
-     */
-    private void requireAccessGroup() {
-        if (!replacesDocumentAccess()) {
-            throw new UnsupportedOperationException("this server does not offer " + Capabilities.FEATURE_DOCUMENTS_ACCESS);
-        }
     }
 
     /** Hidden members are not on the wire (P4-3) and no desktop caller adds or removes them. */
@@ -369,8 +250,8 @@ public class DocumentFamiliesV2Facade {
 
     /**
      * B2. {@link CurateSpec#PUBLISH} is refused, whatever the server ({@link #PUBLISH_BY_CURATOR_MESSAGE}).
-     * {@link CurateSpec#ARCHIVE} is {@code PUT …/curation-status} with {@code archived} ({@code documents.curation}),
-     * then the summary as the server has it now; RPC otherwise. Refusals: {@code 409 curation-transition} (the
+     * {@link CurateSpec#ARCHIVE} is {@code PUT …/curation-status} with {@code archived}, then the summary as the server
+     * has it now. Refusals: {@code 409 curation-transition} (the
      * problem's detail names the allowed step), {@code 403} ({@link PermissionException}), {@code 404}
      * ({@link ObjectNotFoundException}); a transport failure, timeout or {@code 5xx} is reported as possibly done,
      * never repeated.
@@ -378,9 +259,6 @@ public class DocumentFamiliesV2Facade {
     public VCDocumentInfo curate(CurateSpec curateSpec) throws DataAccessException {
         if (curateSpec.getCurateType() == CurateSpec.PUBLISH) {
             throw new DataAccessException(PUBLISH_BY_CURATOR_MESSAGE);
-        }
-        if (!offers(Capabilities.FEATURE_DOCUMENTS_CURATION)) {
-            return rpc.curate(curateSpec);
         }
         VCDocumentInfo document = curateSpec.getVCDocumentInfo();
         VersionableType type = document.getVersionType();
@@ -401,28 +279,19 @@ public class DocumentFamiliesV2Facade {
     // ------------------------------------------------------------------ references
 
     /**
-     * B6, flat: the document versions that use a geometry or a field data. Over v2 ({@code documents.references}),
-     * every page of #13 or #14; on a transport failure, timeout, {@code 5xx} or {@code 401}, and on servers without
-     * the group, RPC's graph flattened by {@link ReferencingDocumentMapper#toPage}, the helper the server's rows are
-     * checked against, so both give the same list.
+     * B6, flat: the document versions that use a geometry or a field data, every page of #13 or #14. Any failure, no
+     * answer, a timeout, a {@code 5xx} or a {@code 401} included, is reported.
      */
     public ReferencingDocuments listReferencingDocuments(ReferenceQuerySpec rqs) throws DataAccessException {
         boolean fieldData = rqs.isExternalDataIdentiferType();
         if (!fieldData && !VersionableType.Geometry.equals(rqs.getVersionableType())) {
             throw new IllegalArgumentException("references are listed for a geometry or a field data, not " + rqs.getVersionableType());
         }
-        if (offers(Capabilities.FEATURE_DOCUMENTS_REFERENCES)) {
-            try {
-                return readAllReferencePages(rqs.getKeyValue().toString(), fieldData);
-            } catch (ApiException e) {
-                if (!fallsBackPerCall(e)) {
-                    throw refused("Finding the models that use " + (fieldData ? "this field data" : "this geometry") + " failed", e);
-                }
-                logFallback("GET referencing-documents", e);
-            }
+        try {
+            return readAllReferencePages(rqs.getKeyValue().toString(), fieldData);
+        } catch (ApiException e) {
+            throw refused("Finding the models that use " + (fieldData ? "this field data" : "this geometry") + " failed", e);
         }
-        ReferenceQueryResult result = rpc.findReferences(rqs);
-        return toDomain(List.of(ReferencingDocumentMapper.toPage(result, fieldData)));
     }
 
     private ReferencingDocuments readAllReferencePages(String id, boolean fieldData) throws ApiException, DataAccessException {
@@ -465,7 +334,7 @@ public class DocumentFamiliesV2Facade {
      * {@code unreadableCount} the sum of the pages' counts (§2.2: a client that wants the total sums the pages), null
      * when no page gave one. A row of a kind this client does not know cannot be opened and is left out.
      */
-    static ReferencingDocuments toDomain(List<ReferencingDocumentPage> pages) {
+    public static ReferencingDocuments toDomain(List<ReferencingDocumentPage> pages) {
         List<ReferencingDocuments.Row> rows = new ArrayList<>();
         boolean unlinked = false;
         Integer unreadable = null;
@@ -500,27 +369,24 @@ public class DocumentFamiliesV2Facade {
     // ------------------------------------------------------------------ document geometries
 
     /**
-     * B5. {@code ModelGeometryOP} over v2 ({@code documents.geometries}): #15 for a BioModel, matched by application
-     * name, or #16 for a MathModel; on a transport failure, timeout, {@code 5xx} or {@code 401}, RPC. Every other test
-     * suite operation stays on RPC (the testing framework is not ported, §1.6).
+     * B5. {@code ModelGeometryOP} over v2: #15 for a BioModel, matched by application name, or #16 for a MathModel;
+     * any failure is reported. Every other test suite operation has no v2 endpoint and stays on RPC, its only path
+     * (the testing framework is not ported, §1.6).
      */
     public TestSuiteOPResults doTestSuiteOP(TestSuiteOP op) throws DataAccessException {
-        if (op instanceof ModelGeometryOP geometryOP && offers(Capabilities.FEATURE_DOCUMENTS_GEOMETRIES)) {
-            VCDocumentInfo document = geometryOP.getVCDocumentInfo();
-            boolean bioModel = VersionableType.BioModelMetaData.equals(document.getVersionType());
-            String id = document.getVersion().getVersionKey().toString();
-            try {
-                DocumentGeometries geometries = bioModel ? v2.listBioModelGeometries(id) : v2.listMathModelGeometries(id);
-                return DocumentGeometriesMapper.toModelGeometryOPResults(geometries,
-                        bioModel ? geometryOP.getBioModelApplicationName() : null);
-            } catch (ApiException e) {
-                if (!fallsBackPerCall(e)) {
-                    throw refused("Reading the geometries of " + describe(document.getVersionType(), document.getVersion().getVersionKey()) + " failed", e);
-                }
-                logFallback("GET geometries", e);
-            }
+        if (!(op instanceof ModelGeometryOP geometryOP)) {
+            return rpc.doTestSuiteOP(op);
         }
-        return rpc.doTestSuiteOP(op);
+        VCDocumentInfo document = geometryOP.getVCDocumentInfo();
+        boolean bioModel = VersionableType.BioModelMetaData.equals(document.getVersionType());
+        String id = document.getVersion().getVersionKey().toString();
+        try {
+            DocumentGeometries geometries = bioModel ? v2.listBioModelGeometries(id) : v2.listMathModelGeometries(id);
+            return DocumentGeometriesMapper.toModelGeometryOPResults(geometries,
+                    bioModel ? geometryOP.getBioModelApplicationName() : null);
+        } catch (ApiException e) {
+            throw refused("Reading the geometries of " + describe(document.getVersionType(), document.getVersion().getVersionKey()) + " failed", e);
+        }
     }
 
     // ------------------------------------------------------------------ mapping
@@ -663,11 +529,6 @@ public class DocumentFamiliesV2Facade {
         return e.getCode() == 0 || e.getCode() >= 500 || e.getCause() instanceof IOException;
     }
 
-    /** Reads fall back to RPC for one call on these (§4.1; the pilot's 401 rule, which also covers guests). */
-    static boolean fallsBackPerCall(ApiException e) {
-        return isAmbiguous(e) || e.getCode() == 401;
-    }
-
     private static ProblemType typeOf(Problem problem) {
         return problem == null ? ProblemType.UNKNOWN : ProblemType.fromType(problem.type());
     }
@@ -681,12 +542,4 @@ public class DocumentFamiliesV2Facade {
         return SimulationControllerV2Facade.problemText(e, problem);
     }
 
-    private void logFallback(String call, ApiException e) {
-        String message = "documents: " + call + " failed (" + problemText(e, problemOf(e)) + "); reading it over RPC";
-        if (fallbackLogged.compareAndSet(false, true)) {
-            lg.warn(message, e);
-        } else if (lg.isDebugEnabled()) {
-            lg.debug(message, e);
-        }
-    }
 }
