@@ -425,6 +425,13 @@ public User getUser();
 
 
 /**
+ * Whether a VCell user is signed in to the session ({@link cbit.vcell.server.SessionManager#isSignedIn()}): what
+ * every feature that needs a login is gated on, never a user name.
+ */
+public boolean isSignedIn();
+
+
+/**
  * Insert the method's description here.
  * Creation date: (4/30/2003 10:25:07 PM)
  */

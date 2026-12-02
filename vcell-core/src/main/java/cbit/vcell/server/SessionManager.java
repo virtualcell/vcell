@@ -30,6 +30,15 @@ VCDataManager getVCDataManager();
  * @return cbit.vcell.server.User
  */
 User getUser();
+
+/**
+ * Whether a VCell user is signed in to this session, with its credentials (docs/api-v2-anonymous-access-design.md
+ * §4.1). Every feature that needs a login is gated on this, never on a user name. Not signed in: offline, or
+ * connected without signing in.
+ */
+default boolean isSignedIn() {
+	return getUser() != null;
+}
 /**
  * Insert the method's description here.
  * Creation date: (5/25/2004 12:51:14 PM)

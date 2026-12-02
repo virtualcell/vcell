@@ -1585,6 +1585,11 @@ public User getUser() {
 }
 
 
+public boolean isSignedIn() {
+	return sessionManager.isSignedIn();
+}
+
+
 /**
  * Insert the method's description here.
  * Creation date: (9/15/2003 3:33:10 PM)

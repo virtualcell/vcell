@@ -180,6 +180,11 @@ public User getUser() {
 	return getRequestManager().getDocumentManager().getUser();
 }
 
+/** Whether a VCell user is signed in ({@link cbit.vcell.clientdb.DocumentManager#isSignedIn()}): the gate on every login-only action. */
+public boolean isSignedIn() {
+	return getRequestManager().getDocumentManager().isSignedIn();
+}
+
 
 public abstract VCDocument getVCDocument();
 

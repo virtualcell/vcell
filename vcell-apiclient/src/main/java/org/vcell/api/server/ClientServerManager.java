@@ -838,6 +838,18 @@ public synchronized User getUser() {
  * Creation date: (5/13/2004 1:54:04 PM)
  * @return UserMetaDbServer
  */
+/**
+ * A VCell user is signed in to this session, with its credentials (docs/api-v2-anonymous-access-design.md §4.1):
+ * connected with a user, and not the shared guest account, which is not a sign-in. The one place the session's
+ * identity is decided; every login-only feature is gated on it, never on a name.
+ */
+@Override
+public boolean isSignedIn() {
+	User u = getUser();
+	return u != null && !User.isGuest(u.getName());
+}
+
+
 public synchronized UserMetaDbServer getUserMetaDbServer() throws DataAccessException {
 	VCellThreadChecker.checkRemoteInvocation();
 	if (userMetaDbServer!=null){
