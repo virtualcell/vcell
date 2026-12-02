@@ -174,7 +174,8 @@ public final class RpcRestlet extends Restlet {
 			try {
 				VCellApiApplication application = ((VCellApiApplication)getApplication());
 				User vcellUser = application.getVCellUser(req.getChallengeResponse(),AuthenticationPolicy.prohibitInvalidCredentials);
-				HttpRequest request = (HttpRequest)req;
+				// the headers and client info of the request itself (the HTTP connector's HttpRequest overrides both)
+				Request request = req;
 				String username = vcellUser.getName();
 				String userkey = vcellUser.getID().toString();
 				destination = request.getHeaders().getFirstValue("Destination");
@@ -198,6 +199,18 @@ public final class RpcRestlet extends Restlet {
 				if (refused != null) {
 					telemetry.rejected(refused);
 					throw refused;
+				}
+
+				// A site may turn legacy desktops away with a message they show cleanly (LegacyClientRefusal).
+				String clientVersion = request.getHeaders().getFirstValue(CLIENT_VERSION_HEADER, true);
+				String legacyRefusal = LegacyClientRefusal.refusalFor(LegacyClientRefusal.configuredMessage(), method, clientVersion);
+				if (legacyRefusal != null) {
+					LegacyClientRefusal.logRefusal(username, clientVersion);
+					telemetry.refused(LegacyClientRefusal.TELEMETRY_ERROR_TYPE);
+					byte[] serializedException = DTOModelTransformerV0.toCompressedSerialized(LegacyClientRefusal.exceptionFor(legacyRefusal));
+					response.setStatus(Status.SERVER_ERROR_INTERNAL);
+					response.setEntity(new ByteArrayRepresentation(serializedException));
+					return;
 				}
 
 				req.bufferEntity();
