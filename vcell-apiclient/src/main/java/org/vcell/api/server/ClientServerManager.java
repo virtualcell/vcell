@@ -690,6 +690,24 @@ public void connectNewServer(InteractiveClientServerContext requester, ClientSer
  * Creation date: (5/17/2004 6:26:14 PM)
  */
 public void connect(InteractiveClientServerContext requester) {
+	connect(requester, true);
+}
+
+/**
+ * Connects ({@link #connect(InteractiveClientServerContext)}). Any automatic reconnect still in flight is made stale
+ * first (the connection generation moves on, so {@link #reconnect()} will not install what it was building), and, if
+ * {@code stopReconnecting} (a sign-in, a login, a new server: anything but Server > Reconnect, which keeps the
+ * reconnector going until it succeeds), the reconnector is stopped. Without this a sign-in made while the reconnector
+ * counted down was followed by its connection, built for the session before, with no user: the session would say
+ * "not signed in" while its REST calls carried the new token.
+ */
+private void connect(InteractiveClientServerContext requester, boolean stopReconnecting) {
+	synchronized (connectionChangeLock) {
+		connectionGeneration.incrementAndGet();
+		if (stopReconnecting && reconnector != null) {
+			reconnector.stop();
+		}
+	}
 	asynchMessageManager.stopPolling();
 	reconnectStat = ReconnectStatus.NOT;
 	VersionRefusal refusal = checkClientServerSoftwareVersion(requester,clientServerInfo,VersionCheck.ON_CONNECT);
@@ -726,7 +744,7 @@ public void reconnect(InteractiveClientServerContext requester) {
 	try {
 		rc.start();
 		rc.notificationPause(true);
-		connect(requester);
+		connect(requester, false);
 		// the check and the start together: a lost sign-in either came first (not connected, no polling) or comes after
 		// (and stops the polling)
 		synchronized (connectionChangeLock) {
@@ -1126,6 +1144,8 @@ void attemptReconnect( ) {
 void reconnect() {
 	Reconnector rc = getReconnector();
 	rc.notificationPause(true);
+	// a connect made meanwhile (a sign-in, a logout) moves the generation on: this attempt then installs nothing
+	long generation = connectionGeneration.get();
 	try {
 		switch (reconnectStat) {
 		case NOT:
@@ -1150,13 +1170,22 @@ void reconnect() {
 				return;
 			}
 			synchronized (connectionChangeLock) {
+				if (generation != connectionGeneration.get()) {
+					lg.info("an automatic reconnect finished after a newer connect or a logout; its connection is dropped");
+					return;
+				}
 				changeConnection(requester,connection);
 				rc.stop();
 				asynchMessageManager.startPolling();
 			}
 			return;
 		}
-		setConnectionStatus(new ClientConnectionStatus(getClientServerInfo().getUsername(), getClientServerInfo().getApihost(), getClientServerInfo().getApiport(), ConnectionStatus.DISCONNECTED));
+		synchronized (connectionChangeLock) {
+			if (generation != connectionGeneration.get()) {
+				return; // a newer connect owns the status now
+			}
+			setConnectionStatus(new ClientConnectionStatus(getClientServerInfo().getUsername(), getClientServerInfo().getApihost(), getClientServerInfo().getApiport(), ConnectionStatus.DISCONNECTED));
+		}
 	} finally {
 		rc.notificationPause(false);
 	}
