@@ -1079,9 +1079,12 @@ leave open (defaults taken; the lead architect may overturn any):
 >   not as running;
 > - an unavailable status is never cached (`ClientDocumentManager`): the desktop answers it for 30 s without asking
 >   the server again (the windows' look right after the preload), then reads it again, so a simulation that was gone
->   (`404`/`403`) is not shown unavailable until the next reconnect;
-> - a `401` to a signed-in v2 request, or a token refresh the token endpoint refuses (a `400`/`401` with an OAuth
->   refusal code such as `invalid_grant`, or no refresh token), means the sign-in is lost: the desktop disconnects
+>   (`404`/`403`) is not shown unavailable until the next reconnect. A job event for such a simulation within the
+>   30 s is skipped, not read for on the shared event-poll thread (a hung status endpoint would stall every event);
+>   the controller's follow of the simulation reads it over v2 at its back-off;
+> - a `401` to a signed-in v2 request, or a token refresh the token endpoint refuses (a `4xx` other than `429` with an
+>   OAuth refusal code: Auth0 answers an expired, revoked or reused refresh token with `403 invalid_grant`; or no
+>   refresh token), means the sign-in is lost: the desktop disconnects
 >   without automatic reconnects and asks once to log in again (`SignInWatch`, `ClientServerManager.signInLost`).
 >   Anything else that fails the refresh (no answer, a timeout, a `5xx`, a `429`, a proxy's error page) is transient
 >   and fails only that call. Every successful connect, Server > Reconnect included, re-arms the watch. The token
