@@ -109,7 +109,7 @@ public String getSQLValueList(InsertHashtable hash, KeyValue Key, KeyValue simCo
 	buffer.append(structureKey + ",");
 	buffer.append(simContextKey + ",");
 	buffer.append("?,");
-	bindValues.add(stimulus.getName());
+	bindValues.add(String.valueOf(stimulus.getName()));
 	buffer.append(stimulusType+",");
 	buffer.append("'"+TokenMangler.getSQLEscapedString(exp.infix())+"',");
 	buffer.append(stimulus.getElectrode().getPosition().getX()+",");

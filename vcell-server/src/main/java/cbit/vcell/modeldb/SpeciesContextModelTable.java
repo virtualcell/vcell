@@ -115,7 +115,7 @@ public String getSQLValueList(InsertHashtable hash, KeyValue key, SpeciesContext
 	buffer.append(speciesKey+",");
 	buffer.append(structureKey+",");
 	buffer.append("?,");
-	bindValues.add(speciesContext.getName());
+	bindValues.add(String.valueOf(speciesContext.getName()));
 	//buffer.append("'"+speciesContext.getDiffusionRate()+"'" + ",");
 	//buffer.append("'"+speciesContext.getInitialValue()+"'" + ",");
 	buffer.append("'"+OVERRIDE_TRUE+"',");

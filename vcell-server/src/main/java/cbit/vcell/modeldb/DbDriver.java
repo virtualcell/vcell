@@ -3850,8 +3850,10 @@ public abstract class DbDriver {
                                     BioModelSimContextLinkTable.table.simContextRef.getQualifiedColName() + " = " + SimContextTable.table.id.getQualifiedColName() +
                                     " AND " +
                                     BioModelSimContextLinkTable.table.bioModelRef.getQualifiedColName() + " = " + bioModelInfo.getVersion().getVersionKey().toString();
-                    // application names are stored escaped (VersionTable), so the escaped name is what is compared
-                    bindValues.add(TokenMangler.getSQLEscapedString(modelGeometryOP.getBioModelApplicationName()));
+                    // application names are stored escaped (VersionTable), so the escaped name is what is compared;
+                    // a null name binds as NULL and matches nothing ("No Geometry found"), as before
+                    String applicationName = modelGeometryOP.getBioModelApplicationName();
+                    bindValues.add(applicationName == null ? null : TokenMangler.getSQLEscapedString(applicationName));
                 } else if(modelGeometryOP.getVCDocumentInfo() instanceof MathModelInfo){
                     MathModelInfo mathModelInfo = (MathModelInfo) modelGeometryOP.getVCDocumentInfo();
                     sql =

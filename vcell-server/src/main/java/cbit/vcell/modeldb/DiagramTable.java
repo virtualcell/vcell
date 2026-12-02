@@ -93,7 +93,7 @@ public String getSQLValueList(KeyValue key, Diagram diagram, KeyValue modelID, K
 		buffer.append("(");
 		buffer.append(key+",");
 		buffer.append("?,");
-		bindValues.add(diagram.getName());
+		bindValues.add(String.valueOf(diagram.getName()));
 		buffer.append(modelID+",");
 		buffer.append(structID+",");
 		buffer.append("EMPTY_CLOB()"+","); //keep for compatibility with release site
@@ -113,7 +113,7 @@ public String getSQLValueList(KeyValue key, Diagram diagram, KeyValue modelID, K
 		buffer.append("(");
 		buffer.append(key+",");
 		buffer.append("?,");
-		bindValues.add(diagram.getName());
+		bindValues.add(String.valueOf(diagram.getName()));
 		buffer.append(modelID+",");
 		buffer.append(structID+",");
 		buffer.append("null"+","); //keep for compatibility with release site

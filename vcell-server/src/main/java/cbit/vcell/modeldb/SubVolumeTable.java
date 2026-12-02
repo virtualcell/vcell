@@ -125,7 +125,7 @@ public String getSQLValueList(InsertHashtable hash, KeyValue key, Geometry geom,
 	buffer.append("(");
 	buffer.append(key + ",");
 	buffer.append("?,");
-	bindValues.add(sv.getName());
+	bindValues.add(String.valueOf(sv.getName()));
 	if (sv instanceof ImageSubVolume) {
 		ImageSubVolume isv = (ImageSubVolume) sv;
 		KeyValue pixelClassKey = hash.getDatabaseKey(isv.getPixelClass());

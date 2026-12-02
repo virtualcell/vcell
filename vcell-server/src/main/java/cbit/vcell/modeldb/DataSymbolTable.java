@@ -68,15 +68,15 @@ public String getSQLValueList(DataSymbol dataSymbol,KeyValue simContextKey, KeyF
 	buffer.append("(");
 	buffer.append(keyFactory.nextSEQ() + ",");
 	buffer.append("?,");
-	bindValues.add(dataSymbol.getName());
+	bindValues.add(String.valueOf(dataSymbol.getName()));
 	buffer.append("'" + dataSymbol.getDataSymbolType().toString() + "',");
 	buffer.append("'" + TokenMangler.getSQLEscapedString(dataSymbol.getUnitDefinition().getSymbol()) + "',");
 	buffer.append(simContextKey.toString() + ",");
 	buffer.append((fieldDataSymbol != null?fieldDataSymbol.getExternalDataIdentifier().getKey().toString():"null")+",");
 	if (fieldDataSymbol != null){
 		buffer.append("?,?,");
-		bindValues.add(fieldDataSymbol.getFieldDataVarName());
-		bindValues.add(fieldDataSymbol.getFieldDataVarType());
+		bindValues.add(String.valueOf(fieldDataSymbol.getFieldDataVarName()));
+		bindValues.add(String.valueOf(fieldDataSymbol.getFieldDataVarType()));
 	}else{
 		buffer.append("null,null,");
 	}

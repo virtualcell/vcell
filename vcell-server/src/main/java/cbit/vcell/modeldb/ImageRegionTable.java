@@ -53,7 +53,7 @@ public String getSQLValueList(KeyValue key,KeyValue imageKey,VCPixelClass pixelC
 	buffer.append("(");
 	buffer.append(key+",");
 	buffer.append("?,");
-	bindValues.add(pixelClass.getPixelClassName());
+	bindValues.add(String.valueOf(pixelClass.getPixelClassName()));
 	buffer.append(imageKey+",");
 	buffer.append(pixelClass.getPixel()+")");
 

@@ -48,7 +48,7 @@ public String getSQLValueList(KeyValue key,String filamentName,KeyValue geomKey,
 	buffer.append("(");
 	buffer.append(key + ",");
 	buffer.append("?,");
-	bindValues.add(filamentName);
+	bindValues.add(String.valueOf(filamentName));
 	buffer.append(geomKey + ")");
 	
 	return buffer.toString();

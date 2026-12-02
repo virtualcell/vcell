@@ -70,7 +70,7 @@ public String getSQLValueList(KeyValue key, Structure structure, KeyValue parent
 	buffer.append(cellTypeKey+",");  // cellTypeRef
 	if (structure instanceof Membrane){
 		buffer.append("?,");
-		bindValues.add(((Membrane)structure).getMembraneVoltage().getName());
+		bindValues.add(String.valueOf(((Membrane)structure).getMembraneVoltage().getName()));
 	}else{
 		buffer.append("null"+",");
 	}

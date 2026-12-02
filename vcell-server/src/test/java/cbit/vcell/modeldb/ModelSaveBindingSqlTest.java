@@ -261,6 +261,17 @@ public class ModelSaveBindingSqlTest {
 			con.commit();
 		}
 
+		// a name the model leaves null is stored as the text "null", as the quoted literal stored it before
+		KeyValue unnamedPixelKey = nextKey(con, keys);
+		List<Object> unnamedBinds = new ArrayList<>();
+		insert(con, ImageRegionTable.table, ImageRegionTable.table.getSQLValueList(unnamedPixelKey, new KeyValue("16"), new VCPixelClass(null, null, 9), unnamedBinds), unnamedBinds);
+		assertStored(con, ImageRegionTable.table, unnamedPixelKey, ImageRegionTable.table.regionName, "null");
+		KeyValue unnamedFilamentKey = nextKey(con, keys);
+		unnamedBinds = new ArrayList<>();
+		insert(con, FilamentTable.table, FilamentTable.table.getSQLValueList(unnamedFilamentKey, null, geomKey, unnamedBinds), unnamedBinds);
+		assertStored(con, FilamentTable.table, unnamedFilamentKey, FilamentTable.table.filamentName, "null");
+		con.commit();
+
 		// membrane voltage name (a symbol name, so an identifier) and a species context spec with no SpringSaLaD
 		// site attributes (those three columns stay NULL)
 		KeyValue structKey = nextKey(con, keys);
@@ -277,8 +288,8 @@ public class ModelSaveBindingSqlTest {
 
 		assertEquals(3, count(con, "vc_diagram") / 2, "two diagrams (VARCHAR2 and CLOB) per name");
 		assertEquals(3, count(con, "vc_modelsc"));
-		assertEquals(3, count(con, "vc_filament"));
-		assertEquals(3, count(con, "vc_imageregion"));
+		assertEquals(4, count(con, "vc_filament"));
+		assertEquals(4, count(con, "vc_imageregion"));
 		assertEquals(3, count(con, "vc_surfaceclass"));
 		assertEquals(6, count(con, "vc_geometricregion"));
 		assertEquals(3, count(con, "vc_stimulus"));
@@ -310,7 +321,7 @@ public class ModelSaveBindingSqlTest {
 		cbit.vcell.numericstest.ModelGeometryOPResults found = (cbit.vcell.numericstest.ModelGeometryOPResults)
 				DbDriver.testSuiteOP(new cbit.vcell.numericstest.ModelGeometryOP(bioModelInfo, "it's an app"), con, owner, keys);
 		assertEquals(new KeyValue("77"), found.getGeometryKey());
-		for (String name : new String[]{"x' OR '1'='1", CONCAT, CLOSE}) {
+		for (String name : new String[]{"x' OR '1'='1", CONCAT, CLOSE, null}) {
 			org.vcell.util.DataAccessException notFound = org.junit.jupiter.api.Assertions.assertThrows(org.vcell.util.DataAccessException.class,
 					() -> DbDriver.testSuiteOP(new cbit.vcell.numericstest.ModelGeometryOP(bioModelInfo, name), con, owner, keys));
 			assertTrue(notFound.getMessage().contains("No Geometry found"), notFound.getMessage());

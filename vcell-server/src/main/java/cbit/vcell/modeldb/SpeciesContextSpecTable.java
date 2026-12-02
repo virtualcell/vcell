@@ -179,20 +179,20 @@ public String getSQLValueList(KeyValue Key, KeyValue simContextKey, SpeciesConte
 		buffer.append(" NULL " + ",");
 	} else {
 		buffer.append("?,");
-		bindValues.add(getInternalLinksSQL(speciesContextSpec));
+		bindValues.add(String.valueOf(getInternalLinksSQL(speciesContextSpec)));
 	}
 	if(speciesContextSpec.getSiteAttributesMap() == null || speciesContextSpec.getSiteAttributesMap().size() == 0) {
 		buffer.append(" NULL " + ",");
 	} else {
 		buffer.append("?,");
-		bindValues.add(getSiteAttributesSQL(speciesContextSpec));
+		bindValues.add(String.valueOf(getSiteAttributesSQL(speciesContextSpec)));
 	}
 	// ATTENTION: the last entry ends with a ")" instead of a "," because it needs to close the parenthesis opened at the beginning of this method
 	if(speciesContextSpec.getStructuralSiteAttributesMap() == null || speciesContextSpec.getStructuralSiteAttributesMap().size() == 0) {
 		buffer.append(" NULL " + ")");
 	} else {
 		buffer.append("?)");
-		bindValues.add(getStructuralSiteAttributesSQL(speciesContextSpec));
+		bindValues.add(String.valueOf(getStructuralSiteAttributesSQL(speciesContextSpec)));
 	}
 	return buffer.toString();
 }

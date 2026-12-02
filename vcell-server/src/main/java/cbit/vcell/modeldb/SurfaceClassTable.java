@@ -50,7 +50,7 @@ public String getSQLValueList(InsertHashtable hash, KeyValue key, Geometry geom,
 	buffer.append("(");
 	buffer.append(key + ",");
 	buffer.append("?,");
-	bindValues.add(surfaceClass.getName());
+	bindValues.add(String.valueOf(surfaceClass.getName()));
 	buffer.append(geomKey + ",");
 	Set<SubVolume> subvolumeSet = surfaceClass.getAdjacentSubvolumes();
 	Iterator<SubVolume> subvolIter = subvolumeSet.iterator();
