@@ -276,38 +276,36 @@ public abstract class DbDriver {
         String sql = null;
         Statement stmt = null;
         try {
+            final String pubDateSql = "TO_DATE(?,'" + YMD_FORMAT_STRING + "')";
             if(publicationRep.getPubKey() == null){
                 pubID = keyFactory.getNewKey(con);
                 sql = "INSERT INTO " + PublicationTable.table.getTableName() + " VALUES (" +
-                        pubID.toString() + "," +
-                        (publicationRep.getTitle() == null ? "NULL" : "'" + publicationRep.getTitle() + "'") + "," +
-                        (publicationRep.getAuthors() == null || publicationRep.getAuthors().length == 0 ? "NULL" : "'" + StringUtils.join(publicationRep.getAuthors(), ';') + "'") + "," +
-                        (publicationRep.getYear() == null ? "NULL" : publicationRep.getYear()) + "," +
-                        (publicationRep.getCitation() == null ? "NULL" : "'" + publicationRep.getCitation() + "'") + "," +
-                        (publicationRep.getPubmedid() == null ? "NULL" : "'" + publicationRep.getPubmedid() + "'") + "," +
-                        (publicationRep.getDoi() == null ? "NULL" : "'" + publicationRep.getDoi() + "'") + "," +
-                        (publicationRep.getEndnoteid() == null || publicationRep.getEndnoteid().length() == 0 ? "NULL" : publicationRep.getEndnoteid()) + "," +
-                        (publicationRep.getUrl() == null ? "NULL" : "'" + publicationRep.getUrl() + "'") + "," +
-                        parseWittid(publicationRep.getWittid()) + "," +
-                        (publicationRep.getDate() == null ? "NULL" : " TO_DATE('" + simpleDateFormat.format(publicationRep.getDate()) + "','" + YMD_FORMAT_STRING + "') ") +
+                        pubID.toString() + ",?,?,?,?,?,?,?,?,?," +
+                        (publicationRep.getDate() == null ? "NULL" : pubDateSql) +
                         ")";
             } else {
                 pubID = publicationRep.getPubKey();
                 sql = "UPDATE " + PublicationTable.table.getTableName() + " SET " +
-                        PublicationTable.table.title.getUnqualifiedColName() + "=" + (publicationRep.getTitle() == null ? "NULL" : "'" + publicationRep.getTitle() + "'") + "," +
-                        PublicationTable.table.authors.getUnqualifiedColName() + "=" + (publicationRep.getAuthors() == null || publicationRep.getAuthors().length == 0 ? "NULL" : "'" + StringUtils.join(publicationRep.getAuthors(), ';') + "'") + "," +
-                        PublicationTable.table.year.getUnqualifiedColName() + "=" + (publicationRep.getYear() == null ? "NULL" : publicationRep.getYear()) + "," +
-                        PublicationTable.table.citation.getUnqualifiedColName() + "=" + (publicationRep.getCitation() == null ? "NULL" : "'" + publicationRep.getCitation() + "'") + "," +
-                        PublicationTable.table.pubmedid.getUnqualifiedColName() + "=" + (publicationRep.getPubmedid() == null ? "NULL" : "'" + publicationRep.getPubmedid() + "'") + "," +
-                        PublicationTable.table.doi.getUnqualifiedColName() + "=" + (publicationRep.getDoi() == null ? "NULL" : "'" + publicationRep.getDoi() + "'") + "," +
-                        PublicationTable.table.endnoteid.getUnqualifiedColName() + "=" + (publicationRep.getEndnoteid() == null || publicationRep.getEndnoteid().length() == 0 ? "NULL" : publicationRep.getEndnoteid()) + "," +
-                        PublicationTable.table.url.getUnqualifiedColName() + "=" + (publicationRep.getUrl() == null ? "NULL" : "'" + publicationRep.getUrl() + "'") + "," +
-                        PublicationTable.table.wittid.getUnqualifiedColName() + "=" + parseWittid(publicationRep.getWittid()) + "," +
-                        PublicationTable.table.pubdate.getUnqualifiedColName() + "=" + (publicationRep.getDate() == null ? "NULL" : " TO_DATE('" + simpleDateFormat.format(publicationRep.getDate()) + "','" + YMD_FORMAT_STRING + "') ") +
+                        PublicationTable.table.title.getUnqualifiedColName() + "=?," +
+                        PublicationTable.table.authors.getUnqualifiedColName() + "=?," +
+                        PublicationTable.table.year.getUnqualifiedColName() + "=?," +
+                        PublicationTable.table.citation.getUnqualifiedColName() + "=?," +
+                        PublicationTable.table.pubmedid.getUnqualifiedColName() + "=?," +
+                        PublicationTable.table.doi.getUnqualifiedColName() + "=?," +
+                        PublicationTable.table.endnoteid.getUnqualifiedColName() + "=?," +
+                        PublicationTable.table.url.getUnqualifiedColName() + "=?," +
+                        PublicationTable.table.wittid.getUnqualifiedColName() + "=?," +
+                        PublicationTable.table.pubdate.getUnqualifiedColName() + "=" + (publicationRep.getDate() == null ? "NULL" : pubDateSql) +
                         " WHERE " + PublicationTable.table.id.getUnqualifiedColName() + "=" + pubID.toString();
             }
             if(lg.isTraceEnabled()) lg.trace(sql);
-            updateCleanSQL(con, sql);
+            try (PreparedStatement ps = con.prepareStatement(sql)) {
+                bindPublicationValues(ps, publicationRep, simpleDateFormat);
+                int numRowsChanged = ps.executeUpdate();
+                if(numRowsChanged != 1){
+                    lg.error(numRowsChanged + " records changed: " + sql, new StackTraceGenerationException());
+                }
+            }
             //Remove all current links to this publication
             sql = "DELETE FROM " + PublicationModelLinkTable.table.getTableName() + " WHERE " + PublicationModelLinkTable.table.pubRef.getUnqualifiedColName() + "=" + pubID.toString();
             int changed = updateCleanSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_POSSIBLE);
@@ -349,20 +347,72 @@ public abstract class DbDriver {
     public static int deletePublicationRep(Connection con, KeyValue pubID, User user, DatabaseSyntax databaseSyntax) throws SQLException, DataAccessException{
 	    checkRolePermission(con, user, SpecialUser.SPECIAL_CLAIM.publicationEditors, "edit publications", databaseSyntax);
 
-	    String sql = "DELETE FROM "+PublicationTable.table.getTableName()+" WHERE ID='"+pubID+"'";
+	    String sql = "DELETE FROM "+PublicationTable.table.getTableName()+" WHERE ID=?";
 	    if (lg.isTraceEnabled()) lg.trace(sql);
-        return updateCleanSQL(con, sql);
+        return updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_EXPECTED, new BigDecimal(pubID.toString()));
     }
 
-    private static String parseWittid(String wittid) throws DataAccessException{
+    /**
+     * Binds a publication's values, in column order title, authors, year, citation, pubmedid, doi, endnoteid, url,
+     * wittid and (when it has one) the date, to the statement built by {@link #savePublicationRep}.
+     */
+    private static void bindPublicationValues(PreparedStatement ps, PublicationRep publicationRep, SimpleDateFormat ymd) throws SQLException, DataAccessException{
+        int i = 1;
+        setNullableString(ps, i++, publicationRep.getTitle());
+        String[] authors = publicationRep.getAuthors();
+        setNullableString(ps, i++, authors == null || authors.length == 0 ? null : StringUtils.join(authors, ';'));
+        if(publicationRep.getYear() == null){
+            ps.setNull(i++, Types.INTEGER);
+        } else {
+            ps.setInt(i++, publicationRep.getYear());
+        }
+        setNullableString(ps, i++, publicationRep.getCitation());
+        setNullableString(ps, i++, publicationRep.getPubmedid());
+        setNullableString(ps, i++, publicationRep.getDoi());
+        Long endnoteid = parseEndnoteid(publicationRep.getEndnoteid());
+        if(endnoteid == null){
+            ps.setNull(i++, Types.INTEGER);
+        } else {
+            ps.setLong(i++, endnoteid);
+        }
+        setNullableString(ps, i++, publicationRep.getUrl());
+        ps.setLong(i++, parseWittid(publicationRep.getWittid()));
+        if(publicationRep.getDate() != null){
+            ps.setString(i++, ymd.format(publicationRep.getDate()));
+        }
+    }
+
+    private static void setNullableString(PreparedStatement ps, int index, String value) throws SQLException{
+        if(value == null){
+            ps.setNull(index, Types.VARCHAR);
+        } else {
+            ps.setString(index, value);
+        }
+    }
+
+    private static long parseWittid(String wittid) throws DataAccessException{
         if(wittid == null || wittid.trim().isEmpty()){
-            return "-1";
+            return -1;
         }
         try {
-            return String.valueOf(Long.parseLong(wittid));
+            return Long.parseLong(wittid);
         } catch(NumberFormatException e){
             lg.error(e);
             throw new DataAccessException("Error parsing wittid='" + wittid + "', expecting integer.");
+        }
+    }
+
+    /**
+     * The endnote id column is numeric; an empty id is stored as NULL.
+     */
+    private static Long parseEndnoteid(String endnoteid) throws DataAccessException{
+        if(endnoteid == null || endnoteid.trim().isEmpty()){
+            return null;
+        }
+        try {
+            return Long.parseLong(endnoteid.trim());
+        } catch(NumberFormatException e){
+            throw new DataAccessException("Error parsing endnoteid='" + endnoteid + "', expecting integer.");
         }
     }
 
@@ -2593,22 +2643,21 @@ public abstract class DbDriver {
 
         VersionTable vTable = VersionTable.getVersionTable(vType);
         String sql;
+        // names are stored escaped (TokenMangler.getSQLEscapedString), so the escaped form is what is bound
         sql = "SELECT " + vTable.id +
                 " FROM " + vTable.getTableName() +
                 " WHERE " + vTable.ownerRef + " = " + owner.getID() +
-                " AND " + vTable.name + " = " + "'" + TokenMangler.getSQLEscapedString(vName) + "'";
+                " AND " + vTable.name + " = ?";
 
         boolean bNameUsed = false;
 
-//lg.info(sql);
-        Statement stmt = con.createStatement();
-        try {
-            ResultSet rset = stmt.executeQuery(sql);
-            while (rset.next()) {
-                bNameUsed = true;
+        try (PreparedStatement ps = con.prepareStatement(sql)) {
+            bindParameters(ps, TokenMangler.getSQLEscapedString(vName));
+            try (ResultSet rset = ps.executeQuery()) {
+                while (rset.next()) {
+                    bNameUsed = true;
+                }
             }
-        } finally {
-            stmt.close();
         }
 
         return bNameUsed;
