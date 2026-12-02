@@ -138,6 +138,18 @@ public final class SimulationStorage implements DatasetStorage {
     }
 
     @Override
+    public String meshFingerprint(VCSimulationDataIdentifier id) {
+        SimulationData.SimDataFileLocator locator = locate(id);
+        if (locator == null) {
+            return null;
+        }
+        // the files SimulationData reads the mesh from (getMeshFile tries .mesh, then .mesh.hdf5; a moving boundary
+        // run's locator names its .h5 for both), with its metrics and subdomain names
+        return stamp(locator.getMeshFile(false)) + "|" + stamp(locator.getMeshFile(true)) + "|"
+                + stamp(locator.getMeshMetricsFile()) + "|" + stamp(locator.getSubdomainFile());
+    }
+
+    @Override
     public String timeFingerprint(VCSimulationDataIdentifier id, double time, boolean function) throws DataAccessException {
         VCData vcData;
         try {
