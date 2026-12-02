@@ -700,7 +700,7 @@ included); rounds run on the triggers below.
 | 8 | 2026-12-02 | catch-up | #2365–#2378, plus #2377 | **in progress.** Conformance: on plan. Correctness: 0 confirmed bugs, 3 risks. 1 refuted: the Swagger UI audience claim (the reviewer's vcell-fluxcd checkout was stale; `origin/main` sets it for dev, and dev serves it). Fixes in the round 8 fix PRs, docs corrected here (round 8 corrections) |
 
 Pre-merge correctness reviews of risky-area PRs are not rounds and are not logged here; each is listed in
-its PR's body or comments. #2294, #2295, #2296, #2298, #2302, #2303, #2309, #2315, #2316, #2317, #2319, #2326, #2328, #2330, #2334, #2338, #2339, #2340, #2345, #2350, #2351, #2352, #2353, #2356, #2357, #2358, #2365, #2366, #2367 and #2375 had one.
+its PR's body or comments. #2294, #2295, #2296, #2298, #2302, #2303, #2309, #2315, #2316, #2317, #2319, #2326, #2328, #2330, #2334, #2338, #2339, #2340, #2345, #2350, #2351, #2352, #2353, #2356, #2357, #2358, #2365, #2366, #2367, #2375 and #2377 had one.
 
 ---
 
