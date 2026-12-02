@@ -151,6 +151,20 @@ public SimulationWorkspace getSimWorkspace() {
 	return simWorkspace;
 }
 
+/**
+ * What the windows show for a status read from the server: "never ran" when there is none, and for a read that
+ * failed, "status unavailable", with the status shown before as its last known one (marked as possibly out of date).
+ */
+static SimulationStatus shownStatus(SimulationStatus serverStatus, SimulationStatus lastShown, int jobCount) {
+	if (serverStatus == null) {
+		return SimulationStatus.newNeverRan(jobCount);
+	}
+	if (serverStatus.isStatusUnavailable()) {
+		return serverStatus.withLastKnown(lastShown);
+	}
+	return serverStatus;
+}
+
 public void preloadSimulationStatus(Simulation[] simulations) {
 	initHash(simulations);
 }
@@ -162,12 +176,14 @@ private void initHash(Simulation[] simulations) {
 			SimulationStatus simStatus = simHash.getSimulationStatus(simulations[i]);
 			if (simStatus==null || simStatus.isUnknown()){
 				// try to get status from server
+				SimulationStatus lastShown = simStatus;
 				simStatus = getDocumentWindowManager().getRequestManager().getServerSimulationStatus(simulations[i].getSimulationInfo());
-				if (simStatus != null) {
+				if (simStatus != null && !simStatus.isStatusUnavailable()) {
 					simHash.setSimulationStatus(simulations[i], simStatus);
 					getDocumentWindowManager().getSimulationRunQueue().serverStatus(simulations[i], simStatus); // a run from before: listed
 				} else {
-					simHash.setSimulationStatus(simulations[i], SimulationStatus.newNeverRan(simulations[i].getJobCount()));
+					// never ran; or its status could not be read: "status unavailable", not "never ran"
+					simHash.setSimulationStatus(simulations[i], shownStatus(simStatus, lastShown, simulations[i].getJobCount()));
 				}
 			}
 		}
@@ -730,7 +746,11 @@ void updateStatusFromServer(Simulation simulation) {
 	SimulationStatus serverStatus = getDocumentWindowManager().getRequestManager().getServerSimulationStatus(simulation.getSimulationInfo());
 
 	SimulationStatus newStatus = null;
-	if (oldStatus.isStopRequested() && serverStatus.numberOfJobsDone() < simulation.getJobCount()) {
+	if (serverStatus == null || serverStatus.isStatusUnavailable()) {
+		// never ran, or the status could not be read: "status unavailable" (keeping what was shown as last known),
+		// never "running" nor "never ran" for a read that failed
+		newStatus = shownStatus(serverStatus, oldStatus, simulation.getJobCount());
+	} else if (oldStatus.isStopRequested() && serverStatus.numberOfJobsDone() < simulation.getJobCount()) {
 		// if stop requested but still going, get updated server info but adjust status
 		newStatus = SimulationStatus.newStopRequest(serverStatus);
 	} else {

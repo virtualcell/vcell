@@ -130,9 +130,10 @@ public class SimulationControllerV2FacadeHttpTest {
     }
 
     /** Every desktop call that has a v2 endpoint, made once against a server that answers each with {@code answer}. */
-    private void everyCall(SimulationControllerV2Facade f) {
+    private void everyCall(SimulationControllerV2Facade f) throws Exception {
         assertThrows(DataAccessException.class, () -> f.getSimulationStatus(new KeyValue("1001")));
-        assertThrows(DataAccessException.class, () -> f.getSimulationStatus(new KeyValue[]{new KeyValue("1001")}));
+        // the preload's batch goes on past a failed key, which comes back "status unavailable"
+        assertTrue(f.getSimulationStatus(new KeyValue[]{new KeyValue("1001")})[0].isStatusUnavailable());
         assertThrows(DataAccessException.class, () -> f.getBioModelSimulationStatuses(new KeyValue("5")));
         assertThrows(DataAccessException.class, () -> f.getMathModelSimulationStatuses(new KeyValue("6")));
         assertThrows(DataAccessException.class, () -> f.getSimpleJobStatus(SimulationControllerV2FacadeTest.dialogQuery(200)));

@@ -177,6 +177,29 @@ public class DocumentSimulationStatusPreloadTest {
         assertEquals(List.of("biomodel 5"), controller.calls, "both answered from the cache");
     }
 
+    /**
+     * Review of #2390, 2: a key the controller could not read comes back "status unavailable"; it is not cached (the
+     * next look at it reads it again, never "never ran" from the cache), while the keys read are cached.
+     */
+    @Test
+    public void anUnavailableStatusIsNotCachedAndIsReadAgain() throws Exception {
+        SimulationInfo a = sim("101", null);
+        SimulationInfo b = sim("102", null);
+        controller.viewFailure = new RuntimeException("view failed");
+        controller.byKey.put(new KeyValue("101"), SimulationStatus.newStatusUnavailable(new KeyValue("101"), null, "HTTP 503"));
+        controller.byKey.put(new KeyValue("102"), null);
+        ClientDocumentManager dm = documentManager();
+
+        dm.preloadDocumentSimulationStatus(true, DOC, new SimulationInfo[]{a, b}, authoritativeKeys(a, b));
+
+        assertEquals(List.of("biomodel 5", "by key [101, 102]"), controller.calls);
+        assertNull(cached(dm, b), "never ran, cached");
+        controller.byKey.put(new KeyValue("101"), status());
+        SimulationStatus again = cached(dm, a);
+        assertEquals(List.of("biomodel 5", "by key [101, 102]", "one 101"), controller.calls, "the unavailable key is read again");
+        assertSame(controller.byKey.get(new KeyValue("101")), again);
+    }
+
     @Test
     public void aMathModelUsesItsOwnView() {
         SimulationInfo a = sim("101", null);

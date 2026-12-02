@@ -1,5 +1,6 @@
 package org.vcell.api.messaging;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -16,7 +17,9 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -295,8 +298,9 @@ public class SimulationControllerV2FacadeTest {
             v2.status(SIM, failure);
             SimulationControllerV2Facade f = facade();
             assertThrows(DataAccessException.class, () -> f.getSimulationStatus(new KeyValue(SIM)), failure.getMessage());
-            assertThrows(DataAccessException.class, () -> f.getSimulationStatus(new KeyValue[]{new KeyValue(SIM)}), failure.getMessage());
-            assertTrue(f.watched().isEmpty());
+            SimulationStatus[] batch = assertDoesNotThrow(() -> f.getSimulationStatus(new KeyValue[]{new KeyValue(SIM)}));
+            assertTrue(batch[0].isStatusUnavailable(), failure.getMessage());
+            assertTrue(f.watched().containsKey(new KeyValue(SIM)), "followed, to be read again over v2");
         }
         assertEquals(0, rpc.calls.size(), "zero RPC calls: " + rpc.calls);
     }
@@ -900,33 +904,149 @@ public class SimulationControllerV2FacadeTest {
     }
 
     @Test
-    public void aSimulationThatIsGoneIsDroppedAtOnce() throws Exception {
+    public void aSimulationThatIsGoneIsShownUnavailableAndDroppedAtOnce() throws Exception {
         v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)));
         SimulationControllerV2Facade f = facade();
         f.getSimulationStatus(new KeyValue(SIM));
         v2.status(SIM, problem(404, "not-found", null));
         f.pollOnce();
         assertTrue(f.watched().isEmpty(), "404: not asked again");
+        assertTrue(polled.notices.get(0).status().isStatusUnavailable(), "not left as running");
 
         v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)));
         f.getSimulationStatus(new KeyValue(SIM));
         v2.status(SIM, problem(403, "forbidden", null));
         f.pollOnce();
         assertTrue(f.watched().isEmpty(), "403: not asked again");
+        assertTrue(polled.notices.get(1).status().isStatusUnavailable(), "not left as running");
     }
 
+    /**
+     * Review of #2390, 1a and 1c: a vcell-rest outage longer than a minute. After MAX_CONSECUTIVE_FAILURES failed
+     * polls the running simulation is shown as "status unavailable" (its last known status in the details), never
+     * left as "running"; it is still followed, asked again every RETRY_INTERVAL_MILLIS, and once v2 answers, its real
+     * status replaces the unavailable one and it is polled as before. Never over RPC.
+     */
     @Test
-    public void aSimulationThatKeepsFailingIsDroppedAfterABoundedNumberOfPolls() throws Exception {
+    public void aVcellRestOutageLongerThanAMinuteShowsUnavailableAndRecoversOverV2() throws Exception {
+        AtomicLong nanos = new AtomicLong(0);
         v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)));
         SimulationControllerV2Facade f = facade();
-        f.getSimulationStatus(new KeyValue(SIM));
-        v2.status(SIM, problem(502, "internal-error", null));
+        f.setNanoClock(nanos::get);
+        assertTrue(f.getSimulationStatus(new KeyValue(SIM)).isRunning());
+
+        v2.status(SIM, transportFailure());   // vcell-rest is down
         for (int i = 1; i < SimulationControllerV2Facade.MAX_CONSECUTIVE_FAILURES; i++) {
+            nanos.addAndGet(TimeUnit.SECONDS.toNanos(5));
             f.pollOnce();
-            assertTrue(f.watched().containsKey(new KeyValue(SIM)), "still followed after " + i + " failures");
+            assertEquals(List.of(), polled.notices, "nothing shown yet after " + i + " failures");
         }
+        nanos.addAndGet(TimeUnit.SECONDS.toNanos(5));
         f.pollOnce();
+        assertEquals(1, polled.notices.size());
+        SimulationStatus shown = polled.notices.get(0).status();
+        assertTrue(shown.isStatusUnavailable(), "shown as unavailable, not running");
+        assertFalse(shown.isRunning());
+        assertTrue(shown.getDetails().contains("last known (may be out of date): running"), shown.getDetails());
+        assertTrue(f.watched().containsKey(new KeyValue(SIM)), "still followed");
+
+        // the outage goes on: asked only every RETRY_INTERVAL_MILLIS, and shown unavailable once
+        int calls = v2.calls.size();
+        nanos.addAndGet(TimeUnit.SECONDS.toNanos(30));
+        f.pollOnce();
+        assertEquals(calls, v2.calls.size(), "not asked again before the retry interval");
+        nanos.addAndGet(TimeUnit.SECONDS.toNanos(31));
+        f.pollOnce();
+        assertEquals(calls + 1, v2.calls.size(), "asked again after the retry interval");
+        assertEquals(1, polled.notices.size(), "unavailable is shown once");
+
+        // vcell-rest is back: the real status replaces "unavailable", and the polling is as before
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)),
+                runStatus(SIM, SIM, 2, SimulationState.COMPLETED, false, job(SIM, 2, 0, JobState.COMPLETED, true)));
+        nanos.addAndGet(TimeUnit.SECONDS.toNanos(61));
+        f.pollOnce();
+        assertEquals(2, polled.notices.size());
+        assertTrue(polled.notices.get(1).status().isRunning(), "the real status replaces unavailable");
+        nanos.addAndGet(TimeUnit.SECONDS.toNanos(5));
+        f.pollOnce();
+        assertTrue(polled.notices.get(2).status().isCompleted(), "polled at the usual interval again");
         assertTrue(f.watched().isEmpty());
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    /**
+     * Review of #2390, 1b: a run left to events whose terminal event was lost, while another simulation's events keep
+     * the feed fresh. After SILENT_RUN_MILLIS without an event of its own it gets one v2 status read, which shows it
+     * ended. A run whose own events keep arriving is not read.
+     */
+    @Test
+    public void aLostTerminalEventIsReadOverV2WhileOtherRunsEventsFlow() throws Exception {
+        AtomicLong nanos = new AtomicLong(0);
+        KeyValue other = new KeyValue("1002");
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)));
+        v2.status("1002", runStatus("1002", "1002", 1, SimulationState.RUNNING, false, job("1002", 1, 0, JobState.RUNNING, false)));
+        SimulationControllerV2Facade f = facade();
+        f.setNanoClock(nanos::get);
+        f.jobEventsReceived(List.of(other));
+        f.getSimulationStatus(new KeyValue(SIM));
+        f.getSimulationStatus(other);
+        assertTrue(f.leftToEvents().containsKey(new KeyValue(SIM)), "left to events while they arrive");
+        v2.calls.clear();
+
+        // four minutes: both runs have events of their own
+        for (int minute = 1; minute <= 4; minute++) {
+            nanos.addAndGet(TimeUnit.MINUTES.toNanos(1));
+            f.jobEventsReceived(List.of(other, new KeyValue(SIM)));
+            f.pollOnce();
+        }
+        assertEquals(List.of(), v2.calls, "a run whose events arrive is not read");
+
+        // SIM's events stop (its completion is lost); the other run's keep coming
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.COMPLETED, false, job(SIM, 2, 0, JobState.COMPLETED, true)));
+        for (int minute = 1; minute <= 5; minute++) {
+            nanos.addAndGet(TimeUnit.MINUTES.toNanos(1));
+            f.jobEventsReceived(List.of(other));
+            f.pollOnce();
+        }
+        assertEquals(List.of(), v2.calls, "five minutes of silence are not yet too long");
+        nanos.addAndGet(TimeUnit.SECONDS.toNanos(30));
+        f.jobEventsReceived(List.of(other));
+        f.pollOnce();
+        assertEquals(List.of("status 1001"), v2.calls, "one v2 read of the silent run, none of the other");
+        assertEquals(1, polled.notices.size());
+        assertTrue(polled.notices.get(0).status().isCompleted(), "its end is shown");
+        assertFalse(f.leftToEvents().containsKey(new KeyValue(SIM)));
+        assertTrue(f.watched().isEmpty());
+        assertTrue(f.leftToEvents().containsKey(other), "the other run is still left to its events");
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    /** Review of #2390, 2: a status read that fails is followed, and its status is read again over v2. */
+    @Test
+    public void aFailedStatusReadIsReadAgainOverV2() throws Exception {
+        v2.status(SIM, problem(503, "service-unavailable", null));
+        SimulationControllerV2Facade f = facade();
+        assertThrows(DataAccessException.class, () -> f.getSimulationStatus(new KeyValue(SIM)));
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.COMPLETED, false, job(SIM, 2, 0, JobState.COMPLETED, true)));
+        f.pollOnce();
+        assertEquals(1, polled.notices.size());
+        assertTrue(polled.notices.get(0).status().isCompleted(), "the read status replaces the unavailable one");
+        assertTrue(f.watched().isEmpty());
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    /** Review of #2390, 2: the preload's batch read goes on past a key that fails, which is marked unavailable. */
+    @Test
+    public void aBatchReadGoesOnPastAFailedKey() throws Exception {
+        v2.status(SIM, transportFailure());
+        v2.status("1002", runStatus("1002", "1002", 1, SimulationState.COMPLETED, false, job("1002", 1, 0, JobState.COMPLETED, true)));
+        SimulationStatus[] statuses = facade().getSimulationStatus(new KeyValue[]{new KeyValue(SIM), new KeyValue("1002"), new KeyValue("1003")});
+        assertTrue(statuses[0].isStatusUnavailable());
+        assertEquals(new KeyValue(SIM), statuses[0].getVCSimulationIdentifier().getSimulationKey(), "identified by its key");
+        assertTrue(statuses[1].isCompleted(), "the next key is still read");
+        assertNull(statuses[2], "never ran (404)");
+        assertEquals(List.of("status 1001", "status 1002", "status 1003"), v2.calls);
+        assertEquals(List.of(), rpc.calls);
     }
 
     @Test
@@ -953,14 +1073,16 @@ public class SimulationControllerV2FacadeTest {
     }
 
     @Test
-    public void anUnknownStateIsFollowedOnlyABoundedNumberOfTimes() throws Exception {
+    public void anUnknownStateIsShownUnavailableAfterABoundedNumberOfPolls() throws Exception {
         v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.UNKNOWN, false)));
         SimulationControllerV2Facade f = facade();
         f.getSimulationStatus(new KeyValue(SIM));
         for (int i = 0; i < SimulationControllerV2Facade.MAX_CONSECUTIVE_FAILURES; i++) {
             f.pollOnce();
         }
-        assertTrue(f.watched().isEmpty());
+        assertEquals(1, polled.notices.size());
+        assertTrue(polled.notices.get(0).status().isStatusUnavailable());
+        assertTrue(f.watched().containsKey(new KeyValue(SIM)), "still asked, at the retry interval");
     }
 
     @Test

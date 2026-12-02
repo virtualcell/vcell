@@ -17,6 +17,7 @@ import org.apache.logging.log4j.Logger;
 import org.vcell.api.messaging.SimulationControllerV2Facade;
 import org.vcell.api.messaging.V2EventFeed;
 import org.vcell.restclient.ApiException;
+import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
 
 import cbit.rmi.event.ExportEvent;
@@ -165,8 +166,19 @@ final class V2EventSession {
                 }
             });
             consecutiveFailures = 0;
-            if (events.stream().anyMatch(e -> e instanceof SimulationJobStatusEvent)) {
-                facade.jobEventsReceived();
+            List<KeyValue> heardFrom = new ArrayList<>();
+            boolean jobEvents = false;
+            for (MessageEvent event : events) {
+                if (event instanceof SimulationJobStatusEvent jobEvent) {
+                    jobEvents = true;
+                    if (jobEvent.getVCSimulationIdentifier() != null) {
+                        heardFrom.add(jobEvent.getVCSimulationIdentifier().getSimulationKey());
+                    }
+                }
+            }
+            if (jobEvents) {
+                // the feed is fresh, and so is each of these simulations (the facade reads a silent one over v2)
+                facade.jobEventsReceived(heardFrom);
             }
             return new Result(events, resync[0], more);
         } catch (ApiException | RuntimeException e) {

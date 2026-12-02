@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -71,9 +72,14 @@ import cbit.vcell.solver.VCSimulationIdentifier;
  * simulation it starts or stops, and each active one it reads, every {@value #POLL_INTERVAL_MILLIS} ms on its own
  * thread: a pending start through its request (#12) to its run id, then that run through the run status (#4) until
  * it ends. Each change goes to the {@link PolledSimulationStatusListener} (the job manager), which caches it and
- * notifies the windows as a status event does. A followed simulation is dropped when it ends, at once on {@code 404}
- * or {@code 403}, and after {@value #MAX_CONSECUTIVE_FAILURES} failed polls in a row. {@link #close()} stops all of
- * it when the connection is replaced.
+ * notifies the windows as a status event does. A followed simulation is dropped when it ends. On {@code 404} or
+ * {@code 403} it is shown as {@link SimulationStatus#newStatusUnavailable status unavailable} and dropped. After
+ * {@value #MAX_CONSECUTIVE_FAILURES} failed polls in a row (a vcell-rest outage, say) it is shown as status
+ * unavailable, never left as "running", and is still followed, every {@value #RETRY_INTERVAL_MILLIS} ms, until v2
+ * answers again; then it is polled as before and its real status replaces the unavailable one. A status read that
+ * fails is followed the same way, so the status the windows show as unavailable is read again over v2.
+ * {@link #close()} stops all of it when the connection is replaced. Every recovery is a v2 read; nothing is read over
+ * RPC.
  *
  * <p><b>While v2 job events arrive</b> (step 8b, {@link #isEventsDelivered}: a {@code simulation-job} event was received
  * in the last {@value #JOB_EVENTS_FRESH_MILLIS} ms by the monotonic clock), they carry every job change, so the facade
@@ -82,7 +88,9 @@ import cbit.vcell.solver.VCSimulationIdentifier;
  * followed before, is left to events: kept aside, not polled. A poll of the log that succeeds without job events proves
  * nothing (sched may not be writing them: its kill switch, or a sched without the writer), so only received job events
  * count. When none has arrived for that long, or the feed fails ({@link #eventsStopped}), the runs left to events are
- * followed by polling again.
+ * followed by polling again. Freshness is also kept per simulation: a run left to events that has had no job event of
+ * its own for {@value #SILENT_RUN_MILLIS} ms (its terminal event lost, say, while other runs' events keep the feed
+ * fresh) gets one v2 status read, and is followed by polling until that read succeeds.
  *
  * <p><b>Job queries</b> (#7, step 8b): {@link #getSimpleJobStatus} reads the caller's own jobs over v2; a query no
  * v2 endpoint can answer (another user's jobs, a compute host ...) stays on RPC, its only path.
@@ -97,8 +105,20 @@ public class SimulationControllerV2Facade implements SimulationController {
      */
     public static final long POLL_INTERVAL_MILLIS = 5000;
 
-    /** Failed polls in a row after which a simulation is no longer followed (one minute at the default interval). */
+    /**
+     * Failed polls in a row after which a simulation is shown as status unavailable and polled only every
+     * {@value #RETRY_INTERVAL_MILLIS} ms (one minute of failures at the default interval).
+     */
     public static final int MAX_CONSECUTIVE_FAILURES = 12;
+
+    /** Milliseconds between the polls of a simulation whose polls kept failing, until v2 answers again. */
+    public static final long RETRY_INTERVAL_MILLIS = 60_000;
+
+    /**
+     * Milliseconds a run left to events may go without a job event of its own before it gets one v2 status read: ten
+     * times sched's 30 s progress-event interval (§3.2), so only a run whose events stopped is read.
+     */
+    public static final long SILENT_RUN_MILLIS = 300_000;
 
     /** The largest page the jobs dialog's query asks #7 for (the endpoint's maximum). */
     static final int JOB_PAGE_LIMIT = 500;
@@ -163,7 +183,27 @@ public class SimulationControllerV2Facade implements SimulationController {
 
     /** The event poll received {@code simulation-job} events from the v2 log just now (step 8b). */
     public void jobEventsReceived() {
-        lastJobEventNanos = nanoClock.getAsLong();
+        jobEventsReceived(List.of());
+    }
+
+    /**
+     * The event poll received {@code simulation-job} events from the v2 log just now, for these simulations (the keys
+     * their statuses are cached under): the feed is fresh, and so is each of these simulations
+     * ({@link #SILENT_RUN_MILLIS}).
+     */
+    public void jobEventsReceived(Collection<KeyValue> simulationKeys) {
+        long now = nanoClock.getAsLong();
+        lastJobEventNanos = now;
+        for (KeyValue key : simulationKeys) {
+            Watch left = leftToEvents.get(key);
+            if (left != null) {
+                left.lastHeardNanos = now;
+            }
+            Watch followed = watched.get(key);
+            if (followed != null) {
+                followed.lastHeardNanos = now;
+            }
+        }
     }
 
     /** The v2 event log could not be read: polling resumes at once, for the runs left to events too. */
@@ -213,8 +253,28 @@ public class SimulationControllerV2Facade implements SimulationController {
     /** Leaves a run to events while they arrive, to be followed again if they stop. */
     private void leaveToEvents(Watch watch) {
         watched.remove(watch.deliverKey, watch);
+        watch.lastHeardNanos = nanoClock.getAsLong();
         leftToEvents.put(watch.deliverKey, watch);
         startPolling();   // the poll notices when events go stale
+    }
+
+    /**
+     * Each run left to events that has had no job event of its own for {@link #SILENT_RUN_MILLIS} is followed by
+     * polling again until one v2 status read succeeds: its own events may have stopped (a lost terminal event) while
+     * other runs' events keep the feed fresh.
+     */
+    private void readSilentRuns() {
+        long now = nanoClock.getAsLong();
+        long silent = TimeUnit.MILLISECONDS.toNanos(SILENT_RUN_MILLIS);
+        for (Watch watch : new ArrayList<>(leftToEvents.values())) {
+            if (now - watch.lastHeardNanos > silent && leftToEvents.remove(watch.deliverKey, watch)) {
+                watch.mustRead = true;
+                watch.consecutiveFailures = 0;
+                watched.putIfAbsent(watch.deliverKey, watch);
+                lg.info("run control: no job event for simulation " + watch.queryKey + " in " + SILENT_RUN_MILLIS / 1000
+                        + " s; reading its status over v2");
+            }
+        }
     }
 
     /** Where polled statuses go (the job manager). */
@@ -348,7 +408,9 @@ public class SimulationControllerV2Facade implements SimulationController {
         }
         SimulationStatus status = mapped.status();
         if (status != null && status.isActive()) {
-            follow(new Watch(key, key, run.jobCount(), signature(status)));
+            Watch watch = new Watch(key, key, run.jobCount(), signature(status));
+            watch.lastStatus = status;
+            follow(watch);
             if (run.stopRequested()) {
                 return SimulationStatus.newStopRequest(status);
             }
@@ -385,19 +447,42 @@ public class SimulationControllerV2Facade implements SimulationController {
             if (typeOf(problemOf(e)) == ProblemType.NOT_FOUND) {
                 return null;
             }
+            followFailedRead(simulationKey);
             throw statusRefused(e);
         }
         return followRead(dataKey(runStatus, simulationKey), simulationKey, runStatus);
     }
 
-    /** One #4 read per key, in order; an entry is null for a simulation that never ran or cannot be seen. */
+    /**
+     * One #4 read per key, in order; an entry is null for a simulation that never ran or cannot be seen. A key whose
+     * read fails does not stop the others: its entry is {@link SimulationStatus#newStatusUnavailable status
+     * unavailable} (identified by its key), and it is followed until v2 answers.
+     */
     @Override
     public SimulationStatus[] getSimulationStatus(KeyValue[] simKeys) throws DataAccessException, RemoteProxyException {
         SimulationStatus[] statuses = new SimulationStatus[simKeys.length];
         for (int i = 0; i < simKeys.length; i++) {
-            statuses[i] = getSimulationStatus(simKeys[i]);
+            try {
+                statuses[i] = getSimulationStatus(simKeys[i]);
+            } catch (DataAccessException e) {
+                statuses[i] = SimulationStatus.newStatusUnavailable(simKeys[i], null, e.getMessage());
+            }
         }
         return statuses;
+    }
+
+    /**
+     * A status read failed (no answer, a server error, a refused sign-in): follow the simulation, so that once v2
+     * answers its status is delivered, replacing the "status unavailable" the windows show meanwhile.
+     */
+    private void followFailedRead(KeyValue key) {
+        if (closed || watched.containsKey(key)) {
+            return;
+        }
+        Watch watch = new Watch(key, key, 0, UNAVAILABLE_SIGNATURE);
+        watch.mustRead = true;
+        watch.consecutiveFailures = 1;
+        follow(watch);
     }
 
     @Override
@@ -544,6 +629,7 @@ public class SimulationControllerV2Facade implements SimulationController {
         if (status != null && status.isActive() && !watched.containsKey(deliverKey)) {
             Watch w = new Watch(deliverKey, queryKey, 0, signature(status));
             w.lastJobSignatures = jobSignatures(status);
+            w.lastStatus = status;
             follow(w);
         }
         return status;
@@ -588,6 +674,16 @@ public class SimulationControllerV2Facade implements SimulationController {
         volatile Map<Integer, String> lastJobSignatures = new HashMap<>();
         volatile boolean lastFailed;
         volatile int consecutiveFailures;
+        /** The last status delivered or read: the "last known" an unavailable status shows. */
+        volatile SimulationStatus lastStatus;
+        /** True while its polls keep failing: it is shown as unavailable and polled every RETRY_INTERVAL_MILLIS. */
+        volatile boolean retrying;
+        /** Not polled before this time (monotonic clock), while retrying. */
+        volatile long nextPollNanos;
+        /** When it last had a job event of its own, or was left to events (monotonic clock). */
+        volatile long lastHeardNanos;
+        /** Polled until one v2 status read succeeds, even while job events arrive (a silent run, a failed read). */
+        volatile boolean mustRead;
 
         Watch(KeyValue deliverKey, KeyValue queryKey, int jobCount, String lastSignature) {
             this.deliverKey = deliverKey;
@@ -599,6 +695,7 @@ public class SimulationControllerV2Facade implements SimulationController {
 
     private static final String START_REQUESTED_SIGNATURE = "start-requested";
     private static final String UNREADABLE_SIGNATURE = "unreadable";
+    private static final String UNAVAILABLE_SIGNATURE = "unavailable";
 
     /** The simulations followed now, by the key their status is cached under (tests). */
     Map<KeyValue, Watch> watched() {
@@ -609,7 +706,7 @@ public class SimulationControllerV2Facade implements SimulationController {
         if (closed) {
             return;
         }
-        if (isEventsDelivered() && watch.requestId == null) {
+        if (isEventsDelivered() && watch.requestId == null && !watch.mustRead) {
             leaveToEvents(watch);   // v2 events carry this run's changes while they arrive
             return;
         }
@@ -647,10 +744,16 @@ public class SimulationControllerV2Facade implements SimulationController {
         try {
             if (!isEventsDelivered()) {
                 resumeDroppedWatches();
+            } else {
+                readSilentRuns();
             }
+            long now = nanoClock.getAsLong();
             for (Watch watch : watched.values()) {
                 if (closed) {
                     return;
+                }
+                if (watch.retrying && now - watch.nextPollNanos < 0) {
+                    continue;   // its polls keep failing: asked again every RETRY_INTERVAL_MILLIS
                 }
                 try {
                     poll(watch);
@@ -665,20 +768,47 @@ public class SimulationControllerV2Facade implements SimulationController {
 
     private void pollFailed(Watch watch, Throwable t) {
         if (t instanceof ApiException e && (e.getCode() == 404 || e.getCode() == 403)) {
-            // the simulation is gone or no longer readable: asking again will not change that
+            // the simulation is gone or no longer readable: asking again will not change that. Its last status may
+            // be "running", so it is shown as unavailable, not left as it was
             watched.remove(watch.deliverKey, watch);
+            showUnavailable(watch, "HTTP " + e.getCode() + ": " + (e.getCode() == 404 ? "not found" : "not allowed"));
             lg.info("run control: no longer following simulation " + watch.queryKey + " (HTTP " + e.getCode() + ")");
             return;
         }
         countFailure(watch, t);
     }
 
+    /** Tells the windows the simulation's status is unavailable, keeping its last known status in the details. */
+    private void showUnavailable(Watch watch, String reason) {
+        if (UNAVAILABLE_SIGNATURE.equals(watch.lastSignature)) {
+            return;   // shown already
+        }
+        watch.lastSignature = UNAVAILABLE_SIGNATURE;
+        watch.lastJobSignatures = new HashMap<>();
+        watch.lastFailed = false;
+        deliver(watch.deliverKey, SimulationStatus.newStatusUnavailable(watch.deliverKey, watch.lastStatus, reason), false, false, 0);
+    }
+
+    /** A poll of the watch succeeded: it is polled at the usual interval again. */
+    private void answered(Watch watch) {
+        watch.consecutiveFailures = 0;
+        if (watch.retrying) {
+            watch.retrying = false;
+            lg.info("run control: simulation " + watch.queryKey + " can be read again; polling it as before");
+        }
+    }
+
     private void countFailure(Watch watch, Throwable t) {
         int failures = ++watch.consecutiveFailures;
         if (failures >= MAX_CONSECUTIVE_FAILURES) {
-            watched.remove(watch.deliverKey, watch);
-            lg.warn("run control: no longer following simulation " + watch.queryKey + " after " + failures
-                    + " failed polls in a row", t);
+            // never silently "running": shown as unavailable, and asked again at a slower pace until v2 answers
+            watch.nextPollNanos = nanoClock.getAsLong() + TimeUnit.MILLISECONDS.toNanos(RETRY_INTERVAL_MILLIS);
+            if (!watch.retrying) {
+                watch.retrying = true;
+                lg.warn("run control: simulation " + watch.queryKey + " could not be read " + failures + " times in a row;"
+                        + " showing its status as unavailable and asking again every " + RETRY_INTERVAL_MILLIS / 1000 + " s", t);
+            }
+            showUnavailable(watch, t == null ? "a status this client cannot read" : describe(t));
         } else if (pollFailureLogged.compareAndSet(false, true)) {
             lg.warn("run control: polling simulation " + watch.queryKey + " failed; trying again", t);
         } else if (lg.isDebugEnabled()) {
@@ -687,16 +817,16 @@ public class SimulationControllerV2Facade implements SimulationController {
     }
 
     private void poll(Watch watch) throws ApiException {
-        if (isEventsDelivered() && watch.requestId == null && watch.minRunId == null) {
+        if (isEventsDelivered() && watch.requestId == null && watch.minRunId == null && !watch.mustRead) {
             leaveToEvents(watch);   // followed before events arrived: events carry it from now on
             return;
         }
         String requestId = watch.requestId;
         if (requestId != null) {
             SimulationRunRequest request = v2.getSimulationRunRequest(watch.queryKey.toString(), requestId);
+            answered(watch);
             switch (request.state()) {
                 case PENDING:
-                    watch.consecutiveFailures = 0;
                     return;
                 case ACCEPTED:
                     watch.minRunId = parseRunId(request.runId());
@@ -720,18 +850,20 @@ public class SimulationControllerV2Facade implements SimulationController {
         if (minRunId != null) {
             Integer latest = runStatus == null || runStatus.latestRun() == null ? null : parseRunId(runStatus.latestRun().runId());
             if (latest == null || latest < minRunId) {
-                watch.consecutiveFailures = 0;
+                answered(watch);
                 return; // the started run is not visible yet: never show an earlier run's end as this start's (§4.2)
             }
         }
         Mapped mapped = map(runStatus);
         if (!mapped.readable()) {
-            // not terminal as far as this client knows: keep following, a bounded number of times
+            // not terminal as far as this client knows: keep following; after a while, shown as unavailable
             countFailure(watch, null);
             return;
         }
-        watch.consecutiveFailures = 0;
+        answered(watch);
+        watch.mustRead = false;
         SimulationStatus status = mapped.status();
+        watch.lastStatus = status;
         String signature = signature(status);
         if (!signature.equals(watch.lastSignature)) {
             Map<Integer, String> jobs = jobSignatures(status);
@@ -813,6 +945,14 @@ public class SimulationControllerV2Facade implements SimulationController {
     }
 
     // ------------------------------------------------------------------ problems
+
+    /** What went wrong, for an unavailable status's details. */
+    private static String describe(Throwable t) {
+        if (t instanceof ApiException e) {
+            return problemText(e, problemOf(e));
+        }
+        return t.getClass().getSimpleName() + (t.getMessage() == null ? "" : ": " + t.getMessage());
+    }
 
     /** A transport failure, a timeout or a server error: the call may or may not have taken effect. */
     private static boolean isAmbiguous(ApiException e) {

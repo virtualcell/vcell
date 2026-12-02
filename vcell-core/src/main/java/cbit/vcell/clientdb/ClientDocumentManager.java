@@ -1938,7 +1938,8 @@ private boolean isChangedVersion(Version v) {
 /**
  * Preloads the statuses of a document's simulations from the document's run-status view when the simulation
  * controller has one (/api/v2, docs/api-v2-run-control-design.md §4.1 point 5: one request per document), and
- * by key otherwise (RPC), as {@link #preloadSimulationStatus(KeyValue[])} always did.
+ * by key otherwise (a controller without a view, or a view that could not be read), as
+ * {@link #preloadSimulationStatus(KeyValue[])} always did.
  * <p>
  * The view lists each simulation under its own key and answers the server's status for it, with the key whose runs
  * it describes ({@code dataSimulationId}, §2.9): for a never-started child, its parent's. Each status is cached under
@@ -1973,7 +1974,8 @@ void preloadDocumentSimulationStatus(boolean bBioModel, KeyValue documentKey, Si
 		lg.warn("reading the run status of document " + documentKey + " failed; reading by simulation", e);
 	}
 	if (view == null){
-		// no view (RPC) or a failed read: by key, exactly as before
+		// a controller with no document view (not the desktop's v2 facade), or a view that could not be read: by key,
+		// which the v2 facade also reads over v2 (#4); a key it cannot read is not cached and is followed until it can
 		preloadSimulationStatus(simKeys);
 		return;
 	}
@@ -2052,11 +2054,21 @@ private void preloadSimulationStatus(KeyValue[] simKeys) {
 			}
 			for (int i = 0; i < simKeys.length; i++){
 				SimulationStatus simulationStatus = null;
+				boolean unavailable = false;
 				for (int j = 0; simulationStatusArray!=null && j < simulationStatusArray.length; j++){
-					// these are server-supplied statuses, jobStatus array is not null
-					if (simulationStatusArray[j] != null && simulationStatusArray[j].getVCSimulationIdentifier().getSimulationKey().equals(simKeys[i])){
-						simulationStatus = simulationStatusArray[j];
+					// server-supplied statuses carry their simulation; an unavailable one (its read failed) carries its key
+					VCSimulationIdentifier statusId = simulationStatusArray[j] == null ? null : simulationStatusArray[j].getVCSimulationIdentifier();
+					if (statusId != null && statusId.getSimulationKey().equals(simKeys[i])){
+						if (simulationStatusArray[j].isStatusUnavailable()){
+							unavailable = true;
+						}else{
+							simulationStatus = simulationStatusArray[j];
+						}
 					}
+				}
+				if (unavailable){
+					// not cached: the next look at it reads it again, and the controller follows it until it can be read
+					continue;
 				}
 				cacheReadStatus(simKeys[i], simulationStatus, cachedBeforeRead.contains(simKeys[i]));
 			}

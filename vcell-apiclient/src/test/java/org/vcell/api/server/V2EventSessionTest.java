@@ -250,6 +250,25 @@ public class V2EventSessionTest {
         assertTrue(facade.isEventsDelivered());
     }
 
+    /** Review of #2390, 1b: the facade is told which simulations had job events, so freshness is kept per simulation. */
+    @Test
+    public void theFacadeIsToldWhichSimulationsHadJobEvents() {
+        List<List<KeyValue>> heard = new ArrayList<>();
+        SimulationControllerV2Facade recording = new SimulationControllerV2Facade(NO_RPC, v2, 0) {
+            @Override
+            public void jobEventsReceived(java.util.Collection<KeyValue> simulationKeys) {
+                heard.add(List.copyOf(simulationKeys));
+                super.jobEventsReceived(simulationKeys);
+            }
+        };
+        v2.pages.add(new EventPage(List.of(), "head", false));
+        session.poll(recording, OWNER);
+        v2.pages.add(new EventPage(List.of(v2JobEvent("101"), v2JobEvent("102")), "c1", false));
+        session.poll(recording, OWNER);
+        assertEquals(List.of(List.of(new KeyValue("1001"), new KeyValue("1001"))), heard, "the job events' simulation");
+        assertTrue(recording.isEventsDelivered());
+    }
+
     @Test
     public void aFailedPollNeverThrowsAndTurnsPollingBackOn() {
         v2.pages.add(new EventPage(List.of(), "head", false));
