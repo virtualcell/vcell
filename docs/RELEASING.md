@@ -233,9 +233,37 @@ installed against an older server would call v2 endpoints that server does not h
 **Order and rollback** (decided 2026-12-03 by the lead architect, decision B). A release's installers are published
 only after its server rollout on that site is verified (the dev smoke test). A server is never rolled back past a
 release whose desktop is already published; roll forward instead. A site's v2 configuration (ingress route, OIDC
-`service` type, `vcell.api.areas`, `VCELL_API_DATA_ANONYMOUS`, the cursor key) is part of the release. Once the version
-endpoint is built (plan D-16, decision C), a desktop also refuses to connect to a server older than itself, using
-`GET /api/v2/version`.
+`service` type, `vcell.api.areas`, `VCELL_API_DATA_ANONYMOUS`, the cursor key) is part of the release. A desktop also refuses to connect to a server
+older than itself (a lower MAJOR.MINOR.PATCH), using `GET /api/v2/version` (plan D-16, decision C; built #PRNUM): it
+shows "The VCell server hasn't been updated to this version yet" and works offline. A server without that endpoint
+(older than the endpoint) is refused the same way. So publishing installers before their server is rolled out locks
+the new desktops out of that site until it is.
+
+**The minimum client version** (plan D-16, decision C). Each site's vcell-rest has three settings, in vcell-fluxcd
+`kustomize/config/<site>/rest.env`, one line each, no quotes:
+
+```
+VCELL_CLIENT_MINIMUM_VERSION=Rel_Version_8.3.7_build_01
+VCELL_CLIENT_CURRENT_VERSION=
+VCELL_CLIENT_DOWNLOAD_URL=https://vcell.org
+```
+
+- `VCELL_CLIENT_MINIMUM_VERSION`: the oldest desktop the site accepts, as a VCell version (`Rel_Version_8.3.7_build_01`)
+  or four dotted numbers (`8.3.7.01`), compared by MAJOR.MINOR.PATCH.BUILD. Unset: no minimum. A desktop below it does
+  not connect ("You must update VCell to continue", with the download URL), and a running one is disconnected at its
+  next `/api/v2` request, which gets `426 client-too-old`. Offline work goes on.
+- `VCELL_CLIENT_CURRENT_VERSION`: leave unset, so it is the server's own version (lockstep). Desktops between the
+  minimum and it get the non-blocking "newer version available" notice.
+- `VCELL_CLIENT_DOWNLOAD_URL`: unset means `https://vcell.org`.
+- A value that is not a VCell version is logged at `WARN` by vcell-rest at startup and ignored (no minimum). Check
+  `GET /api/v2/version` after the rollout: it shows the values in force.
+
+**Raising the minimum** is a per-release decision, made with the release: raise it to the first build of the release
+when the release needs every desktop on it (a change of a v2 contract the older desktops use, or a serialization pin),
+and leave it otherwise, so desktops of the previous release keep working with the notice. Raise it in the same
+vcell-fluxcd change as the server rollout, never before the installers are published (decision B's order): a desktop
+refused before its replacement can be downloaded has nowhere to go. Only `vcell-desktop` clients are refused; pyvcell
+and other clients are not affected.
 
 When a new build is tagged (`MAJOR.MINOR.PATCH.BUILD`), the release
 manager performs the following steps. All steps happen in the `vcell`
@@ -304,9 +332,10 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
 9. **vcell-rest availability on prod:** at least 2 replicas and the `RollingUpdate` strategy for rest (prod runs one
    replica with `Recreate`), with the cursor-key check of step 4 above. The desktop has no fallback (plan D-25), so a
    vcell-rest outage is a desktop outage (plan §9; decision D, 2026-12-03).
-10. **Built: the version endpoint and forced update** (plan D-16, decision C, 2026-12-03): `GET /api/v2/version`, the
-    desktop's forced-update check and its refusal of an older server, and the server's `426 client-too-old` filter;
-    prod's minimum client version set.
+10. **The version endpoint and forced update** (plan D-16, decision C, 2026-12-03): `GET /api/v2/version`, the
+    desktop's forced-update check and its refusal of an older server, and the server's `426 client-too-old` filter
+    are built (#PRNUM). What remains is prod's settings: `VCELL_CLIENT_MINIMUM_VERSION` in prod's `rest.env` (the
+    master-line release's first build, or unset), per "The minimum client version" above.
 11. **Built: anonymous-access steps 3–6** ([`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md)
     §7; decision E, 2026-12-03), so no released master-line desktop uses the guest token or RPC.
 12. **The 8.1 cutover** below ("Moving prod to the master line").
@@ -329,7 +358,8 @@ server must end in one short message, not a wall of exception text. The mechanis
   VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE=This version of VCell is no longer supported. Please download the current version from https://vcell.org.
   ```
 
-- **What an 8.1 user sees:** first the existing version-mismatch warning (from `/api/v0/swversion`, which stays),
+- **What an 8.1 user sees:** first the existing version-mismatch warning (from `/api/v0/swversion`, which stays for
+  them; master-line desktops read `GET /api/v2/version` instead),
   then an error dialog reading "Server connection failed:" followed by the message, with no stack trace. The
   desktop stays disconnected. The link in that dialog can't be clicked, so keep the URL short enough to type.
 - **Each refusal** writes one INFO line from `LegacyClientRefusal` ("refused legacy desktop login", with a running
