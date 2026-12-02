@@ -1098,6 +1098,37 @@ public class FieldReaderTest {
         }
     }
 
+    /**
+     * Review of #2394, 4: at the deployed limits (256 MB in flight, 2^24 values), a read of a field of unknown size
+     * reserves at most a quarter of the budget before the read, so it still fits while other reads hold half of it
+     * (reserving the whole upper bound, about 155 MB, refused it with 503); then it is resized to the size read.
+     */
+    @Test
+    public void aFieldOfUnknownSizeFitsBesideOtherReadsAtTheDeployedLimits() throws Exception {
+        long budget = 256L << 20;
+        for (String[] f : List.of(MOVING_BOUNDARY, CHOMBO)) {
+            Rig r = new Rig(f, budget, 64L << 20, 1L << 24, 100_000, ArrowStream.DEFAULT_BATCH_VALUES,
+                    Duration.ofSeconds(30), Duration.ofMinutes(5));
+            CartesianMesh mesh = r.storage.mesh(r.id());
+            for (DatasetVariable v : fieldVariables(r.info(), false)) {
+                if (FieldReader.expectedValues(mesh, v.kind()) >= 0) {
+                    continue;
+                }
+                ByteReservations.Reservation others = r.reservations.open("other reads");
+                others.resize(budget / 2);
+                try (FieldRead read = r.read(v.name(), 0, null, Form.ARROW)) {
+                    int n = read.size();
+                    assertEquals(heap(n) + FieldReader.arrowBatchBytes(n, ArrowStream.DEFAULT_BATCH_VALUES),
+                            read.reservedBytes(), "resized to the size read");
+                } finally {
+                    others.close();
+                }
+                return;
+            }
+        }
+        throw new AssertionError("no fixture has a field of a size not known before the read");
+    }
+
     // ------------------------------------------------------------------ the shared mesh (row 3 (a))
 
     private static final String[] MESH_FIELDS = {"size", "meshRegionInfo", "membraneElements", "subdomainInfo"};
