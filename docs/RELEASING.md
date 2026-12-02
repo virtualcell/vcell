@@ -230,6 +230,13 @@ are built (clientgen) in the same CD run as its server, and the two ship in lock
 load-bearing: the desktop has no RPC fallback and no capability check for `/api/v2` (plan D-25), so a desktop
 installed against an older server would call v2 endpoints that server does not have, and fail.
 
+**Order and rollback** (decided 2026-12-03 by the lead architect, decision B). A release's installers are published
+only after its server rollout on that site is verified (the dev smoke test). A server is never rolled back past a
+release whose desktop is already published; roll forward instead. A site's v2 configuration (ingress route, OIDC
+`service` type, `vcell.api.areas`, `VCELL_API_DATA_ANONYMOUS`, the cursor key) is part of the release. Once the version
+endpoint is built (plan D-16, decision C), a desktop also refuses to connect to a server older than itself, using
+`GET /api/v2/version`.
+
 When a new build is tagged (`MAJOR.MINOR.PATCH.BUILD`), the release
 manager performs the following steps. All steps happen in the `vcell`
 repo unless otherwise noted.
@@ -266,11 +273,12 @@ repo unless otherwise noted.
 
 6. **vcell.org transcription** — see below.
 
-## Before the first prod release that serves `/api/v2`
+## Before the first prod release from the master line
 
-Prod does not serve `/api/v2` yet. The first prod release that does (R2 at the earliest, plan
-[`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5.1) needs these done first, each with
-the lead architect's permission for prod (§5.1 rule 1):
+Prod does not serve `/api/v2` yet. The master-line release (the next prod release after R1, if any; plan
+[`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5.1, decision A of 2026-12-03) is the first that
+does. It carries every desktop v2 switch on master (Phases 2, 4, 5 and any built Phase 3 group), and needs these done
+first, each with the lead architect's permission for prod (§5.1 rule 1):
 
 1. **The `/api/v2/` ingress route** in prod's vcell-fluxcd overlay (dev and stage have it from vcell-fluxcd
    #71).
@@ -293,11 +301,20 @@ the lead architect's permission for prod (§5.1 rule 1):
 8. **`QUARKUS_OIDC_APPLICATION_TYPE=service` in prod's `rest.env`** (prod runs `hybrid`), so an anonymous request to
    an authenticated `/api/v2` endpoint gets `401`, not a `302` redirect. Dev switched in vcell-fluxcd #74
    (2026-12-02); see [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) AA-9.
+9. **vcell-rest availability on prod:** at least 2 replicas and the `RollingUpdate` strategy for rest (prod runs one
+   replica with `Recreate`), with the cursor-key check of step 4 above. The desktop has no fallback (plan D-25), so a
+   vcell-rest outage is a desktop outage (plan §9; decision D, 2026-12-03).
+10. **Built: the version endpoint and forced update** (plan D-16, decision C, 2026-12-03): `GET /api/v2/version`, the
+    desktop's forced-update check and its refusal of an older server, and the server's `426 client-too-old` filter;
+    prod's minimum client version set.
+11. **Built: anonymous-access steps 3–6** ([`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md)
+    §7; decision E, 2026-12-03), so no released master-line desktop uses the guest token or RPC.
+12. **The 8.1 cutover** below ("Moving prod to the master line").
 
 ## Moving prod to the master line: retiring 8.1 desktops
 
 When prod moves from the 8.1 line to the master line, installed 8.1 desktops must update at once (decision C,
-2026-12-02, in [`api-v2-migration-manifest.md`](api-v2-migration-manifest.md)). An 8.1 login against a master-line
+2026-12-02, recorded in plan D-16 of [`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md)). An 8.1 login against a master-line
 server must end in one short message, not a wall of exception text. The mechanism is a vcell-api (v0) site setting:
 
 - **`VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE`** (property `vcell.legacy.client.refusal.message`). When set and not
@@ -340,7 +357,7 @@ Steps, each for prod with the lead architect's permission (plan §5.1 rule 1):
 
 1. **Advance notice.** Email (with the date and the download link), the broadcast, and the alert page, as in the
    table above. Clear the broadcast and take the alert page down after the cutover.
-2. **At the cutover**, with the first master-line prod release: set `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` in prod's
+2. **At the cutover**, with the master-line release: set `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` in prod's
    `api.env` in the same change, with the recommended text above.
 3. **Afterwards**, count the refusals in the logs to see how many 8.1 installs are still trying to log in.
 

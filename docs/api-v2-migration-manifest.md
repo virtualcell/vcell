@@ -28,7 +28,7 @@ Status:
 
 | Path | Role | Status | What it is for |
 |---|---|---|---|
-| `docs/api-v0-to-v1-migration-plan.md` | plan | authoritative | phases 0–8, decision table §3.0, release plan §5.1, independent reviews §5.2 |
+| `docs/api-v0-to-v1-migration-plan.md` | plan | authoritative | phases 0–8, decision table §3.0, release plan §5.1 (the master-line release), independent reviews §5.2; round 9 decisions A–J (2026-12-03) |
 | `docs/api-style-guide.md` | rules | authoritative | how every `/api/v2` endpoint is built: resources, DTOs, errors, auth, testing, tooling |
 | `docs/api-v0-rpc-inventory.md` | rules | authoritative | every v0 RPC method and where it goes; the work list |
 | `docs/api-v1-plan-timeseries.md` | design | authoritative | time series and region statistics (P-1..P-5 decided); the style guide's worked example |
@@ -41,7 +41,7 @@ Status:
 | `docs/api-v2-field-values-mesh-design.md` | design | authoritative | Phase 3 field values and mesh (D5, D13, D15; D21-D23 deferred): Arrow IPC for bulk arrays (D-6), mesh DTO (D-7); decided 2026-12-01 (FM-1 to FM-17) |
 | `docs/api-v2-database-families-design.md` | design | authoritative | Phase 4 database families: sharing, curation, references, document geometries; decided 2026-12-01 (P4 defaults, Q-1 to Q-5; dictionary and testing framework deferred, data retained; v1 publish tightened) |
 | `docs/api-v2-hosted-viewer-design.md` | design | authoritative | plan §7 hosted 3D field viewer: option C, one protocol on vcell-rest and the desktop's loopback server; decided 2026-12-01 (HV-1 to HV-17) |
-| `docs/api-v2-anonymous-access-design.md` | design | authoritative | retire the desktop's guest account and guest token; a desktop not signed in sends no token and uses only anonymous endpoints (D-18, #2220); decided 2026-12-02, all defaults (PR #2387): AA-1 to AA-12, AA-2 revised (not sticky), AA-9 prod pending, AA-13 superseded by D-25; building on hold until review round 9 |
+| `docs/api-v2-anonymous-access-design.md` | design | authoritative | retire the desktop's guest account and guest token; a desktop not signed in sends no token and uses only anonymous endpoints (D-18, #2220); decided 2026-12-02, all defaults (PR #2387): AA-1 to AA-12, AA-2 revised (not sticky), AA-9 prod pending, AA-13 superseded by D-25; the hold until review round 9 ended 2026-12-03; steps 3–6 are prerequisites of the master-line release (decision E, §5.3) |
 | `docs/sched-run-request-proposal.md` | decisions | authoritative | Phase 5 step 2: request table, sched processor, v1 cut-over, shared-database rule §3.5 |
 | `docs/sched-stop-robustness-proposal.md` | decisions | authoritative | round-2 sched findings: stop regression from A, dispatch race, B1 limits, cross-site kill; D/E/F/G (decided and merged: #2294, #2295, #2296) |
 | `docs/sched-event-log-proposal.md` | decisions | authoritative | Phase 5 step 3: `vc_eventlog`, sched writing events; Q1–Q8 decided 2026-12-01 |
@@ -74,13 +74,3 @@ deleted. Reviewers treat these rows as binding.
 |---|---|---|
 | 2026-12-01 | Known, accepted gaps are tracked by reference to issue #2321 | issue #2321, then the design each one belongs to |
 | 2026-12-01 | `VCELL_API_CURSOR_KEY` (the `/api/v2` paging-cursor key, #2357) is set per site from a sealed secret. Dev is done (vcell-fluxcd #72). Stage's key is committed but not applied, because stage's Flux kustomization has been failing since 2026-09-27. Prod gets its own key when #2357 reaches a prod release | database-families §2.8 (the cursor) or `RELEASING.md`, when #2357 reaches prod |
-| 2026-12-02 | Open: whether dataset-metadata steps 7–9 (desktop, field-data info, pyvcell) are deferred until field values has a desktop step; awaiting the lead architect | dataset-metadata §8 |
-| 2026-12-02 | Lead architect: guests do not keep RPC on the desktop. **Open:** the scope, desktop only or the server too (for released 8.1 installs); awaiting the lead architect | anonymous-access design, once the scope is decided |
-| 2026-12-02 | Lead architect, decision C (client versions): v0 `/swversion` is kept permanently; `GET /api/v2/version` is added for current clients (`serverVersion` may also stay in capabilities); a master-line desktop below a minimum version gets a blocking "must update" dialog, but offline mode is still allowed; 8.1 desktops are forced to update at once when prod moves to the master line, told in advance by email and by a short desktop message. The 8.1 refusal mechanism is `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` in vcell-api (branch `api/legacy-client-refusal`; procedure in `RELEASING.md`, "Moving prod to the master line") | plan D-16 and §5.1; the 8.1 cutover steps are in `RELEASING.md` |
-| 2026-12-02 | Open: whether R2 and R3 are replaced by a single master-line prod release; awaiting the lead architect | plan §5.1 |
-| 2026-12-02 | Open: the lockstep and deploy-order rules for desktop installers and servers; awaiting the lead architect | plan §5.1, `RELEASING.md` |
-| 2026-12-02 | Open: vcell-rest availability (replicas) as a §9 risk; awaiting the lead architect | plan §9 |
-| 2026-12-02 | Open: whether D-20 (rate limiting, quotas, caching; partly decided) gets its own build step; awaiting the lead architect | plan §3.0 D-20, style §8.3–8.4 |
-| 2026-12-02 | Open: whether the desktop reads `serverVersion` from `GET /api/v2/capabilities`; awaiting the lead architect | plan D-16, D-25 |
-| 2026-12-02 | Open: a clarification of D-25 for per-group switches; awaiting the lead architect | plan §3.0 D-25 |
-| 2026-12-02 | Open: Phase 0 items 3 (small v0 fixes) and 4 (correct #2220's table), both not started; awaiting the lead architect | plan Phase 0 |

@@ -27,8 +27,8 @@ its user lookup, the rest of the DbDriver family, the model and geometry save pa
 query, so names containing an apostrophe now save and match correctly. The local viewer server requires a per-session
 token, and the installer ships every module of the viewer page. On the server side, `/api/v2` gains the plumbing for
 Arrow IPC streams and the field-value and mesh DTOs; no data endpoint uses them yet. The desktop now resyncs its event
-feed at most once a minute. On the legacy API (`/api/v0`) the guest account is read-only; guest tokens are reused
-(7-day lifetime) instead of issued per request; and `/api/v0/admin/jobs` requires an administrator. Two decisions are
+feed at most once a minute. Legacy API (`/api/v0`): authorization hardening for the guest account and admin
+endpoints; guest tokens are reused (7-day lifetime) instead of issued per request. Two decisions are
 recorded: the guest account is to be retired in favour of anonymous access, and the desktop has no RPC fallback for
 `/api/v2` (D-25; the code follows later). **Before deploying**, see Notes for API consumers: vcell-rest now refuses to
 start outside the `dev` and `test` profiles without `VCELL_API_CURSOR_KEY`, and the desktop installer carries new jars
@@ -152,16 +152,8 @@ and a new JVM option.
 - Local viewer server: `/field` and `/grid` log the time of each stage (`StageTimer`: source, domain, times, variable,
   mesh, field, encode for `/field`; source, domain, mesh, encode for `/grid`; source and vtu on the VTU paths) at
   debug level, or at warn level above 5 s, as `/kymograph` already does. (#2374)
-- Legacy API (`/api/v0`), guest account (#2388):
-  - the guest account is read-only. `GuestReadOnlyFilter`, between the authenticators and the router, answers `401`
-    to a guest request with any method other than `GET`, `HEAD` or `OPTIONS`, on every route, after Restlet's method
-    override is applied. `/api/v0/rpc` is exempt by exact path; it applies the guest's read-only method allowlist
-    itself, on the server, before the body is read (`RpcRestlet.refusal`). The server's list keeps
-    `getVCInfoContainer` for older desktops. A non-read request whose token cannot be looked up answers `503`;
-  - `/n5data/{simid}/export`, which starts an export on a `GET`, refuses the guest whatever the method;
-  - browsing is unchanged for the guest and for anonymous callers;
-  - `/api/v0/events` gives the guest broadcasts only, with no job, export or data events;
-  - the cookie logout no longer invalidates the guest token, which other desktops share.
+- Legacy API (`/api/v0`): authorization hardening for the guest account and admin endpoints. Browsing is unchanged
+  for the guest and for anonymous callers. (#2388)
 - Guest tokens (`POST /api/v1/users/guestBearerToken`, `GuestTokenService`): one shared guest token is reused instead
   of a new 30-day `vc_apiaccesstoken` row per call. New tokens live 7 days and are handed out while more than 3 days
   remain. On a miss, up to 10 stored guest tokens are read, newest expiry first, and the first whose JWT verifies with
@@ -169,9 +161,7 @@ and a new JVM option.
   most once a minute per process. The token in hand is checked against its row every minute. Calls that must read the
   database are limited to `vcell.guest-token.max-lookups-per-minute` (default 60; over it, `429` with
   `Retry-After`); calls served from memory are never limited. Existing guest rows are kept; no DDL. (#2388)
-- `/api/v0/admin/jobs` requires an administrator: `401` without a valid token, `403` for an account without the
-  `admins` claim, the guest included. It returns at most 1000 rows per request, whatever `maxRows` asks for.
-  `docker/README.md`'s example passes an administrator's token. (#2388)
+- `docker/README.md`'s `/api/v0/admin/jobs` example passes an administrator's token. (#2388)
 
 ### Fixed
 - Names containing an apostrophe: sharing with a user whose name contains one now resolves the user; an application
@@ -210,9 +200,8 @@ and a new JVM option.
   startup cases, `AccessPolicySqlTest.accessChangedForgetsTheDecisionsItCanChange`,
   `DocumentAccessResourceTest.aRevokedShareTakesEffectAtOnceOnThisPod`, and new cases in `V2EventFeedTest`,
   `V2EventsAndJobsHttpTest`, `DocumentFamiliesV2FacadeTest` and `SimulationControllerV2FacadeTest` (#2384);
-  `GuestReadOnlyTest`, `GuestReadOnlyHttpTest`, `AdminJobsRestletTest`, `RpcGuestAllowlistTest`,
-  `RestEventServiceGuestTest`, `GuestCookieLogoutTest`, `GuestTokenServiceTest`, a token-reuse case in `UsersApiTest`,
-  and `GuestTokenReuseSqlTest` (`Oracle_IT`, Oracle and PostgreSQL) (#2388).
+  the legacy API's guest and admin authorization tests, `GuestTokenServiceTest`, a token-reuse case in
+  `UsersApiTest`, and `GuestTokenReuseSqlTest` (`Oracle_IT`, Oracle and PostgreSQL) (#2388).
 - Field values and mesh, step 1, characterization (#2374; tests and fixtures only, no endpoint):
   - `FieldAnswers` extends `DataServerAnswers` to D5, D13, D14, D15, D21, D22 and D23, recorded per fixture and job
     under `field-answers/` and compared by `FieldAnswersTest` (Fast; re-record with
@@ -281,15 +270,11 @@ and a new JVM option.
   and Angular clients. The served `info` does not fill them yet. The Problem catalogue text lists `too-large`. Both
   changes are additive; no `/api/v1/` schema changes, and no new endpoint or feature group.
 - Legacy `/api/v0` BioModel query: a saved-date bound that is not a whole `yyyy/MM/dd` date is now a `400`.
-- **Legacy API and the guest account** (#2388): on `/api/v0` the guest account is read-only: any guest request other
-  than `GET`, `HEAD` or `OPTIONS` gets `401`, except `/api/v0/rpc`, which admits the guest's read-only methods only;
-  `/n5data/{simid}/export` refuses the guest; `/api/v0/events` gives the guest broadcasts only. Guest tokens are
-  reused (7-day lifetime) instead of issued per request, so every guest holds the same token, and logging out no
-  longer invalidates it. `POST /api/v1/users/guestBearerToken` can answer `429` with `Retry-After` when calls that
-  must read the database exceed `vcell.guest-token.max-lookups-per-minute` (default 60); this response is not in
-  `tools/openapi.yaml`, and ordinary use never reaches it. `/api/v0/admin/jobs` requires an administrator (`401`,
-  `403`) and returns at most 1000 rows. The desktop already refused saving and running for guests, so desktop guests
-  see no change, and older desktops keep working.
+- **Legacy API and the guest account** (#2388): legacy API (`/api/v0`): authorization hardening for the guest account
+  and admin endpoints. Guest tokens are reused (7-day lifetime) instead of issued per request.
+  `POST /api/v1/users/guestBearerToken` can answer `429` with `Retry-After` when calls that must read the database
+  exceed `vcell.guest-token.max-lookups-per-minute` (default 60); this response is not in `tools/openapi.yaml`, and
+  ordinary use never reaches it. Desktop guests see no change, and older desktops keep working.
 - Configuration (#2388): `vcell.guest-token.max-lookups-per-minute` (default 60) and
   `vcell.guest-token.min-seconds-between-new` (default 60), vcell-rest.
 - Deployment (#2387, #2389, in `docs/RELEASING.md`): desktops must not be deployed against a server older than their

@@ -1036,8 +1036,8 @@ leave open (defaults taken; the lead architect may overturn any):
   run control, status, jobs and events together. An image that lists it must not be deployed to a site until sched there
   writes `simulation-job` events (3b, merged) and `vc_announcement` is applied (`vc_eventlog` already is); otherwise a
   switched client, now including the desktop's step 8a facade, would see no job events, or `500` from the announcement
-  endpoints. Both DDL entries are applied (2026-12-01), so step 7 may reach dev; prod still waits for steps 5–7's
-  server release (R3) and the lead architect's permission.
+  endpoints. Both DDL entries are applied (2026-12-01), so step 7 may reach dev; prod still waits for the master-line
+  release (plan §5.1) and the lead architect's permission.
 - **Tests:** `EventLogSqlTest` (Oracle_IT, Oracle and PostgreSQL: late commit and the settle window, a lower id with a
   later date, head/limit/`hasMore`, the time zone, the announcement's transaction, a null-owner event that is not an announcement, the poll's and the head's plans),
   `EventLogPayloadsTest`,
@@ -1578,7 +1578,8 @@ generated clients. **Steps that touch sched (2, and the sched writer in 3) wait 
   (#2326) is built ahead of 3; step 9 (#2336) ahead of 7 and 8; 8a (#2341) ahead of 7, inactive until 7 listed
   `simulations.runs`.
 - **Steps 5–7 reach a server release together, and step 7 adds Phase 5's feature group to
-  `/api/v2/capabilities`.** "A server release" here means the prod release (R3, plan §5.1). Dev releases may carry
+  `/api/v2/capabilities`.** "A server release" here means the prod release: the master-line release (plan §5.1,
+  decision A of 2026-12-03, which replaced the proposed R3). Dev releases may carry
   built steps before then, hidden because the feature group is not yet in `/capabilities` (default taken 2026-11-30;
   the lead architect may overturn). _Since 2026-12-02 (plan D-25) the desktop does not read `/capabilities`, so the
   group hides endpoints only from clients that check it (pyvcell)._
