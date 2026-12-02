@@ -340,12 +340,14 @@ public void setPreparedStatement_BioModelReps(PreparedStatement stmt, User user,
 	if (startRow <= 1){
 		stmt.setInt(3 + n, numRows);
 	}else{
+		// rows startRow .. startRow+numRows-1, 1-based and inclusive, on both databases
 		if (dbSyntax == DatabaseSyntax.ORACLE) {
-			stmt.setInt(3 + n, startRow + numRows - 1);
+			stmt.setInt(3 + n, startRow + numRows - 1);	// where rownum <= ?
+			stmt.setInt(4 + n, startRow);					// where rnum >= ?
 		}else if (dbSyntax == DatabaseSyntax.POSTGRES) {
-			stmt.setInt(3 + n, startRow + numRows - 1);
+			stmt.setInt(3 + n, numRows);					// LIMIT ?
+			stmt.setInt(4 + n, startRow - 1);				// OFFSET ?
 		}else throw new RuntimeException("unexpected database syntax "+dbSyntax);
-		stmt.setInt(4 + n, startRow);
 	}
 }
 

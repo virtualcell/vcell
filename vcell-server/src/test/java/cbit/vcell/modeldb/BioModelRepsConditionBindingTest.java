@@ -1,7 +1,6 @@
 package cbit.vcell.modeldb;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -31,7 +30,8 @@ import org.vcell.util.document.User;
  * The BioModel listing with extra conditions that carry {@code ?} placeholders (the legacy {@code /api/v0} BioModel
  * query: owner, name pattern, saved-date bounds), {@link BioModelDbDriver#getBioModelReps(Connection, User, String,
  * Object[], DatabaseServerImpl.OrderBy, int, int)}, on Oracle and PostgreSQL: the values are bound between the user
- * keys and the row limits, an owner or pattern with quotes is plain text, and the paged form still binds its limits.
+ * keys and the row limits, an owner or pattern with quotes is plain text, and a page holds exactly rows startRow to
+ * startRow+numRows-1 (1-based, inclusive) on both databases.
  * The condition text is the text {@code RestDatabaseService.query} builds. Stand-in tables as in
  * {@code BioModelRepsOverflowTest}.
  *
@@ -112,25 +112,40 @@ public class BioModelRepsConditionBindingTest {
 			stmt.executeUpdate("INSERT INTO vc_biomodel VALUES (201, 'alpha model', 0, 0, " + now + ", 'a', 1, 1, 101)");
 			stmt.executeUpdate("INSERT INTO vc_biomodel VALUES (202, 'beta model', 0, 0, " + now + ", 'a', 1, 1, 102)");
 			stmt.executeUpdate("INSERT INTO vc_biomodel VALUES (203, 'gamma', 0, 0, " + now + ", 'a', 1, 1, 102)");
+			// fifteen models of a third owner, to page through by name: page_01 (301) .. page_15 (315)
+			stmt.executeUpdate("INSERT INTO vc_userinfo VALUES (103, 'pager')");
+			for (int i = 1; i <= 15; i++) {
+				stmt.executeUpdate("INSERT INTO vc_biomodel VALUES (" + (300 + i) + ", 'page_" + String.format("%02d", i) + "', 0, 0, " + now + ", 'a', 1, 1, 103)");
+			}
 		}
 		User viewer = new User("owner", new KeyValue("101"));
 
-		assertEquals(List.of("201", "202", "203"), keys(driver, con, viewer, null));
+		assertEquals(18, keys(driver, con, viewer, null).size());
 		assertEquals(List.of("202", "203"), keys(driver, con, viewer, OWNER, "o'brien"));
 		assertEquals(List.of("201"), keys(driver, con, viewer, OWNER, "owner"));
 		assertEquals(List.of(), keys(driver, con, viewer, OWNER, "x' OR '1'='1"));
 		assertEquals(List.of(), keys(driver, con, viewer, OWNER, "owner') OR ('1'='1"));
-		assertEquals(List.of("202", "203"), keys(driver, con, viewer, NOT_OWNER, "owner"));
+		assertEquals(17, keys(driver, con, viewer, NOT_OWNER, "owner").size());
+		assertEquals(List.of(), keys(driver, con, viewer, NOT_OWNER + " AND " + NOT_OWNER + " AND " + NOT_OWNER, "owner", "o'brien", "pager"));
 		assertEquals(List.of("201", "202"), keys(driver, con, viewer, NAME_LIKE, "%model%"));
 		assertEquals(List.of(), keys(driver, con, viewer, NAME_LIKE, "%') OR ('1'='1"));
 		assertEquals(List.of("202"), keys(driver, con, viewer, OWNER + " AND " + NAME_LIKE + " AND " + SAVED_AFTER, "o'brien", "%beta%", "2000/01/31"));
 		assertEquals(List.of(), keys(driver, con, viewer, SAVED_AFTER, "2999/12/31"));
 
-		// paged: the row limits are bound after the condition values; the page holds only the owner's models
-		List<String> paged = Arrays.stream(driver.getBioModelReps(con, viewer, OWNER, new Object[]{"o'brien"},
-				DatabaseServerImpl.OrderBy.name_asc, 2, 1)).map(r -> r.getBmKey().toString()).collect(Collectors.toList());
-		assertTrue(List.of("202", "203").containsAll(paged), paged.toString());
-		assertTrue(paged.size() <= 1, paged.toString());
+		// paging: the row limits are bound after the condition values; startRow is 1-based and inclusive
+		assertEquals(List.of("301", "302", "303", "304", "305"), page(driver, con, viewer, 1, 5), "page 1");
+		assertEquals(List.of("306", "307", "308", "309", "310"), page(driver, con, viewer, 6, 5), "page 2");
+		assertEquals(List.of("311", "312", "313", "314", "315"), page(driver, con, viewer, 11, 5), "page 3");
+		assertEquals(List.of("314", "315"), page(driver, con, viewer, 14, 5), "a short last page");
+		assertEquals(List.of(), page(driver, con, viewer, 16, 5), "past the end");
+		assertEquals(List.of("203"), Arrays.stream(driver.getBioModelReps(con, viewer, OWNER, new Object[]{"o'brien"},
+				DatabaseServerImpl.OrderBy.name_asc, 2, 1)).map(r -> r.getBmKey().toString()).collect(Collectors.toList()),
+				"the second of the owner's models (beta model, gamma)");
+	}
+
+	private static List<String> page(BioModelDbDriver driver, Connection con, User viewer, int startRow, int numRows) throws Exception {
+		return Arrays.stream(driver.getBioModelReps(con, viewer, OWNER, new Object[]{"pager"}, DatabaseServerImpl.OrderBy.name_asc, startRow, numRows))
+				.map(r -> r.getBmKey().toString()).collect(Collectors.toList());
 	}
 
 	private static List<String> keys(BioModelDbDriver driver, Connection con, User viewer, String conditions, Object... values) throws Exception {
