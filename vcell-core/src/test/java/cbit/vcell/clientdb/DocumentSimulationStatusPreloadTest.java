@@ -102,7 +102,15 @@ public class DocumentSimulationStatusPreloadTest {
 
     private final FakeController controller = new FakeController();
 
+    private final java.util.concurrent.atomic.AtomicLong nanos = new java.util.concurrent.atomic.AtomicLong(0);
+
     private ClientDocumentManager documentManager() {
+        ClientDocumentManager dm = newDocumentManager();
+        dm.setNanoClock(nanos::get);
+        return dm;
+    }
+
+    private ClientDocumentManager newDocumentManager() {
         return new ClientDocumentManager(new SessionManager() {
             @Override
             public VCDataManager getVCDataManager() {
@@ -195,9 +203,31 @@ public class DocumentSimulationStatusPreloadTest {
         assertEquals(List.of("biomodel 5", "by key [101, 102]"), controller.calls);
         assertNull(cached(dm, b), "never ran, cached");
         controller.byKey.put(new KeyValue("101"), status());
+        // re-review of #2390, 4: the look right after the preload (ClientSimManager.initHash) does not ask again
+        assertTrue(cached(dm, a).isStatusUnavailable(), "still unavailable for a moment");
+        assertEquals(List.of("biomodel 5", "by key [101, 102]"), controller.calls, "not asked again at once");
+        nanos.addAndGet(java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(ClientDocumentManager.UNAVAILABLE_REREAD_MILLIS));
         SimulationStatus again = cached(dm, a);
-        assertEquals(List.of("biomodel 5", "by key [101, 102]", "one 101"), controller.calls, "the unavailable key is read again");
+        assertEquals(List.of("biomodel 5", "by key [101, 102]", "one 101"), controller.calls, "then the unavailable key is read again");
         assertSame(controller.byKey.get(new KeyValue("101")), again);
+    }
+
+    /**
+     * Re-review of #2390, 3: an unavailable status set from the polled path (a followed simulation gone, 404/403) is
+     * not cached: it is answered for a moment, then read again, not shown until the next reconnect.
+     */
+    @Test
+    public void anUnavailablePolledStatusIsReadAgainLater() throws Exception {
+        ClientDocumentManager dm = documentManager();
+        SimulationStatus running = status();
+        controller.byKey.put(new KeyValue("101"), running);
+        dm.setServerSimulationStatus(new VCSimulationIdentifier(new KeyValue("101"), OWNER),
+                SimulationStatus.newStatusUnavailable(new KeyValue("101"), null, "HTTP 404"));
+        assertTrue(cached(dm, "101").isStatusUnavailable());
+        assertEquals(List.of(), controller.calls);
+        nanos.addAndGet(java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(ClientDocumentManager.UNAVAILABLE_REREAD_MILLIS));
+        assertSame(running, cached(dm, "101"), "read again");
+        assertEquals(List.of("one 101"), controller.calls);
     }
 
     @Test

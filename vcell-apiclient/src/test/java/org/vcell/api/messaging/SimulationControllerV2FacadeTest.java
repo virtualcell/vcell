@@ -1021,13 +1021,23 @@ public class SimulationControllerV2FacadeTest {
         assertEquals(List.of(), rpc.calls);
     }
 
-    /** Review of #2390, 2: a status read that fails is followed, and its status is read again over v2. */
+    /**
+     * Review of #2390, 2: a status read that fails is followed, and its status is read again over v2; after no answer
+     * or a 5xx, at the shared back-off (re-review 4), not every few seconds.
+     */
     @Test
     public void aFailedStatusReadIsReadAgainOverV2() throws Exception {
+        AtomicLong nanos = new AtomicLong(0);
         v2.status(SIM, problem(503, "service-unavailable", null));
         SimulationControllerV2Facade f = facade();
+        f.setNanoClock(nanos::get);
         assertThrows(DataAccessException.class, () -> f.getSimulationStatus(new KeyValue(SIM)));
         v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.COMPLETED, false, job(SIM, 2, 0, JobState.COMPLETED, true)));
+        v2.calls.clear();
+        nanos.addAndGet(TimeUnit.SECONDS.toNanos(5));
+        f.pollOnce();
+        assertEquals(List.of(), v2.calls, "not asked again before the back-off: the server did not answer");
+        nanos.addAndGet(TimeUnit.SECONDS.toNanos(60));
         f.pollOnce();
         assertEquals(1, polled.notices.size());
         assertTrue(polled.notices.get(0).status().isCompleted(), "the read status replaces the unavailable one");
@@ -1035,10 +1045,79 @@ public class SimulationControllerV2FacadeTest {
         assertEquals(List.of(), rpc.calls);
     }
 
-    /** Review of #2390, 2: the preload's batch read goes on past a key that fails, which is marked unavailable. */
+    /**
+     * Re-review of #2390, 4: when the server does not answer for one key of the preload's batch, the rest are not
+     * asked (a timeout each against a hung server) but marked unavailable and followed at the back-off. A key the
+     * server refuses (4xx) does not stop the batch.
+     */
+    @Test
+    public void aBatchStopsAskingAfterTheServerDidNotAnswer() throws Exception {
+        AtomicLong nanos = new AtomicLong(0);
+        v2.status(SIM, problem(403, "forbidden", null));
+        v2.status("1002", transportFailure());
+        v2.status("1003", runStatus("1003", "1003", 1, SimulationState.COMPLETED, false, job("1003", 1, 0, JobState.COMPLETED, true)));
+        v2.status("1004", runStatus("1004", "1004", 1, SimulationState.COMPLETED, false, job("1004", 1, 0, JobState.COMPLETED, true)));
+        SimulationControllerV2Facade f = facade();
+        f.setNanoClock(nanos::get);
+        SimulationStatus[] statuses = f.getSimulationStatus(new KeyValue[]{new KeyValue(SIM), new KeyValue("1002"),
+                new KeyValue("1003"), new KeyValue("1004")});
+        assertEquals(List.of("status 1001", "status 1002"), v2.calls, "a 4xx goes on; no answer stops the asking");
+        for (SimulationStatus s : statuses) {
+            assertTrue(s.isStatusUnavailable());
+        }
+        assertEquals(new KeyValue("1004"), statuses[3].getVCSimulationIdentifier().getSimulationKey());
+        v2.calls.clear();
+        nanos.addAndGet(TimeUnit.SECONDS.toNanos(5));
+        f.pollOnce();
+        assertEquals(List.of("status 1001"), v2.calls, "only the key refused for its own reason is asked at the usual pace");
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    /**
+     * Re-review of #2390, 5: a run handed over to events and back. After its first outage it was shown unavailable,
+     * recovered, and was left to events; a second outage is shown as unavailable again.
+     */
+    @Test
+    public void aSecondOutageAfterAnEventsHandoverIsShownUnavailableAgain() throws Exception {
+        AtomicLong nanos = new AtomicLong(0);
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)));
+        SimulationControllerV2Facade f = facade();
+        f.setNanoClock(nanos::get);
+        f.getSimulationStatus(new KeyValue(SIM));
+        v2.status(SIM, transportFailure());
+        for (int i = 0; i < SimulationControllerV2Facade.MAX_CONSECUTIVE_FAILURES; i++) {
+            nanos.addAndGet(TimeUnit.SECONDS.toNanos(5));
+            f.pollOnce();
+        }
+        assertEquals(1, polled.notices.size(), "first outage: shown unavailable");
+
+        // events start arriving; the server answers again
+        v2.status(SIM, runStatus(SIM, SIM, 2, SimulationState.RUNNING, false, job(SIM, 2, 0, JobState.RUNNING, false)));
+        nanos.addAndGet(TimeUnit.SECONDS.toNanos(61));
+        f.jobEventsReceived(List.of(new KeyValue(SIM)));
+        f.pollOnce();
+        assertTrue(polled.notices.get(1).status().isRunning(), "read once before the handover");
+        assertTrue(f.leftToEvents().containsKey(new KeyValue(SIM)), "then left to events");
+
+        // events stop, and the server goes down again
+        v2.status(SIM, transportFailure());
+        nanos.addAndGet(TimeUnit.MINUTES.toNanos(2));
+        for (int i = 0; i < SimulationControllerV2Facade.MAX_CONSECUTIVE_FAILURES; i++) {
+            nanos.addAndGet(TimeUnit.SECONDS.toNanos(5));
+            f.pollOnce();
+        }
+        assertEquals(3, polled.notices.size(), "second outage: shown unavailable again");
+        assertTrue(polled.notices.get(2).status().isStatusUnavailable());
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    /**
+     * Review of #2390, 2: the preload's batch read goes on past a key the server refuses, which is marked unavailable
+     * (a key the server does not answer for stops the asking: {@link #aBatchStopsAskingAfterTheServerDidNotAnswer}).
+     */
     @Test
     public void aBatchReadGoesOnPastAFailedKey() throws Exception {
-        v2.status(SIM, transportFailure());
+        v2.status(SIM, problem(403, "forbidden", "linked to more than one VCell user"));
         v2.status("1002", runStatus("1002", "1002", 1, SimulationState.COMPLETED, false, job("1002", 1, 0, JobState.COMPLETED, true)));
         SimulationStatus[] statuses = facade().getSimulationStatus(new KeyValue[]{new KeyValue(SIM), new KeyValue("1002"), new KeyValue("1003")});
         assertTrue(statuses[0].isStatusUnavailable());

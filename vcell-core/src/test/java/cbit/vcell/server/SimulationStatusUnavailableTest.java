@@ -57,6 +57,12 @@ public class SimulationStatusUnavailableTest {
         assertSame(plain, plain.withLastKnown(shownBefore), "only an unavailable status takes a last known one");
     }
 
+    /** Re-review of #2390, 6: the testing framework asks job 0 of a status; an unavailable one has none. */
+    @Test
+    public void anUnavailableStatusHasNoCompletedJob0() {
+        assertFalse(SimulationStatus.newStatusUnavailable(SIM, null, "no answer").isJob0Completed());
+    }
+
     @Test
     public void anUnknownStatusWithJobSlotsHasNoIdentifierInsteadOfFailing() {
         assertNull(SimulationStatus.newUnknown(3).getVCSimulationIdentifier());

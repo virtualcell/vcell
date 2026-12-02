@@ -87,6 +87,17 @@ public class ClientDocumentManager implements DocumentManager{
 	private Hashtable<KeyValue, BioModelInfo> bioModelInfoHash = new Hashtable<KeyValue, BioModelInfo>();
 	// read and written by the Swing thread, the event poll and the /api/v2 run-status poll at once: atomic per key
 	private final SimulationStatusCache simulationStatusHash = new SimulationStatusCache();
+	/**
+	 * Statuses that could not be read ("status unavailable"), never cached in {@link #simulationStatusHash}: each is
+	 * answered for {@link #UNAVAILABLE_REREAD_MILLIS} without asking the server again (so a document opened while the
+	 * server hangs costs one timeout per simulation, not one per look), then read again on the next look. A status read
+	 * or set meanwhile replaces it.
+	 */
+	private final java.util.concurrent.ConcurrentHashMap<KeyValue, RecentlyUnavailable> recentlyUnavailable = new java.util.concurrent.ConcurrentHashMap<>();
+	private record RecentlyUnavailable(SimulationStatus status, long untilNanos) {}
+	/** How long a status that could not be read is answered as unavailable before it is read again. */
+	public static final long UNAVAILABLE_REREAD_MILLIS = 30_000;
+	private java.util.function.LongSupplier nanoClock = System::nanoTime;
 	
 	private Preference preferences[] = null;
 	
@@ -1400,31 +1411,76 @@ public Model getReactionStepAsModel(KeyValue reactionStepKey) throws DataAccessE
 
 
 public SimulationStatus getServerSimulationStatus(VCSimulationIdentifier vcSimulationIdentifier) throws DataAccessException {
-	SimulationStatusCache.Entry cached = simulationStatusHash.get(vcSimulationIdentifier.getSimulationKey());
+	KeyValue simKey = vcSimulationIdentifier.getSimulationKey();
+	SimulationStatusCache.Entry cached = simulationStatusHash.get(simKey);
 	if (cached != null){
 		return cached.status();
-	}else{
-		SimulationStatus simulationStatus = null;
+	}
+	SimulationStatus unavailable = recentlyUnavailable(simKey);
+	if (unavailable != null){
+		return unavailable;   // could not be read a moment ago: not asked again yet
+	}
+	SimulationStatus simulationStatus = null;
+	try {
 		try {
-			simulationStatus = sessionManager.getSimulationController().getSimulationStatus(vcSimulationIdentifier.getSimulationKey());
+			simulationStatus = sessionManager.getSimulationController().getSimulationStatus(simKey);
 		}catch (RemoteProxyException e){
 			handleRemoteProxyException(e);
 			try {
-				simulationStatus = sessionManager.getSimulationController().getSimulationStatus(vcSimulationIdentifier.getSimulationKey());
+				simulationStatus = sessionManager.getSimulationController().getSimulationStatus(simKey);
 			}catch (RemoteProxyException e2){
 				handleRemoteProxyException(e2);
 				throw new DataAccessException("SimulationStatus inquiry for '"+vcSimulationIdentifier+"' failed\n"+e2.getMessage());
 			}
 		}
-		// keep an entry another thread cached meanwhile: it rests on its own server read (a status event reads the
-		// server first on a miss, then applies the event), so replacing it would undo that event, not make it newer
-		return simulationStatusHash.putIfAbsent(vcSimulationIdentifier.getSimulationKey(),simulationStatus);
+	}catch (DataAccessException e){
+		rememberUnavailable(simKey, SimulationStatus.newStatusUnavailable(simKey, null, e.getMessage()));
+		throw e;
 	}
+	recentlyUnavailable.remove(simKey);
+	// keep an entry another thread cached meanwhile: it rests on its own server read (a status event reads the
+	// server first on a miss, then applies the event), so replacing it would undo that event, not make it newer
+	return simulationStatusHash.putIfAbsent(simKey,simulationStatus);
 }
 
+/**
+ * A status set from outside (a polled status). An unavailable one is not cached: it is answered for a short while,
+ * then read again ({@link #recentlyUnavailable}), so it is never shown until the next reconnect.
+ */
 @Override
 public void setServerSimulationStatus(VCSimulationIdentifier vcSimulationIdentifier, SimulationStatus simulationStatus) {
-	simulationStatusHash.put(vcSimulationIdentifier.getSimulationKey(), simulationStatus);
+	KeyValue simKey = vcSimulationIdentifier.getSimulationKey();
+	if (simulationStatus != null && simulationStatus.isStatusUnavailable()){
+		rememberUnavailable(simKey, simulationStatus);
+		return;
+	}
+	recentlyUnavailable.remove(simKey);
+	simulationStatusHash.put(simKey, simulationStatus);
+}
+
+/** Answers this unavailable status for {@link #UNAVAILABLE_REREAD_MILLIS} instead of a cached one. */
+private void rememberUnavailable(KeyValue simKey, SimulationStatus unavailable) {
+	simulationStatusHash.remove(simKey);
+	recentlyUnavailable.put(simKey, new RecentlyUnavailable(unavailable,
+			nanoClock.getAsLong() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(UNAVAILABLE_REREAD_MILLIS)));
+}
+
+/** The unavailable status remembered for this key, if it is recent enough; null otherwise. */
+private SimulationStatus recentlyUnavailable(KeyValue simKey) {
+	RecentlyUnavailable remembered = recentlyUnavailable.get(simKey);
+	if (remembered == null){
+		return null;
+	}
+	if (nanoClock.getAsLong() - remembered.untilNanos() >= 0){
+		recentlyUnavailable.remove(simKey, remembered);
+		return null;
+	}
+	return remembered.status();
+}
+
+/** Tests: the monotonic clock (nanoseconds) of {@link #UNAVAILABLE_REREAD_MILLIS}. */
+void setNanoClock(java.util.function.LongSupplier nanoClock) {
+	this.nanoClock = nanoClock;
 }
 
 @Override
@@ -2004,6 +2060,7 @@ void preloadDocumentSimulationStatus(boolean bBioModel, KeyValue documentKey, Si
  * and a status event's on its event too, which replacing it would undo.
  */
 private void cacheReadStatus(KeyValue simKey, SimulationStatus status, boolean cachedBeforeRead) {
+	recentlyUnavailable.remove(simKey);
 	if (cachedBeforeRead){
 		simulationStatusHash.put(simKey, status);
 	}else{
@@ -2067,7 +2124,14 @@ private void preloadSimulationStatus(KeyValue[] simKeys) {
 					}
 				}
 				if (unavailable){
-					// not cached: the next look at it reads it again, and the controller follows it until it can be read
+					// not cached: answered as unavailable for a short while (the windows' look right after the preload
+					// does not ask a struggling server again), then read again; the controller follows it meanwhile
+					for (SimulationStatus s : simulationStatusArray){
+						VCSimulationIdentifier id = s == null ? null : s.getVCSimulationIdentifier();
+						if (id != null && s.isStatusUnavailable() && id.getSimulationKey().equals(simKeys[i])){
+							rememberUnavailable(simKeys[i], s);
+						}
+					}
 					continue;
 				}
 				cacheReadStatus(simKeys[i], simulationStatus, cachedBeforeRead.contains(simKeys[i]));
@@ -3013,6 +3077,7 @@ public void updateServerSimulationStatusFromJobEvent(SimulationJobStatusEvent jo
 	// read the status first if it is not cached (a server call, so outside the cache's per-key lock), then apply the
 	// event to whatever is cached by then, atomically, so a concurrent update of the same simulation is not lost
 	getServerSimulationStatus(jobEvent.getVCSimulationIdentifier());
+	recentlyUnavailable.remove(jobEvent.getVCSimulationIdentifier().getSimulationKey());   // the event says more
 	simulationStatusHash.update(jobEvent.getVCSimulationIdentifier().getSimulationKey(), cached -> SimulationStatus.updateFromJobEvent(cached, jobEvent));
 }
 private void updateGeometryRelatedHashes(Geometry savedGeometry){

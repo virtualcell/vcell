@@ -406,7 +406,8 @@ public class SimulationStatus implements java.io.Serializable {
         // only one simulation is considered, the jobindex is 0; hence we are checking the first jobStatus in the list of
         // SimulationJobStatuses corresponding to this simulationstatus.
         //
-        return getJobStatuses()[0].getSchedulerStatus().isCompleted();
+        // a status without job statuses (unavailable, start requested ...) has no job 0
+        return getJobStatuses().length > 0 && getJobStatuses()[0] != null && getJobStatuses()[0].getSchedulerStatus().isCompleted();
     }
 
 

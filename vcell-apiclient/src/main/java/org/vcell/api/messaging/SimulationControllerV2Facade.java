@@ -254,6 +254,12 @@ public class SimulationControllerV2Facade implements SimulationController {
     private void leaveToEvents(Watch watch) {
         watched.remove(watch.deliverKey, watch);
         watch.lastHeardNanos = nanoClock.getAsLong();
+        // events update the status the windows show from now on, so what the last poll showed is no longer what is
+        // shown: the next poll delivers what it reads, and a later outage is shown as unavailable again
+        watch.lastSignature = LEFT_TO_EVENTS_SIGNATURE;
+        watch.lastJobSignatures = new HashMap<>();
+        watch.lastFailed = false;
+        watch.retrying = false;
         leftToEvents.put(watch.deliverKey, watch);
         startPolling();   // the poll notices when events go stale
     }
@@ -447,7 +453,7 @@ public class SimulationControllerV2Facade implements SimulationController {
             if (typeOf(problemOf(e)) == ProblemType.NOT_FOUND) {
                 return null;
             }
-            followFailedRead(simulationKey);
+            followFailedRead(simulationKey, isAmbiguous(e));
             throw statusRefused(e);
         }
         return followRead(dataKey(runStatus, simulationKey), simulationKey, runStatus);
@@ -461,11 +467,22 @@ public class SimulationControllerV2Facade implements SimulationController {
     @Override
     public SimulationStatus[] getSimulationStatus(KeyValue[] simKeys) throws DataAccessException, RemoteProxyException {
         SimulationStatus[] statuses = new SimulationStatus[simKeys.length];
+        String unanswered = null;
         for (int i = 0; i < simKeys.length; i++) {
+            if (unanswered != null) {
+                // the server did not answer for an earlier key (no answer, a timeout, a 5xx): the rest are not asked
+                // now, which would cost a timeout each against a struggling server; they are followed at the back-off
+                statuses[i] = SimulationStatus.newStatusUnavailable(simKeys[i], null, unanswered);
+                followFailedRead(simKeys[i], true);
+                continue;
+            }
             try {
                 statuses[i] = getSimulationStatus(simKeys[i]);
             } catch (DataAccessException e) {
                 statuses[i] = SimulationStatus.newStatusUnavailable(simKeys[i], null, e.getMessage());
+                if (e.getCause() instanceof ApiException ae && isAmbiguous(ae)) {
+                    unanswered = "not read: the server did not answer for another simulation (" + e.getMessage() + ")";
+                }
             }
         }
         return statuses;
@@ -475,13 +492,18 @@ public class SimulationControllerV2Facade implements SimulationController {
      * A status read failed (no answer, a server error, a refused sign-in): follow the simulation, so that once v2
      * answers its status is delivered, replacing the "status unavailable" the windows show meanwhile.
      */
-    private void followFailedRead(KeyValue key) {
+    private void followFailedRead(KeyValue key, boolean serverDidNotAnswer) {
         if (closed || watched.containsKey(key)) {
             return;
         }
         Watch watch = new Watch(key, key, 0, UNAVAILABLE_SIGNATURE);
         watch.mustRead = true;
         watch.consecutiveFailures = 1;
+        if (serverDidNotAnswer) {
+            // the server is struggling: asked again at the shared back-off, not every few seconds per simulation
+            watch.retrying = true;
+            watch.nextPollNanos = nanoClock.getAsLong() + TimeUnit.MILLISECONDS.toNanos(RETRY_INTERVAL_MILLIS);
+        }
         follow(watch);
     }
 
@@ -696,6 +718,7 @@ public class SimulationControllerV2Facade implements SimulationController {
     private static final String START_REQUESTED_SIGNATURE = "start-requested";
     private static final String UNREADABLE_SIGNATURE = "unreadable";
     private static final String UNAVAILABLE_SIGNATURE = "unavailable";
+    private static final String LEFT_TO_EVENTS_SIGNATURE = "left-to-events";
 
     /** The simulations followed now, by the key their status is cached under (tests). */
     Map<KeyValue, Watch> watched() {
@@ -803,6 +826,7 @@ public class SimulationControllerV2Facade implements SimulationController {
         if (failures >= MAX_CONSECUTIVE_FAILURES) {
             // never silently "running": shown as unavailable, and asked again at a slower pace until v2 answers
             watch.nextPollNanos = nanoClock.getAsLong() + TimeUnit.MILLISECONDS.toNanos(RETRY_INTERVAL_MILLIS);
+            watch.mustRead = true;   // shown unavailable: read once before it is left to events again
             if (!watch.retrying) {
                 watch.retrying = true;
                 lg.warn("run control: simulation " + watch.queryKey + " could not be read " + failures + " times in a row;"
