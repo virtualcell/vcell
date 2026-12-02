@@ -898,7 +898,8 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
   use the same `AccessPolicy.canReadResults` ([`api-v2-run-control-design.md`](api-v2-run-control-design.md)
   §7 row 5).
 - **Steps 5-7 reach a server release (the prod release) together**, and step 7 ships to prod only with that server release (plan
-  §5.1, rule 3); production runs with `vcell.api.data.anonymous=false` until D-20's rate limits exist, set in
+  §5.1, rule 3). That prod release is the master-line release (plan §5.1, decision A of 2026-12-03), if step 7 is built
+  by then (below); production runs with `vcell.api.data.anonymous=false` until D-20's rate limits exist, set in
   vcell-fluxcd's prod config before that release (DM-22).
 - **vcell-fluxcd** changes nothing for stage A on dev and stage (§3.5); prod's `/api/v2/` route and the stage B
   split are separate vcell-fluxcd PRs, each with the lead architect's permission for prod.

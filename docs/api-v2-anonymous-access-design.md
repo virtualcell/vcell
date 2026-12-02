@@ -137,8 +137,8 @@ session; the desktop change that does it is a separate PR (#2390).
 `QUARKUS_OIDC_APPLICATION_TYPE=service` (vcell-fluxcd #74, `kustomize/config/dev/rest.env:29`), so an anonymous request
 to a login-only `/api/v2` endpoint on dev gets `401`. Stage, prod, island and remote still run `hybrid`
 (`kustomize/config/{stage,prod,island,remote}/rest.env`), where the same request is redirected (`302`). Prod switches
-with a release, with the lead architect's OK (`docs/RELEASING.md`, "Before the first prod release that serves
-`/api/v2`"). The generated Java client does not follow redirects (no `followRedirects` in `vcell-restclient` or
+with a release, with the lead architect's OK (`docs/RELEASING.md`, "Before the first prod release from the
+master line"). The generated Java client does not follow redirects (no `followRedirects` in `vcell-restclient` or
 `vcell-apiclient`), so on a hybrid site the facades see a `302` `ApiException`: preferences fall back (any
 non-404/405/501 does), and the document-family reads report it as an error.
 
