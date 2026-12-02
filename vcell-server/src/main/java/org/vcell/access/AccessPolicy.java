@@ -35,6 +35,7 @@ import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * The object-level authorization policy of {@code /api/v2} (docs/api-style-guide.md §10.2): who may read a
@@ -92,8 +93,10 @@ import java.util.concurrent.TimeUnit;
  *
  * <h2>Cache</h2>
  * Decisions, and whether a caller is an admin, are cached per (caller, object) for {@link #DEFAULT_TTL}, at most
- * {@link #DEFAULT_MAX_ENTRIES} entries, invalidated by time only: revoking a share, unpublishing or removing an admin
- * takes effect within the TTL. A database failure is thrown, never cached and never turned into a decision.
+ * {@link #DEFAULT_MAX_ENTRIES} entries, invalidated by time: revoking a share, unpublishing or removing an admin
+ * takes effect within the TTL. A change of a version's access made through this process ({@code PUT …/access}) also
+ * calls {@link #accessChanged}, so it takes effect at once here; other processes (other vcell-rest pods) keep their
+ * cached decisions for up to the TTL. A database failure is thrown, never cached and never turned into a decision.
  */
 public class AccessPolicy {
 	private static final Logger lg = LogManager.getLogger(AccessPolicy.class);
@@ -102,13 +105,30 @@ public class AccessPolicy {
 	public static final long DEFAULT_MAX_ENTRIES = 10_000;
 
 	private enum Kind { RESULTS, BIOMODEL, MATHMODEL, GEOMETRY, IMAGE, FIELD_DATA, ADMIN,
-		SIMULATION_EXISTS, BIOMODEL_EXISTS, MATHMODEL_EXISTS, GEOMETRY_EXISTS, IMAGE_EXISTS, FIELD_DATA_EXISTS }
+		SIMULATION_EXISTS, BIOMODEL_EXISTS, MATHMODEL_EXISTS, GEOMETRY_EXISTS, IMAGE_EXISTS, FIELD_DATA_EXISTS;
+
+		/** Decisions that can reach through another object's access: a document version, or a geometry's own. */
+		boolean reachesThroughOthers() {
+			return this == RESULTS || this == GEOMETRY || this == IMAGE;
+		}
+
+		/** Decisions an access change can change: all but admin status and the existence checks of admin reads. */
+		boolean dependsOnAccess() {
+			return this == RESULTS || this == BIOMODEL || this == MATHMODEL || this == GEOMETRY || this == IMAGE;
+		}
+	}
 
 	/** {@code caller} is null for anonymous and for the *_EXISTS kinds (admin reads); {@code object} is null for {@link Kind#ADMIN}. */
 	private record Key(Kind kind, KeyValue caller, KeyValue object) { }
 
 	private final ConnectionFactory connectionFactory;
 	private final Cache<Key, Boolean> decisions;
+	/**
+	 * Counts {@link #accessChanged} calls. A decision whose load straddled one (read before, stored after) is dropped
+	 * from the cache after it is stored: Guava's removal skips an entry still loading, so {@code accessChanged} alone
+	 * would leave that stale decision cached for the whole TTL.
+	 */
+	private final AtomicLong accessGeneration = new AtomicLong();
 
 	public AccessPolicy(ConnectionFactory connectionFactory) {
 		this(connectionFactory, DEFAULT_TTL, DEFAULT_MAX_ENTRIES, Ticker.systemTicker());
@@ -122,6 +142,26 @@ public class AccessPolicy {
 				.maximumSize(maxEntries)
 				.ticker(ticker)
 				.build();
+	}
+
+	/**
+	 * Forgets, in this process, the cached decisions that a change of the access of version {@code objectKey} (a
+	 * BioModel, MathModel, geometry or image) can change, so the change takes effect here at once rather than within
+	 * the TTL. Called after the change commits. That is every decision about the object itself, for any caller, and
+	 * every decision that can reach through another object's access (results through the documents that link the
+	 * simulation, a geometry through those documents, an image through those and its geometries): which of those reach
+	 * through {@code objectKey} is not known here, and an access change is rare, so they are all forgotten. Admin
+	 * status and the existence checks of admin reads do not depend on access and stay.
+	 *
+	 * <p>Other processes keep their decisions until the TTL. A decision being computed concurrently, from a read made
+	 * before the change committed, is still answered to the request that asked for it, but is not kept: the access
+	 * generation it was read under is no longer current, so it is dropped once stored ({@link #decide}). (Any access
+	 * change drops such straddling loads of every access decision, not only those about {@code objectKey}.)
+	 */
+	public void accessChanged(KeyValue objectKey) {
+		Objects.requireNonNull(objectKey, "objectKey");
+		accessGeneration.incrementAndGet();   // first: a load that reads the generation after this reads the committed change
+		decisions.asMap().keySet().removeIf(k -> objectKey.equals(k.object()) || k.kind().reachesThroughOthers());
 	}
 
 	/**
@@ -253,7 +293,14 @@ public class AccessPolicy {
 
 	private boolean decide(Key key) throws DataAccessException {
 		try {
-			return decisions.get(key, () -> query(key));
+			long generation = accessGeneration.get();
+			boolean decision = decisions.get(key, () -> query(key));
+			if (key.kind().dependsOnAccess() && accessGeneration.get() != generation) {
+				// an access change happened while this was loaded (or before it was found): it may be stale, so it is
+				// not kept; this caller, whose request began before the change, still gets it
+				decisions.invalidate(key);
+			}
+			return decision;
 		} catch (ExecutionException | com.google.common.util.concurrent.UncheckedExecutionException e) {
 			Throwable cause = e.getCause();
 			if (cause instanceof DataAccessException dae) {

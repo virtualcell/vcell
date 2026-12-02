@@ -1,7 +1,7 @@
 # API v2 Phase 3: field values and the mesh (design)
 
 Status: **decided 2026-12-01** (lead architect: the §8.1 defaults FM-1 to FM-17, as recommended). Built so far:
-§9 step 3 (DTOs and mappers, #2380), which also decides the JSON shape of the element tables (§2.2), and step 4 (the
+§9 steps 1 (characterization, #2374; the dev counts not yet run) and 3 (DTOs and mappers, #2380), which also decides the JSON shape of the element tables (§2.2), and step 4 (the
 data store, #2386: field reads, reservations, the field cache, versions). It designs the second and third groups of plan
 Phase 3 ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §4, §5): **Field values** (RPC D15, D13,
 D22) and **Mesh / grid** (D5, D21, and D23, which DM-5 moved here). They are designed together because neither is
@@ -123,6 +123,21 @@ The proposed mesh tables (§2.3), int32 and float64 little-endian, gzip:
 | `fv/1771409053` | 5,918 B | 40,804 raw / **302** gzip | 2,832 / **898** | 7,552 / **1,215** |
 | `fv/956955326` | 26,721 B | 37,044 / **402** | 13,896 / **3,977** | 37,056 / **4,962** |
 
+**Step 1 (#2374): the tables with every column, and at 10⁵.** The table above has the membrane columns the viewer
+needs (`inside`, `outside`, `region`) and area + normal. §2.2's `membrane-elements` also has the four neighbours and
+the centroid. With **all** columns (int32 ×7: inside, outside, region, n0-n3; float64 ×7: area, normal, centroid),
+gzip, measured by `FieldPayloadHarness`:
+
+| Fixture | Elements (volume / membrane) | D5 RPC | volume region | membrane int32 ×7 | membrane float64 ×7 | all tables | ÷ RPC |
+|---|---|---|---|---|---|---|---|
+| `fv/956955326` | 9,261 / 1,158 | 26,721 B | 402 B | 11,687 B | 9,805 B | **21,894 B** | 0.82 |
+| `fv3d_1003` (step 1's 71×71×25, two membranes) | 126,025 / 7,817 | 269,729 B | 3,743 B | 83,560 B | 167,443 B | **254,746 B** | **0.94** |
+
+So **with every column the element tables are about the size of the RPC mesh** (0.94× at 10⁵ elements), not a third
+of it: the "9 KB vs 27 KB" below counted area and normals only. The difference is the neighbours and centroids, which
+a viewer does not use. FM-3's representation is unchanged; its size argument holds only for the columns a caller asks
+for (see the note on FM-3, §8.1).
+
 - **Fixtures are small** (largest 10,201 elements), so the sizes below scale them. One field is `8n` bytes raw; gzip
   took smooth volume fields to **18-25 %** of raw and noisy or membrane fields to **68-95 %**; byte-shuffling before
   gzip saved another 20 % on smooth fields only. JSON text was 1.0-2.3× raw here (short values such as `0.0`) and
@@ -136,9 +151,12 @@ The proposed mesh tables (§2.3), int32 and float64 little-endian, gzip:
 | 5×10⁵ | 101×101×51 | 4 MB | 0.7-3.8 MB | 4-10 MB | ≈ gzip, held twice in the api pod |
 | 10⁷ | 316×316×100 | 80 MB | 14-76 MB | 80-210 MB | ≈ gzip, through shared storage and the api pod's 1000 Mi |
 
-- **Server work is small next to transport.** A stored field costs 0.1-1 ms warm and a few ms cold at fixture size;
+- **Server work is small next to transport.** A stored field costs 0.1-1 ms warm and a few ms cold at fixture size
+  (step 1, 126,025 values: 7 ms cold, 0.4 ms warm stored; 84 ms / 22 ms for a function);
   reading is linear in the field (`DataSet.getData` reads doubles one by one through a `DataInputStream`,
   `DataSet.java:102-111`), so a 10⁷ field is a sequential 80 MB read. The mesh is free once the dataset is cached.
+  **"Cold" here and in step 1's dev measurement is a fresh controller over a local copy, read through the page
+  cache**, not NFS or Isilon: storage latency is not measured until step 9's end-to-end test (§7.4).
 - **What is not measured here:** fields of real size, latency through the api pod and JMS, VTU for finite volume
   (needs Python VTK), and the distribution of mesh sizes in storage. §7.1 step 1 and §7.4 measure them.
 - The equivalence harness must record **failures** too: the MovingBoundary fixture's functions `Size_c0`, `Size_m0`,
@@ -150,7 +168,19 @@ The proposed mesh tables (§2.3), int32 and float64 little-endian, gzip:
   (observed in the harness), and MovingBoundary's D21 writes them into the **primary root**, not the user directory,
   while its D22 uses the user directory (DSI:3955-3966 vs 4019-4040; observed: `primary/SimID_…_000000.vtu` beside
   `primary/<user>/SimID_…_000002.vtu`). The VTU paths also resolve the directory on primary storage only
-  (DSI:4045-4048), so they cannot find datasets on secondary storage (read from code).
+  (DSI:4045-4048), so they cannot find datasets on secondary storage (read from code). _Step 1's recordings (#2374)
+  correct the last part: finite volume and Chombo answer D21/D22 for a dataset on secondary storage as on primary;
+  finite volume writes its files beside the data (secondary), Chombo into the primary user directory. A finite-volume
+  D21 whose Python step fails leaves a partial `.visMesh` behind._
+- **D23 offers post-processing image variables on mesh domains** (step 1, `fv3d_1003`: `projectionZ`, a 71×71 image
+  of 5,041 values, listed under the volume domain `ec` and the membrane `Nucleus_cytosol_membrane`). D22 for it **on
+  the volume domain answers 110,800 values without an error** (one per VTU cell of `ec`), which cannot be the image's
+  values: a **silently wrong** answer. On the membrane it throws `Index 6053 out of bounds for length 5041`.
+- **What step 1 records for D22.** Per domain, the first non-mesh variable D23 lists (often a function or a
+  post-processing variable) and the first stored variable (no function expression) when that is another one; each is
+  labelled `function` or `stored`. **Gap:** a domain with no stored variable of its own (`EC` and `subdomain0` in the
+  finite-volume fixtures, where every state variable lives in the other compartment) has only a function recorded, and
+  in `fv3d_1003` the stored variable recorded for `ec` is the post-processing `projectionZ`, not a state variable.
 - **`getSimDataBlock` dereferences before its null check** on Chombo meshes (DSI:2754-2759 before :2761).
 - **`SimulationData.getVariableTypeFromLength` tests CONTOUR first**, and `getDataLength(CONTOUR)` throws
   (`SimulationData.java:2040-2056`, `solvers/CartesianMesh.java:889-890`); it is only a fallback.
@@ -492,11 +522,21 @@ so a job change or a function edit no longer re-reads the mesh.
 
 ### 6.1 Desktop (D-24)
 
+> **Amended 2026-12-02 (plan D-25, the lead architect): the desktop has no RPC fallback.** It never retries a failed
+> v2 call over RPC (not on transport errors, `5xx` or `401`, in any session, signed in or not), and it does not read
+> `GET /api/v2/capabilities` to choose between v2 and RPC: it uses v2 for every call that has a v2 endpoint. What
+> has none (Chombo meshes, post-processing and contour variables, merged datasets, the VTU calls) stays on RPC as its
+> only path. Desktop installers ship in lockstep with the server version. The capability and fallback text below is
+> superseded; step 9 (§9) is not built, so it is built to D-25. pyvcell and the hosted viewer may still read the
+> feature groups.
+
 - **Capability:** once per session from `GET /api/v2/capabilities` (DM-12), feature groups `data.mesh`,
-  `data.field-values`, `data.particles`, each switched independently.
+  `data.field-values`, `data.particles`, each switched independently. _Superseded for the desktop 2026-12-02 (D-25):
+  no capability check; the groups stay listed for other clients._
 - **Facade:** LDSCM's `getMesh`, `getSimDataBlock`, `getParticleDataBlock` for `VCSimulationDataIdentifier` and
   `ExternalDataIdentifier` call v2 and map back (§2.5), with the group 1 rules: 404 final, per-call fallback to RPC on
-  transport errors, `5xx` and `503`, `400` reported. Chombo meshes, post-processing and contour variables, merged
+  transport errors, `5xx` and `503`, `400` reported. _Amended 2026-12-02 (D-25): no per-call fallback; those failures
+  are reported._ Chombo meshes, post-processing and contour variables, merged
   datasets (DM-16) and all VTU calls stay on RPC; the facade decides from the cached `DatasetInfo` (`format`, variable
   `kind`, `functionOrigin`).
 - **Functions.** If the requested variable is one of the `OutputContext`'s functions and not stored with the results
@@ -504,7 +544,8 @@ so a job change or a function edit no longer re-reads the mesh.
   in the first design §2.6.
 - **Arrow on the desktop.** The facade reads Arrow with `arrow-vector`, which needs
   `--add-opens=java.base/java.nio=ALL-UNNAMED` (style §2.5 rule 5): added to the install4j vmoptions and the dev
-  launch scripts in step 2. Without it the facade falls back to JSON under the cap and RPC above it, and logs once: it
+  launch scripts in step 2. Without it the facade falls back to JSON under the cap and RPC above it, and logs once
+  (_the RPC part is superseded 2026-12-02 by D-25; what the desktop does above the cap without Arrow is open_): it
   asks `ArrowStream.available()` (vcell-api-mapping), which answers false instead of throwing, because Arrow's
   allocator is created on first use, not when the class loads. It reads every stream through `ArrowStream.read`, which
   checks `vcell.rowCount` (§2.3).
@@ -539,7 +580,12 @@ little-endian bytes, the first and last values, NaN counts, and failures as clas
 - **Payload and server-time baseline:** the §1.4 harness as a committed, non-Fast test that prints its table.
 - **Dev counts** (gated, read-only, as the first design's §6.4): from the `.mesh` headers of the same 23-directory
   sample, the distribution of volume and membrane element counts (to set FM-2 and §4.3 on evidence), and counts of
-  Chombo, MovingBoundary, contour-variable and post-processing datasets.
+  Chombo, MovingBoundary, contour-variable and post-processing datasets. _Built in #2374 as
+  `DevFieldDataMeasurementTest`: the distributions count **one mesh per simulation key** (a scan's jobs share it);
+  Smoldyn runs, which also write a `.mesh` but no `.meshmetrics`, are their own family and excluded; each `.mesh` is
+  read only up to its `MembraneElements` count, so contour elements are counted only on request
+  (`VCELL_DEVDB_CONTOURS=1`, a whole-file read); the sample directories are required. Its payload tables time a local
+  copy (page cache), not storage._
 
 ### 7.2 Every endpoint (style §3.1)
 
@@ -603,7 +649,7 @@ blocks step 9 and is brought to the lead architect with the numbers.
 |---|---|---|---|---|
 | FM-1 | Binary format (D-6) | **Arrow IPC stream**, `application/vnd.apache.arrow.stream`, no Arrow buffer compression, HTTP `gzip` | the only candidate meeting every style §2.4 requirement without VCell conventions; spiked in Java and Python (style §2.5); gzip measured 18-25 % on smooth fields | decided (default) |
 | FM-2 | JSON form | same resources by `Accept`; cap **100,000 values**, then `413 too-large` naming Arrow | ≈ 2 MB of JSON; covers every 2D field and the field viewer's small runs; revisit with step 1's distribution | decided (default) |
-| FM-3 | Mesh representation (D-7) | VCell DTO: `Mesh` JSON (structure, regions) + per-element tables (Arrow/JSON); `meshId` per P-2 | the raw grid + region labels the settled viewer design consumes; smaller than the RPC mesh on the fixtures once gzipped (9 KB vs 27 KB for the 3D one, §1.4) and far smaller than explicit points and cells; rebuilds `CartesianMesh` exactly for the desktop. _Extended by the hosted viewer design's HV-5 (decided with this one): an additive `unstructured` `MeshKind` for body-fitted meshes_ | decided (default) |
+| FM-3 | Mesh representation (D-7) | VCell DTO: `Mesh` JSON (structure, regions) + per-element tables (Arrow/JSON); `meshId` per P-2 | the raw grid + region labels the settled viewer design consumes; smaller than the RPC mesh on the fixtures once gzipped (9 KB vs 27 KB for the 3D one, §1.4) and far smaller than explicit points and cells; rebuilds `CartesianMesh` exactly for the desktop. _Note from step 1 (#2374): "9 KB vs 27 KB" counted area and normals only; with every `membrane-elements` column the gzipped tables are 0.82× the RPC mesh at 10⁴ and **0.94× at 10⁵ elements** (§1.4). Step 5 must not rely on the size argument for the full tables: **recommended, `?columns=` defaults to what the caller asks for** (a viewer asks for `inside,outside,region`; the desktop facade asks for all to rebuild `CartesianMesh`), rather than all columns by default._ _Extended by the hosted viewer design's HV-5 (decided with this one): an additive `unstructured` `MeshKind` for body-fitted meshes_ | decided (default) |
 | FM-4 | Time addressing | `timeIndex` only | integers make cacheable URLs; doubles round-trip only by luck; the server already matches times exactly | decided (default) |
 | FM-5 | Values outside a variable's domain | **missing** (`null` / validity bit) in v2, per style §2.3 rule 1; the desktop mapper fills **0.0**, which is what finite volume stores for state variables | style §2.3 names "outside the variable's domain" as missing; 0.0 keeps the desktop bit-identical for state variables; functions differ only outside their domain, where the desktop viewer does not use them (to confirm in step 9) | decided (default) |
 | FM-6 | Element positions | `elementCenters: nodes`, `origin + i·extent/(N-1)`, as `CartesianMesh.getCoordinate` and the solver | one stated convention; the VTU's `extent/N` boxes are a display choice of that path | decided (default) |
@@ -632,7 +678,7 @@ Each step is one PR. Sizes are rough, hand-written lines excluding generated cli
 
 | # | PR | Contents | Size |
 |---|---|---|---|
-| 1 | Characterize | §7.1: `DataServerAnswers` extended to D5, D13, D15, D21-D23 with new fixtures; the payload harness as a test; the gated dev counts (mesh sizes, families). The counts are recorded here before step 6 | ~500 |
+| 1 | Characterize | **Built in #2374.** §7.1: `DataServerAnswers` extended to D5, D13, D15, D21-D23 with new fixtures (`FieldAnswers`); the payload harness as a test; the gated dev counts (mesh sizes, families) with the harness on real datasets (`DevFieldDataMeasurementTest`); `StageTimer` on `/field` and `/grid` (moved here from step 9). The counts are recorded here before step 6 | ~500 |
 | 2 | Arrow plumbing | Arrow dependencies (FM-16), a JAX-RS writer for `application/vnd.apache.arrow.stream` with streaming batches, compression media types, `too-large` in the catalogue and `ProblemMapper`, the spec's binary-response declaration (and a Spectral rule that every Arrow response also offers JSON), `--add-opens` in the image; a spike endpoint in tests only. _PR #2379: the encoder is in vcell-api-mapping (FM-16 amended), the writer a thin adapter in vcell-rest; `--add-opens` also in the desktop launchers_ | ~400 |
 | 3 | DTOs and mappers | **Built in #2380.** §2.2 records in `org.vcell.api.dto.data`, with the additions §2.2 lists (`MeshSubdomain`, `VolumeRegion.subdomainHandle`, `ElementCenters.CELL_CENTERS`) and the element tables as column-major records (`MeshVolumeElements`, `MeshMembraneElements`; §2.2 records the decision and the viewer's match); `DatasetInfo` additions (spec regenerated: only `DatasetInfo`, `MeshSummary`, `MeshKind` are reachable before the endpoints); in `org.vcell.api.mapping.data`: `MeshMapper` (`CartesianMesh` ↔ `Mesh` + tables through vcell-core's `CartesianMeshFactory`; moving boundary as structure only; Chombo refused, FM-8), `FieldValuesMapper` (`SimDataBlock` ↔ `FieldValues`; FM-5's `outsideDomain` mask per kind, FM-8's `chomboSentinel` mask, `elementsOf`/`select` for §2.4, the desktop fill `fillFor`: 0.0, NaN for Chombo; `queryOf` an `OutputContext`), `ParticlesMapper` (species sorted by name; `ParticleDataBlock` gains a constructor from positions), `DatasetInfoMapper.withMesh`. Tests read every fixture family through `DataServerImpl` with RPC's serialization: the rebuilt mesh `describe`s the same as RPC's (finite volume 2D, 3D, membranes, particles run); every stored variable comes back bit-identical at its first, middle and last time, and FM-5's premise held on all five finite volume fixtures (state variables are exactly 0.0 outside their domain); functions match inside their domain; Chombo's sentinel is `null` on the wire and NaN on the desktop; a negative control per rule. Review fixes: the synthetic mesh of `SyntheticMeshTest` (handles that are not region ids, a compartment of two regions, two membranes) with its controls; `toCartesianMesh` refuses tables of another `meshId`/`meshVersion`; `CartesianMeshFactory` never inflates a mesh that has its fields (test: a mesh holding its compressed bytes, mapped from 8 threads, keeps the same field objects). **For step 4:** (a) **map from the cached mesh without mutating it.** RPC's `writeObject` leaves the cached mesh's compressed bytes beside its fields, and `CartesianMesh.inflate` then replaces the fields whenever it runs again: the factory and mappers never call it on a mesh that has its fields and read the membrane and contour elements from the fields, but `CartesianMesh.getMembraneElements` and `getContourElements` inflate again whenever their field is null (contour elements always are), so other code that calls them on the shared mesh races RPC; take a private copy (the serialized bytes, inflated once) if anything else must; (b) **never read a Chombo block through `DataSetControllerImpl.getSimDataBlock` or any shared block**: it writes NaN over the sentinel in the block's own array, which is the block `cacheTable0` keeps, so after one RPC read the cached block holds no sentinel and FM-8's mask finds nothing (`FieldValuesMapperTest.aChomboBlockReadThroughRpcHasLostItsSentinel`). Read the stored block (`VCData.getSimDataBlock`, which reads the file each time) or copy before converting; (c) Chombo *functions* were not covered (their blocks are evaluated, not read); (d) the desktop's `toSimDataBlock` takes the block's time stamp as a parameter, since the JSON form carries none (§2.5 says "from the stream metadata") | ~700 |
 | 4 | Data store | field reads on the workers, byte reservations and limits (§4.3), the field cache and DSI flag (§5.1), versions (§5.2), Chombo sentinel → missing, FM-5 domain masking. Two constraints from step 3 (row 3, (a) and (b)): map from the cached mesh **without mutating it** (no `inflate` on a mesh that has its fields; a private copy if other code must call `getMembraneElements`/`getContourElements` on it), and read Chombo blocks **from storage, not through `getSimDataBlock` or any shared block**, or copy before converting. **Built in #2386.** In vcell-rest `org.vcell.restq.v2.data`: `FieldReader` (the read path of §4.2 on one storage worker: `DatasetInfo` → validation → the shared mesh, read only through `CartesianMeshFactory` and the mappers → size limits **before any block is read** → the version from `stat`s → the reservation → cache or storage → masking), `ByteReservations` (`inflight-bytes`, non-blocking, `503` + `Retry-After: 10`; a reservation larger than the whole budget is `413 too-large`, since a retry could never succeed; `write-timeout` expiry every 5 s releases it, runs the endpoint's connection-closing hook and stops the stream before its next batch), `FieldRead` (the masked values, `toDto`, `toArrow` whose stream releases the reservation however it ends); `SimulationDataStore.fieldValues`/`fieldValuesVersion`, settings `field-max-values`, `inflight-bytes`, `field-cache-bytes`, `write-timeout`, gauges `vcell_api_data_inflight_bytes`, `vcell_api_data_field_cache_bytes`. `DatasetStorage` gains `mesh`, `timeFingerprint`, `readField`; `SimulationStorage` reads a stored block through `VCData.getSimDataBlock` (from storage, sentinel intact), a function through DSI. In vcell-api-mapping: `FieldValuesMapper.validate`/`validateSubdomain` (the §2.6 codes; vcell-rest may not build `FieldError`), `toArrow` (the `vcell.*` metadata keys), `ArrowStream.guardedBy` (a `WriteGuard` told before each batch and once at the end). In vcell-core: `DataSetControllerImpl(…, blockCaching)` (and a time series now restores the flag instead of turning caching on), `SimulationData.getPDEDataFilesOf(time)`. **The reservation** counts the whole field's array and masks; while a function is evaluated, one more block per argument, each at its own size (k + 1 arrays for k arguments; volume blocks for a membrane function of `X_INSIDE`/`X_OUTSIDE`), found as `simplifyFunction` and `evaluateFunction` find them (functions substituted, region-size and normal functions replaced; a symbol the dataset does not list is bounded by the largest block), dropped after the read, with `field-max-values` on the largest; a subdomain's copy and element list; the JSON form's boxed values (24 B a value) or the Arrow batch's off-heap buffer: validity + values, each padded to 8, rounded up to a power of two as Arrow's allocator does (measured in the test: 10,201 values allocate 128 KB, not 81 KB); cache hits reserve the array too, since an evicted entry stays live while it is written. **The cache** keys by a block version (data simulation, job, task id, variable, time index and time, `stat`s of that time's `.sim` and zip, and of `.functions` for a function), so a live run saving later times keeps earlier fields cached and their `ETag`s; `valuesVersion` adds subdomain and representation. **Endpoints must** close a JSON `FieldRead` when the response completes and register a connection-closing hook with `onWriteDeadline` (step 6). Defaulted here: (1) a volume field's size is the grid's on every mesh, but Chombo and moving boundary meshes give no size for other kinds before the read, so their limits are checked after it, and they are cached without single flight; (2) a Chombo *function* is evaluated through DSI, whose arguments come back with NaN for the sentinel, so its values there are NaN, not missing (row 3 (c)); (3) the zip formats put several saved times in one zip, so saving a later time into the **same** zip changes the earlier times' versions (one revalidation miss, values unchanged); (4) COMSOL and unknown formats are `unsupported-variable`. **Found on the way:** `SimulationData.getFunction`/`getFunctions` rebuilt the shared function lists without the lock the rest of the class takes; concurrent reads of one dataset lost functions (`no stored function for the function identifier J_flux0`, reproduced by the concurrency tests), now `synchronized` (it affects the data service too). **Review fixes (pre-merge correctness review of #2386):** (i) **concurrent function evaluation returned wrong values silently**, in the data service too: `evaluateFunction` numbered its arguments with `setIndex` on the dataset's *shared* `DataSetIdentifier`s and `ASTIdNode.evaluateVector` read the numbers back, so `fA = RanC_cyt - RanC_nuc` and `fB = 2*RanC_nuc` evaluated together swapped slots (reviewer: 15 % wrong, 7 % index out of bounds). Fixed by binding every expression that is numbered and evaluated (`simplifyFunction`'s result, `evaluateFunction`'s copy, a time series' inside/outside expressions) to `PrivateDataSetIdentifiers`, per-binding copies, rather than by a per-dataset lock, because the time-series path numbers once and evaluates for as long as the series runs, so a lock would be held for minutes; (ii) `simplifyFunction`, `getEntry` (which also adds `_INSIDE`/`_OUTSIDE` identifiers) and `getEntries` take the `SimulationData` lock too (`dependencies for function … fC not found`); `ConcurrentFunctionEvaluationTest` (16 threads, `fA`, `fB`, `fC = fA + 1` beside `getFunctions`) has zero wrong values and errors, and failed with each fix reverted (411 wrong values; lost functions in 3 runs of 3); (iii) function reservations per argument, above, checked against the arrays the data service's own evaluation reads for every fixture function; (iv) `FieldValuesMapper.outsideDomain`/`elementsOf` no longer build a `String` and an `int` per element (measured: under half a byte per element); (v) a read finishing after its request gave up has its memory uncounted until it finishes (§4.3); an Arrow body not started within `unwritten-timeout` (60 s) is released; a second `writeTo` is refused; what the endpoint must do is in row 6. **Second review:** (vi) **a function looked up in one output context and simplified after another context rebuilt the dataset's function list took the other's definitions** (pre-existing, in the data service too: every lookup rebuilds the list for its own context, `getDataIdentifiers(null, …)` for none); `DataSetControllerImpl.getSimplifiedFunction` now looks up and simplifies under **one** acquisition of the dataset's monitor (only the dataset's own methods run under it, so no lock is taken in a new order), at all three sites (`getSimDataBlock`, the time series, membrane-adjacent values); `MergedData`'s lookups and entries are synchronized too; (vii) `ConcurrentFunctionEvaluationTest` adds two contexts defining `fA` differently beside `getDataIdentifiers(null)`, the time-series path and inside/outside membrane functions; **the negative controls are committed** (`ConcurrentFunctionEvaluationControlsTest`, `@Isolated`): test-only switches (`FunctionEvaluationTestModes`) put back the shared bindings and the separate lookup, and the same reads must then go wrong (the membrane test does not catch the shared bindings within 16,000 reads: its 236-element evaluations leave too short a window); (viii) `vcField` calls reserved (§4.3); (ix) the expiry sweep decides under the reservation's lock, so a response that has just started is never expired by the unwritten timeout; the JSON form is refused like the Arrow form once released or used; `FieldReadSettingsCheck`; (x) a read finishing after its request gave up **is** cached again (§4.3) | ~600 |
@@ -640,7 +686,7 @@ Each step is one PR. Sizes are rough, hand-written lines excluding generated cli
 | 6 | Field values | #7 with `subdomain`; tests of §7.2-7.3; `data.field-values`. **From step 4's review:** the endpoint must **close the `FieldRead` when the response completes, for both representations** (an Arrow stream releases it when written, but a response that fails or is abandoned before its writer runs does not; a JSON response always needs it), for example from the response's end handler, and must **always register `onWriteDeadline`** with an action that closes the connection, or the write deadline only stops the stream | ~600 |
 | 7 | Client functions | #8 and its limits; equivalence with the same `OutputContext` | ~300 |
 | 8 | Particles | #9; `data.particles` | ~300 |
-| 9 | Desktop | facade for D5, D13, D15 (§6.1), the desktop LRU (the launcher's `--add-opens` landed in step 2); `StageTimer` on `/field` and `/grid`; the live measurement of §7.4 recorded here; switch only within budget | ~600 |
+| 9 | Desktop | facade for D5, D13, D15 (§6.1), the desktop LRU (the launcher's `--add-opens` landed in step 2); the live measurement of §7.4 recorded here; switch only within budget | ~600 |
 | 10 | Field data | #4-#7 under `{fd}`; `FieldDataWindowManager` through the facade | ~300 |
 | 11 | pyvcell (its repository) | `get_mesh`, `get_field`, pyarrow | ~250 |
 

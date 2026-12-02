@@ -466,6 +466,35 @@ public class SimulationControllerV2FacadeTest {
         assertEquals(List.of("jobs"), rpc.calls, "the next query is over v2 again");
     }
 
+    /**
+     * Round 8, fix 3: a page cursor the server refuses ({@code 400 invalid-cursor}) restarts the jobs list from its
+     * first page once, with the full row limit again; a second refusal is reported as before, not sent to RPC.
+     */
+    @Test
+    public void anInvalidPageCursorRestartsTheJobListOnceFromTheFirstPage() throws Exception {
+        v2.jobPages.add(new SimulationJobPage(List.of(jobRow(SIM, 0, JobState.RUNNING), jobRow(SIM, 1, JobState.QUEUED)), "c2"));
+        v2.jobPages.add(V2EventFeedTest.invalidCursor());
+        v2.jobPages.add(new SimulationJobPage(List.of(jobRow(SIM, 0, JobState.RUNNING), jobRow(SIM, 1, JobState.QUEUED)), "d2"));
+        v2.jobPages.add(new SimulationJobPage(List.of(jobRow("1002", 0, JobState.WAITING)), null));
+        SimpleJobStatus[] rows = facadeWithCaller().getSimpleJobStatus(dialogQuery(200));
+        assertEquals(3, rows.length, "each row once");
+        List<String> cursors = v2.v2Calls().stream().map(c -> c.substring(0, c.indexOf(" limit="))).toList();
+        assertEquals(List.of("jobs cursor=null", "jobs cursor=c2", "jobs cursor=null", "jobs cursor=d2"), cursors);
+        assertTrue(v2.v2Calls().get(2).contains("limit=200"), "the restart asks for the full limit");
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    @Test
+    public void anInvalidPageCursorAfterTheRestartIsReported() {
+        v2.jobPages.add(new SimulationJobPage(List.of(jobRow(SIM, 0, JobState.RUNNING)), "c2"));
+        v2.jobPages.add(V2EventFeedTest.invalidCursor());
+        v2.jobPages.add(new SimulationJobPage(List.of(jobRow(SIM, 0, JobState.RUNNING)), "d2"));
+        v2.jobPages.add(V2EventFeedTest.invalidCursor());
+        assertThrows(DataAccessException.class, () -> facadeWithCaller().getSimpleJobStatus(dialogQuery(200)));
+        assertEquals(4, v2.v2Calls().size(), "one restart, not a loop");
+        assertEquals(List.of(), rpc.calls, "not repeated over RPC");
+    }
+
     @Test
     public void aRefusedJobQueryIsReportedNotRetriedOverRpc() {
         v2.jobPages.add(problem(400, "validation-failed", "bad submittedFrom"));

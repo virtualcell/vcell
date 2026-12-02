@@ -359,7 +359,15 @@ public BioModelInfo[] getBioModelInfos(User user, boolean bAll) throws DataAcces
 
 
 public BioModelRep[] getBioModelReps(User user, String conditions, OrderBy orderBy, int startRow, int numRows) throws DataAccessException, SQLException {
-	return dbTop.getBioModelReps(user, conditions, orderBy, startRow, numRows, true);
+	return dbTop.getBioModelReps(user, conditions, new Object[0], orderBy, startRow, numRows, true);
+}
+
+/**
+ * As above, where {@code conditions} has {@code ?} placeholders for caller-supplied values; {@code conditionValues}
+ * are bound to them in order.
+ */
+public BioModelRep[] getBioModelReps(User user, String conditions, Object[] conditionValues, OrderBy orderBy, int startRow, int numRows) throws DataAccessException, SQLException {
+	return dbTop.getBioModelReps(user, conditions, conditionValues, orderBy, startRow, numRows, true);
 }
 
 public void publishDirectly(KeyValue publicationKey, KeyValue[] publishTheseBiomodels,KeyValue[] publishTheseMathmodels, User user) throws SQLException, DataAccessException {

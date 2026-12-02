@@ -21,6 +21,7 @@ import java.util.function.Supplier;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.vcell.api.dto.meta.Capabilities;
+import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.Problem;
 import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.api.dto.simulations.JobState;
@@ -586,9 +587,24 @@ public class SimulationControllerV2Facade implements SimulationController {
         String simulationId = spec.simId == null ? null : spec.simId.toString();
         List<SimpleJobStatus> rows = new ArrayList<>();
         String cursor = null;
-        do {
+        boolean restarted = false;
+        while (true) {
             int limit = Math.min(JOB_PAGE_LIMIT, spec.maxRows - rows.size());
-            SimulationJobPage page = v2.listMySimulationJobs(cursor, spec.hasData, limit, simulationId, states, from, to);
+            SimulationJobPage page;
+            try {
+                page = v2.listMySimulationJobs(cursor, spec.hasData, limit, simulationId, states, from, to);
+            } catch (ApiException e) {
+                if (cursor == null || restarted || !isInvalidCursor(e)) {
+                    throw e;
+                }
+                // the cursor of the last page does not open here (another replica's key, a server restarted with a
+                // new one): read the list again from its first page, once (review round 8, fix 3)
+                lg.warn("jobs: the server refused the paging cursor (invalid-cursor); reading the list again from the first page");
+                restarted = true;
+                rows.clear();
+                cursor = null;
+                continue;
+            }
             if (page == null) {
                 break;
             }
@@ -606,7 +622,10 @@ public class SimulationControllerV2Facade implements SimulationController {
                 }
             }
             cursor = page.nextCursor();
-        } while (cursor != null && rows.size() < spec.maxRows);
+            if (cursor == null || rows.size() >= spec.maxRows) {
+                break;
+            }
+        }
         return rows.toArray(new SimpleJobStatus[0]);
     }
 
@@ -921,6 +940,20 @@ public class SimulationControllerV2Facade implements SimulationController {
 
     private static ProblemType typeOf(Problem problem) {
         return problem == null ? ProblemType.UNKNOWN : ProblemType.fromType(problem.type());
+    }
+
+    /**
+     * A cursor the server refuses as malformed or not its own: {@code 400} with an {@code invalid-cursor} field error
+     * (the database clock stepped back, a cursor format the server no longer reads, or, for a paged list, a cursor
+     * sealed under another key).
+     */
+    static boolean isInvalidCursor(ApiException e) {
+        if (e.getCode() != 400) {
+            return false;
+        }
+        Problem problem = problemOf(e);
+        return problem != null && problem.errors() != null
+                && problem.errors().stream().anyMatch(error -> FieldError.INVALID_CURSOR.equals(error.code()));
     }
 
     /** The RFC 9457 problem in an /api/v2 error response, or null if the body is not one. */

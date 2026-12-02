@@ -225,6 +225,11 @@ plan in [`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5.1
 prod; prod only with the lead architect's explicit permission; prod-line fixes on `vc8.1-prod` and
 master).
 
+**Desktops must not be deployed against a server older than their own version.** Each site's desktop installers
+are built (clientgen) in the same CD run as its server, and the two ship in lockstep. Since 2026-12-02 this is
+load-bearing: the desktop has no RPC fallback and no capability check for `/api/v2` (plan D-25), so a desktop
+installed against an older server would call v2 endpoints that server does not have, and fail.
+
 When a new build is tagged (`MAJOR.MINOR.PATCH.BUILD`), the release
 manager performs the following steps. All steps happen in the `vcell`
 repo unless otherwise noted.
@@ -246,11 +251,20 @@ repo unless otherwise noted.
    historical releases before this convention, leave auto-generated
    bodies as-is.
 
-4. **Commit and tag** in the usual way. The CHANGELOG.md and
+4. **Before a prod release from the master line: check prod's cursor key.** Prod's `rest-secrets`
+   (vcell-fluxcd `kustomize/overlays/prod/rest-secrets.yaml`) must contain a sealed
+   `VCELL_API_CURSOR_KEY`, or **vcell-rest won't start**: since the round 8 fixes (#2384) the vcell-rest
+   build refuses to start without it outside the `dev` and `test` profiles (`CursorKeyCheck`). Prod's rest
+   deployment is `Recreate` with one replica, so a missing key is an outage, not a degraded rollout. The
+   exporter image (the same module built with `-Dvcell.exporter=true`, reading the same `rest-secrets`) is
+   exempt and starts without it. Releases from the `vc8.1-prod` line do not carry this check. The same
+   holds for any other site on the `prod` profile (stage; the `remote-instances` overlays have no key yet).
+
+5. **Commit and tag** in the usual way. The CHANGELOG.md and
    release-notes updates should land in the same commit that bumps the
    version, so the tag points to a self-describing tree.
 
-5. **vcell.org transcription** — see below.
+6. **vcell.org transcription** — see below.
 
 ## Before the first prod release that serves `/api/v2`
 
@@ -261,7 +275,10 @@ the lead architect's permission for prod (§5.1 rule 1):
 1. **The `/api/v2/` ingress route** in prod's vcell-fluxcd overlay (dev and stage have it from vcell-fluxcd
    #71).
 2. **A sealed `VCELL_API_CURSOR_KEY` for prod**, prod's own key: the key that seals the `/api/v2` paging
-   cursors (#2357; dev's is vcell-fluxcd #72).
+   cursors (#2357; dev's is vcell-fluxcd #72). **The key is now mandatory** for the vcell-rest build (not
+   the exporter): it must be in prod's `rest-secrets` before *any* prod release from the master line, whether
+   or not that release serves `/api/v2`. See step 4 of the release-cut procedure above. Sites on the `dev`
+   profile (island) use the fixed development key.
 3. **`VCELL_API_DATA_ANONYMOUS=false` in prod's configuration** until D-20's rate limits exist
    ([`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) DM-22).
 4. **The event-volume measurement:** the event log's rows per minute
@@ -273,6 +290,9 @@ the lead architect's permission for prod (§5.1 rule 1):
    sign-in). It was deliberately left out of vcell-fluxcd #73.
 7. **The Auth0 callback URLs for Swagger UI**, per [`swagger-ui-sign-in.md`](swagger-ui-sign-in.md)
    (issue #2369).
+8. **`QUARKUS_OIDC_APPLICATION_TYPE=service` in prod's `rest.env`** (prod runs `hybrid`), so an anonymous request to
+   an authenticated `/api/v2` endpoint gets `401`, not a `302` redirect. Dev switched in vcell-fluxcd #74
+   (2026-12-02); see [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) AA-9.
 
 ## vcell.org transcription
 

@@ -542,6 +542,15 @@ public KeyValue updateVersionable(InsertHashtable hash, Connection con, User use
 
 public BioModelRep[] getBioModelReps(Connection con, User user, String conditions, OrderBy orderBy, int startRow, int numRows)
 		throws SQLException, DataAccessException, ObjectNotFoundException {
+	return getBioModelReps(con, user, conditions, new Object[0], orderBy, startRow, numRows);
+}
+
+/**
+ * {@code conditions} may have {@code ?} placeholders for caller-supplied values; {@code conditionValues} are bound to
+ * them in order.
+ */
+public BioModelRep[] getBioModelReps(Connection con, User user, String conditions, Object[] conditionValues, OrderBy orderBy, int startRow, int numRows)
+		throws SQLException, DataAccessException, ObjectNotFoundException {
 	if (user == null) {
 		throw new IllegalArgumentException("Improper parameters for getBioModelMetaDatas");
 	}
@@ -551,7 +560,7 @@ public BioModelRep[] getBioModelReps(Connection con, User user, String condition
 	
 	PreparedStatement stmt = con.prepareStatement(sql);
 //	System.out.println(sql);
-	bioModelTable.setPreparedStatement_BioModelReps(stmt, user, startRow, numRows, dbSyntax);
+	bioModelTable.setPreparedStatement_BioModelReps(stmt, user, conditionValues, startRow, numRows, dbSyntax);
 
 	// issue #2036: collect the scalar rows first, then attach every row's simulation keys,
 	// simulation-context keys and group members in a few batched queries. They used to be three

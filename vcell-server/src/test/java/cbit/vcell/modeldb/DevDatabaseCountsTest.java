@@ -19,6 +19,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -91,10 +92,31 @@ public class DevDatabaseCountsTest {
 	/** The operator's account, or an exception for the accounts this test must never use. */
 	static String account(String user) {
 		if (user == null || user.isBlank()) throw new IllegalArgumentException("set VCELL_DEVDB_USER (intended: vcell_dev)");
-		if (REFUSED_ACCOUNTS.contains(user.trim().toLowerCase())) {
+		String u = user.trim();
+		if (u.contains("[") || u.contains("]")) {
+			// Oracle proxy authentication, name[other], logs in as "other": refuse it whatever the names
+			throw new IllegalArgumentException("refusing proxy account '" + user + "': use vcell_dev directly");
+		}
+		if (REFUSED_ACCOUNTS.contains(u.toLowerCase(Locale.ROOT))) {
 			throw new IllegalArgumentException("refusing account '" + user + "': use vcell_dev (a failed login locks the account)");
 		}
-		return user.trim();
+		return u;
+	}
+
+	/**
+	 * The operator's JDBC URL, or an exception when it carries credentials (an Oracle {@code thin:user/pass@},
+	 * a {@code //user:pass@host}, or {@code user=}/{@code password=} parameters): the account must come from
+	 * {@code VCELL_DEVDB_USER} alone, where {@link #account} checks it.
+	 */
+	static String url(String url) {
+		if (url == null || url.isBlank()) throw new IllegalArgumentException("set VCELL_DEVDB_URL");
+		String u = url.trim();
+		String lower = u.toLowerCase(Locale.ROOT);
+		boolean credentials = lower.matches(".*[?&;:(\\s](user|password)\\s*=.*")
+				|| lower.matches("^jdbc:oracle:thin:[^@]+@.*")
+				|| lower.matches("^jdbc:[a-z0-9]+://[^/?]*@.*");
+		if (credentials) throw new IllegalArgumentException("refusing a JDBC URL with embedded credentials: set VCELL_DEVDB_USER and VCELL_DEVDB_PASSWORD");
+		return u;
 	}
 
 	static String setting(String name) {
@@ -112,6 +134,22 @@ public class DevDatabaseCountsTest {
 		assertThrows(IllegalArgumentException.class, () -> account(" VCELL_SERVICE "));
 		assertThrows(IllegalArgumentException.class, () -> account(""));
 		assertEquals("vcell_dev", account("vcell_dev"));
+		assertThrows(IllegalArgumentException.class, () -> account("vcell_dev[vcell]"), "Oracle proxy syntax");
+		assertThrows(IllegalArgumentException.class, () -> account("VCELL"));
+	}
+
+	@Test
+	@Tag("Fast")
+	public void refusesUrlsWithCredentials() {
+		assertEquals("jdbc:oracle:thin:@//host:1521/svc", url(" jdbc:oracle:thin:@//host:1521/svc "));
+		assertEquals("jdbc:postgresql://localhost:5432/vcell", url("jdbc:postgresql://localhost:5432/vcell"));
+		assertEquals("jdbc:oracle:thin:@(DESCRIPTION=(ADDRESS=(HOST=h)(PORT=1521))(CONNECT_DATA=(SERVICE_NAME=s)))",
+				url("jdbc:oracle:thin:@(DESCRIPTION=(ADDRESS=(HOST=h)(PORT=1521))(CONNECT_DATA=(SERVICE_NAME=s)))"));
+		assertThrows(IllegalArgumentException.class, () -> url("jdbc:oracle:thin:vcell/secret@//host:1521/svc"));
+		assertThrows(IllegalArgumentException.class, () -> url("jdbc:postgresql://vcell:secret@localhost/vcell"));
+		assertThrows(IllegalArgumentException.class, () -> url("jdbc:postgresql://localhost/vcell?user=vcell&password=x"));
+		assertThrows(IllegalArgumentException.class, () -> url("jdbc:postgresql://localhost/vcell?PASSWORD=x"));
+		assertThrows(IllegalArgumentException.class, () -> url(""));
 	}
 
 	@Test
@@ -130,7 +168,7 @@ public class DevDatabaseCountsTest {
 	public void countOnTheDevDatabase() throws Exception {
 		Assumptions.assumeTrue("1".equals(System.getenv("VCELL_DEVDB_COUNTS")) || Boolean.getBoolean("vcell.devdb.counts"),
 				"dev-database counts skipped: set VCELL_DEVDB_COUNTS=1 (read-only, vcell_dev)");
-		String url = setting("url");
+		String url = url(setting("url"));
 		String user = account(setting("user"));
 		String password = setting("password");
 		assertTrue(url != null && password != null, "set VCELL_DEVDB_URL and VCELL_DEVDB_PASSWORD");

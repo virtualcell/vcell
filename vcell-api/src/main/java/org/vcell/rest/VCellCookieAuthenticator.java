@@ -78,7 +78,8 @@ public class VCellCookieAuthenticator extends CookieAuthenticator {
 	        if (credentialsCookie != null) {
 	        	ChallengeResponse challengeResponse = parseCredentials(credentialsCookie.getValue());
 	        	ApiAccessToken apiAccessToken = cookieVerifier.getApiAccessToken(challengeResponse);
-	        	if (apiAccessToken!=null){
+	        	// the guest token is shared by every guest desktop: logging out ends this browser session only
+	        	if (apiAccessToken!=null && !User.isGuest(apiAccessToken.getUser().getName())){
 	        		userService.invalidateApiAccessToken(apiAccessToken.getToken());
 	        		getLogger().log(Level.INFO,"MyCookieAuthenticator.login(request,response) - invalidated accessToken '"+apiAccessToken.getToken()+"'");
 	        	}

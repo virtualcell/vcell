@@ -7,8 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Base64;
+import java.util.List;
 import java.util.Optional;
 
+import io.quarkus.arc.properties.IfBuildProperty;
+import io.quarkus.runtime.Startup;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -60,9 +63,52 @@ public class CursorCodecTest {
     public void aConfiguredKeyMustBeBase64OfThirtyTwoBytes() {
         assertThrows(IllegalStateException.class, () -> new CursorCodec(Optional.of("not base64 !")));
         assertThrows(IllegalStateException.class, () -> new CursorCodec(Optional.of(Base64.getEncoder().encodeToString(new byte[31]))));
-        // unset: a random key for this process only (logged as an ERROR); its cursors still round-trip here
+        // unset (the codec itself never refuses: the exporter build uses it too): a random key for this process only,
+        // logged as an ERROR; its cursors still round-trip here
         CursorCodec fallback = new CursorCodec(Optional.empty());
         assertEquals("p", fallback.open(fallback.seal("p", "c"), "c"));
-        assertThrows(IllegalArgumentException.class, () -> new CursorCodec(Optional.empty()).open(fallback.seal("p", "c"), "c"));
+        assertThrows(IllegalArgumentException.class,
+                () -> new CursorCodec(Optional.empty()).open(fallback.seal("p", "c"), "c"));
+    }
+
+    /**
+     * Round 8, fix 2: outside the dev and test profiles the vcell-rest build refuses to start without the key, with a
+     * message naming the environment variable to set; a blank value counts as unset.
+     */
+    @Test
+    public void withoutAKeyOutsideDevAndTestTheRestBuildRefusesToStart() {
+        for (List<String> profiles : List.of(List.of("prod"), List.<String>of(), List.of("prod", "remote"))) {
+            for (Optional<String> unset : List.of(Optional.<String>empty(), Optional.of("  "))) {
+                IllegalStateException e = assertThrows(IllegalStateException.class, () -> new CursorKeyCheckProbe(unset, profiles),
+                        profiles + " " + unset);
+                assertTrue(e.getMessage().startsWith("VCELL_API_CURSOR_KEY is not set"), e.getMessage());
+            }
+        }
+        CursorCodec.requireKey(Optional.empty(), List.of("test"));
+        CursorCodec.requireKey(Optional.empty(), List.of("dev"));
+        CursorCodec.requireKey(Optional.empty(), List.of("prod", "test"));   // a test profile whose parent is test
+        CursorCodec.requireKey(Optional.of(KEY), List.of("prod"));
+    }
+
+    private record CursorKeyCheckProbe(Optional<String> configured, List<String> profiles) {
+        CursorKeyCheckProbe {
+            CursorCodec.requireKey(configured, profiles);
+        }
+    }
+
+    /**
+     * The review of round 8: the check runs at startup, and only in the vcell-rest build ({@code vcell.exporter=false});
+     * the exporter build (same module, same rest-secrets, no cursor served) must not refuse to start. The codec itself
+     * is not eager and never refuses a missing key.
+     */
+    @Test
+    public void onlyTheRestBuildChecksTheKeyAtStartup() {
+        assertTrue(CursorKeyCheck.class.isAnnotationPresent(Startup.class));
+        IfBuildProperty build = CursorKeyCheck.class.getAnnotation(IfBuildProperty.class);
+        assertEquals("vcell.exporter", build.name());
+        assertEquals("false", build.stringValue());
+        assertFalse(build.enableIfMissing(), "a build that does not say which one it is gets no check");
+        assertFalse(CursorCodec.class.isAnnotationPresent(Startup.class));
+        new CursorCodec(Optional.empty());   // the exporter's codec: no refusal
     }
 }
