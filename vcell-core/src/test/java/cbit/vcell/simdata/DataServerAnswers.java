@@ -37,6 +37,9 @@ import java.util.stream.Stream;
  * </ol>
  * Times are written with {@link Double#toString}, which parses back to the same bits. A failure is written as its
  * exception class and message, with the temporary root replaced by {@code <root>}.
+ * <p>
+ * {@link FieldAnswers} extends these recordings to the mesh and field values (D5, D13, D15, D21-D23;
+ * docs/api-v2-field-values-mesh-design.md §7.1) with the same conventions.
  */
 public final class DataServerAnswers {
 
