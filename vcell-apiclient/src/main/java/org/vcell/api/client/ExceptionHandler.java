@@ -23,7 +23,8 @@ public class ExceptionHandler {
         if (e.getResponseBody() != null && e.getResponseBody().startsWith("{") && e.getResponseBody().endsWith("}")){
             try {
                 VCellHTTPError error = new CustomObjectMapper().readValue(e.getResponseBody(), VCellHTTPError.class);
-                message = error.getMessage();
+                message = error.getMessage() != null || error.getExceptionType() != null ? error.getMessage()
+                        : messageOfOtherJson(e.getResponseBody());
                 originalExceptionClassName = error.getExceptionType();
                 if (originalExceptionClassName == null){
                     originalExceptionClassName = "Unknown Exception";
@@ -46,6 +47,26 @@ public class ExceptionHandler {
             default:
                 return new RuntimeException(message, e);
         }
+    }
+
+    /**
+     * The message of a JSON error body that is not v1's {@code VCellHTTPError} (unknown fields are ignored when it is
+     * read, so any JSON object reads as one, with neither field set): a v2 problem's detail, else its title; else the
+     * body itself, so the user never sees "null".
+     */
+    static String messageOfOtherJson(String body) {
+        try {
+            org.vcell.api.dto.problem.Problem problem = new CustomObjectMapper().readValue(body, org.vcell.api.dto.problem.Problem.class);
+            if (problem.detail() != null) {
+                return problem.detail();
+            }
+            if (problem.title() != null) {
+                return problem.title();
+            }
+        } catch (JsonProcessingException | RuntimeException ex) {
+            // not a problem either: the body as it is
+        }
+        return body;
     }
 
     /**
