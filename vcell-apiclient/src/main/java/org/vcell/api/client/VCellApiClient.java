@@ -330,9 +330,13 @@ public class VCellApiClient implements AutoCloseable {
 	/** A sign-in's client, until its identity mapping is confirmed; the identity mapping is read through it. */
 	private volatile ApiClient pendingSignIn = null;
 
-	/** Holds {@code signedIn} apart until {@link #commitSignIn} (tests give their own client). */
+	/**
+	 * Holds {@code signedIn} apart until {@link #commitSignIn} (tests give their own client). A sign-in begun before and
+	 * never committed (its dispatch cancelled, say) is abandoned by this one.
+	 */
 	void beginSignIn(ApiClient signedIn) {
 		identify(signedIn);
+		pendingUserName = null;
 		pendingSignIn = signedIn;
 	}
 
@@ -347,6 +351,10 @@ public class VCellApiClient implements AutoCloseable {
 		}
 		pendingSignIn = null;
 		apiClient = signedIn;
+		if (pendingUserName != null) {
+			this.username = pendingUserName;   // the identity the sign-in was committed on
+		}
+		pendingUserName = null;
 		signInOnlyOperations = null;   // a signed-in client marks nothing
 		signInWatch.watch(apiClient, true);
 		signInWatch.signedIn();
@@ -359,7 +367,11 @@ public class VCellApiClient implements AutoCloseable {
 	 */
 	public synchronized void abandonSignIn() {
 		pendingSignIn = null;
+		pendingUserName = null;
 	}
+
+	/** The user name a pending sign-in's identity lookup found; the session's only once committed. */
+	private volatile String pendingUserName = null;
 
 	/** The client the session uses now (tests). */
 	ApiClient currentClient() {
@@ -449,13 +461,26 @@ public class VCellApiClient implements AutoCloseable {
 	}
 
 	public String getVCellUserNameFromAuth0Mapping() throws ApiException {
+		// a sign-in in progress asks with its own client, and its answer is its own: the session's client and the
+		// session's cached user name are untouched until the sign-in is committed
+		ApiClient pending = pendingSignIn;
+		if (pending != null) {
+			String mapped = mappedUserName(pending);
+			pendingUserName = mapped;
+			return mapped;
+		}
+		String mapped = mappedUserName(apiClient);
+		if (mapped != null) {
+			this.username = mapped;
+		}
+		return mapped;
+	}
+
+	/** The VCell user name {@code client}'s sign-in is mapped to; null if none (404). */
+	private static String mappedUserName(ApiClient client) throws ApiException {
 		try {
-			// a sign-in in progress asks with its own client: the session's is not replaced before the identity is known
-			ApiClient pending = pendingSignIn;
-			UsersResourceApi usersResourceApi = new UsersResourceApi(pending != null ? pending : apiClient);
-			UserIdentityJSONSafe vcellIdentity = usersResourceApi.getMappedUser();
-			this.username = vcellIdentity.getUserName();
-			return this.username;
+			UserIdentityJSONSafe vcellIdentity = new UsersResourceApi(client).getMappedUser();
+			return vcellIdentity.getUserName();
 		}catch (ApiException e){
 			if (e.getCode() == 404){
 				return null;

@@ -108,6 +108,48 @@ public class SignInCommitTest {
     }
 
     @Test
+    public void aPendingLookupLeavesTheSessionsUserNameAlone() throws Exception {
+        VCellApiClient api = notSignedIn();
+        mapped = true;
+        assertEquals("owner", api.getVCellUserNameFromAuth0Mapping(), "a lookup of the session itself caches its name");
+        assertEquals("owner", api.getCachedVCellUserName());
+
+        mapped = false;   // the new account has no identity yet
+        api.beginSignIn(browserSignIn());
+        for (int poll = 0; poll < 3; poll++) {
+            assertEquals(null, api.getVCellUserNameFromAuth0Mapping(), "the sign-in's own answer");
+        }
+        assertEquals("owner", api.getCachedVCellUserName(), "the session's name is not touched by the sign-in's polls");
+        api.abandonSignIn();
+        assertEquals("owner", api.getCachedVCellUserName());
+    }
+
+    @Test
+    public void theNameACommittedSignInFoundBecomesTheSessions() throws Exception {
+        VCellApiClient api = notSignedIn();
+        mapped = true;
+        api.beginSignIn(browserSignIn());
+        assertEquals("owner", api.getVCellUserNameFromAuth0Mapping());
+        assertEquals(null, api.getCachedVCellUserName(), "not before the commit");
+        api.commitSignIn();
+        assertEquals("owner", api.getCachedVCellUserName());
+    }
+
+    @Test
+    public void aNewSignInReplacesOneNeverCommitted() throws Exception {
+        VCellApiClient api = notSignedIn();
+        mapped = true;
+        ApiClient first = browserSignIn();
+        api.beginSignIn(first);            // its dispatch cancelled before the identity was looked up
+        ApiClient second = browserSignIn();
+        second.setRequestInterceptor(builder -> builder.header("Authorization", "Bearer second"));
+        api.beginSignIn(second);
+        api.getVCellUserNameFromAuth0Mapping();
+        assertTrue(requests.contains("/api/v1/users/mappedUser Bearer second"));
+        assertFalse(requests.contains("/api/v1/users/mappedUser Bearer new-account"), "the stale sign-in's token never goes out");
+    }
+
+    @Test
     public void aSignInWithAnIdentityBecomesTheSessions() throws Exception {
         // the control: the identity is found, so the sign-in is committed and its token goes out
         VCellApiClient api = notSignedIn();
