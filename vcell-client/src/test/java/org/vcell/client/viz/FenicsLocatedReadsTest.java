@@ -20,7 +20,6 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -119,7 +118,7 @@ public class FenicsLocatedReadsTest {
 
 	private String get(String sim, String route, String query) throws Exception {
 		HttpResponse<String> r = HttpClient.newHttpClient().send(
-				HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + route + "?sim=" + sim + "&job=0" + query)).build(),
+				ViewerRequests.newBuilder(URI.create("http://127.0.0.1:" + port + route + "?sim=" + sim + "&job=0" + query)).build(),
 				HttpResponse.BodyHandlers.ofString());
 		Assertions.assertEquals(200, r.statusCode(), r.body());
 		return r.body();

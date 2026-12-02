@@ -23,7 +23,6 @@ import java.io.File;
 import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -91,7 +90,7 @@ public class FieldViewerServerMovingBoundaryLocalRunTest {
 
 	private JsonObject get(String path, String query) throws Exception {
 		HttpResponse<String> r = HttpClient.newHttpClient().send(
-				HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path + "?sim=" + SIM + "&job=0" + query)).build(),
+				ViewerRequests.newBuilder(URI.create("http://127.0.0.1:" + port + path + "?sim=" + SIM + "&job=0" + query)).build(),
 				HttpResponse.BodyHandlers.ofString());
 		Assertions.assertEquals(200, r.statusCode(), r.body());
 		return JsonParser.parseString(r.body()).getAsJsonObject();
@@ -164,7 +163,7 @@ public class FieldViewerServerMovingBoundaryLocalRunTest {
 
 	private HttpResponse<String> send(String path, String query) throws Exception {
 		return HttpClient.newHttpClient().send(
-				HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path + "?sim=" + SIM + "&job=0" + query)).build(),
+				ViewerRequests.newBuilder(URI.create("http://127.0.0.1:" + port + path + "?sim=" + SIM + "&job=0" + query)).build(),
 				HttpResponse.BodyHandlers.ofString());
 	}
 }

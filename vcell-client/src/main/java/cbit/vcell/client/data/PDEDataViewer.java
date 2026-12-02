@@ -1786,7 +1786,8 @@ private void openInBrowserViewer() {
 		String viewer = FieldViewerServer.isServingViewerPage()
 				? "http://127.0.0.1:" + port + "/"
 				: PropertyLoader.getProperty(PropertyLoader.fieldViewerUrl, DEFAULT_VIEWER_URL);
-		String url = viewer + (viewer.contains("?") ? "&" : "?") + params;
+		String url = viewer + (viewer.contains("?") ? "&" : "?") + params
+				+ FieldViewerServer.tokenFragment(); // the page sends it back to the server; a fragment never leaves the browser
 		DialogUtils.browserLauncher(this, url, "Failed to open the 3D viewer at " + viewer);
 	} catch (java.lang.Throwable ivjExc) {
 		handleException(ivjExc);

@@ -16,7 +16,6 @@ import java.io.File;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import org.vcell.vis.vtk.VtuGridParser;
@@ -51,7 +50,7 @@ public class MembraneArcTest {
 
 	private HttpResponse<String> send(String route, String query) throws Exception {
 		return HttpClient.newHttpClient().send(
-				HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + route + "?sim=" + SIM + "&job=0" + query)).build(),
+				ViewerRequests.newBuilder(URI.create("http://127.0.0.1:" + port + route + "?sim=" + SIM + "&job=0" + query)).build(),
 				HttpResponse.BodyHandlers.ofString());
 	}
 

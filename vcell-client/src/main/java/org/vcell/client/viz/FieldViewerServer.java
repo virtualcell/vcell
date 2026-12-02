@@ -80,7 +80,9 @@ import cbit.vcell.solver.VCSimulationDataIdentifier;
  * the dataset they want, which is what lets one server on one port drive several viewer windows at
  * once.
  * <p>
- * Binds to the loopback interface only. Never throws out of {@link #start()}: a visualization
+ * Binds to the loopback interface only, and the local viewer server requires a per-session token on its
+ * data routes ({@link LoopbackAccess}): the desktop passes it to the page in the URL fragment
+ * ({@link #tokenFragment()}). Never throws out of {@link #start()}: a visualization
  * convenience must not be able to take down the client.
  */
 public final class FieldViewerServer {
@@ -113,6 +115,12 @@ public final class FieldViewerServer {
 	private static final double SINC_PASS_BAND = 0.05;
 
 	private static HttpServer server;
+
+	/** The developer viewer the desktop opens when this server serves no page ({@link PropertyLoader#fieldViewerUrl}). */
+	static final String DEFAULT_DEVELOPER_VIEWER_URL = "http://localhost:4400/";
+
+	/** This start's token, loopback {@code Host} check and allowed origins; null while stopped. */
+	private static volatile LoopbackAccess access;
 
 	/**
 	 * Registered datasets, keyed by simulation and job. Comparing results side by side is normal,
@@ -375,18 +383,21 @@ public final class FieldViewerServer {
 		if (s == null) {
 			return -1;
 		}
-		s.createContext("/health", ex -> respond(ex, 200, "text/plain", "ok".getBytes(StandardCharsets.UTF_8)));
-		s.createContext("/info", wrap(FieldViewerServer::handleInfo));
-		s.createContext("/grid", wrap(FieldViewerServer::handleGrid));
-		s.createContext("/field", wrap(FieldViewerServer::handleField));
-		s.createContext("/timeseries", wrap(FieldViewerServer::handleTimeSeries));
-		s.createContext("/stats", wrap(FieldViewerServer::handleStats));
-		s.createContext("/kymograph", wrap(FieldViewerServer::handleKymograph));
-		s.createContext("/particles", wrap(FieldViewerServer::handleParticles));
+		// a new token at every start: the local viewer server requires a per-session token
+		LoopbackAccess a = LoopbackAccess.create(s.getAddress().getPort(),
+				PropertyLoader.getProperty(PropertyLoader.fieldViewerUrl, DEFAULT_DEVELOPER_VIEWER_URL));
+		s.createContext("/health", a.data(ex -> respond(ex, 200, "text/plain", "ok".getBytes(StandardCharsets.UTF_8))));
+		s.createContext("/info", a.data(wrap(FieldViewerServer::handleInfo)));
+		s.createContext("/grid", a.data(wrap(FieldViewerServer::handleGrid)));
+		s.createContext("/field", a.data(wrap(FieldViewerServer::handleField)));
+		s.createContext("/timeseries", a.data(wrap(FieldViewerServer::handleTimeSeries)));
+		s.createContext("/stats", a.data(wrap(FieldViewerServer::handleStats)));
+		s.createContext("/kymograph", a.data(wrap(FieldViewerServer::handleKymograph)));
+		s.createContext("/particles", a.data(wrap(FieldViewerServer::handleParticles)));
 		Path viewerRoot = staticRoot();
 		if (viewerRoot != null) {
 			// least-specific context: the data routes above still win, this catches the rest
-			s.createContext("/", ex -> serveStatic(ex, viewerRoot));
+			s.createContext("/", a.page(ex -> serveStatic(ex, viewerRoot)));
 			LG.info("field viewer page served from {}", viewerRoot);
 		}
 		// four threads: a heavy job (one at a time, see HEAVY_JOBS) must not starve the viewer's other requests
@@ -396,6 +407,7 @@ public final class FieldViewerServer {
 			return t;
 		}));
 		s.start();
+		access = a;
 		server = s;
 		LG.info("VCell field viewer server listening on http://127.0.0.1:{}", s.getAddress().getPort());
 		return s.getAddress().getPort();
@@ -442,10 +454,27 @@ public final class FieldViewerServer {
 	 */
 	public static String viewerUrl(int port, String simKey, int jobIndex) {
 		String viewer = isServingViewerPage() ? "http://127.0.0.1:" + port + "/"
-				: PropertyLoader.getProperty(PropertyLoader.fieldViewerUrl, "http://localhost:4400/");
+				: PropertyLoader.getProperty(PropertyLoader.fieldViewerUrl, DEFAULT_DEVELOPER_VIEWER_URL);
 		return viewer + (viewer.contains("?") ? "&" : "?")
 				+ "base=" + java.net.URLEncoder.encode("http://127.0.0.1:" + port, StandardCharsets.UTF_8)
-				+ "&sim=" + java.net.URLEncoder.encode(simKey, StandardCharsets.UTF_8) + "&job=" + jobIndex;
+				+ "&sim=" + java.net.URLEncoder.encode(simKey, StandardCharsets.UTF_8) + "&job=" + jobIndex
+				+ tokenFragment();
+	}
+
+	/**
+	 * The URL fragment that hands this start's token to the viewer page, {@code #token=…}, to end the URL the
+	 * desktop opens with. A fragment is never sent to a server or in a {@code Referer}; the page sends the
+	 * token back as {@code Authorization: Bearer}. Empty while the server is stopped.
+	 */
+	public static String tokenFragment() {
+		LoopbackAccess a = access;
+		return a == null ? "" : "#token=" + a.token();
+	}
+
+	/** This start's token, for tests that call the server as the page does; null while stopped. */
+	static String sessionToken() {
+		LoopbackAccess a = access;
+		return a == null ? null : a.token();
 	}
 
 	/** True when the page is served from this server, so callers can point the browser at us. */
@@ -505,6 +534,7 @@ public final class FieldViewerServer {
 			server.stop(0);
 			server = null;
 		}
+		access = null;
 		meshCache.clear();
 		domainIndexCache.clear();
 		mbGridCache.clear();
@@ -2309,9 +2339,8 @@ public final class FieldViewerServer {
 	}
 
 	private static void respond(HttpExchange ex, int status, String contentType, byte[] body) throws IOException {
+		// cross-origin reads, where allowed, were already granted per origin by LoopbackAccess
 		ex.getResponseHeaders().set("Content-Type", contentType);
-		// the viewer page is served from a different origin (the webapp), so it must be allowed to read this
-		ex.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
 		ex.sendResponseHeaders(status, body.length);
 		try (OutputStream os = ex.getResponseBody()) {
 			os.write(body);

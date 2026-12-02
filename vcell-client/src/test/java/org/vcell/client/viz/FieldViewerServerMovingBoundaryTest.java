@@ -12,7 +12,6 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 
 import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 
 /**
@@ -40,7 +39,7 @@ public class FieldViewerServerMovingBoundaryTest {
 
 	private JsonObject get(String path, String query) throws Exception {
 		HttpResponse<String> r = HttpClient.newHttpClient().send(
-				HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path + "?sim=" + FakeMovingBoundaryRun.SIM
+				ViewerRequests.newBuilder(URI.create("http://127.0.0.1:" + port + path + "?sim=" + FakeMovingBoundaryRun.SIM
 						+ "&job=0" + query)).build(),
 				HttpResponse.BodyHandlers.ofString());
 		Assertions.assertEquals(200, r.statusCode(), r.body());
@@ -89,7 +88,7 @@ public class FieldViewerServerMovingBoundaryTest {
 
 	private HttpResponse<String> send(String path, String query) throws Exception {
 		return HttpClient.newHttpClient().send(
-				HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path + "?sim=" + FakeMovingBoundaryRun.SIM
+				ViewerRequests.newBuilder(URI.create("http://127.0.0.1:" + port + path + "?sim=" + FakeMovingBoundaryRun.SIM
 						+ "&job=0" + query)).build(),
 				HttpResponse.BodyHandlers.ofString());
 	}
