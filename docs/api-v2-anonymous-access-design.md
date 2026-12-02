@@ -1,7 +1,10 @@
 # API v2: retire the guest account and token; true anonymous access (design)
 
-**Status: proposed (2026-12-02).** Nothing here is decided until the lead architect rules on §8. No code changes
-with this document.
+**Status: decided 2026-12-02 (all defaults).** The lead architect accepted every recommended default of §8 on
+2026-12-02 (PR #2387): AA-1 to AA-12 are decided as their defaults, AA-2 in its revised form (the welcome window is not
+sticky, and a session that is not signed in shows a persistent "Not signed in — Sign in" control). **AA-13 is superseded
+by plan D-25** (the desktop has no RPC fallback and no capability check, for any session). Building it is on hold until
+review round 9. This document changes no code.
 
 **Goal (lead architect, 2026-12-02).** The desktop sometimes runs without a login. Today it does so by signing in as
 the shared guest user `vcellguest` with a server-issued legacy token. That goes away. A desktop that is not signed in
@@ -36,6 +39,12 @@ Line numbers are against `origin/master` at `f2fcfec951` (2026-12-02).
   §6); the desktop's own allowlist goes with the Phase 6 desktop change. They retire with the rest of the v0 legacy-token machinery in Phase 8 (#1979), with deprecation signals and
   telemetry in Phase 7. **The `vcellguest` database row and everything it owns are kept** (database-design-patterns
   "Shared database" rule 6: retiring code never drops data).
+- **Since #2388 (merged 2026-12-02)** the guest account is read-only on `/api/v0` (one central check,
+  `GuestReadOnlyFilter`), `guestBearerToken` hands out one shared, reused token instead of a new row per call, and
+  guest `/events` carry broadcasts only. The inventory below is against that code.
+- **Plan D-25 (2026-12-02)** removes every RPC fallback and every capability check from the desktop. A session that
+  is not signed in therefore uses v2 for every feature that has a v2 endpoint and, like every session, never falls
+  back to RPC; a feature with no v2 endpoint is not offered without sign-in, since RPC needs a token.
 
 ---
 
@@ -48,15 +57,15 @@ Line numbers are against `origin/master` at `f2fcfec951` (2026-12-02).
 | Name and key constants | `vcell-core/.../util/document/User.java:40-41` (`VCELL_GUEST_NAME = "vcellguest"`, `VCELL_GUEST` with key `140220477`) | the token endpoint (§2.2), the desktop (§2.5), v0 (§2.3) |
 | `User.isGuest(name)`, `User.createGuestErrorMessage(op)` | `User.java:68-73` | every desktop gate (§2.5); v0's RPC refusal and telemetry (§2.3) |
 | The user row | a real `vc_userinfo` row on the shared database (#2220: added in 2018); the test database mirrors it, `vcell-rest/src/main/resources/scripts/init.sql:117` | the token endpoint names it; tests |
-| Rows it owns | its legacy tokens in `vc_apiaccesstoken` (one per guest session, §2.2), its preferences (read by every guest through `getPreferences`) and any documents saved under it. **A read-only count of what it owns is step 0 of §7** | — |
+| Rows it owns | its legacy tokens in `vc_apiaccesstoken` (one per guest session before #2388; since then one shared token, renewed about monthly, §2.2), its preferences (read by every guest through `getPreferences`) and any documents saved under it. **A read-only count of what it owns is step 0 of §7** | — |
 
 ### 2.2 Token issuance (vcell-rest, `/api/v1`)
 
 | What | Where | Notes |
 |---|---|---|
-| `POST /api/v1/users/guestBearerToken` (`getGuestLegacyApiToken`) | `vcell-rest/.../restq/handlers/UsersResource.java:260-271` | No security annotation; answers an anonymous caller with a legacy token for `User.VCELL_GUEST` (`:266-268`), and `null` for a signed-in caller (`:270`). In the spec at `tools/openapi.yaml:2116-2135` with no `security` |
-| Token creation | `UserRestService.generateApiAccessToken`, `vcell-rest/.../services/UserRestService.java:246-254`, lifetime 30 days (`:266-272`); `AdminDBTopLevel.generateApiAccessToken` (`vcell-server/.../modeldb/AdminDBTopLevel.java:893`) → `UserDbDriver.generateApiAccessToken` (`vcell-server/.../modeldb/UserDbDriver.java:583-614`), which inserts one `vc_apiaccesstoken` row per call (`:606-609`; table `ApiAccessTokenTable.java:30`) | each guest session inserts a row |
-| The signed-in counterpart | `POST /api/v1/users/bearerToken`, `UsersResource.java:244-257`, `@RolesAllowed("user")` | not part of this design; it retires with v0 (D-18's "legacy token is open") |
+| `POST /api/v1/users/guestBearerToken` (`getGuestLegacyApiToken`) | `vcell-rest/.../restq/handlers/UsersResource.java:264-276` | No security annotation; answers an anonymous caller with the shared guest token (`GuestTokenService.guestToken()`), and `null` for a signed-in caller. In `tools/openapi.yaml` (`/api/v1/users/guestBearerToken`) with no `security` |
+| Token creation | `GuestTokenService` (`vcell-rest/.../services/GuestTokenService.java:24-52`, #2388): one shared token, reused until 3 days before it expires (`RENEW_WITHIN`, `:52`), then a new one; lookups are limited per process (429 over the limit). New tokens go through `UserRestService.generateApiAccessToken` (`UserRestService.java:246-264`), lifetime 30 days (`:299-304`), and `UserDbDriver.generateApiAccessToken`, one `vc_apiaccesstoken` row each (table `ApiAccessTokenTable.java:30`) | about one row per site per 27 days, not one per session |
+| The signed-in counterpart | `POST /api/v1/users/bearerToken`, `UsersResource.java:248-262`, `@RolesAllowed("user")` | not part of this design; it retires with v0 (D-18's "legacy token is open") |
 | Generated clients | Java `vcell-restclient/.../api/UsersResourceApi.java:186-197`; Python `python-restclient/vcell_client/api/users_resource_api.py:314-543`; TypeScript `webapp-ng/src/app/core/modules/openapi/api/users-resource.service.ts:181-217`; pyvcell's own copy (`../pyvcell/pyvcell/_internal/api/vcell_client/api/users_resource_api.py`) | **only the desktop calls it** (§2.4): webapp-ng, python-restclient, pyvcell and vcell-ai have no caller outside the generated code |
 | Spectral baseline | `baseline.txt` beside `tools/spectral/vcell-api.spectral.yaml`, lines 76, 136, 313, 391, 474 | legacy violations of this route |
 | Generated client docs and READMEs | `vcell-restclient/README.md:263-264`, `vcell-restclient/docs/UsersResourceApi.md:9-10, 174-263`, `vcell-restclient/api/openapi.yaml:2209-2211`; `python-restclient/README.md:167`, `python-restclient/docs/UsersResourceApi.md:8, 91-124`; pyvcell's `pyvcell/_internal/api/vcell_client_README.md` and `vcell_client/docs/UsersResourceApi.md` | regenerated with the clients |
@@ -69,10 +78,11 @@ honoured only by vcell-api (`/api/v0`).
 
 | What | Where | Notes |
 |---|---|---|
-| Server guest allowlist for RPC | `vcell-api/.../rest/rpc/RpcRestlet.java:44-65` (`vcellguestAllowed`, "MUST keep synchronized" with the client's) | 13 names, including `getVCInfoContainer`, which the client list has retired (inventory §8 item 1) |
-| The check | `RpcRestlet.java:181-186`: on the `Method` header, before the body is read; a refusal is `IllegalArgumentException(User.createGuestErrorMessage(method))` | |
+| Server guest allowlist for RPC | `vcell-api/.../rest/rpc/RpcRestlet.java:45-68` (`vcellguestAllowed`) | 13 names, including `getVCInfoContainer`, which the client list has retired; #2388 keeps it on the server for older desktops |
+| The check | `RpcRestlet.refusal`, `RpcRestlet.java:131-136`, applied at `:197` to every RPC method on the `Method` header, before the body is read | |
+| Read-only guest on every other v0 route | `GuestReadOnlyFilter` (`vcell-api/.../rest/auth/GuestReadOnlyFilter.java`, #2388): a guest request other than `GET`/`HEAD`/`OPTIONS` is refused on every route except `/rpc`; `/n5data/{simid}/export` refuses the guest outright (`VCellApiApplication.java:333-334`) | |
 | Authentication | `RpcRestlet.java:161` with `AuthenticationPolicy.prohibitInvalidCredentials`; no token is `401` (`VCellApiApplication.java:406-455`) | so an anonymous caller cannot use RPC at all |
-| `/events` | `EventsRestlet` reads the caller with `prohibitInvalidCredentials` (`vcell-api/.../rest/events/EventsRestlet.java:34`) | every guest session polls the same user's events |
+| `/events` | `EventsRestlet` reads the caller with `prohibitInvalidCredentials` (`vcell-api/.../rest/events/EventsRestlet.java:34`) | guests get broadcasts only since #2388 (`RestEventService`) |
 | Telemetry role | `RpcCallTelemetry.java:37,49,80` (`user.roles` = `guest` or `user`); `V0RequestLogLine.java:38,54,90,128`; `V0RequestLogFilter.java:117`; `PollLogAggregator.java:40,64,111` | the measure of guest use on v0 (§5.2) |
 | Anonymous reads on v0 | `VCellApiApplication.DUMMY_USER` (`VCellApiApplication.java:156`), used by `RestDatabaseService` for anonymous model and publication pages (`RestDatabaseService.java:261,307,338,512,522,567,577`) | public pages; unrelated to the guest account |
 
@@ -84,9 +94,9 @@ changed by this design.
 
 | What | Where | Notes |
 |---|---|---|
-| Token choice at connect | `RemoteProxyVCellConnectionFactory.java:195-206`: the guest name selects `getGuestLegacyToken()` (`:197-198`), otherwise `getLegacyToken()` | the only caller of the guest endpoint |
+| Token choice at connect | `RemoteProxyVCellConnectionFactory.java:196-207`: the guest name selects `getGuestLegacyToken()` (`:198-199`), otherwise `getLegacyToken()` | the only caller of the guest endpoint |
 | `VCellApiClient.getGuestLegacyToken()` | `vcell-apiclient/.../client/VCellApiClient.java:368-378`; stores the token for v0 requests (`:374-375`) | used at `:205` (`/events`) and `:401` (RPC) |
-| Client guest allowlist | `RemoteProxyVCellConnectionFactory.java:50-70`; check at `:86-88` | 12 names |
+| Client guest allowlist | `RemoteProxyVCellConnectionFactory.java:50-70`; check at `:87-89` | 12 names |
 | No-token REST client for a guest | `Auth0ConnectionUtils.java:40-55` (`auth0SignIn(isGuest)`: a guest gets `createDefaultQuarkusClient`, `:51`) | v1 and v2 calls of a guest already carry no `Authorization` header |
 | Connect | `ClientServerManager.java:465` (the guest keeps its name; others resolve the Auth0-mapped user), `:467` | |
 | Error reports | `ClientServerManager.java:391` hands the user name to `ErrorUtils`; reports go unauthenticated to `POST /api/v0/contactus` with that name (`vcell-core/.../resource/ErrorUtils.java:235-240, 262`) | a guest's reports say `vcellguest` |
@@ -119,6 +129,9 @@ Counts for the wider "no user" work (#2220 gave earlier counts; recounted 2026-1
 | Run control and status | `SimulationControllerV2Facade.java:68-72, 536-545, 920-923` | status reads are `@PermitAll` on v2, so a guest reads public statuses; a `401` falls back to RPC `getSimulationStatus` (allowlisted) |
 | Dataset metadata (designed; desktop step 7 not built) | `api-v2-dataset-metadata-design.md` §5.1 item 5 | a guest reads public datasets anonymously; where `vcell.api.data.anonymous` is off it gets `401` and falls back to RPC |
 
+These are the facades as built on 2026-12-02. **Plan D-25 removes the fallbacks and the capability checks** for every
+session; the desktop change that does it is a separate PR (#2390).
+
 **Dev answers `401`; the other sites answer `302`.** On 2026-12-02 dev's vcell-rest was switched to
 `QUARKUS_OIDC_APPLICATION_TYPE=service` (vcell-fluxcd #74, `kustomize/config/dev/rest.env:29`), so an anonymous request
 to a login-only `/api/v2` endpoint on dev gets `401`. Stage, prod, island and remote still run `hybrid`
@@ -132,7 +145,8 @@ non-404/405/501 does), and the document-family reads report it as an error.
 
 | What | Where |
 |---|---|
-| Guest token tests | `vcell-rest/src/test/.../apiclient/UsersApiTest.java:175-191` (`testOldAPITokenGenerationForGuest`), `:193-208` (`testUserMiddleWare`), `:210-234` (`testOldAPITokenGenerationForMultipleGuests`) |
+| Guest token tests | `vcell-rest/src/test/.../apiclient/UsersApiTest.java:180` (`testOldAPITokenGenerationForGuest`), `:194` (`testUserMiddleWare`), `:216` (`testOldAPITokenGenerationForMultipleGuests`), `:243` (`testGuestTokenIssuanceWritesAtMostOneRow`); `GuestTokenServiceTest`; `GuestTokenReuseSqlTest` (vcell-server) |
+| Read-only guest on v0 (#2388) | `GuestReadOnlyTest`, `GuestReadOnlyHttpTest`, `GuestCookieLogoutTest`, `RestEventServiceGuestTest`, `RpcGuestAllowlistTest` (vcell-api) |
 | Anonymous publication read (named "guest") | `PublicationApiTest.java:73-87` (`guestUserAccess`, an unauthenticated client) |
 | Generated client test stubs | `vcell-restclient/src/test/.../UsersResourceApiTest.java`, `python-restclient/test/test_users_resource_api.py:37-38` |
 | Desktop | `DatabaseModelsPanelTest.java:115-120` (`leavesOutPersonalForAGuest`); `LocalUserMetaDbServerMessagingPreferencesTest.java:116` |
@@ -156,7 +170,7 @@ only); v2 endpoints that admit anonymous callers are `@PermitAll` with `Callers.
 | Open a public BioModel, MathModel, geometry, image | v1 `vcml_download`, `GET /mathModel/{id}`, `/geometry/{id}`, `/image/{id}` (`LocalUserMetaDbServerMessaging.java:322-332` and siblings) | RPC `getBioModelXML`/`getMathModelXML` (allowlisted, unused by the current client) | yes | none | unchanged |
 | Reaction diagram in the welcome window | refused for a guest (`BioModelLoader.java:76-83`) | — | yes (same v1 read) | — | offered: the gate goes (after the check in §7 step 3) |
 | Publications | v1 `GET /publications`, `/publications/{id}` | public pages | yes | none | unchanged |
-| Simulation status of a public model | v2 run-status reads where `simulations.runs` is listed, else RPC `getSimulationStatus` (allowlisted) | RPC, token needed | no (`@RolesAllowed`, inventory S3) | **yes**: `getSimulationRunStatus`, `list{BioModel,MathModel}SimulationRunStatuses`, `getSimulationRun` (optional sign-in) | v2 only. A server without `simulations.runs` shows no status (unknown), never RPC |
+| Simulation status of a public model | v2 run-status reads where `simulations.runs` is listed, else RPC `getSimulationStatus` (allowlisted) | RPC, token needed | no (`@RolesAllowed`, inventory S3) | **yes**: `getSimulationRunStatus`, `list{BioModel,MathModel}SimulationRunStatuses`, `getSimulationRun` (optional sign-in) | v2 only (D-25) |
 | Run locally | no server | — | — | — | unchanged (offline-capable) |
 | Spatial results: variables, times, particles exist (D1, D2, D14) | RPC (allowlisted) | token needed | none | **yes**: `getDatasetInfo` (`@PermitAll`, gated by `vcell.api.data.anonymous`, `DatasetInfoResource.java:91-99, 168`) | v2 when the site serves anonymous data reads; otherwise "Sign in to view results" |
 | Spatial results: mesh (D5), field values (D15) | RPC (allowlisted) | token needed | none | **in progress** (field values design steps 4–6, `data.mesh`, `data.field-values`; FM-15: as DM-22) | as above, per feature group |
@@ -170,7 +184,7 @@ only); v2 endpoints that admit anonymous callers are `@PermitAll` with `Callers.
 | Preferences | v2 `401` → RPC `getPreferences`: shared guest preferences | token needed | none | login only | local preferences in the VCell home directory (AA-10) |
 | Server announcements | v0 `/events` broadcasts (guest token) | token needed | — | **yes**: `GET /api/v2/announcement` (`AnnouncementResource.java:55`, `@PermitAll`) | v2 announcement, polled as the v2 event session does (`V2EventFeed.java:304`) |
 | Connection heartbeat | the v0 `/events` poll: its failure count decides reconnects (`AsynchMessageManager`; run-control design §4.1, "Where events are read") | token needed | — | the announcement read | **the announcement poll is the heartbeat** of a session that is not signed in: its failures count toward reconnects as the v0 poll's do (§4.2) |
-| Version check | v0 `/swversion` (no token) | anonymous | — | `GET /api/v2/capabilities` (`CapabilitiesResource.java:37`, `@PermitAll`, `serverVersion`) | **capabilities' `serverVersion`** (§7 step 4); `/swversion` only against a server without capabilities |
+| Version check | v0 `/swversion` (no token) | anonymous | — | `GET /api/v2/capabilities` (`CapabilitiesResource.java:37`, `@PermitAll`, `serverVersion`) | unchanged: `/api/v0/swversion` (anonymous already) until Phase 6 replaces it; under D-25 the desktop does not read capabilities |
 | Error reports | v0 `POST /contactus` with the user name (no token; `ErrorUtils.java:262`) | anonymous | — | — | unchanged for now, with no user name. `/contactus` is a v0 route, so it needs a non-v0 destination before Phase 8 (§5.3); that move is not part of this design |
 | Save, Save As, run on the server, stop, jobs, exports, field data, permissions, references, testing framework | refused by the desktop gates (§2.5) and by RPC's allowlist | — | login | login | not offered without sign-in; each offers "Sign in to …" (§4.3) |
 | Document access, curation status, document geometries reads | v2 (`@PermitAll`) | — | — | yes | unchanged; only owners reach these dialogs anyway |
@@ -192,8 +206,9 @@ its listing (`../pyvcell/pyvcell/vcml/session.py:279-285`); not checked here.
 2. Phase 3's result reads, as designed, each admitting anonymous callers under DM-22 (dataset info built; mesh, field
    values and particles in progress or planned). **Non-spatial results (D6) and NFSim species (D25) belong to Bulk
    results**, Phase 3's last group; until it ships, they need sign-in (AA-4).
-3. `GET /api/v2/capabilities` says which reads answer anonymous callers on this site (§5.1, AA-8), so the desktop does
-   not learn it from a `401` per call.
+3. `GET /api/v2/capabilities` says which reads answer anonymous callers on this site (§5.1, AA-8), for clients that read
+   capabilities (the hosted viewer, pyvcell). The desktop does not (D-25): it learns a switched-off read from its `401`
+   (§4.2).
 4. The sites answer `401`, not `302`, to an anonymous request to a login-only `/api/v2` endpoint (AA-9: done on dev,
    vcell-fluxcd #74; the other sites pending).
 
@@ -216,30 +231,26 @@ vcell-client and vcell-apiclient.
 ### 4.2 The no-token connection
 
 - **No legacy token, no RPC, no `/api/v0/events`.** `RemoteProxyVCellConnectionFactory.createVCellConnection`
-  (`:195-206`) gains a no-user path that requests no token. Its `RpcSender` refuses every call locally with a
+  (`:196-207`) gains a no-user path that requests no token. Its `RpcSender` refuses every call locally with a
   sign-in-required exception, so an RPC call that slips through never reaches the server. The client guest allowlist
-  (`:50-70`, `:86-88`) is deleted with this Phase 6 desktop change; the server's (`RpcRestlet.java:44-65`) stays
+  (`:50-70`, `:87-89`) is deleted with this Phase 6 desktop change; the server's (`RpcRestlet.java:45-68`) stays
   until Phase 8, for released desktops (§5.3).
 - **What the session uses**, all through the existing no-token REST client (`createDefaultQuarkusClient`):
   - `UserMetaDbServer`: the v1 reads of §3;
   - `SimulationController`: v2 status reads only;
   - `DataSetController`: the v2 data reads the site lists as anonymous;
   - announcements: `GET /api/v2/announcement`;
-  - the version check: `serverVersion` from `GET /api/v2/capabilities` (D-16), not `/api/v0/swversion`.
+  - the version check: `/api/v0/swversion`, as now (anonymous), until Phase 6 replaces it.
 - **Polling and the heartbeat.** `AsynchMessageManager` polls neither v0 `/events` nor exports for a session that is
   not signed in. It polls the announcement on its existing loop, and **that poll replaces the v0 poll as the
   connection's heartbeat**: its failures count toward the reconnect the v0 poll's failures trigger today. Nothing else
   is asked for: a session that is not signed in starts no jobs and no exports.
-- **v2 or nothing** (AA-13). For a session that is not signed in, a facade that would fall back to RPC reports the
-  feature as unavailable instead. This is an exception to plan §5.1 rule 3 and §6 (facades keep their RPC fallback for
-  at least one prod release), for these sessions only.
-- **Signed-in sessions are unchanged.** Their facades keep today's rule: a `401` on a read falls back to RPC for that
-  call (§2.6). This design adds no token refresh and no new `401` handling for them.
-- **One check, not a guess.** The facades read `GET /api/v2/capabilities` once per session (D-16). A read listed as
-  anonymous (§5.1) is used; one that is not is hidden or shown with "Sign in to …". A server without the endpoint
-  offers browsing, opening and local runs only (§6.2).
+- **v2 or nothing** (plan D-25; AA-13 superseded). No desktop session falls back to RPC, signed in or not, and none
+  checks capabilities per feature group: the desktop uses v2 for every feature that has a v2 endpoint (lockstep
+  releases, plan §5.1). For a session that is not signed in, a feature with no v2 endpoint is not offered, since RPC
+  needs a token.
 - **Never a login-only call.** Every login-only action is gated in the desktop before any request. Tests assert it
-  (§7 step 4). If a request still meets `401` (an anonymous switch turned off since the session read capabilities), or
+  (§7 step 4). If a request still meets `401` (a read the site does not serve anonymously, such as data reads with `vcell.api.data.anonymous` off), or
   `302` (a site still on `hybrid`, §2.6), the desktop treats it as "sign-in required" for that feature for the rest of
   the session, without retrying.
 
@@ -247,7 +258,7 @@ vcell-client and vcell-apiclient.
 
 | Answer | Not signed in | Signed in |
 |---|---|---|
-| `401 not-authenticated` (or `302` from a site still on `hybrid`) | "Sign in to …" with a **Sign in** button; the feature is marked sign-in-only for the session; never retried | unchanged: a read falls back to RPC for that call (§2.6); writes report the error |
+| `401 not-authenticated` (or `302` from a site still on `hybrid`) | "Sign in to …" with a **Sign in** button; the feature is marked sign-in-only for the session; never retried | the error is reported (D-25: no RPC fallback) |
 | `403 account-not-linked` | — (no token is sent) | "Your login has no VCell account yet: claim or create one" (unchanged path, `ClientLogin.java:134-145`) |
 | `403 forbidden` | — | "You don't have permission to …" (unchanged) |
 | `404 not-found` | "Not found, or not public. If it was shared with you, sign in to open it." | "Not found, or not shared with you" |
@@ -304,7 +315,9 @@ they made, and the lead architect asked that not signing in should not stick.
 
 ### 5.1 Capabilities say what is anonymous
 
-Today a client learns whether anonymous data reads are on only from a `401` on its first read.
+Today a client learns whether anonymous data reads are on only from a `401` on its first read. This section serves
+clients that read capabilities, such as the hosted viewer and pyvcell; **the desktop does not read capabilities under
+plan D-25** and learns a switched-off read from its `401` (§4.2).
 
 **Shape.** `GET /api/v2/capabilities` gains `anonymousReads`, a list of **served feature-group identifiers** (style
 §6.3; no new identifiers). An identifier in the list means: **this group's read operations that admit anonymous
@@ -375,7 +388,7 @@ The name and shape are AA-8.
   `DELETE`, under shared-database rule 6 ("retiring code never drops data") and rule 4 (every DDL needs the lead
   architect's OK). Prod's 8.1 desktops keep using the account on the same database until prod moves to the master line
   and later.
-- **Tokens expire on their own.** Each lasts 30 days (`UserRestService.java:266-272`). Once issuance stops, the last
+- **Tokens expire on their own.** Each lasts 30 days (`UserRestService.java:299-304`). Once issuance stops, the last
   guest token stops working 30 days later. Invalidating outstanding tokens early would be an `UPDATE` of shared rows,
   and is not proposed (AA-6).
 - **The name and key are never reused** for another account.
@@ -389,7 +402,7 @@ The name and shape are AA-8.
 |---|---|
 | Phase 0 (telemetry) | guest counts by method and client version: built (#2254, #2255, #2313). Prod: guest RPC counts with R1 (#2256); `guestBearerToken` and guest `/events` lines only from the master line |
 | Phase 3 (data reads) | each result read admits anonymous callers under DM-22; D6 and D25 arrive with **Bulk results**, the last group (AA-4) |
-| Phase 5 / 6 (desktop) | the "not signed in" session (§4), with no RPC fallback (AA-13); the client guest allowlist goes; Phase 6 already says "stop requesting legacy tokens" |
+| Phase 5 / 6 (desktop) | the "not signed in" session (§4), with no RPC fallback (plan D-25); the client guest allowlist goes; Phase 6 already says "stop requesting legacy tokens" |
 | Phase 7 | `Deprecation`/`Sunset` and `deprecated: true` on the guest route; thresholds as for v0 |
 | Phase 8 | the guest route answers `410`; the server allowlist goes with `RpcRestlet`; `User.VCELL_GUEST*` with vcell-api |
 
@@ -403,15 +416,14 @@ Every released desktop before the anonymous release offers "Try as Guest" and ca
 prod's 8.1 line, dev's Alpha installers and older installs, which keep calling v0 indefinitely (plan §6). The server
 keeps the endpoint, its guest allowlist and the account until Phase 8 (§5.2), so they keep working. A **phased deprecation is
 needed**: telemetry, then `Deprecation`/`Sunset`, then `410`. An old desktop removed early would fail at connect with a
-raw exception (`RemoteProxyVCellConnectionFactory.java:202-203`).
+raw exception (`RemoteProxyVCellConnectionFactory.java:203-204`).
 
 ### 6.2 New desktop, server without v2 or without anonymous data reads
 
-- **Lockstep releases** (plan §5.1 rule 3) mean a new desktop normally meets its own server. If it meets an older one
-  (no `/api/v2/capabilities`), it offers browsing, opening and local runs without sign-in. It does **not** fall back to
-  the guest token.
-- **A site with `vcell.api.data.anonymous=false`** (production until D-20, DM-22) lists no anonymous data groups. The
-  desktop then shows "Sign in to view results" for public results. Guests on production can view them today through
+- **Lockstep releases** (plan §5.1 rule 3; D-25 rests on them) mean a new desktop meets its own server. It does
+  **not** fall back to the guest token.
+- **A site with `vcell.api.data.anonymous=false`** (production until D-20, DM-22) answers anonymous data reads `401`.
+  The desktop then shows "Sign in to view results" for public results for the rest of the session (§4.2). Guests on production can view them today through
   RPC, so this is a narrower experience on production until D-20. AA-3 decides whether that is accepted or held.
 - **The desktop's use of dataset info waits on a pending decision.** Whether dataset-metadata steps 7–9 (desktop,
   field-data info, pyvcell) are deferred until field values has a desktop step is open (manifest, "Decisions not yet in
@@ -454,10 +466,10 @@ Each step is one PR unless noted. "Negative control" is the check that the test 
 | # | Step | Contents | Tests and negative controls | Plan phase |
 |---|---|---|---|---|
 | 0 | Measure | LogQL on dev: guest token issuance per client version per day; guest RPC calls by method. Optionally, with the lead architect's OK, a read-only query on the shared database: guest tokens per month, and what `vcellguest` owns (documents by type, preferences rows) | no code. Control: a signed-in dev session must not appear under `user.roles=guest` | 0 |
-| 1 | Capabilities | `anonymousReads` (AA-8, §5.1) in `CapabilitiesService`, reflecting `vcell.api.data.anonymous`; spec and clients regenerated | `@QuarkusTest`: the data groups are listed with the switch on and absent with it off (the control); the core groups always listed; a test that every listed group has at least one operation with optional sign-in in the generated spec, and `users.preferences` (none) is never listed (control) | 3 |
+| 1 | Capabilities (for the hosted viewer and pyvcell; the desktop does not read it, D-25) | `anonymousReads` (AA-8, §5.1) in `CapabilitiesService`, reflecting `vcell.api.data.anonymous`; spec and clients regenerated | `@QuarkusTest`: the data groups are listed with the switch on and absent with it off (the control); the core groups always listed; a test that every listed group has at least one operation with optional sign-in in the generated spec, and `users.preferences` (none) is never listed (control) | 3 |
 | 2 | `401`, not `302` (narrowed) | Dev is done (vcell-fluxcd #74). Here: a vcell-rest test that pins the answer, and the prod item in `docs/RELEASING.md`. Stage, island and remote follow in vcell-fluxcd when convenient; prod with its first `/api/v2` release, with the lead architect's OK (AA-9) | `@QuarkusTest` with the `service` type: anonymous to a login-only v2 endpoint is `401 not-authenticated` problem JSON. Control: the same request under `hybrid` is `302` | 1 (style §9) |
 | 3 | Desktop identity | `signedIn` on the session; every gate of §2.5 on it; `SimulationListPanel:1297`; the guest messages of §4.4; check why `BioModelLoader` refuses a guest and drop the refusal if the v1 read works | unit tests per gate with no user (refused) and a signed-in user (allowed, the control); `DatabaseModelsPanelTest` reworded for "not signed in" | 6 |
-| 4 | Desktop no-token session | the no-user connection (§4.2): no legacy token, a refusing `RpcSender` (no RPC fallback, AA-13), the client guest allowlist deleted, v1 reads, v2 status and data reads per capability, the announcement poll as heartbeat, no v0 `/events`, local preferences, **the version check from capabilities' `serverVersion` in place of `/api/v0/swversion`**. Its result viewing depends on the pending decision on dataset-metadata steps 7–9 (§6.2) | a recording HTTP stub: **no request carries `Authorization`**, **no request goes to `/api/v0`** except `/contactus` (and `/swversion` against a stub without capabilities, the old-server case); no login-only route is requested while browsing, opening, viewing status and results; three failed announcement polls trigger a reconnect. Control: the same script signed in sends `Authorization` and is allowed the login-only routes | 6 |
+| 4 | Desktop no-token session | the no-user connection (§4.2): no legacy token, a refusing `RpcSender` (no RPC fallback, D-25), the client guest allowlist deleted, v1 reads, v2 status and data reads, a `401` on a read marking that feature sign-in-only for the session, the announcement poll as heartbeat, no v0 `/events`, local preferences (#2390 already applies them to guests), the version check on `/api/v0/swversion` as now. Its result viewing depends on the pending decision on dataset-metadata steps 7–9 (§6.2) | a recording HTTP stub: **no request carries `Authorization`**, **no request goes to `/api/v0`** except `/contactus` and `/swversion`; no login-only route is requested while browsing, opening, viewing status and results; three failed announcement polls trigger a reconnect. Control: the same script signed in sends `Authorization` and is allowed the login-only routes | 6 |
 | 5 | Desktop UI | Welcome window and Account menu (§4.4); startup and the persistent "Not signed in — Sign in" status-bar button (§4.6, AA-2); the prompts of §4.3 | swing-debug on dev: browse, open, status, results (dev has anonymous data reads on), every login-only action offers sign-in and sends nothing; the welcome window's default-focused button is "Sign in / Sign up"; the status-bar button is present in every main window of a session not signed in and starts sign-in. Restart after "Continue without signing in": the welcome window shows again and `properties.json` is unchanged. Controls: after signing in the button is gone; with a saved login the next launch skips the welcome choice; on a local stack with `VCELL_API_DATA_ANONYMOUS=false`, results show "Sign in to view results" | 6 |
 | 6 | Sign in mid-session | signing in from "not signed in" keeps windows open (AA-11) | open an unsaved model, sign in, model still open and savable. Control: today's sign-up path closes it (`ClientRequestManager.java:704`) | 6 |
 | 7 | Documentation | the documents of §9; plan D-18 → "partly decided: anonymous access for public data, and the guest account and guest token retired; the signed-in legacy token stays open" | — | with step 5 |
@@ -465,29 +477,29 @@ Each step is one PR unless noted. "Negative control" is the check that the test 
 | 9 | Deprecation | `Deprecation`/`Sunset` on `guestBearerToken`; `deprecated: true` in the spec; clients regenerated | `@QuarkusTest`: headers present on the guest route, absent on `bearerToken` (control); the generated spec marks only the guest operation deprecated | 7 |
 | 10 | Retirement | `guestBearerToken` → `410` in v1's error shape (AA-7); the server allowlist with `RpcRestlet`; `User.VCELL_GUEST*` with vcell-api; clients regenerated; account and rows kept | `@QuarkusTest`: `410` with a `VCellHTTPError` body. Control: `bearerToken` unchanged for a signed-in caller until it retires too | 8 |
 
-Steps 3–6 belong to the desktop cut-over, but step 3 is independent and can land at any time. Step 4 needs step 1 to
-decide per feature, and its result viewing needs the pending decision on dataset-metadata steps 7–9 (§6.2). D6 and D25
+Steps 3–6 belong to the desktop cut-over, but step 3 is independent and can land at any time. Step 4 does not need
+step 1 (D-25: the desktop reads no capabilities), and its result viewing needs the pending decision on dataset-metadata steps 7–9 (§6.2). D6 and D25
 arriving only with Bulk results narrows step 4's non-spatial results without blocking it (AA-4).
 
 ---
 
-## 8. Open decisions
+## 8. Decisions (all defaults accepted 2026-12-02)
 
-| # | Question | Recommended default | Why |
-|---|---|---|---|
-| AA-1 | Keep "Use Offline" beside "Continue without signing in"? | **Merge them.** "Continue without signing in" connects anonymously, and the session is offline only if the server can't be reached | one choice instead of three; offline is what anonymous becomes with no network |
-| AA-2 | At startup with no saved login: ask, or connect anonymously? | **Not sticky** (§4.6). Every launch without a saved login shows the welcome window with "Sign in / Sign up" as the primary, default-focused button and "Continue without signing in" as a secondary choice that is not remembered. A session that is not signed in shows a persistent status-bar button "Not signed in — Sign in". A saved login logs in as now. **AA-2b (alternative):** remember "continue without signing in" only if later launches show a prominent "Sign in" button on the splash or welcome screen | the lead architect (2026-12-02): not signing in should not stick unless an obvious sign-in button is always in view; the default keeps both |
-| AA-3 | Production before D-20: anonymous result reads are off (DM-22), but guests on production can view public results today over RPC | **Accept the narrower experience.** On a site without anonymous data reads, "Sign in to view results"; the release follows the plan's ordinary prod gate. Depends on the pending decision on dataset-metadata steps 7–9 (manifest, 2026-12-02; §6.2): if they are deferred, result viewing without sign-in waits for them on every site | keeps guest code out of new desktops. The alternatives: hold the prod release until D-20, or keep the guest path as a fallback where anonymous reads are off. Both prolong the guest account |
-| AA-4 | Non-spatial results (D6), post-processing (D18) and NFSim species (D25) have no v2 read | Not offered without sign-in until their groups ship: D6 and D25 with **Bulk results**, Phase 3's last group; D18 with "Time series and derived data" (plan §4). Pulling D6 forward is a separate decision, not part of this design | no new v0 work; follows Phase 3's agreed order |
-| AA-5 | When does `guestBearerToken` retire? | With v0's legacy tokens in Phase 8 (#1979), after Phase 7 signals. Earlier only if the guest route alone meets Phase 7's thresholds. The read-only token count of step 0 runs only with the lead architect's OK | the token is useful only on v0; old installers keep calling v0 |
-| AA-6 | The guest user's data | Keep the row, preferences, tokens and documents. No DDL, no deletes, no early token invalidation. Never reuse the name or key. Decide on any documents it owns after step 0 shows whether they exist | shared-database rules 4 and 6 |
-| AA-7 | What a retired guest route answers | `410 Gone` in **v1's error shape** (`VCellHTTPError`), message: update VCell or work offline. The alternative, a new catalogue type such as `endpoint-retired` (410, additive to style §9.3), is not needed for a v1 route | an old desktop shows a reason, not a `404`; the RFC 9457 catalogue stays `/api/v2`'s |
-| AA-8 | How the desktop learns what is anonymous | `anonymousReads` in `GET /api/v2/capabilities` (additive): served group identifiers, each meaning that group's optional-sign-in reads (§5.1); `VCELL_API_DATA_ANONYMOUS` one value per site, in shared configuration | one read per session instead of a `401` per feature; no new identifiers; writes never implied; the same answer serves pyvcell and the hosted viewer |
-| AA-9 | Anonymous `302` on hybrid sites | **Decided for dev; prod pending.** Dev runs `service` (vcell-fluxcd #74, 2026-12-02). Stage, island and remote follow; prod switches with its first `/api/v2` release, with the lead architect's OK (`docs/RELEASING.md`). The desktop treats a `302` from `/api/v2` as sign-in-required while any site runs `hybrid` | the designs and facades assume `401` |
-| AA-10 | Preferences without sign-in | Local, in the VCell home directory; not merged into the account on sign-in | no shared guest preferences; nothing to reconcile |
-| AA-11 | Signing in from "not signed in" | Keeps open windows and unsaved models (#2220) | today's sign-up from a guest closes every window |
-| AA-12 | Who is "not signed in" in logs | The caller class `anonymous`, identified by `VCell-Client`/`VCell-Client-Version` only; no per-installation identifier | style §7.1 and §8.1 already cover it; adding an installation id is a separate privacy decision |
-| AA-13 | No RPC fallback for sessions not signed in: an exception to plan §5.1 rule 3 and §6 (facades keep their RPC fallback for at least one prod release) | **Grant it**, for sessions not signed in only; signed-in sessions keep their fallbacks. It changes the fallback lines of dataset metadata §5.1 items 1 and 5, run-control steps 8a/8b (§4.1), database families §4.1 "Guests", and field values §5 | keeping the fallback for these sessions keeps the guest token, since RPC needs a token, and D-18 retires the guest token |
+| # | Question | Recommended default | Why | Status |
+|---|---|---|---|---|
+| AA-1 | Keep "Use Offline" beside "Continue without signing in"? | **Merge them.** "Continue without signing in" connects anonymously, and the session is offline only if the server can't be reached | one choice instead of three; offline is what anonymous becomes with no network | decided (default) |
+| AA-2 | At startup with no saved login: ask, or connect anonymously? | **Not sticky** (§4.6). Every launch without a saved login shows the welcome window with "Sign in / Sign up" as the primary, default-focused button and "Continue without signing in" as a secondary choice that is not remembered. A session that is not signed in shows a persistent status-bar button "Not signed in — Sign in". A saved login logs in as now. **AA-2b (alternative):** remember "continue without signing in" only if later launches show a prominent "Sign in" button on the splash or welcome screen | the lead architect (2026-12-02): not signing in should not stick unless an obvious sign-in button is always in view; the default keeps both | decided (default, as revised: not sticky; persistent "Not signed in — Sign in" control) |
+| AA-3 | Production before D-20: anonymous result reads are off (DM-22), but guests on production can view public results today over RPC | **Accept the narrower experience.** On a site without anonymous data reads, "Sign in to view results"; the release follows the plan's ordinary prod gate. Depends on the pending decision on dataset-metadata steps 7–9 (manifest, 2026-12-02; §6.2): if they are deferred, result viewing without sign-in waits for them on every site | keeps guest code out of new desktops. The alternatives: hold the prod release until D-20, or keep the guest path as a fallback where anonymous reads are off. Both prolong the guest account | decided (default) |
+| AA-4 | Non-spatial results (D6), post-processing (D18) and NFSim species (D25) have no v2 read | Not offered without sign-in until their groups ship: D6 and D25 with **Bulk results**, Phase 3's last group; D18 with "Time series and derived data" (plan §4). Pulling D6 forward is a separate decision, not part of this design | no new v0 work; follows Phase 3's agreed order | decided (default) |
+| AA-5 | When does `guestBearerToken` retire? | With v0's legacy tokens in Phase 8 (#1979), after Phase 7 signals. Earlier only if the guest route alone meets Phase 7's thresholds. The read-only token count of step 0 runs only with the lead architect's OK | the token is useful only on v0; old installers keep calling v0 | decided (default) |
+| AA-6 | The guest user's data | Keep the row, preferences, tokens and documents. No DDL, no deletes, no early token invalidation. Never reuse the name or key. Decide on any documents it owns after step 0 shows whether they exist | shared-database rules 4 and 6 | decided (default) |
+| AA-7 | What a retired guest route answers | `410 Gone` in **v1's error shape** (`VCellHTTPError`), message: update VCell or work offline. The alternative, a new catalogue type such as `endpoint-retired` (410, additive to style §9.3), is not needed for a v1 route | an old desktop shows a reason, not a `404`; the RFC 9457 catalogue stays `/api/v2`'s | decided (default) |
+| AA-8 | How the desktop learns what is anonymous | `anonymousReads` in `GET /api/v2/capabilities` (additive): served group identifiers, each meaning that group's optional-sign-in reads (§5.1); `VCELL_API_DATA_ANONYMOUS` one value per site, in shared configuration | one read per session instead of a `401` per feature; no new identifiers; writes never implied; the same answer serves pyvcell and the hosted viewer | decided (default), for clients that read capabilities (hosted viewer, pyvcell); the desktop does not read capabilities under D-25 |
+| AA-9 | Anonymous `302` on hybrid sites | **Decided for dev; prod pending.** Dev runs `service` (vcell-fluxcd #74, 2026-12-02). Stage, island and remote follow; prod switches with its first `/api/v2` release, with the lead architect's OK (`docs/RELEASING.md`). The desktop treats a `302` from `/api/v2` as sign-in-required while any site runs `hybrid` | the designs and facades assume `401` | decided (default): dev done; prod pending, with its first `/api/v2` release |
+| AA-10 | Preferences without sign-in | Local, in the VCell home directory; not merged into the account on sign-in | no shared guest preferences; nothing to reconcile | decided (default); applied now to the existing guest session as well (#2390: guest sessions use local default preferences, with no server call) |
+| AA-11 | Signing in from "not signed in" | Keeps open windows and unsaved models (#2220) | today's sign-up from a guest closes every window | decided (default) |
+| AA-12 | Who is "not signed in" in logs | The caller class `anonymous`, identified by `VCell-Client`/`VCell-Client-Version` only; no per-installation identifier | style §7.1 and §8.1 already cover it; adding an installation id is a separate privacy decision | decided (default) |
+| AA-13 | No RPC fallback for sessions not signed in: an exception to plan §5.1 rule 3 and §6 (facades keep their RPC fallback for at least one prod release) | **Grant it**, for sessions not signed in only; signed-in sessions keep their fallbacks. It changes the fallback lines of dataset metadata §5.1 items 1 and 5, run-control steps 8a/8b (§4.1), database families §4.1 "Guests", and field values §5 | keeping the fallback for these sessions keeps the guest token, since RPC needs a token, and D-18 retires the guest token | **superseded by plan D-25** (2026-12-02): the desktop has no RPC fallback and no capability check for any session |
 
 ---
 
@@ -495,12 +507,12 @@ arriving only with Bulk results narrows step 4's non-spatial results without blo
 
 | Document | Change |
 |---|---|
-| `docs/api-v0-to-v1-migration-plan.md` | D-18 row (partly decided: anonymous access for public data, guest account and token retired; signed-in legacy token open); Phase 0 item 1 telemetry text; Phase 6, 7 and 8 items (no RPC fallback for sessions not signed in, the guest route's deprecation and retirement); §5.1 rule 3 and §6 exception (AA-13) |
+| `docs/api-v0-to-v1-migration-plan.md` | D-18 row and links to this design (done in PR #2387); Phase 0 item 1 telemetry text (done in PR #2387); Phase 7 and 8 items (the guest route's deprecation and retirement), when those phases are planned. The no-fallback parts are recorded by D-25 (#2389) |
 | `docs/api-style-guide.md` | §6.3 (`anonymousReads` in capabilities); §10.3 (the `vcellguest` sentence); §7.1 (the `guest` role stays on v0 lines only until Phase 8) |
-| `docs/api-v2-dataset-metadata-design.md` | §1.1/§1.3 guest-allowlist notes; §5.1 items 1 and 5 (no RPC fallback and no `401` fallback for a session not signed in) |
-| `docs/api-v2-field-values-mesh-design.md` | FM-15 and §5 "Guests" (sessions not signed in; no RPC fallback) |
+| `docs/api-v2-dataset-metadata-design.md` | §1.1/§1.3 guest-allowlist notes; §5.1 item 5 "Guests" (a session not signed in; its fallback text is already superseded by D-25, #2389) |
+| `docs/api-v2-field-values-mesh-design.md` | FM-15 and §5 "Guests" (sessions not signed in) |
 | `docs/api-v2-database-families-design.md` | §4.1 "Guests" |
-| `docs/api-v2-run-control-design.md` | §4.1 and steps 8a/8b ("guests keep the v0 path" → sessions not signed in poll the announcement only, with no RPC fallback) |
+| `docs/api-v2-run-control-design.md` | §4.1 and steps 8a/8b ("guests keep the v0 path" → sessions not signed in poll the announcement only) |
 | `docs/api-v2-hosted-viewer-design.md` | §5 anonymous reads (the `anonymousReads` capability; `401` on dev, `302` elsewhere until each site switches) |
 | `docs/api-v0-rpc-inventory.md` | §2.1, §2.3, §3 column G, §7, §8 item 1, §9.3 (the client allowlist goes in Phase 6, the server's in Phase 8) |
 | `docs/RELEASING.md` | the prod `QUARKUS_OIDC_APPLICATION_TYPE=service` item (added with this proposal) |

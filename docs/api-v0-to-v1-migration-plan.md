@@ -99,7 +99,7 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-15 | decided (additive within a version; `/api/v2` is the break) | style §6 |
 | D-16 | decided 2026-11-30 (default taken in review round 2, overturnable): one `GET /api/v2/capabilities` endpoint, built before the first desktop step that needs it. **Built** 2026-11-30 (#2297); the desktop reads it once per session (run-control 8a/8b; Phase 4 step 7). _Superseded for the desktop 2026-12-02 (D-25):_ the desktop no longer checks it; it stays for pyvcell and the hosted viewer | D-16 below |
 | D-17 | decided | style §1.4, §5 |
-| D-18 | partly: anonymous access for public data, `vcellguest` retired in v2; the legacy token is open | style §10.3 |
+| D-18 | partly decided 2026-12-02: anonymous access for public data; the guest account `vcellguest` and its guest token retired, through [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) (all defaults accepted, PR #2387); the signed-in legacy token (`/users/bearerToken`) is still open | style §10.3; anonymous-access design |
 | D-19 | decided; roles come from VCell's database | style §10 |
 | D-20 | partly; limits and numbers open | style §8.3–8.4 |
 | D-21 | decided 2026-11-28 | §3.5 below |
@@ -265,6 +265,10 @@ description, examples, units for numeric fields).
 token mint (`/users/bearerToken`) with v0; (b) keep legacy tokens for a transition. Plus the guest
 question (#2220): (a) anonymous access for public data, retire `vcellguest`; (b) keep the guest
 account on v1.
+_Guest question decided 2026-12-02 (lead architect, all defaults):_ (a). A desktop that is not signed in sends no
+token and uses only endpoints that admit anonymous callers; the guest token endpoint is deprecated in Phase 7 and
+retired in Phase 8; the `vcellguest` row and its data are kept. Design:
+[`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md). The signed-in legacy token stays open.
 
 **D-19. Authorization model for data and documents.** Agree, per resource family, who may read: owner,
 group members (`GroupAccess`), public, anonymous. Simulation results especially need an explicit rule.
@@ -553,7 +557,9 @@ _Status 2026-12-01:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied), 4, 5a
 ### Phase 6 — Desktop cut-over and release
 
 Switch any remaining facades, version endpoint replaces `/swversion` (D-16), stop requesting legacy
-tokens, ship a client release, and keep the v0 server path. Coordinate with the clientgen/installer
+tokens, ship a client release, and keep the v0 server path. The desktop's guest login gives way to a session that is
+not signed in ([`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) §4, §7 steps 3–6; on hold
+until review round 9). Coordinate with the clientgen/installer
 release (desktop installers must match server version).
 
 _Decided 2026-12-02 (D-25):_ there is no RPC fallback to remove here; the desktop has none. What remains for
