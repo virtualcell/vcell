@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import org.vcell.api.dto.data.ElementCenters;
@@ -172,7 +173,7 @@ public final class MeshMapper {
                     handleOfRegion.get(r.outsideVolumeRegion())), r.insideVolumeRegion(), r.outsideVolumeRegion(), r.area()));
         }
         return new Mesh(meshId, kind, mesh.getGeometryDimension(), size, origin, extent, elementCentersOf(kind),
-                volumeCount, mesh.getNumMembraneElements(), List.copyOf(volumes), List.copyOf(membranes),
+                volumeCount, membraneCount(mesh), List.copyOf(volumes), List.copyOf(membranes),
                 subdomainsToDto(subdomainInfo), meshVersion);
     }
 
@@ -197,7 +198,7 @@ public final class MeshMapper {
                                                              Collection<String> columns) {
         requireRepresentable(mesh);
         Set<String> want = membraneColumns(columns);
-        MembraneElement[] elements = mesh.getMembraneElements();
+        MembraneElement[] elements = CartesianMeshFactory.membraneElements(mesh);
         int n = elements == null ? 0 : elements.length;
         int[] inside = new int[n], outside = new int[n];
         int[][] neighbors = new int[4][n];
@@ -240,6 +241,11 @@ public final class MeshMapper {
                 want.contains(CENTROID_X) ? doubles(metrics[4]) : null,
                 want.contains(CENTROID_Y) ? doubles(metrics[5]) : null,
                 want.contains(CENTROID_Z) ? doubles(metrics[6]) : null);
+    }
+
+    private static int membraneCount(CartesianMesh mesh) {
+        MembraneElement[] elements = CartesianMeshFactory.membraneElements(mesh);
+        return elements == null ? 0 : elements.length;
     }
 
     private static void requireRepresentable(CartesianMesh mesh) {
@@ -290,7 +296,8 @@ public final class MeshMapper {
      * Wire to domain: the mesh RPC's {@code getMesh} answers. A finite volume ({@link MeshKind#CARTESIAN}) mesh
      * needs both tables with every column; a moving boundary mesh needs neither.
      *
-     * @throws IllegalArgumentException for another kind, a missing table or column, lengths that disagree with the
+     * @throws IllegalArgumentException for another kind, a missing table or column, tables of another meshId or
+     *                                  meshVersion than the structure, lengths that disagree with the
      *                                  structure, or a membrane metric that is not a float
      */
     public static CartesianMesh toCartesianMesh(Mesh mesh, MeshVolumeElements volumeElements,
@@ -306,6 +313,14 @@ public final class MeshMapper {
         }
         if (volumeElements == null || membraneElements == null) {
             throw new IllegalArgumentException("a finite volume mesh needs both element tables");
+        }
+        // the three reads are separate requests: a mesh that changed between them must not be stitched together
+        if (!Objects.equals(mesh.meshId(), volumeElements.meshId()) || !Objects.equals(mesh.meshId(), membraneElements.meshId())
+                || !Objects.equals(mesh.meshVersion(), volumeElements.meshVersion())
+                || !Objects.equals(mesh.meshVersion(), membraneElements.meshVersion())) {
+            throw new IllegalArgumentException("the element tables are not of mesh " + mesh.meshId() + " version "
+                    + mesh.meshVersion() + " (volume: " + volumeElements.meshId() + " " + volumeElements.meshVersion()
+                    + ", membrane: " + membraneElements.meshId() + " " + membraneElements.meshVersion() + ")");
         }
         if (volumeElements.count() != mesh.volumeElementCount() || volumeElements.region().size() != volumeElements.count()) {
             throw new IllegalArgumentException("the volume element table does not have the mesh's "

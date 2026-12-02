@@ -311,6 +311,24 @@ public class MeshMapperTest {
         assertNotEquals(CartesianMeshFactory.describe(served), CartesianMeshFactory.describe(broken));
     }
 
+    /** The structure and the two tables are three requests: tables of another mesh or version are not stitched in. */
+    @Test
+    public void tablesOfAnotherMeshOrVersionAreRefused() throws Exception {
+        CartesianMesh served = rpcMesh(DataFixtures.FV_2D_15);
+        Mesh mesh = MeshMapper.toDto(served, "0", "v1");
+        MeshVolumeElements volume = MeshMapper.volumeElementsToDto(served, "0", "v1");
+        MeshMembraneElements membrane = MeshMapper.membraneElementsToDto(served, "0", "v1", null);
+        MeshMapper.toCartesianMesh(mesh, volume, membrane);   // the same version: accepted
+        assertThrows(IllegalArgumentException.class, () -> MeshMapper.toCartesianMesh(mesh,
+                MeshMapper.volumeElementsToDto(served, "0", "v2"), membrane));
+        assertThrows(IllegalArgumentException.class, () -> MeshMapper.toCartesianMesh(mesh, volume,
+                MeshMapper.membraneElementsToDto(served, "0", "v2", null)));
+        assertThrows(IllegalArgumentException.class, () -> MeshMapper.toCartesianMesh(mesh,
+                MeshMapper.volumeElementsToDto(served, "1", "v1"), membrane));
+        assertThrows(IllegalArgumentException.class, () -> MeshMapper.toCartesianMesh(mesh, volume,
+                MeshMapper.membraneElementsToDto(served, "1", "v1", null)));
+    }
+
     @Test
     public void tablesThatDisagreeWithTheStructureAreRefused() throws Exception {
         CartesianMesh served = rpcMesh(DataFixtures.FV_2D_15);
