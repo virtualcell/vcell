@@ -296,6 +296,17 @@ void watchSignIn(SignInWatch watch, Runnable onLost) {
  * The session connected (a login, or Server > Reconnect, which connects without signing in again): a lost sign-in is
  * reported again from now on, once.
  */
+/**
+ * Before a connect or reconnect: what the session's client without credentials marked sign-in-only is asked again.
+ * The connect path's own reads (the model lists) would otherwise be refused locally on every attempt, and the session
+ * could never reconnect.
+ */
+private void clearSignInOnlyMarks() {
+	if (vcellConnectionFactory instanceof RemoteProxyVCellConnectionFactory remote) {
+		remote.getVCellApiClient().clearSignInOnlyOperations();
+	}
+}
+
 void connected() {
 	SignInWatch watch = signInWatch;
 	if (watch != null) {
@@ -408,8 +419,9 @@ private void changeConnectionSerialized(InteractiveClientServerContext requester
 
 			setConnectionStatus(new ClientConnectionStatus(getClientServerInfo().getUsername(), getClientServerInfo().getApihost(), getClientServerInfo().getApiport(), ConnectionStatus.CONNECTED));
 			connected();
-		} catch (DataAccessException exc) {
-			// unlikely, since we just connected, but it looks like we did loose the connection...
+		} catch (DataAccessException | SignInRequiredException exc) {
+			// unlikely, since we just connected, but it looks like we did loose the connection... (or, not signed in, a
+			// read of the connect path was refused for want of a sign-in: a failed connect, not an error escaping it)
 			lastVCellConnection = getVcellConnection();
 			setVcellConnection(null);
 			setConnectionStatus(new ClientConnectionStatus(getClientServerInfo().getUsername(), getClientServerInfo().getApihost(), getClientServerInfo().getApiport(), ConnectionStatus.DISCONNECTED));
@@ -708,6 +720,7 @@ private void connect(InteractiveClientServerContext requester, boolean stopRecon
 			reconnector.stop();
 		}
 	}
+	clearSignInOnlyMarks();
 	asynchMessageManager.stopPolling();
 	reconnectStat = ReconnectStatus.NOT;
 	VersionRefusal refusal = checkClientServerSoftwareVersion(requester,clientServerInfo,VersionCheck.ON_CONNECT);
@@ -1144,6 +1157,7 @@ void attemptReconnect( ) {
 void reconnect() {
 	Reconnector rc = getReconnector();
 	rc.notificationPause(true);
+	clearSignInOnlyMarks();
 	// a connect made meanwhile (a sign-in, a logout) moves the generation on: this attempt then installs nothing
 	long generation = connectionGeneration.get();
 	try {
@@ -1175,8 +1189,11 @@ void reconnect() {
 					return;
 				}
 				changeConnection(requester,connection);
-				rc.stop();
-				asynchMessageManager.startPolling();
+				if (fieldConnectionStatus.getStatus() == ConnectionStatus.CONNECTED) {
+					rc.stop();
+					asynchMessageManager.startPolling();
+				}
+				// otherwise the connection failed as it started (DISCONNECTED): the reconnector keeps trying
 			}
 			return;
 		}
