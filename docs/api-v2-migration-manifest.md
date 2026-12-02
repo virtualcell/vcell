@@ -41,7 +41,7 @@ Status:
 | `docs/api-v2-field-values-mesh-design.md` | design | authoritative | Phase 3 field values and mesh (D5, D13, D15; D21-D23 deferred): Arrow IPC for bulk arrays (D-6), mesh DTO (D-7); decided 2026-12-01 (FM-1 to FM-17) |
 | `docs/api-v2-database-families-design.md` | design | authoritative | Phase 4 database families: sharing, curation, references, document geometries; decided 2026-12-01 (P4 defaults, Q-1 to Q-5; dictionary and testing framework deferred, data retained; v1 publish tightened) |
 | `docs/api-v2-hosted-viewer-design.md` | design | authoritative | plan §7 hosted 3D field viewer: option C, one protocol on vcell-rest and the desktop's loopback server; decided 2026-12-01 (HV-1 to HV-17) |
-| `docs/api-v2-anonymous-access-design.md` | proposal | open PR | retire the desktop's guest account and guest token; a desktop not signed in sends no token and uses only anonymous endpoints (D-18, #2220); AA-1 to AA-12 open |
+| `docs/api-v2-anonymous-access-design.md` | proposal | open PR #2387 | retire the desktop's guest account and guest token; a desktop not signed in sends no token and uses only anonymous endpoints (D-18, #2220); AA-1 to AA-12 open |
 | `docs/sched-run-request-proposal.md` | decisions | authoritative | Phase 5 step 2: request table, sched processor, v1 cut-over, shared-database rule §3.5 |
 | `docs/sched-stop-robustness-proposal.md` | decisions | authoritative | round-2 sched findings: stop regression from A, dispatch race, B1 limits, cross-site kill; D/E/F/G (decided and merged: #2294, #2295, #2296) |
 | `docs/sched-event-log-proposal.md` | decisions | authoritative | Phase 5 step 3: `vc_eventlog`, sched writing events; Q1–Q8 decided 2026-12-01 |
