@@ -227,13 +227,19 @@ weight and only reduces bytes through the client.
   server requires a per-session token:
   - *Token.* Each server start draws a new 256-bit token (`SecureRandom`). The URL the desktop
     opens carries it in the fragment, `#token=…`, which the browser does not send to a server or in
-    a `Referer`. The page reads it once, keeps it in the tab's `sessionStorage` (a reload keeps
-    working), removes it from the address bar with `history.replaceState`, and sends it as
-    `Authorization: Bearer <token>` on every data request. A configured `vcell.fieldViewer.url` with
-    its own query or fragment keeps them; the token is one more fragment parameter.
+    a `Referer`. The page reads it once, keeps it in the tab's `sessionStorage` under the API origin
+    of the address it came with (a reload keeps working), removes it from the address bar with
+    `history.replaceState`, and sends it as `Authorization: Bearer <token>` on every data request to
+    that origin and to no other, so a same-tab address naming another loopback port gets no token. A
+    configured `vcell.fieldViewer.url` with its own query or fragment keeps them; the token is one more
+    fragment parameter. When the browser is launched through `xdg-open` or a similar helper, the URL,
+    fragment included, can briefly appear in the process list, where other local users of a shared
+    machine can see it; the token lasts for the server's run, and the server's refusal of other
+    `Host`s and origins still applies.
   - *Data routes* (`/health`, `/info`, `/grid`, `/field`, `/timeseries`, `/stats`, `/kymograph`,
-    `/particles`) answer 401 without the right token, compared in constant time. The page's own
-    files need no token.
+    `/particles`) answer 401 without the right token, compared in constant time. Each answers only
+    its exact path, so a page module whose name starts like one (`/grid.js`) is still a page file.
+    The page's own files need no token.
   - *Host.* Every request must name the server by a loopback `Host` with its port: `127.0.0.1`,
     `localhost` or `[::1]` (no port on port 80). Anything else, a trailing-dot name included, is
     answered 403.
@@ -255,7 +261,8 @@ weight and only reduces bytes through the client.
   framework and no bundler, so **the directory is the deployable** and the only build-time action is
   downloading the ~12 MB wasm bundle (`assets/`, fetched by CI before the image is built). The
   Dockerfile copies files by name, so every module the page imports (today `viewer.js` imports
-  `data.js`) must be listed there as well; a round 8 PR adds a check for this.
+  `data.js`) must be listed there as well; `webapp-viewer/scripts/check-installer-files.mjs`, run by
+  the CI job `webapp-viewer`, fails when a file the page loads is not.
 
   The extraction settled what was previously an open packaging question — whether to ship the whole
   webapp or a local-only configuration of it. Neither: as an Angular route the viewer used no Angular

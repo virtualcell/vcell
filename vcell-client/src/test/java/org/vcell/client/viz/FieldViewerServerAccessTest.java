@@ -129,6 +129,36 @@ public class FieldViewerServerAccessTest {
 		Assertions.assertTrue(r.body().contains("<title>viewer</title>"), r.body());
 	}
 
+	/**
+	 * The page is ES modules: a browser refuses a module script served with a non-JavaScript MIME type, so every
+	 * module the page imports must come back as {@code text/javascript}. And it loads them without the token, so a
+	 * module whose name starts with a data route's ({@code grid.js}, {@code /grid}) must still be the page's file.
+	 */
+	@Test
+	public void thePageModulesAreServedAsJavaScriptWithoutTheToken() throws Exception {
+		for (String module : new String[] { "viewer.js", "data.js", "grid.js", "field-values.js", "info.mjs" }) {
+			Files.writeString(webapp.resolve(module), "export const x = 1;");
+		}
+		Files.createDirectories(webapp.resolve("vendor"));
+		Files.writeString(webapp.resolve("vendor").resolve("lib.js"), "var z = 1;");
+		for (String path : new String[] { "/viewer.js", "/data.js", "/grid.js", "/field-values.js", "/info.mjs",
+				"/vendor/lib.js" }) {
+			HttpResponse<String> r = send(HttpRequest.newBuilder(uri(path, "")));
+			Assertions.assertEquals(200, r.statusCode(), path + ": " + r.body());
+			Assertions.assertEquals(Optional.of("text/javascript"), r.headers().firstValue("Content-Type"), path);
+		}
+		Assertions.assertEquals(Optional.of("text/html; charset=utf-8"),
+				send(HttpRequest.newBuilder(uri("/", ""))).headers().firstValue("Content-Type"));
+		// a module the page imports but the install lacks is a 404, not index.html with a 200
+		for (String path : new String[] { "/missing.js", "/grid2.js" }) {
+			HttpResponse<String> missing = send(HttpRequest.newBuilder(uri(path, "")));
+			Assertions.assertEquals(404, missing.statusCode(), path + ": " + missing.body());
+		}
+		// the data routes themselves still require the token
+		Assertions.assertEquals(401, send(HttpRequest.newBuilder(uri("/grid", "?sim=" + SIM + "&job=0&domain=Cyt")))
+				.statusCode());
+	}
+
 	@Test
 	public void theTokenIsNewAtEveryStart() throws Exception {
 		String first = FieldViewerServer.sessionToken();
@@ -174,6 +204,50 @@ public class FieldViewerServerAccessTest {
 					StandardCharsets.ISO_8859_1)).readLine();
 			return Integer.parseInt(statusLine.split(" ")[1]);
 		}
+	}
+
+	/** Refused before any handler: some JDK releases' {@code HttpServer} answers an unusual request path 400 itself. */
+	private static final int JDK_REFUSED = 400;
+
+	/**
+	 * Spellings of a data route's path: each is either that route, so it requires the token, or not a route at all,
+	 * so it falls through to the page's files, where there is no such file (404). Which spellings the JDK's own
+	 * {@code HttpServer} refuses first with 400 depends on the JDK release (Temurin 17.0.21 refuses {@code //grid};
+	 * GraalVM 17.0.9 passes it on), so 400 is accepted wherever a handler's answer is expected: it is not data either.
+	 * The invariant is strict: without the token, no spelling answers 2xx. {@code %67} is {@code g}: the server routes
+	 * on the decoded path, so it is {@code /grid} itself.
+	 */
+	@Test
+	public void aDataRouteSpelledAnotherWayNeedsTheTokenOrIsNotFound() throws Exception {
+		String host = "127.0.0.1:" + port;
+		String auth = "Authorization: Bearer " + FieldViewerServer.sessionToken();
+		String query = "?sim=" + SIM + "&job=0&domain=Cyt";
+		// the route itself, decoded: the token decides
+		assertStatusIn(rawStatus("GET", "/%67rid" + query, host), "/%67rid without the token", 401, JDK_REFUSED);
+		assertStatusIn(rawStatus("GET", "/%67rid" + query, host, auth), "/%67rid with it", 200, JDK_REFUSED);
+		// not a route: the page's files, with or without the token
+		for (String path : new String[] { "/grid/", "//grid", "/grid;x", "/%67rid/", "/info/", "//info" }) {
+			assertStatusIn(rawStatus("GET", path + query, host), path + " without the token", 404, JDK_REFUSED);
+			assertStatusIn(rawStatus("GET", path + query, host, auth), path + " with it", 404, JDK_REFUSED);
+		}
+		// the control: the route itself, which no JDK refuses
+		Assertions.assertEquals(401, rawStatus("GET", "/grid" + query, host));
+		Assertions.assertEquals(200, rawStatus("GET", "/grid" + query, host, auth));
+	}
+
+	/** A path no file name can hold (a NUL) is a 404, or the JDK's own 400, never a dropped connection or data. */
+	@Test
+	public void aPathWithANulIsNotFound() throws Exception {
+		String host = "127.0.0.1:" + port;
+		for (String path : new String[] { "/x%00", "/x%00.js", "/vendor/%00", "/grid%00" }) {
+			assertStatusIn(rawStatus("GET", path, host), path, 404, JDK_REFUSED);
+		}
+		assertStatusIn(send(HttpRequest.newBuilder(uri("/x%00", ""))).statusCode(), "/x%00 (HttpClient)", 404, JDK_REFUSED);
+	}
+
+	private static void assertStatusIn(int status, String what, int... allowed) {
+		Assertions.assertTrue(java.util.Arrays.stream(allowed).anyMatch(a -> a == status),
+				what + ": " + status + ", expected one of " + java.util.Arrays.toString(allowed));
 	}
 
 	@Test

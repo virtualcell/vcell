@@ -178,11 +178,16 @@ existing `buildGrid` (VJS:518) unchanged, so smoothing stays bit-identical to th
   `Authorization: Bearer`. v2 routes refuse a missing or wrong token with `401 not-authenticated`. As built in L1 (#2375),
   today's routes answer a non-loopback `Host` with `403`, the page's own files included; the v2 routes' code for it
   is pending the lead architect's decision (default `403`). v2 routes send no CORS headers except for the configured developer viewer origin
-  (`PropertyLoader.fieldViewerUrl`, FVS:476). The static page needs no token.
+  (`PropertyLoader.fieldViewerUrl`, FVS:476). The static page needs no token. The page keeps the token per API origin
+  and sends it only to the origin it was issued for. When the browser is launched through `xdg-open` or a similar
+  helper, the URL, fragment included, can briefly appear in the process list, where other local users of a shared
+  machine can see it; the token lasts for the server's run, and the server's refusal of other `Host`s and origins
+  still applies.
 - **Concurrency.** `heavy` (FVS:233-276) stays, now answering `503` + `Retry-After` problems. Local limits are the
   desktop's own (no D-20 tier).
 - **Old routes (HV-9).** Kept, unchanged, until the viewer switches; removed in the release after. The page and the
-  server ship together in the installer (`docker/build/Dockerfile-clientgen-dev:51-52`), so the overlap only serves a
+  server ship together in the installer (`docker/build/Dockerfile-clientgen-dev`, every page module, checked in CI by
+  `webapp-viewer/scripts/check-installer-files.mjs`), so the overlap only serves a
   developer pointing an older page at a newer client.
 - **The desktop keeps the loopback for remote runs too** (HV-12): it already holds the user's session and reads through
   its facade, which itself moves to v2 (#2371 §6.1). The hosted viewer is for the web.

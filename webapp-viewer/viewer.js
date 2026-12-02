@@ -206,40 +206,55 @@ const setStatus = (text, isError = false) => {
  * this page into a fetcher for an arbitrary host.
  *
  * The server's per-session token comes in the fragment (`#token=…`), which the browser never sends to a
- * server or in a Referer; see sessionToken() for where it is kept after that.
+ * server or in a Referer; see sessionToken() for where it is kept after that, and credentialFor() for
+ * where it is sent: only to the API origin it was issued for.
  */
-function openDataset(search, token) {
+function openDataset(search, issued) {
   const dataset = datasetFromSearch(search, window.location.origin);
   if (!dataset) return null;
   state.data = createDataClient({
     api: dataset.api,
     sim: dataset.sim,
     job: dataset.job,
-    credential: credentialFor(dataset.api, token),
+    credential: credentialFor(dataset.api, issued),
   });
   return dataset;
 }
 
+/** Where this tab keeps the token issued for an API origin. */
+const tokenKey = (apiOrigin) => `vcell.fieldViewer.token@${apiOrigin}`;
+
 /**
- * The local viewer server's per-session token. Read once from the fragment, kept in this tab's
- * sessionStorage (so a reload still works) and taken out of the address bar, so it is not left in the
- * visible URL, history entries or a copied address. Null when the page has none.
+ * The local viewer server's per-session token, with the API origin it was issued for: `{ origin, token }`, or
+ * null when the page has none. The token arrives in the fragment of the address the desktop opens, and belongs
+ * to that address's API origin (`api`, else the page's own). It is read once, kept in this tab's sessionStorage
+ * under that origin (so a reload still works) and taken out of the address bar, so it is not left in the visible
+ * URL, history entries or a copied address. A later address in the same tab that names another API origin finds
+ * no token for it, and credentialFor() sends the token to no origin but its own.
  */
-function sessionToken(hash) {
-  const key = 'vcell.fieldViewer.token';
+function sessionToken(hash, search) {
+  let origin = null;
+  try {
+    origin = datasetFromSearch(search, window.location.origin)?.api ?? window.location.origin;
+  } catch { /* an 'api' the page refuses: no origin to bind a token to, and the page reports the address */ }
   const fragment = new URLSearchParams(hash.replace(/^#/, ''));
   const given = fragment.get('token');
   if (given) {
-    try { sessionStorage.setItem(key, given); } catch { /* storage unavailable: the token lasts this load only */ }
+    if (origin) {
+      try { sessionStorage.setItem(tokenKey(origin), given); } catch { /* no storage: the token lasts this load only */ }
+    }
     fragment.delete('token');
     const rest = fragment.toString();
     try {
       history.replaceState(history.state, '',
         window.location.pathname + window.location.search + (rest ? `#${rest}` : ''));
     } catch { /* the address bar keeps it; the page still works */ }
-    return given;
+    return origin ? { origin, token: given } : null;
   }
-  try { return sessionStorage.getItem(key); } catch { return null; }
+  if (!origin) return null;
+  let kept = null;
+  try { kept = sessionStorage.getItem(tokenKey(origin)); } catch { /* storage unavailable */ }
+  return kept ? { origin, token: kept } : null;
 }
 
 /** This page's address without its fragment, which is where a token would be. */
@@ -3618,7 +3633,7 @@ function missingBrowserSupport() {
 
 (async () => {
   // first of all, so the token leaves the address bar whatever happens next
-  const token = sessionToken(window.location.hash);
+  const issued = sessionToken(window.location.hash, window.location.search);
   try {
     const t0 = performance.now();
     if (!window.vtkwasm) throw new Error('vtkwasm global not available — vendor/vtk.umd.js did not load');
@@ -3632,7 +3647,7 @@ function missingBrowserSupport() {
       console.error('vcell field viewer: unsupported browser —', navigator.userAgent);
       return;
     }
-    state.dataset = openDataset(window.location.search, token);
+    state.dataset = openDataset(window.location.search, issued);
     if (!state.dataset) {
       throw new Error('no dataset given. Open this page with ?sim=<simulationKey>&job=<n> — the '
         + 'VCell client does that for you from "View in 3D".');

@@ -126,6 +126,23 @@ describe('who: credentials', () => {
     assert.equal(credentialFor('https://vcell.example.org', null).kind, 'anonymous');
   });
 
+  test('the token goes only to the API origin it was issued for', async () => {
+    handler = (req, res) => json(res, 200, { ok: true });
+    const issued = { origin: api, token: 't0k' };
+    await legacy({ credential: credentialFor(api, issued) }).info();
+    assert.equal(requests[0].headers.authorization, 'Bearer t0k');
+    // another loopback port, or the same port by another name: the loopback provider, without the token
+    for (const other of ['http://127.0.0.1:9124', api.replace('127.0.0.1', 'localhost')]) {
+      const c = credentialFor(other, issued);
+      assert.equal(c.kind, 'loopback', other);
+      assert.equal(await c.authorization(), null, other);
+    }
+    assert.equal(credentialFor('https://vcell.example.org', { origin: 'https://vcell.example.org', token: '' }).kind,
+      'anonymous');
+    assert.equal(credentialFor('https://vcell.example.org', issued).kind, 'anonymous');
+    assert.equal(await credentialFor(api, { origin: api, token: null }).authorization(), null);
+  });
+
   test('not-authenticated says what to do for each credential', async () => {
     handler = (req, res) => problem(res, 401, 'not-authenticated');
     const local = await rejects(legacy({ credential: loopbackToken(null) }).info());

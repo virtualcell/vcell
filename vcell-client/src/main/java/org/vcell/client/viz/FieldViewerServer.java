@@ -18,6 +18,7 @@ import org.vcell.vis.sampling.PointSeries;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -387,18 +388,22 @@ public final class FieldViewerServer {
 		}
 		// a new token at every start: the local viewer server requires a per-session token
 		LoopbackAccess a = LoopbackAccess.create(s.getAddress().getPort(), developerViewerUrl());
-		s.createContext("/health", a.data(ex -> respond(ex, 200, "text/plain", "ok".getBytes(StandardCharsets.UTF_8))));
-		s.createContext("/info", a.data(wrap(FieldViewerServer::handleInfo)));
-		s.createContext("/grid", a.data(wrap(FieldViewerServer::handleGrid)));
-		s.createContext("/field", a.data(wrap(FieldViewerServer::handleField)));
-		s.createContext("/timeseries", a.data(wrap(FieldViewerServer::handleTimeSeries)));
-		s.createContext("/stats", a.data(wrap(FieldViewerServer::handleStats)));
-		s.createContext("/kymograph", a.data(wrap(FieldViewerServer::handleKymograph)));
-		s.createContext("/particles", a.data(wrap(FieldViewerServer::handleParticles)));
 		Path viewerRoot = staticRoot();
+		// Everything that is not exactly a data route: the page's files when this server serves the page, else 404.
+		HttpHandler pageFiles = a.page(viewerRoot != null
+				? ex -> serveStatic(ex, viewerRoot)
+				: ex -> respond(ex, 404, "text/plain; charset=utf-8", "not found".getBytes(StandardCharsets.UTF_8)));
+		dataRoute(s, "/health", a.data(ex -> respond(ex, 200, "text/plain", "ok".getBytes(StandardCharsets.UTF_8))), pageFiles);
+		dataRoute(s, "/info", a.data(wrap(FieldViewerServer::handleInfo)), pageFiles);
+		dataRoute(s, "/grid", a.data(wrap(FieldViewerServer::handleGrid)), pageFiles);
+		dataRoute(s, "/field", a.data(wrap(FieldViewerServer::handleField)), pageFiles);
+		dataRoute(s, "/timeseries", a.data(wrap(FieldViewerServer::handleTimeSeries)), pageFiles);
+		dataRoute(s, "/stats", a.data(wrap(FieldViewerServer::handleStats)), pageFiles);
+		dataRoute(s, "/kymograph", a.data(wrap(FieldViewerServer::handleKymograph)), pageFiles);
+		dataRoute(s, "/particles", a.data(wrap(FieldViewerServer::handleParticles)), pageFiles);
 		if (viewerRoot != null) {
 			// least-specific context: the data routes above still win, this catches the rest
-			s.createContext("/", a.page(ex -> serveStatic(ex, viewerRoot)));
+			s.createContext("/", pageFiles);
 			LG.info("field viewer page served from {}", viewerRoot);
 		}
 		// four threads: a heavy job (one at a time, see HEAVY_JOBS) must not starve the viewer's other requests
@@ -412,6 +417,22 @@ public final class FieldViewerServer {
 		server = s;
 		LG.info("VCell field viewer server listening on http://127.0.0.1:{}", s.getAddress().getPort());
 		return s.getAddress().getPort();
+	}
+
+	/**
+	 * A data route that answers only its own path. An {@link HttpServer} context matches every path that merely
+	 * starts with its own, so {@code /grid} would otherwise also take the page's module {@code /grid.js} (and
+	 * {@code /field} a {@code /field-values.js}): the browser loads modules without the token, so the page would get
+	 * a 401 instead of its script. Any other path under the context goes to {@code otherwise}, the page's files.
+	 */
+	private static void dataRoute(HttpServer s, String path, HttpHandler route, HttpHandler otherwise) {
+		s.createContext(path, ex -> {
+			if (path.equals(ex.getRequestURI().getPath())) {
+				route.handle(ex);
+			} else {
+				otherwise.handle(ex);
+			}
+		});
 	}
 
 	private static HttpServer bind(int port) {
@@ -548,8 +569,14 @@ public final class FieldViewerServer {
 		String requested = ex.getRequestURI().getPath();
 		Path file = root.resolve(INDEX_HTML);
 		if (requested != null && !requested.equals("/")) {
-			Path candidate = root.resolve(requested.substring(1)).normalize();
-			if (!candidate.startsWith(root) || !Files.isRegularFile(candidate)) {
+			Path candidate;
+			try {
+				candidate = root.resolve(requested.substring(1)).normalize();
+			} catch (InvalidPathException e) {
+				// a NUL or another character no file name can hold (%00 decodes to one): no such file
+				candidate = null;
+			}
+			if (candidate == null || !candidate.startsWith(root) || !Files.isRegularFile(candidate)) {
 				respond(ex, 404, "text/plain; charset=utf-8",
 						"not found".getBytes(StandardCharsets.UTF_8));
 				return;

@@ -159,9 +159,15 @@ export function bearerToken(getAccessToken, { signIn = null } = {}) {
   });
 }
 
-/** The credential the page uses: the token on a loopback origin, anonymous elsewhere until sign-in exists. */
-export function credentialFor(apiOrigin, token) {
-  return isLoopbackOrigin(apiOrigin) || token ? loopbackToken(token) : anonymous;
+/**
+ * The credential the page uses for `apiOrigin`. `issued` is the loopback server's token together with the API origin
+ * it was issued for, `{ origin, token }` (null when the page has none), and the token goes only to that origin: an
+ * address naming another loopback port gets no token. Any loopback origin still gets the loopback provider, so a
+ * refusal says how to get the token; elsewhere anonymous until sign-in exists.
+ */
+export function credentialFor(apiOrigin, issued) {
+  if (issued?.token && issued.origin === apiOrigin) return loopbackToken(issued.token);
+  return isLoopbackOrigin(apiOrigin) ? loopbackToken(null) : anonymous;
 }
 
 // ---------------------------------------------------------------------------
