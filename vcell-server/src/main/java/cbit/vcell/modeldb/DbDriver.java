@@ -1391,24 +1391,23 @@ public abstract class DbDriver {
     }
 
 
-    private static User getUserFromUserid(Connection con, String userid) throws SQLException{
-        Statement stmt;
-        String sql;
-        ResultSet rset;
-        sql = "SELECT " + UserTable.table.id.getQualifiedColName() +
+    /**
+     * The user with exactly this user name, or null if there is none. The name is a bind parameter.
+     */
+    static User getUserFromUserid(Connection con, String userid) throws SQLException{
+        String sql = "SELECT " + UserTable.table.id.getQualifiedColName() +
                 " FROM " + UserTable.table.getTableName() +
-                " WHERE " + UserTable.table.userid.getQualifiedColName() + " = '" + userid + "'";
+                " WHERE " + UserTable.table.userid.getQualifiedColName() + " = ?";
 
-        stmt = con.createStatement();
         User user = null;
-        try {
-            rset = stmt.executeQuery(sql);
-            if(rset.next()){
-                KeyValue userKey = new KeyValue(rset.getBigDecimal(UserTable.table.id.toString()));
-                user = new User(userid, userKey);
+        try (PreparedStatement ps = con.prepareStatement(sql)) {
+            bindParameters(ps, userid);
+            try (ResultSet rset = ps.executeQuery()) {
+                if(rset.next()){
+                    KeyValue userKey = new KeyValue(rset.getBigDecimal(UserTable.table.id.toString()));
+                    user = new User(userid, userKey);
+                }
             }
-        } finally {
-            stmt.close();
         }
         return user;
     }
