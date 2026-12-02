@@ -290,6 +290,9 @@ the lead architect's permission for prod (§5.1 rule 1):
    sign-in). It was deliberately left out of vcell-fluxcd #73.
 7. **The Auth0 callback URLs for Swagger UI**, per [`swagger-ui-sign-in.md`](swagger-ui-sign-in.md)
    (issue #2369).
+8. **`QUARKUS_OIDC_APPLICATION_TYPE=service` in prod's `rest.env`** (prod runs `hybrid`), so an anonymous request to
+   an authenticated `/api/v2` endpoint gets `401`, not a `302` redirect. Dev switched in vcell-fluxcd #74
+   (2026-12-02); see [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) AA-9.
 
 ## vcell.org transcription
 
