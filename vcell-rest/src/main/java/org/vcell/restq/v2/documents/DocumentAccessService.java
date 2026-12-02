@@ -15,7 +15,9 @@ import cbit.vcell.modeldb.DbDriver.SharingOutcome;
 import cbit.vcell.modeldb.DbDriver.SharingResult;
 import cbit.vcell.modeldb.DbDriver.SharingVisibility;
 import cbit.vcell.modeldb.DocumentAccessRow;
+import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -112,6 +114,26 @@ public class DocumentAccessService {
 
     public DocumentAccessService(AgroalConnectionFactory connectionFactory) {
         this.connectionFactory = connectionFactory;
+    }
+
+    /** Refuses to start vcell-rest with a lock wait setting no replace could use (every PUT would fail otherwise). */
+    void onStart(@Observes StartupEvent event) {
+        checkLockTimeout(lockTimeoutSeconds);
+    }
+
+    /** @throws IllegalStateException unless {@code seconds} is at least 1 */
+    static void checkLockTimeout(int seconds) {
+        if (seconds < 1) {
+            throw new IllegalStateException("vcell.api.sharing.lock-timeout-seconds is " + seconds + ", but must be at least "
+                    + "1: it is how many seconds a replace of a document's access waits for another writer's row lock "
+                    + "before answering 503. Set it to a whole number of seconds, 1 or more (default 10).");
+        }
+    }
+
+    /** For tests: run the startup check with this setting. */
+    void checkForTesting(int seconds) {
+        this.lockTimeoutSeconds = seconds;
+        onStart(null);
     }
 
     /** The access stored for a version: its row and the group its {@code privacy} names. (No records in v2 code.) */
@@ -276,9 +298,11 @@ public class DocumentAccessService {
             committed = true;
             return new Write(result, new Stored(after, access));
         } catch (SQLException e) {
-            if (DbDriver.isLockTimeout(e)) {
-                lg.info("sharing: {} {} was locked by another writer for more than {} s; refused with 503",
-                        type.label, key, lockTimeoutSeconds);
+            if (DbDriver.isLockTimeout(e) || DbDriver.isDeadlock(e)) {
+                // a lock held elsewhere past the limit, or a deadlock the database broke by failing this transaction:
+                // both transient, nothing written
+                lg.info("sharing: {} {} was locked by another writer ({}); refused with 503",
+                        type.label, key, DbDriver.isDeadlock(e) ? "deadlock" : "more than " + lockTimeoutSeconds + " s");
                 throw new ServiceUnavailableException(type.label + " " + key + " is being changed by another request; "
                         + "nothing was changed. Try again shortly.", RETRY_AFTER_SECONDS, e);
             }

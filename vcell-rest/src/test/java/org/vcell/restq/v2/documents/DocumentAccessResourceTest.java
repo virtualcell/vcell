@@ -758,14 +758,18 @@ public class DocumentAccessResourceTest {
     /**
      * The access changes between the PUT's read and its write, and the PUT sent If-Match: a transaction holds the
      * version's row with an uncommitted {@code privacy = public}; the PUT reads 'private' (the committed value) and
-     * its ETag matches, then its update waits for the row lock; the other change commits; the update re-checks its
-     * condition ({@code privacy} still the one read), matches no row, and the PUT is 412 with nothing written by it.
+     * its ETag matches, then its locking read waits for the row lock; the other change commits; the locking read sees
+     * a {@code privacy} that is no longer the one read, before any group row is inserted, and the PUT is 412 with
+     * nothing written by it. (The guarded UPDATE's own conditions are the second line: with the confirmation removed,
+     * this test still passes because the UPDATE refuses, and its rollback leaves no group row.)
      */
     @ParameterizedTest
     @EnumSource(value = Kind.class, names = {"BIOMODEL", "GEOMETRY"})
     public void aChangeBetweenTheReadAndTheWriteIsPreconditionFailedWithIfMatch(Kind kind) throws Exception {
         KeyValue key = document(kind, NAGIOS);
-        insertFixtureUsers();   // no group holds P yet, so the attempt inserts a new group before its UPDATE
+        // no group holds P yet: an attempt that reached groupReplace would insert a new group before its UPDATE, so
+        // the exact count below also catches a conflict path that commits instead of rolling back
+        insertFixtureUsers();
         String etag = as(Caller.BOB).get(kind.path(key)).getHeader("ETag");
         int groupRows = count("SELECT COUNT(*) FROM vc_group", null);
         Response response = putWhileAnotherTransactionSets(kind, key, "privacy", PUBLIC, etag, body("shared", P.getName()));
@@ -806,6 +810,38 @@ public class DocumentAccessResourceTest {
         if (kind.hasCachedVcml()) {
             assertEquals(1, cachedVcmlRows(kind, key));
         }
+    }
+
+    /**
+     * The replace's row lock on PostgreSQL ({@code FOR NO KEY UPDATE}) does not conflict with the {@code FOR KEY SHARE}
+     * that inserting a child row takes: another transaction holds an uncommitted insert of the version's cached VCML row
+     * ({@code vc_biomodelxml.biomodelRef} references the version), as a concurrent reader rebuilding the cache does,
+     * and the replace neither waits for it nor answers 503. With {@code FOR UPDATE} it would wait out the lock limit.
+     */
+    @Test
+    public void aConcurrentCachedVcmlInsertDoesNotBlockTheReplace() throws Exception {
+        KeyValue key = document(Kind.BIOMODEL, NAGIOS);
+        long id = Long.parseLong(key.toString());
+        update("DELETE FROM vc_biomodelxml WHERE biomodelRef = ?", id);   // biomodelRef is unique
+        Object lock = new Object();
+        Connection holder = agroalConnectionFactory.getConnection(lock);
+        try {
+            holder.setAutoCommit(false);
+            try (PreparedStatement ps = holder.prepareStatement(
+                    "INSERT INTO vc_biomodelxml (id, biomodelRef, bmxml, changeDate) VALUES (?, ?, 'x', CURRENT_TIMESTAMP)")) {
+                ps.setLong(1, newKey());
+                ps.setLong(2, id);
+                assertEquals(1, ps.executeUpdate());
+            }
+            long started = System.currentTimeMillis();
+            Response response = put(Caller.BOB, Kind.BIOMODEL, key, body("public"));
+            response.then().statusCode(200).body("visibility", equalTo("public"));
+            assertTrue(System.currentTimeMillis() - started < 2_500, "the replace did not wait for the child-row insert");
+        } finally {
+            holder.rollback();
+            agroalConnectionFactory.release(holder, lock);
+        }
+        assertEquals(PUBLIC, privacy(Kind.BIOMODEL, key));
     }
 
     /**
