@@ -675,13 +675,21 @@ public final class FieldViewerServer {
 			return FenicsBundleViews.grid(bundle, query(ex));
 		}
 		Map<String, String> q = query(ex);
+		StageTimer timer = new StageTimer(LG, "grid sim=" + q.get("sim") + " job=" + q.getOrDefault("job", "0")
+				+ " domain=" + q.get("domain"));
 		DataSource source = sourceFor(q);
+		timer.lap("source");
 		VtuMode gridVtuMode = vtuMode(source);
 		if (gridVtuMode != null) {
-			return handleGridVtu(source, q, gridVtuMode);
+			String json = handleGridVtu(source, q, gridVtuMode);
+			timer.lap("vtu");
+			timer.done(json.length() + " chars");
+			return json;
 		}
 		String domain = domainOf(q, source);
+		timer.lap("domain");
 		VisMesh visMesh = grid(source, domain);
+		timer.lap("mesh");
 
 		// let the cache decide whether a re-request costs a round trip. Short max-age plus an ETag
 		// rather than "immutable": a moving-boundary run's geometry does change over time, and a
@@ -733,7 +741,10 @@ public final class FieldViewerServer {
 				.append(",\"pass_band\":").append(SINC_PASS_BAND).append('}');
 		}
 		sb.append('}');
-		return sb.toString();
+		String json = sb.toString();
+		timer.lap("encode");
+		timer.done(points.size() + " points, " + cells.size() + " cells, " + json.length() + " chars");
+		return json;
 	}
 
 	// ---------------------------------------------------------------------
@@ -1239,23 +1250,34 @@ public final class FieldViewerServer {
 			return FenicsBundleViews.field(bundle, query(ex));
 		}
 		Map<String, String> q = query(ex);
+		StageTimer timer = new StageTimer(LG, "field sim=" + q.get("sim") + " job=" + q.getOrDefault("job", "0")
+				+ " domain=" + q.get("domain") + " var=" + q.get("var") + " time=" + q.get("time"));
 		DataSource source = sourceFor(q);
+		timer.lap("source");
 		VtuMode fieldVtuMode = vtuMode(source);
 		if (fieldVtuMode != null) {
-			return handleFieldVtu(source, q, fieldVtuMode);
+			String json = handleFieldVtu(source, q, fieldVtuMode);
+			timer.lap("vtu");
+			timer.done(json.length() + " chars");
+			return json;
 		}
 		String domain = domainOf(q, source);
 		String varName = q.get("var");
 		if (varName == null || varName.isEmpty()) {
 			throw new IllegalArgumentException("missing required query parameter 'var'");
 		}
+		timer.lap("domain");
 		double time = parseTime(q, source);
+		timer.lap("times");
 		checkVariableFitsDomain(source, varName, domain);
+		timer.lap("variable");
 		Cells cells = new Cells(grid(source, domain));
+		timer.lap("mesh");
 
 		// each cell carries the mesh's global index of the element it came from, which is the
 		// position of that cell's value in the solver's data array
 		SimDataBlock block = source.dataManager.getSimDataBlock(emptyOutputContext(), source.vcdID, varName, time);
+		timer.lap("field");
 		double[] meshData = block.getData();
 		double[] values = new double[cells.size()];
 		double min = Double.POSITIVE_INFINITY;
@@ -1281,7 +1303,10 @@ public final class FieldViewerServer {
 		sb.append(",\"location\":\"cell\",\"values\":");
 		appendDoubles(sb, values, values.length);
 		sb.append(",\"range\":[").append(min).append(',').append(max).append("]}");
-		return sb.toString();
+		String json = sb.toString();
+		timer.lap("encode");
+		timer.done(values.length + " values of " + meshData.length + ", " + json.length() + " chars");
+		return json;
 	}
 
 	/**
