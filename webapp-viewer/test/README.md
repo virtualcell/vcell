@@ -35,6 +35,11 @@ and fails if the console shows an `is not permitted` refusal from the wasm invok
 | `test_membrane_curves.py` | curves along a 2D FEniCSx membrane: the curve follows the membrane between the snapped picks, the overlay follows its samples, the long way round, the tool off on a 3D membrane surface |
 | `test_fenics_functions.py` | VCell functions of a FEniCSx run: offered next to the stored variables, drawn, kymographed and probed; membrane functions of the adjacent volume values, on a membrane with and without species |
 | `test_particles.py` | the particle layer of a hybrid PDE/particle run: offered only when `/info` lists `particleSpecies`, follows the time slider, hides the molecules beyond a cut, toggles |
+| `test_session_token.py` | the local server's per-session token: read from the fragment, sent as a bearer token, kept out of the address bar |
+| `test_data_layer.py` | `data.js` and `grid.js` under Node (`test/js/data.test.mjs`, `grid.test.mjs`: credentials, problem types, `Retry-After`, `304`, Arrow and JSON), once; and, per engine, the vendored Arrow reader loaded on first use and decoding a field |
+| `test_grid_parity.py` | `grid.js` against today's `/grid` on `fv2d`, `fv3d`, `fvMembrane3d` and `fvHybrid`, every domain, element by element: `GridGoldenWriter` (vcell-client test sources) writes the mesh tables and the grids, `test/js/grid-parity.test.mjs` builds and compares; once |
+
+The Node tests need Node 22 or later on the `PATH`.
 
 The desktop cross-check compares the viewer's *Desktop CSV* with the golden files in
 `vcell-client/src/test/resources/org/vcell/client/viz/kymo/`. Those are what the desktop kymograph shows for
