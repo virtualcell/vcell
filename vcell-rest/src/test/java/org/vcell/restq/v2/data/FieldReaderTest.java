@@ -660,8 +660,9 @@ public class FieldReaderTest {
         assertTrue(readDone.await(5, TimeUnit.SECONDS));
         // the abandoned read finished: what it read is cached (within the cache's budget), so the client's retry is
         // answered without waiting on slow storage again
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (r.workers.busy() > 0 && System.nanoTime() < deadline) Thread.sleep(10);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while ((r.workers.busy() > 0 || r.reader.cachedFields() == 0) && System.nanoTime() < deadline) Thread.sleep(10);
+        assertEquals(0, r.workers.busy(), "the abandoned read finished");
         assertEquals(1, r.reader.cachedFields(), "an abandoned read is cached");
         r.storage = new NoBlockReads(r.simulationStorage);
         try (FieldRead again = r.read(v, 0, null, Form.ARROW)) {
