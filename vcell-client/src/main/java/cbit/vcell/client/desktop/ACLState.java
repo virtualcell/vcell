@@ -1,5 +1,6 @@
 package cbit.vcell.client.desktop;
 
+import cbit.vcell.server.DocumentAccessSetting;
 import com.google.common.collect.ImmutableList;
 import org.vcell.util.document.*;
 
@@ -86,6 +87,31 @@ public class ACLState {
         } else {
             throw new IllegalArgumentException("GroupAccess type not recognized");
         }
+    }
+
+    /**
+     * The dialog's state for an access setting (docs/api-v2-database-families-design.md §4.1): read over /api/v2 with
+     * its tag, or built from the version's summary on servers without {@code documents.access}.
+     */
+    public static ACLState fromSetting(DocumentAccessSetting setting) {
+        return switch (setting.visibility()) {
+            case PRIVATE -> PRIVATE_TYPE;
+            case PUBLIC -> PUBLIC_TYPE;
+            case SHARED -> setting.memberNames().isEmpty() ? EMPTY_ACL : new ACLState(setting.memberNames());
+        };
+    }
+
+    /**
+     * The access setting this state asks for, based on the read with this tag ({@code If-Match}; null when the read
+     * had none). A list of no users is private, as the dialog has always treated it.
+     */
+    public DocumentAccessSetting toSetting(String eTag) {
+        DocumentAccessSetting setting = switch (aclType) {
+            case PRIVATE -> DocumentAccessSetting.privateAccess();
+            case PUBLIC -> DocumentAccessSetting.publicAccess();
+            case ACL -> DocumentAccessSetting.shared(aclList);
+        };
+        return setting.withETag(eTag);
     }
 
     public ACLType getAclType() {

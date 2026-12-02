@@ -18,6 +18,9 @@ import cbit.vcell.client.server.UserPreferences;
 import cbit.vcell.client.task.AsynchClientTask;
 import cbit.vcell.client.task.ClientTaskDispatcher;
 import cbit.vcell.clientdb.DocumentManager;
+import cbit.vcell.server.AccessChangeRefusedException;
+import cbit.vcell.server.DocumentAccessSetting;
+import cbit.vcell.server.ReferencingDocuments;
 import cbit.vcell.desktop.*;
 import cbit.vcell.desktop.BioModelNode.PublicationInfoNode;
 import cbit.vcell.desktop.VCellBasicCellRenderer.VCDocumentInfoNode;
@@ -129,15 +132,24 @@ public class DatabaseWindowManager extends TopLevelWindowManager {
      * Creation date: (5/14/2004 5:35:55 PM)
      */
     public void accessPermissions(final Component requester, final VersionInfo selectedVersionInfo, boolean bGrantSupportPermissions) {
-        final GroupAccess groupAccess = selectedVersionInfo.getVersion().getGroupAccess();
         final DocumentManager docManager = getRequestManager().getDocumentManager();
+
+        // the access as the server has it now, with the ETag the change sends back as If-Match (over /api/v2), or as
+        // this session's summary has it on servers without documents.access (docs/api-v2-database-families-design.md §4.1)
+        AsynchClientTask task0 = new AsynchClientTask("reading access permissions", AsynchClientTask.TASKTYPE_NONSWING_BLOCKING) {
+            @Override
+            public void run(Hashtable<String, Object> hashTable) throws Exception {
+                hashTable.put("access", docManager.getAccess(selectedVersionInfo));
+            }
+        };
 
         AsynchClientTask task1 = new AsynchClientTask("show dialog", AsynchClientTask.TASKTYPE_SWING_BLOCKING) {
 
             @Override
             public void run(Hashtable<String, Object> hashTable) throws Exception {
+                DocumentAccessSetting access = (DocumentAccessSetting) hashTable.get("access");
                 getAclEditor().performFullReset();
-                getAclEditor().setACLState(ACLState.fromGroupAccess(groupAccess));
+                getAclEditor().setACLState(ACLState.fromSetting(access));
                 if (bGrantSupportPermissions) {
                     getAclEditor().resetAndGrantVCellSupportPermissions();
                 }
@@ -159,103 +171,27 @@ public class DatabaseWindowManager extends TopLevelWindowManager {
                 } else return;
                 ACLState aclState = DatabaseWindowManager.this.getAclEditor().getACLState();
                 if (aclState == null) return;
-                if (aclState.getAclType() == ACLState.ACLType.PRIVATE) {
-                    VersionInfo vInfo;
-                    if (selectedVersionInfo instanceof BioModelInfo bmi) {
-                        vInfo = docManager.setGroupPrivate(bmi);
-                    } else if (selectedVersionInfo instanceof MathModelInfo mmi) {
-                        vInfo = docManager.setGroupPrivate(mmi);
-                    } else if (selectedVersionInfo instanceof GeometryInfo gi) {
-                        vInfo = docManager.setGroupPrivate(gi);
-                    } else if (selectedVersionInfo instanceof VCImageInfo vcii) {
-                        vInfo = docManager.setGroupPrivate(vcii);
+                DocumentAccessSetting read = (DocumentAccessSetting) hashTable.get("access");
+                try {
+                    // one change over /api/v2, conditional on the read above; the RPC calls one user at a time otherwise
+                    docManager.replaceAccess(selectedVersionInfo, aclState.toSetting(read.eTag()));
+                } catch (AccessChangeRefusedException e) {
+                    // nothing (or, over RPC, not everything) was changed: say why; reopen the dialog, which reads the
+                    // access again, when the user can make the change again (changed elsewhere, refused names)
+                    if (DatabaseWindowManager.this.getComponent() != null) {
+                        PopupGenerator.showErrorDialog(DatabaseWindowManager.this, e.getMessage());
+                    } else {
+                        DialogUtils.showErrorDialog(requester, e.getMessage());
                     }
-                } else if (aclState.getAclType() == ACLState.ACLType.PUBLIC) {
-                    VersionInfo vInfo = null;
-                    if (selectedVersionInfo instanceof BioModelInfo bmi) {
-                        vInfo = docManager.setGroupPublic(bmi);
-                    } else if (selectedVersionInfo instanceof MathModelInfo mmi) {
-                        vInfo = docManager.setGroupPublic(mmi);
-                    } else if (selectedVersionInfo instanceof GeometryInfo gi) {
-                        vInfo = docManager.setGroupPublic(gi);
-                    } else if (selectedVersionInfo instanceof VCImageInfo vcii) {
-                        vInfo = docManager.setGroupPublic(vcii);
-                    }
-                } else {
-                    List<String> newGroupAccessNameList = aclState.getAccessList();
-                    List<String> originalGroupAccessNameList = new ArrayList<>();
-                    //Turn User[] into String[]
-                    if (groupAccess instanceof GroupAccessSome gas) {
-                        for (User originalUser : gas.getNormalGroupMembers()) {
-                            originalGroupAccessNameList.add(originalUser.getName());
-                        }
-                    }
-                    //Determine users needing adding
-                    List<String> needToAddUserList = new ArrayList<>();
-                    for (String aclUserName : newGroupAccessNameList) {
-                        if (originalGroupAccessNameList.contains(aclUserName)) continue;
-                        lg.info("Added user: \"" + aclUserName + "\"");
-                        needToAddUserList.add(aclUserName);
-
-                    }
-                    //Determine users needing removing
-                    List<String> needtoRemoveUserList = new ArrayList<>();
-                    for (String originalGroupAccessName : originalGroupAccessNameList) {
-                        if (newGroupAccessNameList.contains(originalGroupAccessName)) continue;
-                        lg.info("Removed user: \"" + originalGroupAccessName + "\"");
-                        needtoRemoveUserList.add(originalGroupAccessName);
-                    }
-
-                    VersionInfo vInfo = null;
-                    StringBuilder errorNames = new StringBuilder();
-                    //Add Users to Group Access List
-                    for (String needToAddUser : needToAddUserList) {
-                        try {
-                            if (selectedVersionInfo instanceof BioModelInfo bmi) {
-                                vInfo = docManager.addUserToGroup(bmi, needToAddUser);
-                            } else if (selectedVersionInfo instanceof MathModelInfo mmi) {
-                                vInfo = docManager.addUserToGroup(mmi, needToAddUser);
-                            } else if (selectedVersionInfo instanceof GeometryInfo gi) {
-                                vInfo = docManager.addUserToGroup(gi, needToAddUser);
-                            } else if (selectedVersionInfo instanceof VCImageInfo vcii) {
-                                vInfo = docManager.addUserToGroup(vcii, needToAddUser);
-                            }
-                        } catch (ObjectNotFoundException e) {
-                            errorNames.append("Error changing permissions.\n").append(selectedVersionInfo.getVersionType().getTypeName()).append(" \"").append(selectedVersionInfo.getVersion().getName()).append("\" edition (").append(selectedVersionInfo.getVersion().getDate()).append(")\nnot found, ").append("your model list may be out of date, please go to menu Server->Reconnect to refresh the model list").append("\n");
-                            break;
-                        } catch (DataAccessException e) {
-                            errorNames.append("Error adding user '").append(needToAddUser).append("' : ").append(e.getMessage()).append("\n");
-                        }
-                    }
-                    // Remove users from Group Access List
-                    for (String needToRemoveUser : needtoRemoveUserList) {
-                        try {
-                            if (selectedVersionInfo instanceof BioModelInfo) {
-                                vInfo = docManager.removeUserFromGroup((BioModelInfo) selectedVersionInfo, needToRemoveUser);
-                            } else if (selectedVersionInfo instanceof MathModelInfo) {
-                                vInfo = docManager.removeUserFromGroup((MathModelInfo) selectedVersionInfo, needToRemoveUser);
-                            } else if (selectedVersionInfo instanceof GeometryInfo) {
-                                vInfo = docManager.removeUserFromGroup((GeometryInfo) selectedVersionInfo, needToRemoveUser);
-                            } else if (selectedVersionInfo instanceof VCImageInfo) {
-                                vInfo = docManager.removeUserFromGroup((VCImageInfo) selectedVersionInfo, needToRemoveUser);
-                            }
-                        } catch (DataAccessException e) {
-                            errorNames.append("Error Removing user '").append(needToRemoveUser).append("'\n  -----").append(e.getMessage()).append("\n");
-                        }
-                    }
-                    if (!errorNames.isEmpty()) {
-                        if (DatabaseWindowManager.this.getComponent() != null) {
-                            PopupGenerator.showErrorDialog(DatabaseWindowManager.this, errorNames.toString());
-                        } else {
-                            DialogUtils.showErrorDialog(requester, errorNames.toString());
-                        }
+                    if (e.reason() == AccessChangeRefusedException.Reason.CHANGED_ELSEWHERE
+                            || e.reason() == AccessChangeRefusedException.Reason.INVALID) {
                         accessPermissions(requester, selectedVersionInfo, false);
                     }
                 }
             } // func end
         };
 
-        ClientTaskDispatcher.dispatch(requester, new Hashtable<String, Object>(), new AsynchClientTask[]{task1, task2});
+        ClientTaskDispatcher.dispatch(requester, new Hashtable<String, Object>(), new AsynchClientTask[]{task0, task1, task2});
     }
 
 
@@ -575,97 +511,48 @@ public class DatabaseWindowManager extends TopLevelWindowManager {
                 }
 
                 ReferenceQuerySpec rqs = new ReferenceQuerySpec(VersionableType.Geometry, selectedDocument.getVersion().getVersionKey());
-//			try{
-                ReferenceQueryResult rqr = getRequestManager().getDocumentManager().findReferences(rqs);
-                //cbit.vcell.modeldb.VersionableTypeVersion[] children = (rqr.getVersionableFamily().bChildren()?rqr.getVersionableFamily().getUniqueChildren():null);
-                VersionableTypeVersion[] dependants = (rqr.getVersionableFamily().bDependants() ? rqr.getVersionableFamily().getUniqueDependants() : null);
-                //System.out.println("\n");
-                //if(children != null){
-                //for(int i=0;i<children.length;i+= 1){
-                //if( children[i] != rqr.getVersionableFamily().getTarget()){
-                //System.out.println("Children "+children[i]+" key="+children[i].getVersion().getVersionKey()+" date="+children[i].getVersion().getDate());
-                //}
-                //}
-                //}else{
-                //System.out.println("No Children");
-                //}
-
-                //if(dependants != null){
-                //for(int i=0;i<dependants.length;i+= 1){
-                //if( dependants[i] != rqr.getVersionableFamily().getTarget()){
-                //System.out.println("Dependants "+dependants[i]+" key="+dependants[i].getVersion().getVersionKey()+" date="+dependants[i].getVersion().getDate());
-                //}
-                //}
-                //}else{
-                //System.out.println("No Dependants");
-                //}
-
-                //System.out.println("\nVersionableRelationships");
-                //cbit.vcell.modeldb.VersionableRelationship[] vrArr = rqr.getVersionableFamily().getDependantRelationships();
-                //for(int i=0;i<vrArr.length;i+= 1){
-                //System.out.println(vrArr[i].from() +" -> "+vrArr[i].to());
-                //}
-
-                Hashtable<String, Object> choices = new Hashtable<String, Object>();
-                if (dependants != null) {
-                    //System.out.println("\nMajor Relationships");
-                    for (int i = 0; i < dependants.length; i += 1) {
-                        boolean isBioModel = dependants[i].getVType().equals(VersionableType.BioModelMetaData);
-                        boolean isTop = isBioModel || dependants[i].getVType().equals(VersionableType.MathModelMetaData);
-                        if (isTop) {
-                            VersionableRelationship[] vrArr2 = rqr.getVersionableFamily().getDependantRelationships();
-                            for (int j = 0; j < vrArr2.length; j += 1) {
-                                if ((vrArr2[j].from() == dependants[i]) &&
-                                        vrArr2[j].to().getVType().equals((isBioModel ? VersionableType.SimulationContext : VersionableType.MathDescription))) {
-                                    for (int k = 0; k < vrArr2.length; k += 1) {
-                                        if ((vrArr2[k].from() == vrArr2[j].to()) &&
-                                                vrArr2[k].to().getVType().equals(VersionableType.Geometry)) {
-                                            String s = (isBioModel ? "BioModel" : "MathModel") + "  " +
-                                                    "\"" + dependants[i].getVersion().getName() + "\"  (" + dependants[i].getVersion().getDate() + ")" +
-                                                    (isBioModel ? " (App=\"" + vrArr2[k].from().getVersion().getName() + "\")"/*+" -> "*/ : "");
-                                            //+" Geometry="+vrArr2[k].to().getVersion().getName()+" "+vrArr2[k].to().getVersion().getDate();
-                                            choices.put(s, dependants[i]);
-                                            //System.out.println(s);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                    }
+                // one row per BioModel application, and per MathModel, that uses the geometry, newest first: over
+                // /api/v2 when the server offers it, RPC's graph flattened by the same rule otherwise (design §4.1)
+                ReferencingDocuments references = getRequestManager().getDocumentManager().findReferencingDocuments(rqs);
+                Map<String, ReferencingDocuments.Row> choices = new LinkedHashMap<>();
+                for (ReferencingDocuments.Row row : references.rows()) {
+                    boolean isBioModel = row.documentType().equals(VersionableType.BioModelMetaData);
+                    String s = (isBioModel ? "BioModel" : "MathModel") + "  " +
+                            "\"" + row.name() + "\"  (" + row.savedAt() + ")" +
+                            (isBioModel ? " (App=\"" + row.applicationName() + "\")" : "");
+                    choices.put(s, row);
                 }
+                Integer unreadable = references.unreadableCount();
+                String unreadableNote = unreadable != null && unreadable > 0
+                        ? unreadable + " more version(s) that you cannot open also use it, so it cannot be deleted." : "";
 
                 if (choices.size() > 0) {
                     Object[] listObj = choices.keySet().toArray();
-                    Object o = DialogUtils.showListDialog(getComponent(), listObj, "Models Referencing Geometry (Select To Open) " + selectedDocument.getVersion().getName() + " " + selectedDocument.getVersion().getDate());
+                    Object o = DialogUtils.showListDialog(getComponent(), listObj, "Models Referencing Geometry (Select To Open) " + selectedDocument.getVersion().getName() + " " + selectedDocument.getVersion().getDate()
+                            + (unreadableNote.isEmpty() ? "" : " (" + unreadableNote + ")"));
                     if (o != null) {
-                        VersionableTypeVersion v = (VersionableTypeVersion) choices.get(o);
-                        //System.out.println(v);
-                        if (v.getVType().equals(VersionableType.BioModelMetaData)) {
-                            BioModelInfo bmi = getRequestManager().getDocumentManager().getBioModelInfo(v.getVersion().getVersionKey());
+                        ReferencingDocuments.Row v = choices.get(o);
+                        if (v.documentType().equals(VersionableType.BioModelMetaData)) {
+                            BioModelInfo bmi = getRequestManager().getDocumentManager().getBioModelInfo(v.documentKey());
                             getRequestManager().openDocument(bmi, DatabaseWindowManager.this, true);
-                        } else if (v.getVType().equals(VersionableType.MathModelMetaData)) {
-                            MathModelInfo mmi = getRequestManager().getDocumentManager().getMathModelInfo(v.getVersion().getVersionKey());
+                        } else if (v.documentType().equals(VersionableType.MathModelMetaData)) {
+                            MathModelInfo mmi = getRequestManager().getDocumentManager().getMathModelInfo(v.documentKey());
                             getRequestManager().openDocument(mmi, DatabaseWindowManager.this, true);
                         }
                     }
+                } else if (!unreadableNote.isEmpty()) {
+                    DialogUtils.showInfoDialog(getComponent(), "No Model that you can open uses this Geometry.\n" + unreadableNote);
+                } else if (!references.hasUnlinkedReferences()) {
+                    DialogUtils.showInfoDialog(getComponent(),
+                            "No Model references found.\n" +
+                                    (selectedDocument.getVersion().getFlag().isArchived() ? "Info: Not Deletable (key=" + selectedDocument.getVersion().getVersionKey() + ") because legacy ARCHIVE set" : ""));
                 } else {
-                    if (dependants == null) {
-                        DialogUtils.showInfoDialog(getComponent(),
-                                "No Model references found.\n" +
-                                        (rqr.getVersionableFamily().getTarget().getVersion().getFlag().isArchived() ? "Info: Not Deletable (key=" + rqr.getVersionableFamily().getTarget().getVersion().getVersionKey() + ") because legacy ARCHIVE set" : ""));
-                    } else {
-                        DialogUtils.showInfoDialog(getComponent(),
-                                "No current Model references found.\n" +
-                                        "Geometry has internal database references from\n" +
-                                        "previously linked Model(s).\n" +
-                                        "Not Deletable until database is culled (daily).");
-                    }
-//					return;
+                    DialogUtils.showInfoDialog(getComponent(),
+                            "No current Model references found.\n" +
+                                    "Geometry has internal database references from\n" +
+                                    "previously linked Model(s).\n" +
+                                    "Not Deletable until database is culled (daily).");
                 }
-//			}catch(DataAccessException e){
-//				DialogUtils.showErrorDialog(getComponent(), "Error find Geometry Model references\n"+e.getClass().getName()+"\n"+e.getMessage());
-//			}
             }
         };
         ClientTaskDispatcher.dispatch(getComponent(), new Hashtable<String, Object>(), new AsynchClientTask[]{findModelsTask}, false);
@@ -961,7 +848,8 @@ public class DatabaseWindowManager extends TopLevelWindowManager {
      */
     public void publish() {
 
-        getRequestManager().curateDocument(getPanelSelection(), CurateSpec.PUBLISH, this);
+        // a curator publishes through the publication workflow; the desktop no longer sends B2 PUBLISH (design §4.1)
+        getRequestManager().showPublicationWorkflow(getPanelSelection(), this);
     }
 
 

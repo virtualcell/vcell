@@ -55,7 +55,9 @@ import cbit.vcell.numericstest.ModelGeometryOP;
 import cbit.vcell.numericstest.ModelGeometryOPResults;
 import cbit.vcell.parser.Expression;
 import cbit.vcell.render.Vect3d;
+import cbit.vcell.resource.PropertyLoader;
 import cbit.vcell.resource.ResourceUtil;
+import org.vcell.restclient.auth.SystemBrowser;
 import cbit.vcell.server.ServerInfo;
 import cbit.vcell.server.SimulationStatus;
 import cbit.vcell.simdata.*;
@@ -2353,9 +2355,40 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 
 	}
 
+	/**
+	 * The Publish menu item (docs/api-v2-database-families-design.md §2.7, §4.1): a VCell curator publishes a model
+	 * with its publication, once its owner has made the version public and archived it. This explains the steps and
+	 * opens the website's publications pages; it sends nothing to the server (no B2 PUBLISH, whatever the server).
+	 */
+	public void showPublicationWorkflow(final VCDocumentInfo documentInfo, final TopLevelWindowManager requester) {
+		URI publications = null;
+		try {
+			ClientServerInfo info = getClientServerInfo();
+			publications = PublicationWorkflow.publicationsUri(info.getApihost(), info.getApiport(),
+					PropertyLoader.getBooleanProperty(PropertyLoader.isHTTP, false));
+		} catch (Exception e) {
+			lg.warn("publish: no publications page for this connection", e);
+		}
+		String text = PublicationWorkflow.explanation(documentInfo)
+				+ (publications == null ? "" : "\n\nPress OK to open the Publications pages (" + publications + ") in your browser.");
+		int confirm = PopupGenerator.showComponentOKCancelDialog(requester.getComponent(), new JTextArea(text),
+				"Publishing a model");
+		if (confirm != JOptionPane.OK_OPTION || publications == null) {
+			return;
+		}
+		if (!SystemBrowser.open(publications)) {
+			PopupGenerator.showInfoDialog(requester, "Could not open a browser. The Publications pages are at\n" + publications);
+		}
+	}
+
 	public void curateDocument(final VCDocumentInfo documentInfo, final int curateType,
 							   final TopLevelWindowManager requester) {
 
+		if (curateType == CurateSpec.PUBLISH) {
+			// the desktop no longer publishes: the publication workflow does (design §4.1)
+			showPublicationWorkflow(documentInfo, requester);
+			return;
+		}
 		if (documentInfo != null) {
 			// see if we have this open
 			String documentID = documentInfo.getVersion().getVersionKey().toString();

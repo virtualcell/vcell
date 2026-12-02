@@ -26,6 +26,7 @@ import cbit.vcell.client.desktop.simulation.SimulationWorkspace;
 import cbit.vcell.client.server.SimStatusEvent;
 import cbit.vcell.client.server.UserPreferences;
 import cbit.vcell.client.task.AsynchClientTask;
+import cbit.vcell.server.ReferencingDocuments;
 import cbit.vcell.client.task.ClientTaskDispatcher;
 import cbit.vcell.clientdb.FieldDataDBEvent;
 import cbit.vcell.clientdb.FieldDataDBEventListener;
@@ -50,6 +51,7 @@ import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
 import java.beans.PropertyVetoException;
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.Hashtable;
 import java.util.List;
 import java.util.Vector;
@@ -546,57 +548,29 @@ public class FieldDataWindowManager
 
         ReferenceQuerySpec rqs = new ReferenceQuerySpec(targetExtDataID);
 
-        ReferenceQueryResult rqr = getRequestManager().getDocumentManager().findReferences(rqs);
-        VersionableTypeVersion[] dependants = null;
-        Hashtable<VersionableTypeVersion, String[]> choices = new Hashtable<VersionableTypeVersion, String[]>();
-        boolean bDanglingReferences = false;
+        // one row per BioModel application, and per MathModel, that uses the field data, newest first: over /api/v2
+        // when the server offers it, RPC's graph flattened by the same rule otherwise
+        // (docs/api-v2-database-families-design.md §4.1)
+        ReferencingDocuments references = getRequestManager().getDocumentManager().findReferencingDocuments(rqs);
+        List<String[]> choices = new ArrayList<String[]>();
 
         VersionableType bioModelType = VersionableType.BioModelMetaData;
         VersionableType mathModelType = VersionableType.MathModelMetaData;
 
-        if (rqr != null) {
-            dependants = (rqr.getVersionableFamily().bDependants() ? rqr.getVersionableFamily().getUniqueDependants() : null);
-            if (dependants != null) {
-                for (int i = 0; i < dependants.length; i += 1) {
-                    boolean isBioModel = dependants[i].getVType().equals(bioModelType);
-                    boolean isTop = isBioModel || dependants[i].getVType().equals(mathModelType);
-                    if (isTop) {
-                        VersionableRelationship[] vrArr2 = rqr.getVersionableFamily().getDependantRelationships();
-                        for (int j = 0; j < vrArr2.length; j += 1) {
-                            if ((vrArr2[j].from() == dependants[i]) &&
-                                    vrArr2[j].to().getVType().equals((isBioModel ? VersionableType.SimulationContext : VersionableType.MathDescription))) {
-                                for (int k = 0; k < vrArr2.length; k += 1) {
-                                    boolean bAdd = false;
-                                    if (k == j && vrArr2[k].from().getVType().equals(mathModelType)) {
-                                        bAdd = true;
-                                    }
-                                    if ((vrArr2[k].from() == vrArr2[j].to()) &&
-                                            vrArr2[k].to().getVType().equals(VersionableType.MathDescription)) {
-                                        bAdd = true;
-                                    }
-                                    if (bAdd) {
-                                        choices.put(dependants[i],
-                                                new String[]{
-                                                        dependants[i].getVersion().getName(),
-                                                        (isBioModel ? bioModelType.getTypeName() : mathModelType.getTypeName()),
-                                                        (isBioModel ? vrArr2[k].from().getVersion().getName() : ""),
-                                                        dependants[i].getVersion().getVersionKey().toString()
-                                                }
-                                        );
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                bDanglingReferences = (choices.size() == 0);
-            } else {
-                bDanglingReferences = true;
-            }
+        for (ReferencingDocuments.Row row : references.rows()) {
+            boolean isBioModel = row.documentType().equals(bioModelType);
+            choices.add(new String[]{
+                    row.name(),
+                    (isBioModel ? bioModelType.getTypeName() : mathModelType.getTypeName()),
+                    (isBioModel && row.applicationName() != null ? row.applicationName() : ""),
+                    row.documentKey().toString()
+            });
         }
-
-//	FieldDataFileOperationResults fdfor = getRequestManager().getDocumentManager().fieldDataFileOperation(
-//			FieldDataFileOperationSpec.createDependantFuncsFieldDataFileOperationSpec(targetExtDataID));	
+        // rows that use the field data but no saved document links any more, or versions the caller cannot read:
+        // either keeps the field data from being deleted
+        Integer unreadable = references.unreadableCount();
+        boolean bUnreadableReferences = unreadable != null && unreadable > 0;
+        boolean bDanglingReferences = choices.isEmpty() && references.hasUnlinkedReferences();
 
         boolean bHasReferences = false;
         if (!choices.isEmpty()) {
@@ -606,7 +580,7 @@ public class FieldDataWindowManager
                 Vector<VersionableType> varTypeV = new Vector<VersionableType>();
                 Vector<KeyValue> keyValV = new Vector<KeyValue>();
                 Vector<String[]> choicesV = new Vector<String[]>();
-                String[][] modelListData = choices.values().toArray(new String[0][0]);
+                String[][] modelListData = choices.toArray(new String[0][0]);
                 for (int i = 0; i < modelListData.length; i++) {
                     choicesV.add(new String[]{modelListData[i][0], modelListData[i][1],
                                     "Model Variable - " + (modelListData[i][2].length() == 0 ? "" : "App='" + modelListData[i][2] + "'") + " version[" + modelListData[i][3] + "]"
@@ -633,6 +607,12 @@ public class FieldDataWindowManager
                         PopupGenerator.showInfoDialog(this, "use FiledDataManager to view FieldData '" + choicesV.elementAt(selectionArr[0])[0] + "'");
                     }
                 }
+            }
+        } else if (bUnreadableReferences) {
+            bHasReferences = true;
+            if (bShowReferencingModelsList) {
+                PopupGenerator.showInfoDialog(this, "No Model that you can open uses Field Data " + targetExtDataID.getName() + ".\n"
+                        + unreadable + " version(s) that you cannot open use it, so it is not deletable.");
             }
         } else {
             if (!bDanglingReferences) {
