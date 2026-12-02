@@ -108,17 +108,22 @@ The options available are:
   versions of documents cannot be deleted without VCELL administrative assistance. Press **OK** to
   set 'ARCHIVE' mode. Models can always be made public using
   [Permissions](../Introduction/Permissions.md) without archiving, and archived models can have
-  permissions set to either 'Private' or 'Public''. Models with results reported in publications
-  should be made available to the public; see DocumentWindow->Help->'How to Publish a Model' for
-  information on how to report publication information. Once information of the publication and the
-  public model are provided to the Virtual Cell team, the model will be added to the "Published
-  Models" folder and the model will be automatically archived. If the users wishes to continue
-  developing the model, it can be copied into a new BioModel or MathModel name in the user's private
-  model folder. The model and citation will also be listed on the VCell “Published Models” web page.
+  permissions set to either 'Private' or 'Public'. Archiving is also one of the steps before a model
+  can be published (see **Publish** below). If the user wishes to continue developing the model, it
+  can be copied into a new BioModel or MathModel name in the user's private model folder.
 
-- **Publish** - Convenience link (same as DocumentWindow->Help->'How to Publish a Model') on how to
-  identify a VCell model in a publication and how to associate a model with publication information
-  in the VCell Database.
+- **Publish** - models are published by a VCell curator, together with the publication that reports
+  them; the desktop does not publish a model itself. **Publish** explains the steps for the selected
+  version and offers to open the **Publications** pages of the VCell website in your browser:
+
+  1. Make the version public: **Permissions...**, then **Public**.
+  2. Archive the version: **Archive** (this cannot be undone).
+  3. Ask a VCell curator to publish it with its publication, on the Publications pages of the VCell
+     website.
+
+  A curator can publish only versions that are both public and archived. Once published, the model
+  is listed in the **Published** folder and on the VCell "Published Models" web page, and its
+  permissions can no longer be changed: published versions stay public.
 
 - **Compare With Saved** - allows user to compare models. In the dialog that appears, the user can
   select the model he/she wishes to compare against the selected baseline model and press the

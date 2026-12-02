@@ -27,3 +27,15 @@ checkbox is checked, the VCell Support team gets permission to view the user's m
 having any difficulties with the model. To remove a user from the list of users with whom the model
 has been shared, the specific user login name is selected from the list of "Users Granted Access"
 and the **Remove User** button is clicked.
+
+Pressing **OK** applies the whole setting in the dialog at once. If one of the user names is not a
+VCell user, nothing is changed: the dialog lists each name that was refused and opens again so you
+can correct it.
+
+If the model's permissions were changed somewhere else (in another VCell window or on another
+computer) after you opened the dialog, VCell does not overwrite that change: it says so, changes
+nothing, and opens the dialog again showing the current permissions, so you can make your change
+again.
+
+The permissions of a **published** version cannot be changed: published versions stay public. If the
+server is busy with another change of the same model, VCell asks you to try again in a moment.
