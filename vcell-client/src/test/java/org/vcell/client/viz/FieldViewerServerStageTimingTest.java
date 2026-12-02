@@ -16,7 +16,6 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 
 import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -54,7 +53,7 @@ public class FieldViewerServerStageTimingTest {
 	}
 
 	private static HttpResponse<String> get(int port, String pathAndQuery) throws Exception {
-		return HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + pathAndQuery)).build(),
+		return HttpClient.newHttpClient().send(ViewerRequests.newBuilder(URI.create("http://127.0.0.1:" + port + pathAndQuery)).build(),
 				HttpResponse.BodyHandlers.ofString());
 	}
 

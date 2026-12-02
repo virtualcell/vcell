@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Today's data-service answers for the mesh and field values of every fixture (docs/api-v2-field-values-mesh-design.md
- * §7.1, §9 step 1), compared with the recordings in {@code src/test/resources/cbit/vcell/simdata/answers/fields/}. A
+ * §7.1, §9 step 1), compared with the recordings in {@code src/test/resources/cbit/vcell/simdata/field-answers/}. A
  * change in what the legacy RPC answers fails here; the v2 equivalence tests (§7.3) compare with the same recordings.
  * <p>
  * To re-record after a deliberate change, run with {@code -Dvcell.dataServerAnswers.record=true} and review the diff:
@@ -33,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @ResourceLock("vcellGlobalConfig")   // sets the storage-root and pythonVtk system properties for the VTU calls
 public class FieldAnswersTest {
 
-	static final Path RECORDINGS = Paths.get("src/test/resources/cbit/vcell/simdata/answers/fields");
+	static final Path RECORDINGS = Paths.get("src/test/resources/cbit/vcell/simdata/field-answers");
 
 	static List<Arguments> jobs() throws Exception {
 		return FieldAnswers.jobs().stream().map(Arguments::of).collect(Collectors.toList());
