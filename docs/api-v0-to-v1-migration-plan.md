@@ -55,10 +55,13 @@ before any is built. So this plan:
 
 - v1 already covers model/geometry/image CRUD, the model lists, field data, N5 export, parameter
   estimation, publications, users. The desktop moved those off RPC in 2025–2026.
-- Still RPC-only: all simulation-data reads (23), the document-sharing, curation,
-  species/reaction dictionary and testing-framework database calls (17), and simulation dispatch (4;
-  start/stop already exist on v1 but the desktop does not use them, #2184). Preferences (B11, B23)
-  moved to `/api/v2` in the pilot (#2275); the desktop keeps the RPC call as a fallback.
+- Now on `/api/v2` (2026-12-02), each behind its feature group, with the desktop's RPC call kept as a
+  fallback: preferences (B11, B23; the pilot, #2275), simulation dispatch and status (Phase 5, desktop
+  8a/8b), document sharing, curation, references and document geometries (Phase 4, desktop step 7), and
+  dataset metadata (Phase 3, `data.dataset-info`; no desktop switch yet).
+- Still RPC-only: the other simulation-data reads (field values, mesh, particles, time series and the
+  rest of the 23), the species/reaction dictionary, the testing framework and the simulation document
+  (B15), the last three deferred (Phase 4).
 - Still v0-only and used by the desktop: `/events`, `/swversion`.
 - v0-only and used by the public / monitoring: model pages and downloads (SBML/OMEX/BNGL/diagram
   have no working v1 equivalent), `/simdata`, `/health`, `/admin/*`.
@@ -81,7 +84,7 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-1 | decided; existing v1 endpoints are not restyled, they get v2 equivalents | style §1.1, §1.4, §6.2 |
 | D-2 | decided | §3.1 below |
 | D-3 | partly: query shape decided; batch caps open with D-10 | style §1.2, §1.3 |
-| D-4 | open; one case decided (time statistics are computed by the client) | time-series plan §3 |
+| D-4 | partly: time statistics client-side (TS §3); series, kymographs and region statistics server-side, grid and particle striding client-side (HV-1–HV-4, FM-7) | time-series plan §3; hosted viewer design; field values and mesh design |
 | D-5 | decided | style §2.1 |
 | D-6 | decided: bulk data is binary. The wire format is an API-layer choice and can be renegotiated; solver output formats do not change, except behind a server-side translation layer. Format decided 2026-12-01 with the first numeric endpoint: **Arrow IPC stream** (`application/vnd.apache.arrow.stream`, HTTP `gzip`) | style §2.3–2.5; field values and mesh design FM-1 |
 | D-7 | decided 2026-12-01: a **VCell mesh record**, `Mesh` JSON (structure, regions) plus per-element tables in Arrow or JSON, keyed by `meshId`; body-fitted meshes add an `unstructured` kind (hosted viewer design HV-5) | field values and mesh design FM-3 |
@@ -93,7 +96,7 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-13 | decided 2026-11-28: cursor polling over a persisted event log | §3.3 below |
 | D-14 | decided (RFC 9457) | style §9 |
 | D-15 | decided (additive within a version; `/api/v2` is the break) | style §6 |
-| D-16 | decided 2026-11-30 (default taken in review round 2, overturnable): one `GET /api/v2/capabilities` endpoint, built before the first desktop step that needs it. **Built** 2026-11-30 (#2297); no desktop uses it yet | D-16 below |
+| D-16 | decided 2026-11-30 (default taken in review round 2, overturnable): one `GET /api/v2/capabilities` endpoint, built before the first desktop step that needs it. **Built** 2026-11-30 (#2297); the desktop reads it once per session (run-control 8a/8b; Phase 4 step 7) | D-16 below |
 | D-17 | decided | style §1.4, §5 |
 | D-18 | partly: anonymous access for public data, `vcellguest` retired in v2; the legacy token is open | style §10.3 |
 | D-19 | decided; roles come from VCell's database | style §10 |
@@ -390,7 +393,7 @@ would replace and the design questions it depends on.
 | **Testing framework** | B5, B16, B17 | D-21 | Drop, admin-only, or keep on a non-public path; **deferred 2026-12-01 (Phase 4 design §2.9, Q-3–Q-5)** (the geometry lookup inside B5 is ported, Phase 4 #15/#16) |
 | **Public model pages and downloads** | v0 `/biomodel…`, `/publication…`, `/modelbrick` | D-8, D-20 | Finish the 501 stubs; decide on redirects for ~850 external links per URL pattern |
 | **Health** | v0 `/health` | — | Rehome `HealthService` (into vcell-rest or a small service); keep the monitor URL stable or move monitors |
-| **Field viewer data** | the field viewer's routes (§7) | D-4, D-6, D-7, D-20 | Overlaps Dataset metadata / Field values / Mesh / Time series |
+| **Field viewer data** | the field viewer's routes (§7) | D-4, D-6, D-7, D-20 | No separate group (HV-2): served by Dataset metadata, Field values, Mesh and Time series |
 
 ---
 
@@ -502,9 +505,10 @@ vcell-rest already embeds.
 
 Design: [`api-v2-database-families-design.md`](api-v2-database-families-design.md) (proposed 2026-11-30, decided 2026-12-01, PR #2314).
 
-_Status 2026-12-01:_ steps 1 (#2347), 2 (#2348), 2b (#2350), 4a (#2351), 4b (#2353) and 5 (#2357) built. Legacy
-sharing reuses an existing group only when its members match exactly (#2356, master only). 4a and 4b are on dev in
-8.3.7.03. Next: step 3 (sharing, in progress), then step 7 (desktop).
+_Status 2026-12-02:_ steps 1 (#2347), 2 (#2348), 2b (#2350), 3 (#2366, `documents.access`), 4a (#2351), 4b (#2353),
+5 (#2357) and 7 (#2377, the desktop) built. Legacy sharing reuses an existing group only when its members match
+exactly (#2356, master only). 4a and 4b are on dev from 8.3.7.03; step 3 is on dev in 8.3.7.05. The dictionary and
+the testing framework are deferred.
 
 ### Phase 5 — Dispatch and events
 
@@ -514,7 +518,7 @@ Events must land before the desktop can drop v0 entirely.
 
 Design: [`api-v2-run-control-design.md`](api-v2-run-control-design.md) (proposed 2026-11-28). _Decided 2026-11-28: starts and stops go through a request table (`vc_simrunrequest`) that sched reads on each dispatch pass; sched is the only writer of job rows; v2 start answers `202` with a request to poll._
 
-_Status 2026-12-01:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied), 4, 5a (#2316: start, stop, run request), 5b (#2326: run, run status and the document status views, on `AccessPolicy`) and 6 (#2317: job queries) built; child simulations (`parentSimRef`) resolved on the server for v1 and v2 stop, status and result reads, a start always on the simulation's own key (design §2.9, `dataSimulationId` on the responses; #2328; pyvcell #74 saves the simulation to run as independent), plus sched fixes A–G, the round-3 request-path fixes (#2309) and D-16's capabilities endpoint; 1, 2 and 4 on dev from 8.3.6.01. The AccessPolicy and job-query indexes are applied (2026-12-01; database-design-patterns DDL log), so the hold on dev releases is lifted: everything merged since 8.3.6.02 (5a, 5b, 6, #2319, #2328, #2330) can go to dev. Step 3 decided (#2300): 3a built (#2334, the `vc_eventlog` store), 3b built (#2339: sched writes `simulation-job` events with each job-row write, inside `SimulationDatabaseDirect`; state machine and engine unchanged), 3c built (#2338: vcell-rest `EventLogCleanup`, this site's rows older than 24 h every 15 min); 3b and 3c reach dev together. 8.3.7.01 is on dev; 8.3.7.02 (on dev) carries the time-zone fix, 3b and 3c. Step 8a built (#2341): the desktop's v2 `SimulationController` facade (run control, status, document-scoped preload, polling in place of events), gated on the `simulations.runs` feature group with a developer override (`-Dvcell.api.v2.runControl`), so inactive until step 7 lists the group; 8b built: the desktop reads v2 events (head start, `hasMore`, `410` resync of its cached statuses; merged with v0 `/events`, which keeps running as heartbeat, for data-job and legacy export events, and as a second source of job events and broadcasts) and the jobs dialog reads #7, behind the same check (design §4.1 "As built in step 8b"). Step 9 built (#2336: vcell-admin `showjobs`), step 10 built (pyvcell #76, on pyvcell `main`, not released); step 7 built (#2340): `GET /api/v2/users/me/events`, the announcement (`GET /api/v2/announcement`, `PUT`/`DELETE /api/v2/admin/announcement`), the export pod's event writer, and `simulations.runs` in `/api/v2/capabilities`, which activates 8a (design §3.8); `vc_eventlog` and `vc_announcement` are both applied (2026-12-01; database-design-patterns DDL log), so step 7 may reach dev; prod waits for steps 5–7's server release (R3) and the lead architect's permission. 8.3.7.03 (dev) carries step 7 and lists `simulations.runs`, so 8a is active on dev; 8b (#2365) is not in a release yet. 8.3.7.04 (dev) carries #2352, #2356, #2357 and #2358.
+_Status 2026-12-01:_ steps 1, 2 (2a–2c; `vc_simrunrequest` DDL applied), 4, 5a (#2316: start, stop, run request), 5b (#2326: run, run status and the document status views, on `AccessPolicy`) and 6 (#2317: job queries) built; child simulations (`parentSimRef`) resolved on the server for v1 and v2 stop, status and result reads, a start always on the simulation's own key (design §2.9, `dataSimulationId` on the responses; #2328; pyvcell #74 saves the simulation to run as independent), plus sched fixes A–G, the round-3 request-path fixes (#2309) and D-16's capabilities endpoint; 1, 2 and 4 on dev from 8.3.6.01. The AccessPolicy and job-query indexes are applied (2026-12-01; database-design-patterns DDL log), so the hold on dev releases is lifted: everything merged since 8.3.6.02 (5a, 5b, 6, #2319, #2328, #2330) can go to dev. Step 3 decided (#2300): 3a built (#2334, the `vc_eventlog` store), 3b built (#2339: sched writes `simulation-job` events with each job-row write, inside `SimulationDatabaseDirect`; state machine and engine unchanged), 3c built (#2338: vcell-rest `EventLogCleanup`, this site's rows older than 24 h every 15 min); 3b and 3c reach dev together. 8.3.7.01 is on dev; 8.3.7.02 (on dev) carries the time-zone fix, 3b and 3c. Step 8a built (#2341): the desktop's v2 `SimulationController` facade (run control, status, document-scoped preload, polling in place of events), gated on the `simulations.runs` feature group with a developer override (`-Dvcell.api.v2.runControl`), so inactive until step 7 lists the group; 8b built: the desktop reads v2 events (head start, `hasMore`, `410` resync of its cached statuses; merged with v0 `/events`, which keeps running as heartbeat, for data-job and legacy export events, and as a second source of job events and broadcasts) and the jobs dialog reads #7, behind the same check (design §4.1 "As built in step 8b"). Step 9 built (#2336: vcell-admin `showjobs`), step 10 built (pyvcell #76, on pyvcell `main`, not released); step 7 built (#2340): `GET /api/v2/users/me/events`, the announcement (`GET /api/v2/announcement`, `PUT`/`DELETE /api/v2/admin/announcement`), the export pod's event writer, and `simulations.runs` in `/api/v2/capabilities`, which activates 8a (design §3.8); `vc_eventlog` and `vc_announcement` are both applied (2026-12-01; database-design-patterns DDL log), so step 7 may reach dev; prod waits for steps 5–7's server release (R3) and the lead architect's permission. 8.3.7.03 (dev) carries step 7 and lists `simulations.runs`, so 8a is active on dev. 8.3.7.04 (dev) carries #2352, #2356, #2357 and #2358. 8b (#2365) is on dev in 8.3.7.05; the dev smoke test passed 18/18 on 2026-12-02.
 
 ### Phase 6 — Desktop cut-over and release
 
@@ -608,7 +612,7 @@ that is an accepted exception for urgent security fixes is the lead architect's 
 
 **Prod releases.**
 
-- **R1, the next prod release.** It carries what is already on the prod line: the data-service fix
+- **R1 (parked by the lead architect, 2026-12-02; the next prod release is undecided).** It carries what is already on the prod line: the data-service fix
   for unresponsive archive storage (#2248) and the v0 telemetry and client identification (#2256), and it
   keeps the 8.1.9.02 RPC fix, which is already live (#2257 merged it into the branch). Moving prod to the
   master line instead is a larger release: it also ships every 8.2.x–8.3.x change and needs its own
@@ -692,10 +696,11 @@ included); rounds run on the triggers below.
 | 4 | 2026-11-30 | catch-up (#2308–#2318) and pre-merge review of #2319 | #2308, #2309, #2311–#2313, #2315–#2318; open #2319; proposals #2279, #2300, #2314 | 1 correctness bug in the DDL runbook (a merge interleaved two scripts; the job-query undo would have dropped the AccessPolicy indexes), repaired in #2320 before any index was applied; 2 code findings (per-job `runId` ignored P5-1a; stop 500 on a mid-request delete) fixed in #2324; #2319 reviewed, no defects, merged; 13 conformance findings, docs corrected in #2322, proposals #2279, #2300 and #2314 updated; the lead architect confirmed #2309's sched changes after the fact and kept the same-owner rule (#2323); deferred items in #2321; 0 refuted |
 | 5 | 2026-12-01 | catch-up (#2319–#2328) | #2319, #2320, #2322–#2328, pyvcell #74; proposals #2279, #2300, #2314 | correctness: 0 bugs; the risks fixed in #2330 (a start refused while the run its status shows is active) and recorded. The pyvcell finding refuted: pyvcell sends no `<Version>` the server reads, so every `save_and_start` saves a new model (the lead architect keeps that for now; pyvcell #75 closed). Conformance: 12 findings, docs corrected in #2329, proposals #2279 and #2300 updated. Decisions: dataset-metadata Q-3, keep the access rule (lead architect, 2026-12-01); AccessPolicy and job-query indexes applied 2026-12-01 (only `SIMJOB_SUBMIT_ID` created; Java declarations renamed to prod's names). 1 refuted |
 | 6 | 2026-12-01 | request; catch-up (#2329–#2344) | #2329–#2344, focus on the dataset and database APIs | docs corrections #2349; follow-up fixes in the step PRs; decisions of 2026-12-01 (anonymous dataset reads, the cursor key, the curation workflow, the sharing fix on master only). 0 refuted |
-| 7 | 2026-12-01 | catch-up | #2340, #2341, #2345, #2347–#2360 (except #2346 and #2306), and #2352 | **in progress.** Correctness: 0 bugs; its two risks and two nits are being fixed. 1 hypothesis refuted: that the cancel of a timed-out event insert could land on the next statement. Evidence: #2358's analysis of ojdbc's `CancelLock` and pgjdbc's `killTimerTask`, and 300-write race tests on both databases. Conformance: 20 findings, corrected here (round 7 corrections) and in the round 7 fix PR; several left with the lead architect; decisions 1–5 recorded (#2363) |
+| 7 | 2026-12-01 | catch-up | #2340, #2341, #2345, #2347–#2360 (except #2346 and #2306), and #2352 | Done. Docs corrections #2362, decisions #2363, fixes #2367 and #2370; 1 refuted (event-insert cancel), re-checked in round 8 and still refuted. Evidence for the refutation: #2358's analysis of ojdbc's `CancelLock` and pgjdbc's `killTimerTask`, and 300-write race tests on both databases |
+| 8 | 2026-12-02 | catch-up | #2365–#2378, plus #2377 | **in progress.** Conformance: on plan. Correctness: 0 confirmed bugs, 3 risks. 1 refuted: the Swagger UI audience claim (the reviewer's vcell-fluxcd checkout was stale; `origin/main` sets it for dev, and dev serves it). Fixes in the round 8 fix PRs, docs corrected here (round 8 corrections) |
 
 Pre-merge correctness reviews of risky-area PRs are not rounds and are not logged here; each is listed in
-its PR's body or comments. #2294, #2295, #2296, #2298, #2302, #2303, #2309, #2315, #2316, #2317, #2319, #2326, #2328, #2330, #2334, #2338, #2339, #2340, #2345, #2350, #2351, #2352, #2353, #2356, #2357 and #2358 had one.
+its PR's body or comments. #2294, #2295, #2296, #2298, #2302, #2303, #2309, #2315, #2316, #2317, #2319, #2326, #2328, #2330, #2334, #2338, #2339, #2340, #2345, #2350, #2351, #2352, #2353, #2356, #2357, #2358, #2365, #2366, #2367 and #2375 had one.
 
 ---
 
@@ -729,7 +734,7 @@ vcell-rest remotely and by the desktop's loopback `FieldViewerServer` locally, w
 CI golden check that the two servers agree. It answers §7.2 and §7.3 below and the dataset-metadata design's Q-2.
 
 Target: a version of the vtk.wasm viewer (`webapp-viewer/`) that runs in a browser against
-`/api/v1`, with no desktop running, for simulations the viewer is authorized to read (public ones at
+`/api/v2/data`, with no desktop running, for simulations the viewer is authorized to read (public ones at
 least). The desktop's loopback server would keep working for local runs; ideally both would speak
 the same route semantics so `viewer.js` changes only its base URL and auth.
 
