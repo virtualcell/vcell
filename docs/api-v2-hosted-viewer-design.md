@@ -240,7 +240,7 @@ Each step is one PR. "Needs" names what must be merged first; L = local, R = rem
 
 | # | Step | Needs |
 |---|---|---|
-| V1 | Data layer (`data.js`) over **today's** routes; `grid.js` port with its golden test, fed today's `/grid` as the reference | nothing |
+| V1 | Data layer (`data.js`) over **today's** routes; `grid.js` port with its golden test, fed today's `/grid` as the reference. **PR #2378** | nothing |
 | L1 | Move the sampling classes to vcell-core; loopback token (HV-8) on today's routes | nothing |
 | L2 | FVS serves the v2 routes, every family, through `vcell-api-mapping`; `unstructured` mesh kind DTOs (HV-5) and `PathPoints` (§4.1) | #2371 steps 2-3 (Arrow writer, DTOs, mappers); TS DTOs |
 | V2 | Viewer switches to v2 (local); golden files recorded from L2; browser tests on v2 | L2, V1 |
