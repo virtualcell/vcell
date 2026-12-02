@@ -204,6 +204,12 @@ public class MeshResourceTest {
         final Cachetable cachetable = new Cachetable(20 * Cachetable.minute, 10_000_000L);
         final SimulationStorage real;
         final AtomicInteger touched = new AtomicInteger();
+        /** When set, {@link #mesh} waits for it (a slow storage read), uninterruptibly. */
+        volatile CountDownLatch meshGate;
+        /** Signalled when {@link #mesh} starts waiting on {@link #meshGate}. */
+        final CountDownLatch meshWaiting = new CountDownLatch(1);
+        /** Answers the results as having no saved time yet. */
+        volatile boolean noSavedTimes;
 
         FixtureStorage(File primary, String simKey) throws Exception {
             this.primary = primary;
@@ -244,12 +250,26 @@ public class MeshResourceTest {
         @Override
         public StoredMetadata read(VCSimulationDataIdentifier id) throws DataAccessException {
             touched.incrementAndGet();
-            return real.read(fixtureId);
+            StoredMetadata m = real.read(fixtureId);
+            return noSavedTimes ? new StoredMetadata(m.format, new double[0], m.identifiers, m.functions, m.particles,
+                    m.nfsimMolecularConfigurations) : m;
         }
 
         @Override
         public CartesianMesh mesh(VCSimulationDataIdentifier id) throws DataAccessException {
             touched.incrementAndGet();
+            CountDownLatch gate = meshGate;
+            if (gate != null) {
+                meshWaiting.countDown();
+                while (true) {
+                    try {
+                        gate.await();
+                        break;
+                    } catch (InterruptedException ignored) {
+                        // as a hard mount
+                    }
+                }
+            }
             return real.mesh(fixtureId);
         }
 
@@ -383,7 +403,7 @@ public class MeshResourceTest {
     /** Every reservation is released once the responses have ended (the end handler runs just after the last byte). */
     private void assertReservationsReleased() throws InterruptedException {
         long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
-        while (reservations.reservedBytes() != 0 && System.nanoTime() < deadline) {
+        while ((reservations.reservedBytes() != 0 || reservations.openCount() != 0) && System.nanoTime() < deadline) {
             Thread.sleep(20);
         }
         assertEquals(0, reservations.reservedBytes(), "reserved bytes after the responses ended");
@@ -476,6 +496,41 @@ public class MeshResourceTest {
             // gzip when asked
             as(Caller.BOB).accept(ARROW).header("Accept-Encoding", "gzip").get(path).then().statusCode(200)
                     .header("Content-Encoding", equalTo("gzip"));
+        }
+        assertReservationsReleased();
+    }
+
+    /**
+     * For every {@code Accept} (ties, wildcards, {@code q=0}, garbage; #2407 review), the body is what its
+     * {@code Content-Type} says, in the form {@code BulkRepresentations} chose, or the answer is 406: the endpoint and
+     * RESTEasy Reactive's writer selection negotiate alike.
+     */
+    @Test
+    public void everyAcceptGetsTheBodyItsContentTypeSays() throws Exception {
+        KeyValue sim = bobsSimulation();
+        for (String path : List.of(volume(sim), membrane(sim, "inside,outside,region"))) {
+            for (String accept : org.vcell.restq.v2.arrow.BulkRepresentationsTest.HEADERS) {
+                RequestSpecification spec = as(Caller.BOB, false);
+                Response r = accept.isEmpty() ? spec.get(path) : spec.header("Accept", accept).get(path);
+                org.vcell.restq.v2.arrow.BulkRepresentations.Form form = org.vcell.restq.v2.arrow.BulkRepresentations.choose(accept);
+                String what = path + " Accept: " + accept;
+                if (form == null) {
+                    assertEquals(406, r.statusCode(), what);
+                    continue;
+                }
+                assertEquals(200, r.statusCode(), what);
+                byte[] body = r.asByteArray();
+                if (form == org.vcell.restq.v2.arrow.BulkRepresentations.Form.ARROW) {
+                    assertTrue(r.contentType().startsWith(ARROW), what + ": " + r.contentType());
+                    int rows = path.contains("volume")
+                            ? MeshMapper.volumeElementsFromArrow(new ByteArrayInputStream(body)).count()
+                            : MeshMapper.membraneElementsFromArrow(new ByteArrayInputStream(body)).count();
+                    assertTrue(rows > 0, what);
+                } else {
+                    assertTrue(r.contentType().startsWith("application/json"), what + ": " + r.contentType());
+                    assertEquals("0", objectMapper.readTree(body).get("meshId").asText(), what);
+                }
+            }
         }
         assertReservationsReleased();
     }
@@ -655,13 +710,14 @@ public class MeshResourceTest {
         for (String[] request : new String[][]{{mesh(sim, 0, "0"), "application/json"}, {volume(sim), "application/json"},
                 {volume(sim), ARROW}, {membrane(sim, "inside,region"), "application/json"}, {membrane(sim, "inside,region"), ARROW}}) {
             String etag = as(Caller.BOB).accept(request[1]).get(request[0]).then().statusCode(200).extract().header("ETag");
-            store.clearCachesForTesting();   // a 304 must not need the DatasetInfo either
             int before = storage.touched.get();
             CartesianMesh cached = storage.real.mesh(storage.fixtureId);
             as(Caller.BOB).accept(request[1]).header("If-None-Match", etag).get(request[0]).then().statusCode(304)
                     .header("ETag", equalTo(etag)).header("Cache-Control", equalTo(DatasetInfoResource.CACHE_CONTROL))
                     .body(emptyString());
-            assertTrue(storage.touched.get() - before <= 2, request[0] + ": a 304 costs a stat of the dataset and its mesh files");
+            // the served check reads the cached info (one stat of the dataset for its version), then the mesh files' stats
+            assertTrue(storage.touched.get() - before <= 3, request[0] + ": a 304 costs stats and the cached info, "
+                    + (storage.touched.get() - before) + " storage calls");
             assertTrue(cached == storage.real.mesh(storage.fixtureId));
             // the other representation does not match this ETag
             String other = request[1].equals(ARROW) ? "application/json" : ARROW;
@@ -669,6 +725,77 @@ public class MeshResourceTest {
                 as(Caller.BOB).accept(other).header("If-None-Match", etag).get(request[0]).then().statusCode(200);
             }
         }
+        assertReservationsReleased();
+    }
+
+    /**
+     * #2407 review, bug 3: {@code If-None-Match: *} matches only a representation that exists. An unserved or absent
+     * mesh answers as without the header; a served one is 304.
+     */
+    @Test
+    public void ifNoneMatchStarMatchesOnlyAnExistingRepresentation() throws Exception {
+        KeyValue sim = bobsSimulation();
+        // served: 304
+        for (String path : List.of(mesh(sim, 0, "0"), volume(sim), membrane(sim, "inside"))) {
+            as(Caller.BOB).header("If-None-Match", "*").get(path).then().statusCode(304);
+        }
+        assertReservationsReleased();
+        // no saved time yet: info lists no mesh
+        storage.noSavedTimes = true;
+        store.clearCachesForTesting();
+        for (String path : List.of(mesh(sim, 0, "0"), volume(sim), membrane(sim, "inside"))) {
+            assertProblem(as(Caller.BOB).header("If-None-Match", "*").get(path), 404, ProblemType.NOT_FOUND);
+        }
+        // non-spatial results
+        store.setStorageForTesting(new DatasetInfoResourceTest.FixedStorage());
+        store.clearCachesForTesting();
+        for (String path : List.of(mesh(sim, 0, "0"), volume(sim), membrane(sim, "inside"))) {
+            assertProblem(as(Caller.BOB).header("If-None-Match", "*").get(path), 404, ProblemType.NOT_FOUND);
+        }
+        // Chombo
+        store.setStorageForTesting(install(CHOMBO));
+        store.clearCachesForTesting();
+        for (String path : List.of(mesh(sim, 0, "0"), volume(sim), membrane(sim, "inside"))) {
+            assertProblem(as(Caller.BOB).header("If-None-Match", "*").get(path), 400, ProblemType.VALIDATION_FAILED);
+        }
+        // moving boundary: its structure exists, its tables do not
+        store.setStorageForTesting(install(MOVING_BOUNDARY));
+        store.clearCachesForTesting();
+        as(Caller.BOB).header("If-None-Match", "*").get(mesh(sim, 0, "0")).then().statusCode(304);
+        for (String path : List.of(volume(sim), membrane(sim, "inside"))) {
+            assertProblem(as(Caller.BOB).header("If-None-Match", "*").get(path), 400, ProblemType.VALIDATION_FAILED);
+        }
+        assertReservationsReleased();
+    }
+
+    /** #2407 review, bug 3: an ETag issued while a mesh was served does not revalidate once it is not. */
+    @Test
+    public void anEarlierETagDoesNotRevalidateAMeshNoLongerServed() throws Exception {
+        KeyValue sim = bobsSimulation();
+        String etag = as(Caller.BOB).get(mesh(sim, 0, "0")).then().statusCode(200).extract().header("ETag");
+        storage.noSavedTimes = true;   // same mesh files (same version), but info lists no mesh
+        store.clearCachesForTesting();
+        assertProblem(as(Caller.BOB).header("If-None-Match", etag).get(mesh(sim, 0, "0")), 404, ProblemType.NOT_FOUND);
+    }
+
+    /**
+     * #2407 review, risk 2: a client that leaves while its table is read (a slow storage) has already ended its
+     * response; the read's reservation must still be released at once, not at the write deadline.
+     */
+    @Test
+    public void aClientGoneDuringTheReadDoesNotKeepItsReservation() throws Exception {
+        KeyValue sim = simulation(DatasetInfoResourceTest.Reach.OTHER_PUBLIC);   // anonymous: no token on the socket
+        CountDownLatch gate = new CountDownLatch(1);
+        storage.meshGate = gate;
+        try (java.net.Socket socket = new java.net.Socket("localhost", testPort)) {
+            socket.getOutputStream().write(("GET " + volume(sim) + " HTTP/1.1\r\nHost: localhost\r\nAccept: application/json\r\n\r\n")
+                    .getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            socket.getOutputStream().flush();
+            assertTrue(storage.meshWaiting.await(10, java.util.concurrent.TimeUnit.SECONDS), "the read reached storage");
+        }   // the client leaves
+        Thread.sleep(500);   // the server sees the connection close
+        storage.meshGate = null;
+        gate.countDown();    // storage answers; the read reserves the table's memory
         assertReservationsReleased();
     }
 

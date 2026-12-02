@@ -273,6 +273,11 @@ public class SimulationDataStore {
      * The dataset's metadata read from storage, on the calling storage worker: what {@code DatasetInfoMapper} maps of
      * the stored metadata, and for results indexed by a mesh ({@link DatasetInfoMapper#MESH_FORMATS}) the spatial fields
      * of the mesh the {@code Cachetable} holds (field-values design §2.2, step 5), read without changing it.
+     *
+     * <p>This does not parse the mesh on top of what {@code info} read before: {@code read}'s {@code getDataIdentifiers}
+     * already loads it into the dataset the {@code Cachetable} holds ({@code SimulationData.getVarAndFunctionDataIdentifiers}
+     * calls {@code refreshMeshFile} for every format but COMSOL), and {@code mesh} returns that one (#2407 review,
+     * risk 4: the uncounted memory of cached meshes is the dataset-metadata design's DM-19, not new here).
      */
     static DatasetInfo readInfo(DatasetStorage store, ResolvedDataset dataset, String version) throws DataAccessException {
         DatasetStorage.StoredMetadata stored = store.read(dataset.dataIdentifier());
@@ -281,10 +286,18 @@ public class SimulationDataStore {
                 stored.times, stored.identifiers, stored.functions, stored.particles,
                 stored.nfsimMolecularConfigurations);
         if (DatasetInfoMapper.MESH_FORMATS.contains(stored.format)) {
-            // a mesh that cannot be read fails the read (500), as RPC's D5 would fail; results with no mesh at all
-            // (NFSim's, which SimulationData does not report as ODE data, so they read as finite volume) have no
+            // results with no mesh at all (NFSim's, which SimulationData does not report as ODE data, so they read as
+            // finite volume) have no
             // spatial fields, so no mesh endpoint serves them
-            CartesianMesh mesh = store.mesh(dataset.dataIdentifier());
+            CartesianMesh mesh;
+            try {
+                mesh = store.mesh(dataset.dataIdentifier());
+            } catch (DataAccessException | RuntimeException e) {
+                // the metadata are still the dataset's (#2407 review): it is answered without spatial fields, so the
+                // mesh endpoints answer 404 for it, rather than info becoming a 500
+                lg.warn("{}: its mesh could not be read; info has no spatial fields: {}", dataset, e.getMessage());
+                mesh = null;
+            }
             if (mesh != null) {
                 info = DatasetInfoMapper.withMesh(info, mesh);
             }
@@ -304,7 +317,10 @@ public class SimulationDataStore {
         return meshReader().mesh(dataset, meshId);
     }
 
-    /** The {@code meshVersion} {@link #mesh} would answer, from {@code stat}s only; null when it cannot be one. */
+    /**
+     * The {@code meshVersion} {@link #mesh} would answer, after the checks that it is served, from {@code stat}s; null
+     * when it cannot be one.
+     */
     public String meshVersion(ResolvedDataset dataset, String meshId) throws DataAccessException {
         return meshReader().meshVersion(dataset, meshId);
     }
@@ -321,10 +337,10 @@ public class SimulationDataStore {
         return meshReader().table(dataset, meshId, table, columns, form);
     }
 
-    /** The {@code ETag} {@link #meshTable} would answer, from {@code stat}s only; null when it cannot be one. */
+    /** The {@code ETag} {@link #meshTable} would answer, after the checks that it is served; null when it cannot be one. */
     public String meshTableVersion(ResolvedDataset dataset, String meshId, MeshReader.Table table,
                                    java.util.Set<String> columns, BulkRepresentations.Form form) throws DataAccessException {
-        String meshVersion = meshVersion(dataset, meshId);
+        String meshVersion = meshReader().meshVersion(dataset, meshId, true);
         return meshVersion == null ? null : MeshReader.tableVersion(meshVersion, table, columns, form);
     }
 

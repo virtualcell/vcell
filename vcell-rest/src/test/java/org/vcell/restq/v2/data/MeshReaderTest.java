@@ -318,6 +318,72 @@ public class MeshReaderTest {
         assertEquals(List.of(new MeshSummary("0", kind, 0, info.times().size() - 1)), info.meshes());
     }
 
+    /** #2407 review, risk 4: a mesh that cannot be read leaves info without spatial fields, not a 500. */
+    @Test
+    public void infoWithAnUnreadableMeshHasNoSpatialFields() throws Exception {
+        Rig r = rig(FV_2D_101);
+        boolean[] fail = {true};
+        DatasetStorage failingMesh = new DatasetStorage() {
+            @Override
+            public boolean onPrimary(cbit.vcell.solver.VCSimulationDataIdentifier id) {
+                return r.storage.onPrimary(id);
+            }
+
+            @Override
+            public String fingerprint(cbit.vcell.solver.VCSimulationDataIdentifier id) throws DataAccessException {
+                return r.storage.fingerprint(id);
+            }
+
+            @Override
+            public StoredMetadata read(cbit.vcell.solver.VCSimulationDataIdentifier id) throws DataAccessException {
+                return r.storage.read(id);
+            }
+
+            @Override
+            public CartesianMesh mesh(cbit.vcell.solver.VCSimulationDataIdentifier id) throws DataAccessException {
+                if (fail[0]) {
+                    throw new DataAccessException("unreadable mesh (test)");
+                }
+                return r.storage.mesh(id);
+            }
+        };
+        String version = r.dataset.resultsVersion(r.storage.fingerprint(r.dataset.dataIdentifier()));
+        DatasetInfo info = SimulationDataStore.readInfo(failingMesh, r.dataset, version);
+        assertNull(info.dimension());
+        assertNull(info.meshes());
+        assertFalse(info.variables().isEmpty(), "the rest of the metadata is there");
+        // negative control: the same stand-in with a readable mesh gives the spatial fields
+        fail[0] = false;
+        assertEquals(2, SimulationDataStore.readInfo(failingMesh, r.dataset, version).dimension());
+    }
+
+    /**
+     * #2407 review, risk 4, checked: info's read already parsed the mesh before step 5. {@code getDataIdentifiers}
+     * reads it into the cached dataset, so a corrupt {@code .mesh} fails the metadata read itself (pre-existing; the
+     * same in the data service's D1), and step 5's spatial fields add no parse of their own.
+     */
+    @Test
+    public void infosMetadataReadAlreadyParsesTheMesh() throws Exception {
+        Rig r = rig(FV_2D_101);
+        Files.writeString(r.file(".mesh").toPath(), "not a mesh\n");
+        assertThrows(DataAccessException.class, () -> r.storage.read(r.dataset.dataIdentifier()));
+        // negative control: an intact copy reads
+        Rig intact = rig(FV_2D_101);
+        intact.storage.read(intact.dataset.dataIdentifier());
+    }
+
+    /** #2407 review, bug 3: a conditional request's version is answered only for a mesh that is served. */
+    @Test
+    public void aConditionalVersionIsOnlyForAServedMesh() throws Exception {
+        Rig chombo = rig(CHOMBO);
+        problem(() -> chombo.reader.meshVersion(chombo.dataset, "0"), ProblemType.VALIDATION_FAILED);
+        Rig mb = rig(MOVING_BOUNDARY);
+        assertTrue(mb.reader.meshVersion(mb.dataset, "0", false) != null, "its structure is served");
+        problem(() -> mb.reader.meshVersion(mb.dataset, "0", true), ProblemType.VALIDATION_FAILED);
+        Rig nonSpatial = rig(NON_SPATIAL);
+        problem(() -> nonSpatial.reader.meshVersion(nonSpatial.dataset, "0"), ProblemType.NOT_FOUND);
+    }
+
     // ------------------------------------------------------------------ versions (§5.2)
 
     @Test

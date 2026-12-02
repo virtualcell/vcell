@@ -4,6 +4,7 @@ import java.sql.SQLException;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 import io.quarkus.security.identity.SecurityIdentity;
 import io.vertx.core.http.HttpServerResponse;
@@ -173,13 +174,17 @@ public class MeshResource {
                                       @HeaderParam(HttpHeaders.IF_NONE_MATCH) String ifNoneMatch,
                                       @Context HttpHeaders headers) throws DataAccessException, SQLException {
         ResolvedDataset dataset = resolve(simulationId, jobIndex);
-        if (hasConditions(headers)) {
-            String version = store.meshVersion(dataset, meshId);
+        if (hasConditions(headers) && !hasStar(headers)) {
+            String version = store.meshVersion(dataset, meshId);   // after the checks that the mesh is served
             if (version != null && conditionsMatch(headers, version)) {
                 return notModified(version);
             }
         }
         Mesh mesh = store.mesh(dataset, meshId);
+        if (hasStar(headers)) {
+            // If-None-Match: * matches any current representation, and only one that exists: this read proved it does
+            return notModified(mesh.meshVersion());
+        }
         return RestResponse.ResponseBuilder.ok(mesh, MediaType.APPLICATION_JSON_TYPE).tag(new EntityTag(mesh.meshVersion()))
                 .header(HttpHeaders.CACHE_CONTROL, DatasetInfoResource.CACHE_CONTROL).header(HttpHeaders.VARY, VARY).build();
     }
@@ -370,18 +375,36 @@ public class MeshResource {
 
     private <T> RestResponse<T> table(ResolvedDataset dataset, String meshId, MeshReader.Table table, Set<String> columns,
                                       BulkRepresentations.Form form, HttpHeaders headers) throws DataAccessException {
-        if (hasConditions(headers)) {
+        if (hasConditions(headers) && !hasStar(headers)) {
             String version = store.meshTableVersion(dataset, meshId, table, columns, form);
             if (version != null && conditionsMatch(headers, version)) {
                 return notModified(version);
             }
         }
+        // The release is registered before the read reserves anything (#2407 review): a client gone while the table is
+        // read has already ended the response, and an end handler added after that never runs, which would leave the
+        // reservation charged until the write deadline. The handler closes whatever read is held by then; a response
+        // already ended when the read returns is released at once below.
+        HttpServerResponse response = routingContext.response();
+        AtomicReference<MeshTableRead> held = new AtomicReference<>();
+        routingContext.addEndHandler(ended -> {
+            MeshTableRead r = held.get();
+            if (r != null) {
+                r.close();
+            }
+        });
         MeshTableRead read = store.meshTable(dataset, meshId, table, columns, form);
+        held.set(read);
+        if (response.ended() || response.closed()) {
+            read.close();   // the client left while the table was read; nothing will be written
+        }
+        if (hasStar(headers)) {
+            // If-None-Match: * matches any current representation, and only one that exists: this read proved it does
+            read.close();
+            return notModified(read.tableVersion());
+        }
         try {
-            HttpServerResponse response = routingContext.response();
-            // released when the response ends, however it ends (completed, failed, or the client gone); the Arrow
-            // stream also releases it when written
-            routingContext.addEndHandler(ended -> read.close());
+            // the Arrow stream also releases it when written
             read.onWriteDeadline(() -> {
                 try {
                     response.reset();   // a stalled client: close its stream (HTTP/1.1: the connection)
@@ -419,6 +442,22 @@ public class MeshResource {
     private static boolean hasConditions(HttpHeaders headers) {
         List<String> conditions = headers.getRequestHeader(HttpHeaders.IF_NONE_MATCH);
         return conditions != null && !conditions.isEmpty();
+    }
+
+    /** Whether {@code If-None-Match} is {@code *} (in any of its lines). */
+    private static boolean hasStar(HttpHeaders headers) {
+        List<String> conditions = headers.getRequestHeader(HttpHeaders.IF_NONE_MATCH);
+        if (conditions == null) {
+            return false;
+        }
+        for (String line : conditions) {
+            for (String tag : line.split(",")) {
+                if (tag.trim().equals("*")) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Whether any {@code If-None-Match} line names {@code version} ({@link DatasetInfoResource#matches}). */

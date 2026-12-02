@@ -125,15 +125,27 @@ public final class MeshReader {
     }
 
     /**
-     * The {@code meshVersion} (the structure's {@code ETag}) {@link #mesh} would answer, from {@code stat}s only (§4.2):
-     * no metadata or mesh is read. Null for a mesh id the dataset cannot have, or no results files: a version never
-     * issued never matches.
+     * The {@code meshVersion} (the structure's {@code ETag}) {@link #mesh} would answer, for a conditional request
+     * (§4.2): the dataset's {@code info} (cached by its {@code resultsVersion}) must list the mesh and this API serve it
+     * ({@link #served}, the same {@code 404}/{@code 400} as the read), then the version from {@code stat}s; the mesh
+     * itself is not read. Null for a mesh id the dataset cannot have, or no results files: a version never issued never
+     * matches. (#2407 review: without the served check, an ETag would revalidate a mesh no longer served.)
+     *
+     * @param elementTable whether the request is for an element table (a moving boundary mesh has none)
      */
-    public String meshVersion(ResolvedDataset dataset, String meshId) throws DataAccessException {
+    public String meshVersion(ResolvedDataset dataset, String meshId, boolean elementTable) throws DataAccessException {
         if (!MeshMapper.MESH_ID.equals(meshId)) {
             return null;
         }
-        return onStorage(dataset, "mesh version of " + dataset, () -> meshVersionOnWorker(storage.get(), dataset, meshId));
+        return onStorage(dataset, "mesh version of " + dataset, () -> {
+            served(infos.info(dataset), meshId, elementTable);
+            return meshVersionOnWorker(storage.get(), dataset, meshId);
+        });
+    }
+
+    /** {@link #meshVersion(ResolvedDataset, String, boolean)} for the structure. */
+    public String meshVersion(ResolvedDataset dataset, String meshId) throws DataAccessException {
+        return meshVersion(dataset, meshId, false);
     }
 
     /**
