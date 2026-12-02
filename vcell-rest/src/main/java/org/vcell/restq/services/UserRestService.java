@@ -264,10 +264,10 @@ public class UserRestService {
         }
     }
 
-    /** The newest usable token of {@code user} expiring in ({@code expiresAfter}, {@code expiresNoLaterThan}], or null. */
-    public ApiAccessToken getReusableApiAccessToken(KeyValue apiClientKey, User user, Date expiresAfter, Date expiresNoLaterThan) throws DataAccessWebException {
+    /** The newest (at most {@code maxRows}) not-invalidated tokens of {@code user} expiring in ({@code expiresAfter}, {@code expiresNoLaterThan}]. */
+    public List<ApiAccessToken> getReusableApiAccessTokens(KeyValue apiClientKey, User user, Date expiresAfter, Date expiresNoLaterThan, int maxRows) throws DataAccessWebException {
         try {
-            return adminDBTopLevel.getReusableApiAccessToken(apiClientKey, user, expiresAfter, expiresNoLaterThan, true);
+            return adminDBTopLevel.getReusableApiAccessTokens(apiClientKey, user, expiresAfter, expiresNoLaterThan, maxRows, true);
         } catch (DataAccessException e){
             throw new DataAccessWebException(e.getMessage(), e);
         } catch (SQLException e) {

@@ -854,19 +854,29 @@ are refused by the unique index, which fails the second request.
 
 ### Access tokens (vc_apiaccesstoken)
 
-`vc_apiaccesstoken` (`ApiAccessTokenTable`, `UserDbDriver`) holds the legacy API's tokens (`/api/v0`). The legacy API
-accepts a token only if it finds its row (`UserDbDriver.getApiAccessToken`) and its JWT verifies, and refuses it once
-the row's `expireDate` has passed or its `status` is `invalidated`. vcell-rest writes a row per call of
-`POST /api/v1/users/bearerToken` (a signed-in user).
+`vc_apiaccesstoken` (`ApiAccessTokenTable`, `UserDbDriver`) holds the legacy API's tokens (`/api/v0`). vcell-rest
+writes a row per call of `POST /api/v1/users/bearerToken` (a signed-in user). How v0 (`vcell-api` `UserService`,
+`VCellApiApplication.getApiAccessToken`) checks a token:
+
+- It must find the token's row (`UserDbDriver.getApiAccessToken`). A token sent as a **bearer** token must also have a
+  valid JWT (signature, issuer, audience, its own `exp` claim). A token sent in the **cookie** (`org.vcell.auth`, the
+  v0 web pages) is only looked up: its JWT is not verified.
+- It refuses the token once the row's `expireDate` has passed or its `status` is `invalidated`, **as the row was when
+  that v0 process first read it**: `UserService` keeps every row it has read in memory (`accessTokenMap`), with no
+  expiry, for the life of the process. Only its own logout removes an entry. So an invalidation made elsewhere (another
+  v0 pod, or a direct database change) is not seen by a v0 process that has already read the token, until it restarts;
+  expiry is still enforced, from the cached `expireDate`.
 
 - **The guest account shares one token.** `POST /api/v1/users/guestBearerToken` (every "Login as Guest" desktop) no
   longer writes a row per call. vcell-rest's `GuestTokenService` keeps the current guest token in memory and hands it
-  out while it has more than a day left; on a miss it reuses the newest stored guest token that is not invalidated
-  and expires between a day and 7 days (plus an hour) from now (`UserDbDriver.getReusableApiAccessToken`, a `SELECT`
-  with bound values, newest `expireDate` first, one row), and only if there is none writes a new 7-day row, at most
-  one a minute per process. So pods and restarts share a token, and the table gets about one guest row a week per
-  site. A guest token found in the table but signed with another key (prod's, on dev) is not reused. Tests:
-  `GuestTokenReuseSqlTest` (`Oracle_IT`, Oracle and PostgreSQL), `GuestTokenServiceTest`, `UsersApiTest`.
+  out while it has more than 3 days left. On a miss (start, renewal) it reads the newest stored guest tokens that are
+  not invalidated and expire between 3 days and 7 days (plus an hour) from now (`UserDbDriver.getReusableApiAccessTokens`,
+  a `SELECT` with bound values, newest `expireDate` first, at most 10 rows) and reuses the first whose JWT verifies
+  with this site's key, so rows another site sharing the database signed with its own key (prod's, on dev) are skipped
+  rather than replaced. Only if none fits does it write a new 7-day row, at most one a minute per process. So pods and
+  restarts share a token, and the table gets about one guest row every 4 days per site. Misses are limited to 60 a
+  minute per process; calls served from memory are not limited. Tests: `GuestTokenReuseSqlTest` (`Oracle_IT`, Oracle
+  and PostgreSQL), `GuestTokenServiceTest`, `UsersApiTest`.
 - **No DDL, nothing deleted.** Existing guest rows (30-day tokens from earlier releases, and those prod's release
   still writes) stay; a 30-day row becomes reusable only in its last 7 days. There is no index on `userRef`, so the
   lookup reads the table, once per process per renewal or restart, not per call.

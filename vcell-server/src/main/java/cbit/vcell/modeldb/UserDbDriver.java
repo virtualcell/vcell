@@ -662,12 +662,14 @@ public ApiAccessToken getApiAccessToken(Connection con, DatabaseSyntax dbSyntax,
 }
 
 /**
- * The newest access token of {@code user} for {@code apiClientKey} that is not invalidated and expires after
- * {@code expiresAfter} and no later than {@code expiresNoLaterThan}, or null. Used to hand out one shared guest token
- * instead of a new row per call. Read only; the values are bound.
+ * The newest (at most {@code maxRows}, newest expiry first) access tokens of {@code user} for {@code apiClientKey} that
+ * are not invalidated and expire after {@code expiresAfter} and no later than {@code expiresNoLaterThan}. Used to hand
+ * out one shared guest token instead of a new row per call; the caller takes the first it can verify, so rows signed by
+ * another site sharing the database are skipped. Read only; the values are bound.
  */
-public ApiAccessToken getReusableApiAccessToken(Connection con, DatabaseSyntax dbSyntax, KeyValue apiClientKey, User user,
-		Date expiresAfter, Date expiresNoLaterThan) throws SQLException, DataAccessException {
+public List<ApiAccessToken> getReusableApiAccessTokens(Connection con, DatabaseSyntax dbSyntax, KeyValue apiClientKey, User user,
+		Date expiresAfter, Date expiresNoLaterThan, int maxRows) throws SQLException, DataAccessException {
+	List<ApiAccessToken> tokens = new ArrayList<>();
 	ApiAccessTokenTable tokenTable = ApiAccessTokenTable.table;
 	String sql = "SELECT " + userTable.userid.getUnqualifiedColName() + ", " + tokenTable.getTableName() + ".*" +
 			" FROM " + userTable.getTableName() + ", " + tokenTable.getTableName() +
@@ -679,7 +681,7 @@ public ApiAccessToken getReusableApiAccessToken(Connection con, DatabaseSyntax d
 			" AND " + tokenTable.expireDate.getQualifiedColName() + " <= ?" +
 			" ORDER BY " + tokenTable.expireDate.getQualifiedColName() + " DESC, " + tokenTable.id.getQualifiedColName() + " DESC";
 	try (PreparedStatement pstmt = con.prepareStatement(sql)) {
-		pstmt.setMaxRows(1);
+		pstmt.setMaxRows(maxRows);
 		DbDriver.bindParameters(pstmt,
 				Long.parseLong(user.getID().toString()),
 				Long.parseLong(apiClientKey.toString()),
@@ -687,12 +689,12 @@ public ApiAccessToken getReusableApiAccessToken(Connection con, DatabaseSyntax d
 				new Timestamp(expiresAfter.getTime()),
 				new Timestamp(expiresNoLaterThan.getTime()));
 		try (ResultSet rset = pstmt.executeQuery()) {
-			if (rset.next()) {
-				return tokenTable.getApiAccessToken(rset, dbSyntax);
+			while (rset.next() && tokens.size() < maxRows) {
+				tokens.add(tokenTable.getApiAccessToken(rset, dbSyntax));
 			}
 		}
 	}
-	return null;
+	return tokens;
 }
 
 public ApiClient getApiClient(Connection con, String clientId) throws SQLException, DataAccessException {

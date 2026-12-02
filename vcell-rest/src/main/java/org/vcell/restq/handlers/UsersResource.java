@@ -268,7 +268,7 @@ public class UsersResource {
     @Produces(MediaType.APPLICATION_JSON)
     public AccesTokenRepresentationRecord generateGuestBearerToken() throws DataAccessWebException {
         if(securityIdentity.isAnonymous()){
-            // one shared guest token, reused until a day before it expires (not a new row per call)
+            // one shared guest token, reused until 3 days before it expires (not a new row per call)
             ApiAccessToken apiAccessToken = guestTokenService.guestToken();
             return AccesTokenRepresentationRecord.getRecordFromAccessTokenRepresentation(apiAccessToken);
         }

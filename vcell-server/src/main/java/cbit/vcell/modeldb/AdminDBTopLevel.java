@@ -946,21 +946,21 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
 
 
     /**
-     * The newest token of {@code user} for {@code apiClientKey}, not invalidated, expiring in
-     * ({@code expiresAfter}, {@code expiresNoLaterThan}], or null ({@link UserDbDriver#getReusableApiAccessToken}).
+     * The newest (at most {@code maxRows}) tokens of {@code user} for {@code apiClientKey}, not invalidated, expiring in
+     * ({@code expiresAfter}, {@code expiresNoLaterThan}] ({@link UserDbDriver#getReusableApiAccessTokens}).
      */
-    public ApiAccessToken getReusableApiAccessToken(KeyValue apiClientKey, User user, Date expiresAfter, Date expiresNoLaterThan,
-                                                    boolean bEnableRetry) throws SQLException, DataAccessException{
+    public java.util.List<ApiAccessToken> getReusableApiAccessTokens(KeyValue apiClientKey, User user, Date expiresAfter, Date expiresNoLaterThan,
+                                                    int maxRows, boolean bEnableRetry) throws SQLException, DataAccessException{
 
         Object lock = new Object();
         Connection con = conFactory.getConnection(lock);
         try {
-            return userDB.getReusableApiAccessToken(con, conFactory.getDatabaseSyntax(), apiClientKey, user, expiresAfter, expiresNoLaterThan);
+            return userDB.getReusableApiAccessTokens(con, conFactory.getDatabaseSyntax(), apiClientKey, user, expiresAfter, expiresNoLaterThan, maxRows);
         } catch(Throwable e){
-            lg.error("failure in getReusableApiAccessToken()", e);
+            lg.error("failure in getReusableApiAccessTokens()", e);
             if(bEnableRetry && isBadConnection(con)){
                 conFactory.failed(con, lock);
-                return getReusableApiAccessToken(apiClientKey, user, expiresAfter, expiresNoLaterThan, false);
+                return getReusableApiAccessTokens(apiClientKey, user, expiresAfter, expiresNoLaterThan, maxRows, false);
             } else {
                 handle_DataAccessException_SQLException(e);
                 return null; // never gets here;

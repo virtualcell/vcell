@@ -1,8 +1,6 @@
 package cbit.vcell.modeldb;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -11,6 +9,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.util.Date;
+import java.util.List;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assumptions;
@@ -30,9 +29,9 @@ import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
 
 /**
- * {@link UserDbDriver#getReusableApiAccessToken}, the read behind the shared guest token (vcell-rest
- * {@code GuestTokenService}), on Oracle and PostgreSQL: it finds the newest token of the given user and API client
- * that is not invalidated and expires inside the window, and nothing else; it writes nothing. Tokens are written by the
+ * {@link UserDbDriver#getReusableApiAccessTokens}, the read behind the shared guest token (vcell-rest
+ * {@code GuestTokenService}), on Oracle and PostgreSQL: it finds the newest tokens (newest expiry first, at most the
+ * number asked for) of the given user and API client that are not invalidated and expires inside the window, and nothing else; it writes nothing. Tokens are written by the
  * real {@link UserDbDriver#generateApiAccessToken}, so their dates are stored as production stores them (on PostgreSQL
  * without the time of day). Stand-in tables under their real names, with only the columns these statements use.
  *
@@ -109,14 +108,14 @@ public class GuestTokenReuseSqlTest {
 		con.setAutoCommit(false);
 		UserDbDriver driver = new UserDbDriver();
 		long now = System.currentTimeMillis();
-		Date after = new Date(now + DAY);
+		Date after = new Date(now + 3 * DAY);
 		Date noLaterThan = new Date(now + 7 * DAY + Duration.ofHours(1).toMillis());
 
-		assertNull(driver.getReusableApiAccessToken(con, syntax, CLIENT, GUEST, after, noLaterThan), "no tokens yet");
+		assertEquals(List.of(), keys(driver.getReusableApiAccessTokens(con, syntax, CLIENT, GUEST, after, noLaterThan, 10)), "no tokens yet");
 
 		// none of these may be reused
 		driver.generateApiAccessToken(con, keys, CLIENT, GUEST, new Date(now + 30 * DAY));              // beyond the 7-day cap
-		driver.generateApiAccessToken(con, keys, CLIENT, GUEST, new Date(now + DAY / 2));               // under a day left
+		driver.generateApiAccessToken(con, keys, CLIENT, GUEST, new Date(now + 2 * DAY));               // under 3 days left
 		ApiAccessToken expired = driver.generateApiAccessToken(con, keys, CLIENT, GUEST, new Date(now + 2 * DAY));
 		try (java.sql.PreparedStatement ps = con.prepareStatement("UPDATE vc_apiaccesstoken SET expireDate = ? WHERE id = ?")) {
 			ps.setTimestamp(1, new java.sql.Timestamp(now - DAY));                                       // expired
@@ -125,34 +124,39 @@ public class GuestTokenReuseSqlTest {
 		}
 		driver.generateApiAccessToken(con, keys, CLIENT, ALICE, new Date(now + 6 * DAY));               // another user
 		driver.generateApiAccessToken(con, keys, OTHER_CLIENT, GUEST, new Date(now + 6 * DAY));         // another client
-		ApiAccessToken invalidated = driver.generateApiAccessToken(con, keys, CLIENT, GUEST, new Date(now + 6 * DAY + DAY / 2));
+		ApiAccessToken invalidated = driver.generateApiAccessToken(con, keys, CLIENT, GUEST, new Date(now + 6 * DAY));
 		driver.setApiAccessTokenStatus(con, invalidated.getKey(), ApiAccessToken.AccessTokenStatus.invalidated);
 		con.commit();
-		assertNull(driver.getReusableApiAccessToken(con, syntax, CLIENT, GUEST, after, noLaterThan), "nothing fits the rule");
+		assertEquals(List.of(), keys(driver.getReusableApiAccessTokens(con, syntax, CLIENT, GUEST, after, noLaterThan, 10)), "nothing fits the rule");
 
-		// two that fit: the later-expiring one is reused
-		ApiAccessToken older = driver.generateApiAccessToken(con, keys, CLIENT, GUEST, new Date(now + 3 * DAY));
-		ApiAccessToken newer = driver.generateApiAccessToken(con, keys, CLIENT, GUEST, new Date(now + 5 * DAY));
+		// three that fit: newest expiry first, at most maxRows of them
+		ApiAccessToken fourDays = driver.generateApiAccessToken(con, keys, CLIENT, GUEST, new Date(now + 4 * DAY));
+		ApiAccessToken sixDays = driver.generateApiAccessToken(con, keys, CLIENT, GUEST, new Date(now + 6 * DAY));
+		ApiAccessToken fiveDays = driver.generateApiAccessToken(con, keys, CLIENT, GUEST, new Date(now + 5 * DAY));
 		con.commit();
-		ApiAccessToken found = driver.getReusableApiAccessToken(con, syntax, CLIENT, GUEST, after, noLaterThan);
-		assertNotNull(found);
-		assertEquals(newer.getKey(), found.getKey());
-		assertEquals(newer.getToken(), found.getToken());
-		assertEquals(User.VCELL_GUEST_NAME, found.getUser().getName());
-		assertEquals(GUEST.getID(), found.getUser().getID());
-		assertEquals(ApiAccessToken.AccessTokenStatus.created, found.getStatus());
+		List<ApiAccessToken> found = driver.getReusableApiAccessTokens(con, syntax, CLIENT, GUEST, after, noLaterThan, 10);
+		assertEquals(keys(List.of(sixDays, fiveDays, fourDays)), keys(found));
+		assertEquals(sixDays.getToken(), found.get(0).getToken());
+		assertEquals(User.VCELL_GUEST_NAME, found.get(0).getUser().getName());
+		assertEquals(GUEST.getID(), found.get(0).getUser().getID());
+		assertEquals(ApiAccessToken.AccessTokenStatus.created, found.get(0).getStatus());
+		assertEquals(keys(List.of(sixDays, fiveDays)), keys(driver.getReusableApiAccessTokens(con, syntax, CLIENT, GUEST, after, noLaterThan, 2)));
 
 		// a row written before the status column was filled (status NULL) counts as created
 		try (Statement stmt = con.createStatement()) {
-			stmt.executeUpdate("UPDATE vc_apiaccesstoken SET status = NULL WHERE id = " + older.getKey());
-			stmt.executeUpdate("DELETE FROM vc_apiaccesstoken WHERE id = " + newer.getKey());
+			stmt.executeUpdate("UPDATE vc_apiaccesstoken SET status = NULL WHERE id = " + fourDays.getKey());
+			stmt.executeUpdate("DELETE FROM vc_apiaccesstoken WHERE id IN (" + sixDays.getKey() + ", " + fiveDays.getKey() + ")");
 		}
 		con.commit();
-		assertEquals(older.getKey(), driver.getReusableApiAccessToken(con, syntax, CLIENT, GUEST, after, noLaterThan).getKey());
+		assertEquals(keys(List.of(fourDays)), keys(driver.getReusableApiAccessTokens(con, syntax, CLIENT, GUEST, after, noLaterThan, 10)));
 
 		// a read only
 		assertEquals(7, count(con));
 		con.rollback();
+	}
+
+	private static List<KeyValue> keys(List<ApiAccessToken> tokens) {
+		return tokens.stream().map(ApiAccessToken::getKey).toList();
 	}
 
 	private static long count(Connection con) throws SQLException {

@@ -236,7 +236,7 @@ public class UsersApiTest {
 
     /**
      * Many anonymous calls write at most one guest token row, and the token they share is one the legacy API (v0)
-     * accepts as before: a stored, unexpired, signed token of the guest account, valid for at least a day and at most
+     * accepts as before: a stored, unexpired, signed token of the guest account, valid for at least 3 days and at most
      * the 7-day lifetime.
      */
     @Test
