@@ -248,7 +248,18 @@ public class VCellApiClient implements AutoCloseable {
 	 */
 	public void createNotSignedInClient(boolean bIgnoreCertProblems){
 		createDefaultQuarkusClient(bIgnoreCertProblems);
-		SignInOnlyOperations.watch(apiClient);
+		signInOnlyOperations = SignInOnlyOperations.watch(apiClient, URI.create(InteractiveLogin.authDomain));
+	}
+
+	/** The marks of the client without credentials, if it is the current client (null otherwise). */
+	private volatile SignInOnlyOperations signInOnlyOperations = null;
+
+	/** A (re)connect asks every operation again: a refusal seen before (an outage, a redirect) does not outlive it. */
+	public void clearSignInOnlyOperations() {
+		SignInOnlyOperations marks = signInOnlyOperations;
+		if (marks != null) {
+			marks.clear();
+		}
 	}
 
 	/**
@@ -310,6 +321,7 @@ public class VCellApiClient implements AutoCloseable {
 				this.quarkusURL.toURI(), ignoreSSLCertProblems, signUp);
 		apiClient.setScheme(this.quarkusURL.getProtocol());
 		identify(apiClient);
+		signInOnlyOperations = null;   // a signed-in client marks nothing
 		signInWatch.watch(apiClient, true);
 		signInWatch.signedIn();
 		clientTooOldWatch.watch(apiClient);

@@ -24,22 +24,40 @@ import cbit.vcell.client.server.SignInRequiredException;
  * request to it is refused here, before it is sent ({@link SignInRequiredException}), so it is never retried.
  *
  * <p>An operation is its method and path, with the path's identifiers (numeric segments) generalized: the same read
- * for another simulation is refused too. The set belongs to the client, which a sign-in replaces, so it lasts one
- * session.
+ * for another simulation is refused too. The set belongs to the client, which a sign-in replaces, and is cleared on
+ * every (re)connect ({@link #clear()}), so a refusal seen during an outage does not outlive it.
+ *
+ * <p>Only answers that mean "sign in" mark: a {@code 401}, or a {@code 302} whose {@code Location} is the OIDC
+ * provider (any other redirect, an ingress maintenance page say, is not a sign-in). The connection's heartbeat
+ * ({@code GET /api/v2/announcement}) and the version check ({@code GET /api/v2/version}) are never marked: marking
+ * them would cycle the session through reconnects until VCell restarts.
  */
 public final class SignInOnlyOperations {
 
 	private static final Logger lg = LogManager.getLogger(SignInOnlyOperations.class);
 	private static final Pattern IDENTIFIER = Pattern.compile("/\\d+(?=/|$)");
 
-	private final Set<String> signInOnly = ConcurrentHashMap.newKeySet();
+	/** Operations never marked: the heartbeat and the version check, which every session must keep asking. */
+	static final Set<String> NEVER_MARKED = Set.of("GET /api/v2/announcement", "GET /api/v2/version");
 
-	private SignInOnlyOperations() {
+	private final Set<String> signInOnly = ConcurrentHashMap.newKeySet();
+	private final URI oidcProvider;
+
+	private SignInOnlyOperations(URI oidcProvider) {
+		this.oidcProvider = oidcProvider;
 	}
 
-	/** Watches {@code client}, which carries no credentials; answers the set it keeps (tests). */
-	public static SignInOnlyOperations watch(ApiClient client) {
-		SignInOnlyOperations operations = new SignInOnlyOperations();
+	/** Forgets every mark: a (re)connect asks again. */
+	public void clear() {
+		signInOnly.clear();
+	}
+
+	/**
+	 * Watches {@code client}, which carries no credentials; a 302 counts only if it redirects to {@code oidcProvider}
+	 * (scheme, host and port). Answers the set it keeps.
+	 */
+	public static SignInOnlyOperations watch(ApiClient client, URI oidcProvider) {
+		SignInOnlyOperations operations = new SignInOnlyOperations(oidcProvider);
 		Consumer<HttpRequest.Builder> requests = client.getRequestInterceptor();
 		client.setRequestInterceptor(builder -> {
 			if (requests != null) {
@@ -54,10 +72,11 @@ public final class SignInOnlyOperations {
 		});
 		Consumer<HttpResponse<InputStream>> responses = client.getResponseInterceptor();
 		client.setResponseInterceptor(response -> {
-			if (response != null && response.request() != null
-					&& (response.statusCode() == 401 || response.statusCode() == 302)) {
+			if (response != null && response.request() != null && operations.meansSignIn(response)) {
 				String operation = operationOf(response.request().method(), response.request().uri());
-				if (operations.signInOnly.add(operation)) {
+				if (NEVER_MARKED.contains(operation)) {
+					lg.warn("not signed in: " + operation + " answered " + response.statusCode() + "; not marked (heartbeat or version check)");
+				} else if (operations.signInOnly.add(operation)) {
 					lg.info("not signed in: " + operation + " answered " + response.statusCode()
 							+ "; it is sign-in-only for the rest of this session");
 				}
@@ -67,6 +86,31 @@ public final class SignInOnlyOperations {
 			}
 		});
 		return operations;
+	}
+
+	/** A 401, or a 302 to the OIDC provider: the server asks for a sign-in. */
+	boolean meansSignIn(HttpResponse<?> response) {
+		if (response.statusCode() == 401) {
+			return true;
+		}
+		if (response.statusCode() != 302 || oidcProvider == null) {
+			return false;
+		}
+		String location = response.headers().firstValue("Location").orElse(null);
+		if (location == null) {
+			return false;
+		}
+		try {
+			URI to = response.request().uri().resolve(location);
+			return oidcProvider.getHost() != null && oidcProvider.getHost().equalsIgnoreCase(to.getHost())
+					&& port(oidcProvider) == port(to) && oidcProvider.getScheme().equalsIgnoreCase(to.getScheme());
+		} catch (IllegalArgumentException e) {
+			return false;
+		}
+	}
+
+	private static int port(URI uri) {
+		return uri.getPort() >= 0 ? uri.getPort() : "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
 	}
 
 	/** Whether this operation was found sign-in-only in this session. */
