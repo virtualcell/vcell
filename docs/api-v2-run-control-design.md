@@ -1071,11 +1071,20 @@ leave open (defaults taken; the lead architect may overturn any):
 > - freshness is per simulation: a run left to events that has had no job event of its own for 5 minutes (its
 >   terminal event lost while other runs' events keep the feed fresh) gets one v2 status read;
 > - a status read that fails shows "status unavailable" (never "never ran"), and the simulation is followed until v2
->   answers. The preload's per-key reads go on past a key that fails, which is not cached. Stop on an unavailable
->   status sends the v2 stop (the server knows the state) and reports its failure; it is never a silent no-op;
-> - a `401` to a signed-in v2 request, or a token refresh that fails, means the sign-in is lost: the desktop
->   disconnects without automatic reconnects and asks once to log in again (`SignInWatch`,
->   `ClientServerManager.signInLost`);
+>   answers. The preload's per-key reads go on past a key the server refuses (`4xx`); after a key it does not answer
+>   for (no answer, a timeout, a `5xx`) the rest are not asked but marked unavailable, so a document opened while
+>   vcell-rest hangs costs one timeout, not one per simulation. A key read after no answer is followed at the 60 s
+>   back-off, not every 5 s. Stop on an unavailable status sends the v2 stop (the server knows the state) and reports
+>   its failure; it is never a silent no-op. The run queue shows such a run as "Status unavailable (last known: ...)",
+>   not as running;
+> - an unavailable status is never cached (`ClientDocumentManager`): the desktop answers it for 30 s without asking
+>   the server again (the windows' look right after the preload), then reads it again, so a simulation that was gone
+>   (`404`/`403`) is not shown unavailable until the next reconnect;
+> - a `401` to a signed-in v2 request, or a token refresh the token endpoint refuses (an error response, or no
+>   refresh token), means the sign-in is lost: the desktop disconnects without automatic reconnects and asks once to
+>   log in again (`SignInWatch`, `ClientServerManager.signInLost`). A refresh that cannot reach the token endpoint (a
+>   network blip) fails only that call. Every successful connect, Server > Reconnect included, re-arms the watch. The
+>   token refresh is single-flight, so concurrent requests do not each send the refresh token;
 > - **known gap: export completions.** The desktop no longer reads v1 `/export/status`; export completions reach it
 >   only as v2 `export` events (the export pod's `ExportEventLogWriter`) or v0 events (the legacy JMS path). The
 >   writer can drop an event (it logs and goes on when the event log cannot be written), and then no download prompt
