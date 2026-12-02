@@ -10,6 +10,7 @@ import cbit.vcell.message.VCellTopic;
 import cbit.vcell.message.messages.StatusMessage;
 import cbit.vcell.parser.ExpressionBindingException;
 import cbit.vcell.server.HtcJobID;
+import cbit.vcell.server.SimulationExecutionStatus;
 import cbit.vcell.server.SimulationJobStatus;
 import cbit.vcell.solver.Simulation;
 import cbit.vcell.solver.VCSimulationIdentifier;
@@ -249,6 +250,16 @@ public class SimulationStateMachineTest {
 
         // the real path: onDispatch() already set DISPATCHED when the submit service sends ACCEPTED with the slurm job id
         DispatcherTestUtils.insertOrUpdateStatus(simKey, jobIndex, taskID, testUser, SimulationJobStatus.SchedulerStatus.DISPATCHED, simulationDB);
+        // as onDispatch() leaves it: DISPATCHED with no start date yet (the job has not started)
+        SimulationJobStatus dispatched = getLatestJobSubmission();
+        SimulationExecutionStatus dispatchedExe = dispatched.getSimulationExecutionStatus();
+        simulationDB.updateSimulationJobStatus(new SimulationJobStatus(dispatched.getServerID(), dispatched.getVCSimulationIdentifier(),
+                dispatched.getJobIndex(), dispatched.getSubmitDate(), dispatched.getSchedulerStatus(), dispatched.getTaskID(),
+                dispatched.getSimulationMessage(), dispatched.getSimulationQueueEntryStatus(),
+                new SimulationExecutionStatus(null, dispatchedExe.getComputeHost(), dispatchedExe.getLatestUpdateDate(), null,
+                        dispatchedExe.hasData(), dispatchedExe.getHtcJobID())));
+        java.util.Date startDateWhileDispatched = getLatestJobSubmission().getSimulationExecutionStatus().getStartDate();
+        Assertions.assertNull(startDateWhileDispatched, "test setup: dispatched with no start date");
         WorkerEvent acceptedWithHtcJobID = createWorkerEvent(new ChangedStateValues(simID, null, WorkerEvent.JOB_ACCEPTED, taskID, "Worker just got accepted"));
         // any slurm job number different from the one DispatcherTestUtils puts in the mock status (2), so we can tell they apart
         acceptedWithHtcJobID.setHtcJobID(new HtcJobID("2710593", HtcJobID.BatchSystemType.SLURM));
@@ -258,6 +269,8 @@ public class SimulationStateMachineTest {
         Assertions.assertNotNull(jobStatus.getSimulationExecutionStatus().getHtcJobID(), "The slurm job id must be kept.");
         Assertions.assertEquals(2710593L, jobStatus.getSimulationExecutionStatus().getHtcJobID().getJobNumber(), "The slurm job id must be kept.");
         Assertions.assertEquals(2710593L, getClientTopicMessage().getSimulationExecutionStatus().getHtcJobID().getJobNumber(), "The client gets the slurm job id too.");
+        Assertions.assertEquals(startDateWhileDispatched, jobStatus.getSimulationExecutionStatus().getStartDate(),
+                "Accepted while dispatched keeps the start date: the job has not started yet, so the queue wait is not counted as run time.");
 
         DispatcherTestUtils.insertOrUpdateStatus(simulationDB);
         stateMachine.onWorkerEvent(acceptedWorker, simulationDB, testMessageSession);

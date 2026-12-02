@@ -198,7 +198,11 @@ public class SimulationStateMachine {
 
                 // new exe status
                 lastUpdateDate = new Date();
-                startDate = lastUpdateDate;
+                if (!oldSchedulerStatus.isDispatched()) {
+                    startDate = lastUpdateDate;
+                }
+                // when DISPATCHED the start date is kept (onDispatch() leaves it empty): the job has only been accepted
+                // by slurm, not started, so the STARTING event sets it and the "actual" duration excludes the queue wait
                 endDate = null;
                 SimulationExecutionStatus newExeStatus = new SimulationExecutionStatus(startDate, computeHost, lastUpdateDate, endDate, hasData, htcJobID);
 
