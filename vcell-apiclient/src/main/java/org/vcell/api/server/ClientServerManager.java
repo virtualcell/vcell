@@ -236,7 +236,8 @@ public ClientServerManager(VCellConnectionFactory vcellConnectionFactory, Client
 	this.defaultInteractiveContextProvider = defaultInteractiveContextProvider;
 	this.auth0ConnectionUtils = auth0ConnectionUtils;
 	if (vcellConnectionFactory instanceof RemoteProxyVCellConnectionFactory remote) {
-		// a signed-in session whose /api/v2 calls are refused (401, or a refused token refresh) has lost its sign-in:
+		// a signed-in session whose /api/v2 calls are refused (a refused token refresh, or a 401 that a forced token
+		// refresh does not cure) has lost its sign-in:
 		// the user is told once, on a thread of its own (the failing call may be the status poll, or a dialog's task),
 		// for the connection it was lost on
 		watchSignIn(remote.getVCellApiClient().getSignInWatch(), () -> {
@@ -290,7 +291,7 @@ public static final String SIGN_IN_LOST_MESSAGE = "Your VCell sign-in has expire
 		+ "(Log In / Sign Up on the welcome window) to continue. Open documents stay open; save them after you log in.";
 
 /**
- * The signed-in session lost its sign-in on /api/v2 (a 401 to a signed-in request, or a failed token refresh;
+ * The signed-in session lost its sign-in on /api/v2 (a refused token refresh, or a 401 that one forced refresh does not cure;
  * {@link org.vcell.api.client.SignInWatch}), while the v0 heartbeat may still succeed on its own token. The session
  * is not kept "connected" with every v2 feature failing: polling stops, the connection is dropped without automatic
  * reconnects (which would reuse the lost sign-in), and the user is asked, once, to log in again. The watch reports
