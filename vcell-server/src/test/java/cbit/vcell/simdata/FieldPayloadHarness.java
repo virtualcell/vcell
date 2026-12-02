@@ -36,7 +36,9 @@ import java.util.zip.GZIPOutputStream;
  *   would send (non-finite values as strings).</li>
  *   <li><b>cold</b>: a fresh controller with the data service's cache settings. For D15 the dataset's times and mesh
  *   are read first, so cold is the block read (the operating system's page cache may already hold the file); for D5 it
- *   is the first call, reading the {@code .log} and the mesh files. <b>warm</b>: the same call again.</li>
+ *   is the first call, reading the {@code .log} and the mesh files. <b>warm</b>: the same call again. Both read a
+ *   fresh local copy through the operating system's page cache, never NFS or Isilon: storage latency is not measured
+ *   here but end to end in step 9 (§7.4).</li>
  *   <li><b>RPC encode/decode</b>: {@code toCompressedSerialized} on the server and {@code fromCompressedSerialized} on
  *   the client, the RPC path's added latency per reply; <b>v2 encode</b>: little-endian bytes and gzip, the v2 path's.
  *   Network time is the bytes over the link, not measured here (§7.4 measures it end to end).</li>
@@ -175,22 +177,42 @@ public final class FieldPayloadHarness {
 		return new VtuRow(c.getVtuMeshes().size(), raw, CompressionUtils.toCompressedSerialized(c).length, t);
 	}
 
-	/** Header counts of a finite-volume {@code .mesh} file, read without building the mesh (for the dev counts). */
+	/**
+	 * Header counts of a finite-volume {@code .mesh} file, read without building the mesh (for the dev counts).
+	 * {@code contourElements} is -1 when the file was not read to its end; {@code bytesRead} is what was read.
+	 */
 	public record MeshHeader(int sizeX, int sizeY, int sizeZ, int volumeRegions, int membraneRegions,
-							 int volumeElements, int membraneElements, int contourElements) {
+							 int volumeElements, int membraneElements, int contourElements, long bytesRead) {
+		public MeshHeader(int sizeX, int sizeY, int sizeZ, int volumeRegions, int membraneRegions,
+						  int volumeElements, int membraneElements, int contourElements) {
+			this(sizeX, sizeY, sizeZ, volumeRegions, membraneRegions, volumeElements, membraneElements, contourElements, 0);
+		}
 		public int dimension() { return sizeZ > 1 ? 3 : sizeY > 1 ? 2 : 1; }
+	}
+
+	/** {@link #readMeshHeader(Path, boolean)} read to the end of the file, contour elements included. */
+	public static MeshHeader readMeshHeader(Path meshFile) throws IOException {
+		return readMeshHeader(meshFile, true);
 	}
 
 	/**
 	 * Reads the counts from a {@code .mesh} text file: {@code Size}, the region tables' counts, the volume element count
-	 * of {@code VolumeElementsMapVolumeRegion}, and the {@code MembraneElements} and {@code ContourElements} counts. The
-	 * whole file is streamed (contour elements come last), never parsed into a mesh. A section that is absent counts 0.
+	 * of {@code VolumeElementsMapVolumeRegion}, and the {@code MembraneElements} count, never parsing it into a mesh. A
+	 * section that is absent counts 0.
+	 * <p>
+	 * {@code ContourElements}, when a file has them, come after every membrane element line, so counting them means
+	 * reading the whole file. The section's presence is not announced earlier: the version line is {@code 1.2} for files
+	 * with and without it (the reader accepts the section in any version, {@code CartesianMesh.read}, and no Java writer
+	 * emits it). So with {@code toEnd} false the read stops at the {@code MembraneElements} count, which is a few KB to a
+	 * few hundred KB into the file, and {@code contourElements} is -1 (not counted).
 	 */
-	public static MeshHeader readMeshHeader(Path meshFile) throws IOException {
-		int sx = 0, sy = 0, sz = 0, vr = 0, mr = 0, ve = 0, me = 0, ce = 0;
+	public static MeshHeader readMeshHeader(Path meshFile, boolean toEnd) throws IOException {
+		int sx = 0, sy = 0, sz = 0, vr = 0, mr = 0, ve = 0, me = 0, ce = toEnd ? 0 : -1;
+		long bytes = 0;
 		String pending = null;   // the section whose count is on the next non-blank line
 		try (BufferedReader r = Files.newBufferedReader(meshFile, StandardCharsets.ISO_8859_1)) {
 			for (String line = r.readLine(); line != null; line = r.readLine()) {
+				bytes += line.length() + 1;
 				String s = line.strip();
 				if (s.isEmpty() || s.startsWith("//")) continue;
 				if (pending != null) {
@@ -203,7 +225,9 @@ public final class FieldPayloadHarness {
 						case "ContourElements" -> ce = n;
 						default -> { }
 					}
+					boolean stop = !toEnd && pending.equals("MembraneElements");
 					pending = null;
+					if (stop) break;
 					continue;
 				}
 				String[] t = s.split("\\s+");
@@ -214,7 +238,8 @@ public final class FieldPayloadHarness {
 				}
 			}
 		}
-		return new MeshHeader(sx, sy, sz, vr, mr, ve, me, ce);
+		if (ce >= 0) bytes = Files.size(meshFile);   // read to the end
+		return new MeshHeader(sx, sy, sz, vr, mr, ve, me, ce, bytes);
 	}
 
 	private static final List<String> SECTIONS = List.of("VolumeRegionsMapSubvolume", "MembraneRegionsMapVolumeRegion",
@@ -223,7 +248,7 @@ public final class FieldPayloadHarness {
 	// ---------- printing
 
 	public static void printMeshHeader(PrintStream out) {
-		out.println("| dataset | mesh | size | vol / mem elements | regions vol / mem | D5 RPC B | cold / warm ms | RPC enc / dec ms | region int32 raw / gzip | membrane int32 raw / gzip | membrane float64 raw / gzip |");
+		out.println("| dataset | mesh | size | vol / mem elements | regions vol / mem | D5 RPC B | cold / warm ms (local copy, page cache) | RPC enc / dec ms | region int32 raw / gzip | membrane int32 raw / gzip | membrane float64 raw / gzip |");
 		out.println("|---|---|---|---|---|---|---|---|---|---|---|");
 	}
 
@@ -235,7 +260,7 @@ public final class FieldPayloadHarness {
 	}
 
 	public static void printFieldHeader(PrintStream out) {
-		out.println("| dataset | variable | type | values | NaN | raw | gzip | shuffle+gzip | JSON | JSON gzip | D15 RPC | cold / warm ms | RPC enc / dec ms | v2 enc (LE+gzip) ms |");
+		out.println("| dataset | variable | type | values | NaN | raw | gzip | shuffle+gzip | JSON | JSON gzip | D15 RPC | cold / warm ms (local copy, page cache) | RPC enc / dec ms | v2 enc (LE+gzip) ms |");
 		out.println("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
 	}
 

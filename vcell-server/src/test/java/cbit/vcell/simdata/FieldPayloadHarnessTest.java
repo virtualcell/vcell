@@ -11,6 +11,7 @@ import java.nio.file.Paths;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The harness's pieces that the dev counts depend on, checked against the parsed mesh. */
 @Tag("Fast")
@@ -32,6 +33,9 @@ public class FieldPayloadHarnessTest {
 			Path metrics = dir.resolve("SimID_" + m[1] + "_0_.meshmetrics");
 			CartesianMesh mesh = CartesianMesh.readFromFiles(meshFile.toFile(), Files.exists(metrics) ? metrics.toFile() : null, null);
 			FieldPayloadHarness.MeshHeader h = FieldPayloadHarness.readMeshHeader(meshFile);
+			FieldPayloadHarness.MeshHeader partial = FieldPayloadHarness.readMeshHeader(meshFile, false);
+			assertEquals(h.membraneElements(), partial.membraneElements(), m[1]);
+			assertEquals(h.volumeElements(), partial.volumeElements(), m[1]);
 			assertArrayEquals(new int[] { mesh.getSizeX(), mesh.getSizeY(), mesh.getSizeZ(), mesh.getNumVolumeRegions(),
 							mesh.getNumMembraneRegions(), mesh.getNumVolumeElements(), mesh.getNumMembraneElements(), 0 },
 					new int[] { h.sizeX(), h.sizeY(), h.sizeZ(), h.volumeRegions(), h.membraneRegions(), h.volumeElements(),
@@ -51,8 +55,12 @@ public class FieldPayloadHarnessTest {
 				"\tMembraneElements {", "\t0", "\t}", "",
 				"\tContourElements {", "\t3", "\t0 0 0 1 1 0 0", "\t}", "}"));
 		FieldPayloadHarness.MeshHeader h = FieldPayloadHarness.readMeshHeader(mesh);
-		assertEquals(new FieldPayloadHarness.MeshHeader(4, 3, 1, 1, 0, 12, 0, 3), h);
+		assertEquals(new FieldPayloadHarness.MeshHeader(4, 3, 1, 1, 0, 12, 0, 3, Files.size(mesh)), h);
 		assertEquals(2, h.dimension());
+		FieldPayloadHarness.MeshHeader partial = FieldPayloadHarness.readMeshHeader(mesh, false);
+		assertEquals(-1, partial.contourElements(), "a partial read does not count contour elements");
+		assertEquals(12, partial.volumeElements());
+		assertTrue(partial.bytesRead() < Files.size(mesh), "the partial read stops at the MembraneElements count");
 	}
 
 	@Test
