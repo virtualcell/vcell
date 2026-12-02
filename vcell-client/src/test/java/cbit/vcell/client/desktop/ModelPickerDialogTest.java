@@ -119,6 +119,7 @@ public class ModelPickerDialogTest {
 		return (DocumentManager) Proxy.newProxyInstance(DocumentManager.class.getClassLoader(), new Class<?>[] { DocumentManager.class },
 				(proxy, method, args) -> switch (method.getName()) {
 					case "getUser" -> ModelPickerDialogTest.ME;
+					case "isSignedIn" -> true;
 					case "getBioModelInfos" -> bioModels.toArray(new BioModelInfo[0]);
 					case "getMathModelInfos" -> mathModels.toArray(new MathModelInfo[0]);
 					case "getGeometryInfos" -> geometries.toArray(new GeometryInfo[0]);

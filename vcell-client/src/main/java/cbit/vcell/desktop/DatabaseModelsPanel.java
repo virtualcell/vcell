@@ -152,7 +152,7 @@ public class DatabaseModelsPanel extends JPanel {
 		}
 		this.allModels = null == user ? new EnumMap<>(ModelList.class) : DatabaseModelsPanel.sortIntoLists(infos, user);
 		this.counted = null != user;
-		this.showPersonalTab(null == user || !User.isGuest(user.getName()));
+		this.showPersonalTab(null == user || this.documentManager.isSignedIn());
 		this.showSearched();
 	}
 
@@ -184,7 +184,8 @@ public class DatabaseModelsPanel extends JPanel {
 		this.showCounts(this.counted);
 	}
 
-	// A guest can't save models, and nothing is shared with the guest account: no Personal tab, which would be empty
+	// A session that is not signed in has no models of its own, and nothing is shared with it: no Personal tab, which
+	// would be empty
 	private void showPersonalTab(boolean shown) {
 		ModelListView personal = this.views.get(ModelList.MINE);
 		int index = this.tabs.indexOfComponent(personal);
@@ -196,7 +197,7 @@ public class DatabaseModelsPanel extends JPanel {
 	private void showCounts(boolean counted) {
 		for (ModelList modelList : TABS) {
 			String title = DatabaseModelsPanel.withCount(modelList.title, this.views.get(modelList).getModels().size(), counted);
-			int index = this.tabs.indexOfComponent(this.views.get(modelList)); // Personal is left out for a guest
+			int index = this.tabs.indexOfComponent(this.views.get(modelList)); // Personal is left out when not signed in
 			if (index >= 0) this.tabs.setTitleAt(index, title);
 			else if (ModelList.TUTORIAL == modelList && null != this.tutorialsTitle) this.tutorialsTitle.accept(title);
 		}

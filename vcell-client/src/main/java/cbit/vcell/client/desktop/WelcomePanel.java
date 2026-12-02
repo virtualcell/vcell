@@ -17,7 +17,6 @@ import org.vcell.documentation.HelpButton;
 import org.vcell.documentation.HelpContext;
 import org.vcell.documentation.HelpIds;
 import org.vcell.documentation.HelpViewer;
-import org.vcell.util.document.User;
 import org.vcell.util.document.VCDocument.VCDocumentType;
 import org.vcell.util.gui.GuiUtils;
 import org.vcell.util.gui.LoadingWheel;
@@ -205,15 +204,17 @@ public class WelcomePanel extends JPanel {
 		// Logged in, the models stay through a dropped connection and the reconnecting after it (no shrinking and
 		// growing as the connection comes and goes); they go only on logging out
 		boolean reconnecting = (ConnectionStatus.DISCONNECTED == state || ConnectionStatus.INITIALIZING == state) && null != this.documentManager;
+		// not signed in: the session's state, never the user's name (anonymous-access design §4.1)
+		boolean signedIn = ConnectionStatus.CONNECTED == state && null != documentManager && documentManager.isSignedIn();
 		this.accountStatus.setText(switch (state) {
-			case ConnectionStatus.CONNECTED -> User.isGuest(status.getUserName()) ? "Logged in as a guest" : "Logged in as " + status.getUserName();
+			case ConnectionStatus.CONNECTED -> !signedIn ? "Logged in as a guest" : "Logged in as " + status.getUserName();
 			case ConnectionStatus.INITIALIZING -> reconnecting ? "Reconnecting..." : "Logging in...";
 			case ConnectionStatus.DISCONNECTED -> "Disconnected from the VCell server";
 			default -> "Not logged in";
 		});
 		// a login that failed to connect offers the ways to log in again, to try once more
 		this.loggedOut = ConnectionStatus.NOT_CONNECTED == state || ConnectionStatus.DISCONNECTED == state && !reconnecting;
-		if (ConnectionStatus.CONNECTED == state) this.guest = User.isGuest(status.getUserName()); // and while reconnecting
+		if (ConnectionStatus.CONNECTED == state) this.guest = !signedIn; // and while reconnecting
 		if (this.loggedOut) this.guest = false;
 		this.accountButton.setText(this.loggedOut || this.guest ? "Go Back" : "Log Out");
 		this.accountButton.setEnabled(ConnectionStatus.INITIALIZING != state);

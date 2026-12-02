@@ -143,6 +143,7 @@ public class ListedModelActionsTest {
 		DocumentManager documentManager = (DocumentManager) Proxy.newProxyInstance(DocumentManager.class.getClassLoader(), new Class<?>[] { DocumentManager.class },
 				(proxy, method, args) -> switch (method.getName()) {
 					case "getUser" -> ListedModelActionsTest.ME;
+					case "isSignedIn" -> true;
 					case "getBioModelInfos" -> this.bioModels.toArray(new BioModelInfo[0]);
 					case "getMathModelInfos" -> new MathModelInfo[0];
 					case "getGeometryInfos" -> new GeometryInfo[0];
