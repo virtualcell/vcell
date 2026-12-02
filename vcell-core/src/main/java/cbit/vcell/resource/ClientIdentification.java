@@ -23,7 +23,9 @@ public final class ClientIdentification {
 
 	/** Overrides the client name, e.g. for admin tools that reuse this client. */
 	public static final String CLIENT_NAME_PROPERTY = "vcell.client.name";
-	static final String DEFAULT_CLIENT_NAME = "vcell-desktop";
+	/** The client name of the VCell desktop: the server's forced update (426 client-too-old) applies to it only. */
+	public static final String DESKTOP_CLIENT_NAME = "vcell-desktop";
+	static final String DEFAULT_CLIENT_NAME = DESKTOP_CLIENT_NAME;
 	static final String UNKNOWN_VERSION = "unknown";
 
 	/** Longest client name or version kept, on either side. */
