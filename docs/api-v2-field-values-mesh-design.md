@@ -242,10 +242,19 @@ record ParticleSpecies(String name, int count, List<List<Double>> positions)  //
 
 **Bulk arrays are Apache Arrow IPC streams** (`application/vnd.apache.arrow.stream`), FM-1:
 
-- One record batch for one field: a single `float64` column `value` with Arrow's **validity bitmap** for missing values
-  (style §2.3 rule 1), native NaN and ±Infinity, little-endian. Schema metadata (`vcell.*` keys) carries what the JSON
-  form carries outside `values`: variable, kind, domain, timeIndex, time, meshId, subdomain, valuesVersion. So the
-  stream is self-describing (style §2.4 rule 2).
+- A field is a single `float64` column `value` with Arrow's **validity bitmap** for missing values (style §2.3 rule 1),
+  native NaN and ±Infinity, little-endian, in **one or more record batches** of at most 1 M values each (§4.3; corrected
+  2026-12-01, step 2: this said "one record batch"). Readers read until the stream ends. Schema metadata (`vcell.*`
+  keys) carries what the JSON form carries outside `values`: variable, kind, domain, timeIndex, time, meshId,
+  subdomain, valuesVersion. So the stream is self-describing (style §2.4 rule 2).
+- **Every stream declares its row count** (`vcell.rowCount` in the schema metadata; for a field, its number of values;
+  `vcell.batchRows` gives the batch size), and **every reader checks it** (added 2026-12-01, step 2's review). Arrow's
+  readers, Java's and pyarrow's, take a clean end of input at a message boundary for the end of the stream, so a hop
+  (nginx, HTTP/2) that closes the client's response cleanly after an upstream abort would deliver a short result that
+  reads as complete; the missing end-of-stream marker alone protects nothing. Java consumers (the desktop facade, the
+  local viewer server's tests) read through `ArrowStream.read` in vcell-api-mapping, which throws
+  `ShortArrowStreamException`; pyvcell and the hosted viewer sum the batches' rows and compare. The server also refuses
+  to end a stream whose producer wrote a different count.
 - Element tables are one record batch with the columns of §2.2; particles one batch with `species` (dictionary-encoded
   string), `x`, `y`, `z` (float64).
 - **No Arrow buffer compression.** Compression is HTTP's: `Content-Encoding: gzip` when the client sends
@@ -381,6 +390,7 @@ on the heap (DSI reads the whole block, `DataSet.java:102-111`), and 16 workers 
 |---|---|---|
 | `vcell.api.data.field-max-values` | 16,777,216 (128 MB of float64) | a field, element table or particle set larger than this is `413 too-large` before it is read (the block size is in the `.sim` header, `DataBlock`; the mesh size in the mesh); the problem points to an export |
 | `vcell.api.data.json-max-values` | 100,000 | the JSON form's cap (FM-2) |
+| `vcell.api.data.arrow-max-bytes` | 268,435,456 (256 MB) | limit of all off-heap Arrow memory (step 2). Arrow's buffers (`arrow-memory-unsafe`) are outside the heap **and** outside `MaxDirectMemorySize`, so this is their only bound; a response that cannot allocate before sending anything is `503` + `Retry-After: 10`, after that it is aborted. Stage B sizes it with the pod |
 | `vcell.api.data.inflight-bytes` | 256 MB in stage A (rest has 1000 Mi), sized to the pod in stage B | a read reserves `8 × values` (twice for functions, which hold their arguments) before it starts, without waiting; none free is `503` + `Retry-After` at once, like a full worker pool (DM-9) |
 | `vcell.api.data.field-cache-bytes` | 64 MB | §5.1 |
 | `vcell.api.data.workers`, `.secondary-workers`, `.timeout` | as the first design (16, 4, 30 s) | the timeout covers the read, not the client's download |
@@ -388,6 +398,10 @@ on the heap (DSI reads the whole block, `DataSet.java:102-111`), and 16 workers 
 
 - **Streaming.** The response is written from the `double[]` in record-batch chunks of 1 M values, so the server holds
   the array once, not an encoded copy; the reservation is released when the stream ends or the client disconnects.
+  **Step 4's `inflight-bytes` reservation must count the off-heap batch buffer too**, not only the heap array: one
+  batch of 1 M float64 values with its validity bitmap is about 8.1 MB off-heap (Arrow rounds allocations up to a power
+  of two, so reserve 16 MB per stream), held for the whole stream; `arrow-max-bytes` above is the backstop, not the
+  budget.
   RPC holds three copies (§1.1).
 - **A slow client** holds its reservation while it downloads. vcell-rest sets no `quarkus.http.idle-timeout`
   (`application.properties` has none), so Quarkus's default of 30 minutes applies; step 4 adds a per-response write
@@ -450,8 +464,10 @@ so a job change or a function edit no longer re-reads the mesh.
   in the first design §2.6.
 - **Arrow on the desktop.** The facade reads Arrow with `arrow-vector`, which needs
   `--add-opens=java.base/java.nio=ALL-UNNAMED` (style §2.5 rule 5): added to the install4j vmoptions and the dev
-  launch scripts in the step that switches the facade. Without it the facade falls back to JSON under the cap and RPC
-  above it, and logs once.
+  launch scripts in step 2. Without it the facade falls back to JSON under the cap and RPC above it, and logs once: it
+  asks `ArrowStream.available()` (vcell-api-mapping), which answers false instead of throwing, because Arrow's
+  allocator is created on first use, not when the class loads. It reads every stream through `ArrowStream.read`, which
+  checks `vcell.rowCount` (§2.3).
 - **Gate:** the facade switch ships only after §7.4's measurements meet the budget.
 
 ### 6.2 Field viewer, hosted viewer, pyvcell

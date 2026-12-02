@@ -334,7 +334,11 @@ Spikes: `tools/api-spikes/java-client/` (now 20 checks), `tools/api-spikes/pytho
 5. **If Arrow is chosen:** Arrow Java needs `--add-opens=java.base/java.nio=ALL-UNNAMED` on the JVM
    (server and desktop launcher). _Arrow was chosen (field values design FM-1); the option is in the rest image's
    `JAVA_DEFAULT_OPTS`, the install4j launchers, `vcell.sh`, the debug-bridge launcher, and the surefire configuration of
-   vcell-api-mapping and vcell-rest (field values design step 2)._
+   vcell-api-mapping and vcell-rest (field values design step 2)._ **Every Arrow stream declares its row count**
+   (`vcell.rowCount` in the schema metadata), **and every reader checks it** (Java: `ArrowStream.read` in
+   vcell-api-mapping; pyvcell and TypeScript: sum the batches' rows and compare), because Arrow readers take a clean end
+   of input at a batch boundary for the end of the stream, so a response cut short by a proxy would otherwise read as
+   complete (field values design §2.3).
 6. **Byte order:** IEEE-754 fixes the bit layout of a value, not byte order, so the binary format must
    record it (§2.4): Arrow records it in the stream's schema (`endianness`), Zarr in the array's
    `dtype` (`<f8`). Servers write little-endian. Every platform VCell supports is little-endian; big-endian clients are still handled
