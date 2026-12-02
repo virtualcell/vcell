@@ -88,6 +88,18 @@ public final class ArrowStream {
         void produce(VectorSchemaRoot root, BatchSink sink) throws IOException;
     }
 
+    /**
+     * Watches a stream while {@link #writeTo} writes it (vcell-rest: the field's memory reservation and its write
+     * deadline, docs/api-v2-field-values-mesh-design.md §4.3).
+     */
+    public interface WriteGuard {
+        /** Called before each record batch is written; throwing aborts the stream, unterminated. */
+        void beforeBatch() throws IOException;
+
+        /** Called once when {@link #writeTo} returns or throws; {@code complete} when the whole stream was written. */
+        void finished(boolean complete);
+    }
+
     /** Receives each record batch {@link #read} reads; the root's vectors are valid only during the call. */
     @FunctionalInterface
     public interface BatchConsumer {
@@ -97,9 +109,14 @@ public final class ArrowStream {
     private final Schema schema;
     private final long rowCount;
     private final BatchProducer producer;
+    private final WriteGuard guard;
 
     /** A stream of {@code rowCount} rows; {@value #ROW_COUNT_KEY} is added to the schema's metadata. */
     public ArrowStream(Schema schema, long rowCount, BatchProducer producer) {
+        this(schema, rowCount, producer, null);
+    }
+
+    private ArrowStream(Schema schema, long rowCount, BatchProducer producer, WriteGuard guard) {
         Objects.requireNonNull(schema, "schema");
         if (rowCount < 0) {
             throw new IllegalArgumentException("rowCount must not be negative: " + rowCount);
@@ -112,6 +129,16 @@ public final class ArrowStream {
         this.schema = new Schema(schema.getFields(), metadata);
         this.rowCount = rowCount;
         this.producer = Objects.requireNonNull(producer, "producer");
+        this.guard = guard;
+    }
+
+    /**
+     * The same stream, watched by {@code guard} while it is written: {@link WriteGuard#beforeBatch} before each batch,
+     * {@link WriteGuard#finished} once at the end, whether the stream completed, failed or was never fully written.
+     * Replaces any guard this stream had.
+     */
+    public ArrowStream guardedBy(WriteGuard guard) {
+        return new ArrowStream(schema, rowCount, producer, Objects.requireNonNull(guard, "guard"));
     }
 
     public Schema schema() {
@@ -211,12 +238,16 @@ public final class ArrowStream {
         };
         long[] rowsWritten = {0};
         boolean[] flushed = {false};
+        boolean complete = false;
         try (BufferAllocator allocator = root().newChildAllocator("arrow-stream", 0, Long.MAX_VALUE);
              VectorSchemaRoot root = VectorSchemaRoot.create(schema, allocator)) {
             // not closed: closing it would close the channel; it holds no buffers of its own beyond the root's
             ArrowStreamWriter writer = new ArrowStreamWriter(root, null, Channels.newChannel(target));
             writer.start();
             producer.produce(root, rows -> {
+                if (guard != null) {
+                    guard.beforeBatch();
+                }
                 root.setRowCount(rows);
                 writer.writeBatch();
                 out.flush();
@@ -228,8 +259,13 @@ public final class ArrowStream {
             }
             writer.end();
             out.flush();
+            complete = true;
         } catch (OutOfMemoryException e) {
             throw new ArrowMemoryExhaustedException(maxBytes, flushed[0], e);
+        } finally {
+            if (guard != null) {
+                guard.finished(complete);
+            }
         }
     }
 
