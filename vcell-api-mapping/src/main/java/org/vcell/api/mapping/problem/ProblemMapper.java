@@ -97,6 +97,8 @@ public final class ProblemMapper {
      * (docs/api-v2-dataset-metadata-design.md §5.1), not an {@link ObjectNotFoundException}. A result over the size
      * limit ({@code too-large}) is a {@link DataAccessException} too: the request was valid, but the result cannot be
      * served in that form, and the detail says what to ask for instead (docs/api-v2-field-values-mesh-design.md §2.6).
+     * A desktop too old for this site ({@code client-too-old}) is a {@link DataAccessException} for the call that got
+     * it; the desktop also notices the {@code 426} itself and asks the user to update (migration plan D-16).
      */
     public static Exception toDomainException(Problem problem) {
         ProblemType type = problem == null ? ProblemType.UNKNOWN : ProblemType.fromType(problem.type());
@@ -106,7 +108,8 @@ public final class ProblemMapper {
             case NOT_AUTHENTICATED, ACCOUNT_NOT_LINKED, FORBIDDEN -> new PermissionException(message);
             case BAD_REQUEST, VALIDATION_FAILED, REQUEST_TOO_LARGE -> new IllegalArgumentException(message);
             case NO_RESULTS, TOO_LARGE, SIMULATION_RUNNING, TOO_MANY_JOBS, WRONG_SITE, DOCUMENT_PUBLISHED,
-                 CURATION_TRANSITION, CURSOR_EXPIRED, PRECONDITION_FAILED, INTERNAL_ERROR, SERVICE_UNAVAILABLE, UNKNOWN ->
+                 CURATION_TRANSITION, CURSOR_EXPIRED, PRECONDITION_FAILED, CLIENT_TOO_OLD, INTERNAL_ERROR, SERVICE_UNAVAILABLE,
+                 UNKNOWN ->
                     new DataAccessException(message);
         };
     }

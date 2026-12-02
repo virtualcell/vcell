@@ -137,4 +137,5 @@ export * from './variable-specs';
 export * from './variable-type';
 export * from './vcellopt';
 export * from './vcellopt-status';
+export * from './version-info';
 export * from './version-rep';

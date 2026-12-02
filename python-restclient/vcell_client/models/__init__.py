@@ -151,6 +151,7 @@ from vcell_client.models.variable_specs import VariableSpecs
 from vcell_client.models.variable_type import VariableType
 from vcell_client.models.vcellopt import Vcellopt
 from vcell_client.models.vcellopt_status import VcelloptStatus
+from vcell_client.models.version_info import VersionInfo
 from vcell_client.models.version_rep import VersionRep
 from vcell_client.models.analytic_curve import AnalyticCurve
 from vcell_client.models.composite_curve import CompositeCurve

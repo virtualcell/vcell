@@ -8,6 +8,8 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 | [**getAnnouncementWithHttpInfo**](ServerApi.md#getAnnouncementWithHttpInfo) | **GET** /api/v2/announcement | Get the announcement |
 | [**getCapabilities**](ServerApi.md#getCapabilities) | **GET** /api/v2/capabilities | Get the server&#39;s capabilities |
 | [**getCapabilitiesWithHttpInfo**](ServerApi.md#getCapabilitiesWithHttpInfo) | **GET** /api/v2/capabilities | Get the server&#39;s capabilities |
+| [**getVersion**](ServerApi.md#getVersion) | **GET** /api/v2/version | Get the server&#39;s version and the supported client versions |
+| [**getVersionWithHttpInfo**](ServerApi.md#getVersionWithHttpInfo) | **GET** /api/v2/version | Get the server&#39;s version and the supported client versions |
 
 
 
@@ -79,6 +81,7 @@ This endpoint does not need any parameter.
 | **401** | Problem not-authenticated: a token was sent and is not valid (send none to read anonymously). |  -  |
 | **403** | Problem forbidden: the login is linked to more than one VCell account. |  -  |
 | **404** | Problem not-found: there is no announcement. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
 ## getAnnouncementWithHttpInfo
@@ -152,6 +155,7 @@ ApiResponse<[**org.vcell.api.dto.events.Announcement**](org.vcell.api.dto.events
 | **401** | Problem not-authenticated: a token was sent and is not valid (send none to read anonymously). |  -  |
 | **403** | Problem forbidden: the login is linked to more than one VCell account. |  -  |
 | **404** | Problem not-found: there is no announcement. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
 
@@ -216,6 +220,7 @@ No authorization required
 |-------------|-------------|------------------|
 | **200** | What this server serves. |  -  |
 | **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 
 ## getCapabilitiesWithHttpInfo
@@ -281,6 +286,137 @@ No authorization required
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | What this server serves. |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+
+
+## getVersion
+
+> org.vcell.api.dto.meta.VersionInfo getVersion()
+
+Get the server&#39;s version and the supported client versions
+
+Returns this server&#39;s VCell version, the oldest VCell desktop version this site accepts (minimumClientVersion; null for none), the current desktop version (currentClientVersion) and where to download it. A VCell desktop below minimumClientVersion must be updated: its other /api/v2 requests are answered 426 (client-too-old). This endpoint is never refused that way. Versions compare by MAJOR.MINOR.PATCH.BUILD. Public: no sign-in is needed and the answer is the same for every caller. A token that is sent but invalid or expired gets 401 (not-authenticated).
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.ServerApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+
+        ServerApi apiInstance = new ServerApi(defaultClient);
+        try {
+            org.vcell.api.dto.meta.VersionInfo result = apiInstance.getVersion();
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling ServerApi#getVersion");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+This endpoint does not need any parameter.
+
+### Return type
+
+[**org.vcell.api.dto.meta.VersionInfo**](org.vcell.api.dto.meta.VersionInfo.md)
+
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The server&#39;s version and the supported client versions. |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+
+## getVersionWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.meta.VersionInfo> getVersion getVersionWithHttpInfo()
+
+Get the server&#39;s version and the supported client versions
+
+Returns this server&#39;s VCell version, the oldest VCell desktop version this site accepts (minimumClientVersion; null for none), the current desktop version (currentClientVersion) and where to download it. A VCell desktop below minimumClientVersion must be updated: its other /api/v2 requests are answered 426 (client-too-old). This endpoint is never refused that way. Versions compare by MAJOR.MINOR.PATCH.BUILD. Public: no sign-in is needed and the answer is the same for every caller. A token that is sent but invalid or expired gets 401 (not-authenticated).
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.ServerApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+
+        ServerApi apiInstance = new ServerApi(defaultClient);
+        try {
+            ApiResponse<org.vcell.api.dto.meta.VersionInfo> response = apiInstance.getVersionWithHttpInfo();
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling ServerApi#getVersion");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+This endpoint does not need any parameter.
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.meta.VersionInfo**](org.vcell.api.dto.meta.VersionInfo.md)>
+
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The server&#39;s version and the supported client versions. |  -  |
 | **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 

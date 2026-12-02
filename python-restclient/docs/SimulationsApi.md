@@ -91,6 +91,7 @@ Name | Type | Description  | Notes
 **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
 **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
 **404** | Problem not-found: no such simulation or run, or not one the caller can read. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
@@ -172,6 +173,7 @@ Name | Type | Description  | Notes
 **401** | Problem not-authenticated: no valid sign-in. |  -  |
 **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: a user who can read the simulation&#39;s results but is neither its owner nor an administrator, or a login linked to more than one VCell account. |  -  |
 **404** | Problem not-found: no such request of this simulation, or not one the caller can see. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
@@ -251,6 +253,7 @@ Name | Type | Description  | Notes
 **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
 **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
 **404** | Problem not-found: no such simulation, or not one the caller can read. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
@@ -330,6 +333,7 @@ Name | Type | Description  | Notes
 **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
 **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
 **404** | Problem not-found: no such BioModel, or not one the caller can read. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
@@ -409,6 +413,7 @@ Name | Type | Description  | Notes
 **401** | Problem not-authenticated: a token was sent but is invalid or expired. |  -  |
 **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
 **404** | Problem not-found: no such MathModel, or not one the caller can read. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
@@ -500,6 +505,7 @@ Name | Type | Description  | Notes
 **400** | Problem validation-failed, with errors[] naming each invalid parameter: invalid-value (state, a date, an id, hasData, an empty site or computeHost), out-of-range (limit, or a date outside the years 1970 to 9999), too-long (site or computeHost over 100 characters) or invalid-cursor (cursor: not a cursor this endpoint issued for these filters). |  -  |
 **401** | Problem not-authenticated: no valid sign-in. |  -  |
 **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: the login is linked to more than one VCell account. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
@@ -580,6 +586,7 @@ Name | Type | Description  | Notes
 **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: an administrator who is not the owner, or another user who can read the simulation&#39;s results, or a login linked to more than one VCell account. |  -  |
 **404** | Problem not-found: no such simulation, or not one the caller can see. |  -  |
 **409** | Problem simulation-running (the simulation&#39;s latest run, or the run its status shows, is active, or a start is pending) or too-many-jobs (the scan is over the per-scan limit). |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
@@ -663,6 +670,7 @@ Name | Type | Description  | Notes
 **403** | Problem account-not-linked: the login has no linked VCell account; or forbidden: a user who can read the simulation&#39;s results but is neither its owner nor an administrator, or a login linked to more than one VCell account. |  -  |
 **404** | Problem not-found: no such simulation or run, or not one the caller can see. |  -  |
 **409** | Problem wrong-site: the run belongs to another VCell site. |  -  |
+**426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
 **500** | Problem internal-error: unexpected server error. |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)

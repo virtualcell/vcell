@@ -26,11 +26,14 @@
 # Environment overrides:
 #   VCELL_INSTALL_DIR       local install4j install (default ~/Applications/VCell_Alpha)
 #   VCELL_API_HOST          server host[:port]      (default vcell-dev.cam.uchc.edu:443)
-#   VCELL_SOFTWARE_VERSION  version string          (default Alpha_Version_8.1.5_build_01)
-#                           Match the SERVER's version. A mismatch is not cosmetic: the
-#                           client pops a modal "software version mismatch" warning
-#                           mid-run and leaves the database tree reading "not
-#                           connected", so anything that reads a stored model fails.
+#   VCELL_SOFTWARE_VERSION  version string          (default: the SERVER's own version,
+#                           read from https://<host>/api/v2/version, else /api/v0/swversion,
+#                           else Alpha_Version_8.3.7_build_07)
+#                           Match the SERVER's version. A mismatch is not cosmetic: a
+#                           desktop newer than the server, or below the site's minimum
+#                           client version (VCELL_CLIENT_MINIMUM_VERSION), does not
+#                           connect at all (plan D-16, decision C); an older release
+#                           gets the version notice.
 #
 # The client's stdout/stderr are redirected by the client itself to
 # ~/.vcell/logs/vcellrun_<site>.log — read them there (or via the bridge's
@@ -41,7 +44,22 @@ set -eo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 INSTALL_DIR="${VCELL_INSTALL_DIR:-$HOME/Applications/VCell_Alpha}"
 API_HOST="${VCELL_API_HOST:-vcell-dev.cam.uchc.edu:443}"
-VERSION="${VCELL_SOFTWARE_VERSION:-Alpha_Version_8.1.5_build_01}"
+# The server's own version, so the client is neither refused as too old nor refuses an older server: GET
+# /api/v2/version (master-line servers), else /api/v0/swversion (older ones). The fallback is only for an unreachable
+# server; keep it at a current master-line version.
+server_version() {
+  local v
+  v="$(curl -fsS --max-time 10 "https://$API_HOST/api/v2/version" 2>/dev/null \
+        | python3 -c 'import json,sys; print(json.load(sys.stdin).get("serverVersion") or "")' 2>/dev/null)" || v=""
+  if [ -z "$v" ]; then
+    v="$(curl -fsS --max-time 10 "https://$API_HOST/api/v0/swversion" 2>/dev/null)" || v=""
+  fi
+  case "$v" in
+    *_Version_*_build_*) echo "$v" ;;
+    *) echo "Alpha_Version_8.3.7_build_07" ;;
+  esac
+}
+VERSION="${VCELL_SOFTWARE_VERSION:-$(server_version)}"
 
 PORT=9123
 REFRESH_CP=false

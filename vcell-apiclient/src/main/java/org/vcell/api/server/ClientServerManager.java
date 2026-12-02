@@ -23,8 +23,12 @@ import cbit.vcell.server.*;
 import cbit.vcell.simdata.VCDataManager;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.vcell.api.client.ClientTooOldWatch;
 import org.vcell.api.client.SignInWatch;
 import org.vcell.api.client.VCellApiClient;
+import org.vcell.api.dto.meta.VersionInfo;
+import org.vcell.api.mapping.meta.ClientVersions;
+import org.vcell.api.mapping.meta.VersionInfoMapper;
 import org.vcell.api.messaging.RemoteProxyVCellConnectionFactory;
 import org.vcell.api.messaging.SimulationControllerV2Facade;
 import org.vcell.api.utils.Auth0ConnectionUtils;
@@ -32,11 +36,12 @@ import org.vcell.util.Compare;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.VCellThreadChecker;
 import org.vcell.util.document.User;
+import org.vcell.restclient.ApiException;
 import org.vcell.util.document.VCellSoftwareVersion;
-import org.vcell.util.document.VCellSoftwareVersion.VCellSite;
 
 import java.io.IOException;
 import java.net.URL;
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -216,7 +221,11 @@ public class ClientServerManager implements ClientServerInterface {
 	/** The property fired as the client's and server's versions stop or start matching; its value is a {@link VersionMismatch}, or null. */
 	public static final String PROPERTY_VERSION_MISMATCH = "versionMismatch";
 
-	/** The client's and server's VCell versions, when they differ in MAJOR, MINOR or PATCH. */
+	/**
+	 * This desktop's VCell version and the current one its site offers ({@code currentClientVersion} of
+	 * {@code GET /api/v2/version}, by default the server's version), when this desktop's release (MAJOR, MINOR, PATCH)
+	 * is older: the non-blocking "newer version available" notice.
+	 */
 	public record VersionMismatch(VCellSoftwareVersion client, VCellSoftwareVersion server) {}
 
 	private VersionMismatch versionMismatch = null;
@@ -244,6 +253,15 @@ public ClientServerManager(VCellConnectionFactory vcellConnectionFactory, Client
 			long generation = connectionGeneration.get();
 			Thread t = new Thread(() -> signInLost(defaultInteractiveContextProvider == null ? null
 					: defaultInteractiveContextProvider.getInteractiveContext(), generation), "vcell-sign-in-lost");
+			t.setDaemon(true);
+			t.start();
+		});
+		// a 426 client-too-old mid-session (the site raised its minimum client version): disconnect and ask the user,
+		// once, to update; on a thread of its own, for the connection it happened on, like a lost sign-in
+		watchClientTooOld(remote.getVCellApiClient().getClientTooOldWatch(), () -> {
+			long generation = connectionGeneration.get();
+			Thread t = new Thread(() -> clientTooOld(defaultInteractiveContextProvider == null ? null
+					: defaultInteractiveContextProvider.getInteractiveContext(), generation), "vcell-client-too-old");
 			t.setDaemon(true);
 			t.start();
 		});
@@ -282,6 +300,42 @@ void connected() {
 	SignInWatch watch = signInWatch;
 	if (watch != null) {
 		watch.signedIn();
+	}
+	ClientTooOldWatch tooOld = clientTooOldWatch;
+	if (tooOld != null) {
+		tooOld.rearm();
+	}
+}
+
+/** The watch on the server refusing this desktop as too old mid-session (null for a local connection). */
+private ClientTooOldWatch clientTooOldWatch = null;
+
+/** Listens to this watch (production: the API client's; tests: their own). */
+void watchClientTooOld(ClientTooOldWatch watch, Runnable onTooOld) {
+	this.clientTooOldWatch = watch;
+	watch.setListener(onTooOld);
+}
+
+/**
+ * The server answered {@code 426 client-too-old} mid-session: the site's minimum client version was raised above this
+ * desktop's (migration plan D-16, decision C). As for a lost sign-in ({@link #signInLost}), serialized with
+ * {@link #changeConnection} and only for the connection {@code generation} it happened on: polling stops, the
+ * connection is dropped without automatic reconnects, and the user gets the blocking must-update dialog, once (the
+ * watch reports once per connection). Offline work goes on; a later connect is refused by the check at connect.
+ */
+void clientTooOld(InteractiveClientServerContext requester, long generation) {
+	synchronized (connectionChangeLock) {
+		if (generation != connectionGeneration.get()) {
+			lg.info("a 426 client-too-old came on a connection that has since been replaced or dropped; nothing to do");
+			return;
+		}
+		lg.warn("the server refused this VCell version as too old; disconnecting and asking the user to update");
+		getAsynchMessageManager().stopPolling();
+		cleanup();
+	}
+	// outside the lock: the download URL may need the server, and the dialog waits for the user
+	if (requester != null) {
+		requester.showMustUpdateDialog(ClientVersionCheck.MUST_UPDATE_MESSAGE, downloadUrl(readVersionInfoOrNull()));
 	}
 }
 
@@ -428,55 +482,181 @@ private enum VersionCheck {
 	AFTER_SERVER_CHANGED
 }
 
-private void checkClientServerSoftwareVersion(InteractiveClientServerContext requester, ClientServerInfo clientServerInfo, VersionCheck when) {
-	String clientSoftwareVersion = System.getProperty(PropertyLoader.vcellSoftwareVersion);
+/** Reads {@code GET /api/v2/version} (production: the API client; tests: their own). */
+@FunctionalInterface
+interface VersionSource {
+	VersionInfo read() throws Exception;
+}
+
+/** How long the version check waits for {@code GET /api/v2/version}. */
+static final Duration VERSION_TIMEOUT = Duration.ofSeconds(20);
+
+/** Tests: the version source, and this desktop's version (null: the {@code vcell.softwareVersion} property). */
+private volatile VersionSource versionSource = null;
+private volatile String clientVersionForTests = null;
+
+/** The last answer of {@code GET /api/v2/version}, for the download URL of a mid-session 426. */
+private volatile VersionInfo lastVersionInfo = null;
+
+/** Tests: read the server's version from {@code source}, as a desktop of version {@code clientVersion}. */
+void setVersionCheck(String clientVersion, VersionSource source) {
+	this.clientVersionForTests = clientVersion;
+	this.versionSource = source;
+}
+
+/** Why a connect was refused by the version check (null: not refused). */
+enum VersionRefusal { MUST_UPDATE, SERVER_TOO_OLD }
+
+private String clientSoftwareVersion() {
+	String v = clientVersionForTests;
+	return v != null ? v : System.getProperty(PropertyLoader.vcellSoftwareVersion);
+}
+
+/** The version source of this session, or null for a connection with no API client (a local connection). */
+private VersionSource versionSource() {
+	VersionSource source = versionSource;
+	if (source == null && vcellConnectionFactory instanceof RemoteProxyVCellConnectionFactory remote) {
+		source = () -> remote.getVCellApiClient().getVersionInfo(VERSION_TIMEOUT);
+	}
+	return source;
+}
+
+/** {@code GET /api/v2/version}, or null if it could not be read (logged). */
+private VersionInfo readVersionInfoOrNull() {
+	VersionSource source = versionSource();
+	if (source != null) {
+		try {
+			VersionInfo info = source.read();
+			lastVersionInfo = info;
+			return info;
+		} catch (Exception e) {
+			lg.warn("could not read the server's version (GET /api/v2/version): " + e.getMessage());
+		}
+	}
+	return lastVersionInfo;
+}
+
+/** Where to download the current desktop: the server's answer, or vcell.org. */
+static String downloadUrl(VersionInfo info) {
+	return info != null && info.downloadUrl() != null && !info.downloadUrl().isBlank()
+			? info.downloadUrl() : VersionInfoMapper.DEFAULT_DOWNLOAD_URL;
+}
+
+/**
+ * The version check at connect (migration plan D-16, decision C; decision B), from {@code GET /api/v2/version}; a
+ * master-line desktop no longer reads {@code /api/v0/swversion}. Returns why the connect is refused, or null to
+ * connect:
+ * <ul>
+ *   <li>below the site's minimum client version: {@link VersionRefusal#MUST_UPDATE};</li>
+ *   <li>a server of an older release (MAJOR.MINOR.PATCH) than this desktop, or a server without the endpoint
+ *       ({@code 404}: it predates it, so it is older): {@link VersionRefusal#SERVER_TOO_OLD};</li>
+ *   <li>a release below the current one: connect, with the non-blocking notice ({@link #PROPERTY_VERSION_MISMATCH});
+ *       a warning dialog only for a server updated underneath a running client, as before;</li>
+ *   <li>the endpoint failing otherwise ({@code 5xx}, the network, an unreadable answer): connect, as the
+ *       {@code /swversion} check did; the failure is logged.</li>
+ * </ul>
+ * Developer builds and local connections are not checked. The refusal's dialog is the caller's
+ * ({@link #showVersionRefusal}), after it has dropped the connection.
+ */
+private VersionRefusal checkClientServerSoftwareVersion(InteractiveClientServerContext requester, ClientServerInfo clientServerInfo, VersionCheck when) {
+	String clientSoftwareVersion = clientSoftwareVersion();
 	if (clientSoftwareVersion != null &&  clientSoftwareVersion.toLowerCase().contains("devel") ) {
+		return null;
+	}
+	if (clientServerInfo.getServerType() != ServerType.SERVER_REMOTE) {
+		return null;
+	}
+	VersionSource source = versionSource();
+	if (source == null) {
+		return null;
+	}
+	VersionInfo info;
+	try {
+		info = source.read();
+	} catch (ApiException e) {
+		if (e.getCode() == 404) {
+			lg.warn("the server has no GET /api/v2/version: it is older than this VCell (" + clientSoftwareVersion + ")");
+			return VersionRefusal.SERVER_TOO_OLD;
+		}
+		lg.warn("could not read the server's version (GET /api/v2/version, HTTP " + e.getCode() + "); connecting without the version check", e);
+		return null;
+	} catch (Exception e) {
+		lg.warn("could not read the server's version (GET /api/v2/version); connecting without the version check", e);
+		return null;
+	}
+	lastVersionInfo = info;
+	switch (ClientVersionCheck.evaluate(clientSoftwareVersion, info)) {
+		case MUST_UPDATE -> {
+			lg.warn("this VCell (" + clientSoftwareVersion + ") is below the site's minimum client version ("
+					+ info.minimumClientVersion() + "): not connecting");
+			return VersionRefusal.MUST_UPDATE;
+		}
+		case SERVER_TOO_OLD -> {
+			lg.warn("the server (" + info.serverVersion() + ") is older than this VCell (" + clientSoftwareVersion + "): not connecting");
+			return VersionRefusal.SERVER_TOO_OLD;
+		}
+		case UPDATE_AVAILABLE -> {
+			String current = info.currentClientVersion() != null ? info.currentClientVersion() : info.serverVersion();
+			VCellSoftwareVersion clientVersion = VCellSoftwareVersion.fromString(clientSoftwareVersion);
+			VCellSoftwareVersion currentVersion = VCellSoftwareVersion.fromString(ClientVersions.softwareVersionString(current));
+			VersionMismatch previous = this.versionMismatch;
+			setVersionMismatch(new VersionMismatch(clientVersion, currentVersion));
+			//
+			// The welcome window shows the notice (see PROPERTY_VERSION_MISMATCH) rather than a dialog at every login
+			// and reconnect. A dialog is kept for a server updated underneath a running client, which may have unsaved
+			// work: only when the current version is new since the last check, not at each automatic reconnect. It is
+			// shown on a thread of its own, so the reconnect does not wait for the user.
+			//
+			boolean changed = previous == null
+					|| !String.valueOf(previous.server().getSoftwareVersionString()).equals(currentVersion.getSoftwareVersionString());
+			if (when == VersionCheck.AFTER_SERVER_CHANGED && changed) {
+				showNotice(requester, "The VCell server was updated while you were working, and a newer VCell ("
+						+ currentVersion.getDescription() + ") is available.\n\n"
+						+ "Please save your work, then restart VCell to install it.");
+			}
+			return null;
+		}
+		default -> {
+			setVersionMismatch(null);
+			return null;
+		}
+	}
+}
+
+/** The blocking dialog of a refused connect. */
+private void showVersionRefusal(InteractiveClientServerContext requester, VersionRefusal refusal) {
+	if (requester == null) {
 		return;
 	}
-	if (clientServerInfo.getServerType() == ServerType.SERVER_REMOTE) {
-		String apihost = clientServerInfo.getApihost();
-		Integer apiport = clientServerInfo.getApiport();
-		String pathPrefixV0 = clientServerInfo.getPathPrefix_v0();
-		String serverSoftwareVersion = RemoteProxyVCellConnectionFactory.getVCellSoftwareVersion(apihost,apiport,pathPrefixV0);
-		if (serverSoftwareVersion != null && !serverSoftwareVersion.equals(clientSoftwareVersion)) {
-			VCellSoftwareVersion clientVersion = VCellSoftwareVersion.fromString(clientSoftwareVersion);
-			VCellSoftwareVersion serverVersion = VCellSoftwareVersion.fromString(serverSoftwareVersion);
-			if (clientVersion.getSite()==VCellSite.beta) {
-				requester.showWarningDialog("VCell Public Beta program has been discontinued - please use our Release VCell version\n\n"
-					+ "We have adopted a Release Early, Release Often software development approach\n\n"
-					+ "\nPlease exit VCell and download the latest client from VCell Software page (http://vcell.org).");
-			}
-			//
-			// MAJOR, MINOR and PATCH all matter. A VCell PATCH release can carry a breaking
-			// API change, so a client and server differing in any of the three are not known
-			// to be compatible. Only BUILD is ignored. This is what the check has always
-			// meant to do; it could not, because getPatchVersion() returned MINOR (#2011).
-			//
-			if (clientVersion.getMajorVersion()!=serverVersion.getMajorVersion() ||
-				clientVersion.getMinorVersion()!=serverVersion.getMinorVersion() ||
-				clientVersion.getPatchVersion()!=serverVersion.getPatchVersion()) {
-				VersionMismatch previous = this.versionMismatch;
-				setVersionMismatch(new VersionMismatch(clientVersion, serverVersion));
-				//
-				// The welcome window shows the mismatch (see PROPERTY_VERSION_MISMATCH) rather than a dialog at
-				// every login and reconnect. A dialog is kept for a server updated underneath a running client,
-				// which may have unsaved work: only when the server's version is new since the last check, not at
-				// each automatic reconnect to the same mismatched server.
-				//
-				boolean serverChanged = previous == null
-						|| !previous.server().getSoftwareVersionString().equals(serverVersion.getSoftwareVersionString());
-				if (when == VersionCheck.AFTER_SERVER_CHANGED && serverChanged) {
-					requester.showWarningDialog("The VCell server was updated while you were working:\n"
-						+ "client VCell version : " + clientSoftwareVersion + "\n"
-						+ "server VCell version : " + serverSoftwareVersion + "\n"
-						+ "\nThis client no longer matches the server."
-						+ "\nPlease save your work, then exit and restart VCell to install the matching version.");
-				}
-				return;
-			}
-		}
-		setVersionMismatch(null);
+	switch (refusal) {
+		case MUST_UPDATE -> requester.showMustUpdateDialog(ClientVersionCheck.MUST_UPDATE_MESSAGE, downloadUrl(lastVersionInfo));
+		case SERVER_TOO_OLD -> requester.showErrorDialog(ClientVersionCheck.SERVER_TOO_OLD_MESSAGE);
 	}
+}
+
+/**
+ * A connect refused by the version check: whatever connection there was is dropped (no polling, no automatic
+ * reconnects), so the desktop works offline, and the user gets the blocking dialog.
+ */
+private void refuseConnection(InteractiveClientServerContext requester, VersionRefusal refusal) {
+	synchronized (connectionChangeLock) {
+		cleanup();
+	}
+	showVersionRefusal(requester, refusal);
+}
+
+/**
+ * As {@link #refuseConnection}, for an automatic reconnect: that runs on the {@link Reconnector}'s task thread, which
+ * {@link #cleanup()} interrupts when it stops the reconnector ({@code cancel(true)}), so the blocking dialog is shown
+ * on a thread of its own, as {@link #showNotice} does.
+ */
+private void refuseReconnection(InteractiveClientServerContext requester, VersionRefusal refusal) {
+	synchronized (connectionChangeLock) {
+		cleanup();
+	}
+	Thread t = new Thread(() -> showVersionRefusal(requester, refusal), "vcell-version-refusal");
+	t.setDaemon(true);
+	t.start();
 }
 
 /** The client's and server's versions, if the last check found them not matching; otherwise null. */
@@ -508,7 +688,11 @@ public void connectNewServer(InteractiveClientServerContext requester, ClientSer
 public void connect(InteractiveClientServerContext requester) {
 	asynchMessageManager.stopPolling();
 	reconnectStat = ReconnectStatus.NOT;
-	checkClientServerSoftwareVersion(requester,clientServerInfo,VersionCheck.ON_CONNECT);
+	VersionRefusal refusal = checkClientServerSoftwareVersion(requester,clientServerInfo,VersionCheck.ON_CONNECT);
+	if (refusal != null) {
+		refuseConnection(requester, refusal);
+		return;
+	}
 	//
 	// Tell the error reporter who is logged in. It was told once at startup, from the
 	// command line, where the user name is normally absent because people log in through
@@ -937,17 +1121,21 @@ void reconnect() {
 		InteractiveClientServerContext requester = defaultInteractiveContextProvider.getInteractiveContext();
 		VCellConnection connection = connectToServer(requester,false);
 		if (connection != null) { //success
+			//
+			// Only once the server answers -- a failed attempt says nothing about the server's
+			// version, and this check makes an HTTP call of its own that the retry loop should
+			// not repeat. Before the new connection is used: a refused one is never started.
+			//
+			VersionRefusal refusal = checkClientServerSoftwareVersion(requester,clientServerInfo,VersionCheck.AFTER_SERVER_CHANGED);
+			if (refusal != null) {
+				refuseReconnection(requester, refusal);
+				return;
+			}
 			synchronized (connectionChangeLock) {
 				changeConnection(requester,connection);
 				rc.stop();
 				asynchMessageManager.startPolling();
 			}
-			//
-			// Only once the reconnect has succeeded -- a failed attempt says nothing about
-			// the server's version, and this check makes an HTTP call of its own that the
-			// retry loop should not repeat.
-			//
-			checkClientServerSoftwareVersion(requester,clientServerInfo,VersionCheck.AFTER_SERVER_CHANGED);
 			return;
 		}
 		setConnectionStatus(new ClientConnectionStatus(getClientServerInfo().getUsername(), getClientServerInfo().getApihost(), getClientServerInfo().getApiport(), ConnectionStatus.DISCONNECTED));
