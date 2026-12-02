@@ -510,7 +510,9 @@ jobs:
         env:
           VCELL_GRID_GOLDEN_DIR: ${{ runner.temp }}/grid-golden
         run: |
-          node --test test/js/grid-parity.test.mjs | tee "${RUNNER_TEMP}/grid-parity.txt"
+          # The spec reporter explicitly: on Node 22 a piped run defaults to TAP, whose summary is
+          # "# skipped 0", not "ℹ skipped 0".
+          node --test --test-reporter=spec test/js/grid-parity.test.mjs | tee "${RUNNER_TEMP}/grid-parity.txt"
           # every fixture's every domain ran: a missing golden directory skips, which must not pass here
           if ! grep -qx 'ℹ skipped 0' "${RUNNER_TEMP}/grid-parity.txt"; then
             echo "::error::grid-parity.test.mjs skipped tests: the goldens were not written"
