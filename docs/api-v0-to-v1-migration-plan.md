@@ -101,7 +101,7 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-17 | decided | style §1.4, §5 |
 | D-18 | partly decided 2026-12-02: anonymous access for public data; the guest account `vcellguest` and its guest token retired, through [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) (all defaults accepted, PR #2387); the signed-in legacy token (`/users/bearerToken`) is still open | style §10.3; anonymous-access design |
 | D-19 | decided; roles come from VCell's database | style §10 |
-| D-20 | partly; limits and numbers open. _2026-12-03:_ a Phase 3 build step (limits and quotas for anonymous reads), ahead of the hosted viewer's anonymous-read step; a prerequisite for anonymous data reads on prod | style §8.3–8.4; Phase 3 below |
+| D-20 | partly; limits and numbers open. _2026-12-03:_ a Phase 3 build step (limits and quotas for anonymous reads), ahead of the hosted viewer's anonymous-read step; a prerequisite for anonymous data reads on prod. _Proposed 2026-12-03:_ [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) (D20-1 to D20-15, for the lead architect's decision) | style §8.3–8.4; Phase 3 below; anonymous limits design |
 | D-21 | decided 2026-11-28 | §3.5 below |
 | D-22 | decided 2026-11-28: API areas, one image configured at run time | §3.5 below |
 | D-23 | decided | style §3 |
@@ -608,6 +608,7 @@ _Decided 2026-12-03 (lead architect):_
   viewer's anonymous-read step (R3 in [`api-v2-hosted-viewer-design.md`](api-v2-hosted-viewer-design.md) §8). It is a
   prerequisite for turning anonymous data reads on in prod (`VCELL_API_DATA_ANONYMOUS`, DM-22). Its design (the
   numbers, where limits are enforced) is still to be agreed with the lead architect (§3.5 D-20; style §8.3–8.4).
+  _Proposed 2026-12-03:_ [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md).
 
 ### Phase 4 — Database families
 
