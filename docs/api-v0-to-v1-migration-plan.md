@@ -101,7 +101,7 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-17 | decided | style §1.4, §5 |
 | D-18 | partly decided 2026-12-02: anonymous access for public data; the guest account `vcellguest` and its guest token retired, through [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) (all defaults accepted, PR #2387); the signed-in legacy token (`/users/bearerToken`) is still open | style §10.3; anonymous-access design |
 | D-19 | decided; roles come from VCell's database | style §10 |
-| D-20 | partly; limits and numbers open. _2026-12-03:_ a Phase 3 build step (limits and quotas for anonymous reads), ahead of the hosted viewer's anonymous-read step; a prerequisite for anonymous data reads on prod. _Proposed 2026-12-03:_ [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) (D20-1 to D20-15, for the lead architect's decision) | style §8.3–8.4; Phase 3 below; anonymous limits design |
+| D-20 | partly; limits and numbers open. _2026-12-03:_ a Phase 3 build step (limits and quotas for anonymous reads), ahead of the hosted viewer's anonymous-read step; a prerequisite for anonymous data reads on prod. _2026-12-03 (lead architect, `RELEASING.md` item 13):_ D-20 and field values steps 7–10 are prerequisites of the master-line release, for anonymous result viewing at parity with 8.1 guests. _Proposed 2026-12-03:_ [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) (D20-1 to D20-15, for the lead architect's decision) | style §8.3–8.4; Phase 3 below; anonymous limits design |
 | D-21 | decided 2026-11-28 | §3.5 below |
 | D-22 | decided 2026-11-28: API areas, one image configured at run time | §3.5 below |
 | D-23 | decided | style §3 |
@@ -763,9 +763,10 @@ that is an accepted exception for urgent security fixes is the lead architect's 
 - **Master-line release (the next prod release after R1, if any).** _Decided 2026-12-03 by the lead architect
   (decision A); it replaces the proposed R2 and R3._ Carries every desktop v2 switch on master (Phases 2, 4, 5 and
   any built Phase 3 group); every item of [`RELEASING.md`](RELEASING.md) "Before the first prod release from the
-  master line" applies. Those items include three build items that must be done first: the version endpoint and
-  forced update (D-16, decision C), anonymous-access steps 3–6 (decision E), and vcell-rest availability on prod
-  (§9, decision D). 8.1 desktops are refused at this cutover (decision C; `RELEASING.md`, "Moving prod to the
+  master line" applies. Those items include four build items that must be done first: the version endpoint and
+  forced update (D-16, decision C), anonymous-access steps 3–6 (decision E), vcell-rest availability on prod
+  (§9, decision D), and D-20 with field values steps 7–10 (`RELEASING.md` item 13, 2026-12-03), so that desktops that
+  are not signed in keep viewing public results as 8.1 guests do. 8.1 desktops are refused at this cutover (decision C; `RELEASING.md`, "Moving prod to the
   master line"). Phase 7 deprecation signals start after it, and the cadence can loosen.
 
 
@@ -968,7 +969,7 @@ serialization.
 | Data endpoints slower or larger than RPC, regressing the desktop viewer | Binary format decision (D-6), measured budgets; the desktop switches only within budget (no RPC fallback, D-25; this mitigation said "keep RPC fallback until parity" before 2026-12-02) |
 | vcell-rest cannot reach backend services the way it needs (D-22) | Decide in Phase 1; prototype the chosen path in the pilot if Phase 3 depends on it |
 | Moving data compute into rest pods causes OOMs (rest limit 1 GB) | Size and limit per request; consider D-22 (c) |
-| Public data endpoints attract the same crawling that broke v0 | D-20 before any public data endpoint ships; D-20's Phase 3 step (decided 2026-12-03) before anonymous data reads are turned on in prod |
+| Public data endpoints attract the same crawling that broke v0 | D-20 before any public data endpoint ships; D-20's Phase 3 step (decided 2026-12-03) before anonymous data reads are turned on in prod; D-20 and field values steps 7–10 are prerequisites of the master-line release (`RELEASING.md` item 13, 2026-12-03); design proposed in [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) |
 | The desktop has no fallback (D-25), so a vcell-rest outage is a desktop outage | at least 2 replicas and `RollingUpdate` for rest on prod before the master-line release; the cursor-key check ([`RELEASING.md`](RELEASING.md) step 4). _Decided 2026-12-03 (lead architect, decision D)_ |
 | Authorization mistakes when opening data to anonymous users | D-19 explicit model; cross-user and anonymous tests on every endpoint |
 | Wire-format changes force full client releases (as 8.0.2.04 did) | Compatibility rules (D-15); additive changes; version gating |
