@@ -88,6 +88,13 @@ public record Capabilities(
      */
     public static final String FEATURE_DATA_MESH = "data.mesh";
 
+    /**
+     * {@code GET …/jobs/{jobIndex}/field-values}: the values of one stored variable or stored function at one saved
+     * time, of the whole mesh or of one subdomain (area {@code data}; docs/api-v2-field-values-mesh-design.md §2.1 #7,
+     * FM-17, §9 step 6). The desktop's own functions ({@code POST …/field-values/query}, #8) are not part of it yet.
+     */
+    public static final String FEATURE_DATA_FIELD_VALUES = "data.field-values";
+
     /** True if this server serves the given area. */
     public boolean servesArea(String area) {
         return areas != null && areas.contains(area);

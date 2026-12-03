@@ -212,6 +212,8 @@ public class MeshResourceTest {
         final CountDownLatch meshWaiting = new CountDownLatch(1);
         /** Answers the results as having no saved time yet. */
         volatile boolean noSavedTimes;
+        /** When set, changes the metadata {@link #read} answers (a variable the fixture does not have). */
+        volatile java.util.function.UnaryOperator<StoredMetadata> metadataEdit;
 
         FixtureStorage(File primary, String simKey) throws Exception {
             this.primary = primary;
@@ -253,8 +255,10 @@ public class MeshResourceTest {
         public StoredMetadata read(VCSimulationDataIdentifier id) throws DataAccessException {
             touched.incrementAndGet();
             StoredMetadata m = real.read(fixtureId);
-            return noSavedTimes ? new StoredMetadata(m.format, new double[0], m.identifiers, m.functions, m.particles,
+            m = noSavedTimes ? new StoredMetadata(m.format, new double[0], m.identifiers, m.functions, m.particles,
                     m.nfsimMolecularConfigurations) : m;
+            java.util.function.UnaryOperator<StoredMetadata> edit = metadataEdit;
+            return edit == null ? m : edit.apply(m);
         }
 
         @Override
@@ -279,6 +283,28 @@ public class MeshResourceTest {
         public String meshFingerprint(VCSimulationDataIdentifier id) {
             touched.incrementAndGet();
             return real.meshFingerprint(fixtureId);
+        }
+
+        /** Field blocks read (field values, step 6). */
+        final AtomicInteger fieldReads = new AtomicInteger();
+        /** When set, reading a field block fails the test's request (a storage stand-in that must not be read). */
+        volatile boolean refuseFieldReads;
+
+        @Override
+        public String timeFingerprint(VCSimulationDataIdentifier id, double time, boolean function) throws DataAccessException {
+            touched.incrementAndGet();
+            return real.timeFingerprint(fixtureId, time, function);
+        }
+
+        @Override
+        public double[] readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
+                throws DataAccessException {
+            touched.incrementAndGet();
+            fieldReads.incrementAndGet();
+            if (refuseFieldReads) {
+                throw new AssertionError("the field's block was read: " + variable + " at " + time);
+            }
+            return real.readField(fixtureId, variable, time, function);
         }
     }
 
