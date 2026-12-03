@@ -1,5 +1,6 @@
 package org.vcell.api.mapping.data;
 
+import org.junit.jupiter.api.parallel.ResourceLock;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -44,6 +45,7 @@ import cbit.vcell.solvers.MembraneElement;
  * than a batch; and the {@code columns} parameter has no default. Each rule has a negative control.
  */
 @Tag("Fast")
+@ResourceLock("arrowAllocator")
 public class MeshTablesArrowTest {
 
     @TempDir

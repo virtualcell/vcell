@@ -1,5 +1,6 @@
 package org.vcell.restq.v2.data;
 
+import org.junit.jupiter.api.parallel.ResourceLock;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -78,6 +79,7 @@ import org.vcell.util.document.User;
  * which nothing may change. Each rule has a negative control showing its check can fail.
  */
 @Tag("Fast")
+@ResourceLock("arrowAllocator")
 public class FieldReaderTest {
 
     static final User OWNER = new User("schaff", new KeyValue("17"));

@@ -1,5 +1,6 @@
 package org.vcell.restq.v2.data;
 
+import org.junit.jupiter.api.parallel.ResourceLock;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -65,6 +66,7 @@ import org.vcell.util.document.User;
  * and released; and the cached mesh left unchanged. Each rule has a negative control.
  */
 @Tag("Fast")
+@ResourceLock("arrowAllocator")
 public class MeshReaderTest {
 
     static final User OWNER = new User("schaff", new KeyValue("17"));
