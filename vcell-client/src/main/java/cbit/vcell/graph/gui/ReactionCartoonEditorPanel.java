@@ -12,17 +12,15 @@ package cbit.vcell.graph.gui;
 import cbit.vcell.resource.VCellConfiguration;
 import org.vcell.util.gui.VCellIcons;
 import org.vcell.util.gui.CollapsibleToolGroup;
+import org.vcell.util.gui.SearchableToolBarArea;
 import org.vcell.util.OperatingSystemInfo;
 import javax.swing.KeyStroke;
-import javax.swing.JTextField;
 import javax.swing.JSeparator;
 import javax.swing.JRadioButtonMenuItem;
 import javax.swing.JMenuItem;
 import javax.swing.JMenu;
-import javax.swing.JLabel;
 import javax.swing.JComponent;
 import javax.swing.JCheckBoxMenuItem;
-import javax.swing.BorderFactory;
 import java.awt.event.KeyEvent;
 import java.awt.Component;
 import org.vcell.documentation.HelpIds;
@@ -82,12 +80,7 @@ public class ReactionCartoonEditorPanel extends JPanel implements ActionListener
 	public static final Dimension TOOL_BAR_BUTTON_SIZE = new Dimension(28, 28);
 	private GraphPane graphPane = null;
 	private JToolBar toolBar = null; // the tools: the five at the left, then the groups
-	private final JToolBar trailingToolBar = new JToolBar(); // at the right: the host's tools, search, help, float
-	private final JPanel toolsOrSearch = new JPanel(new java.awt.CardLayout());
-	private static final String TOOLS_CARD = "tools", SEARCH_CARD = "search";
-	private final JTextField searchField = new JTextField(20);
-	private JButton searchButton = null;
-	private boolean searchShown = false;
+	private SearchableToolBarArea toolBarArea = null; // the tools, or the search; at the right the host's tools, search, help, float
 	private final List<JComponent> hostTools = new ArrayList<>();
 	private java.util.function.Supplier<List<? extends JComponent>> hostMenuItems = List::of;
 	private final List<CollapsibleToolGroup> toolGroups = new ArrayList<>();
@@ -335,36 +328,20 @@ public class ReactionCartoonEditorPanel extends JPanel implements ActionListener
 		return scrollPane;
 	}
 
-	// The tool bar's area: its tools (scrolling sideways, should they ever not fit), or the search in their place; and at
-	// the right, whatever shows the diagram adds (Delete, Pathway Links), the search's button, help and float
+	// The tool bar's area: its tools, or the search in their place; and at the right, whatever shows the diagram adds
+	// (Delete, Pathway Links), the search's button, help and float
 	private JComponent createToolBarArea() {
-		JScrollPane toolsScroll = new JScrollPane(this.getJToolBar(), ScrollPaneConstants.VERTICAL_SCROLLBAR_NEVER, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_AS_NEEDED);
-		toolsScroll.setName("ToolBarScroll");
-		toolsScroll.setBorder(null);
-		toolsScroll.setViewportBorder(null);
-		this.toolsOrSearch.add(toolsScroll, TOOLS_CARD);
-		this.toolsOrSearch.add(this.createSearchBar(), SEARCH_CARD);
-		this.toolsOrSearch.setName("ToolsOrSearch");
-
-		this.trailingToolBar.setName("TrailingToolBar");
-		this.trailingToolBar.setFloatable(false);
-		this.trailingToolBar.setBorder(null);
-		this.trailingToolBar.add(this.getSearchButton());
-		this.trailingToolBar.add(getControlsHelpButton(), getControlsHelpButton().getName());
-		this.trailingToolBar.add(getFloatRequestButton());
-		for (Component tool : this.trailingToolBar.getComponents()) tool.setFocusable(true);
-
-		JPanel area = new JPanel(new BorderLayout());
-		area.setName("ToolBarArea");
-		area.add(this.toolsOrSearch, BorderLayout.CENTER);
-		area.add(this.trailingToolBar, BorderLayout.EAST);
-		// Cmd-F / Ctrl-F searches, Escape closes the search
-		int menuKey = java.awt.Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
-		this.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(KeyEvent.VK_F, menuKey), "searchDiagram");
-		this.getActionMap().put("searchDiagram", new javax.swing.AbstractAction() {
-			@Override public void actionPerformed(ActionEvent e) { ReactionCartoonEditorPanel.this.showSearch(true); }
+		this.toolBarArea = new SearchableToolBarArea("Diagram", this.getJToolBar(), "the diagram", "marks the shapes that match",
+				() -> this.getGraphPane().requestFocusInWindow());
+		this.toolBarArea.addTrailingTool(this.getControlsHelpButton());
+		this.toolBarArea.addTrailingTool(this.getFloatRequestButton());
+		this.toolBarArea.getSearchField().getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+			@Override public void insertUpdate(javax.swing.event.DocumentEvent e) { ReactionCartoonEditorPanel.this.searchDiagram(); }
+			@Override public void removeUpdate(javax.swing.event.DocumentEvent e) { ReactionCartoonEditorPanel.this.searchDiagram(); }
+			@Override public void changedUpdate(javax.swing.event.DocumentEvent e) { ReactionCartoonEditorPanel.this.searchDiagram(); }
 		});
-		return area;
+		this.toolBarArea.bindSearchKey(this, "searchDiagram"); // Cmd-F / Ctrl-F
+		return this.toolBarArea;
 	}
 
 	/**
@@ -372,16 +349,10 @@ public class ReactionCartoonEditorPanel extends JPanel implements ActionListener
 	 * search's button.
 	 */
 	public void setHostTools(List<? extends JComponent> tools) {
-		for (JComponent tool : this.hostTools) this.trailingToolBar.remove(tool);
+		for (JComponent tool : this.hostTools) this.toolBarArea.removeTrailingTool(tool);
 		this.hostTools.clear();
 		this.hostTools.addAll(tools);
-		for (int index = 0; index < tools.size(); index++) {
-			JComponent tool = tools.get(index);
-			tool.setFocusable(true);
-			this.trailingToolBar.add(tool, index);
-		}
-		this.trailingToolBar.revalidate();
-		this.trailingToolBar.repaint();
+		for (int index = 0; index < tools.size(); index++) this.toolBarArea.addTrailingTool(tools.get(index), index);
 	}
 
 	/** Menu items of whatever shows the diagram (Pathway Links, say), for the diagram's right-click menu. */
@@ -389,65 +360,9 @@ public class ReactionCartoonEditorPanel extends JPanel implements ActionListener
 		this.hostMenuItems = null == hostMenuItems ? List::of : hostMenuItems;
 	}
 
-	// The search, over the tools: it marks the diagram's matching shapes as it is typed; Done (or Escape) closes it
-	private JComponent createSearchBar() {
-		this.searchField.setName("DiagramSearchField");
-		this.searchField.putClientProperty("JTextField.variant", "search");
-		this.searchField.getAccessibleContext().setAccessibleName("Search the diagram");
-		this.searchField.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
-			@Override public void insertUpdate(javax.swing.event.DocumentEvent e) { ReactionCartoonEditorPanel.this.searchDiagram(); }
-			@Override public void removeUpdate(javax.swing.event.DocumentEvent e) { ReactionCartoonEditorPanel.this.searchDiagram(); }
-			@Override public void changedUpdate(javax.swing.event.DocumentEvent e) { ReactionCartoonEditorPanel.this.searchDiagram(); }
-		});
-		this.searchField.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "closeSearch");
-		this.searchField.getActionMap().put("closeSearch", new javax.swing.AbstractAction() {
-			@Override public void actionPerformed(ActionEvent e) { ReactionCartoonEditorPanel.this.showSearch(false); }
-		});
-		JLabel label = new JLabel("Search");
-		label.setLabelFor(this.searchField);
-		JButton done = new JButton("Done");
-		done.setName("DiagramSearchDone");
-		done.setToolTipText("Closes the search, and clears it");
-		done.addActionListener(e -> this.showSearch(false));
-		JPanel bar = new JPanel(new BorderLayout(6, 0));
-		bar.setName("DiagramSearchBar");
-		bar.setBorder(BorderFactory.createEmptyBorder(3, 8, 3, 4));
-		bar.add(label, BorderLayout.WEST);
-		bar.add(this.searchField, BorderLayout.CENTER);
-		bar.add(done, BorderLayout.EAST);
-		return bar;
-	}
-
-	private JButton getSearchButton() {
-		if (null == this.searchButton) {
-			this.searchButton = createToolBarButton();
-			this.searchButton.setName("DiagramSearchButton");
-			this.searchButton.setIcon(VCellIcons.pathwayLookupIcon);
-			this.searchButton.setToolTipText("Search the diagram (" + (OperatingSystemInfo.getInstance().isMac() ? "\u2318" : "Ctrl+") + "F): marks the shapes that match");
-			this.searchButton.getAccessibleContext().setAccessibleName("Search the diagram");
-			this.searchButton.addActionListener(e -> this.showSearch(!this.searchShown));
-		}
-		return this.searchButton;
-	}
-
-	// The search in the tools' place, focused; or the tools back, the search cleared
-	private void showSearch(boolean shown) {
-		this.searchShown = shown;
-		this.toolsOrSearch.getLayout();
-		((java.awt.CardLayout) this.toolsOrSearch.getLayout()).show(this.toolsOrSearch, shown ? SEARCH_CARD : TOOLS_CARD);
-		this.getSearchButton().setSelected(shown);
-		if (shown) {
-			this.searchField.requestFocusInWindow();
-			this.searchField.selectAll();
-			return;
-		}
-		this.searchField.setText("");
-		this.getGraphPane().requestFocusInWindow();
-	}
-
 	private void searchDiagram() {
 		if (null == this.currentReactionCartoon) return;
-		String text = this.searchField.getText();
+		String text = this.toolBarArea.getSearchField().getText();
 		this.currentReactionCartoon.searchText(null == text || text.isBlank() ? null : text);
 		this.getGraphPane().repaint();
 	}
