@@ -413,6 +413,7 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
   says when the new version will be available.
 - **`VCELL_CLIENT_MINIMUM_VERSION` stays unset** for the first master-line release: no master-line desktop exists on
   prod yet, and 8.1 desktops are handled by the refusal switch.
+- **Stage B (lead architect, 2026-12-03):** `/api/v2/data/` goes to a separate `rest-data` deployment so data load cannot take down the main API (D20-16; dev in vcell-fluxcd #76, prod in #75). Before the cutover, confirm prod's Oracle session limit has room: vcell-rest's ceiling rises from 60 to 80 connections (2×20 `rest`, 2×10 `rest-data`, 20 `export`).
 - **vcell-fluxcd #75's content is approved**; it merges only at the cutover, with the image bump. It also carries
   vcell-fluxcd #52 (`/api/v0/` on its own Ingress, with the crawler refusal), folded in on 2026-12-03.
 
