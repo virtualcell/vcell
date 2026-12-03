@@ -1204,7 +1204,25 @@ public class ParameterEstimationRunTaskPanel extends JPanel {
         ClientTaskDispatcher.dispatch(this, new Hashtable<String, Object>(), taskList.toArray(new AsynchClientTask[taskList.size()]), getRunStatusDialog(), true, true, true, null, false);
     }
 
+    /**
+     * Plot and "save solution" need the reference data mapped to the model; when it is not (e.g. a saved task
+     * whose experimental data columns were never associated), say so instead of failing.
+     */
+    private boolean checkReferenceDataMapped(String action) {
+        if(parameterEstimationTask == null || parameterEstimationTask.isReferenceDataMappingComplete()) {
+            return true;
+        }
+        List<String> unmapped = parameterEstimationTask.getModelOptimizationSpec().getUnmappedReferenceDataColumnNames();
+        DialogUtils.showWarningDialog(this, action + " is not available until the reference data is mapped to the model."
+                + (unmapped.isEmpty() ? "" : "\n\nColumns with no model association: " + String.join(", ", unmapped))
+                + "\n\nMap them in the '" + GuiConstants.PARAMETER_ESTIMATION_TAB_EXPDATAMAPPING + "' tab.");
+        return false;
+    }
+
     private void plot() {
+        if(!checkReferenceDataMapped("Plot")) {
+            return;
+        }
         try {
             java.util.Vector<DataSource> dataSourceList = new java.util.Vector<DataSource>();
             java.util.Vector<String> nameVector = new java.util.Vector<String>();
@@ -1378,6 +1396,9 @@ public class ParameterEstimationRunTaskPanel extends JPanel {
     }
 
     private void saveSolutionAsNewSimulation() {
+        if(!checkReferenceDataMapped("Saving the solution as a new simulation")) {
+            return;
+        }
         try {
             OptimizationSpec optSpec = parameterEstimationTask.getModelOptimizationMapping().getOptimizationSpec();
             if(optSpec == null) {
