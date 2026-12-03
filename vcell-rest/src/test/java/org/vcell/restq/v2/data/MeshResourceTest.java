@@ -297,7 +297,7 @@ public class MeshResourceTest {
         }
 
         @Override
-        public double[] readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
+        public DatasetStorage.StoredField readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
                 throws DataAccessException {
             touched.incrementAndGet();
             fieldReads.incrementAndGet();
@@ -308,8 +308,8 @@ public class MeshResourceTest {
         }
 
         @Override
-        public double[] readField(VCSimulationDataIdentifier id, String variable, double time,
-                                  cbit.vcell.solver.AnnotatedFunction[] clientFunctions) throws DataAccessException {
+        public DatasetStorage.StoredField readField(VCSimulationDataIdentifier id, String variable, double time,
+                                                       cbit.vcell.solver.AnnotatedFunction[] clientFunctions) throws DataAccessException {
             touched.incrementAndGet();
             fieldReads.incrementAndGet();
             if (refuseFieldReads) {

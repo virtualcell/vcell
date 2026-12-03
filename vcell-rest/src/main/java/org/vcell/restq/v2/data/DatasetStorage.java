@@ -5,6 +5,7 @@ import cbit.vcell.solver.AnnotatedFunction;
 import cbit.vcell.solver.VCSimulationDataIdentifier;
 import cbit.vcell.solvers.CartesianMesh;
 import org.vcell.api.dto.data.ResultsFormat;
+import org.vcell.api.dto.data.VariableKind;
 import org.vcell.util.DataAccessException;
 
 /**
@@ -72,11 +73,12 @@ public interface DatasetStorage {
     /**
      * The values of {@code variable} at {@code time}, read from storage into an array of the caller's own, never one a
      * cache shares: a stored variable's block exactly as stored (a Chombo block keeps its sentinel, design row 3 (b)),
-     * a stored function evaluated from its arguments' blocks.
+     * a stored function evaluated from its arguments' blocks; with the kind the block has, which for a function is the
+     * kind its evaluation produced, not always the declared one ({@link StoredField#kind}).
      *
      * @param function whether {@code variable} is one of the functions stored with the results
      */
-    default double[] readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
+    default StoredField readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
             throws DataAccessException {
         throw new UnsupportedOperationException(getClass().getSimpleName() + " has no fields");
     }
@@ -90,12 +92,42 @@ public interface DatasetStorage {
      * @throws ClientFunctionException storage could not evaluate the function (a symbol it cannot bind, such as a
      *                                 region size the results do not store)
      */
-    default double[] readField(VCSimulationDataIdentifier id, String variable, double time,
-                               AnnotatedFunction[] clientFunctions) throws DataAccessException {
+    default StoredField readField(VCSimulationDataIdentifier id, String variable, double time,
+                                  AnnotatedFunction[] clientFunctions) throws DataAccessException {
         if (clientFunctions == null || clientFunctions.length == 0) {
             return readField(id, variable, time, true);
         }
         throw new UnsupportedOperationException(getClass().getSimpleName() + " evaluates no client functions");
+    }
+
+    /**
+     * {@link #readField}'s answer: the values and the kind of the block storage produced (a class, not a record: no
+     * records in v2 code outside the DTOs).
+     */
+    final class StoredField {
+        private final double[] values;
+        private final VariableKind kind;
+
+        public StoredField(double[] values, VariableKind kind) {
+            this.values = values;
+            this.kind = kind;
+        }
+
+        /** The values, an array of the caller's own. */
+        public double[] values() {
+            return values;
+        }
+
+        /**
+         * The kind of the values, as the block storage produced is labelled ({@code SimDataBlock.getVariableType}): for
+         * a function, the kind its evaluation produced, which is not the declared one when the mesh has no elements of
+         * the declared kind. {@code DataSetControllerImpl.evaluateFunction} then evaluates it over its arguments' kind,
+         * or over every volume element when it has none (Chombo's {@code KFlux_nm_cyt = 1.0}, declared volume-region:
+         * Chombo meshes have no region table), as RPC answers it.
+         */
+        public VariableKind kind() {
+            return kind;
+        }
     }
 
     /**

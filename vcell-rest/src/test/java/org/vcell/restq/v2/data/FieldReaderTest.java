@@ -92,6 +92,7 @@ public class FieldReaderTest {
     static final String[] FV_3D_MEMBRANE = {CORE.resolve("simdata/MembraneFrap3D").toString(), "956955326"};
     static final String[] CHOMBO = {CORE.resolve("org/vcell/vis/chombo").toString(), "104116603"};
     static final String[] MOVING_BOUNDARY = {CLIENT.resolve("mb").toString(), "1737498523"};
+    static final String[] FV_3D_PARTICLES = {CLIENT.resolve("fv").toString(), "1000"};          // no membranes
 
     static final long BIG = 1L << 30;
 
@@ -639,7 +640,7 @@ public class FieldReaderTest {
         CountDownLatch readDone = new CountDownLatch(1);
         DatasetStorage slow = new DelegatingStorage(r.simulationStorage) {
             @Override
-            public double[] readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
+            public DatasetStorage.StoredField readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
                     throws DataAccessException {
                 reading.countDown();
                 try {
@@ -832,7 +833,7 @@ public class FieldReaderTest {
         AtomicInteger blockReads = new AtomicInteger();
         r.storage = new DelegatingStorage(r.simulationStorage) {
             @Override
-            public double[] readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
+            public DatasetStorage.StoredField readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
                     throws DataAccessException {
                 blockReads.incrementAndGet();
                 try {
@@ -1131,6 +1132,59 @@ public class FieldReaderTest {
         throw new AssertionError("no fixture has a field of a size not known before the read");
     }
 
+    // ------------------------------------------------------------------ the kind evaluation produced
+
+    /**
+     * A stored function of a kind the mesh has no elements of (a membrane function on a mesh without membranes) is
+     * evaluated by storage as RPC evaluates it: over its arguments' kind, or every volume element for a constant, and
+     * labelled with that kind ({@code DataSetControllerImpl.evaluateFunction}). Its size is therefore not known before
+     * the read: it is reserved at its upper bound, so a budget that cannot take that refuses it (503) before the block is
+     * read (sizing it by the declared kind reserved nothing for a volume-sized array); then it is served with the kind
+     * evaluation produced, its values RPC's.
+     */
+    @Test
+    public void aFunctionOfAKindTheMeshHasNoElementsOfIsServedWithTheKindItWasEvaluatedAs() throws Exception {
+        String function = "K_mem; 2.0; ; Membrane_VariableType; false";
+        Rig probe = rig(FV_3D_PARTICLES);
+        probe.addFunction(function);
+        assertEquals(0, FieldReader.expectedValues(probe.storage.mesh(probe.id()), VariableKind.MEMBRANE),
+                "the fixture has no membranes");
+        SimDataBlock rpc = probe.rpcBlock("K_mem", probe.info().times().get(0));
+        assertEquals(cbit.vcell.math.VariableType.VOLUME, rpc.getVariableType(), "RPC evaluates it over the volume");
+        int n = rpc.getData().length;
+        long actual = heap(n) + FieldReader.arrowBatchBytes(n, ArrowStream.DEFAULT_BATCH_VALUES);
+        try (FieldRead read = probe.read("K_mem", 0, null, Form.ARROW)) {
+            assertEquals(VariableKind.VOLUME, read.kind(), "the kind evaluation produced, not the declared one");
+            assertArrayEquals(rpc.getData(), values(read));
+            assertEquals(new BitSet(), read.missing());
+            assertEquals(actual, read.reservedBytes(), "resized to the size read");
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            read.toArrow().writeTo(out);
+            assertEquals(VariableKind.VOLUME, FieldValuesMapper.fromArrow(new ByteArrayInputStream(out.toByteArray())).kind(),
+                    "the Arrow form's vcell.kind");
+        }
+        try (FieldRead again = probe.read("K_mem", 0, null, Form.ARROW)) {
+            assertTrue(again.fromCache());
+            assertEquals(VariableKind.VOLUME, again.kind(), "the cache keeps the kind evaluation produced");
+            assertEquals(VariableKind.VOLUME, again.toDto().kind(), "the JSON form's kind");
+        }
+
+        Rig r = new Rig(FV_3D_PARTICLES, BIG, 64L << 20, 64L * n, 100_000, ArrowStream.DEFAULT_BATCH_VALUES,
+                Duration.ofSeconds(30), Duration.ofMinutes(5));
+        r.addFunction(function);
+        ByteReservations.Reservation others = r.reservations.open("other reads");
+        others.resize(BIG - actual - 1024);
+        ServiceUnavailableException e = assertThrows(ServiceUnavailableException.class,
+                () -> r.read("K_mem", 0, null, Form.ARROW));
+        assertEquals(SimulationDataStore.FIELD_RETRY_AFTER_SECONDS, e.retryAfterSeconds());
+        assertEquals(0, r.reader.storageReads(), "refused before the block was read");
+        others.close();
+        try (FieldRead read = r.read("K_mem", 0, null, Form.ARROW)) {
+            assertEquals(VariableKind.VOLUME, read.kind());
+            assertEquals(actual, read.reservedBytes());
+        }
+    }
+
     // ------------------------------------------------------------------ the shared mesh (row 3 (a))
 
     private static final String[] MESH_FIELDS = {"size", "meshRegionInfo", "membraneElements", "subdomainInfo"};
@@ -1265,7 +1319,7 @@ public class FieldReaderTest {
         }
 
         @Override
-        public double[] readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
+        public DatasetStorage.StoredField readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
                 throws DataAccessException {
             return real.readField(id, variable, time, function);
         }
@@ -1278,7 +1332,7 @@ public class FieldReaderTest {
         }
 
         @Override
-        public double[] readField(VCSimulationDataIdentifier id, String variable, double time, boolean function) {
+        public DatasetStorage.StoredField readField(VCSimulationDataIdentifier id, String variable, double time, boolean function) {
             throw new AssertionError("a block was read: " + variable);
         }
     }

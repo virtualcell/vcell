@@ -327,6 +327,14 @@ public class FieldValuesQueryResourceTest {
                 null, DatasetVariableMapper.toVariableType(kind), AnnotatedFunction.FunctionCategory.OUTPUTFUNCTION);
     }
 
+    private static AnnotatedFunction uncheckedOutputFunction(String name, String expression, String domain, VariableKind kind) {
+        try {
+            return outputFunction(name, expression, domain, kind);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     // ------------------------------------------------------------------ access (first design §2.5): as the GET
 
     static Stream<Arguments> accessMatrix() {
@@ -393,6 +401,10 @@ public class FieldValuesQueryResourceTest {
             // three levels: RPC substitutes one and evaluates the rest by looking them up; v2 expands them all
             out.add(outputFunction("q3", "q2 * 1.5 - " + firstOwn, firstOwnVariable.domain(), firstOwnVariable.kind()));
         }
+        // a constant on a compartment's regions: evaluated per region where the mesh has them, and over every volume
+        // element where it does not (Chombo, moving boundary), as RPC evaluates it, so its kind is the evaluation's
+        info.variables().stream().filter(v -> v.kind() == VariableKind.VOLUME_REGION && v.domain() != null).findFirst()
+                .ifPresent(v -> out.add(uncheckedOutputFunction("c_region", "1.25", v.domain(), VariableKind.VOLUME_REGION)));
         if (mesh != null && cbit.vcell.solvers.CartesianMeshFactory.subdomainInfo(mesh) != null
                 && cbit.vcell.solvers.CartesianMeshFactory.subdomainInfo(mesh).getMembraneSubdomainInfos().length > 0
                 && info.format() == ResultsFormat.FINITE_VOLUME) {
@@ -436,6 +448,7 @@ public class FieldValuesQueryResourceTest {
         int compared = 0;
         int rpcFailures = 0;
         int kindsWithoutElements = 0;
+        int evaluatedAsAnotherKind = 0;
         boolean someChange = false;
         for (AnnotatedFunction f : functions) {
             double[] first = null;
@@ -470,9 +483,15 @@ public class FieldValuesQueryResourceTest {
                 assertEquals(FieldValuesResourceTest.withoutVersion(fromJson), FieldValuesResourceTest.withoutVersion(fromArrow),
                         what + ": JSON and Arrow");
                 assertEquals(f.getName(), fromJson.variable());
-                assertEquals(DatasetVariableMapper.kindOf(f.getFunctionType()), fromJson.kind(), what);
-                double[] desktop = FieldValuesMapper.toSimDataBlock(fromArrow, MeshResourceTest.FIXTURE_OWNER,
-                        storage.fixtureId.getID(), 1L, fill).getData();
+                // the kind evaluation produced, as RPC labels the block (Chombo's c_region: volume, not volume-region)
+                assertEquals(DatasetVariableMapper.kindOf(expected.getVariableType()), fromJson.kind(), what + ": kind");
+                SimDataBlock desktopBlock = FieldValuesMapper.toSimDataBlock(fromArrow, MeshResourceTest.FIXTURE_OWNER,
+                        storage.fixtureId.getID(), 1L, fill);
+                assertEquals(expected.getVariableType(), desktopBlock.getVariableType(), what + ": the block's type");
+                if (fromJson.kind() != DatasetVariableMapper.kindOf(f.getFunctionType())) {
+                    evaluatedAsAnotherKind++;
+                }
+                double[] desktop = desktopBlock.getData();
                 String domain = f.getDomain() == null ? null : f.getDomain().getName();
                 BitSet outside = FieldValuesMapper.outsideDomain(mesh, fromJson.kind(), domain);
                 String difference = FieldValuesResourceTest.difference(expected.getData(), desktop, outside);
@@ -489,6 +508,10 @@ public class FieldValuesQueryResourceTest {
         assertTrue(someChange, name + ": some function changes over time");
         if (name.equals("MOVING_BOUNDARY")) {
             assertTrue(rpcFailures > 0, "the moving boundary fixture's region-size function fails on RPC (§1.4)");
+        }
+        if (name.equals("CHOMBO")) {
+            // not vacuous: c_region, a constant declared volume-region, is evaluated over every volume element
+            assertTrue(evaluatedAsAnotherKind >= 3, "Chombo's c_region is served as a volume field: " + evaluatedAsAnotherKind);
         }
         // step 7's review: evaluating X_INSIDE/X_OUTSIDE no longer adds them to the dataset's shared identifiers, which
         // every later caller's D1 and info then listed (the RPC reads above bound them on their own controller, these
