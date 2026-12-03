@@ -3671,6 +3671,175 @@ paths:
       tags:
       - Simulation data
       x-accepts: application/json
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values/query:
+    post:
+      description: "Returns what getFieldValues returns, for a variable that may also\
+        \ be one of the functions the body defines: expressions of the dataset's variables,\
+        \ its stored functions, t, x, y, z and each other, in VCell's infix syntax,\
+        \ evaluated on the server as the desktop's own output functions are. Each\
+        \ function may give the compartment or membrane it is defined on (values outside\
+        \ it are missing) and its kind (one value per volume element, membrane element,\
+        \ volume region or membrane region; inferred from its variables when absent).\
+        \ At most 50 functions in a body of at most 64 KB; an expression calls only\
+        \ the built-in math functions and vcRegionVolume, vcRegionArea, normalX, normalY\
+        \ and vcGrad (field data functions are refused); each, with the functions\
+        \ it uses substituted, has at most 10,000 operations 250 levels deep, and\
+        \ its evaluation over the field's values is limited in work. Readable by whoever\
+        \ can read the dataset's info. A POST is not cached: the response carries\
+        \ the valuesVersion but no ETag, and conditional headers are ignored."
+      operationId: queryFieldValues
+      parameters:
+      - description: The simulation.
+        explode: false
+        in: path
+        name: simulationId
+        required: true
+        schema:
+          example: "301234567"
+          type: string
+        style: simple
+      - description: "The job's index, from 0: its parameter scan point."
+        explode: false
+        in: path
+        name: jobIndex
+        required: true
+        schema:
+          example: "0"
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FieldValuesQuery'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FieldValues'
+            application/vnd.apache.arrow.stream:
+              schema:
+                format: binary
+                type: string
+          description: The values.
+          headers:
+            Cache-Control:
+              description: "private, no-cache."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem bad-request: the body is not JSON of this shape. Problem\
+            \ validation-failed: an id in the path is not valid (code invalid-id);\
+            \ variable or timeIndex is missing, or a function has no name or expression\
+            \ (code required); subdomain is empty, a function's name is not an identifier\
+            \ or is reserved, its domain is empty or its kind has no field values\
+            \ (code invalid-value); two functions, or a function and the results,\
+            \ have the same name (code duplicate); a function does not parse, calls\
+            \ a function it may not call, uses a name that is neither the results'\
+            \ nor the query's, uses functions in a cycle, or cannot be evaluated on\
+            \ these results (code expression-rejected); more than 50 functions, a\
+            \ body over 64 KB, an expression too large or too deep, or an evaluation\
+            \ over the work limit (code too-many); and, as for getFieldValues, out-of-range,\
+            \ unknown-name (also for a function's domain), wrong-domain, unsupported-variable\
+            \ and not-spatial."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, or no such job index. Problem no-results: the simulation has\
+            \ no results for this job."
+        "406":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: neither JSON nor the Arrow stream is\
+            \ acceptable."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-large: the JSON form would have more values than\
+            \ its limit (ask for application/vnd.apache.arrow.stream, or for one subdomain),\
+            \ or the field more values than one response may carry (export the results\
+            \ instead)."
+        "415":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the body is not application/json."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error, such as stored\
+            \ values that cannot be read."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      - {}
+      summary: "Get the values of one variable at one saved time, with functions of\
+        \ the caller's own"
+      tags:
+      - Simulation data
+      x-content-type: application/json
+      x-accepts: application/json
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info:
     get:
       description: "Returns the metadata of the results of one job of a simulation\
@@ -8231,6 +8400,35 @@ components:
       - valuesVersion
       - variable
       type: object
+    FieldValuesQuery:
+      description: "Asks for the values of one variable at one saved time, where the\
+        \ variable may be one of the functions defined in the body."
+      properties:
+        variable:
+          description: "The variable: a name of the dataset or of a function in functions."
+          example: Ca_total
+          type: string
+        timeIndex:
+          description: "The saved time, an index into the dataset's times, from 0."
+          example: 3
+          format: int32
+          minimum: 0
+          type: integer
+        subdomain:
+          description: Only this subdomain's elements; null (absent) for the whole
+            mesh.
+          example: cyt
+          type: string
+        functions:
+          description: Functions defined for this request (at most 50); absent or
+            empty for none.
+          items:
+            $ref: '#/components/schemas/FunctionDefinition'
+          type: array
+      required:
+      - timeIndex
+      - variable
+      type: object
     FunctionCategory:
       enum:
       - PREDEFINED
@@ -8238,6 +8436,39 @@ components:
       - OUTPUTFUNCTION
       - POSTPROCESSFUNCTION
       type: string
+    FunctionDefinition:
+      description: "A function the client defines for this request only: a name and\
+        \ an expression of the dataset's variables, functions and t, x, y, z, in VCell's\
+        \ infix syntax."
+      properties:
+        name:
+          description: "The function's name: letters, digits and underscores, not\
+            \ starting with a digit; it must not be a name of the dataset or of another\
+            \ function of the request."
+          example: Ca_total
+          type: string
+        expression:
+          description: "The expression, in VCell's infix syntax."
+          example: Ca_cyt + Ca_er
+          type: string
+        domain:
+          description: "The compartment or membrane the function is defined on, as\
+            \ the mesh names it; values outside it are missing. Null (absent) when\
+            \ it is defined everywhere."
+          example: cyt
+          type: string
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/VariableKind'
+          description: "Where the function has values: one value per volume element,\
+            \ membrane element, volume region or membrane region. Null (absent) to\
+            \ let the server infer it from the expression's variables (volume when\
+            \ nothing in the expression tells)."
+          type: string
+      required:
+      - expression
+      - name
+      type: object
     FunctionOrigin:
       description: "Where the function came from: 'predefined' (generated from the\
         \ model's math), 'legacy-user-defined' (a user function of an old VCell version,\

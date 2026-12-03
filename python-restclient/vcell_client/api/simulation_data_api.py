@@ -32,6 +32,7 @@ from typing import Optional
 
 from vcell_client.models.dataset_info import DatasetInfo
 from vcell_client.models.field_values import FieldValues
+from vcell_client.models.field_values_query import FieldValuesQuery
 from vcell_client.models.mesh import Mesh
 from vcell_client.models.mesh_membrane_elements import MeshMembraneElements
 from vcell_client.models.mesh_volume_elements import MeshVolumeElements
@@ -1758,6 +1759,343 @@ class SimulationDataApi:
         return self.api_client.param_serialize(
             method='GET',
             resource_path='/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/volume-elements',
+            path_params=_path_params,
+            query_params=_query_params,
+            header_params=_header_params,
+            body=_body_params,
+            post_params=_form_params,
+            files=_files,
+            auth_settings=_auth_settings,
+            collection_formats=_collection_formats,
+            _host=_host,
+            _request_auth=_request_auth
+        )
+
+
+
+
+    @validate_call
+    def query_field_values(
+        self,
+        simulation_id: Annotated[StrictStr, Field(description="The simulation.")],
+        job_index: Annotated[StrictStr, Field(description="The job's index, from 0: its parameter scan point.")],
+        field_values_query: FieldValuesQuery,
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)],
+                Annotated[StrictFloat, Field(gt=0)]
+            ]
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> FieldValues:
+        """Get the values of one variable at one saved time, with functions of the caller's own
+
+        Returns what getFieldValues returns, for a variable that may also be one of the functions the body defines: expressions of the dataset's variables, its stored functions, t, x, y, z and each other, in VCell's infix syntax, evaluated on the server as the desktop's own output functions are. Each function may give the compartment or membrane it is defined on (values outside it are missing) and its kind (one value per volume element, membrane element, volume region or membrane region; inferred from its variables when absent). At most 50 functions in a body of at most 64 KB; an expression calls only the built-in math functions and vcRegionVolume, vcRegionArea, normalX, normalY and vcGrad (field data functions are refused); each, with the functions it uses substituted, has at most 10,000 operations 250 levels deep, and its evaluation over the field's values is limited in work. Readable by whoever can read the dataset's info. A POST is not cached: the response carries the valuesVersion but no ETag, and conditional headers are ignored.
+
+        :param simulation_id: The simulation. (required)
+        :type simulation_id: str
+        :param job_index: The job's index, from 0: its parameter scan point. (required)
+        :type job_index: str
+        :param field_values_query: (required)
+        :type field_values_query: FieldValuesQuery
+        :param _request_timeout: timeout setting for this request. If one
+                                 number provided, it will be total request
+                                 timeout. It can also be a pair (tuple) of
+                                 (connection, read) timeouts.
+        :type _request_timeout: int, tuple(int, int), optional
+        :param _request_auth: set to override the auth_settings for an a single
+                              request; this effectively ignores the
+                              authentication in the spec for a single request.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: set to override the headers for a single
+                         request; this effectively ignores the headers
+                         in the spec for a single request.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """ # noqa: E501
+
+        _param = self._query_field_values_serialize(
+            simulation_id=simulation_id,
+            job_index=job_index,
+            field_values_query=field_values_query,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            '200': "FieldValues",
+            '400': "Problem",
+            '401': "Problem",
+            '403': "Problem",
+            '404': "Problem",
+            '406': "Problem",
+            '413': "Problem",
+            '415': "Problem",
+            '426': "Problem",
+            '500': "Problem",
+            '503': "Problem"
+            
+        }
+        response_data = self.api_client.call_api(
+            *_param,
+            _request_timeout=_request_timeout
+        )
+        response_data.read()
+        return self.api_client.response_deserialize(
+            response_data=response_data,
+            response_types_map=_response_types_map,
+        ).data
+
+
+    @validate_call
+    def query_field_values_with_http_info(
+        self,
+        simulation_id: Annotated[StrictStr, Field(description="The simulation.")],
+        job_index: Annotated[StrictStr, Field(description="The job's index, from 0: its parameter scan point.")],
+        field_values_query: FieldValuesQuery,
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)],
+                Annotated[StrictFloat, Field(gt=0)]
+            ]
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> ApiResponse[FieldValues]:
+        """Get the values of one variable at one saved time, with functions of the caller's own
+
+        Returns what getFieldValues returns, for a variable that may also be one of the functions the body defines: expressions of the dataset's variables, its stored functions, t, x, y, z and each other, in VCell's infix syntax, evaluated on the server as the desktop's own output functions are. Each function may give the compartment or membrane it is defined on (values outside it are missing) and its kind (one value per volume element, membrane element, volume region or membrane region; inferred from its variables when absent). At most 50 functions in a body of at most 64 KB; an expression calls only the built-in math functions and vcRegionVolume, vcRegionArea, normalX, normalY and vcGrad (field data functions are refused); each, with the functions it uses substituted, has at most 10,000 operations 250 levels deep, and its evaluation over the field's values is limited in work. Readable by whoever can read the dataset's info. A POST is not cached: the response carries the valuesVersion but no ETag, and conditional headers are ignored.
+
+        :param simulation_id: The simulation. (required)
+        :type simulation_id: str
+        :param job_index: The job's index, from 0: its parameter scan point. (required)
+        :type job_index: str
+        :param field_values_query: (required)
+        :type field_values_query: FieldValuesQuery
+        :param _request_timeout: timeout setting for this request. If one
+                                 number provided, it will be total request
+                                 timeout. It can also be a pair (tuple) of
+                                 (connection, read) timeouts.
+        :type _request_timeout: int, tuple(int, int), optional
+        :param _request_auth: set to override the auth_settings for an a single
+                              request; this effectively ignores the
+                              authentication in the spec for a single request.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: set to override the headers for a single
+                         request; this effectively ignores the headers
+                         in the spec for a single request.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """ # noqa: E501
+
+        _param = self._query_field_values_serialize(
+            simulation_id=simulation_id,
+            job_index=job_index,
+            field_values_query=field_values_query,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            '200': "FieldValues",
+            '400': "Problem",
+            '401': "Problem",
+            '403': "Problem",
+            '404': "Problem",
+            '406': "Problem",
+            '413': "Problem",
+            '415': "Problem",
+            '426': "Problem",
+            '500': "Problem",
+            '503': "Problem"
+            
+        }
+        response_data = self.api_client.call_api(
+            *_param,
+            _request_timeout=_request_timeout
+        )
+        response_data.read()
+        return self.api_client.response_deserialize(
+            response_data=response_data,
+            response_types_map=_response_types_map,
+        )
+
+
+    @validate_call
+    def query_field_values_without_preload_content(
+        self,
+        simulation_id: Annotated[StrictStr, Field(description="The simulation.")],
+        job_index: Annotated[StrictStr, Field(description="The job's index, from 0: its parameter scan point.")],
+        field_values_query: FieldValuesQuery,
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)],
+                Annotated[StrictFloat, Field(gt=0)]
+            ]
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> RESTResponseType:
+        """Get the values of one variable at one saved time, with functions of the caller's own
+
+        Returns what getFieldValues returns, for a variable that may also be one of the functions the body defines: expressions of the dataset's variables, its stored functions, t, x, y, z and each other, in VCell's infix syntax, evaluated on the server as the desktop's own output functions are. Each function may give the compartment or membrane it is defined on (values outside it are missing) and its kind (one value per volume element, membrane element, volume region or membrane region; inferred from its variables when absent). At most 50 functions in a body of at most 64 KB; an expression calls only the built-in math functions and vcRegionVolume, vcRegionArea, normalX, normalY and vcGrad (field data functions are refused); each, with the functions it uses substituted, has at most 10,000 operations 250 levels deep, and its evaluation over the field's values is limited in work. Readable by whoever can read the dataset's info. A POST is not cached: the response carries the valuesVersion but no ETag, and conditional headers are ignored.
+
+        :param simulation_id: The simulation. (required)
+        :type simulation_id: str
+        :param job_index: The job's index, from 0: its parameter scan point. (required)
+        :type job_index: str
+        :param field_values_query: (required)
+        :type field_values_query: FieldValuesQuery
+        :param _request_timeout: timeout setting for this request. If one
+                                 number provided, it will be total request
+                                 timeout. It can also be a pair (tuple) of
+                                 (connection, read) timeouts.
+        :type _request_timeout: int, tuple(int, int), optional
+        :param _request_auth: set to override the auth_settings for an a single
+                              request; this effectively ignores the
+                              authentication in the spec for a single request.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: set to override the headers for a single
+                         request; this effectively ignores the headers
+                         in the spec for a single request.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """ # noqa: E501
+
+        _param = self._query_field_values_serialize(
+            simulation_id=simulation_id,
+            job_index=job_index,
+            field_values_query=field_values_query,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            '200': "FieldValues",
+            '400': "Problem",
+            '401': "Problem",
+            '403': "Problem",
+            '404': "Problem",
+            '406': "Problem",
+            '413': "Problem",
+            '415': "Problem",
+            '426': "Problem",
+            '500': "Problem",
+            '503': "Problem"
+            
+        }
+        response_data = self.api_client.call_api(
+            *_param,
+            _request_timeout=_request_timeout
+        )
+        return response_data.response
+
+
+    def _query_field_values_serialize(
+        self,
+        simulation_id,
+        job_index,
+        field_values_query,
+        _request_auth,
+        _content_type,
+        _headers,
+        _host_index,
+    ) -> Tuple:
+
+        _host = None
+
+        _collection_formats: Dict[str, str] = {
+            
+        }
+
+        _path_params: Dict[str, str] = {}
+        _query_params: List[Tuple[str, str]] = []
+        _header_params: Dict[str, Optional[str]] = _headers or {}
+        _form_params: List[Tuple[str, str]] = []
+        _files: Dict[str, str] = {}
+        _body_params: Optional[bytes] = None
+
+        # process the path parameters
+        if simulation_id is not None:
+            _path_params['simulationId'] = simulation_id
+        if job_index is not None:
+            _path_params['jobIndex'] = job_index
+        # process the query parameters
+        # process the header parameters
+        # process the form parameters
+        # process the body parameter
+        if field_values_query is not None:
+            _body_params = field_values_query
+
+
+        # set the HTTP header `Accept`
+        _header_params['Accept'] = self.api_client.select_header_accept(
+            [
+                'application/json', 
+                'application/vnd.apache.arrow.stream', 
+                'application/problem+json'
+            ]
+        )
+
+        # set the HTTP header `Content-Type`
+        if _content_type:
+            _header_params['Content-Type'] = _content_type
+        else:
+            _default_content_type = (
+                self.api_client.select_header_content_type(
+                    [
+                        'application/json'
+                    ]
+                )
+            )
+            if _default_content_type is not None:
+                _header_params['Content-Type'] = _default_content_type
+
+        # authentication setting
+        _auth_settings: List[str] = [
+            'openId'
+        ]
+
+        return self.api_client.param_serialize(
+            method='POST',
+            resource_path='/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values/query',
             path_params=_path_params,
             query_params=_query_params,
             header_params=_header_params,

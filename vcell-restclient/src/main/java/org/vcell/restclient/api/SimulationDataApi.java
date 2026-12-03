@@ -582,4 +582,95 @@ public class SimulationDataApi {
     }
     return localVarRequestBuilder;
   }
+  /**
+   * Get the values of one variable at one saved time, with functions of the caller&#39;s own
+   * Returns what getFieldValues returns, for a variable that may also be one of the functions the body defines: expressions of the dataset&#39;s variables, its stored functions, t, x, y, z and each other, in VCell&#39;s infix syntax, evaluated on the server as the desktop&#39;s own output functions are. Each function may give the compartment or membrane it is defined on (values outside it are missing) and its kind (one value per volume element, membrane element, volume region or membrane region; inferred from its variables when absent). At most 50 functions in a body of at most 64 KB; an expression calls only the built-in math functions and vcRegionVolume, vcRegionArea, normalX, normalY and vcGrad (field data functions are refused); each, with the functions it uses substituted, has at most 10,000 operations 250 levels deep, and its evaluation over the field&#39;s values is limited in work. Readable by whoever can read the dataset&#39;s info. A POST is not cached: the response carries the valuesVersion but no ETag, and conditional headers are ignored.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param orgVcellApiDtoDataFieldValuesQuery  (required)
+   * @return org.vcell.api.dto.data.FieldValues
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.FieldValues queryFieldValues(String simulationId, String jobIndex, org.vcell.api.dto.data.FieldValuesQuery orgVcellApiDtoDataFieldValuesQuery) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.FieldValues> localVarResponse = queryFieldValuesWithHttpInfo(simulationId, jobIndex, orgVcellApiDtoDataFieldValuesQuery);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get the values of one variable at one saved time, with functions of the caller&#39;s own
+   * Returns what getFieldValues returns, for a variable that may also be one of the functions the body defines: expressions of the dataset&#39;s variables, its stored functions, t, x, y, z and each other, in VCell&#39;s infix syntax, evaluated on the server as the desktop&#39;s own output functions are. Each function may give the compartment or membrane it is defined on (values outside it are missing) and its kind (one value per volume element, membrane element, volume region or membrane region; inferred from its variables when absent). At most 50 functions in a body of at most 64 KB; an expression calls only the built-in math functions and vcRegionVolume, vcRegionArea, normalX, normalY and vcGrad (field data functions are refused); each, with the functions it uses substituted, has at most 10,000 operations 250 levels deep, and its evaluation over the field&#39;s values is limited in work. Readable by whoever can read the dataset&#39;s info. A POST is not cached: the response carries the valuesVersion but no ETag, and conditional headers are ignored.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param orgVcellApiDtoDataFieldValuesQuery  (required)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.FieldValues&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.FieldValues> queryFieldValuesWithHttpInfo(String simulationId, String jobIndex, org.vcell.api.dto.data.FieldValuesQuery orgVcellApiDtoDataFieldValuesQuery) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = queryFieldValuesRequestBuilder(simulationId, jobIndex, orgVcellApiDtoDataFieldValuesQuery);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("queryFieldValues", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.FieldValues>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.FieldValues>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder queryFieldValuesRequestBuilder(String simulationId, String jobIndex, org.vcell.api.dto.data.FieldValuesQuery orgVcellApiDtoDataFieldValuesQuery) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling queryFieldValues");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling queryFieldValues");
+    }
+    // verify the required parameter 'orgVcellApiDtoDataFieldValuesQuery' is set
+    if (orgVcellApiDtoDataFieldValuesQuery == null) {
+      throw new ApiException(400, "Missing the required parameter 'orgVcellApiDtoDataFieldValuesQuery' when calling queryFieldValues");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values/query"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    localVarRequestBuilder.header("Content-Type", "application/json");
+    localVarRequestBuilder.header("Accept", "application/json, application/vnd.apache.arrow.stream, application/problem+json");
+
+    try {
+      byte[] localVarPostBody = memberVarObjectMapper.writeValueAsBytes(orgVcellApiDtoDataFieldValuesQuery);
+      localVarRequestBuilder.method("POST", HttpRequest.BodyPublishers.ofByteArray(localVarPostBody));
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
 }

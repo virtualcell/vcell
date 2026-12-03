@@ -15,6 +15,7 @@ import { Observable }                                        from 'rxjs';
 
 import { DatasetInfo } from '../model/models';
 import { FieldValues } from '../model/models';
+import { FieldValuesQuery } from '../model/models';
 import { Mesh } from '../model/models';
 import { MeshMembraneElements } from '../model/models';
 import { MeshVolumeElements } from '../model/models';
@@ -80,5 +81,14 @@ export interface SimulationDataServiceInterface {
      * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the table has not changed since.
      */
     getMeshVolumeElements(simulationId: string, jobIndex: string, meshId: string, ifNoneMatch?: string, extraHttpRequestParams?: any): Observable<MeshVolumeElements>;
+
+    /**
+     * Get the values of one variable at one saved time, with functions of the caller\&#39;s own
+     * Returns what getFieldValues returns, for a variable that may also be one of the functions the body defines: expressions of the dataset\&#39;s variables, its stored functions, t, x, y, z and each other, in VCell\&#39;s infix syntax, evaluated on the server as the desktop\&#39;s own output functions are. Each function may give the compartment or membrane it is defined on (values outside it are missing) and its kind (one value per volume element, membrane element, volume region or membrane region; inferred from its variables when absent). At most 50 functions in a body of at most 64 KB; an expression calls only the built-in math functions and vcRegionVolume, vcRegionArea, normalX, normalY and vcGrad (field data functions are refused); each, with the functions it uses substituted, has at most 10,000 operations 250 levels deep, and its evaluation over the field\&#39;s values is limited in work. Readable by whoever can read the dataset\&#39;s info. A POST is not cached: the response carries the valuesVersion but no ETag, and conditional headers are ignored.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param fieldValuesQuery 
+     */
+    queryFieldValues(simulationId: string, jobIndex: string, fieldValuesQuery: FieldValuesQuery, extraHttpRequestParams?: any): Observable<FieldValues>;
 
 }
