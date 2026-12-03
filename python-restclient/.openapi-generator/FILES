@@ -177,8 +177,6 @@ docs/VersionInfo.md
 docs/VersionRep.md
 docs/VolumeRegion.md
 test/__init__.py
-test/test_field_values_query.py
-test/test_function_definition.py
 tox.ini
 vcell_client/__init__.py
 vcell_client/api/__init__.py

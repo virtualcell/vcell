@@ -3787,6 +3787,13 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem about:blank: neither JSON nor the Arrow stream is\
             \ acceptable."
+        "411":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
         "413":
           content:
             application/problem+json:

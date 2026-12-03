@@ -977,6 +977,7 @@ public class Example {
 | **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
 | **404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job. |  -  |
 | **406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+| **411** | Problem about:blank: the request has no Content-Length (a chunked body); send the body with its length. |  -  |
 | **413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream, or for one subdomain), or the field more values than one response may carry (export the results instead). |  -  |
 | **415** | Problem about:blank: the body is not application/json. |  -  |
 | **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
@@ -1064,6 +1065,7 @@ ApiResponse<[**org.vcell.api.dto.data.FieldValues**](org.vcell.api.dto.data.Fiel
 | **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
 | **404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job. |  -  |
 | **406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+| **411** | Problem about:blank: the request has no Content-Length (a chunked body); send the body with its length. |  -  |
 | **413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream, or for one subdomain), or the field more values than one response may carry (export the results instead). |  -  |
 | **415** | Problem about:blank: the body is not application/json. |  -  |
 | **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |

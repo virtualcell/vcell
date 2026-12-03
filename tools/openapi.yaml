@@ -3587,6 +3587,13 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        "411":
+          description: "Problem about:blank: the request has no Content-Length (a\
+            \ chunked body); send the body with its length."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         "413":
           description: "Problem too-large: the JSON form would have more values than\
             \ its limit (ask for application/vnd.apache.arrow.stream, or for one subdomain),\
