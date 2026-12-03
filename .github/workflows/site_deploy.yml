@@ -413,8 +413,9 @@ jobs:
           .github/workflows/site_deploy.yml*) : ;;
           *) echo "run $INSTALLERS_RUN_ID is not a CD-sites run (workflow: $WORKFLOW)"; exit 1 ;;
         esac
+        # "Deploy to site" is the same job in runs made before installers were split out
         DEPLOYED=$(gh api "repos/${{ github.repository }}/actions/runs/$INSTALLERS_RUN_ID/jobs?per_page=100" \
-          -q '.jobs[] | select(.name=="Deploy server to site") | .conclusion')
+          -q '.jobs[] | select(.name=="Deploy server to site" or .name=="Deploy to site") | .conclusion')
         echo "run $INSTALLERS_RUN_ID 'Deploy server to site': ${DEPLOYED:-absent}"
         [ "$DEPLOYED" = "success" ] || { echo "that run did not roll its server out; not publishing its installers"; exit 1; }
     - name: retrieve that run's variables
