@@ -474,9 +474,9 @@ public synchronized SymbolTableEntry getEntry(String identifier) {
 		String realvar = identifier.substring(0, index);
 		DataSetIdentifier dsi = getDataSetIdentifier(realvar);
 		if (dsi != null) {
-			DataSetIdentifier adsi = new DataSetIdentifier(identifier, dsi.getVariableType(), dsi.getDomain(), dsi.isFunction());
-			dataSetIdentifierList.addElement(adsi);
-			return adsi;
+			// not added to the dataset's identifier list: it would then be listed as a variable of the results (D1, and
+			// /api/v2 info) for every later caller, and reading it as one fails (field-values step 7's review)
+			return new DataSetIdentifier(identifier, dsi.getVariableType(), dsi.getDomain(), dsi.isFunction());
 		}
 	}
 	return null;

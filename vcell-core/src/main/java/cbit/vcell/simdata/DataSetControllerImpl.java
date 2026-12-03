@@ -899,19 +899,34 @@ private VolumeIndexNearFar interpolateFindNearFarIndex(CartesianMesh mesh,int me
 	return new VolumeIndexNearFar(volIndexNear,volIndexFar);
 }
 
+private SimDataBlock evaluateFunction(OutputContext outputContext, final VCDataIdentifier vcdID, VCData simData,
+		AnnotatedFunction function, double time) throws ExpressionException, DataAccessException, IOException, MathException {
+	try (FunctionEvaluationProbe.Frame frame = new FunctionEvaluationProbe.Frame()) {
+		return evaluateFunction(outputContext, vcdID, simData, function, time, frame);
+	}
+}
+
 private SimDataBlock evaluateFunction(
 		OutputContext outputContext,
 	final VCDataIdentifier vcdID, 
 	VCData simData, 
 	AnnotatedFunction function, 
-	double time)
+	double time,
+	FunctionEvaluationProbe.Frame frame)
 	throws ExpressionException, DataAccessException, IOException, MathException {
 
 	Expression exp = new Expression(function.getExpression());
 	exp = SolverUtilities.substituteSizeAndNormalFunctions(exp, function.getFunctionType().getVariableDomain());
 	// private copies of the identifiers: the loop below numbers them (setIndex), and the dataset's own are shared by
-	// every concurrent evaluation (PrivateDataSetIdentifiers)
-	exp.bindExpression(FunctionEvaluationTestModes.sharedIdentifierBindings ? simData : new PrivateDataSetIdentifiers(simData));
+	// every concurrent evaluation (PrivateDataSetIdentifiers). Bound under the dataset's lock, so every name resolves
+	// against one state of its identifier list, which another output context's lookup rebuilds (field-values step 7)
+	if (FunctionEvaluationTestModes.sharedIdentifierBindings) {
+		exp.bindExpression(simData);
+	} else {
+		synchronized (simData) {
+			exp.bindExpression(new PrivateDataSetIdentifiers(simData));
+		}
+	}
 	exp = fieldFunctionSubstitution(outputContext, vcdID, exp);
 	
 	//
@@ -956,6 +971,7 @@ private SimDataBlock evaluateFunction(
 			if (dsi.getName().endsWith(OutsideVariable.OUTSIDE_VARIABLE_SUFFIX) || dsi.getName().endsWith(InsideVariable.INSIDE_VARIABLE_SUFFIX)){
 				String volVarName = dsi.getName().substring(0,dsi.getName().lastIndexOf("_"));
 				SimDataBlock simDataBlock = getSimDataBlock(outputContext,vcdID, volVarName, time);
+				frame.hold(8L * simDataBlock.getData().length);
 				lastModified = simDataBlock.getPDEDataInfo().getTimeStamp();
 				//
 				// if inside/outside volume element dependent, then can only be a membrane type 
@@ -973,6 +989,7 @@ private SimDataBlock evaluateFunction(
 				dataSetList.addElement(simDataBlock);
 			}else{	
 				SimDataBlock simDataBlock = getSimDataBlock(outputContext,vcdID, dsi.getName(), time);
+				frame.hold(8L * simDataBlock.getData().length);
 				if (variableType==null || simDataBlock.getVariableType().isExpansionOf(variableType)) {
 					lastModified = simDataBlock.getPDEDataInfo().getTimeStamp();
 					computedDataLength = simDataBlock.getData().length;
@@ -1060,6 +1077,7 @@ private SimDataBlock evaluateFunction(
 	}
 	double args[] = new double[varIndex+(isGrad?12*varIndex:0)];
 	double data[] = new double[dataLength];
+	frame.hold(8L * dataLength);
 	args[0] = time; // time
 	args[1] = 0.0; // x
 	args[2] = 0.0; // y
