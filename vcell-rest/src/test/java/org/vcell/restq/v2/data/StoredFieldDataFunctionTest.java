@@ -348,6 +348,55 @@ public class StoredFieldDataFunctionTest {
         assertReservationsReleased();
     }
 
+    // ------------------------------------------------------------------ the desktop's facade (field values step 9)
+
+    /**
+     * The desktop's results facade (vcell-apiclient {@code SimulationDataV2Facade}, #2428) over this server: D1 and D3
+     * list {@value #FUNCTION}, and D15 of it at every saved time (over #7) is RPC's block (values inside its domain,
+     * variable type, name, time), with no RPC call. A desktop function using it goes over #8, which refuses field data
+     * functions of the results (step 7, §2.6: {@code expression-rejected}); the facade reports that, as a
+     * {@code DataAccessException}, without RPC, where RPC evaluates it.
+     */
+    @Test
+    public void theDesktopFacadeReadsItAsRpcDoes() throws Exception {
+        KeyValue sim = bobsSimulation();
+        org.vcell.restclient.ApiClient bob = TestEndpointUtils.createAuthenticatedAPIClient(keycloakClient, testPort, TestOIDCUsers.bob);
+        TestEndpointUtils.mapApiClientToNagios(bob);
+        DataServerImpl rpc = rpc();
+        DesktopDataFacadeEquivalenceTest.RecordingRpc legacy = new DesktopDataFacadeEquivalenceTest.RecordingRpc(rpc, storage.fixtureId);
+        org.vcell.api.messaging.SimulationDataV2Facade facade = new org.vcell.api.messaging.SimulationDataV2Facade(legacy,
+                org.vcell.api.messaging.SimulationDataClient.over(timeout -> bob, true));
+        cbit.vcell.solver.VCSimulationDataIdentifier id = new cbit.vcell.solver.VCSimulationDataIdentifier(
+                new cbit.vcell.solver.VCSimulationIdentifier(sim, NAGIOS), 0);
+
+        assertTrue(java.util.Arrays.stream(facade.getDataIdentifiers(NONE, id)).anyMatch(d -> d.getName().equals(FUNCTION)), "D1");
+        assertEquals(DesktopDataFacadeEquivalenceTest.describeFunctions(rpc.getFunctions(NONE, OWNER, storage.fixtureId)),
+                DesktopDataFacadeEquivalenceTest.describeFunctions(facade.getFunctions(NONE, id)), "D3");
+
+        DatasetInfo info = info(sim);
+        DatasetVariable fn = info.variables().stream().filter(v -> v.name().equals(FUNCTION)).findFirst().orElseThrow();
+        BitSet outside = FieldValuesMapper.outsideDomain(storage.real.mesh(storage.fixtureId), fn.kind(), fn.domain());
+        double[] times = facade.getDataSetTimes(id);
+        for (int ti = 0; ti < times.length; ti++) {
+            String what = FUNCTION + " at time index " + ti;
+            cbit.vcell.simdata.SimDataBlock expected = rpc.getSimDataBlock(NONE, OWNER, storage.fixtureId, FUNCTION, times[ti]);
+            cbit.vcell.simdata.SimDataBlock got = facade.getSimDataBlock(NONE, id, FUNCTION, times[ti]);
+            assertEquals(null, FieldValuesResourceTest.difference(expected.getData(), got.getData(), outside), what);
+            assertEquals(expected.getVariableType(), got.getVariableType(), what + ": variable type");
+            assertEquals(expected.getPDEDataInfo().getVarName(), got.getPDEDataInfo().getVarName(), what + ": name");
+            assertEquals(expected.getPDEDataInfo().getSimTime(), got.getPDEDataInfo().getSimTime(), what + ": time");
+        }
+        // a desktop function of it: RPC evaluates it; v2 refuses it (step 7's default), reported without RPC
+        OutputContext context = new OutputContext(new AnnotatedFunction[]{FieldValuesQueryResourceTest.outputFunction(
+                "twice", FUNCTION + " * 2", fn.domain(), fn.kind())});
+        rpc.getSimDataBlock(context, OWNER, storage.fixtureId, "twice", times[1]);
+        org.vcell.util.DataAccessException refused = org.junit.jupiter.api.Assertions.assertThrows(
+                org.vcell.util.DataAccessException.class, () -> facade.getSimDataBlock(context, id, "twice", times[1]));
+        assertTrue(refused.getMessage().contains("expression-rejected"), refused.getMessage());
+        assertEquals(List.of(), legacy.calls, "no RPC call");
+        assertReservationsReleased();
+    }
+
     // ------------------------------------------------------------------ negative control
 
     /**
