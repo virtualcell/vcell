@@ -224,8 +224,8 @@ final class JobEventWriter {
 	 *   there is an execution status);</li>
 	 *   <li>{@code computeHost}: lowercased; null with no execution status.</li>
 	 * </ul>
-	 * A given date is written as {@code TO_DATE('dd-MMM-yyyy HH:mm:ss')}, and {@code current_timestamp} lands in an
-	 * Oracle {@code DATE}, so every date is in whole seconds. "Now" is this JVM's clock (every pod runs in
+	 * A given date is bound cut to whole seconds ({@code SimulationJobTable.boundDate}, #2310), and
+	 * {@code current_timestamp} lands in an Oracle {@code DATE}, so every date is in whole seconds. "Now" is this JVM's clock (every pod runs in
 	 * America/New_York, the session zone of the database's {@code current_timestamp}, #2335), within a moment of
 	 * the database's own.
 	 */

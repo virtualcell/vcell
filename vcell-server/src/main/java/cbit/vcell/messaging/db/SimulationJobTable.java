@@ -11,6 +11,8 @@
 package cbit.vcell.messaging.db;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.util.List;
 
 import org.vcell.util.TokenMangler;
 import org.vcell.util.document.KeyValue;
@@ -22,7 +24,6 @@ import cbit.sql.Table;
 import cbit.vcell.modeldb.DatabaseConstants;
 import cbit.vcell.modeldb.SimulationTable;
 import cbit.vcell.modeldb.UserTable;
-import cbit.vcell.modeldb.VersionTable;
 import cbit.vcell.server.HtcJobID;
 import cbit.vcell.server.HtcJobID.BatchSystemType;
 import cbit.vcell.server.SimulationExecutionStatusPersistent;
@@ -168,12 +169,27 @@ public SimulationJobStatusPersistent getSimulationJobStatus(ResultSet rset) thro
 
 
 /**
- * This method was created in VisualAge.
- * @return java.lang.String
- * @param key KeyValue
- * @param modelName java.lang.String
+ * A date the status gives, as a bind value (#2310). The {@code TO_DATE('dd-MMM-yyyy HH:mm:ss')} literal this replaces
+ * kept the time of day on Oracle but not on PostgreSQL, whose {@code to_date} returns a date. The value is the same
+ * instant cut to whole seconds, as the literal was (and as an Oracle {@code DATE} holds), and the driver writes it in
+ * this JVM's zone, the zone the literal was formatted in: Oracle stores the same wall-clock time as before.
  */
-public String getSQLUpdateList(SimulationJobStatusPersistent simulationJobStatus){
+static Timestamp boundDate(java.util.Date date) {
+	return new Timestamp(Math.floorDiv(date.getTime(), 1000L) * 1000L);
+}
+
+private static String bind(java.util.Date date, List<Object> bindValues) {
+	bindValues.add(boundDate(date));
+	return "?";
+}
+
+
+/**
+ * The SET list of a job-status update. Each date the status gives is a {@code ?} whose value is appended to
+ * {@code bindValues} (a {@link Timestamp}, see {@link #boundDate}); dates the database supplies stay
+ * {@code current_timestamp}.
+ */
+public String getSQLUpdateList(SimulationJobStatusPersistent simulationJobStatus, List<Object> bindValues){
 
 	StringBuffer buffer = new StringBuffer();
 
@@ -183,7 +199,7 @@ public String getSQLUpdateList(SimulationJobStatusPersistent simulationJobStatus
 	//simRef
 	buffer.append(simRef + "=" + simulationJobStatus.getVCSimulationIdentifier().getSimulationKey() + ",");
 	//submiteDate
-	buffer.append(submitDate + "=" + (simulationJobStatus.getSubmitDate() == null ? "current_timestamp," : VersionTable.formatDateToOracle(simulationJobStatus.getSubmitDate()) + ","));
+	buffer.append(submitDate + "=" + (simulationJobStatus.getSubmitDate() == null ? "current_timestamp," : bind(simulationJobStatus.getSubmitDate(), bindValues) + ","));
 	//taskID
 	buffer.append(taskID + "=" + simulationJobStatus.getTaskID() + ",");
 	//schedulerStatus
@@ -199,7 +215,7 @@ public String getSQLUpdateList(SimulationJobStatusPersistent simulationJobStatus
 	//queueDate
 	buffer.append(queueDate + "=");
 	if (simQueueEntryStatus != null && simQueueEntryStatus.getQueueDate() != null){
-		buffer.append(VersionTable.formatDateToOracle(simQueueEntryStatus.getQueueDate()) + ",");
+		buffer.append(bind(simQueueEntryStatus.getQueueDate(), bindValues) + ",");
 	} else {
 		if (simulationJobStatus.getSchedulerStatus().inQueue()) {
 			buffer.append("current_timestamp,");
@@ -234,7 +250,7 @@ public String getSQLUpdateList(SimulationJobStatusPersistent simulationJobStatus
 	//startDate
 	buffer.append(startDate + "=");
 	if (simExecutionStatus != null && simExecutionStatus.getStartDate() != null){
-		buffer.append(VersionTable.formatDateToOracle(simExecutionStatus.getStartDate()) + ",");
+		buffer.append(bind(simExecutionStatus.getStartDate(), bindValues) + ",");
 	} else {	
 		if (simulationJobStatus.getSchedulerStatus().isWaiting()) {	
 			buffer.append("null,");
@@ -255,7 +271,7 @@ public String getSQLUpdateList(SimulationJobStatusPersistent simulationJobStatus
 	//endDate
 	buffer.append(endDate + "=");
 	if (simExecutionStatus != null && simExecutionStatus.getEndDate() != null){
-		buffer.append(VersionTable.formatDateToOracle(simExecutionStatus.getEndDate()) + ",");
+		buffer.append(bind(simExecutionStatus.getEndDate(), bindValues) + ",");
 	} else {
 		if (simulationJobStatus.getSchedulerStatus().isDone()) {
 			buffer.append("current_timestamp,");
@@ -296,12 +312,11 @@ public String getSQLUpdateList(SimulationJobStatusPersistent simulationJobStatus
 
 
 /**
- * This method was created in VisualAge.
- * @return java.lang.String
- * @param key KeyValue
- * @param modelName java.lang.String
+ * The VALUES list of a job-status insert. Each date the status gives is a {@code ?} whose value is appended to
+ * {@code bindValues} (a {@link Timestamp}, see {@link #boundDate}); dates the database supplies stay
+ * {@code current_timestamp}.
  */
-public String getSQLValueList(KeyValue key, SimulationJobStatusPersistent simulationJobStatus) {
+public String getSQLValueList(KeyValue key, SimulationJobStatusPersistent simulationJobStatus, List<Object> bindValues) {
 
 	StringBuffer buffer = new StringBuffer();
 	
@@ -313,7 +328,7 @@ public String getSQLValueList(KeyValue key, SimulationJobStatusPersistent simula
 	if (simulationJobStatus.getSubmitDate() == null) {
 		buffer.append("current_timestamp,");
 	} else {
-		buffer.append(VersionTable.formatDateToOracle(simulationJobStatus.getSubmitDate()) + ",");
+		buffer.append(bind(simulationJobStatus.getSubmitDate(), bindValues) + ",");
 	}
 		
 	//taskID
@@ -331,7 +346,7 @@ public String getSQLValueList(KeyValue key, SimulationJobStatusPersistent simula
 		buffer.append("current_timestamp,");
 	} else {		
 		if (simQueueEntryStatus != null && simQueueEntryStatus.getQueueDate() != null) {
-			buffer.append(VersionTable.formatDateToOracle(simQueueEntryStatus.getQueueDate()) + ",");
+			buffer.append(bind(simQueueEntryStatus.getQueueDate(), bindValues) + ",");
 		} else {
 			buffer.append("null,");
 		}
@@ -353,7 +368,7 @@ public String getSQLValueList(KeyValue key, SimulationJobStatusPersistent simula
 	} else {
 		//startDate
 		if (simExecutionStatus.getStartDate() != null) {
-			buffer.append(VersionTable.formatDateToOracle(simExecutionStatus.getStartDate()) + ",");
+			buffer.append(bind(simExecutionStatus.getStartDate(), bindValues) + ",");
 		} else {
 			if (simulationJobStatus.getSchedulerStatus() == SchedulerStatus.COMPLETED) {
 				buffer.append("current_timestamp,");
@@ -371,7 +386,7 @@ public String getSQLValueList(KeyValue key, SimulationJobStatusPersistent simula
 		buffer.append("current_timestamp,");
 		//endDate
 		if (simExecutionStatus.getEndDate() != null) {
-			buffer.append(VersionTable.formatDateToOracle(simExecutionStatus.getEndDate()) + ",");
+			buffer.append(bind(simExecutionStatus.getEndDate(), bindValues) + ",");
 		} else {
 			if (simulationJobStatus.getSchedulerStatus().isDone()) {
 				buffer.append("current_timestamp,");
