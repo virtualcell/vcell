@@ -596,7 +596,8 @@ Design of the second and third groups (field values and the mesh; D-6's format a
 _Status 2026-12-01:_ steps 1 (#2343), 2 (#2344), 3 (#2315), 4 (#2342), 5 (#2345) and 6 (#2352: the dataset-info
 endpoint) built; step 6's dev counts (design §6.4) were recorded 2026-12-01.
 Field values and mesh: steps 1 (#2374; dev counts not yet run), 2 (#2379), 3 (#2380), 4 (#2386) built; step 5
-(#2407: the mesh endpoints and `info`'s spatial fields, `data.mesh`) built.
+(#2407: the mesh endpoints and `info`'s spatial fields, `data.mesh`) built; step 6 (#2415: the field values
+endpoint, `data.field-values`, and the spec's `Float64`/`Float64OrNull` schemas, style §2.3) built.
 
 _Decided 2026-12-03 (lead architect):_
 
