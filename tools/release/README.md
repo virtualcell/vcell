@@ -53,6 +53,11 @@ out until the server caught up. CD-sites therefore runs twice per release:
 
 `server_only=true` still rolls the server alone.
 
+Raising a site's minimum client version (`VCELL_CLIENT_MINIMUM_VERSION`) is not part of these
+scripts and comes last: a separate vcell-fluxcd change, made only after the installers are
+published and verified downloadable, never in the same change as the server rollout
+(`docs/RELEASING.md`, "Raising the minimum").
+
 ## Why the gates are strict
 
 Every rule below is a real failure, not a hypothetical:

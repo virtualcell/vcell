@@ -102,6 +102,14 @@ tools/release/publish-installers.sh <version> <site> <cd-run-id> # step 6 alone
    `--dry-run` (`publish_dry_run=true`) to run every check without copying.
    If step 5 fails, do not publish: fix the rollout first (the installers
    stay available for 7 days, after that rerun step 4).
+   Then check the installer links on `webstart/<Site>` actually download.
+
+   **Raising the minimum client version** (`VCELL_CLIENT_MINIMUM_VERSION` in
+   vcell-fluxcd `kustomize/config/<site>/rest.env`), when the release needs it:
+   only in a **separate** vcell-fluxcd change, after step 6's installers are
+   published and verified downloadable. Never in the same change as the server
+   rollout: that would refuse the old desktops before their replacement can be
+   downloaded (`docs/RELEASING.md` "Raising the minimum").
 
 7. **Post-deploy.** Only when PROD rolls to a new `MAJOR.MINOR` line:
    transcribe `release-notes/major/<MAJOR.MINOR>.md` to the vcell.org

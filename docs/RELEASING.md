@@ -276,10 +276,13 @@ VCELL_CLIENT_DOWNLOAD_URL=https://vcell.org
 
 **Raising the minimum** is a per-release decision, made with the release: raise it to the first build of the release
 when the release needs every desktop on it (a change of a v2 contract the older desktops use, or a serialization pin),
-and leave it otherwise, so desktops of the previous release keep working with the notice. Raise it in the same
-vcell-fluxcd change as the server rollout, never before the installers are published (decision B's order): a desktop
-refused before its replacement can be downloaded has nowhere to go. Only `vcell-desktop` clients are refused; pyvcell
-and other clients are not affected.
+and leave it otherwise, so desktops of the previous release keep working with the notice. **Raise it in a separate
+vcell-fluxcd change, after that release's installers are published and verified downloadable** (lead architect,
+2026-12-03). Never raise it in the same change as the server rollout: under decision B's order the rollout comes before
+the installers are published, so a minimum raised with it refuses the old desktops while their replacement cannot be
+downloaded yet, and for as long as the rollout stays unverified. The order is therefore: server rollout → verify →
+publish installers → check the installer links on `webstart/<Site>` download → raise the minimum. Only `vcell-desktop`
+clients are refused; pyvcell and other clients are not affected.
 
 When a new build is tagged (`MAJOR.MINOR.PATCH.BUILD`), the release
 manager performs the following steps. All steps happen in the `vcell`
@@ -351,7 +354,9 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
 10. **The version endpoint and forced update** (plan D-16, decision C, 2026-12-03): `GET /api/v2/version`, the
     desktop's forced-update check and its refusal of an older server, and the server's `426 client-too-old` filter
     are built (#2402). What remains is prod's settings: `VCELL_CLIENT_MINIMUM_VERSION` in prod's `rest.env` (the
-    master-line release's first build, or unset), per "The minimum client version" above.
+    master-line release's first build, or unset), per "The minimum client version" above: left unset in the change
+    that rolls the server out, and set, if at all, in a separate change once the release's installers are published
+    and verified downloadable.
 11. **Built: anonymous-access steps 3–6** ([`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md)
     §7; decision E, 2026-12-03), so no released master-line desktop uses the guest token or RPC.
 12. **The 8.1 cutover** below ("Moving prod to the master line").
@@ -404,8 +409,13 @@ Steps, each for prod with the lead architect's permission (plan §5.1 rule 1):
 1. **Advance notice.** Email (with the date and the download link), the broadcast, and the alert page, as in the
    table above. Clear the broadcast and take the alert page down after the cutover.
 2. **At the cutover**, with the master-line release: set `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` in prod's
-   `api.env` in the same change, with the recommended text above.
-3. **Afterwards**, count the refusals in the logs to see how many 8.1 installs are still trying to log in.
+   `api.env` in the same change, with the recommended text above. Leave `VCELL_CLIENT_MINIMUM_VERSION` out of this
+   change.
+3. **Publish the master-line installers** to `webstart/Rel` after the rollout is verified (decision B; "How the order
+   is enforced" above), and check that the installer links download.
+4. **Then, if the release needs it, raise `VCELL_CLIENT_MINIMUM_VERSION`** in prod's `rest.env`, in its own
+   vcell-fluxcd change (see "Raising the minimum" above).
+5. **Afterwards**, count the refusals in the logs to see how many 8.1 installs are still trying to log in.
 
 ## vcell.org transcription
 
