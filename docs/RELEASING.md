@@ -320,6 +320,22 @@ repo unless otherwise noted.
 
 6. **vcell.org transcription** — see below.
 
+## Site notes: stage
+
+**The `vcell-stage` Flux kustomization has been suspended since 2026-09-27** (`flux suspend`, during the Oracle
+password reseal and the RKE2 certificate-expiry outage). Nothing in vcell-fluxcd's `main` reaches stage while it is
+suspended, which includes the `/api/v2/` ingress route and the paging-cursor key. Check with
+`flux get kustomization vcell-stage -n flux-system`.
+
+- **Why it shows failed:** one reconcile was already in flight when it was suspended, and its health check timed
+  out on SealedSecrets that were still catching up with the outage. Its status has been frozen on that failure
+  since. The SealedSecrets are `Synced` today and match the last revision Flux attempted, so **no reseal is needed**.
+- **Why a bare resume is wrong:** the 13 stage deployments were scaled to 0 by hand, but the overlay declares 1
+  replica each. A resume scales them all back up, on whatever image tag `main` names, against the shared database.
+- **How to repair:** set the stage replicas to 0 in vcell-fluxcd (a git change, so stage is idle by declaration),
+  then `flux resume kustomization vcell-stage -n flux-system` and confirm it reconciles to Ready. Scale up in git
+  only for a rehearsal. Read `flux diff kustomization vcell-stage` first: it lists everything the resume rolls out.
+
 ## Before the first prod release from the master line
 
 Prod does not serve `/api/v2` yet. The master-line release (the next prod release after R1, if any; plan
