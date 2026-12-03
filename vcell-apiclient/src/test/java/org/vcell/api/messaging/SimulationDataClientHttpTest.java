@@ -237,4 +237,56 @@ public class SimulationDataClientHttpTest {
         assertEquals(0, json.getCode());
         assertTrue(json.getMessage().contains("application/json"), json.getMessage());
     }
+
+    /** A body that stops arriving is abandoned after the stall timeout, as an unreadable response (code 0). */
+    @Test
+    public void aBodyThatStallsIsAbandoned() throws Exception {
+        byte[] whole = field(0, 0.0, new double[100_000]);
+        server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
+        server.createContext("/", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            exchange.getResponseHeaders().add("Content-Type", ArrowStream.MEDIA_TYPE);
+            exchange.sendResponseHeaders(200, whole.length);
+            OutputStream o = exchange.getResponseBody();
+            o.write(whole, 0, 4096);
+            o.flush();
+            try {
+                release.await(60, java.util.concurrent.TimeUnit.SECONDS);   // stalls mid-body
+            } catch (InterruptedException ignored) {
+                // the test ends
+            }
+            exchange.close();
+        });
+        server.start();
+        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
+        apiClient.createDefaultQuarkusClient(true);
+        SimulationDataClient c = SimulationDataClient.over(apiClient::getApiClient, false, java.time.Duration.ofMillis(500));
+        try {
+            long start = System.nanoTime();
+            ApiException e = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(15),
+                    () -> assertThrows(ApiException.class, () -> c.getFieldValues("123", 2, "C", 0, null,
+                            in -> FieldValuesMapper.blockFromArrow(in, SimulationDataV2FacadeTest.OWNER, "s", 0L, 0.0))));
+            assertEquals(0, e.getCode());
+            assertTrue(e.getMessage().contains("stalled"), e.getMessage());
+            assertTrue(System.nanoTime() - start < 10_000_000_000L, "abandoned soon after the stall timeout");
+        } finally {
+            release.countDown();
+        }
+    }
+
+    /** A body that is not gzip though the response says so: refused, and the body is closed (its connection freed). */
+    @Test
+    public void aBodyThatIsNotGzipIsClosed() throws Exception {
+        boolean[] closed = {false};
+        java.io.InputStream body = new java.io.ByteArrayInputStream("not gzip at all".getBytes(StandardCharsets.UTF_8)) {
+            @Override
+            public void close() {
+                closed[0] = true;
+            }
+        };
+        assertThrows(java.io.IOException.class, () -> SimulationDataClient.Http.gunzipping(true, body));
+        assertTrue(closed[0], "the body is closed when its gzip header cannot be read");
+    }
 }

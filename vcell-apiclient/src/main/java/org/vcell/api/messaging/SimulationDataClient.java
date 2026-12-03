@@ -37,6 +37,13 @@ import org.vcell.restclient.ApiException;
  */
 public interface SimulationDataClient {
 
+    /**
+     * How long a response body may go without a byte arriving before it is abandoned: {@code HttpRequest.timeout}
+     * covers only the wait for the headers, and a connection that stalls mid-body would otherwise block the read (and
+     * the desktop's synchronized {@code VCDataManager} behind it) for ever. 30 s, the server's worker timeout.
+     */
+    Duration BODY_STALL_TIMEOUT = Duration.ofSeconds(30);
+
     /** Read timeout of {@code info} and the mesh structure (until the response's headers arrive). */
     Duration METADATA_TIMEOUT = Duration.ofSeconds(30);
 
@@ -97,7 +104,12 @@ public interface SimulationDataClient {
      * (always in the desktop; off only to measure the uncompressed size, §7.4).
      */
     static SimulationDataClient over(Function<Duration, ApiClient> clients, boolean gzip) {
-        return new Http(clients, gzip);
+        return new Http(clients, gzip, BODY_STALL_TIMEOUT);
+    }
+
+    /** {@link #over(Function, boolean)} with another {@link #BODY_STALL_TIMEOUT} (tests). */
+    static SimulationDataClient over(Function<Duration, ApiClient> clients, boolean gzip, Duration bodyStall) {
+        return new Http(clients, gzip, bodyStall);
     }
 
     /** The HTTP implementation. */
@@ -105,10 +117,12 @@ public interface SimulationDataClient {
         static final String JSON = "application/json";
         private final Function<Duration, ApiClient> clients;
         private final boolean gzip;
+        private final Duration bodyStall;
 
-        Http(Function<Duration, ApiClient> clients, boolean gzip) {
+        Http(Function<Duration, ApiClient> clients, boolean gzip, Duration bodyStall) {
             this.clients = clients;
             this.gzip = gzip;
+            this.bodyStall = bodyStall;
         }
 
         private static String job(String simulationId, int jobIndex) {
@@ -214,7 +228,7 @@ public interface SimulationDataClient {
             }
             String eTag = r.headers().firstValue("ETag").orElse(null);
             int status = r.statusCode();
-            Counting counted = new Counting(r.body() == null ? InputStream.nullInputStream() : r.body());
+            Counting counted = new Counting(r.body() == null ? InputStream.nullInputStream() : new Watched(r.body(), bodyStall));
             if (status == 304) {
                 // no body, though the server may name the encoding the representation would have had
                 try (InputStream in = counted) {
@@ -224,7 +238,8 @@ public interface SimulationDataClient {
                 }
                 return new Answer<>(null, eTag, counted.count);
             }
-            try (InputStream in = gzip(r, counted)) {
+            try (InputStream in = gunzipping(r.headers().firstValue("Content-Encoding")
+                    .map(e -> e.trim().equalsIgnoreCase("gzip")).orElse(false), counted)) {
                 if (status / 100 != 2) {
                     String text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
                     throw new ApiException(status, method + " " + pathAndQuery + " answered " + status + " - " + text,
@@ -253,18 +268,102 @@ public interface SimulationDataClient {
         }
 
         /** The body, gunzipped when the response says so and has one (an empty body has no gzip header to read). */
-        private static InputStream gzip(HttpResponse<InputStream> r, InputStream body) throws IOException {
-            boolean gzipped = r.headers().firstValue("Content-Encoding").map(e -> e.trim().equalsIgnoreCase("gzip")).orElse(false);
+        static InputStream gunzipping(boolean gzipped, InputStream body) throws IOException {
             if (!gzipped) {
                 return body;
             }
-            java.io.PushbackInputStream peek = new java.io.PushbackInputStream(body, 1);
-            int first = peek.read();
-            if (first < 0) {
-                return peek;
+            try {
+                java.io.PushbackInputStream peek = new java.io.PushbackInputStream(body, 1);
+                int first = peek.read();
+                if (first < 0) {
+                    return peek;
+                }
+                peek.unread(first);
+                return new GZIPInputStream(peek);
+            } catch (IOException | RuntimeException e) {
+                // not returned, so the caller cannot close it: close the body here, freeing its connection
+                try {
+                    body.close();
+                } catch (IOException suppressed) {
+                    e.addSuppressed(suppressed);
+                }
+                throw e;
             }
-            peek.unread(first);
-            return new GZIPInputStream(peek);
+        }
+
+        /** Checks every open body for a stall; one daemon thread for all of them. */
+        private static final java.util.concurrent.ScheduledExecutorService WATCHDOG =
+                java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                    Thread t = new Thread(r, "v2-data-body-watchdog");
+                    t.setDaemon(true);
+                    return t;
+                });
+
+        /**
+         * A response body abandoned when no byte arrives for {@code stall}: a watchdog closes the stream under a
+         * blocked read (which unblocks it), and the read then fails with an {@link IOException} saying so.
+         */
+        static final class Watched extends FilterInputStream {
+            private final long stallNanos;
+            private volatile long lastProgress = System.nanoTime();
+            private volatile boolean stalled;
+            private final java.util.concurrent.ScheduledFuture<?> check;
+
+            Watched(InputStream in, Duration stall) {
+                super(in);
+                this.stallNanos = stall.toNanos();
+                long period = Math.max(10, Math.min(1000, stall.toMillis() / 4));
+                this.check = WATCHDOG.scheduleWithFixedDelay(this::check, period, period, java.util.concurrent.TimeUnit.MILLISECONDS);
+            }
+
+            private void check() {
+                if (!stalled && System.nanoTime() - lastProgress > stallNanos) {
+                    stalled = true;
+                    check.cancel(false);
+                    try {
+                        in.close();
+                    } catch (IOException ignored) {
+                        // the read it unblocks reports the stall
+                    }
+                }
+            }
+
+            private int progress(int n) throws IOException {
+                if (stalled) {
+                    throw new IOException("the response stalled: no byte arrived for " + stallNanos / 1_000_000 + " ms");
+                }
+                lastProgress = System.nanoTime();
+                return n;
+            }
+
+            @Override
+            public int read() throws IOException {
+                try {
+                    return progress(super.read());
+                } catch (IOException e) {
+                    throw stalledOr(e);
+                }
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) throws IOException {
+                try {
+                    return progress(super.read(b, off, len));
+                } catch (IOException e) {
+                    throw stalledOr(e);
+                }
+            }
+
+            private IOException stalledOr(IOException e) {
+                return stalled && (e.getMessage() == null || !e.getMessage().startsWith("the response stalled"))
+                        ? new IOException("the response stalled: no byte arrived for " + stallNanos / 1_000_000 + " ms", e) : e;
+            }
+
+            @Override
+            public void close() throws IOException {
+                check.cancel(false);
+                super.close();
+            }
         }
 
         /** Counts the bytes read from the wire. */
