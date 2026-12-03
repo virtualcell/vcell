@@ -32,15 +32,15 @@ builds one, a 3D analytic geometry of two subdomains, and maps all three Structu
 **The geometry it builds.** A 100 nm cube with the membrane 90 nm up, written as two expressions on
 the Geometry Definition tab:
 
-- **Intracellular** = **(z \&lt; 0.09)** - everything below the membrane. The value is in microns,
+- **Intracellular** = **(z < 0.09)** - everything below the membrane. The value is in microns,
   and the form matters: the solver input writer parses this expression and needs it to be exactly "z
-  \&lt; number".
+  < number".
 - **Extracellular** = **1.0** - everything else.
 
 To change the size of the box, press **Edit Domain...** and set the extent, then move the membrane
 by editing the Intracellular expression to match. The two are independent: the extent says how tall
 the box is, the expression says where inside it the membrane sits. A box where the domain is set to
-z=0.4 um with Intracellular = (z \&lt; 0.2) gives 200 nm of Intracellular and 200 nm Extracellular.
+z=0.4 um with Intracellular = (z < 0.2) gives 200 nm of Intracellular and 200 nm Extracellular.
 
 **Specifications.** Three tabs, of which two are specific to a SpringSaLaD Application:
 
