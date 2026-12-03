@@ -628,6 +628,8 @@ public void setCanonicalTitle(java.lang.String windowID) {
 		windowTitle = "Field Data Manager";
 	}
 	((JFrame)getWindowsHash().get(windowID)).setTitle(windowTitle);
+	// the model opened, replaced or saved: whose it is, in its status bar
+	if (getWindowsHash().get(windowID) instanceof DocumentWindow documentWindow) documentWindow.showOwnership();
 }
 
 /**
