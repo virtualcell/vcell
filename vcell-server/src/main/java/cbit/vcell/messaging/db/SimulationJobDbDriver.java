@@ -74,28 +74,14 @@ public SimulationJobDbDriver(DatabaseSyntax dbSyntax) {
 
 
 /**
+ * Runs a job-status insert or update whose {@code ?} placeholders the bind values fill in order: the job-status
+ * dates, bound so PostgreSQL keeps their time of day (#2310).
+ *
  * @param zeroRowsExpected true for the guarded job-status update, where 0 rows means the job is already done in
  * the database and the caller handles it (docs/sched-stop-robustness-proposal.md, change G); it is then logged at
  * DEBUG, not as an error with a stack trace. Any other count but 1 is still an error.
  */
-int executeUpdate(Connection con, String sql, boolean zeroRowsExpected) throws SQLException {
-	Statement s = con.createStatement();
-	try {
-        if (lg.isDebugEnabled()) {
-            lg.debug("executeUpdate() SQL: '" + sql + "'", new DbDriver.StackTraceGenerationException());
-        }
-        int numRecordsChanged = s.executeUpdate(sql); // jcs: added logging
-        return checkRecordsChanged(numRecordsChanged, sql, zeroRowsExpected);
-    } finally {
-		s.close();
-	}	
-}
-
-/**
- * {@link #executeUpdate(Connection, String, boolean)} for a statement with {@code ?} placeholders, which the bind
- * values fill in order: the job-status dates, bound so PostgreSQL keeps their time of day (#2310).
- */
-private int executeUpdate(Connection con, String sql, List<Object> bindValues, boolean zeroRowsExpected) throws SQLException {
+int executeUpdate(Connection con, String sql, List<Object> bindValues, boolean zeroRowsExpected) throws SQLException {
 	try (PreparedStatement ps = con.prepareStatement(sql)) {
 		if (lg.isDebugEnabled()) {
 			lg.debug("executeUpdate() SQL: '" + sql + "' " + bindValues, new DbDriver.StackTraceGenerationException());
