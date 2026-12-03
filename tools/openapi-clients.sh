@@ -72,15 +72,20 @@ dtoRoot="${parentDir}/vcell-api-dto/src/main/java"
 while IFS= read -r src; do
     name="$(basename "${src}" .java)"
     fqcn="$(echo "${src#"${dtoRoot}/"}" | sed -e 's/\.java$//' -e 's#/#.#g')"
+    if grep -qE '^public @interface ' "${src}"; then
+        continue   # an annotation (org.vcell.api.dto.Float64 marks components; its schema is mapped below)
+    fi
     if grep -qE "^    ${name}:\$" "${scriptDir}/openapi.yaml"; then
         dtoMappings="${dtoMappings:+${dtoMappings},}${name}=${fqcn}"
     fi
 done < <(find "${dtoRoot}" -name '*.java' ! -name 'package-info.java' | sort)
 echo "==> Java client: schemas mapped onto vcell-api-dto: ${dtoMappings:-<none>}"
-dtoMappingArgs=()
-if [ -n "${dtoMappings}" ]; then
-    dtoMappingArgs=(--schema-mappings "${dtoMappings}" --import-mappings "${dtoMappings}")
-fi
+# Float64 and Float64OrNull (docs/api-style-guide.md §2.3, §2.5 rules 3-4): a double, or "NaN"/"Infinity"/"-Infinity"
+# (or null). Java maps both onto Double (Jackson reads the strings as NaN and the infinities); Python onto float
+# (pydantic reads the strings too; tools/float64-nullable-fix.py makes Float64OrNull Optional[float]); TypeScript onto
+# the hand-written types in model/float64.ts and model/float64-or-null.ts (in webapp-ng's .openapi-generator-ignore).
+float64Java="Float64=java.lang.Double,Float64OrNull=java.lang.Double"
+dtoMappingArgs=(--schema-mappings "${dtoMappings:+${dtoMappings},}${float64Java}" --import-mappings "${dtoMappings:+${dtoMappings},}${float64Java}")
 
 echo "==> Generating Java client (vcell-restclient)..."
 docker run --rm -v "${parentDir}:/vcell" \
@@ -107,7 +112,8 @@ docker run --rm -v "${parentDir}:/vcell" \
     -g python \
     -i /vcell/tools/openapi.yaml \
     -o /vcell/python-restclient \
-    -c /vcell/tools/python-config.yaml
+    -c /vcell/tools/python-config.yaml \
+    --schema-mappings Float64=float,Float64OrNull=float --import-mappings Float64=float,Float64OrNull=float
 
 # Apply Python import fixes
 "${scriptDir}/python-fix.sh"
@@ -120,6 +126,10 @@ docker run --rm -v "${parentDir}:/vcell" \
     -i /vcell/tools/openapi.yaml \
     -o /vcell/webapp-ng/src/app/core/modules/openapi \
     -c /vcell/tools/typescript-angular-config.yaml
+
+# Float64OrNull in Python (docs/api-style-guide.md §2.5 rule 3): mapped onto float, which would refuse null
+echo "==> Letting the Python client accept null where a Float64 may be missing..."
+python3 "${scriptDir}/float64-nullable-fix.py" "${scriptDir}/openapi.yaml" "${parentDir}/python-restclient/vcell_client/models"
 
 echo "==> Done. Verify downstream compilation with:"
 echo "    mvn compile test-compile -pl vcell-rest -am"

@@ -4,6 +4,7 @@ import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
+import org.vcell.api.dto.Float64;
 
 /**
  * The values of one variable at one saved time, JSON form (docs/api-v2-field-values-mesh-design.md §2.2; the Arrow
@@ -43,5 +44,6 @@ public record FieldValues(
         String valuesVersion,
         @Schema(required = true, description = "The values (Float64: a number, null where missing, or \"NaN\", "
                 + "\"Infinity\", \"-Infinity\").")
+        @Float64(nullable = true)
         List<Double> values) {
 }

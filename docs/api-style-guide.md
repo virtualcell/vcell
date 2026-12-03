@@ -259,7 +259,12 @@ contain NaN and ±Infinity). These rules govern how responses represent it.
      **Never** the bare tokens `NaN`/`Infinity` (not valid JSON; browsers' `JSON.parse` rejects them),
      and never sentinel numbers.
    - The spec defines this once, as a reusable schema `Float64` (a number, or one of those three
-     strings), and every numeric-data field uses it.
+     strings), and every numeric-data field uses it. _Built in field-values step 6: a DTO component is
+     marked `@org.vcell.api.dto.Float64` and vcell-rest's `Float64SchemaFilter` adds the reference and
+     the schema (only a schema something refers to). A field that may be missing refers to a second schema, **`Float64OrNull`**
+     (`nullable: true` beside its `type: number`), because OpenAPI 3.0.3 lets `nullable` add `null` only
+     to a `type` in the same schema object: the pilot's `{allOf: [$ref Float64], nullable: true}` admits
+     no `null` under that rule, and the tests' strict response validator rejected it._
    - **In binary responses** (§2.4) they are the native IEEE-754 values; missing values use the
      format's null mechanism (Arrow's validity bitmap).
 3. **The server tells the two apart where storage does not.** Where stored data uses NaN for "no data"
@@ -328,9 +333,14 @@ Spikes: `tools/api-spikes/java-client/` (now 20 checks), `tools/api-spikes/pytho
 2. **Non-finite values appear in responses only** (§2.3 rule 5), so no client has to write them.
 3. **Python client:** `Float64` is mapped onto `float`, and nullable numeric fields get their own
    schema (or a post-generation fix, as `tools/python-fix.sh` already applies) so `null` is accepted.
-   _Verified in the pilot._
+   _Verified in the pilot. Built in field-values step 6: `Float64` and `Float64OrNull` are mapped onto
+   `float`, and `tools/float64-nullable-fix.py` (run by `tools/openapi-clients.sh`) makes each
+   `Float64OrNull` declaration `Optional[float]`, failing if one it expects is not there._
 4. **TypeScript client:** `Float64` is mapped (import mapping) onto a hand-written type
-   `number | "NaN" | "Infinity" | "-Infinity"` with a `toNumber()` helper. _Verified in the pilot._
+   `number | "NaN" | "Infinity" | "-Infinity"` with a `toNumber()` helper. _Verified in the pilot.
+   Built in field-values step 6 as hand-written model files the generator skips
+   (`.openapi-generator-ignore`): `model/float64.ts` (the type and `toNumber`) and
+   `model/float64-or-null.ts` (`Float64 | null`). Java maps both onto `Double`._
 5. **If Arrow is chosen:** Arrow Java needs `--add-opens=java.base/java.nio=ALL-UNNAMED` on the JVM
    (server and desktop launcher). _Arrow was chosen (field values design FM-1); the option is in the rest image's
    `JAVA_DEFAULT_OPTS`, the install4j launchers, `vcell.sh`, the debug-bridge launcher, and the surefire configuration of

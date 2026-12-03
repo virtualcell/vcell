@@ -54,6 +54,9 @@ public class DtoArchitectureTest {
                 .and().doNotHaveSimpleName("package-info")
                 // an enum constant with a body compiles to an anonymous subclass of the enum
                 .and().areNotAnonymousClasses()
+                // an annotation marks a record component for the spec, as @Schema does; it is not a wire type
+                // (org.vcell.api.dto.Float64, style §2.3 rule 2)
+                .and().areNotAnnotations()
                 .should(beRecordEnumOrSealedInterface())
                 .check(dtoClasses);
     }
