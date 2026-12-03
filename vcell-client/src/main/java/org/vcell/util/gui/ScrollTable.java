@@ -13,7 +13,6 @@ package org.vcell.util.gui;
 import cbit.vcell.client.laf.VCellFonts;
 import cbit.vcell.client.laf.VCellColors;
 import cbit.vcell.client.laf.VCellLookAndFeel;
-import java.awt.AWTException;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -21,13 +20,12 @@ import java.awt.Dimension;
 import java.awt.Insets;
 import java.awt.Point;
 import java.awt.Rectangle;
-import java.awt.Robot;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
+import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
-import java.awt.event.FocusListener;
 import java.awt.event.InputEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -93,7 +91,9 @@ import cbit.vcell.units.VCUnitDefinition;
 @SuppressWarnings("serial")
 public class ScrollTable extends JTable {
 	private static final Border tableCellHeaderBorder = (UIManager.getBorder("TableHeader.cellBorder"));
-	private static final String javaVersion = System.getProperty("java.version");
+	/** a click that landed while the table did not have the focus, to replay when it does */
+	private MouseEvent pendingFocusClick = null;
+	private boolean replayingClick = false;
 	
 	private JPanel contentPanel = new JPanel();
 	private JToolBar pageToolBar = null;
@@ -282,27 +282,15 @@ public static class ScrollTableBooleanCellRenderer extends JCheckBox implements 
 		
 			@Override
 			public void mouseClicked(final MouseEvent e) {
-				if (!javaVersion.startsWith("1.5")) {
-					if (!hasFocus()) {
-						if (e.getButton() == MouseEvent.BUTTON1) {
-							addFocusListener(new FocusListener() {
-								public void focusLost(FocusEvent e) {
-								}
-								public void focusGained(FocusEvent e) {
-									removeFocusListener(this);
-									Robot robot;
-									try {
-										robot = new Robot();
-										robot.mousePress(InputEvent.BUTTON1_MASK);
-										robot.mouseRelease(InputEvent.BUTTON1_MASK);
-									} catch (AWTException ex) {
-										ex.printStackTrace();
-									}
-								}
-							});
-						}
-						requestFocusInWindow();
-					}
+				if (replayingClick || hasFocus()) {
+					return;
+				}
+				// The click landed while the table did not have the focus. Ask for it, and when it
+				// arrives click the same cell again (replayClick), so that one click both focuses
+				// the table and acts on the cell.
+				pendingFocusClick = e.getButton() == MouseEvent.BUTTON1 ? e : null;
+				if (!requestFocusInWindow()) {
+					pendingFocusClick = null; // the focus is not coming, so neither is the replay
 				}
 			}
 		
@@ -342,8 +330,52 @@ public static class ScrollTableBooleanCellRenderer extends JCheckBox implements 
 		};
 		addMouseListener(mouseListener);
 		addMouseMotionListener(mouseMotionListener);
+		addFocusListener(new FocusAdapter() {
+			@Override
+			public void focusGained(FocusEvent e) {
+				final MouseEvent click = pendingFocusClick;
+				pendingFocusClick = null;
+				if (click != null) {
+					// after the focus change has been dispatched, as the second click used to arrive
+					SwingUtilities.invokeLater(() -> replayClick(click));
+				}
+			}
+		});
 	}
 	
+	/**
+	 * Click again, on this table only, where an earlier click landed: a press, a release and a click
+	 * at the same point, so that the table's own handlers select the row, start an edit or tick a
+	 * check box exactly as for a click the user made with the table focused.
+	 * <p>
+	 * This used to be a {@link java.awt.Robot} press and release. That pressed the real mouse
+	 * button wherever the pointer happened to be, needed the macOS permission to post events,
+	 * and on macOS 27 crashed the JVM in native code (SIGSEGV in CRobot.mouseEvent).
+	 * <p>
+	 * A click with Ctrl or Cmd held is not replayed: it toggles the cell's selection, and a
+	 * second one would toggle it back.
+	 */
+	void replayClick(MouseEvent click) {
+		int keys = click.getModifiersEx() & (InputEvent.SHIFT_DOWN_MASK | InputEvent.ALT_DOWN_MASK
+				| InputEvent.CTRL_DOWN_MASK | InputEvent.META_DOWN_MASK | InputEvent.ALT_GRAPH_DOWN_MASK);
+		if ((keys & (InputEvent.CTRL_DOWN_MASK | InputEvent.META_DOWN_MASK)) != 0) {
+			return;
+		}
+		int x = click.getX();
+		int y = click.getY();
+		int clickCount = click.getClickCount();
+		long when = System.currentTimeMillis();
+		replayingClick = true;
+		try {
+			dispatchEvent(new MouseEvent(this, MouseEvent.MOUSE_PRESSED, when, keys | InputEvent.BUTTON1_DOWN_MASK,
+					x, y, clickCount, false, MouseEvent.BUTTON1));
+			dispatchEvent(new MouseEvent(this, MouseEvent.MOUSE_RELEASED, when, keys, x, y, clickCount, false, MouseEvent.BUTTON1));
+			dispatchEvent(new MouseEvent(this, MouseEvent.MOUSE_CLICKED, when, keys, x, y, clickCount, false, MouseEvent.BUTTON1));
+		} finally {
+			replayingClick = false;
+		}
+	}
+
 	/**
 	 * set a speciality renderer
 	 * @param str not null
