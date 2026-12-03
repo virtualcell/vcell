@@ -114,11 +114,12 @@ public final class ParticlesMapper {
             private final String only;
             private final Map<String, Integer> ids = new HashMap<>();
             private final List<String> names = new ArrayList<>();
-            private int[] speciesOf = new int[1024];
-            private double[] xs = new double[1024];
-            private double[] ys = new double[1024];
-            private double[] zs = new double[1024];
+            private int[] speciesOf = new int[INITIAL_CAPACITY];
+            private double[] xs = new double[INITIAL_CAPACITY];
+            private double[] ys = new double[INITIAL_CAPACITY];
+            private double[] zs = new double[INITIAL_CAPACITY];
             private int rows;
+            private long speciesBytes;
 
             /** @param only the one species to keep; null for all */
             public Collector(String only) {
@@ -135,6 +136,7 @@ public final class ParticlesMapper {
                     id = names.size();
                     ids.put(species, id);
                     names.add(species);
+                    speciesBytes += SPECIES_OVERHEAD_BYTES + 2L * species.length();
                 }
                 if (rows == xs.length) {
                     int capacity = (int) Math.min(Integer.MAX_VALUE - 8, 2L * rows);
@@ -157,6 +159,20 @@ public final class ParticlesMapper {
             public int rows() {
                 return rows;
             }
+
+            /**
+             * Heap bytes the distinct species names hold ({@value #SPECIES_OVERHEAD_BYTES} each for the string, its map
+             * entry and list slot, and 2 bytes a character): a file can name a new species on every line.
+             */
+            public long speciesBytes() {
+                return speciesBytes;
+            }
+
+            /** Bytes a distinct species holds besides its characters (see {@link #speciesBytes}). */
+            public static final long SPECIES_OVERHEAD_BYTES = 160;
+
+            /** The capacity the arrays start with: a collector holds this many particles' arrays before any is kept. */
+            public static final int INITIAL_CAPACITY = 1024;
 
             /** The table: species sorted by name, a stable regrouping of the rows by species. */
             public ParticleTable build() {

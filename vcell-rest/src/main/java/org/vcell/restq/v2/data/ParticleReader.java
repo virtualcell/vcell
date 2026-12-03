@@ -16,6 +16,7 @@ import org.vcell.api.mapping.arrow.ArrowStream;
 import org.vcell.api.mapping.data.ParticlesMapper;
 import org.vcell.restq.v2.arrow.BulkRepresentations;
 import org.vcell.restq.v2.problems.ProblemException;
+import org.vcell.restq.v2.problems.ServiceUnavailableException;
 import org.vcell.util.DataAccessException;
 
 /**
@@ -30,14 +31,17 @@ import org.vcell.util.DataAccessException;
  *       {@code no-particles} for spatial results that saved none ({@code info.outputs.particles}), and
  *       {@code out-of-range});</li>
  *   <li>the version from {@code stat}s of that time's particle file, <b>before</b> it is read;</li>
- *   <li>the memory reservation ({@link ByteReservations}): the number of particles is known only once the text file
- *       is read, so the read is reserved at an upper bound, the file's length over the shortest line
- *       ({@value #MIN_LINE_BYTES} bytes, "s x y z" and its newline), at most {@code field-max-values} particles, and
- *       at most a quarter of the budget, as a field of unknown size is (§4.3); resized to the particles read;</li>
  *   <li>the file, read one line at a time into primitive arrays ({@link ParticlesMapper.ParticleTable.Collector}),
- *       keeping only the species asked for; the limits are checked as it is read, so a set of more than
- *       {@code field-max-values} particles, or a JSON form of more than {@code json-max-values} values (3 a particle),
- *       is {@code 413 too-large} as soon as it is, without reading the rest.</li>
+ *       keeping only the species asked for, <b>never holding more than is reserved</b> ({@link ByteReservations};
+ *       #2421 review): the number of particles is known only once the text file is read, so the reservation starts
+ *       small (at most the file's bound, its length over the shortest line, {@value #MIN_LINE_BYTES} bytes) and grows
+ *       by doubling before each particle that would need more, counting the collector's peak while its arrays grow
+ *       ({@value #READ_BYTES_PER_PARTICLE} bytes a particle) and the species names. A set over {@code field-max-values}
+ *       particles, over the JSON cap ({@code json-max-values}, 3 values a particle), or over what the whole budget can
+ *       hold while reading is {@code 413 too-large} at its first particle over that limit, without reading the rest;
+ *       a budget that cannot grow now is {@code 503}; a reservation closed meanwhile (its request gave up) stops the
+ *       read within {@value #CLOSED_CHECK_LINES} lines. The reservation is then resized to the table and its
+ *       response.</li>
  * </ol>
  *
  * <p><b>Version</b> (the {@code ETag}): the data simulation, the job, the latest task id, the time index and time, the
@@ -67,6 +71,21 @@ public final class ParticleReader {
 
     /** Reserved for the Arrow form's species dictionary before the species are known. */
     static final long DICTIONARY_BYTES = 64 << 10;
+
+    /** The particles reserved for before the read (at most the file's bound); grown by doubling as it reads. */
+    static final long INITIAL_RESERVED_PARTICLES = 1 << 16;
+
+    /** Reserved beyond the species names read so far: room for the next new one. */
+    static final long SPECIES_SLACK_BYTES = 64 << 10;
+
+    /** How often (in lines, kept or not) the read checks that its reservation is still held. */
+    static final int CLOSED_CHECK_LINES = 1024;
+
+    /**
+     * Test only: the accounting before the #2421 review ({@link #readWithTheOldAccounting}), so a test can show its
+     * invariant fails without the fix (as {@code FunctionEvaluationTestModes} does for function evaluation).
+     */
+    volatile boolean oldAccountingForTesting;
 
     private final Supplier<DatasetStorage> storage;
     private final Supplier<DataStorageWorkers> workers;
@@ -140,28 +159,13 @@ public final class ParticleReader {
         // 2. the version, from stats, before the file is read
         DatasetStorage.ParticleFile file = store.particleFile(id, time);
         String version = version(dataset, timeIndex, time, file.fingerprint(), species, form);
-        // 3. the reservation at the most the file can hold, within the limits and a quarter of the budget
-        long bound = Math.min(maxParticles, file.length() / MIN_LINE_BYTES + 1);
-        if (form == BulkRepresentations.Form.JSON) {
-            bound = Math.min(bound, jsonMaxValues / ParticlesMapper.JSON_VALUES_PER_PARTICLE + 1);
-        }
-        long cap = Math.max(1, reservations.get().capacity() / 4);
-        reservation.resize(Math.min(cap, READ_BYTES_PER_PARTICLE * bound + responseBytes(bound, form, DICTIONARY_BYTES)));
-        // 4. the file, one line at a time; the limits as it is read
+        // 3. and 4. the file, one line at a time, never holding more than is reserved
         ParticlesMapper.ParticleTable.Collector collector = new ParticlesMapper.ParticleTable.Collector(species);
-        store.readParticles(id, time, (s, x, y, z) -> {
-            collector.accept(s, x, y, z);
-            long rows = collector.rows();
-            if (rows > maxParticles) {
-                throw new ProblemException(ProblemType.TOO_LARGE, "The particle set has more than " + maxParticles
-                        + " particles, the limit for one response. Export the results instead.");
-            }
-            if (form == BulkRepresentations.Form.JSON && rows * ParticlesMapper.JSON_VALUES_PER_PARTICLE > jsonMaxValues) {
-                throw new ProblemException(ProblemType.TOO_LARGE, "The particle set has more than " + jsonMaxValues
-                        + " values (" + ParticlesMapper.JSON_VALUES_PER_PARTICLE + " a particle), over the JSON limit. "
-                        + "Ask for it as " + ArrowStream.MEDIA_TYPE + " (the Accept header), or for one species.");
-            }
-        });
+        if (oldAccountingForTesting) {
+            readWithTheOldAccounting(store, id, time, file, form, collector, reservation);
+        } else {
+            readWithinTheReservation(store, id, time, file, species, form, collector, reservation);
+        }
         ParticlesMapper.ParticleTable table = collector.build();
         // what the response holds from now on: the table, and its JSON or Arrow form
         long dictionary = 0;
@@ -170,6 +174,119 @@ public final class ParticleReader {
         }
         reservation.resize(TABLE_BYTES_PER_PARTICLE * table.count() + responseBytes(table.count(), form, 2 * (dictionary + 64)));
         return new ParticleRead(table, timeIndex, time, species, version, reservation, batchRows);
+    }
+
+    /**
+     * Reads the file into {@code collector} so that the memory it holds never exceeds what {@code reservation} holds
+     * (#2421 review): before a particle is kept, the reservation covers {@link #heldWhileReading} of one particle more
+     * and the species names so far (with {@value #SPECIES_SLACK_BYTES} bytes for a new one), grown by doubling, at most
+     * to the file's bound; a set the reservation could never hold ({@link #particleLimit}: {@code field-max-values},
+     * the JSON cap, and the most the whole budget can read) is {@code 413} at its first particle over the limit, and a
+     * budget that cannot grow now is {@code 503}. The reservation is checked every {@value #CLOSED_CHECK_LINES} lines,
+     * kept or not: once it is closed (the request gave up, the worker timeout) the read stops.
+     */
+    private void readWithinTheReservation(DatasetStorage store, VCSimulationDataIdentifier id, double time,
+                                          DatasetStorage.ParticleFile file, String species, BulkRepresentations.Form form,
+                                          ParticlesMapper.ParticleTable.Collector collector,
+                                          ByteReservations.Reservation reservation) throws DataAccessException {
+        long capacity = reservations.get().capacity();
+        long byFile = file.length() / MIN_LINE_BYTES + 1;
+        long limit = particleLimit(form, capacity);
+        long[] reservedFor = {Math.min(Math.min(limit, byFile), INITIAL_RESERVED_PARTICLES)};
+        long[] reservedSpecies = {SPECIES_SLACK_BYTES};
+        reservation.resize(heldWhileReading(reservedFor[0], form) + reservedSpecies[0]);
+        long[] lines = {0};
+        store.readParticles(id, time, (s, x, y, z) -> {
+            if (++lines[0] % CLOSED_CHECK_LINES == 0 && reservation.isClosed()) {
+                throw abandoned();
+            }
+            if (species != null && !species.equals(s)) {
+                collector.accept(s, x, y, z);   // not kept: holds nothing
+                return;
+            }
+            long next = collector.rows() + 1L;
+            if (next > limit) {
+                throw tooLarge(form, limit);
+            }
+            long speciesBytes = collector.speciesBytes();
+            if (next > reservedFor[0] || speciesBytes + SPECIES_SLACK_BYTES > reservedSpecies[0]) {
+                long particles = Math.max(reservedFor[0], Math.min(limit, Math.max(next, Math.min(byFile, 2 * reservedFor[0]))));
+                long names = Math.max(reservedSpecies[0], 2 * (speciesBytes + SPECIES_SLACK_BYTES));
+                reservation.resize(heldWhileReading(particles, form) + names);   // 413 over the budget, 503 if busy, closed
+                reservedFor[0] = particles;
+                reservedSpecies[0] = names;
+            }
+            collector.accept(s, x, y, z);
+        });
+    }
+
+    /**
+     * The accounting before the #2421 review, for the negative control only: one reservation at the file's bound capped
+     * at a quarter of the budget, and only {@code field-max-values} checked while reading, so a large set is read whole
+     * (holding far more than reserved) before its {@code 413}.
+     */
+    private void readWithTheOldAccounting(DatasetStorage store, VCSimulationDataIdentifier id, double time,
+                                          DatasetStorage.ParticleFile file, BulkRepresentations.Form form,
+                                          ParticlesMapper.ParticleTable.Collector collector,
+                                          ByteReservations.Reservation reservation) throws DataAccessException {
+        long bound = Math.min(maxParticles, file.length() / MIN_LINE_BYTES + 1);
+        long cap = Math.max(1, reservations.get().capacity() / 4);
+        reservation.resize(Math.min(cap, READ_BYTES_PER_PARTICLE * bound + responseBytes(bound, form, DICTIONARY_BYTES)));
+        store.readParticles(id, time, (s, x, y, z) -> {
+            collector.accept(s, x, y, z);
+            if (collector.rows() > maxParticles) {
+                throw tooLarge(form, maxParticles);
+            }
+        });
+    }
+
+    /**
+     * The bytes a read holds while it keeps {@code particles} particles, and the response it builds from them: the
+     * collector's arrays (at least their initial capacity) at {@value #READ_BYTES_PER_PARTICLE} bytes a particle, their
+     * peak while one grows or the table is built, and the response's form.
+     */
+    long heldWhileReading(long particles, BulkRepresentations.Form form) {
+        long arrays = Math.max(particles, ParticlesMapper.ParticleTable.Collector.INITIAL_CAPACITY);
+        return READ_BYTES_PER_PARTICLE * arrays + responseBytes(particles, form, DICTIONARY_BYTES);
+    }
+
+    /**
+     * The most particles a read keeps: {@code field-max-values}, the JSON cap ({@value
+     * ParticlesMapper#JSON_VALUES_PER_PARTICLE} values a particle) for the JSON form, and the most the whole budget
+     * ({@code capacity}) can hold while reading, so a set no reservation could hold is refused at once, not after it is
+     * read.
+     */
+    long particleLimit(BulkRepresentations.Form form, long capacity) {
+        long limit = maxParticles;
+        if (form == BulkRepresentations.Form.JSON) {
+            limit = Math.min(limit, jsonMaxValues / ParticlesMapper.JSON_VALUES_PER_PARTICLE);
+        }
+        long budget = capacity - 2 * SPECIES_SLACK_BYTES;
+        long lo = 0, hi = limit;   // the largest n <= limit with heldWhileReading(n) <= budget
+        while (lo < hi) {
+            long mid = lo + (hi - lo + 1) / 2;
+            if (heldWhileReading(mid, form) <= budget) {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        return lo;
+    }
+
+    private ProblemException tooLarge(BulkRepresentations.Form form, long limit) {
+        if (form == BulkRepresentations.Form.JSON && limit >= jsonMaxValues / ParticlesMapper.JSON_VALUES_PER_PARTICLE) {
+            return new ProblemException(ProblemType.TOO_LARGE, "The particle set has more than " + jsonMaxValues
+                    + " values (" + ParticlesMapper.JSON_VALUES_PER_PARTICLE + " a particle), over the JSON limit. "
+                    + "Ask for it as " + ArrowStream.MEDIA_TYPE + " (the Accept header), or for one species.");
+        }
+        return new ProblemException(ProblemType.TOO_LARGE, "The particle set has more than " + limit
+                + " particles, the most one response may carry. Export the results instead.");
+    }
+
+    private static ServiceUnavailableException abandoned() {
+        return new ServiceUnavailableException("The read was abandoned. Try again later.",
+                SimulationDataStore.FIELD_RETRY_AFTER_SECONDS, null);
     }
 
     /**
