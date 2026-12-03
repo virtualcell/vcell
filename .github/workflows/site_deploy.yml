@@ -1,4 +1,18 @@
-# This workflow will deploy the VCell full application (server +- client) to alpha or release
+# This workflow deploys a VCell release (server +- desktop installers) to a site: alpha, test or rel.
+#
+# A release's desktop installers are published only after its server rollout is verified
+# (docs/RELEASING.md, "Order and rollback", decision B of 2026-12-03): a desktop refuses a server
+# older than itself, so installers published first would lock their users out of the site. So
+# one release takes two runs of this workflow:
+#
+#   1. server_only=false (the default): build + notarize the installers (kept as this run's
+#      `installers` artifact), then roll the server (dispatch vcell-fluxcd). Nothing is published.
+#   2. after tools/release/verify-deploy.sh passes: publish_installers_only=true with
+#      installers_run_id=<run 1's id>. Publishes run 1's installers to webstart/<Site>, but only
+#      once the site itself reports the release (tools/release/check-site-version.sh).
+#
+# tools/release/release-and-deploy.sh does both; tools/release/publish-installers.sh does step 2.
+# server_only=true rolls the server and builds no installers.
 
 name: CD-sites
 
@@ -22,10 +36,25 @@ on:
         description: 'Deploy only the server components?'
         required: true
         default: 'false'
+      publish_installers_only:
+        description: 'Only publish the installers built by run installers_run_id (after the server rollout is verified)'
+        required: false
+        default: 'false'
+      installers_run_id:
+        description: 'With publish_installers_only: the id of the CD-sites run that built the installers'
+        required: false
+        default: ''
+      publish_dry_run:
+        description: 'With publish_installers_only: do every check, but copy nothing to webstart'
+        required: false
+        default: 'false'
 jobs:
   build:
     name: Build client installers
     runs-on: ubuntu-24.04
+    # A publish-only run builds and deploys nothing. Skipping this job skips every job below
+    # except publish_installers.
+    if: ${{ github.event.inputs.publish_installers_only != 'true' }}
     outputs:
       installer_media_ids: ${{ steps.media.outputs.ids }}
     steps:
@@ -96,7 +125,8 @@ jobs:
       with:
         name: variables
         path: docker/swarm/variables
-        retention-days: 1
+        # read again by the publish-only run, which comes after the rollout is verified
+        retention-days: 7
     - name: upload deploy config
       if: ${{ github.event.inputs.server_only != 'true' }}
       uses: actions/upload-artifact@v4
@@ -253,7 +283,8 @@ jobs:
       with:
         name: installers
         path: generated_installers
-        retention-days: 1
+        # published by a later publish-only run, after the rollout is verified
+        retention-days: 7
 
   notarize:
     name: Notarize the MacOS client
@@ -314,12 +345,14 @@ jobs:
         retention-days: 1
 
   deploy:
-    name: Deploy to site
+    name: Deploy server to site
     runs-on: ubuntu-24.04
-    # deploy last. `combine` transitively depends on every installer job (mac -> notarize -> combine,
-    # and the win/linux matrix -> combine), so we only list `combine` for the full path. `build` stays
-    # because a server_only run skips `combine` (no installers) and only `build` can gate the config
-    # artifacts then. Full deploy => combine succeeded; server_only => combine skipped, build gates.
+    # Rolls the server out. It does not publish the installers: publish_installers does, in a
+    # later publish-only run, once this rollout is verified. It still waits for the installers to
+    # be built, because a release's server and desktop ship in lockstep: a server whose installers
+    # failed to build is not rolled out. `combine` transitively depends on every installer job
+    # (mac -> notarize -> combine, and the win/linux matrix -> combine). `build` stays because a
+    # server_only run skips `combine` (no installers) and only `build` can gate then.
     needs: [build, combine]
     if: ${{ always() && needs.build.result == 'success' && (needs.combine.result == 'success' || github.event.inputs.server_only == 'true') }}
     steps:
@@ -327,53 +360,6 @@ jobs:
       uses: actions/checkout@v4
       with:
         ref: ${{ github.event.inputs.vcell_version }}.${{ github.event.inputs.vcell_build }}
-    - name: retrieve installers
-      if: ${{ github.event.inputs.server_only != 'true' }}
-      uses: actions/download-artifact@v4
-      with:
-          name: installers
-          path: installers
-    - name: retrieve variables
-      uses: actions/download-artifact@v4
-      with:
-        name: variables
-        path: variables
-    - name: setenv
-      run: |
-        for line in $(cat variables/variables); do echo $line >> $GITHUB_ENV; done
-    - name: stage installers
-      if: ${{ github.event.inputs.server_only != 'true' }}
-      run: |
-        cd installers
-        mkdir ../docker/swarm/generated_installers
-        mv * ../docker/swarm/generated_installers
-    - name: setup ssh-agent
-      uses: webfactory/ssh-agent@v0.8.0
-      with:
-        ssh-private-key: ${{ secrets.VC_KEY }}
-    - name: retrieve config file
-      run: |
-        set -ux
-        ssh-keyscan $VCELL_MANAGER_NODE >> ~/.ssh/known_hosts
-        cd docker/swarm
-        scp ${{ secrets.CD_FULL_USER }}@${VCELL_MANAGER_NODE}:${VCELL_DEPLOY_REMOTE_DIR}/${VCELL_CONFIG_FILE_NAME} .
-    - name: deploy installers to vcell.org
-      run: |
-        set -ux
-        cd docker/swarm
-        ssh -t ${{ secrets.CD_FULL_USER }}@${VCELL_MANAGER_NODE} sudo docker login -u ${{ github.actor }} -p "${{ secrets.GITHUB_TOKEN }}" ghcr.io
-        if ${{ github.event.inputs.server_only != 'true' }}; then
-          # build and install the client installers (kubernetes cluster deployments are separate)
-          ./deploy-installers.sh \
-              --ssh-user ${{ secrets.CD_FULL_USER }} \
-              --installer-deploy-dir $VCELL_INSTALLER_REMOTE_DIR \
-              ${VCELL_MANAGER_NODE} \
-              ./${VCELL_CONFIG_FILE_NAME}
-          export VCELL_SITE_CAMEL=`cat $VCELL_CONFIG_FILE_NAME | grep VCELL_SITE_CAMEL | cut -d"=" -f2`
-          ssh ${{ secrets.CD_FULL_USER }}@${VCELL_MANAGER_NODE} \
-            installer_deploy_dir=$VCELL_INSTALLER_REMOTE_DIR vcell_siteCamel=$VCELL_SITE_CAMEL vcell_version=$VCELL_VERSION vcell_build=$VCELL_BUILD \
-            'bash -s' < link-installers.sh
-        fi
     - name: Capitalize first character of site name
       id: capitalize
       run: |
@@ -396,6 +382,115 @@ jobs:
           -H 'Authorization: Bearer ${{ secrets.ACTION_TOKEN }}' \
           -H 'Content-Type: application/json' \
           --data "@body"
+
+  # Publish-only run: publish the installers an earlier run built, after its server rollout is
+  # verified (docs/RELEASING.md, "Order and rollback"). Dispatched by
+  # tools/release/publish-installers.sh once tools/release/verify-deploy.sh has passed.
+  publish_installers:
+    name: Publish installers to webstart
+    runs-on: ubuntu-24.04
+    if: ${{ github.event.inputs.publish_installers_only == 'true' }}
+    permissions:
+      contents: read
+      actions: read    # download the other run's artifacts and read its jobs
+      packages: read   # the manager-node docker login below, as before
+    env:
+      INSTALLERS_RUN_ID: ${{ github.event.inputs.installers_run_id }}
+      DRY_RUN: ${{ github.event.inputs.publish_dry_run }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+    # first: checking out into the workspace root clears whatever is already there
+    - name: checkout tag
+      uses: actions/checkout@v4
+      with:
+        ref: ${{ github.event.inputs.vcell_version }}.${{ github.event.inputs.vcell_build }}
+    - name: check the installers' run built this release and rolled its server
+      run: |
+        set -u
+        [[ "$INSTALLERS_RUN_ID" =~ ^[0-9]+$ ]] || { echo "installers_run_id must be a run id, got '$INSTALLERS_RUN_ID'"; exit 1; }
+        WORKFLOW=$(gh api "repos/${{ github.repository }}/actions/runs/$INSTALLERS_RUN_ID" -q .path)
+        case "$WORKFLOW" in
+          .github/workflows/site_deploy.yml*) : ;;
+          *) echo "run $INSTALLERS_RUN_ID is not a CD-sites run (workflow: $WORKFLOW)"; exit 1 ;;
+        esac
+        # "Deploy to site" is the same job in runs made before installers were split out
+        DEPLOYED=$(gh api "repos/${{ github.repository }}/actions/runs/$INSTALLERS_RUN_ID/jobs?per_page=100" \
+          -q '.jobs[] | select(.name=="Deploy server to site" or .name=="Deploy to site") | .conclusion')
+        echo "run $INSTALLERS_RUN_ID 'Deploy server to site': ${DEPLOYED:-absent}"
+        [ "$DEPLOYED" = "success" ] || { echo "that run did not roll its server out; not publishing its installers"; exit 1; }
+    - name: retrieve that run's variables
+      uses: actions/download-artifact@v4
+      with:
+        name: variables
+        path: variables
+        run-id: ${{ github.event.inputs.installers_run_id }}
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+    - name: setenv
+      run: |
+        for line in $(cat variables/variables); do echo $line >> $GITHUB_ENV; done
+    - name: check that run was for this version and site
+      run: |
+        set -u
+        WANT="${{ github.event.inputs.vcell_version }} ${{ github.event.inputs.vcell_build }} ${{ github.event.inputs.vcell_site }}"
+        GOT="$VCELL_VERSION $VCELL_BUILD $VCELL_SITE"
+        echo "inputs: $WANT   run $INSTALLERS_RUN_ID: $GOT"
+        [ "$WANT" = "$GOT" ] || { echo "run $INSTALLERS_RUN_ID built a different release or site; not publishing"; exit 1; }
+    - name: checkout the release tools (from this workflow's ref, not the tag)
+      uses: actions/checkout@v4
+      with:
+        path: release-tools
+        sparse-checkout: tools/release
+    - name: wait for the site to report this release
+      # Defense in depth: release-and-deploy.sh only dispatches this run after verify-deploy.sh
+      # passed, but a manual dispatch, or a newer or older rollout since, must not publish
+      # installers ahead of (or behind) the server. Fails without publishing if the site does not
+      # report the release within 15 minutes.
+      run: |
+        release-tools/tools/release/check-site-version.sh \
+          "${{ github.event.inputs.vcell_version }}.${{ github.event.inputs.vcell_build }}" \
+          "${{ github.event.inputs.vcell_site }}" --wait 900
+    - name: retrieve that run's installers
+      uses: actions/download-artifact@v4
+      with:
+        name: installers
+        path: installers
+        run-id: ${{ github.event.inputs.installers_run_id }}
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+    - name: stage installers
+      run: |
+        cd installers
+        mkdir ../docker/swarm/generated_installers
+        mv * ../docker/swarm/generated_installers
+        ls -l ../docker/swarm/generated_installers
+    - name: setup ssh-agent
+      uses: webfactory/ssh-agent@v0.8.0
+      with:
+        ssh-private-key: ${{ secrets.VC_KEY }}
+    - name: retrieve config file
+      run: |
+        set -ux
+        ssh-keyscan $VCELL_MANAGER_NODE >> ~/.ssh/known_hosts
+        cd docker/swarm
+        scp ${{ secrets.CD_FULL_USER }}@${VCELL_MANAGER_NODE}:${VCELL_DEPLOY_REMOTE_DIR}/${VCELL_CONFIG_FILE_NAME} .
+    - name: deploy installers to vcell.org
+      run: |
+        set -ux
+        cd docker/swarm
+        if [ "$DRY_RUN" = "true" ]; then
+          echo "DRY RUN: would copy these to $VCELL_MANAGER_NODE:$VCELL_INSTALLER_REMOTE_DIR and relink the 'latest' installers:"
+          ls -l generated_installers
+          exit 0
+        fi
+        ssh -t ${{ secrets.CD_FULL_USER }}@${VCELL_MANAGER_NODE} sudo docker login -u ${{ github.actor }} -p "${{ secrets.GITHUB_TOKEN }}" ghcr.io
+        ./deploy-installers.sh \
+            --ssh-user ${{ secrets.CD_FULL_USER }} \
+            --installer-deploy-dir $VCELL_INSTALLER_REMOTE_DIR \
+            ${VCELL_MANAGER_NODE} \
+            ./${VCELL_CONFIG_FILE_NAME}
+        export VCELL_SITE_CAMEL=`cat $VCELL_CONFIG_FILE_NAME | grep VCELL_SITE_CAMEL | cut -d"=" -f2`
+        ssh ${{ secrets.CD_FULL_USER }}@${VCELL_MANAGER_NODE} \
+          installer_deploy_dir=$VCELL_INSTALLER_REMOTE_DIR vcell_siteCamel=$VCELL_SITE_CAMEL vcell_version=$VCELL_VERSION vcell_build=$VCELL_BUILD \
+          'bash -s' < link-installers.sh
 
   # A release becomes citable when it is the one users are running, not when it is tagged.
   # Archiving on every published release produced a DOI for ~15 consecutive patch builds

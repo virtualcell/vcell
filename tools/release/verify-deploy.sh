@@ -13,6 +13,12 @@
 #   4. NFS-mounting services are not on k8s-in-01 (that node is in the DMZ and NFS wedges
 #      there -- rest, data, api, submit and sched must land elsewhere)
 #   5. the site answers HTTP 200
+#   6. the server itself reports <version>: GET /api/v2/version's serverVersion, or
+#      /api/v0/swversion on a server older than that endpoint (check-site-version.sh)
+#
+# Passing is what allows the release's desktop installers to be published
+# (docs/RELEASING.md, "Order and rollback"; release-and-deploy.sh then runs
+# publish-installers.sh). A new desktop refuses a server older than itself.
 #
 # It fails closed: if the cluster cannot be read (no VPN, expired kubeconfig, API server down), it
 # says so and reports NOT VERIFIED. An unreadable cluster used to look like an empty one, and an
@@ -24,6 +30,7 @@ set -u
 VERSION="${1:-}"
 SITE="${2:-}"
 KUBECONFIG_PATH="${LOKI_KUBECONFIG:-$HOME/.kube/kubeconfig_vxrails.yaml}"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if [ -z "$VERSION" ] || [ -z "$SITE" ]; then
 	echo "usage: $0 <version> <site>" >&2
@@ -123,6 +130,12 @@ echo "== 5. site responds"
 CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$URL" || echo 000)
 echo "   $URL -> HTTP $CODE"
 [ "$CODE" = "200" ] || FAILED=1
+
+echo "== 6. the server reports $VERSION"
+# The pods being on the new image does not by itself say what the site answers: the version
+# string comes from the site's configuration (vcell-fluxcd's swversion), and the desktop reads it
+# here before it will connect. Give the ingress a few minutes to route to the new pods.
+"$HERE/check-site-version.sh" "$VERSION" "$SITE" --wait 300 || FAILED=1
 
 echo
 if [ "$FAILED" = "0" ]; then
