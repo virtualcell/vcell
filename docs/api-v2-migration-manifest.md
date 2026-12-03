@@ -42,6 +42,7 @@ Status:
 | `docs/api-v2-database-families-design.md` | design | authoritative | Phase 4 database families: sharing, curation, references, document geometries; decided 2026-12-01 (P4 defaults, Q-1 to Q-5; dictionary and testing framework deferred, data retained; v1 publish tightened) |
 | `docs/api-v2-hosted-viewer-design.md` | design | authoritative | plan §7 hosted 3D field viewer: option C, one protocol on vcell-rest and the desktop's loopback server; decided 2026-12-01 (HV-1 to HV-17) |
 | `docs/api-v2-anonymous-access-design.md` | design | authoritative | retire the desktop's guest account and guest token; a desktop not signed in sends no token and uses only anonymous endpoints (D-18, #2220); decided 2026-12-02, all defaults (PR #2387): AA-1 to AA-12, AA-2 revised (not sticky), AA-9 prod pending, AA-13 superseded by D-25; the hold until review round 9 ended 2026-12-03; steps 3–6 are prerequisites of the master-line release (decision E, §5.3) |
+| `docs/api-v2-anonymous-limits-design.md` | proposal | open PR | D-20: limits for anonymous callers (ingress guard on `/api/v2/data/`, a per-pod limiter for requests without a token, anonymous shares of the data area's budgets), `429 too-many-requests`, observability, build steps and the order of prod's `VCELL_API_DATA_ANONYMOUS` switch; D20-1 to D20-15 open |
 | `docs/sched-run-request-proposal.md` | decisions | authoritative | Phase 5 step 2: request table, sched processor, v1 cut-over, shared-database rule §3.5 |
 | `docs/sched-stop-robustness-proposal.md` | decisions | authoritative | round-2 sched findings: stop regression from A, dispatch race, B1 limits, cross-site kill; D/E/F/G (decided and merged: #2294, #2295, #2296) |
 | `docs/sched-event-log-proposal.md` | decisions | authoritative | Phase 5 step 3: `vc_eventlog`, sched writing events; Q1–Q8 decided 2026-12-01 |
@@ -51,6 +52,8 @@ Status:
 | `tools/openapi-clients.sh` | contract | authoritative | regenerates the spec and the Java, Python and TypeScript clients |
 | `tools/validate-openapi-spec.sh` | contract | authoritative | validates the generated spec |
 | `tools/python-fix.sh` | contract | authoritative | post-generation fixes to the Python client (style guide §2.5) |
+| `tools/float64-nullable-fix.py` | contract | authoritative | post-generation fix to the Python client: each `Float64OrNull` field becomes `Optional[float]` (style guide §2.5; field values step 6) |
+| `tools/release/` | rules | authoritative | the release scripts behind `RELEASING.md`: cut and deploy, verify the rollout, publish the installers, check the site's version |
 | `tools/api-spikes/` | evidence | authoritative | Java client on shared DTOs, Python/TS client handling, Arrow round trip |
 | `docs/MESSAGING.md` | context | authoritative | brokers and RPC transport; Artemis is the destination |
 | `docs/chombo-solver-notes.md` | context | authoritative | Chombo's file formats and retired status; cited by the field values and mesh design (FM-8) |
