@@ -283,9 +283,9 @@ public void startClient(final VCDocument startupDoc, final ClientServerInfo clie
 
 	};
 
-	// Started at the welcome window, the user picks how to log in there; still logged in from last time (not having
-	// logged out), they are logged in again without asking. With a model to open, the login dialog asks.
-	AsynchClientTask task3a = startupDoc != null ? ClientLogin.popupLogin() : ClientLogin.loginIfStillLoggedIn();
+	// Started at the welcome window, VCell connects without asking: signed in again if the user didn't log out last
+	// time, otherwise without signing in (or not at all, working offline). With a model to open, the login dialog asks.
+	AsynchClientTask task3a = null != startupDoc ? ClientLogin.popupLogin() : ClientLogin.connectAtStartup();
 
 	AsynchClientTask task3b = ClientLogin.loginWithAuth0(auth0ConnectionUtils);
 	

@@ -25,6 +25,7 @@ public class WelcomeWindowManager extends TopLevelWindowManager {
 	private static final Logger lg = LogManager.getLogger(WelcomeWindowManager.class);
 	// Whether the user keeps the window open after opening a model, kept in ~/.vcell/vcellconfig.properties
 	private static final String KEEP_OPEN_KEY = "vcell.client.welcome.keepOpen";
+	private static final String WORK_OFFLINE_KEY = "vcell.client.workOffline";
 
 	/** The kinds of new model the welcome window offers, as File > New does; the MathModels labeled as in its MathModel menu. */
 	public enum NewModel {
@@ -121,16 +122,56 @@ public class WelcomeWindowManager extends TopLevelWindowManager {
 	}
 
 	/**
-	 * Signs in (or up) through the browser. From a session that is not signed in, the open models stay open (AA-11);
-	 * offline, it connects first.
+	 * Signs in through the browser. From a session that is not signed in, the open models stay open (AA-11); offline,
+	 * it connects first.
 	 */
 	public void signIn() {
 		((ClientRequestManager) this.getRequestManager()).signIn(this);
 	}
 
-	/** Connects without signing in (anonymous-access design §4.2); offline if the server can't be reached. Not remembered. */
-	public void continueWithoutSigningIn() {
-		((ClientRequestManager) this.getRequestManager()).logIn(this, true);
+	/** Makes an account on the browser's sign-up screen, then signs in with it, as {@link #signIn()} does. */
+	public void signUp() {
+		((ClientRequestManager) this.getRequestManager()).signUp(this);
+	}
+
+	/**
+	 * Works offline (dropping the connection, but keeping a saved sign-in for when VCell is online again), or online
+	 * again (signed in with a saved sign-in, otherwise without signing in); remembered across launches.
+	 */
+	public void setWorkingOffline(boolean offline) {
+		WelcomeWindowManager.saveWorkingOffline(offline);
+		ClientRequestManager requestManager = (ClientRequestManager) this.getRequestManager();
+		if (offline) requestManager.goOffline(this);
+		else requestManager.goOnline(this);
+	}
+
+	/** Whether Work offline is chosen, as the welcome window shows it. */
+	public boolean isWorkingOfflineChosen() {
+		return WelcomeWindowManager.isWorkingOffline();
+	}
+
+	/** Remembers whether VCell works offline, without connecting or disconnecting: signing in from offline goes online. */
+	public void rememberWorkingOffline(boolean offline) {
+		WelcomeWindowManager.saveWorkingOffline(offline);
+	}
+
+	/** Whether VCell works offline: it doesn't connect at its start, nor after logging out. */
+	public static boolean isWorkingOffline() {
+		try {
+			return Boolean.parseBoolean(VCellConfiguration.getValue(WORK_OFFLINE_KEY, "false"));
+		} catch (Exception e) {
+			lg.warn("Could not read {} from the VCell configuration", WORK_OFFLINE_KEY, e);
+			return false;
+		}
+	}
+
+	/** Remembers whether VCell works offline, without connecting or disconnecting. */
+	public static void saveWorkingOffline(boolean offline) {
+		try {
+			VCellConfiguration.putValue(WORK_OFFLINE_KEY, Boolean.toString(offline));
+		} catch (Exception e) {
+			lg.warn("Could not save {} to the VCell configuration", WORK_OFFLINE_KEY, e);
+		}
 	}
 
 	public void logOut() {
