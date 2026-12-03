@@ -9,7 +9,9 @@ import io.vertx.core.http.HttpServerResponse;
 import io.vertx.ext.web.RoutingContext;
 import jakarta.annotation.security.PermitAll;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.POST;
 import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
@@ -28,16 +30,19 @@ import org.eclipse.microprofile.openapi.annotations.headers.Header;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
+import org.eclipse.microprofile.openapi.annotations.parameters.RequestBody;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirement;
 import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirementsSet;
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 import org.jboss.resteasy.reactive.RestResponse;
 import org.vcell.api.dto.data.FieldValues;
+import org.vcell.api.dto.data.FieldValuesQuery;
 import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.Problem;
 import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.api.mapping.arrow.ArrowStream;
+import org.vcell.api.mapping.data.ClientFunctions;
 import org.vcell.api.mapping.data.FieldValuesMapper;
 import org.vcell.api.mapping.simulations.SimulationIds;
 import org.vcell.restq.v2.ApiV2;
@@ -72,6 +77,12 @@ import org.vcell.util.document.User;
  * because an end handler added after the response ended never runs. Both representations are released when the
  * response ends (the Arrow stream also releases it when written); the write deadline
  * ({@code vcell.api.data.write-timeout}) closes the connection of a response still being written.
+ *
+ * <p><b>Client functions</b> (§2.1 #8, FM-10, D-9; build step 7): {@code POST …/field-values/query} reads the same
+ * field, where the variable may be one of the functions its body defines ({@link ClientFunctions}): the same access,
+ * resolution, limits and reservation as the {@code GET}; the body checked before resolution (64 KB, 50 functions, each
+ * expression parsed and its calls checked) and against the dataset and its mesh before any block is read. Not cached by
+ * HTTP (§5.2): no {@code ETag}; the field cache keys a client function by the hash of the query's functions.
  */
 @Path(ApiV2.PATH + "/data/simulations/{simulationId}/jobs/{jobIndex}/field-values")
 @Tag(name = ApiV2.TAG_SIMULATION_DATA, description = "Simulation data: the results of simulation runs.")
@@ -205,10 +216,115 @@ public class FieldValuesResource {
                 return MeshResource.notModified(version);
             }
         }
-        // The release is registered before the read reserves anything (#2407 review, design row 6): a client gone while
-        // the field is read has already ended the response, and an end handler added after that never runs, which would
-        // leave the reservation charged until the write deadline. The handler closes whatever read is held by then; a
-        // response already ended when the read returns is released at once below.
+        FieldRead read = held(() -> store.fieldValues(dataset, variable, index, subdomain, form));
+        if (MeshResource.hasStar(headers)) {
+            // If-None-Match: * matches any current representation, and only one that exists: this read proved it does
+            read.close();
+            return MeshResource.notModified(read.valuesVersion());
+        }
+        return answer(read, form, true);
+    }
+
+    @POST
+    @Path("query")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces({MediaType.APPLICATION_JSON, ArrowStream.MEDIA_TYPE})
+    @SecurityRequirementsSet(@SecurityRequirement(name = "openId"))
+    @SecurityRequirementsSet
+    @Operation(operationId = "queryFieldValues", summary = "Get the values of one variable at one saved time, with "
+            + "functions of the caller's own",
+            description = "Returns what getFieldValues returns, for a variable that may also be one of the functions the "
+                    + "body defines: expressions of the dataset's variables, its stored functions, t, x, y, z and each "
+                    + "other, in VCell's infix syntax, evaluated on the server as the desktop's own output functions "
+                    + "are. Each function may give the compartment or membrane it is defined on (values outside it are "
+                    + "missing) and its kind (one value per volume element, membrane element, volume region or membrane "
+                    + "region; inferred from its variables when absent). At most 50 functions in a body of at most 64 "
+                    + "KB; an expression calls only the built-in math functions and vcRegionVolume, vcRegionArea, "
+                    + "normalX, normalY and vcGrad (field data functions are refused); each, with the functions it uses "
+                    + "substituted, has at most 10,000 operations 250 levels deep, and its evaluation over the field's "
+                    + "values is limited in work. Readable by whoever can read the dataset's info. A POST is not cached: "
+                    + "the response carries the valuesVersion but no ETag, and conditional headers are ignored.")
+    @Parameter(name = "simulationId", description = "The simulation.",
+            schema = @Schema(type = SchemaType.STRING, example = "301234567"))
+    @Parameter(name = SimulationIds.JOB_INDEX, description = "The job's index, from 0: its parameter scan point.",
+            schema = @Schema(type = SchemaType.STRING, example = "0"))
+    @RequestBody(required = true, content = @Content(mediaType = MediaType.APPLICATION_JSON,
+            schema = @Schema(implementation = FieldValuesQuery.class)))
+    @APIResponse(responseCode = "200", description = "The values.",
+            headers = @Header(name = HttpHeaders.CACHE_CONTROL, description = "private, no-cache.",
+                    schema = @Schema(type = SchemaType.STRING)),
+            content = {
+                    @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = FieldValues.class)),
+                    @Content(mediaType = ArrowStream.MEDIA_TYPE, schema = @Schema(type = SchemaType.STRING, format = "binary"))})
+    @APIResponse(responseCode = "400", description = "Problem bad-request: the body is not JSON of this shape. Problem "
+            + "validation-failed: an id in the path is not valid (code invalid-id); variable or timeIndex is missing, "
+            + "or a function has no name or expression (code required); subdomain is empty, a function's name is not "
+            + "an identifier or is reserved, its domain is empty or its kind has no field values (code invalid-value); "
+            + "two functions, or a function and the results, have the same name (code duplicate); a function does not "
+            + "parse, calls a function it may not call, uses a name that is neither the results' nor the query's, uses "
+            + "functions in a cycle, or cannot be evaluated on these results (code expression-rejected); more than 50 "
+            + "functions, a body over 64 KB, an expression too large or too deep, or an evaluation over the work limit "
+            + "(code too-many); and, as for getFieldValues, out-of-range, unknown-name (also for a function's domain), "
+            + "wrong-domain, unsupported-variable and not-spatial.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "401", description = "Problem not-authenticated: a token was sent but is invalid or "
+            + "expired, or this server does not allow anonymous data reads and the caller is anonymous or its login "
+            + "has no linked VCell account.",
+            headers = @Header(name = "WWW-Authenticate", description = "Bearer", schema = @Schema(type = SchemaType.STRING)),
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "403", description = "Problem forbidden: a token was sent for a login linked to more "
+            + "than one VCell account.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "404", description = "Problem not-found: no such simulation, not one the caller can "
+            + "read, or no such job index. Problem no-results: the simulation has no results for this job.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "406", description = "Problem about:blank: neither JSON nor the Arrow stream is acceptable.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "413", description = "Problem too-large: the JSON form would have more values than its "
+            + "limit (ask for application/vnd.apache.arrow.stream, or for one subdomain), or the field more values "
+            + "than one response may carry (export the results instead).",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "415", description = "Problem about:blank: the body is not application/json.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error, such as stored "
+            + "values that cannot be read.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "503", description = "Problem service-unavailable: simulation storage did not answer "
+            + "in time or is busy, or the server is reading too much data now. Retry after the Retry-After header's "
+            + "seconds.",
+            headers = @Header(name = "Retry-After", description = "Seconds to wait before retrying.",
+                    schema = @Schema(type = SchemaType.INTEGER)),
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    public RestResponse<FieldValues> queryFieldValues(
+            @PathParam("simulationId") String simulationId,
+            @PathParam(SimulationIds.JOB_INDEX) String jobIndex,
+            FieldValuesQuery query,
+            @Context HttpHeaders headers) throws DataAccessException, SQLException {
+        BulkRepresentations.Form form = representations.negotiate(headers);
+        // the body as received (also a chunked one, which FieldValuesQueryBodyLimit could not refuse by its length)
+        long bodyBytes = routingContext.request().bytesRead();
+        List<FieldError> errors = bodyBytes > ClientFunctions.MAX_BODY_BYTES
+                ? List.of(ClientFunctions.bodyTooLarge(bodyBytes)) : ClientFunctions.validateQuery(query);
+        ResolvedDataset dataset = resolve(simulationId, jobIndex, errors);
+        FieldRead read = held(() -> store.fieldValuesQuery(dataset, query, form));
+        // a POST is not cacheable (design §5.2): the valuesVersion is in the body, and no ETag is sent
+        return answer(read, form, false);
+    }
+
+    /** A field read. */
+    @FunctionalInterface
+    private interface Read {
+        FieldRead read() throws DataAccessException;
+    }
+
+    /**
+     * {@code read}, its reservation released when the response ends. The release is registered before the read
+     * reserves anything (#2407 review, design row 6): a client gone while the field is read has already ended the
+     * response, and an end handler added after that never runs, which would leave the reservation charged until the
+     * write deadline. The handler closes whatever read is held by then; a response already ended when the read returns
+     * is released at once.
+     */
+    private FieldRead held(Read read) throws DataAccessException {
         HttpServerResponse response = routingContext.response();
         AtomicReference<FieldRead> held = new AtomicReference<>();
         routingContext.addEndHandler(ended -> {
@@ -217,16 +333,20 @@ public class FieldValuesResource {
                 r.close();
             }
         });
-        FieldRead read = store.fieldValues(dataset, variable, index, subdomain, form);
-        held.set(read);
+        FieldRead r = read.read();
+        held.set(r);
         if (response.ended() || response.closed()) {
-            read.close();   // the client left while the field was read; nothing will be written
+            r.close();   // the client left while the field was read; nothing will be written
         }
-        if (MeshResource.hasStar(headers)) {
-            // If-None-Match: * matches any current representation, and only one that exists: this read proved it does
-            read.close();
-            return MeshResource.notModified(read.valuesVersion());
-        }
+        return r;
+    }
+
+    /**
+     * The response of a held read in {@code form}: {@code Cache-Control: private, no-cache}, {@code Vary}, and, when
+     * {@code tagged}, the {@code ETag}; the write deadline closes its connection.
+     */
+    private RestResponse<FieldValues> answer(FieldRead read, BulkRepresentations.Form form, boolean tagged) {
+        HttpServerResponse response = routingContext.response();
         try {
             // always: the write deadline then closes the connection, not only the stream (design row 6)
             read.onWriteDeadline(() -> {
@@ -245,8 +365,11 @@ public class FieldValuesResource {
                 entity = read.toDto();     // released by the end handler when the response completes
                 type = MediaType.APPLICATION_JSON_TYPE;
             }
-            return MeshResource.typed(RestResponse.ResponseBuilder.ok(entity, type).tag(new EntityTag(read.valuesVersion()))
-                    .header(HttpHeaders.CACHE_CONTROL, DatasetInfoResource.CACHE_CONTROL)
+            RestResponse.ResponseBuilder<Object> ok = RestResponse.ResponseBuilder.ok(entity, type);
+            if (tagged) {
+                ok = ok.tag(new EntityTag(read.valuesVersion()));
+            }
+            return MeshResource.typed(ok.header(HttpHeaders.CACHE_CONTROL, DatasetInfoResource.CACHE_CONTROL)
                     .header(HttpHeaders.VARY, MeshResource.VARY).build());
         } catch (RuntimeException | Error e) {
             read.close();

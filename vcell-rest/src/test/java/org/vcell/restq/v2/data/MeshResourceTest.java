@@ -306,6 +306,17 @@ public class MeshResourceTest {
             }
             return real.readField(fixtureId, variable, time, function);
         }
+
+        @Override
+        public double[] readField(VCSimulationDataIdentifier id, String variable, double time,
+                                  cbit.vcell.solver.AnnotatedFunction[] clientFunctions) throws DataAccessException {
+            touched.incrementAndGet();
+            fieldReads.incrementAndGet();
+            if (refuseFieldReads) {
+                throw new AssertionError("the field's block was read: " + variable + " at " + time);
+            }
+            return real.readField(fixtureId, variable, time, clientFunctions);
+        }
     }
 
     // ------------------------------------------------------------------ callers and documents
