@@ -114,6 +114,12 @@
 			<artifactId>vcell-restclient</artifactId>
 			<version>0.0.1-SNAPSHOT</version>
 		</dependency>
+		<!-- /api/v2 DTO <-> domain mappers, shared with vcell-rest (docs/api-style-guide.md §2.1 rule 3) -->
+		<dependency>
+			<groupId>org.vcell</groupId>
+			<artifactId>vcell-api-mapping</artifactId>
+			<version>0.0.1-SNAPSHOT</version>
+		</dependency>
 		<dependency>
 			<groupId>org.vcell</groupId>
 			<artifactId>vcell-core</artifactId>

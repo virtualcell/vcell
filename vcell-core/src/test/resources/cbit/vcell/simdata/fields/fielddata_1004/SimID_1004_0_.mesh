@@ -1,0 +1,27 @@
+Version 1.2
+CartesianMesh {
+	//     X       Y       Z
+	Size   24   16    1
+	Extent 12.0   8.0   1.0
+	Origin 0.0   0.0   0.0
+
+	VolumeRegionsMapSubvolume {
+	0
+	// VolRegID   SubvolID     Volume
+	}
+
+	MembraneRegionsMapVolumeRegion {
+	0
+	//MemRegID  VolReg0  VolReg1  Surface
+	}
+
+	VolumeElementsMapVolumeRegion {
+	384 Compressed
+	789C63601805A360E4020003000001
+	}
+
+	MembraneElements {
+	0
+	//Indx  VIn  VOut  Conn0  Conn1  Conn2  Conn3  MemRegID
+	}
+}

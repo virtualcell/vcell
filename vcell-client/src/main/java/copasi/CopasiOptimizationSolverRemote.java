@@ -65,7 +65,10 @@ public class CopasiOptimizationSolverRemote {
             OptProblem optProblemCore = CopasiUtils.paramTaskToOptProblem(parameterEstimationTask);
 
             // Convert to generated client model type for the API call
-            ObjectMapper objectMapper = new ObjectMapper();
+            // the API's models and vcell-core's are converted through JSON: a field one side has and the other does not
+            // is ignored (D-15), not an error
+            ObjectMapper objectMapper = new ObjectMapper()
+                    .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
             String optProblemJson = objectMapper.writeValueAsString(optProblemCore);
             org.vcell.restclient.model.OptProblem optProblem = objectMapper.readValue(
                     optProblemJson, org.vcell.restclient.model.OptProblem.class);

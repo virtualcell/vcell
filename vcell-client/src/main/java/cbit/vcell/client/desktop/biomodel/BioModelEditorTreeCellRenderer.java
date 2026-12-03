@@ -121,6 +121,9 @@ public class BioModelEditorTreeCellRenderer extends DocumentEditorTreeCellRender
 	    		}
 	    		DocumentEditorTreeFolderClass folderClass = folder.getFolderClass();
 	    		switch(folderClass) {
+	    		case MODEL_NODE: // Physiology opens on the Reaction Diagram, which has no node of its own: its icon says where it went
+	    			icon = VCellIcons.diagramIcon;
+	    			break;
 //	    		case PATHWAY_NODE:
 //	    			if (bioModel == null) {
 //	    				labelText = folder.getName() + "(00000)";
@@ -192,6 +195,11 @@ public class BioModelEditorTreeCellRenderer extends DocumentEditorTreeCellRender
 	    		case REACTION_DIAGRAM_NODE:
 	    			icon = VCellIcons.diagramIcon;
 	    			break;
+	    		case PARAMETERS_FUNCTIONS_NODE:
+	    		case PREDEFINED_SYMBOLS_NODE:
+	    		case MODEL_UNIT_SYSTEM_NODE:
+	    			icon = VCellIcons.tableIcon;
+	    			break;
 //	    		case STRUCTURE_DIAGRAM_NODE:
 //	    			icon = VCellIcons.structureIcon;
 //	    			break;
@@ -250,6 +258,9 @@ public class BioModelEditorTreeCellRenderer extends DocumentEditorTreeCellRender
 	    			break;
 	    		case BIOPAX_TREE_NODE:
 	    			icon = VCellIcons.tableIcon;
+	    			break;
+	    		case PATHWAY_LOOKUP_NODE:
+	    			icon = VCellIcons.pathwayLookupIcon;
 	    			break;
 	    		}
 	    	}

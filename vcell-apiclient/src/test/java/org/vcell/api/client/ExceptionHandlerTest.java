@@ -61,6 +61,17 @@ public class ExceptionHandlerTest {
         Exception exception = ExceptionHandler.getProperException(apiException);
         Assertions.assertEquals(bodyReturned, exception.getMessage());
 
+        // A v2 problem body (unknown fields ignored, so it reads as a VCellHTTPError with neither field): its detail,
+        // else its title, never "null" (review of #2405)
+        apiException = new ApiException(404, "HTTP 404", null,
+                "{\"type\":\"/api/problems/not-found\",\"title\":\"Not found\",\"status\":404,\"detail\":\"No simulation 42\"}");
+        Assertions.assertEquals("No simulation 42", ExceptionHandler.getProperException(apiException).getMessage());
+        apiException = new ApiException(404, "HTTP 404", null, "{\"type\":\"/api/problems/not-found\",\"title\":\"Not found\",\"status\":404}");
+        Assertions.assertEquals("Not found", ExceptionHandler.getProperException(apiException).getMessage());
+        String otherJson = "{\"error\":\"gateway timeout\"}";
+        apiException = new ApiException(504, "HTTP 504", null, otherJson);
+        Assertions.assertEquals(otherJson, ExceptionHandler.getProperException(apiException).getMessage());
+
         // Client Side Error
         String clientError = "Client error";
         apiException = new ApiException(400, clientError, null, null);

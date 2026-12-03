@@ -49,6 +49,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         UsersResourceApi apiInstance = new UsersResourceApi(defaultClient);
         String userID = "userID_example"; // String | 
@@ -84,7 +87,7 @@ null (empty response body)
 ### HTTP request headers
 
 - **Content-Type**: Not defined
-- **Accept**: Not defined
+- **Accept**: application/json
 
 ### HTTP response details
 | Status code | Description | Response headers |
@@ -117,6 +120,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         UsersResourceApi apiInstance = new UsersResourceApi(defaultClient);
         String userID = "userID_example"; // String | 
@@ -154,7 +160,7 @@ ApiResponse<Void>
 ### HTTP request headers
 
 - **Content-Type**: Not defined
-- **Accept**: Not defined
+- **Accept**: application/json
 
 ### HTTP response details
 | Status code | Description | Response headers |
@@ -311,6 +317,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         UsersResourceApi apiInstance = new UsersResourceApi(defaultClient);
         try {
@@ -376,6 +385,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         UsersResourceApi apiInstance = new UsersResourceApi(defaultClient);
         try {
@@ -443,6 +455,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         UsersResourceApi apiInstance = new UsersResourceApi(defaultClient);
         try {
@@ -509,6 +524,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         UsersResourceApi apiInstance = new UsersResourceApi(defaultClient);
         try {
@@ -699,6 +717,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         UsersResourceApi apiInstance = new UsersResourceApi(defaultClient);
         UserRegistrationInfo userRegistrationInfo = new UserRegistrationInfo(); // UserRegistrationInfo | 
@@ -768,6 +789,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         UsersResourceApi apiInstance = new UsersResourceApi(defaultClient);
         UserRegistrationInfo userRegistrationInfo = new UserRegistrationInfo(); // UserRegistrationInfo | 
@@ -839,6 +863,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         UsersResourceApi apiInstance = new UsersResourceApi(defaultClient);
         UserLoginInfoForMapping userLoginInfoForMapping = new UserLoginInfoForMapping(); // UserLoginInfoForMapping | 
@@ -908,6 +935,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         UsersResourceApi apiInstance = new UsersResourceApi(defaultClient);
         UserLoginInfoForMapping userLoginInfoForMapping = new UserLoginInfoForMapping(); // UserLoginInfoForMapping | 
@@ -1113,6 +1143,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         UsersResourceApi apiInstance = new UsersResourceApi(defaultClient);
         String email = "email_example"; // String | 
@@ -1185,6 +1218,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         UsersResourceApi apiInstance = new UsersResourceApi(defaultClient);
         String email = "email_example"; // String | 
@@ -1259,6 +1295,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         UsersResourceApi apiInstance = new UsersResourceApi(defaultClient);
         String userName = "userName_example"; // String | 
@@ -1328,6 +1367,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         UsersResourceApi apiInstance = new UsersResourceApi(defaultClient);
         String userName = "userName_example"; // String | 

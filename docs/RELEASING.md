@@ -95,7 +95,8 @@ vcell.org accordion entry. Lead with the most impactful change.
 - Security-relevant change description. (#PR)
 
 ### Notes for API consumers
-- Schema/endpoint changes in `/api/v1/`, breaking client-generation
+- Schema/endpoint changes in `/api/v1/` or `/api/v2/`, legacy RPC methods refused or retired,
+  breaking client-generation
   diffs, or deprecation timelines for integrators. Use "No
   `/api/v1/` schema changes in this build." when there are none, so
   silence is unambiguous.
@@ -122,6 +123,7 @@ By default, one file per `MAJOR.MINOR` line, not per build.
 
 - `release-notes/major/8.0.md` — VCell 8.0
 - `release-notes/major/8.1.md` — VCell 8.1
+- `release-notes/major/8.2.md` — VCell 8.2 (in progress)
 
 ### The narrative name and the build version may differ
 
@@ -139,9 +141,11 @@ again from that build onward; the divergence covers 8.0.2.01–8.0.28.01
 only.
 
 So, at release-cut time, add the user-facing items to the narrative
-file for the release **currently being accumulated** — today
-`8.1.md` — which is not necessarily the file whose name matches the
-build's `MAJOR.MINOR`. `CHANGELOG.md` is unaffected: it is organised strictly
+file for the release **currently being accumulated**: the newest file in
+`release-notes/major/` whose `**Released:**` line says it is in progress
+(`8.2.md` as of 2026-11-30, which the dev-line 8.3.x builds also feed).
+That is not necessarily the file whose name matches the build's
+`MAJOR.MINOR`. `CHANGELOG.md` is unaffected: it is organised strictly
 by build version and always records the real number.
 
 When a long-running `MAJOR.MINOR` line accumulates multiple distinct
@@ -216,6 +220,70 @@ is not transcribed to the website until prod rolls.
 
 ## Release-cut procedure
 
+Which sites a release goes to, in what order, and who may approve a prod release: see the release
+plan in [`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5.1 (rings dev, stage and
+prod; prod only with the lead architect's explicit permission; prod-line fixes on `vc8.1-prod` and
+master).
+
+**Desktops must not be deployed against a server older than their own version.** Each site's desktop installers
+are built (clientgen) in the same CD run as its server, and the two ship in lockstep. Since 2026-12-02 this is
+load-bearing: the desktop has no RPC fallback and no capability check for `/api/v2` (plan D-25), so a desktop
+installed against an older server would call v2 endpoints that server does not have, and fail.
+
+**Order and rollback** (decided 2026-12-03 by the lead architect, decision B). A release's installers are published
+only after its server rollout on that site is verified (the dev smoke test). A server is never rolled back past a
+release whose desktop is already published; roll forward instead. A site's v2 configuration (ingress route, OIDC
+`service` type, `vcell.api.areas`, `VCELL_API_DATA_ANONYMOUS`, the cursor key) is part of the release. A desktop also refuses to connect to a server
+older than itself (a lower MAJOR.MINOR.PATCH), using `GET /api/v2/version` (plan D-16, decision C; built #2402): it
+shows "The VCell server hasn't been updated to this version yet" and works offline. A server without that endpoint
+(older than the endpoint) is refused the same way. So publishing installers before their server is rolled out locks
+the new desktops out of that site until it is.
+
+**How the order is enforced.** CD-sites (`.github/workflows/site_deploy.yml`) runs twice per release:
+
+1. The normal run (`server_only=false`) builds and notarizes the installers, keeps them as the run's `installers`
+   artifact for 7 days, and rolls the server out (the vcell-fluxcd dispatch). It publishes nothing. It still waits
+   for the installers to build before rolling the server, so a server never goes out without its desktop ready.
+2. After `tools/release/verify-deploy.sh` passes (pods on the new tag and Ready, and the site's
+   `GET /api/v2/version` `serverVersion` names the release, or `/api/v0/swversion` on a server older than that
+   endpoint), a run with `publish_installers_only=true` and `installers_run_id=<run 1>` publishes run 1's
+   installers to `webstart/<Site>`. That run refuses unless run 1 rolled out this same version to this same site, and
+   unless the site itself reports the version within 15 minutes (`tools/release/check-site-version.sh`).
+
+`tools/release/release-and-deploy.sh` does both runs with the verify between them; `tools/release/publish-installers.sh`
+does the second one alone. `server_only=true` rolls the server and builds no installers, as before. Procedure:
+[`.claude/skills/deploy/SKILL.md`](../.claude/skills/deploy/SKILL.md); scripts: [`tools/release/`](../tools/release/README.md).
+
+**The minimum client version** (plan D-16, decision C). Each site's vcell-rest has three settings, in vcell-fluxcd
+`kustomize/config/<site>/rest.env`, one line each, no quotes:
+
+```
+VCELL_CLIENT_MINIMUM_VERSION=Rel_Version_8.3.7_build_01
+VCELL_CLIENT_CURRENT_VERSION=
+VCELL_CLIENT_DOWNLOAD_URL=https://vcell.org
+```
+
+- `VCELL_CLIENT_MINIMUM_VERSION`: the oldest desktop the site accepts, as a VCell version (`Rel_Version_8.3.7_build_01`)
+  or four dotted numbers (`8.3.7.01`), compared by MAJOR.MINOR.PATCH.BUILD. Unset: no minimum. A desktop below it does
+  not connect ("You must update VCell to continue", with the download URL), and a running one is disconnected at its
+  next `/api/v2` request, which gets `426 client-too-old`. Offline work goes on.
+- `VCELL_CLIENT_CURRENT_VERSION`: leave unset, so it is the server's own version (lockstep). Desktops at or above the
+  minimum whose release (MAJOR.MINOR.PATCH; BUILD is ignored) is older than it get the non-blocking "newer version
+  available" notice; a newer BUILD of the same release gives no notice.
+- `VCELL_CLIENT_DOWNLOAD_URL`: unset means `https://vcell.org`.
+- A value that is not a VCell version is logged at `WARN` by vcell-rest at startup and ignored (no minimum). Check
+  `GET /api/v2/version` after the rollout: it shows the values in force.
+
+**Raising the minimum** is a per-release decision, made with the release: raise it to the first build of the release
+when the release needs every desktop on it (a change of a v2 contract the older desktops use, or a serialization pin),
+and leave it otherwise, so desktops of the previous release keep working with the notice. **Raise it in a separate
+vcell-fluxcd change, after that release's installers are published and verified downloadable** (lead architect,
+2026-12-03). Never raise it in the same change as the server rollout: under decision B's order the rollout comes before
+the installers are published, so a minimum raised with it refuses the old desktops while their replacement cannot be
+downloaded yet, and for as long as the rollout stays unverified. The order is therefore: server rollout → verify →
+publish installers → check the installer links on `webstart/<Site>` download → raise the minimum. Only `vcell-desktop`
+clients are refused; pyvcell and other clients are not affected.
+
 When a new build is tagged (`MAJOR.MINOR.PATCH.BUILD`), the release
 manager performs the following steps. All steps happen in the `vcell`
 repo unless otherwise noted.
@@ -237,11 +305,169 @@ repo unless otherwise noted.
    historical releases before this convention, leave auto-generated
    bodies as-is.
 
-4. **Commit and tag** in the usual way. The CHANGELOG.md and
+4. **Before a prod release from the master line: check prod's cursor key.** Prod's `rest-secrets`
+   (vcell-fluxcd `kustomize/overlays/prod/rest-secrets.yaml`) must contain a sealed
+   `VCELL_API_CURSOR_KEY`, or **vcell-rest won't start**: since the round 8 fixes (#2384) the vcell-rest
+   build refuses to start without it outside the `dev` and `test` profiles (`CursorKeyCheck`). Prod's rest
+   deployment is `Recreate` with one replica, so a missing key is an outage, not a degraded rollout. The
+   exporter image (the same module built with `-Dvcell.exporter=true`, reading the same `rest-secrets`) is
+   exempt and starts without it. Releases from the `vc8.1-prod` line do not carry this check. The same
+   holds for any other site on the `prod` profile (stage; the `remote-instances` overlays have no key yet).
+
+5. **Commit and tag** in the usual way. The CHANGELOG.md and
    release-notes updates should land in the same commit that bumps the
    version, so the tag points to a self-describing tree.
 
-5. **vcell.org transcription** — see below.
+6. **vcell.org transcription** — see below.
+
+## Site notes: stage
+
+**The `vcell-stage` Flux kustomization has been suspended since 2026-09-27** (`flux suspend`, during the Oracle
+password reseal and the RKE2 certificate-expiry outage). Nothing in vcell-fluxcd's `main` reaches stage while it is
+suspended, which includes the `/api/v2/` ingress route and the paging-cursor key. Check with
+`flux get kustomization vcell-stage -n flux-system`.
+
+- **Why it shows failed:** one reconcile was already in flight when it was suspended, and its health check timed
+  out on SealedSecrets that were still catching up with the outage. Its status has been frozen on that failure
+  since. The SealedSecrets are `Synced` today and match the last revision Flux attempted, so **no reseal is needed**.
+- **Why a bare resume is wrong:** the 13 stage deployments were scaled to 0 by hand, but the overlay declares 1
+  replica each. A resume scales them all back up, on whatever image tag `main` names, against the shared database.
+- **How to repair:** set the stage replicas to 0 in vcell-fluxcd (a git change, so stage is idle by declaration),
+  then `flux resume kustomization vcell-stage -n flux-system` and confirm it reconciles to Ready. Scale up in git
+  only for a rehearsal. Read `flux diff kustomization vcell-stage` first: it lists everything the resume rolls out.
+
+## Before the first prod release from the master line
+
+Prod does not serve `/api/v2` yet. The master-line release (the next prod release after R1, if any; plan
+[`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5.1, decision A of 2026-12-03) is the first that
+does. It carries every desktop v2 switch on master (Phases 2, 4, 5 and any built Phase 3 group), and needs these done
+first, each with the lead architect's permission for prod (§5.1 rule 1):
+
+1. **The `/api/v2/` ingress route** in prod's vcell-fluxcd overlay (dev and stage have it from vcell-fluxcd
+   #71).
+2. **A sealed `VCELL_API_CURSOR_KEY` for prod**, prod's own key: the key that seals the `/api/v2` paging
+   cursors (#2357; dev's is vcell-fluxcd #72). **The key is now mandatory** for the vcell-rest build (not
+   the exporter): it must be in prod's `rest-secrets` before *any* prod release from the master line, whether
+   or not that release serves `/api/v2`. See step 4 of the release-cut procedure above. Sites on the `dev`
+   profile (island) use the fixed development key.
+3. **`VCELL_API_DATA_ANONYMOUS=true` in the cutover change itself** (D-20 decided 2026-12-03, D20-13 in
+   [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md)): the same vcell-fluxcd change as the rollout
+   (#75, updated) sets it, with the anonymous limiter in `enforce` (the code default of `VCELL_API_ANONYMOUS_LIMITS`), so
+   desktops that are not signed in keep the result viewing 8.1 guests have from day one. It said before: "`false` until
+   D-20's rate limits exist" (DM-22). Turning it off again alone is always safe (D-20 design §6.2).
+4. **The event-volume measurement:** the event log's rows per minute
+   ([`api-v2-run-control-design.md`](api-v2-run-control-design.md) §5.4), recorded in run-control §3.
+5. **The check of sched's 2 s event-insert timeout on the real Oracle path:** whether the route from sched to
+   prod's database carries out-of-band breaks
+   ([`sched-event-log-proposal.md`](sched-event-log-proposal.md) §3.7).
+6. **`VCELL_SWAGGER_UI_AUDIENCE` in prod's `rest.env`**, with the release that carries #2368 (Swagger UI
+   sign-in). It was deliberately left out of vcell-fluxcd #73.
+7. **The Auth0 callback URLs for Swagger UI**, per [`swagger-ui-sign-in.md`](swagger-ui-sign-in.md)
+   (issue #2369).
+8. **`QUARKUS_OIDC_APPLICATION_TYPE=service` in prod's `rest.env`** (prod runs `hybrid`), so an anonymous request to
+   an authenticated `/api/v2` endpoint gets `401`, not a `302` redirect. Dev switched in vcell-fluxcd #74
+   (2026-12-02); see [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) AA-9.
+9. **vcell-rest availability on prod:** at least 2 replicas and the `RollingUpdate` strategy for rest (prod runs one
+   replica with `Recreate`), with the cursor-key check of step 4 above. The desktop has no fallback (plan D-25), so a
+   vcell-rest outage is a desktop outage (plan §9; decision D, 2026-12-03). The readiness probe uses
+   **`/q/health/group/database`**: the database check alone, answering within 2 s. Not `/q/health/ready`, which also
+   checks primary storage, so an NFS stall would take every rest pod, and the core API, out of service (DM-23 in
+   [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) §3.4); not `/q/health/live`, which does
+   not notice a dead database. Needs a vcell-rest image with the `database` group; an older image answers `404`
+   there and would never be ready.
+10. **The version endpoint and forced update** (plan D-16, decision C, 2026-12-03): `GET /api/v2/version`, the
+    desktop's forced-update check and its refusal of an older server, and the server's `426 client-too-old` filter
+    are built (#2402). What remains is prod's settings: `VCELL_CLIENT_MINIMUM_VERSION` in prod's `rest.env` (the
+    master-line release's first build, or unset), per "The minimum client version" above: left unset in the change
+    that rolls the server out, and set, if at all, in a separate change once the release's installers are published
+    and verified downloadable.
+11. **Built: anonymous-access steps 3–6** ([`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md)
+    §7; decision E, 2026-12-03), so no released master-line desktop uses the guest token or RPC.
+12. **The 8.1 cutover** below ("Moving prod to the master line").
+13. **Built: field values steps 7–10 and D-20** (lead architect, 2026-12-03). The desktop's data viewers read over
+    `/api/v2` (field values step 9, with dataset-metadata step 7; field data in step 10), and the D-20 limits exist, so
+    prod can set `VCELL_API_DATA_ANONYMOUS=true` and desktops that are not signed in keep viewing public results as 8.1
+    guests do today. D-20 is decided in [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) (2026-12-03). Two of its decisions belong
+    to this release:
+    - **The dev trial gates cutting the release** (D20-12): the anonymous limiter runs on dev in `observe` mode, with
+      field values step 9 deployed, for a few days; the numbers are measured and recorded in the D-20 design (§4); dev
+      is then switched to `enforce` to confirm. Only then is the release cut. Prod starts in `enforce`.
+    - **Stage B is part of the release's configuration** (D20-16): `/api/v2/data/` is routed by ingress path to a
+      separate `rest-data` deployment (`VCELL_API_AREAS=data`), on its own Ingress with D-20's per-address limits; the
+      `rest` deployment serves the core area only (`VCELL_API_AREAS=core`), so load on the data endpoints cannot take
+      down the main ones. The dev vcell-fluxcd PR and the update of #75 are in progress.
+
+**Decided for the first master-line release (lead architect, 2026-12-03):**
+
+- **Window:** early to mid January; the date is fixed once item 13 is in sight, and the 8.1 notice (email, broadcast,
+  alert page) starts three weeks before it.
+- **Items 4–5 need no prod access:** dev and prod share one Oracle database, and dev's sched already writes the event
+  log to it. Item 4 is one read-only count of prod's job status changes per minute in `vc_simulationjob` (prod's
+  server ID), run as `vcell_dev`; item 5 is read from dev sched's slow or lost event-insert log lines, with the caveat
+  that prod's nodes reach the database from a different network zone.
+- **The refusal window is accepted:** the 8.1 refusal goes on with the rollout and the installers are published after
+  it is verified, so 8.1 users are refused for those minutes; the cutover is done at a quiet time, and the alert page
+  says when the new version will be available.
+- **`VCELL_CLIENT_MINIMUM_VERSION` stays unset** for the first master-line release: no master-line desktop exists on
+  prod yet, and 8.1 desktops are handled by the refusal switch.
+- **vcell-fluxcd #75's content is approved**; it merges only at the cutover, with the image bump. It also carries
+  vcell-fluxcd #52 (`/api/v0/` on its own Ingress, with the crawler refusal), folded in on 2026-12-03.
+
+## Moving prod to the master line: retiring 8.1 desktops
+
+When prod moves from the 8.1 line to the master line, installed 8.1 desktops must update at once (decision C,
+2026-12-02, recorded in plan D-16 of [`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md)). An 8.1 login against a master-line
+server must end in one short message, not a wall of exception text. The mechanism is a vcell-api (v0) site setting:
+
+- **`VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE`** (property `vcell.legacy.client.refusal.message`). When set and not
+  blank, vcell-api answers the v0 RPC `getPreferences` with that message, which every 8.1 login calls right after
+  connecting. Every other RPC is unchanged. Current master-line desktops do not call this one; master-line builds before 8.3.5.02 still do and are refused like 8.1 (dev and stage installs only), while builds from 8.3.5.02 send `VCell-Client-Version` and are exempt. A desktop that sends
+  `VCell-Client-Version` 8.3 or later is never refused. Unset or blank means off. The text is cut to 500 characters
+  and control characters other than line breaks are dropped. Code: `org.vcell.rest.rpc.LegacyClientRefusal`.
+- **Where:** vcell-fluxcd `kustomize/config/<site>/api.env` (the `api-config` ConfigMap of the `api` deployment),
+  one line, no quotes:
+
+  ```
+  VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE=This version of VCell is no longer supported. Please download the current version from https://vcell.org.
+  ```
+
+- **What an 8.1 user sees:** first the existing version-mismatch warning (from `/api/v0/swversion`, which stays for
+  them; master-line desktops read `GET /api/v2/version` instead),
+  then an error dialog reading "Server connection failed:" followed by the message, with no stack trace. The
+  desktop stays disconnected. The link in that dialog can't be clicked, so keep the URL short enough to type.
+- **Each refusal** writes one INFO line from `LegacyClientRefusal` ("refused legacy desktop login", with a running
+  count) and the RPC call's telemetry line with `error.type=LegacyClientRefused`.
+
+**Notice plan** (adopted by the lead architect, 2026-12-03, after the dev rehearsal of 2026-12-02/03 with an 8.1.9.03
+desktop against the master line; evidence kept in the rehearsal worktree `.claude/worktrees/rehearsal-81`, which is
+kept for further rehearsals with 8.1 or older desktops):
+
+| When | Channel | Reaches | How it shows on 8.1 |
+|---|---|---|---|
+| ~3 weeks before, plus a reminder a few days before | Email | registered users | — |
+| Notice period | Broadcast (`tools/release/send-broadcast.sh <ns> "<text>"`, `clear` to remove) | signed-in desktops | a modal info dialog, at once and at every fresh login while set (not on Reconnect); no title on macOS; the URL cannot be clicked. Guests miss it (their `/events` polling fails against master) |
+| Notice period | Alert page `https://vcell.org/webstart/VCell_alert/VCell_Alert.html` | every desktop on every site, guests included | its `<title>` blinks as a red "Administrator Notification" line on the bottom row for about 45 s; clicking it opens the page, which carries the full explanation and the download links. A 404 hides it, so publishing the page reaches prod too: it is an announcement step |
+| Cutover | Updater offer: the new installers published to `webstart/Rel` | everyone who starts the desktop | the standard "New version available" wizard at startup, before login; the user can decline |
+| Cutover | `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` | every 8.1 login, guests included | the version-mismatch warning, then "Server connection failed:" and the message |
+
+**The refusal must be switched on in the same step as the cutover, never after it.** An 8.1 desktop that gets past
+login against a master-line server cannot open a model that has simulations: `SimulationStatus` was pinned (`0705624b52`)
+to the master line's serialization ID, not 8.1's (`6709479586984159029`), and about 35 other serialized classes
+changed without a pin. The pin is left as it is (lead architect, 2026-12-03): changing it would break the master-line
+desktops built since, and the refusal keeps 8.1 from reaching those calls.
+
+Steps, each for prod with the lead architect's permission (plan §5.1 rule 1):
+
+1. **Advance notice.** Email (with the date and the download link), the broadcast, and the alert page, as in the
+   table above. Clear the broadcast and take the alert page down after the cutover.
+2. **At the cutover**, with the master-line release: set `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` in prod's
+   `api.env` in the same change, with the recommended text above. Leave `VCELL_CLIENT_MINIMUM_VERSION` out of this
+   change.
+3. **Publish the master-line installers** to `webstart/Rel` after the rollout is verified (decision B; "How the order
+   is enforced" above), and check that the installer links download.
+4. **Then, if the release needs it, raise `VCELL_CLIENT_MINIMUM_VERSION`** in prod's `rest.env`, in its own
+   vcell-fluxcd change (see "Raising the minimum" above).
+5. **Afterwards**, count the refusals in the logs to see how many 8.1 installs are still trying to log in.
 
 ## vcell.org transcription
 

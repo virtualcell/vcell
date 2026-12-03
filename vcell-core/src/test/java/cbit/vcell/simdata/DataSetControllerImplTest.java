@@ -1,6 +1,7 @@
 package cbit.vcell.simdata;
 
 import cbit.vcell.resource.PropertyLoader;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import cbit.vcell.simdata.DataOperationResults.DataProcessingOutputInfo;
 import cbit.vcell.solver.AnnotatedFunction;
 import cbit.vcell.solver.VCSimulationDataIdentifier;
@@ -17,6 +18,7 @@ import java.util.Arrays;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 
 @Tag("Fast")
+@ResourceLock("vcellGlobalConfig") // sets vcell.installDir, which other Fast tests set and clear
 public class DataSetControllerImplTest {
 	DataSetControllerImpl dsc = null;
 	VCSimulationDataIdentifier vcDataIdentifier = null;

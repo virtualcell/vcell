@@ -75,33 +75,181 @@ public abstract class DbDriver {
         this.keyFactory = keyFactory;
     }
 
-    public static void publishDirectly(Connection con, KeyValue[] publishTheseBiomodels, KeyValue[] publishTheseMathmodels, User user, DatabaseSyntax databaseSyntax) throws SQLException, DataAccessException{
+    /**
+     * A curator's publish of a publication's BioModel and MathModel versions: v1 {@code PUT /api/v1/publications/{id}/publish}
+     * and the legacy v0 publication resource (docs/api-v2-database-families-design.md §2.7, "The curator path", Q-2).
+     * The caller must hold {@code publicationEditors} in the database; {@link #publishVersions} then publishes. The
+     * caller's transaction ({@code DBTopLevel.publishDirectly}) commits it all or rolls it all back.
+     */
+    public static void publishDirectly(Connection con, KeyValue publicationKey, KeyValue[] publishTheseBiomodels, KeyValue[] publishTheseMathmodels, User user, DatabaseSyntax databaseSyntax) throws SQLException, DataAccessException{
         TreeMap<SpecialUser.SPECIAL_CLAIM, TreeMap<User, String>> specialUsers = getSpecialUsers(user, con, databaseSyntax);
         TreeMap<User, String> usersAllowedToModifyPublications = specialUsers.get(SpecialUser.SPECIAL_CLAIM.publicationEditors);
         if(usersAllowedToModifyPublications == null || !usersAllowedToModifyPublications.containsKey(user)){
-            throw new DataAccessException("User " + user.getName() + " does not have permission to publish directly");
+            throw new PermissionException("User " + user.getName() + " does not have permission to publish directly");
         }
-        if(publishTheseBiomodels != null && publishTheseBiomodels.length > 0){
-            String sql = "UPDATE " + BioModelTable.table.getTableName() +
-                    " SET " + BioModelTable.table.privacy.getUnqualifiedColName() + "=" + GroupAccess.GROUPACCESS_ALL.toString() +
-                    " WHERE " + BioModelTable.table.id.getUnqualifiedColName() + " IN (" + StringUtils.join(publishTheseBiomodels, ',') + ")";
-            if(lg.isTraceEnabled()) lg.trace(sql);
-            updateCleanSQL(con, sql);
-            sql = "UPDATE " + BioModelTable.table.getTableName() + " SET " + BioModelTable.table.versionFlag.getUnqualifiedColName() + "=" + VersionFlag.Published.getIntValue() +
-                    " WHERE " + BioModelTable.table.id.getUnqualifiedColName() + " IN (" + StringUtils.join(publishTheseBiomodels, ',') + ")";
-            if(lg.isTraceEnabled()) lg.trace(sql);
-            updateCleanSQL(con, sql);
+        publishVersions(con, publicationKey, publishTheseBiomodels, publishTheseMathmodels);
+    }
+
+    /**
+     * Publishes the listed versions of a publication, all or nothing (design §2.7, steps 2-5):
+     * <ol>
+     * <li>every key must be linked to the publication ({@code vc_publicationmodellink}); any other key refuses the
+     * whole request;</li>
+     * <li>every version must be archived (or already published) and public; any that is not refuses the whole
+     * request, with a message naming each version and what it lacks;</li>
+     * <li>each version's {@code UPDATE} carries the same precondition ({@code privacy = 0 AND versionFlag IN
+     * (Archived, Published)}) and must change exactly one row: a version made private or un-archived after the check
+     * refuses the request (thrown, so the caller rolls everything back);</li>
+     * <li>each version's cached VCML row is deleted (docs/database-design-patterns.md, "Cached VCML").</li>
+     * </ol>
+     * Only {@code versionFlag} is written: {@code privacy} already has to be public. Nothing is committed here; on a
+     * {@link DataAccessException} the caller rolls back. Values are bind parameters, and versions are updated in key
+     * order, so two publishes lock rows in the same order.
+     *
+     * @throws ObjectNotFoundException if there is no such publication
+     * @throws PublishRefusedException if any version is refused (the caller must then commit nothing)
+     */
+    static void publishVersions(Connection con, KeyValue publicationKey, KeyValue[] publishTheseBiomodels, KeyValue[] publishTheseMathmodels) throws SQLException, DataAccessException{
+        if(publicationKey == null){
+            throw new IllegalArgumentException("publication key is required");
         }
-        if(publishTheseMathmodels != null && publishTheseMathmodels.length > 0){
-            String sql = "UPDATE " + MathModelTable.table.getTableName() +
-                    " SET " + MathModelTable.table.privacy.getUnqualifiedColName() + "=" + GroupAccess.GROUPACCESS_ALL.toString() +
-                    " WHERE " + MathModelTable.table.id.getUnqualifiedColName() + " IN (" + StringUtils.join(publishTheseMathmodels, ',') + ")";
-            if(lg.isTraceEnabled()) lg.trace(sql);
-            updateCleanSQL(con, sql);
-            sql = "UPDATE " + MathModelTable.table.getTableName() + " SET " + MathModelTable.table.versionFlag.getUnqualifiedColName() + "=" + VersionFlag.Published.getIntValue() +
-                    " WHERE " + MathModelTable.table.id.getUnqualifiedColName() + " IN (" + StringUtils.join(publishTheseMathmodels, ',') + ")";
-            if(lg.isTraceEnabled()) lg.trace(sql);
-            updateCleanSQL(con, sql);
+        long pubKey = new BigDecimal(publicationKey.toString()).longValueExact();
+        TreeSet<Long> linkedBioModels = new TreeSet<>();
+        TreeSet<Long> linkedMathModels = new TreeSet<>();
+        readPublicationModelLinks(con, pubKey, linkedBioModels, linkedMathModels);
+
+        List<String> refusals = new ArrayList<>();
+        TreeSet<Long> bioModels = keysLinkedToPublication("BioModel", publishTheseBiomodels, linkedBioModels, pubKey, refusals);
+        TreeSet<Long> mathModels = keysLinkedToPublication("MathModel", publishTheseMathmodels, linkedMathModels, pubKey, refusals);
+        refuseIfAny(pubKey, refusals);
+
+        for(long key : bioModels){
+            checkPublishable(con, BioModelTable.table, "BioModel", key, refusals);
+        }
+        for(long key : mathModels){
+            checkPublishable(con, MathModelTable.table, "MathModel", key, refusals);
+        }
+        refuseIfAny(pubKey, refusals);
+
+        for(long key : bioModels){
+            publishVersion(con, BioModelTable.table, "BioModel", key,
+                    BioModelXMLTable.table.getTableName(), BioModelXMLTable.table.bioModelRef.getUnqualifiedColName());
+        }
+        for(long key : mathModels){
+            publishVersion(con, MathModelTable.table, "MathModel", key,
+                    MathModelXMLTable.table.getTableName(), MathModelXMLTable.table.mathModelRef.getUnqualifiedColName());
+        }
+    }
+
+    /** The BioModel and MathModel keys linked to a publication; {@link ObjectNotFoundException} if there is no such publication. */
+    private static void readPublicationModelLinks(Connection con, long pubKey, Set<Long> bioModels, Set<Long> mathModels) throws SQLException, ObjectNotFoundException{
+        String pubSql = "SELECT COUNT(*) FROM " + PublicationTable.table.getTableName()
+                + " WHERE " + PublicationTable.table.id.getUnqualifiedColName() + " = ?";
+        try(PreparedStatement ps = con.prepareStatement(pubSql)){
+            ps.setLong(1, pubKey);
+            try(ResultSet rs = ps.executeQuery()){
+                if(!rs.next() || rs.getInt(1) == 0){
+                    throw new ObjectNotFoundException("publication " + pubKey + " not found");
+                }
+            }
+        }
+        PublicationModelLinkTable link = PublicationModelLinkTable.table;
+        String linkSql = "SELECT " + link.bioModelRef.getUnqualifiedColName() + ", " + link.mathModelRef.getUnqualifiedColName()
+                + " FROM " + link.getTableName() + " WHERE " + link.pubRef.getUnqualifiedColName() + " = ?";
+        try(PreparedStatement ps = con.prepareStatement(linkSql)){
+            ps.setLong(1, pubKey);
+            try(ResultSet rs = ps.executeQuery()){
+                while(rs.next()){
+                    long bm = rs.getLong(1);
+                    if(!rs.wasNull()) bioModels.add(bm);
+                    long mm = rs.getLong(2);
+                    if(!rs.wasNull()) mathModels.add(mm);
+                }
+            }
+        }
+    }
+
+    /** The requested keys, without duplicates and in key order; a key not linked to the publication adds a refusal. */
+    private static TreeSet<Long> keysLinkedToPublication(String typeName, KeyValue[] requested, Set<Long> linked, long pubKey, List<String> refusals){
+        TreeSet<Long> keys = new TreeSet<>();
+        if(requested == null){
+            return keys;
+        }
+        for(KeyValue key : requested){
+            Long value = null;
+            try {
+                value = (key == null) ? null : new BigDecimal(key.toString()).longValueExact();
+            } catch(ArithmeticException e){
+                // beyond any stored key, so never linked
+            }
+            if(value == null || !linked.contains(value)){
+                refusals.add(typeName + " " + key + " is not linked to publication " + pubKey);
+            } else {
+                keys.add(value);
+            }
+        }
+        return keys;
+    }
+
+    /** Adds a refusal unless the version exists, is public, and is archived or already published. */
+    private static void checkPublishable(Connection con, VersionTable vTable, String typeName, long key, List<String> refusals) throws SQLException{
+        String sql = "SELECT " + vTable.name.getUnqualifiedColName() + ", " + vTable.privacy.getUnqualifiedColName() + ", "
+                + vTable.versionFlag.getUnqualifiedColName() + " FROM " + vTable.getTableName()
+                + " WHERE " + vTable.id.getUnqualifiedColName() + " = ?";
+        try(PreparedStatement ps = con.prepareStatement(sql)){
+            ps.setLong(1, key);
+            try(ResultSet rs = ps.executeQuery()){
+                if(!rs.next()){
+                    refusals.add(typeName + " " + key + " does not exist");
+                    return;
+                }
+                String name = rs.getString(1);
+                long privacy = rs.getLong(2);   // a group id comes from the key sequence: beyond int range
+                int flag = rs.getInt(3);
+                List<String> lacks = new ArrayList<>();
+                if(flag != VersionFlag.Archived.getIntValue() && flag != VersionFlag.Published.getIntValue()){
+                    lacks.add("is not archived (its owner archives it)");
+                }
+                if(privacy != GroupAccess.GROUPACCESS_ALL.longValue()){
+                    lacks.add("is not public (its owner shares it with everyone)");
+                }
+                if(!lacks.isEmpty()){
+                    refusals.add(typeName + " \"" + name + "\" (" + key + ") " + String.join(" and ", lacks));
+                }
+            }
+        }
+    }
+
+    /**
+     * Sets one version's flag to published, only while it is still public and archived or published (the
+     * precondition is in the {@code UPDATE} itself), and deletes its cached VCML row. Any row count but one means the
+     * version changed after {@link #checkPublishable} read it: thrown, so the caller rolls the whole publish back.
+     */
+    private static void publishVersion(Connection con, VersionTable vTable, String typeName, long key, String xmlTableName, String xmlRefColName) throws SQLException, DataAccessException{
+        int changed = updateBoundSQL(con, publishVersionSql(vTable), UpdateExpectation.ROW_UPDATE_IS_POSSIBLE,
+                VersionFlag.Published.getIntValue(), key, GroupAccess.GROUPACCESS_ALL.intValue(),
+                VersionFlag.Archived.getIntValue(), VersionFlag.Published.getIntValue());
+        if(changed != 1){
+            throw new PublishRefusedException("Cannot publish: " + typeName + " " + key + " was changed (made private, un-archived"
+                    + " or deleted) while it was being published; nothing was published, try again");
+        }
+        String sql = "DELETE FROM " + xmlTableName + " WHERE " + xmlRefColName + " = ?";
+        updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_POSSIBLE, key);
+    }
+
+    /** {@code UPDATE <table> SET versionFlag = ? WHERE id = ? AND privacy = ? AND versionFlag IN (?, ?)}. */
+    static String publishVersionSql(VersionTable vTable){
+        return "UPDATE " + vTable.getTableName() + " SET " + vTable.versionFlag.getUnqualifiedColName() + " = ?"
+                + " WHERE " + vTable.id.getUnqualifiedColName() + " = ?"
+                + " AND " + vTable.privacy.getUnqualifiedColName() + " = ?"
+                + " AND " + vTable.versionFlag.getUnqualifiedColName() + " IN (?, ?)";
+    }
+
+    private static void refuseIfAny(long pubKey, List<String> refusals) throws PublishRefusedException{
+        if(!refusals.isEmpty()){
+            throw new PublishRefusedException("Cannot publish the models of publication " + pubKey + "; nothing was published."
+                    + " A curator publishes only versions linked to the publication (saved with it) that their owners have"
+                    + " archived and made public: " + String.join("; ", refusals));
         }
     }
     
@@ -128,38 +276,36 @@ public abstract class DbDriver {
         String sql = null;
         Statement stmt = null;
         try {
+            final String pubDateSql = "TO_DATE(?,'" + YMD_FORMAT_STRING + "')";
             if(publicationRep.getPubKey() == null){
                 pubID = keyFactory.getNewKey(con);
                 sql = "INSERT INTO " + PublicationTable.table.getTableName() + " VALUES (" +
-                        pubID.toString() + "," +
-                        (publicationRep.getTitle() == null ? "NULL" : "'" + publicationRep.getTitle() + "'") + "," +
-                        (publicationRep.getAuthors() == null || publicationRep.getAuthors().length == 0 ? "NULL" : "'" + StringUtils.join(publicationRep.getAuthors(), ';') + "'") + "," +
-                        (publicationRep.getYear() == null ? "NULL" : publicationRep.getYear()) + "," +
-                        (publicationRep.getCitation() == null ? "NULL" : "'" + publicationRep.getCitation() + "'") + "," +
-                        (publicationRep.getPubmedid() == null ? "NULL" : "'" + publicationRep.getPubmedid() + "'") + "," +
-                        (publicationRep.getDoi() == null ? "NULL" : "'" + publicationRep.getDoi() + "'") + "," +
-                        (publicationRep.getEndnoteid() == null || publicationRep.getEndnoteid().length() == 0 ? "NULL" : publicationRep.getEndnoteid()) + "," +
-                        (publicationRep.getUrl() == null ? "NULL" : "'" + publicationRep.getUrl() + "'") + "," +
-                        parseWittid(publicationRep.getWittid()) + "," +
-                        (publicationRep.getDate() == null ? "NULL" : " TO_DATE('" + simpleDateFormat.format(publicationRep.getDate()) + "','" + YMD_FORMAT_STRING + "') ") +
+                        pubID.toString() + ",?,?,?,?,?,?,?,?,?," +
+                        (publicationRep.getDate() == null ? "NULL" : pubDateSql) +
                         ")";
             } else {
                 pubID = publicationRep.getPubKey();
                 sql = "UPDATE " + PublicationTable.table.getTableName() + " SET " +
-                        PublicationTable.table.title.getUnqualifiedColName() + "=" + (publicationRep.getTitle() == null ? "NULL" : "'" + publicationRep.getTitle() + "'") + "," +
-                        PublicationTable.table.authors.getUnqualifiedColName() + "=" + (publicationRep.getAuthors() == null || publicationRep.getAuthors().length == 0 ? "NULL" : "'" + StringUtils.join(publicationRep.getAuthors(), ';') + "'") + "," +
-                        PublicationTable.table.year.getUnqualifiedColName() + "=" + (publicationRep.getYear() == null ? "NULL" : publicationRep.getYear()) + "," +
-                        PublicationTable.table.citation.getUnqualifiedColName() + "=" + (publicationRep.getCitation() == null ? "NULL" : "'" + publicationRep.getCitation() + "'") + "," +
-                        PublicationTable.table.pubmedid.getUnqualifiedColName() + "=" + (publicationRep.getPubmedid() == null ? "NULL" : "'" + publicationRep.getPubmedid() + "'") + "," +
-                        PublicationTable.table.doi.getUnqualifiedColName() + "=" + (publicationRep.getDoi() == null ? "NULL" : "'" + publicationRep.getDoi() + "'") + "," +
-                        PublicationTable.table.endnoteid.getUnqualifiedColName() + "=" + (publicationRep.getEndnoteid() == null || publicationRep.getEndnoteid().length() == 0 ? "NULL" : publicationRep.getEndnoteid()) + "," +
-                        PublicationTable.table.url.getUnqualifiedColName() + "=" + (publicationRep.getUrl() == null ? "NULL" : "'" + publicationRep.getUrl() + "'") + "," +
-                        PublicationTable.table.wittid.getUnqualifiedColName() + "=" + parseWittid(publicationRep.getWittid()) + "," +
-                        PublicationTable.table.pubdate.getUnqualifiedColName() + "=" + (publicationRep.getDate() == null ? "NULL" : " TO_DATE('" + simpleDateFormat.format(publicationRep.getDate()) + "','" + YMD_FORMAT_STRING + "') ") +
+                        PublicationTable.table.title.getUnqualifiedColName() + "=?," +
+                        PublicationTable.table.authors.getUnqualifiedColName() + "=?," +
+                        PublicationTable.table.year.getUnqualifiedColName() + "=?," +
+                        PublicationTable.table.citation.getUnqualifiedColName() + "=?," +
+                        PublicationTable.table.pubmedid.getUnqualifiedColName() + "=?," +
+                        PublicationTable.table.doi.getUnqualifiedColName() + "=?," +
+                        PublicationTable.table.endnoteid.getUnqualifiedColName() + "=?," +
+                        PublicationTable.table.url.getUnqualifiedColName() + "=?," +
+                        PublicationTable.table.wittid.getUnqualifiedColName() + "=?," +
+                        PublicationTable.table.pubdate.getUnqualifiedColName() + "=" + (publicationRep.getDate() == null ? "NULL" : pubDateSql) +
                         " WHERE " + PublicationTable.table.id.getUnqualifiedColName() + "=" + pubID.toString();
             }
             if(lg.isTraceEnabled()) lg.trace(sql);
-            updateCleanSQL(con, sql);
+            try (PreparedStatement ps = con.prepareStatement(sql)) {
+                bindPublicationValues(ps, publicationRep, simpleDateFormat);
+                int numRowsChanged = ps.executeUpdate();
+                if(numRowsChanged != 1){
+                    lg.error(numRowsChanged + " records changed: " + sql, new StackTraceGenerationException());
+                }
+            }
             //Remove all current links to this publication
             sql = "DELETE FROM " + PublicationModelLinkTable.table.getTableName() + " WHERE " + PublicationModelLinkTable.table.pubRef.getUnqualifiedColName() + "=" + pubID.toString();
             int changed = updateCleanSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_POSSIBLE);
@@ -201,20 +347,72 @@ public abstract class DbDriver {
     public static int deletePublicationRep(Connection con, KeyValue pubID, User user, DatabaseSyntax databaseSyntax) throws SQLException, DataAccessException{
 	    checkRolePermission(con, user, SpecialUser.SPECIAL_CLAIM.publicationEditors, "edit publications", databaseSyntax);
 
-	    String sql = "DELETE FROM "+PublicationTable.table.getTableName()+" WHERE ID='"+pubID+"'";
+	    String sql = "DELETE FROM "+PublicationTable.table.getTableName()+" WHERE ID=?";
 	    if (lg.isTraceEnabled()) lg.trace(sql);
-        return updateCleanSQL(con, sql);
+        return updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_EXPECTED, new BigDecimal(pubID.toString()));
     }
 
-    private static String parseWittid(String wittid) throws DataAccessException{
+    /**
+     * Binds a publication's values, in column order title, authors, year, citation, pubmedid, doi, endnoteid, url,
+     * wittid and (when it has one) the date, to the statement built by {@link #savePublicationRep}.
+     */
+    private static void bindPublicationValues(PreparedStatement ps, PublicationRep publicationRep, SimpleDateFormat ymd) throws SQLException, DataAccessException{
+        int i = 1;
+        setNullableString(ps, i++, publicationRep.getTitle());
+        String[] authors = publicationRep.getAuthors();
+        setNullableString(ps, i++, authors == null || authors.length == 0 ? null : StringUtils.join(authors, ';'));
+        if(publicationRep.getYear() == null){
+            ps.setNull(i++, Types.INTEGER);
+        } else {
+            ps.setInt(i++, publicationRep.getYear());
+        }
+        setNullableString(ps, i++, publicationRep.getCitation());
+        setNullableString(ps, i++, publicationRep.getPubmedid());
+        setNullableString(ps, i++, publicationRep.getDoi());
+        Long endnoteid = parseEndnoteid(publicationRep.getEndnoteid());
+        if(endnoteid == null){
+            ps.setNull(i++, Types.INTEGER);
+        } else {
+            ps.setLong(i++, endnoteid);
+        }
+        setNullableString(ps, i++, publicationRep.getUrl());
+        ps.setLong(i++, parseWittid(publicationRep.getWittid()));
+        if(publicationRep.getDate() != null){
+            ps.setString(i++, ymd.format(publicationRep.getDate()));
+        }
+    }
+
+    private static void setNullableString(PreparedStatement ps, int index, String value) throws SQLException{
+        if(value == null){
+            ps.setNull(index, Types.VARCHAR);
+        } else {
+            ps.setString(index, value);
+        }
+    }
+
+    private static long parseWittid(String wittid) throws DataAccessException{
         if(wittid == null || wittid.trim().isEmpty()){
-            return "-1";
+            return -1;
         }
         try {
-            return String.valueOf(Long.parseLong(wittid));
+            return Long.parseLong(wittid);
         } catch(NumberFormatException e){
             lg.error(e);
             throw new DataAccessException("Error parsing wittid='" + wittid + "', expecting integer.");
+        }
+    }
+
+    /**
+     * The endnote id column is numeric; an empty id is stored as NULL.
+     */
+    private static Long parseEndnoteid(String endnoteid) throws DataAccessException{
+        if(endnoteid == null || endnoteid.trim().isEmpty()){
+            return null;
+        }
+        try {
+            return Long.parseLong(endnoteid.trim());
+        } catch(NumberFormatException e){
+            throw new DataAccessException("Error parsing endnoteid='" + endnoteid + "', expecting integer.");
         }
     }
 
@@ -526,11 +724,14 @@ public abstract class DbDriver {
         }
 
         VersionTable vTable = VersionTable.getVersionTable(vType);
-        String set = vTable.versionFlag.getUnqualifiedColName() + " = " + updatedVersionFlag.getIntValue();
-        String cond = vTable.id.getQualifiedColName() + " = " + vKey;
-        String sql = DatabasePolicySQL.enforceOwnershipUpdate(user, vTable, set, cond);
-        if(lg.isTraceEnabled()) lg.trace(sql);
-        int changed = updateCleanSQL(con, sql);
+        int changed = updateVersionFlagIfUnchanged(con, user, vTable, vKey, dbVersion.getFlag(), updatedVersionFlag);
+        if(changed != 1){
+            // The flag changed after it was read above (e.g. a curator published the version meanwhile): refuse
+            // rather than overwrite it. Nothing has been written; the caller's transaction is rolled back.
+            throw new DataAccessException("Cannot curate " + vType.getTypeName() + " \"" + dbVersion.getName() + "\" (" + vKey
+                    + "): its curation state changed concurrently, try again");
+        }
+        String sql;
 
         //Clear XML
         if(vType.equals(VersionableType.BioModelMetaData)){
@@ -545,6 +746,35 @@ public abstract class DbDriver {
         VCDocumentInfo dbVCDocumentInfo = (VCDocumentInfo) getVersionableInfos(con, user, vType, false, vKey, false, dbSyntax).elementAt(0);
         return dbVCDocumentInfo;
     }
+
+    /**
+     * Sets a document version's {@code versionFlag} to {@code updated}, only if it is still {@code expected} (the flag
+     * the caller read) and the version is {@code user}'s: a compare-and-set, so a curation step never overwrites a
+     * concurrent one (an archive must not turn a curator's concurrent publish back into archived;
+     * docs/database-design-patterns.md, "Cached VCML"). Values are bind parameters.
+     *
+     * @return the number of rows changed: 1, or 0 if the flag (or the owner) no longer matches
+     */
+    static int updateVersionFlagIfUnchanged(Connection con, User user, VersionTable vTable, KeyValue vKey,
+                                            VersionFlag expected, VersionFlag updated) throws SQLException{
+        String set = vTable.versionFlag.getUnqualifiedColName() + " = ?";
+        long key = new BigDecimal(vKey.toString()).longValueExact();
+        if(expected.isCurrent()){
+            // VersionFlag.fromInt reads the retired value 2 (UNREACHABLE) as Current, so a row holding 2 matches too,
+            // as it did before this condition existed
+            String cond = vTable.id.getQualifiedColName() + " = ? AND " + vTable.versionFlag.getQualifiedColName() + " IN (?, ?)";
+            String sql = DatabasePolicySQL.enforceOwnershipUpdate(user, vTable, set, cond);
+            return updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_POSSIBLE,
+                    updated.getIntValue(), key, VersionFlag.Current.getIntValue(), UNREACHABLE_VERSION_FLAG);
+        }
+        String cond = vTable.id.getQualifiedColName() + " = ? AND " + vTable.versionFlag.getQualifiedColName() + " = ?";
+        String sql = DatabasePolicySQL.enforceOwnershipUpdate(user, vTable, set, cond);
+        return updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_POSSIBLE,
+                updated.getIntValue(), key, expected.getIntValue());
+    }
+
+    /** The retired {@code versionFlag} value 2, which {@link VersionFlag#fromInt} reads as {@link VersionFlag#Current}. */
+    static final int UNREACHABLE_VERSION_FLAG = 2;
 
     public static ExternalDataIdentifier saveFieldDataEDI(Connection con, KeyFactory keyFactory, User user,
                                                                FieldDataExternalDataIDEntry entry) throws SQLException, DataAccessException {
@@ -1211,24 +1441,23 @@ public abstract class DbDriver {
     }
 
 
-    private static User getUserFromUserid(Connection con, String userid) throws SQLException{
-        Statement stmt;
-        String sql;
-        ResultSet rset;
-        sql = "SELECT " + UserTable.table.id.getQualifiedColName() +
+    /**
+     * The user with exactly this user name, or null if there is none. The name is a bind parameter.
+     */
+    static User getUserFromUserid(Connection con, String userid) throws SQLException{
+        String sql = "SELECT " + UserTable.table.id.getQualifiedColName() +
                 " FROM " + UserTable.table.getTableName() +
-                " WHERE " + UserTable.table.userid.getQualifiedColName() + " = '" + userid + "'";
+                " WHERE " + UserTable.table.userid.getQualifiedColName() + " = ?";
 
-        stmt = con.createStatement();
         User user = null;
-        try {
-            rset = stmt.executeQuery(sql);
-            if(rset.next()){
-                KeyValue userKey = new KeyValue(rset.getBigDecimal(UserTable.table.id.toString()));
-                user = new User(userid, userKey);
+        try (PreparedStatement ps = con.prepareStatement(sql)) {
+            bindParameters(ps, userid);
+            try (ResultSet rset = ps.executeQuery()) {
+                if(rset.next()){
+                    KeyValue userKey = new KeyValue(rset.getBigDecimal(UserTable.table.id.toString()));
+                    user = new User(userid, userKey);
+                }
             }
-        } finally {
-            stmt.close();
         }
         return user;
     }
@@ -1953,24 +2182,27 @@ public abstract class DbDriver {
             newHash = GroupAccess.calculateHash(kvArr, hiddenArr);
         }
         //
-        BigDecimal updatedGroupID = null;
-        //
-        // See if the newly calculated hash is present in the database GroupTable
-        // indicating a group we can reuse by reference
-        //
-        String sql = "SELECT groupid FROM " + GroupTable.table.getTableName() + " WHERE groupMemberHash = " + newHash.toString();
-        java.sql.Statement stmt = con.createStatement();
-        try {
-            java.sql.ResultSet rset = stmt.executeQuery(sql);
-            if(rset.next()){ //There may be more than one, just get the first, all have the same groupid and hash
-                //Group already exists,Re-Use the groupid, we don't have to make a new group
-                updatedGroupID = rset.getBigDecimal(GroupTable.table.groupid.toString());
+        // the new member set: userAddToGroup plus the current members (the rows inserted below for a new group)
+        Set<GroupMember> newMembers = new HashSet<>();
+        newMembers.add(GroupMember.of(userAddToGroup, isHiddenFromOwner));
+        if(currentVersion.getGroupAccess() instanceof GroupAccessSome){
+            GroupAccessSome currentGroup = (GroupAccessSome) currentVersion.getGroupAccess();
+            User[] normalUsers = currentGroup.getNormalGroupMembers();
+            for(int i = 0; normalUsers != null && i < normalUsers.length; i += 1){
+                newMembers.add(GroupMember.of(normalUsers[i], false));
             }
-        } finally {
-            stmt.close();
+            User[] hiddenUsers = currentGroup.getHiddenGroupMembers();
+            for(int i = 0; hiddenUsers != null && i < hiddenUsers.length; i += 1){
+                newMembers.add(GroupMember.of(hiddenUsers[i], true));
+            }
         }
         //
-        // If hash wasn't found in db, make a new group, leave the old group alone
+        // Reuse an existing group only if its members match the new member set exactly
+        //
+        BigDecimal updatedGroupID = findGroupWithExactMembers(con, newHash, newMembers);
+        String sql = null;
+        //
+        // If no group has exactly these members, make a new group, leave the old group alone
         //
         if(updatedGroupID == null){
             // Create new Group id
@@ -2023,14 +2255,12 @@ public abstract class DbDriver {
             }
         }
         //Update the vTable to point to the new Group
-        String set = vTable.privacy.getUnqualifiedColName() + " = " + updatedGroupID;
-        String cond = vTable.id.getQualifiedColName() + " = " + vKey;
-        //" AND " + vTable.ownerRef.getQualifiedColName() + " = " + owner.getID();
-        sql = DatabasePolicySQL.enforceOwnershipUpdate(owner, vTable, set, cond);
-//lg.info(sql);
-        int numRowsProcessed = updateCleanSQL(con, sql);
+        // the flag condition: a version published since permissionInit read it is not changed (a curator's publish
+        // between the read and this update); docs/database-design-patterns.md, "Cached VCML"
+        int numRowsProcessed = updatePrivacyUnlessPublished(con, owner, vTable, vKey, updatedGroupID);
 
         if(numRowsProcessed != 1){
+            refuseIfPublished(con, vTable, vKey);
             //
             // check if update failed
             //
@@ -2089,20 +2319,25 @@ public abstract class DbDriver {
         BigDecimal updatedGroupID = null;
         String sql = null;
         //
-        // lookup the pre-existing group using the hash calculated above.
+        // look up a pre-existing group with exactly the remaining members (the hash above narrows the search).
         //
         if(newHash != null){
-            sql = "SELECT groupid FROM " + GroupTable.table.getTableName() + " WHERE groupMemberHash = " + newHash.toString();
-            java.sql.Statement stmt = con.createStatement();
-            try {
-                java.sql.ResultSet rset = stmt.executeQuery(sql);
-                if(rset.next()){
-                    //Group already exists,Re-Use
-                    updatedGroupID = rset.getBigDecimal(GroupTable.table.groupid.toString());
+            // the remaining member set (the rows re-added below for a new group); reuse a group only if its
+            // members match it exactly
+            Set<GroupMember> newMembers = new HashSet<>();
+            User[] normalUsers = currentGroup.getNormalGroupMembers();
+            for(int i = 0; normalUsers != null && i < normalUsers.length; i += 1){
+                if(!(normalUsers[i].compareEqual(userRemoveFromGroup)) || isHiddenFromOwner){
+                    newMembers.add(GroupMember.of(normalUsers[i], false));
                 }
-            } finally {
-                stmt.close();
             }
+            User[] hiddenUsers = currentGroup.getHiddenGroupMembers();
+            for(int i = 0; hiddenUsers != null && i < hiddenUsers.length; i += 1){
+                if(!(hiddenUsers[i].compareEqual(userRemoveFromGroup)) || !isHiddenFromOwner){
+                    newMembers.add(GroupMember.of(hiddenUsers[i], true));
+                }
+            }
+            updatedGroupID = findGroupWithExactMembers(con, newHash, newMembers);
         } else {
             //
             // user was last user in group, new group is the Private Group (AccessNone), groupID is predefined.
@@ -2152,14 +2387,12 @@ public abstract class DbDriver {
             }
         }
         //
-        String set = vTable.privacy.getUnqualifiedColName() + " = " + updatedGroupID;
-        String cond = vTable.id.getQualifiedColName() + " = " + vKey;
-        //" AND " + vTable.ownerRef.getQualifiedColName() + " = " + owner.getID();
-        sql = DatabasePolicySQL.enforceOwnershipUpdate(owner, vTable, set, cond);
-//lg.info(sql);
-        int numRowsProcessed = updateCleanSQL(con, sql);
+        // the flag condition: a version published since permissionInit read it is not changed (a curator's publish
+        // between the read and this update); docs/database-design-patterns.md, "Cached VCML"
+        int numRowsProcessed = updatePrivacyUnlessPublished(con, owner, vTable, vKey, updatedGroupID);
 
         if(numRowsProcessed != 1){
+            refuseIfPublished(con, vTable, vKey);
             //
             // check if update failed, or just already updated
             //
@@ -2190,12 +2423,11 @@ public abstract class DbDriver {
 
         BigDecimal updatedGroupID = GroupAccess.GROUPACCESS_NONE;
         VersionTable vTable = VersionTable.getVersionTable(vType);
-        String set = vTable.privacy.getUnqualifiedColName() + " = " + updatedGroupID;
-        String cond = vTable.id.getQualifiedColName() + " = " + vKey;
-        String sql = DatabasePolicySQL.enforceOwnershipUpdate(owner, vTable, set, cond);
-//lg.info(sql);
-        int numRowsProcessed = updateCleanSQL(con, sql);
+        // the flag condition: a version published since permissionInit read it is not changed (a curator's publish
+        // between the read and this update); docs/database-design-patterns.md, "Cached VCML"
+        int numRowsProcessed = updatePrivacyUnlessPublished(con, owner, vTable, vKey, updatedGroupID);
         if(numRowsProcessed != 1){
+            refuseIfPublished(con, vTable, vKey);
             //
             // check if update failed, or just already updated
             //
@@ -2226,13 +2458,11 @@ public abstract class DbDriver {
 
         BigDecimal updatedGroupID = GroupAccess.GROUPACCESS_ALL;
         VersionTable vTable = VersionTable.getVersionTable(vType);
-        String set = vTable.privacy.getUnqualifiedColName() + " = " + updatedGroupID;
-        String cond = vTable.id.getQualifiedColName() + " = " + vKey;
-        //" AND " + vTable.ownerRef.getQualifiedColName() + " = " + owner.getID();
-        String sql = DatabasePolicySQL.enforceOwnershipUpdate(owner, vTable, set, cond);
-//lg.info(sql);
-        int numRowsProcessed = updateCleanSQL(con, sql);
+        // the flag condition: a version published since permissionInit read it is not changed (a curator's publish
+        // between the read and this update); docs/database-design-patterns.md, "Cached VCML"
+        int numRowsProcessed = updatePrivacyUnlessPublished(con, owner, vTable, vKey, updatedGroupID);
         if(numRowsProcessed != 1){
+            refuseIfPublished(con, vTable, vKey);
             //
             // check if update failed, or just already updated
             //
@@ -2413,27 +2643,315 @@ public abstract class DbDriver {
 
         VersionTable vTable = VersionTable.getVersionTable(vType);
         String sql;
+        // names are stored escaped (TokenMangler.getSQLEscapedString), so the escaped form is what is bound
         sql = "SELECT " + vTable.id +
                 " FROM " + vTable.getTableName() +
                 " WHERE " + vTable.ownerRef + " = " + owner.getID() +
-                " AND " + vTable.name + " = " + "'" + TokenMangler.getSQLEscapedString(vName) + "'";
+                " AND " + vTable.name + " = ?";
 
         boolean bNameUsed = false;
 
-//lg.info(sql);
-        Statement stmt = con.createStatement();
-        try {
-            ResultSet rset = stmt.executeQuery(sql);
-            while (rset.next()) {
-                bNameUsed = true;
+        try (PreparedStatement ps = con.prepareStatement(sql)) {
+            bindParameters(ps, TokenMangler.getSQLEscapedString(vName));
+            try (ResultSet rset = ps.executeQuery()) {
+                while (rset.next()) {
+                    bNameUsed = true;
+                }
             }
-        } finally {
-            stmt.close();
         }
 
         return bNameUsed;
     }
 
+
+    /**
+     * The sharing calls' final write ({@code groupSetPrivate}, {@code groupSetPublic}, {@code groupAddUser},
+     * {@code groupRemoveUser}): sets the version's {@code privacy} unless it is published by now. {@code permissionInit}
+     * refuses a published version at read time; this condition closes the race with a curator's publish between that
+     * read and this update, so a version never ends up published and not public. Bind parameters.
+     *
+     * <p>0 rows is a possible outcome, not an error, so {@code updateBoundSQL} does not log it at ERROR: the callers
+     * check the count and refuse (a published version: {@code refuseIfPublished}; otherwise a not-found or failure
+     * message), and only an unexpected outcome reaches their log.
+     *
+     * @return the number of rows changed: 1, or 0 if the version is published (or not the owner's, or gone)
+     */
+    static int updatePrivacyUnlessPublished(Connection con, User owner, VersionTable vTable, KeyValue vKey, BigDecimal privacy) throws SQLException{
+        String set = vTable.privacy.getUnqualifiedColName() + " = ?";
+        String cond = vTable.id.getQualifiedColName() + " = ? AND " + vTable.versionFlag.getQualifiedColName() + " <> ?";
+        String sql = DatabasePolicySQL.enforceOwnershipUpdate(owner, vTable, set, cond);
+        return updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_POSSIBLE,
+                privacy, new BigDecimal(vKey.toString()).longValueExact(), VersionFlag.Published.getIntValue());
+    }
+
+    /** After a sharing update changed no row: if the version is published by now, the refusal {@code permissionInit} gives. */
+    static void refuseIfPublished(Connection con, VersionTable vTable, KeyValue vKey) throws SQLException, DataAccessException{
+        String sql = "SELECT " + vTable.versionFlag.getUnqualifiedColName() + " FROM " + vTable.getTableName()
+                + " WHERE " + vTable.id.getUnqualifiedColName() + " = ?";
+        try(PreparedStatement ps = con.prepareStatement(sql)){
+            ps.setLong(1, new BigDecimal(vKey.toString()).longValueExact());
+            try(ResultSet rs = ps.executeQuery()){
+                if(rs.next() && rs.getInt(1) == VersionFlag.Published.getIntValue()){
+                    throw new DataAccessException("Cannot change permission of PUBLISHED documents");
+                }
+            }
+        }
+    }
+
+    /** One {@code vc_group} member row: {@code (userRef, isHiddenFromOwner)}. */
+    record GroupMember(long userRef, boolean hiddenFromOwner){
+        static GroupMember of(User user, boolean hiddenFromOwner){
+            return new GroupMember(new BigDecimal(user.getID().toString()).longValueExact(), hiddenFromOwner);
+        }
+    }
+
+    /**
+     * A sharing group is reused only when its members match exactly. Returns the id of a {@code vc_group} group
+     * whose member rows are exactly {@code members}, or null if there is none (the caller then creates a new group).
+     * The member hash only narrows the search: every group with that hash is read, its full set of
+     * {@code (userRef, isHiddenFromOwner)} rows is compared with {@code members}, and the lowest matching group id is
+     * returned. Bind parameters.
+     */
+    static BigDecimal findGroupWithExactMembers(Connection con, BigDecimal memberHash, Set<GroupMember> members) throws SQLException{
+        GroupTable t = GroupTable.table;
+        String sql = "SELECT " + t.groupid.getUnqualifiedColName() + "," + t.userRef.getUnqualifiedColName() + ","
+                + t.isHiddenFromOwner.getUnqualifiedColName() + " FROM " + t.getTableName()
+                + " WHERE " + t.groupMemberHash.getUnqualifiedColName() + " = ?"
+                + " ORDER BY " + t.groupid.getUnqualifiedColName();
+        Map<Long, List<GroupMember>> candidates = new LinkedHashMap<>();
+        try(PreparedStatement ps = con.prepareStatement(sql)){
+            ps.setBigDecimal(1, memberHash);
+            try(ResultSet rs = ps.executeQuery()){
+                while(rs.next()){
+                    long groupId = rs.getLong(1);
+                    candidates.computeIfAbsent(groupId, id -> new ArrayList<>())
+                            .add(new GroupMember(rs.getLong(2), rs.getInt(3) == 1));
+                }
+            }
+        }
+        for(Map.Entry<Long, List<GroupMember>> candidate : candidates.entrySet()){
+            List<GroupMember> rows = candidate.getValue();
+            if(rows.size() == members.size() && new HashSet<>(rows).equals(members)){
+                return BigDecimal.valueOf(candidate.getKey());
+            }
+        }
+        return null;
+    }
+
+    /** The visibility a {@link #groupReplace} stores: {@code privacy} 1, 0, or a group. */
+    public enum SharingVisibility { PRIVATE, PUBLIC, SHARED }
+
+    /** What a {@link #groupReplace} did. */
+    public enum SharingOutcome {
+        /** The version already had the requested access: nothing was written. */
+        UNCHANGED,
+        /** {@code privacy} was set, and the version's cached VCML row deleted. */
+        CHANGED,
+        /**
+         * The conditional {@code UPDATE} matched no row: since the caller read it, the version was published, deleted,
+         * or its {@code privacy} changed. Group rows may have been inserted; the caller rolls the transaction back.
+         */
+        CONFLICT
+    }
+
+    /** The outcome of a {@link #groupReplace} and the {@code privacy} it stored (or would have stored). */
+    public record SharingResult(SharingOutcome outcome, BigDecimal privacy){ }
+
+    /**
+     * Replaces the whole access setting of one BioModel, MathModel, geometry or image version in the caller's
+     * transaction: {@code /api/v2}'s {@code PUT …/access} (docs/api-v2-database-families-design.md §2.6, steps 3-6).
+     * Nothing is committed here; the caller commits, or rolls back on {@link SharingOutcome#CONFLICT} or an exception.
+     *
+     * <ol>
+     * <li><b>The target.</b> {@code PUBLIC} is {@code privacy} 0 and {@code PRIVATE} 1; any hidden members of the current
+     * group go with it, as RPC's {@code groupSetPublic}/{@code groupSetPrivate} drop the group. {@code SHARED} is the
+     * member set {@code members} (normal members) plus the <b>hidden members of the group {@code expectedPrivacy}
+     * names</b>, unchanged (P4-3); an empty set is {@code PRIVATE}.</li>
+     * <li><b>The group.</b> If the set equals the current group's rows, the current group stays. Otherwise a
+     * {@code vc_group} group is reused only if its member rows exactly equal the set, {@code (userRef,
+     * isHiddenFromOwner)} ({@link #findGroupWithExactMembers}: the hash, {@link GroupAccess#calculateHash} as RPC
+     * computes it, only narrows the search); else a new group is inserted with the same columns, hash and hidden
+     * flags as RPC's {@code groupAddUser} writes.</li>
+     * <li><b>The write</b>, unless the target is the current {@code privacy}: {@code UPDATE … SET privacy = ? WHERE id =
+     * ? AND versionFlag <> Published AND privacy = ? AND ownerRef = ?}, a compare-and-set on the {@code privacy}
+     * the caller read ({@code expectedPrivacy}), so a version published, deleted or re-shared since it was read is not
+     * changed (docs/database-design-patterns.md, "Cached VCML": a check done at read time is repeated in the
+     * {@code UPDATE}). One row expected; none is {@link SharingOutcome#CONFLICT}.</li>
+     * <li><b>The cached VCML</b> of a BioModel or MathModel version ({@code vc_biomodelxml}, {@code vc_mathmodelxml})
+     * is deleted after that update, in the same transaction, so the next read rebuilds it with the new access.
+     * Geometries and images have no cached VCML row of their own.</li>
+     * </ol>
+     * Every value is a bind parameter.
+     *
+     * @param owner           the version's owner (the {@code UPDATE} is restricted to the owner's row)
+     * @param expectedPrivacy the {@code privacy} the caller read from the version row
+     * @param members         the normal members for {@code SHARED}, resolved to users with keys; ignored otherwise
+     *
+     * <p>A caller that must not wait without bound for the row lock of a concurrent writer takes it first, in the same
+     * transaction, with {@link DocumentAccessRow#readForUpdate} (a server-side wait limit); the {@code UPDATE} then does
+     * not wait.
+     */
+    public static SharingResult groupReplace(Connection con, KeyFactory keyFactory, User owner, VersionableType vType, KeyValue vKey,
+                                             BigDecimal expectedPrivacy, SharingVisibility visibility, Collection<User> members)
+            throws SQLException{
+        if(con == null || keyFactory == null || owner == null || vType == null || vKey == null || expectedPrivacy == null || visibility == null){
+            throw new IllegalArgumentException("Improper parameters for groupReplace");
+        }
+        VersionTable vTable = DocumentAccessRow.versionTable(vType);
+        boolean expectedIsGroup = isGroup(expectedPrivacy);
+        Set<GroupMember> current = expectedIsGroup ? readGroupMembers(con, expectedPrivacy) : Set.of();
+
+        BigDecimal target;
+        Set<GroupMember> targetMembers = null;
+        switch(visibility){
+            case PUBLIC -> target = GroupAccess.GROUPACCESS_ALL;
+            case PRIVATE -> target = GroupAccess.GROUPACCESS_NONE;
+            case SHARED -> {
+                targetMembers = new HashSet<>();
+                for(User member : members){
+                    targetMembers.add(GroupMember.of(member, false));
+                }
+                for(GroupMember m : current){
+                    if(m.hiddenFromOwner()){
+                        targetMembers.add(m);
+                    }
+                }
+                if(targetMembers.isEmpty()){
+                    target = GroupAccess.GROUPACCESS_NONE;
+                    targetMembers = null;
+                } else if(expectedIsGroup && targetMembers.equals(current)){
+                    target = expectedPrivacy;
+                    targetMembers = null;
+                } else {
+                    target = null;
+                }
+            }
+            default -> throw new IllegalArgumentException("unknown visibility " + visibility);
+        }
+        if(target != null && target.compareTo(expectedPrivacy) == 0){
+            return new SharingResult(SharingOutcome.UNCHANGED, expectedPrivacy);
+        }
+        if(target == null){
+            BigDecimal hash = hashOf(targetMembers);
+            target = findGroupWithExactMembers(con, hash, targetMembers);
+            if(target == null){
+                target = getNewGroupID(con, keyFactory);
+                insertGroup(con, keyFactory, target, hash, targetMembers);
+            }
+        }
+        int changed;
+        try(PreparedStatement ps = con.prepareStatement(groupReplaceUpdateSql(vTable))){
+            bindParameters(ps, target, new BigDecimal(vKey.toString()).longValueExact(), VersionFlag.Published.getIntValue(),
+                    expectedPrivacy, new BigDecimal(owner.getID().toString()).longValueExact());
+            changed = ps.executeUpdate();
+        }
+        if(changed != 1){
+            return new SharingResult(SharingOutcome.CONFLICT, target);
+        }
+        deleteCachedVcml(con, vType, vKey);
+        return new SharingResult(SharingOutcome.CHANGED, target);
+    }
+
+    /**
+     * True for a deadlock the database broke by failing this transaction: PostgreSQL SQLState {@code 40P01}, Oracle
+     * ORA-00060. Transient: the caller may retry.
+     */
+    public static boolean isDeadlock(SQLException e){
+        for(Throwable t = e; t != null; t = t.getCause()){
+            if(t instanceof SQLException se && ("40P01".equals(se.getSQLState()) || se.getErrorCode() == 60)){
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * True for the error a database gives when a row-lock wait reaches its server-side limit
+     * ({@link DocumentAccessRow#readForUpdate}): Oracle ORA-30006 ({@code FOR UPDATE WAIT n} expired) or ORA-00054
+     * ({@code NOWAIT}); PostgreSQL SQLState {@code 55P03} ({@code lock_not_available}, {@code lock_timeout}).
+     */
+    public static boolean isLockTimeout(SQLException e){
+        for(Throwable t = e; t != null; t = t.getCause()){
+            if(t instanceof SQLException se && ("55P03".equals(se.getSQLState()) || se.getErrorCode() == 30006 || se.getErrorCode() == 54)){
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * {@code UPDATE <table> SET privacy = ? WHERE id = ? AND versionFlag <> ? AND privacy = ? AND ownerRef = ?}: the
+     * owner restriction of {@code DatabasePolicySQL.enforceOwnershipUpdate}, with the owner's key bound too.
+     * Package-visible for the SQL test.
+     */
+    static String groupReplaceUpdateSql(VersionTable vTable){
+        return "UPDATE " + vTable.getTableName() + " SET " + vTable.privacy.getUnqualifiedColName() + " = ?"
+                + " WHERE " + vTable.id.getUnqualifiedColName() + " = ?"
+                + " AND " + vTable.versionFlag.getUnqualifiedColName() + " <> ?"
+                + " AND " + vTable.privacy.getUnqualifiedColName() + " = ?"
+                + " AND " + vTable.ownerRef.getUnqualifiedColName() + " = ?";
+    }
+
+    /** Deletes the cached VCML row of a BioModel or MathModel version (bind parameter); nothing for other types. */
+    private static void deleteCachedVcml(Connection con, VersionableType vType, KeyValue vKey) throws SQLException{
+        String sql;
+        if(VersionableType.BioModelMetaData.equals(vType)){
+            sql = "DELETE FROM " + BioModelXMLTable.table.getTableName() + " WHERE " + BioModelXMLTable.table.bioModelRef.getUnqualifiedColName() + " = ?";
+        } else if(VersionableType.MathModelMetaData.equals(vType)){
+            sql = "DELETE FROM " + MathModelXMLTable.table.getTableName() + " WHERE " + MathModelXMLTable.table.mathModelRef.getUnqualifiedColName() + " = ?";
+        } else {
+            return;
+        }
+        updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_POSSIBLE, new BigDecimal(vKey.toString()).longValueExact());
+    }
+
+    private static boolean isGroup(BigDecimal privacy){
+        return GroupAccess.GROUPACCESS_ALL.compareTo(privacy) != 0 && GroupAccess.GROUPACCESS_NONE.compareTo(privacy) != 0;
+    }
+
+    /** The member rows of one group (bind parameter). */
+    static Set<GroupMember> readGroupMembers(Connection con, BigDecimal groupId) throws SQLException{
+        GroupTable t = GroupTable.table;
+        String sql = "SELECT " + t.userRef.getUnqualifiedColName() + "," + t.isHiddenFromOwner.getUnqualifiedColName()
+                + " FROM " + t.getTableName() + " WHERE " + t.groupid.getUnqualifiedColName() + " = ?";
+        Set<GroupMember> members = new HashSet<>();
+        try(PreparedStatement ps = con.prepareStatement(sql)){
+            ps.setBigDecimal(1, groupId);
+            try(ResultSet rs = ps.executeQuery()){
+                while(rs.next()){
+                    members.add(new GroupMember(rs.getLong(1), rs.getInt(2) == 1));
+                }
+            }
+        }
+        return members;
+    }
+
+    /** {@link GroupAccess#calculateHash} of a member set, the hash RPC's group methods store. */
+    static BigDecimal hashOf(Set<GroupMember> members){
+        KeyValue[] refs = new KeyValue[members.size()];
+        boolean[] hidden = new boolean[members.size()];
+        int i = 0;
+        for(GroupMember m : members){
+            refs[i] = new KeyValue(Long.toString(m.userRef()));
+            hidden[i] = m.hiddenFromOwner();
+            i++;
+        }
+        return GroupAccess.calculateHash(refs, hidden);
+    }
+
+    /** Inserts a new group's rows, {@code (id, groupid, userRef, isHiddenFromOwner, groupMemberHash)}, as RPC's group methods do. */
+    private static void insertGroup(Connection con, KeyFactory keyFactory, BigDecimal groupId, BigDecimal hash, Set<GroupMember> members) throws SQLException{
+        GroupTable t = GroupTable.table;
+        String sql = "INSERT INTO " + t.getTableName() + " (" + t.id.getUnqualifiedColName() + "," + t.groupid.getUnqualifiedColName()
+                + "," + t.userRef.getUnqualifiedColName() + "," + t.isHiddenFromOwner.getUnqualifiedColName() + ","
+                + t.groupMemberHash.getUnqualifiedColName() + ") VALUES (?, ?, ?, ?, ?)";
+        List<GroupMember> ordered = new ArrayList<>(members);
+        ordered.sort(Comparator.comparing(GroupMember::hiddenFromOwner).thenComparingLong(GroupMember::userRef));
+        for(GroupMember m : ordered){
+            updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_EXPECTED,
+                    keyFactory.getUniqueBigDecimal(con), groupId, m.userRef(), m.hiddenFromOwner() ? 1 : 0, hash);
+        }
+    }
 
     private static Version permissionInit(Connection con, DatabaseSyntax dbSyntax, VersionableType vType, KeyValue vKey, User user) throws DataAccessException, SQLException{
 
@@ -3319,6 +3837,7 @@ public abstract class DbDriver {
         try {
             if(tsop instanceof ModelGeometryOP){
                 ModelGeometryOP modelGeometryOP = (ModelGeometryOP) tsop;
+                List<Object> bindValues = new ArrayList<>();
                 if(modelGeometryOP.getVCDocumentInfo() instanceof BioModelInfo){
                     BioModelInfo bioModelInfo = (BioModelInfo) modelGeometryOP.getVCDocumentInfo();
                     sql =
@@ -3326,11 +3845,15 @@ public abstract class DbDriver {
                                     " FROM " +
                                     SimContextTable.table.getTableName() + "," + BioModelSimContextLinkTable.table.getTableName() +
                                     " WHERE " +
-                                    SimContextTable.table.name.getQualifiedColName() + " = '" + modelGeometryOP.getBioModelApplicationName() + "'" +
+                                    SimContextTable.table.name.getQualifiedColName() + " = ?" +
                                     " AND " +
                                     BioModelSimContextLinkTable.table.simContextRef.getQualifiedColName() + " = " + SimContextTable.table.id.getQualifiedColName() +
                                     " AND " +
                                     BioModelSimContextLinkTable.table.bioModelRef.getQualifiedColName() + " = " + bioModelInfo.getVersion().getVersionKey().toString();
+                    // application names are stored escaped (VersionTable), so the escaped name is what is compared;
+                    // a null name binds as NULL and matches nothing ("No Geometry found"), as before
+                    String applicationName = modelGeometryOP.getBioModelApplicationName();
+                    bindValues.add(applicationName == null ? null : TokenMangler.getSQLEscapedString(applicationName));
                 } else if(modelGeometryOP.getVCDocumentInfo() instanceof MathModelInfo){
                     MathModelInfo mathModelInfo = (MathModelInfo) modelGeometryOP.getVCDocumentInfo();
                     sql =
@@ -3344,19 +3867,20 @@ public abstract class DbDriver {
                 } else {
                     throw new IllegalArgumentException("UnImplemented VCDocumentInfo type=" + modelGeometryOP.getVCDocumentInfo().getClass().getName());
                 }
-                stmt = con.createStatement();
-                ResultSet rset = stmt.executeQuery(sql);
                 BigDecimal geometryKey = null;
-                if(rset.next()){
-                    geometryKey = rset.getBigDecimal(1);
-                    if(rset.next()){
-                        throw new DataAccessException("Expecting only 1 Geometry but found at least 2");
+                try (PreparedStatement ps = con.prepareStatement(sql)) {
+                    bindParameters(ps, bindValues.toArray());
+                    try (ResultSet rset = ps.executeQuery()) {
+                        if(rset.next()){
+                            geometryKey = rset.getBigDecimal(1);
+                            if(rset.next()){
+                                throw new DataAccessException("Expecting only 1 Geometry but found at least 2");
+                            }
+                        } else {
+                            throw new DataAccessException("No Geometry found using criteria");
+                        }
                     }
-                } else {
-                    throw new DataAccessException("No Geometry found using criteria");
                 }
-                rset.close();
-                stmt.close();
                 return new ModelGeometryOPResults(new KeyValue(geometryKey));
             }
             //
@@ -4828,6 +5352,53 @@ public abstract class DbDriver {
     }
 
 
+    /**
+     * Runs an update whose values are bind parameters ({@code ?}), one per element of {@code params}
+     * in order. Use for anything a caller supplies; never concatenate such values into the SQL.
+     * A null parameter binds as a VARCHAR null.
+     */
+    public static int updateBoundSQL(Connection con, String sql, UpdateExpectation updateExpectation, Object... params) throws SQLException{
+        if(sql == null || con == null){
+            throw new IllegalArgumentException("Improper parameters for DbDriver.updateBoundSQL");
+        }
+        if(lg.isTraceEnabled()){
+            lg.trace("DbDriver.updateBoundSQL(): " + sql);
+        }
+        try (PreparedStatement ps = con.prepareStatement(sql)) {
+            DbDriver.bindParameters(ps, params);
+            int numRowsChanged = ps.executeUpdate();
+            if(numRowsChanged != 1){
+                Level logLevel = (updateExpectation == UpdateExpectation.ROW_UPDATE_IS_POSSIBLE) ? Level.TRACE : Level.ERROR;
+                lg.log(logLevel, numRowsChanged + " records changed: " + sql, new StackTraceGenerationException());
+            }
+            return numRowsChanged;
+        }
+    }
+
+    /**
+     * A caller-supplied string as a quoted SQL string literal, with embedded quotes doubled (standard SQL,
+     * valid for Oracle and for Postgres with standard_conforming_strings); {@code NULL} for null.
+     * For SQL that is still assembled as text; prefer bind parameters ({@link #updateBoundSQL}) in new code.
+     */
+    public static String sqlLiteral(String value){
+        if(value == null) return "NULL";
+        return "'" + value.replace("'", "''") + "'";
+    }
+
+    /**
+     * Binds {@code params} to the statement's {@code ?} placeholders in order; a null binds as a VARCHAR null.
+     */
+    public static void bindParameters(PreparedStatement ps, Object... params) throws SQLException{
+        for(int i = 0; i < params.length; i++){
+            if(params[i] == null){
+                ps.setNull(i + 1, Types.VARCHAR);
+                continue;
+            }
+            ps.setObject(i + 1, params[i]);
+        }
+    }
+
+
     public static int updatePreparedCleanSQL(Connection con, String sql, String data) throws SQLException{
         if(sql == null || con == null || data == null){
             throw new IllegalArgumentException("Improper parameters for DbDriver.updatePreparedCleanSQL");
@@ -5020,10 +5591,30 @@ public abstract class DbDriver {
             Field targetVarchar2Field,
             DatabaseSyntax dbSyntax)
             throws SQLException, DataAccessException{
+        varchar2_CLOB_update(con, sql, data, targetTable, targetID, targetCLOBField, targetVarchar2Field, dbSyntax, new Object[0]);
+    }
+
+    /**
+     * As above, for marked SQL that also has {@code ?} placeholders for caller-supplied values; {@code bindValues}
+     * are bound to them in order. The data itself is stored exactly as the version without bind values stores it
+     * (escaped in the VARCHAR2 column, as given in the CLOB/TEXT column).
+     */
+    public final static void varchar2_CLOB_update(
+            Connection con,
+            String sql,//marked sql
+            String data,
+            Table targetTable,//Where data gets stored
+            KeyValue targetID,//for clob if necessary
+            Field targetCLOBField,
+            Field targetVarchar2Field,
+            DatabaseSyntax dbSyntax,
+            Object[] bindValues)
+            throws SQLException, DataAccessException{
 
         if(targetCLOBField.getSqlDataType() != SQLDataType.clob_text){
             throw new DataAccessException("unexpected clob field SQLDataType " + targetCLOBField.getSqlDataType());
         }
+        boolean bBound = bindValues != null && bindValues.length > 0;
 
         int marker_index;
         if((marker_index = sql.indexOf(INSERT_CLOB_HERE)) != -1){
@@ -5037,7 +5628,11 @@ public abstract class DbDriver {
                             marker_index,
                             marker_index + INSERT_CLOB_HERE.length(),
                             "EMPTY_CLOB()");
-                    int changed = updateCleanSQL(con, sb.toString());
+                    if(bBound){
+                        updateBoundSQL(con, sb.toString(), UpdateExpectation.ROW_UPDATE_IS_EXPECTED, bindValues);
+                    } else {
+                        updateCleanSQL(con, sb.toString());
+                    }
                     updateCleanLOB(
                             con,
                             targetTable.id.getUnqualifiedColName(),
@@ -5057,7 +5652,12 @@ public abstract class DbDriver {
                             marker_index,
                             marker_index + INSERT_CLOB_HERE.length(),
                             "?");
-                    int changed = updatePreparedCleanSQL(con, sb.toString(), data);
+                    if(bBound){
+                        updateBoundSQL(con, sb.toString(), UpdateExpectation.ROW_UPDATE_IS_EXPECTED,
+                                withValueAt(bindValues, placeholdersBefore(sql, marker_index), data));
+                    } else {
+                        updatePreparedCleanSQL(con, sb.toString(), data);
+                    }
                     break;
                 }
                 default:{
@@ -5066,6 +5666,16 @@ public abstract class DbDriver {
             }
         } else if((marker_index = sql.indexOf(INSERT_VARCHAR2_HERE)) != -1){
             //Store in VARCHAR2
+            if(bBound){
+                StringBuffer sb = new StringBuffer(sql);
+                sb.replace(
+                        marker_index,
+                        marker_index + INSERT_VARCHAR2_HERE.length(),
+                        "?");
+                updateBoundSQL(con, sb.toString(), UpdateExpectation.ROW_UPDATE_IS_EXPECTED,
+                        withValueAt(bindValues, placeholdersBefore(sql, marker_index), TokenMangler.getSQLEscapedString(data)));
+                return;
+            }
             StringBuffer sb = new StringBuffer(sql);
             sb.replace(
                     marker_index,
@@ -5078,6 +5688,32 @@ public abstract class DbDriver {
         } else {
             throw new RuntimeException("Expected charchar2_CLOB Marker Not Found in sql");
         }
+    }
+
+    /**
+     * The number of {@code ?} placeholders in {@code sql} before {@code end}, not counting any inside a quoted
+     * literal.
+     */
+    static int placeholdersBefore(String sql, int end){
+        int count = 0;
+        boolean inLiteral = false;
+        for(int i = 0; i < end; i++){
+            char c = sql.charAt(i);
+            if(c == '\''){
+                inLiteral = !inLiteral;
+            } else if(c == '?' && !inLiteral){
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static Object[] withValueAt(Object[] values, int index, Object value){
+        Object[] result = new Object[values.length + 1];
+        System.arraycopy(values, 0, result, 0, index);
+        result[index] = value;
+        System.arraycopy(values, index, result, index + 1, values.length - index);
+        return result;
     }
 
 }

@@ -56,6 +56,8 @@
 	<modules>
 		<module>vcell-admin</module>
 		<module>vcell-api-types</module>
+		<module>vcell-api-dto</module>
+		<module>vcell-api-mapping</module>
 		<module>vcell-api</module>
 		<module>vcell-apiclient</module>
 		<module>vcell-client</module>
@@ -114,6 +116,8 @@
 
 		<activemq-broker.version>5.18.3</activemq-broker.version>
 		<activemq-client.version>5.18.3</activemq-client.version>
+		<archunit.version>1.5.1</archunit.version>
+		<arrow.version>19.0.0</arrow.version>
 		<axis.version>1.4</axis.version>
 		<bio-formats.version>6.1.1</bio-formats.version>
 		<biojava.version>6.0.4</biojava.version>
@@ -131,6 +135,7 @@
 		<commons-math3.version>3.6.1</commons-math3.version>
 		<commons-pool2.version>2.5.0</commons-pool2.version>
 		<commons-text.version>1.11.0</commons-text.version>
+		<flexmark.version>0.64.8</flexmark.version>
 		<gson.version>2.9.1</gson.version>
 		<guava.version>33.0.0-jre</guava.version>
 		<guice.version>7.0.0</guice.version>
@@ -243,10 +248,10 @@
 		<!-- Langevin (SpringSaLaD) comes from cam-center/LangevinNoVis01 as bare executables with no
 		     SHA256SUMS; these checksums are of the downloaded assets (langevin-ubuntu-latest,
 		     langevin-macos-universal, langevin-windows-latest). -->
-		<solvers-langevin.version>1.4.15</solvers-langevin.version>
-		<solvers-langevin.sha256.linux64>aff46d7bfc0701f28b671818fe01be1d30a89be90024f0d29e73960247efecb7</solvers-langevin.sha256.linux64>
-		<solvers-langevin.sha256.mac64>48acffd11304749e17a77161038932b5b816b552a96f698c796019103df9f798</solvers-langevin.sha256.mac64>
-		<solvers-langevin.sha256.win64>eb7fa4b39deab3c72c7d75dd4f4e187e08fd94485c88884c93cebd1d8967a7b2</solvers-langevin.sha256.win64>
+		<solvers-langevin.version>1.4.18</solvers-langevin.version>
+		<solvers-langevin.sha256.linux64>20a357231265461304532aca54cd34baff61dec4fc420677c9973ee894d96bf5</solvers-langevin.sha256.linux64>
+		<solvers-langevin.sha256.mac64>e3d69ddf1866df5e1ae916f8564568b52bbbf11482dd59c1e847161e3d41f57c</solvers-langevin.sha256.mac64>
+		<solvers-langevin.sha256.win64>fcf14a1bf90699b501aefb66e0830743dbb2d83c592049477679724b02b97f45</solvers-langevin.sha256.win64>
 	</properties>
 
 
@@ -279,7 +284,7 @@
 
 		     So: vendored first, then Central, then the rest. Add new repositories after Central
 		     unless they are vendored artifacts. -->
-		<!-- Vendored artifacts: jai_core, jai-codec, netcdf, udunits, thredds-parent, n5.
+		<!-- Vendored artifacts: jai_core, jai-codec, netcdf, udunits, thredds-parent, n5, restlet.
 
 		     Vendored for RELIABILITY, not availability. The upstream servers that carried these
 		     were flaky enough that builds failed on them, so a copy lives in the tree and the
@@ -295,7 +300,14 @@
 		     genuine 404 on Central - the whole groupId is absent there - and was the ONLY artifact
 		     in the entire reactor that maven.scijava.org served. Vendoring it is what let the
 		     scijava repository be removed below. Its parent, org.scijava:pom-scijava:34.0.0, and
-		     all of its runtime dependencies do come from Central, so only n5 itself is here. -->
+		     all of its runtime dependencies do come from Central, so only n5 itself is here.
+
+		     org.restlet.jse:* 2.4.3 (org.restlet, ext.crypto/freemarker/gson/json/wadl/xml and
+		     org.restlet.parent; used by vcell-api, the legacy /api/v0 server) was vendored on
+		     2026-11-28 because its ONLY host, maven.restlet.talend.com, stopped resolving in DNS.
+		     Restlet was never on Central. Builds kept passing on warm caches while every cold
+		     build (CodeQL, a fresh machine) failed. The files are the ones that host served, checked
+		     against their downloaded sha1s. Apache 2.0 licensed. They go when vcell-api is retired. -->
 		<!-- Keep this repository FIRST; see the ordering note above. -->
 		<repository>
 			<id>lib-maven-repo</id>
@@ -432,6 +444,51 @@
 				<groupId>org.bitbucket.b_c</groupId>
 				<artifactId>jose4j</artifactId>
 				<version>${jose4j.version}</version>
+			</dependency>
+			<!-- ArchUnit: architecture rules as Fast tests (docs/api-style-guide.md §4.1). -->
+			<dependency>
+				<groupId>com.tngtech.archunit</groupId>
+				<artifactId>archunit</artifactId>
+				<version>${archunit.version}</version>
+			</dependency>
+			<!--
+			  Apache Arrow (Apache-2.0): the binary form of /api/v2 bulk arrays, an Arrow IPC stream
+			  (docs/api-v2-field-values-mesh-design.md FM-1, FM-16). Declared by vcell-api-mapping, which
+			  holds the encoder both servers share (hosted viewer design §6.1); vcell-rest and
+			  vcell-apiclient (the desktop) get it from there. arrow-memory-unsafe, not arrow-memory-netty, which
+			  would couple Arrow to Quarkus's Netty. Arrow needs the JVM option
+			  add-opens java.base/java.nio=ALL-UNNAMED (style guide §2.5 rule 5), set in the rest image,
+			  the desktop launchers and vcell-rest's surefire configuration.
+
+			  Exclusions: Arrow 19 declares newer Jackson (2.21), commons-codec (1.21) and slf4j-api
+			  (2.0.17) than the reactor uses, which fails dependencyConvergence. The reactor's versions are
+			  used instead (Quarkus's in vcell-rest). jackson-databind IS needed at runtime: Arrow's Schema
+			  class builds an ObjectMapper in its static initializer, so every stream touches it. The
+			  reactor's 2.15.x supplies it, and the IPC path uses no Jackson API newer than that (the Arrow
+			  tests in vcell-api-mapping and vcell-rest run against it). commons-codec is used only by
+			  Arrow's JSON integration-test file format (JsonFileReader/JsonFileWriter), which VCell does
+			  not use.
+			-->
+			<dependency>
+				<groupId>org.apache.arrow</groupId>
+				<artifactId>arrow-vector</artifactId>
+				<version>${arrow.version}</version>
+				<exclusions>
+					<exclusion><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-core</artifactId></exclusion>
+					<exclusion><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-annotations</artifactId></exclusion>
+					<exclusion><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-databind</artifactId></exclusion>
+					<exclusion><groupId>com.fasterxml.jackson.datatype</groupId><artifactId>jackson-datatype-jsr310</artifactId></exclusion>
+					<exclusion><groupId>commons-codec</groupId><artifactId>commons-codec</artifactId></exclusion>
+					<exclusion><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></exclusion>
+				</exclusions>
+			</dependency>
+			<dependency>
+				<groupId>org.apache.arrow</groupId>
+				<artifactId>arrow-memory-unsafe</artifactId>
+				<version>${arrow.version}</version>
+				<exclusions>
+					<exclusion><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></exclusion>
+				</exclusions>
 			</dependency>
 		</dependencies>
 	</dependencyManagement>

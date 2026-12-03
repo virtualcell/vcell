@@ -75,6 +75,7 @@ public class ExportRequestTest {
 
     @AfterEach
     public void removeOIDCMappings() throws SQLException, DataAccessException {
+        TestEndpointUtils.removeAllMappings(agroalConnectionFactory);
         TestEndpointUtils.clearAllBioModelEntries(agroalConnectionFactory);
         TestEndpointUtils.restoreSystemProperties();
     }

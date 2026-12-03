@@ -21,3 +21,7 @@
 #docs/*.md
 # Then explicitly reverse the ignore rule for a single file:
 #!docs/README.md
+
+# Float64 and Float64OrNull (docs/api-style-guide.md §2.5 rule 4) are hand-written types, not generated interfaces.
+model/float64.ts
+model/float64-or-null.ts

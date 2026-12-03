@@ -35,6 +35,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         SimulationResourceApi apiInstance = new SimulationResourceApi(defaultClient);
         String simID = "simID_example"; // String | 
@@ -83,6 +86,7 @@ public class Example {
 | **200** | OK |  -  |
 | **401** | Not Authenticated |  -  |
 | **403** | Not Allowed |  -  |
+| **404** | Not found |  -  |
 | **500** | Data Access Exception |  -  |
 
 ## getSimulationStatusWithHttpInfo
@@ -108,6 +112,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         SimulationResourceApi apiInstance = new SimulationResourceApi(defaultClient);
         String simID = "simID_example"; // String | 
@@ -158,6 +165,7 @@ ApiResponse<[**SimulationStatusPersistentRecord**](SimulationStatusPersistentRec
 | **200** | OK |  -  |
 | **401** | Not Authenticated |  -  |
 | **403** | Not Allowed |  -  |
+| **404** | Not found |  -  |
 | **500** | Data Access Exception |  -  |
 
 
@@ -166,6 +174,8 @@ ApiResponse<[**SimulationStatusPersistentRecord**](SimulationStatusPersistentRec
 > List<StatusMessage> startSimulation(simID)
 
 Start a simulation.
+
+Records a start request and returns an empty list; the scheduler starts the jobs within seconds. Until it does, the simulation status is START_REQUESTED. 409 when the run its status shows is active or a start is already pending (simulation-running; for a never-started child that shows its parent&#39;s runs, also a start pending on the parent), or when the parameter scan has more jobs than allowed (too-many-jobs).
 
 ### Example
 
@@ -183,6 +193,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         SimulationResourceApi apiInstance = new SimulationResourceApi(defaultClient);
         String simID = "simID_example"; // String | 
@@ -227,6 +240,8 @@ public class Example {
 | **200** | OK |  -  |
 | **401** | Not Authenticated |  -  |
 | **403** | Not Allowed |  -  |
+| **404** | Not found |  -  |
+| **409** | Conflict with server state. |  -  |
 | **500** | Data Access Exception |  -  |
 
 ## startSimulationWithHttpInfo
@@ -234,6 +249,8 @@ public class Example {
 > ApiResponse<List<StatusMessage>> startSimulation startSimulationWithHttpInfo(simID)
 
 Start a simulation.
+
+Records a start request and returns an empty list; the scheduler starts the jobs within seconds. Until it does, the simulation status is START_REQUESTED. 409 when the run its status shows is active or a start is already pending (simulation-running; for a never-started child that shows its parent&#39;s runs, also a start pending on the parent), or when the parameter scan has more jobs than allowed (too-many-jobs).
 
 ### Example
 
@@ -252,6 +269,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         SimulationResourceApi apiInstance = new SimulationResourceApi(defaultClient);
         String simID = "simID_example"; // String | 
@@ -298,6 +318,8 @@ ApiResponse<[**List&lt;StatusMessage&gt;**](StatusMessage.md)>
 | **200** | OK |  -  |
 | **401** | Not Authenticated |  -  |
 | **403** | Not Allowed |  -  |
+| **404** | Not found |  -  |
+| **409** | Conflict with server state. |  -  |
 | **500** | Data Access Exception |  -  |
 
 
@@ -306,6 +328,8 @@ ApiResponse<[**List&lt;StatusMessage&gt;**](StatusMessage.md)>
 > List<StatusMessage> stopSimulation(simID)
 
 Stop a simulation.
+
+Cancels a pending start and records a stop request for the latest run; returns an empty list. The scheduler stops the jobs within seconds. Until it does, the simulation status is STOP_REQUESTED.
 
 ### Example
 
@@ -323,6 +347,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         SimulationResourceApi apiInstance = new SimulationResourceApi(defaultClient);
         String simID = "simID_example"; // String | 
@@ -367,6 +394,7 @@ public class Example {
 | **200** | OK |  -  |
 | **401** | Not Authenticated |  -  |
 | **403** | Not Allowed |  -  |
+| **404** | Not found |  -  |
 | **500** | Data Access Exception |  -  |
 
 ## stopSimulationWithHttpInfo
@@ -374,6 +402,8 @@ public class Example {
 > ApiResponse<List<StatusMessage>> stopSimulation stopSimulationWithHttpInfo(simID)
 
 Stop a simulation.
+
+Cancels a pending start and records a stop request for the latest run; returns an empty list. The scheduler stops the jobs within seconds. Until it does, the simulation status is STOP_REQUESTED.
 
 ### Example
 
@@ -392,6 +422,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         SimulationResourceApi apiInstance = new SimulationResourceApi(defaultClient);
         String simID = "simID_example"; // String | 
@@ -438,5 +471,6 @@ ApiResponse<[**List&lt;StatusMessage&gt;**](StatusMessage.md)>
 | **200** | OK |  -  |
 | **401** | Not Authenticated |  -  |
 | **403** | Not Allowed |  -  |
+| **404** | Not found |  -  |
 | **500** | Data Access Exception |  -  |
 

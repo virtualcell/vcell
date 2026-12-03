@@ -1,0 +1,805 @@
+package org.vcell.restq.v2.data;
+
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
+
+import cbit.vcell.modeldb.SimulationRep;
+import cbit.vcell.resource.PropertyLoader;
+import cbit.vcell.server.SimulationExecutionStatusPersistent;
+import cbit.vcell.server.SimulationJobStatusPersistent;
+import cbit.vcell.solvers.CartesianMesh;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
+import com.google.common.util.concurrent.ExecutionError;
+import com.google.common.util.concurrent.UncheckedExecutionException;
+import io.quarkus.scheduler.Scheduled;
+import jakarta.annotation.PreDestroy;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.eclipse.microprofile.config.ConfigProvider;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.eclipse.microprofile.metrics.Metadata;
+import org.eclipse.microprofile.metrics.MetricRegistry;
+import org.vcell.access.AccessPolicy;
+import org.vcell.api.dto.data.DatasetInfo;
+import org.vcell.api.dto.problem.ProblemType;
+import org.vcell.api.mapping.arrow.ArrowStream;
+import org.vcell.api.mapping.data.DatasetInfoMapper;
+import org.vcell.restq.v2.arrow.BulkRepresentations;
+import org.vcell.restq.services.SimulationRestService;
+import org.vcell.restq.v2.problems.ProblemException;
+import org.vcell.util.DataAccessException;
+import org.vcell.util.document.KeyValue;
+import org.vcell.util.document.User;
+
+/**
+ * The data area's access to simulation results (docs/api-v2-dataset-metadata-design.md §2.7, §3.3, §4.1; build step 5).
+ * No endpoint: {@code GET /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info} (step 6) validates its path,
+ * calls {@link #resolve}, then {@link #datasetInfo} (or {@link #resultsVersion} for a conditional request).
+ *
+ * <p><b>Resolution</b> ({@link #resolve}, steps 2-5) uses only the database, and each step answers before the next, so
+ * the cheap checks protect storage (#1967: of 907 crawled simulations, 904 had no data):
+ * <ol start="2">
+ *   <li>the simulation row (owner, scan count), cached; none → {@code 404 not-found};</li>
+ *   <li>{@link AccessPolicy#canReadResults} on the <b>named</b> simulation (style §10.4; its same-owner rule, DM-3, is
+ *       the policy's); not readable → {@code 404 not-found}, as for one that does not exist;</li>
+ *   <li>the job index against the scan count → {@code 404 not-found};</li>
+ *   <li>the data simulation, by the one resolver of v1 and v2 ({@link SimulationRestService#dataSimulationKey},
+ *       {@code DataSimulationDbDriver}, run-control design §2.9: the same-owner parent of a never-started child, else
+ *       the simulation itself), <b>not cached</b> because it changes when the child is started; then the latest job row
+ *       of (data simulation, job index): none, or {@code hasData} not set → {@code 404 no-results} without touching
+ *       storage (DM-7).</li>
+ * </ol>
+ * The named simulation's owner names the directory; a followed parent has the same owner.
+ *
+ * <p><b>Storage</b> ({@link #datasetInfo}, {@link #resultsVersion}, step 6) is read only on {@link DataStorageWorkers}
+ * (DM-9): {@code vcell.api.data.workers} threads, each request waiting at most {@code vcell.api.data.timeout}, then
+ * {@code 503} with {@code Retry-After}; when every worker is busy, {@code 503} at once. A dataset that is not on primary
+ * storage also takes one of {@code vcell.api.data.secondary-workers} permits before it touches secondary storage, so a
+ * secondary stall cannot take the workers primary datasets need. Reads go through an in-process
+ * {@code DataSetControllerImpl} with a {@code Cachetable} of {@code vcell.api.data.cacheBytes} (DM-10, DM-19).
+ *
+ * <p><b>Caches</b> (§4.1): simulation rows (10,000, 10 minutes; a deleted simulation answers 404 within 10 minutes);
+ * {@code DatasetInfo} by the named simulation and its {@code resultsVersion}, bounded by an estimate of its size
+ * ({@code vcell.api.data.info-cache-bytes}), loaded once for concurrent misses; access decisions are
+ * {@link AccessPolicy}'s own (60 s).
+ *
+ * <p><b>Fields</b> (docs/api-v2-field-values-mesh-design.md §4.3, §5; build step 4): {@link #fieldValues} and
+ * {@link #fieldValuesVersion}, read by a {@link FieldReader} on the same workers, with byte reservations
+ * ({@code vcell.api.data.inflight-bytes}, released at {@code vcell.api.data.write-timeout} at the latest), size limits
+ * ({@code vcell.api.data.field-max-values}, {@code vcell.api.data.json-max-values}) and a field cache
+ * ({@code vcell.api.data.field-cache-bytes}).
+ *
+ * <p><b>The mesh</b> (field-values design §2.1 #4-#6; build step 5): {@code info}'s spatial fields ({@link #readInfo}),
+ * {@link #mesh} and {@link #meshTable}, read by a {@link MeshReader} on the same workers, the element tables within
+ * the same memory reservations as fields.
+ *
+ * <p>The data area's storage objects (the {@code DataSetControllerImpl}, its {@code Cachetable}, the worker pool and its
+ * metrics, the field reader) are built on first use, so a pod that never serves the data area never builds them (§3.2).
+ */
+@ApplicationScoped
+public class SimulationDataStore {
+
+    private static final Logger lg = LogManager.getLogger(SimulationDataStore.class);
+
+    /** {@code Retry-After} of a storage {@code 503} (design §3.3). */
+    public static final int RETRY_AFTER_SECONDS = 30;
+
+    static final long SIMULATION_ROWS = 10_000;
+    static final Duration SIMULATION_ROW_TTL = Duration.ofMinutes(10);
+
+    /** The estimated size of a cached {@code DatasetInfo}: a fixed part, and per saved time and per variable. */
+    static final int INFO_OVERHEAD_BYTES = 1_024;
+    static final int INFO_BYTES_PER_TIME = 24;
+    static final int INFO_BYTES_PER_VARIABLE = 256;
+
+    /** {@code Retry-After} of a {@code 503} for a spent memory budget: reservations are released as responses end. */
+    public static final int FIELD_RETRY_AFTER_SECONDS = 10;
+
+    /** How long a saturation {@code WARN} is not repeated. */
+    static final Duration SATURATION_WARN_EVERY = Duration.ofMinutes(5);
+
+    @Inject
+    AccessPolicy accessPolicy;
+
+    @Inject
+    SimulationRestService simulations;
+
+    @Inject
+    MetricRegistry metrics;
+
+    @ConfigProperty(name = "vcell.api.data.workers", defaultValue = "16")
+    int workerCount;
+
+    @ConfigProperty(name = "vcell.api.data.secondary-workers", defaultValue = "4")
+    int secondaryWorkerCount;
+
+    @ConfigProperty(name = "vcell.api.data.timeout", defaultValue = "30s")
+    Duration timeout;
+
+    @ConfigProperty(name = "vcell.api.data.health-timeout", defaultValue = "2s")
+    Duration healthTimeout;
+
+    @ConfigProperty(name = "vcell.api.data.saturation-warn", defaultValue = "60s")
+    Duration saturationWarn;
+
+    /**
+     * Bytes the {@code Cachetable} may hold, counted at 2,000 per dataset (DM-19). Its own key, not the
+     * {@code vcell.simdataCacheSize} of the data service and the other legacy services, so this pod cannot take their
+     * 10,000,000 by accident.
+     */
+    @ConfigProperty(name = "vcell.api.data.cacheBytes", defaultValue = "500000")
+    long cacheBytes;
+
+    /** Estimated bytes the {@code DatasetInfo} cache may hold. */
+    @ConfigProperty(name = "vcell.api.data.info-cache-bytes", defaultValue = "16000000")
+    long infoCacheBytes;
+
+    /** The most values of a field one response reads (design §4.3): 2^24, 128 MB of float64. */
+    @ConfigProperty(name = "vcell.api.data.field-max-values", defaultValue = "16777216")
+    long fieldMaxValues;
+
+    /** The JSON form's cap (FM-2), as {@link BulkRepresentations} applies it. */
+    @ConfigProperty(name = "vcell.api.data.json-max-values", defaultValue = "100000")
+    long jsonMaxValues;
+
+    /** The memory field reads in flight may hold (design §4.3, FM-12): 256 MB. */
+    @ConfigProperty(name = "vcell.api.data.inflight-bytes", defaultValue = "268435456")
+    long inflightBytes;
+
+    /** The field cache's budget (design §5.1, FM-13): 64 MB. */
+    @ConfigProperty(name = "vcell.api.data.field-cache-bytes", defaultValue = "67108864")
+    long fieldCacheBytes;
+
+    /**
+     * The most work, operations × values, the client's functions of one {@code field-values/query} may take to evaluate
+     * (build step 7; {@link FieldReader#DEFAULT_FUNCTION_MAX_WORK}).
+     */
+    @ConfigProperty(name = "vcell.api.data.function-max-work", defaultValue = "500000000")
+    long functionMaxWork;
+
+    /** The longest a field response holds its memory reservation (design §4.3). */
+    @ConfigProperty(name = "vcell.api.data.write-timeout", defaultValue = "5m")
+    Duration writeTimeout;
+
+    /** The longest a field response may take to start writing before its reservation is released (design §4.3). */
+    @ConfigProperty(name = "vcell.api.data.unwritten-timeout", defaultValue = "60s")
+    Duration unwrittenTimeout;
+
+    /** The simulation's owner and scan count: what resolution needs of its row. */
+    private static final class SimulationRow {
+        final User owner;
+        final int scanCount;
+
+        SimulationRow(User owner, int scanCount) {
+            this.owner = owner;
+            this.scanCount = scanCount;
+        }
+    }
+
+    private final Cache<KeyValue, SimulationRow> simulationRows = CacheBuilder.newBuilder()
+            .maximumSize(SIMULATION_ROWS).expireAfterWrite(SIMULATION_ROW_TTL.toNanos(), TimeUnit.NANOSECONDS).build();
+
+    private volatile Cache<String, DatasetInfo> datasetInfos;
+    private volatile DataStorageWorkers workers;
+    private volatile DatasetStorage storage;
+    private volatile StorageReadiness readiness;
+    private volatile FieldReader fieldReader;
+    private volatile MeshReader meshReader;
+    private volatile ParticleReader particleReader;
+    private volatile boolean metricsRegistered;
+    /**
+     * {@code vcell.primarySimdatadir.internal}, read when first needed from MicroProfile Config (the environment,
+     * system properties as tests set them, then {@code application.properties} with its profile), not through
+     * {@code PropertyLoader}, whose view of the configuration depends on a provider being installed first.
+     */
+    private volatile Supplier<String> primaryRootSetting = () -> setting(PropertyLoader.primarySimDataDirInternalProperty);
+    private volatile long lastSaturationWarn;
+
+    // ------------------------------------------------------------------ resolution (database only)
+
+    /**
+     * §2.7 steps 2-5 for a dataset the caller names. The caller (step 6's endpoint) has validated the path: a key and a
+     * non-negative job index.
+     *
+     * @param caller        the linked VCell user, or null for anonymous
+     * @param simulationKey the simulation the request names
+     * @param jobIndex      the job index, {@code >= 0}
+     * @throws ProblemException {@code not-found} or {@code no-results}
+     */
+    public ResolvedDataset resolve(User caller, KeyValue simulationKey, int jobIndex) throws DataAccessException, SQLException {
+        if (jobIndex < 0) {
+            throw new IllegalArgumentException("the endpoint validates the job index: " + jobIndex);
+        }
+        // 2. the simulation row
+        SimulationRow row = simulationRow(simulationKey);
+        if (row == null) {
+            throw notFound(simulationKey);
+        }
+        // 3. access, on the simulation named (never on its parent)
+        if (!accessPolicy.canReadResults(caller, simulationKey)) {
+            throw notFound(simulationKey);
+        }
+        // 4. the job index
+        if (jobIndex >= row.scanCount) {
+            throw new ProblemException(ProblemType.NOT_FOUND, "Simulation " + simulationKey + " has no job " + jobIndex + ".");
+        }
+        // 5. the data simulation (not cached), then its latest job row (DM-7)
+        KeyValue dataKey = simulations.dataSimulationKey(simulationKey);
+        SimulationJobStatusPersistent latest = latest(simulations.readJobTasks(dataKey, jobIndex));
+        SimulationExecutionStatusPersistent execution = latest == null ? null : latest.getSimulationExecutionStatus();
+        if (execution == null || !execution.hasData()) {
+            throw noResults(simulationKey, jobIndex);
+        }
+        return new ResolvedDataset(simulationKey, jobIndex, dataKey, row.owner, latest.getTaskID(),
+                latest.getSchedulerStatus().isDone());
+    }
+
+    // ------------------------------------------------------------------ storage (worker pool only)
+
+    /**
+     * The dataset's metadata (§2.7 steps 6-7): from the {@code DatasetInfo} cache when its {@code resultsVersion} is
+     * unchanged, else read from storage, once for all concurrent requests of the same version. One worker, one timeout,
+     * for the whole read.
+     *
+     * @throws ProblemException {@code no-results} when storage has no results files; {@code 503} (with
+     *                          {@code Retry-After}) when storage is busy or does not answer in time
+     */
+    public DatasetInfo datasetInfo(ResolvedDataset dataset) throws DataAccessException {
+        DatasetStorage store = storage();
+        return onStorage(store, dataset, "dataset info of " + dataset, () -> infoOnWorker(store, dataset));
+    }
+
+    /** {@link #datasetInfo}'s read, on the calling storage worker: also the field reader's view of the dataset. */
+    private DatasetInfo infoOnWorker(DatasetStorage store, ResolvedDataset dataset) throws DataAccessException {
+        Cache<String, DatasetInfo> infos = datasetInfos();
+        String version = version(store, dataset);
+        String cacheKey = dataset.simulationKey() + "/" + version;
+        try {
+            // single flight: concurrent misses of one key wait for the one load
+            return infos.get(cacheKey, () -> readInfo(store, dataset, version));
+        } catch (ExecutionException | UncheckedExecutionException | ExecutionError e) {
+            Exception cause = unwrap(e);
+            if (cause instanceof DataAccessException dae) {
+                throw dae;
+            }
+            if (cause instanceof RuntimeException re) {
+                throw re;
+            }
+            throw new DataAccessException("could not read the metadata of " + dataset + ": " + cause.getMessage(), cause);
+        }
+    }
+
+    /**
+     * The dataset's metadata read from storage, on the calling storage worker: what {@code DatasetInfoMapper} maps of
+     * the stored metadata, and for results indexed by a mesh ({@link DatasetInfoMapper#MESH_FORMATS}) the spatial fields
+     * of the mesh the {@code Cachetable} holds (field-values design §2.2, step 5), read without changing it.
+     *
+     * <p>This does not parse the mesh on top of what {@code info} read before: {@code read}'s {@code getDataIdentifiers}
+     * already loads it into the dataset the {@code Cachetable} holds ({@code SimulationData.getVarAndFunctionDataIdentifiers}
+     * calls {@code refreshMeshFile} for every format but COMSOL), and {@code mesh} returns that one (#2407 review,
+     * risk 4: the uncounted memory of cached meshes is the dataset-metadata design's DM-19, not new here).
+     */
+    static DatasetInfo readInfo(DatasetStorage store, ResolvedDataset dataset, String version) throws DataAccessException {
+        DatasetStorage.StoredMetadata stored = store.read(dataset.dataIdentifier());
+        DatasetInfo info = DatasetInfoMapper.toDto(dataset.simulationKey().toString(), dataset.jobIndex(),
+                dataset.dataSimulationKey().toString(), version, dataset.resultsFinal(), stored.format,
+                stored.times, stored.identifiers, stored.functions, stored.particles,
+                stored.nfsimMolecularConfigurations);
+        if (DatasetInfoMapper.MESH_FORMATS.contains(stored.format)) {
+            // non-spatial results (NFSim's included, since 2026-12-03) never get here: they have no spatial fields, so
+            // no mesh endpoint serves them
+            CartesianMesh mesh;
+            try {
+                mesh = store.mesh(dataset.dataIdentifier());
+            } catch (DataAccessException | RuntimeException e) {
+                // the metadata are still the dataset's (#2407 review): it is answered without spatial fields, so the
+                // mesh endpoints answer 404 for it, rather than info becoming a 500
+                lg.warn("{}: its mesh could not be read; info has no spatial fields: {}", dataset, e.getMessage());
+                mesh = null;
+            }
+            if (mesh != null) {
+                info = DatasetInfoMapper.withMesh(info, mesh);
+            }
+        }
+        return info;
+    }
+
+    // ------------------------------------------------------------------ the mesh (field-values design step 5)
+
+    /**
+     * The structure of mesh {@code meshId} of the dataset (design §2.1 #4).
+     *
+     * @throws ProblemException {@code not-found} (a mesh the dataset does not have), {@code validation-failed}
+     *                          ({@code unsupported-mesh}), {@code no-results}, or {@code 503} with {@code Retry-After}
+     */
+    public org.vcell.api.dto.data.Mesh mesh(ResolvedDataset dataset, String meshId) throws DataAccessException {
+        return meshReader().mesh(dataset, meshId);
+    }
+
+    /**
+     * The {@code meshVersion} {@link #mesh} would answer, after the checks that it is served, from {@code stat}s; null
+     * when it cannot be one.
+     */
+    public String meshVersion(ResolvedDataset dataset, String meshId) throws DataAccessException {
+        return meshReader().meshVersion(dataset, meshId);
+    }
+
+    /**
+     * An element table of mesh {@code meshId} (design §2.1 #5, #6) for a response in {@code form}, holding the
+     * response's memory reservation, which the response releases ({@link MeshTableRead}).
+     *
+     * @param columns the membrane columns, in table order; ignored for the volume table
+     * @throws ProblemException as {@link #mesh}, and {@code too-large}, or {@code 503} with no memory reservation free
+     */
+    public MeshTableRead meshTable(ResolvedDataset dataset, String meshId, MeshReader.Table table,
+                                   java.util.Set<String> columns, BulkRepresentations.Form form) throws DataAccessException {
+        return meshReader().table(dataset, meshId, table, columns, form);
+    }
+
+    /** The {@code ETag} {@link #meshTable} would answer, after the checks that it is served; null when it cannot be one. */
+    public String meshTableVersion(ResolvedDataset dataset, String meshId, MeshReader.Table table,
+                                   java.util.Set<String> columns, BulkRepresentations.Form form) throws DataAccessException {
+        String meshVersion = meshReader().meshVersion(dataset, meshId, true);
+        return meshVersion == null ? null : MeshReader.tableVersion(meshVersion, table, columns, form);
+    }
+
+    /**
+     * The values of {@code variable} at {@code timeIndex} for a response in {@code form} (field-values design §4.2), of
+     * the whole mesh or of {@code subdomain}, holding the response's memory reservation, which the response releases
+     * ({@link FieldRead}).
+     *
+     * @throws ProblemException {@code validation-failed}, {@code too-large}, {@code no-results}, or {@code 503} with
+     *                          {@code Retry-After} (storage busy or slow, or no memory reservation free)
+     */
+    public FieldRead fieldValues(ResolvedDataset dataset, String variable, int timeIndex, String subdomain,
+                                 BulkRepresentations.Form form) throws DataAccessException {
+        return fieldReader().read(dataset, variable, timeIndex, subdomain, form);
+    }
+
+    /**
+     * The values of a {@code POST …/field-values/query} (field-values design §2.1 #8, build step 7): {@link #fieldValues}
+     * for the query's variable, which may be one of its own functions ({@link FieldReader#query}).
+     *
+     * @throws ProblemException as {@link #fieldValues}; {@code validation-failed} also for the query's functions
+     */
+    public FieldRead fieldValuesQuery(ResolvedDataset dataset, org.vcell.api.dto.data.FieldValuesQuery query,
+                                      BulkRepresentations.Form form) throws DataAccessException {
+        return fieldReader().query(dataset, query, form);
+    }
+
+    /** The {@code valuesVersion} {@link #fieldValues} would answer, from {@code stat}s only (a conditional request). */
+    public String fieldValuesVersion(ResolvedDataset dataset, String variable, int timeIndex, String subdomain,
+                                     BulkRepresentations.Form form) throws DataAccessException {
+        return fieldReader().valuesVersion(dataset, variable, timeIndex, subdomain, form);
+    }
+
+    /**
+     * The particle positions at {@code timeIndex} (all species, or {@code species}) for a response in {@code form}
+     * (field-values design §2.1 #9, step 8), holding the response's memory reservation, which the response releases
+     * ({@link ParticleRead}).
+     *
+     * @throws ProblemException {@code validation-failed}, {@code too-large}, {@code no-results}, or {@code 503} with
+     *                          {@code Retry-After} (storage busy or slow, or no memory reservation free)
+     */
+    public ParticleRead particles(ResolvedDataset dataset, int timeIndex, String species, BulkRepresentations.Form form)
+            throws DataAccessException {
+        return particleReader().read(dataset, timeIndex, species, form);
+    }
+
+    /** The {@code ETag} {@link #particles} would answer, after the checks that they are served, from {@code stat}s. */
+    public String particlesVersion(ResolvedDataset dataset, int timeIndex, String species, BulkRepresentations.Form form)
+            throws DataAccessException {
+        return particleReader().version(dataset, timeIndex, species, form);
+    }
+
+    /**
+     * Releases the memory reservations of field responses past {@code vcell.api.data.write-timeout} (a slow or stalled
+     * client, or a reservation its endpoint forgot to release) and closes their responses.
+     */
+    @Scheduled(identity = "data-field-write-deadline", every = "5s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    void expireOverdueFieldReads() {
+        FieldReader r = fieldReader;
+        if (r != null) {
+            r.reservations().expireOverdue();
+        }
+    }
+
+    /**
+     * The dataset's {@code resultsVersion} alone (design §4.2: a conditional request costs the database steps and a few
+     * {@code stat}s, without reading {@code .functions}).
+     */
+    public String resultsVersion(ResolvedDataset dataset) throws DataAccessException {
+        DatasetStorage store = storage();
+        return onStorage(store, dataset, "results version of " + dataset, () -> version(store, dataset));
+    }
+
+    /**
+     * The readiness of primary simulation storage (§3.4, DM-23); bounded by {@code vcell.api.data.health-timeout}. DOWN,
+     * with the reason, when the primary storage root is not configured.
+     */
+    public StorageReadiness.Result storageReadiness() {
+        StorageReadiness r = readiness;
+        if (r == null) {
+            synchronized (this) {
+                if (readiness == null) {
+                    File root;
+                    try {
+                        root = primaryRoot();
+                    } catch (IllegalStateException e) {
+                        return StorageReadiness.Result.down(e.getMessage());
+                    }
+                    readiness = StorageReadiness.ofRoot(root, healthTimeout);
+                }
+                r = readiness;
+            }
+        }
+        return r.check();
+    }
+
+    /**
+     * Logs a {@code WARN} when every storage worker has been busy for {@code vcell.api.data.saturation-warn} (a stall
+     * holding them, or more load than they serve), at most every five minutes. Exported continuously as the gauge
+     * {@code vcell_api_data_workers_saturated_seconds}. Not a readiness check (DM-23: readiness is primary storage only).
+     */
+    @Scheduled(identity = "data-storage-saturation", every = "15s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    void checkSaturation() {
+        DataStorageWorkers w = workers;
+        if (w == null) {
+            return;   // the data area has not been used here
+        }
+        Duration saturated = w.saturatedFor();
+        long now = System.nanoTime();
+        if (saturated.compareTo(saturationWarn) >= 0
+                && (lastSaturationWarn == 0 || now - lastSaturationWarn >= SATURATION_WARN_EVERY.toNanos())) {
+            lastSaturationWarn = now;
+            lg.warn("simulation storage: all {} workers busy for {} s ({} on secondary storage); data reads answer 503",
+                    w.size(), saturated.toSeconds(), w.busyOnSecondary());
+        }
+    }
+
+    /** Runs {@code read} on a worker, holding a secondary permit when the dataset is not on primary storage. */
+    private <T> T onStorage(DatasetStorage store, ResolvedDataset dataset, String what,
+                            java.util.concurrent.Callable<T> read) throws DataAccessException {
+        DataStorageWorkers w = workers();
+        return w.call(what, () -> store.onPrimary(dataset.dataIdentifier()) ? read.call() : w.onSecondary(what, read));
+    }
+
+    private static String version(DatasetStorage store, ResolvedDataset dataset) throws DataAccessException {
+        String fingerprint = store.fingerprint(dataset.dataIdentifier());
+        if (fingerprint == null) {
+            // the job row says it has data, storage has none (removed, or never written where it is looked for)
+            lg.warn("{}: the job row has data but storage has no results files", dataset);
+            throw noResults(dataset.simulationKey(), dataset.jobIndex());
+        }
+        return dataset.resultsVersion(fingerprint);
+    }
+
+    private static Exception unwrap(Throwable e) {
+        Throwable cause = e.getCause() == null ? e : e.getCause();
+        if (cause instanceof Error err) {
+            throw err;
+        }
+        return cause instanceof Exception ex ? ex : new IllegalStateException(cause);
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private SimulationRow simulationRow(KeyValue simulationKey) throws DataAccessException, SQLException {
+        SimulationRow row = simulationRows.getIfPresent(simulationKey);
+        if (row == null) {
+            SimulationRep rep = simulations.readSimulationRep(simulationKey);
+            if (rep == null) {
+                return null;   // not cached: a missing row is cheap to ask again, and may appear
+            }
+            row = new SimulationRow(rep.getOwner(), rep.getScanCount());
+            simulationRows.put(simulationKey, row);
+        }
+        return row;
+    }
+
+    /** The latest task (highest task id) of one job; null if it has none. */
+    static SimulationJobStatusPersistent latest(SimulationJobStatusPersistent[] tasks) {
+        SimulationJobStatusPersistent latest = null;
+        for (SimulationJobStatusPersistent task : tasks) {
+            if (latest == null || task.getTaskID() > latest.getTaskID()) {
+                latest = task;
+            }
+        }
+        return latest;
+    }
+
+    /** The estimated size of a cached {@code DatasetInfo}, in bytes. */
+    static int weigh(DatasetInfo info) {
+        long bytes = INFO_OVERHEAD_BYTES + (long) INFO_BYTES_PER_TIME * info.times().size()
+                + (long) INFO_BYTES_PER_VARIABLE * info.variables().size();
+        return (int) Math.min(Integer.MAX_VALUE, bytes);
+    }
+
+    private Cache<String, DatasetInfo> datasetInfos() {
+        Cache<String, DatasetInfo> c = datasetInfos;
+        if (c == null) {
+            synchronized (this) {
+                if (datasetInfos == null) {
+                    datasetInfos = CacheBuilder.newBuilder()
+                            .maximumWeight(infoCacheBytes)
+                            .weigher((String key, DatasetInfo info) -> weigh(info))
+                            .recordStats().build();
+                }
+                c = datasetInfos;
+            }
+        }
+        return c;
+    }
+
+    private FieldReader fieldReader() {
+        FieldReader r = fieldReader;
+        if (r == null) {
+            synchronized (this) {
+                if (fieldReader == null) {
+                    fieldReader = newFieldReader(inflightBytes, fieldCacheBytes, fieldMaxValues, jsonMaxValues,
+                            ArrowStream.DEFAULT_BATCH_VALUES);
+                    lg.info("data area: field reads with {} bytes in flight, a {} byte field cache, at most {} values a field, "
+                            + "write deadline {} s, client functions at most {} operations x values", inflightBytes,
+                            fieldCacheBytes, fieldMaxValues, writeTimeout.toSeconds(), functionMaxWork);
+                }
+                r = fieldReader;
+            }
+        }
+        return r;
+    }
+
+    private FieldReader newFieldReader(long inflight, long cacheBytes, long maxValues, long jsonMax, int batchValues) {
+        return newFieldReader(inflight, cacheBytes, maxValues, jsonMax, batchValues, functionMaxWork);
+    }
+
+    private FieldReader newFieldReader(long inflight, long cacheBytes, long maxValues, long jsonMax, int batchValues,
+                                       long maxWork) {
+        return new FieldReader(this::storage, this::workers,
+                new ByteReservations(inflight, writeTimeout, unwrittenTimeout, FIELD_RETRY_AFTER_SECONDS),
+                dataset -> infoOnWorker(storage(), dataset), maxValues, jsonMax, cacheBytes, batchValues, maxWork);
+    }
+
+    /**
+     * The mesh reader: the same storage, workers and {@code DatasetInfo} reads as fields, and the field reader's memory
+     * reservations, so element tables and fields share one {@code inflight-bytes} budget and one write deadline sweep.
+     */
+    private MeshReader meshReader() {
+        MeshReader r = meshReader;
+        if (r == null) {
+            synchronized (this) {
+                if (meshReader == null) {
+                    meshReader = new MeshReader(this::storage, this::workers, () -> fieldReader().reservations(),
+                            dataset -> infoOnWorker(storage(), dataset), fieldMaxValues, jsonMaxValues,
+                            ArrowStream.DEFAULT_BATCH_VALUES);
+                }
+                r = meshReader;
+            }
+        }
+        return r;
+    }
+
+    /**
+     * The particle reader: the same storage, workers and {@code DatasetInfo} reads as fields, the field reader's memory
+     * reservations, and {@code field-max-values} and {@code json-max-values} as its limits (§4.3).
+     */
+    private ParticleReader particleReader() {
+        ParticleReader r = particleReader;
+        if (r == null) {
+            synchronized (this) {
+                if (particleReader == null) {
+                    particleReader = new ParticleReader(this::storage, this::workers, () -> fieldReader().reservations(),
+                            dataset -> infoOnWorker(storage(), dataset), fieldMaxValues, jsonMaxValues,
+                            ArrowStream.DEFAULT_BATCH_VALUES);
+                }
+                r = particleReader;
+            }
+        }
+        return r;
+    }
+
+    private DataStorageWorkers workers() {
+        DataStorageWorkers w = workers;
+        if (w == null) {
+            synchronized (this) {
+                if (workers == null) {
+                    workers = new DataStorageWorkers(workerCount, secondaryWorkerCount, timeout, RETRY_AFTER_SECONDS);
+                    lg.info("data area: {} storage workers ({} for secondary storage), {} ms timeout", workerCount,
+                            secondaryWorkerCount, timeout.toMillis());
+                    registerMetrics();
+                }
+                w = workers;
+            }
+        }
+        return w;
+    }
+
+    /** Gauges of the worker pool, registered with the pool, so only pods that use the data area have them. */
+    private void registerMetrics() {
+        if (metricsRegistered) {
+            return;
+        }
+        metricsRegistered = true;
+        metrics.gauge(Metadata.builder().withName("vcell_api_data_workers_busy")
+                        .withDescription("Simulation storage reads in progress (stalled ones included).").build(),
+                () -> workers == null ? 0 : workers.busy());
+        metrics.gauge(Metadata.builder().withName("vcell_api_data_workers_secondary_busy")
+                        .withDescription("Simulation storage reads in progress on secondary storage.").build(),
+                () -> workers == null ? 0 : workers.busyOnSecondary());
+        metrics.gauge(Metadata.builder().withName("vcell_api_data_workers_saturated_seconds")
+                        .withDescription("Seconds every simulation storage worker has been busy; 0 when one is free.").build(),
+                () -> workers == null ? 0 : workers.saturatedFor().toSeconds());
+        metrics.gauge(Metadata.builder().withName("vcell_api_data_inflight_bytes")
+                        .withDescription("Bytes reserved by field reads in flight (vcell.api.data.inflight-bytes).").build(),
+                () -> fieldReader == null ? 0 : fieldReader.reservations().reservedBytes());
+        metrics.gauge(Metadata.builder().withName("vcell_api_data_field_cache_bytes")
+                        .withDescription("Bytes held by the field cache (vcell.api.data.field-cache-bytes).").build(),
+                () -> fieldReader == null ? 0 : fieldReader.cachedBytes());
+    }
+
+    private DatasetStorage storage() {
+        DatasetStorage s = storage;
+        if (s == null) {
+            synchronized (this) {
+                if (storage == null) {
+                    File primary = primaryRoot();
+                    String secondary = setting(PropertyLoader.secondarySimDataDirInternalProperty);
+                    try {
+                        storage = new SimulationStorage(primary, secondary == null ? null : new File(secondary), cacheBytes);
+                    } catch (FileNotFoundException e) {
+                        throw new IllegalStateException("data area: cannot use simulation storage at " + primary, e);
+                    }
+                    lg.info("data area: simulation storage {} (secondary {}), cache {} bytes ({} datasets)", primary,
+                            secondary == null ? "the primary" : secondary, cacheBytes, cacheBytes / SimulationStorage.BYTES_PER_DATASET);
+                }
+                s = storage;
+            }
+        }
+        return s;
+    }
+
+    private static String setting(String name) {
+        return ConfigProvider.getConfig().getOptionalValue(name, String.class).filter(v -> !v.isBlank()).orElse(null);
+    }
+
+    private File primaryRoot() {
+        String primary = primaryRootSetting.get();
+        if (primary == null || primary.isBlank()) {
+            throw new IllegalStateException("the data area needs " + PropertyLoader.primarySimDataDirInternalProperty
+                    + " (VCELL_PRIMARYSIMDATADIR_INTERNAL), the root of primary simulation storage");
+        }
+        return new File(primary);
+    }
+
+    private static ProblemException notFound(KeyValue simulationKey) {
+        return new ProblemException(ProblemType.NOT_FOUND, "No such simulation, or not one you can read.");
+    }
+
+    private static ProblemException noResults(KeyValue simulationKey, int jobIndex) {
+        return new ProblemException(ProblemType.NO_RESULTS, "Simulation " + simulationKey + " has no results for job "
+                + jobIndex + ": it has not run, or has written nothing yet.");
+    }
+
+    @PreDestroy
+    void close() {
+        DataStorageWorkers w = workers;
+        if (w != null) {
+            w.close();
+        }
+        StorageReadiness r = readiness;
+        if (r != null) {
+            r.close();
+        }
+    }
+
+    // ------------------------------------------------------------------ test seams
+
+    /** Replaces the storage (a stand-in that stalls, or fails if touched); returns the previous one, possibly null. */
+    public DatasetStorage setStorageForTesting(DatasetStorage replacement) {
+        synchronized (this) {
+            DatasetStorage previous = storage;
+            storage = replacement;
+            return previous;
+        }
+    }
+
+    /** Replaces the worker pool (another size or timeout); returns the previous one, possibly null. */
+    public DataStorageWorkers setWorkersForTesting(DataStorageWorkers replacement) {
+        synchronized (this) {
+            DataStorageWorkers previous = workers;
+            workers = replacement;
+            return previous;
+        }
+    }
+
+    /** Drops the readiness check, so the next {@link #storageReadiness()} builds it again from the configuration. */
+    public void resetReadinessForTesting() {
+        synchronized (this) {
+            if (readiness != null) {
+                readiness.close();
+            }
+            readiness = null;
+        }
+    }
+
+    /**
+     * Replaces where the primary root setting is read from (null: the configuration); returns nothing. Drops the
+     * readiness check built from the previous one.
+     */
+    public void setPrimaryRootSettingForTesting(Supplier<String> setting) {
+        synchronized (this) {
+            primaryRootSetting = setting != null ? setting : () -> setting(PropertyLoader.primarySimDataDirInternalProperty);
+        }
+        resetReadinessForTesting();
+    }
+
+    /** Empties the caches of this store (not the {@code Cachetable} or the access policy's). */
+    public void clearCachesForTesting() {
+        simulationRows.invalidateAll();
+        datasetInfos().invalidateAll();
+        FieldReader r = fieldReader;
+        if (r != null) {
+            r.clearCache();
+        }
+    }
+
+    /**
+     * Replaces the field reader with one of these limits (a null {@code inflight}: the configured one, built on next
+     * use); returns the new one, or null.
+     */
+    public FieldReader setFieldLimitsForTesting(Long inflight, Long cacheBytes, Long maxValues, Integer batchValues) {
+        return setFieldLimitsForTesting(inflight, cacheBytes, maxValues, jsonMaxValues, batchValues);
+    }
+
+    /** {@link #setFieldLimitsForTesting(Long, Long, Long, Integer)} with a JSON cap of its own ({@code json-max-values}). */
+    public FieldReader setFieldLimitsForTesting(Long inflight, Long cacheBytes, Long maxValues, long jsonMax,
+                                                Integer batchValues) {
+        return setFieldLimitsForTesting(inflight, cacheBytes, maxValues, jsonMax, batchValues, functionMaxWork);
+    }
+
+    /** {@link #setFieldLimitsForTesting(Long, Long, Long, long, Integer)} with a {@code function-max-work} of its own. */
+    public FieldReader setFieldLimitsForTesting(Long inflight, Long cacheBytes, Long maxValues, long jsonMax,
+                                                Integer batchValues, long maxWork) {
+        synchronized (this) {
+            fieldReader = inflight == null ? null
+                    : newFieldReader(inflight, cacheBytes, maxValues, jsonMax, batchValues, maxWork);
+            return fieldReader;
+        }
+    }
+
+    /**
+     * Replaces the mesh reader with one of these limits (null {@code maxRows}: the configured ones, built on next use);
+     * it shares the field reader's reservations.
+     */
+    public void setMeshLimitsForTesting(Long maxRows, Long jsonMaxValues, Integer batchRows) {
+        synchronized (this) {
+            meshReader = maxRows == null ? null : new MeshReader(this::storage, this::workers,
+                    () -> fieldReader().reservations(), dataset -> infoOnWorker(storage(), dataset), maxRows,
+                    jsonMaxValues, batchRows);
+        }
+    }
+
+    /**
+     * Replaces the particle reader with one of these limits (null {@code maxParticles}: the configured ones, built on
+     * next use); it shares the field reader's reservations.
+     */
+    public void setParticleLimitsForTesting(Long maxParticles, Long jsonMaxValues, Integer batchRows) {
+        synchronized (this) {
+            particleReader = maxParticles == null ? null : new ParticleReader(this::storage, this::workers,
+                    () -> fieldReader().reservations(), dataset -> infoOnWorker(storage(), dataset), maxParticles,
+                    jsonMaxValues, batchRows);
+        }
+    }
+
+    /** The {@code DatasetInfo} cache's hit count. */
+    public long datasetInfoHitsForTesting() {
+        return datasetInfos().stats().hitCount();
+    }
+}

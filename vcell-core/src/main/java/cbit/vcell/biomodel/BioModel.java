@@ -14,6 +14,8 @@ import cbit.image.ImageException;
 import cbit.image.VCImage;
 import cbit.vcell.biomodel.meta.IdentifiableProvider;
 import cbit.vcell.biomodel.meta.VCID;
+import cbit.vcell.biomodel.meta.VCIDNames;
+import cbit.vcell.biomodel.meta.VCIDNames.Role;
 import cbit.vcell.biomodel.meta.VCMetaData;
 import cbit.vcell.geometry.*;
 import cbit.vcell.geometry.surface.GeometrySurfaceDescription;
@@ -1317,57 +1319,19 @@ public class BioModel implements VCDocument, Matchable, VetoableChangeListener, 
             String localName = vcid.getLocalName();
             return getSimulationContexts(localName);
         }
-        if(vcid.getClassName().equals(VCID.CLASS_SPECIES_CONTEXT_SPEC_PARAMETER)){
-            String localName = vcid.getLocalName();
-            String[] tokens = localName.split("\\.");
-            // localName = scsParam.getSimulationContext().getName()+"."+scsParam.getSpeciesContext().getName()+"."+scsParam.getName();
-            SimulationContext simContext = getSimulationContext(tokens[0]);
-            if(simContext != null){
-                SpeciesContext sc = getModel().getSpeciesContext(tokens[1]);
-                if(sc != null){
-                    SpeciesContextSpec scs = simContext.getReactionContext().getSpeciesContextSpec(sc);
-                    if(scs != null){
-                        SpeciesContextSpec.SpeciesContextSpecParameter scsParam = scs.getParameterFromName(tokens[2]);
-                        return scsParam;
-                    }
-                }
-            }
+        // Parameters are located by their owners' names (see getVCID), read by role from the VCID's names, never split
+        // out of the joined string: application and reaction names may contain '.' (see VCIDNames).
+        if(VCID.CLASS_SPECIES_CONTEXT_SPEC_PARAMETER.equals(vcid.getClassName())){
+            return this.findSpeciesContextSpecParam(vcid.getNames());
         }
-        if(vcid.getClassName().equals(VCID.CLASS_STRUCTURE_MAPPING_PARAMETER)){
-            String localName = vcid.getLocalName();
-            String[] tokens = localName.split("\\.");
-            // localName = smParam.getSimulationContext().getName()+"."+smParam.getStructure().getName()+"."+smParam.getName();
-            SimulationContext simContext = getSimulationContext(tokens[0]);
-            if(simContext != null){
-                Structure struct = getModel().getStructure(tokens[1]);
-                if(struct != null){
-                    StructureMapping sm = simContext.getGeometryContext().getStructureMapping(struct);
-                    if(sm != null){
-                        StructureMapping.StructureMappingParameter smParam = sm.getParameter(tokens[2]);
-                        return smParam;
-                    }
-                }
-            }
+        if(VCID.CLASS_STRUCTURE_MAPPING_PARAMETER.equals(vcid.getClassName())){
+            return this.findStructureMappingParam(vcid.getNames());
         }
-        if(vcid.getClassName().equals(VCID.CLASS_SIMULATION_CONTEXT_PARAMETER)){
-            String localName = vcid.getLocalName();
-            String[] tokens = localName.split("\\.");
-            // localName = scParam.getSimulationContext().getName()+"."+scParam.getName();
-            SimulationContext simContext = getSimulationContext(tokens[0]);
-            if(simContext != null){
-                SimulationContext.SimulationContextParameter scParam = simContext.getSimulationContextParameter(tokens[1]);
-                return scParam;
-            }
+        if(VCID.CLASS_SIMULATION_CONTEXT_PARAMETER.equals(vcid.getClassName())){
+            return this.findSimContextParameter(vcid.getNames());
         }
-        if(vcid.getClassName().equals(VCID.CLASS_KINETICS_PARAMETER)){
-            String localName = vcid.getLocalName();
-            String[] tokens = localName.split("\\.");
-            // localName = kParam.getKinetics().getReactionStep().getName()+"."+kParam.getName();
-            ReactionStep reactionStep = getModel().getReactionStep(tokens[0]);
-            if(reactionStep != null){
-                Kinetics.KineticsParameter kp = reactionStep.getKinetics().getKineticsParameter(tokens[1]);
-                return kp;
-            }
+        if(VCID.CLASS_KINETICS_PARAMETER.equals(vcid.getClassName())){
+            return this.findKineticsParameter(vcid.getNames());
         }
         if(vcid.getClassName().equals(VCID.CLASS_BIOMODEL)){
             return this;
@@ -1375,85 +1339,106 @@ public class BioModel implements VCDocument, Matchable, VetoableChangeListener, 
         return null;
     }
 
+    private SpeciesContextSpec.SpeciesContextSpecParameter findSpeciesContextSpecParam(VCIDNames names){
+        if(!names.hasAll(Role.APPLICATION, Role.SPECIES_CONTEXT, Role.PARAMETER)) return null;
+        SimulationContext simContext = this.getSimulationContext(names.get(Role.APPLICATION));
+        if(null == simContext) return null;
+        SpeciesContext speciesContext = this.getModel().getSpeciesContext(names.get(Role.SPECIES_CONTEXT));
+        if(null == speciesContext) return null;
+        SpeciesContextSpec speciesContextSpec = simContext.getReactionContext().getSpeciesContextSpec(speciesContext);
+        if(null == speciesContextSpec) return null;
+        return speciesContextSpec.getParameterFromName(names.get(Role.PARAMETER));
+    }
+
+    private StructureMapping.StructureMappingParameter findStructureMappingParam(VCIDNames names){
+        if(!names.hasAll(Role.APPLICATION, Role.STRUCTURE, Role.PARAMETER)) return null;
+        SimulationContext simContext = this.getSimulationContext(names.get(Role.APPLICATION));
+        if(null == simContext) return null;
+        Structure structure = this.getModel().getStructure(names.get(Role.STRUCTURE));
+        if(null == structure) return null;
+        StructureMapping structureMapping = simContext.getGeometryContext().getStructureMapping(structure);
+        if(null == structureMapping) return null;
+        return structureMapping.getParameter(names.get(Role.PARAMETER));
+    }
+
+    private SimulationContext.SimulationContextParameter findSimContextParameter(VCIDNames names){
+        if(!names.hasAll(Role.APPLICATION, Role.PARAMETER)) return null;
+        SimulationContext simContext = this.getSimulationContext(names.get(Role.APPLICATION));
+        if(null == simContext) return null;
+        return simContext.getSimulationContextParameter(names.get(Role.PARAMETER));
+    }
+
+    private Kinetics.KineticsParameter findKineticsParameter(VCIDNames names){
+        if(!names.hasAll(Role.REACTION, Role.PARAMETER)) return null;
+        ReactionStep reactionStep = this.getModel().getReactionStep(names.get(Role.REACTION));
+        if(null == reactionStep) return null;
+        return reactionStep.getKinetics().getKineticsParameter(names.get(Role.PARAMETER));
+    }
+
+    /** Identifies {@code identifiable} by its class and the names locating it, by role, owner first. */
     public VCID getVCID(Identifiable identifiable){
-        if(identifiable == null){
-            return null;
+        if(null == identifiable) return null;
+        if(identifiable instanceof SpeciesContext speciesContext){
+            return VCID.of(VCID.CLASS_SPECIES_CONTEXT, speciesContext.getName());
         }
-        String localName;
-        String className;
-        if(identifiable instanceof SpeciesContext){
-            localName = ((SpeciesContext) identifiable).getName();
-            className = VCID.CLASS_SPECIES_CONTEXT;
-        } else if(identifiable instanceof Species){
-            localName = ((Species) identifiable).getCommonName();
-            className = VCID.CLASS_SPECIES;
-        } else if(identifiable instanceof Structure){
-            localName = ((Structure) identifiable).getName();
-            className = VCID.CLASS_STRUCTURE;
-        } else if(identifiable instanceof ReactionStep){
-            localName = ((ReactionStep) identifiable).getName();
-            className = VCID.CLASS_REACTION_STEP;
-        } else if(identifiable instanceof BioModel){
-            localName = ((BioModel) identifiable).getName();
-            className = VCID.CLASS_BIOMODEL;
-        } else if(identifiable instanceof BioPaxObject){
-            localName = ((BioPaxObject) identifiable).getID();
-            className = VCID.CLASS_BIOPAX_OBJECT;
-        } else if(identifiable instanceof MolecularType){
-            localName = ((MolecularType) identifiable).getName();
-            className = VCID.CLASS_MOLECULE;
-        } else if(identifiable instanceof ReactionRule){
-            localName = ((ReactionRule) identifiable).getName();
-            className = VCID.CLASS_REACTION_RULE;
-        } else if(identifiable instanceof RbmObservable){
-            localName = ((RbmObservable) identifiable).getName();
-            className = VCID.CLASS_OBSERVABLE;
-        } else if(identifiable instanceof Model.ModelParameter){
-            localName = ((Model.ModelParameter) identifiable).getName();
-            className = VCID.CLASS_MODEL_PARAMETER;
-        } else if(identifiable instanceof SimulationContext){
-            localName = ((SimulationContext) identifiable).getName();
-            className = VCID.CLASS_APPLICATION;
-        } else if(identifiable instanceof Simulation){
-            localName = ((Simulation) identifiable).getName();
-            className = VCID.CLASS_SIMULATION;
-        } else if(identifiable instanceof SpeciesContextSpec){
-            localName = ((SpeciesContextSpec) identifiable).getDisplayName();
-            className = VCID.CLASS_SPECIES_CONTEXT_SPEC;
-        } else if(identifiable instanceof SpeciesContextSpec.SpeciesContextSpecParameter){
-            SpeciesContextSpec.SpeciesContextSpecParameter scsParam = (SpeciesContextSpec.SpeciesContextSpecParameter) identifiable;
+        if(identifiable instanceof Species species){
+            return VCID.of(VCID.CLASS_SPECIES, species.getCommonName());
+        }
+        if(identifiable instanceof Structure structure){
+            return VCID.of(VCID.CLASS_STRUCTURE, structure.getName());
+        }
+        if(identifiable instanceof ReactionStep reactionStep){
+            return VCID.of(VCID.CLASS_REACTION_STEP, reactionStep.getName());
+        }
+        if(identifiable instanceof BioModel bioModel){
+            return VCID.of(VCID.CLASS_BIOMODEL, bioModel.getName());
+        }
+        if(identifiable instanceof BioPaxObject bioPaxObject){
+            return VCID.of(VCID.CLASS_BIOPAX_OBJECT, bioPaxObject.getID());
+        }
+        if(identifiable instanceof MolecularType molecularType){
+            return VCID.of(VCID.CLASS_MOLECULE, molecularType.getName());
+        }
+        if(identifiable instanceof ReactionRule reactionRule){
+            return VCID.of(VCID.CLASS_REACTION_RULE, reactionRule.getName());
+        }
+        if(identifiable instanceof RbmObservable observable){
+            return VCID.of(VCID.CLASS_OBSERVABLE, observable.getName());
+        }
+        if(identifiable instanceof Model.ModelParameter modelParameter){
+            return VCID.of(VCID.CLASS_MODEL_PARAMETER, modelParameter.getName());
+        }
+        if(identifiable instanceof SimulationContext simContext){
+            return VCID.of(VCID.CLASS_APPLICATION, simContext.getName());
+        }
+        if(identifiable instanceof Simulation simulation){
+            return VCID.of(VCID.CLASS_SIMULATION, simulation.getName());
+        }
+        if(identifiable instanceof SpeciesContextSpec speciesContextSpec){
+            return VCID.of(VCID.CLASS_SPECIES_CONTEXT_SPEC, speciesContextSpec.getDisplayName());
+        }
+        if(identifiable instanceof SpeciesContextSpec.SpeciesContextSpecParameter scsParam){
             SimulationContext simContext = scsParam.getSimulationContext();
-            if(simContext == null){
-                throw new RuntimeException("Entity no longer exist");
-            }
-            localName = simContext.getName() + "." + scsParam.getSpeciesContext().getName() + "." + scsParam.getName();
-            className = VCID.CLASS_SPECIES_CONTEXT_SPEC_PARAMETER;
-        } else if(identifiable instanceof StructureMapping.StructureMappingParameter){
-            StructureMapping.StructureMappingParameter smParam = (StructureMapping.StructureMappingParameter) identifiable;
-            localName = smParam.getSimulationContext().getName() + "." + smParam.getStructure().getName() + "." + smParam.getName();
-            className = VCID.CLASS_STRUCTURE_MAPPING_PARAMETER;
-        } else if(identifiable instanceof SimulationContext.SimulationContextParameter){
-            SimulationContext.SimulationContextParameter scParam = (SimulationContext.SimulationContextParameter) identifiable;
-            localName = scParam.getSimulationContext().getName() + "." + scParam.getName();
-            className = VCID.CLASS_SIMULATION_CONTEXT_PARAMETER;
-        } else if(identifiable instanceof Kinetics.KineticsParameter){
-            Kinetics.KineticsParameter kParam = (Kinetics.KineticsParameter) identifiable;
-            localName = kParam.getKinetics().getReactionStep().getName() + "." + kParam.getName();
-            className = VCID.CLASS_KINETICS_PARAMETER;
-        } else if(identifiable instanceof ReactionSpec){
-            localName = ((ReactionSpec) identifiable).getDisplayName();
-            className = VCID.CLASS_REACTION_SPEC;
-        } else {
-            throw new RuntimeException("unsupported Identifiable class");
+            if(null == simContext) throw new RuntimeException("Entity no longer exist");
+            return VCID.of(VCID.CLASS_SPECIES_CONTEXT_SPEC_PARAMETER, VCIDNames.of(Role.APPLICATION, simContext.getName())
+                    .with(Role.SPECIES_CONTEXT, scsParam.getSpeciesContext().getName()).with(Role.PARAMETER, scsParam.getName()));
         }
-        localName = TokenMangler.mangleVCId(localName);
-        VCID vcid;
-        try {
-            vcid = VCID.fromString(className + "(" + localName + ")");
-        } catch(VCID.InvalidVCIDException e){
-            throw new RuntimeException(e.getMessage(), e);
+        if(identifiable instanceof StructureMapping.StructureMappingParameter smParam){
+            return VCID.of(VCID.CLASS_STRUCTURE_MAPPING_PARAMETER, VCIDNames.of(Role.APPLICATION, smParam.getSimulationContext().getName())
+                    .with(Role.STRUCTURE, smParam.getStructure().getName()).with(Role.PARAMETER, smParam.getName()));
         }
-        return vcid;
+        if(identifiable instanceof SimulationContext.SimulationContextParameter scParam){
+            return VCID.of(VCID.CLASS_SIMULATION_CONTEXT_PARAMETER, VCIDNames.of(Role.APPLICATION, scParam.getSimulationContext().getName())
+                    .with(Role.PARAMETER, scParam.getName()));
+        }
+        if(identifiable instanceof Kinetics.KineticsParameter kParam){
+            return VCID.of(VCID.CLASS_KINETICS_PARAMETER, VCIDNames.of(Role.REACTION, kParam.getKinetics().getReactionStep().getName())
+                    .with(Role.PARAMETER, kParam.getName()));
+        }
+        if(identifiable instanceof ReactionSpec reactionSpec){
+            return VCID.of(VCID.CLASS_REACTION_SPEC, reactionSpec.getDisplayName());
+        }
+        throw new RuntimeException("unsupported Identifiable class");
     }
 
     public Set<Identifiable> getAllIdentifiables(){

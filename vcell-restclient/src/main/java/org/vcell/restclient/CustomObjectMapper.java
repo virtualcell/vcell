@@ -2,6 +2,7 @@ package org.vcell.restclient;
 
 import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.util.StdDateFormat;
@@ -35,6 +36,9 @@ public class CustomObjectMapper extends ObjectMapper {
         registerModule(new JavaTimeModule());
         disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
         setDateFormat(new StdDateFormat());
+        // a field this client does not know is ignored, not an error: new optional response fields are additive and
+        // must not break clients (migration plan D-15; style guide §2.2), as with the generated client's own mapper
+        configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
     }
 
     @Override

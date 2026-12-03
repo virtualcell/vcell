@@ -75,20 +75,19 @@ Please follow the [installation](#installation) instruction and execute the foll
 
 import org.vcell.restclient.*;
 import org.vcell.restclient.model.*;
-import org.vcell.restclient.api.AdminResourceApi;
+import org.vcell.restclient.api.AdminApi;
 
-public class AdminResourceApiExample {
+public class AdminApiExample {
 
     public static void main(String[] args) {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         // Configure clients using the `defaultClient` object, such as
         // overriding the host and port, timeout, etc.
-        AdminResourceApi apiInstance = new AdminResourceApi(defaultClient);
+        AdminApi apiInstance = new AdminApi(defaultClient);
         try {
-            File result = apiInstance.getUsage();
-            System.out.println(result);
+            apiInstance.deleteAnnouncement();
         } catch (ApiException e) {
-            System.err.println("Exception when calling AdminResourceApi#getUsage");
+            System.err.println("Exception when calling AdminApi#deleteAnnouncement");
             System.err.println("Status code: " + e.getCode());
             System.err.println("Reason: " + e.getResponseBody());
             System.err.println("Response headers: " + e.getResponseHeaders());
@@ -105,6 +104,12 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 
 Class | Method | HTTP request | Description
 ------------ | ------------- | ------------- | -------------
+*AdminApi* | [**deleteAnnouncement**](docs/AdminApi.md#deleteAnnouncement) | **DELETE** /api/v2/admin/announcement | Clear the announcement
+*AdminApi* | [**deleteAnnouncementWithHttpInfo**](docs/AdminApi.md#deleteAnnouncementWithHttpInfo) | **DELETE** /api/v2/admin/announcement | Clear the announcement
+*AdminApi* | [**listSimulationJobs**](docs/AdminApi.md#listSimulationJobs) | **GET** /api/v2/admin/simulation-jobs | List all users&#39; simulation jobs
+*AdminApi* | [**listSimulationJobsWithHttpInfo**](docs/AdminApi.md#listSimulationJobsWithHttpInfo) | **GET** /api/v2/admin/simulation-jobs | List all users&#39; simulation jobs
+*AdminApi* | [**replaceAnnouncement**](docs/AdminApi.md#replaceAnnouncement) | **PUT** /api/v2/admin/announcement | Replace the announcement
+*AdminApi* | [**replaceAnnouncementWithHttpInfo**](docs/AdminApi.md#replaceAnnouncementWithHttpInfo) | **PUT** /api/v2/admin/announcement | Replace the announcement
 *AdminResourceApi* | [**getUsage**](docs/AdminResourceApi.md#getUsage) | **GET** /api/v1/admin/usage | Get usage summary
 *AdminResourceApi* | [**getUsageWithHttpInfo**](docs/AdminResourceApi.md#getUsageWithHttpInfo) | **GET** /api/v1/admin/usage | Get usage summary
 *BioModelResourceApi* | [**deleteBioModel**](docs/BioModelResourceApi.md#deleteBioModel) | **DELETE** /api/v1/bioModel/{bioModelID} | Delete the BioModel from VCell&#39;s database.
@@ -119,10 +124,22 @@ Class | Method | HTTP request | Description
 *BioModelResourceApi* | [**getBioModelVCMLWithHttpInfo**](docs/BioModelResourceApi.md#getBioModelVCMLWithHttpInfo) | **GET** /api/v1/bioModel/{bioModelID}/vcml_download | Get the BioModel in VCML format.
 *BioModelResourceApi* | [**saveBioModel**](docs/BioModelResourceApi.md#saveBioModel) | **POST** /api/v1/bioModel | Save&#39;s the given BioModel. Optional parameters of name and simulations to update due to math changes. Returns saved BioModel as VCML.
 *BioModelResourceApi* | [**saveBioModelWithHttpInfo**](docs/BioModelResourceApi.md#saveBioModelWithHttpInfo) | **POST** /api/v1/bioModel | Save&#39;s the given BioModel. Optional parameters of name and simulations to update due to math changes. Returns saved BioModel as VCML.
+*BioModelsApi* | [**getBioModelAccess**](docs/BioModelsApi.md#getBioModelAccess) | **GET** /api/v2/biomodels/{bioModelId}/access | Get who may read a BioModel
+*BioModelsApi* | [**getBioModelAccessWithHttpInfo**](docs/BioModelsApi.md#getBioModelAccessWithHttpInfo) | **GET** /api/v2/biomodels/{bioModelId}/access | Get who may read a BioModel
+*BioModelsApi* | [**getBioModelCurationStatus**](docs/BioModelsApi.md#getBioModelCurationStatus) | **GET** /api/v2/biomodels/{bioModelId}/curation-status | Get a BioModel&#39;s curation state
+*BioModelsApi* | [**getBioModelCurationStatusWithHttpInfo**](docs/BioModelsApi.md#getBioModelCurationStatusWithHttpInfo) | **GET** /api/v2/biomodels/{bioModelId}/curation-status | Get a BioModel&#39;s curation state
+*BioModelsApi* | [**listBioModelGeometries**](docs/BioModelsApi.md#listBioModelGeometries) | **GET** /api/v2/biomodels/{bioModelId}/geometries | List a BioModel&#39;s geometries
+*BioModelsApi* | [**listBioModelGeometriesWithHttpInfo**](docs/BioModelsApi.md#listBioModelGeometriesWithHttpInfo) | **GET** /api/v2/biomodels/{bioModelId}/geometries | List a BioModel&#39;s geometries
+*BioModelsApi* | [**replaceBioModelAccess**](docs/BioModelsApi.md#replaceBioModelAccess) | **PUT** /api/v2/biomodels/{bioModelId}/access | Set who may read a BioModel
+*BioModelsApi* | [**replaceBioModelAccessWithHttpInfo**](docs/BioModelsApi.md#replaceBioModelAccessWithHttpInfo) | **PUT** /api/v2/biomodels/{bioModelId}/access | Set who may read a BioModel
+*BioModelsApi* | [**replaceBioModelCurationStatus**](docs/BioModelsApi.md#replaceBioModelCurationStatus) | **PUT** /api/v2/biomodels/{bioModelId}/curation-status | Set a BioModel&#39;s curation state
+*BioModelsApi* | [**replaceBioModelCurationStatusWithHttpInfo**](docs/BioModelsApi.md#replaceBioModelCurationStatusWithHttpInfo) | **PUT** /api/v2/biomodels/{bioModelId}/curation-status | Set a BioModel&#39;s curation state
 *ExportResourceApi* | [**exportN5**](docs/ExportResourceApi.md#exportN5) | **POST** /api/v1/export/N5 | 
 *ExportResourceApi* | [**exportN5WithHttpInfo**](docs/ExportResourceApi.md#exportN5WithHttpInfo) | **POST** /api/v1/export/N5 | 
 *ExportResourceApi* | [**exportStatus**](docs/ExportResourceApi.md#exportStatus) | **GET** /api/v1/export/status | 
 *ExportResourceApi* | [**exportStatusWithHttpInfo**](docs/ExportResourceApi.md#exportStatusWithHttpInfo) | **GET** /api/v1/export/status | 
+*FieldDataApi* | [**listFieldDataReferencingDocuments**](docs/FieldDataApi.md#listFieldDataReferencingDocuments) | **GET** /api/v2/field-data/{fieldDataId}/referencing-documents | List documents that use field data
+*FieldDataApi* | [**listFieldDataReferencingDocumentsWithHttpInfo**](docs/FieldDataApi.md#listFieldDataReferencingDocumentsWithHttpInfo) | **GET** /api/v2/field-data/{fieldDataId}/referencing-documents | List documents that use field data
 *FieldDataResourceApi* | [**advancedCreate**](docs/FieldDataResourceApi.md#advancedCreate) | **POST** /api/v1/fieldData/advancedCreate | Create Field Data with granular detail in one request.The following files are accepted: .tif and .zip.
 *FieldDataResourceApi* | [**advancedCreateWithHttpInfo**](docs/FieldDataResourceApi.md#advancedCreateWithHttpInfo) | **POST** /api/v1/fieldData/advancedCreate | Create Field Data with granular detail in one request.The following files are accepted: .tif and .zip.
 *FieldDataResourceApi* | [**analyzeFile**](docs/FieldDataResourceApi.md#analyzeFile) | **POST** /api/v1/fieldData/analyzeFile | Analyze uploaded image file (Tiff, Zip, and Non-GPL BioFormats) and return field data. Color mapped images not supported (the colors in those images will be interpreted as separate channels). Filenames must be lowercase alphanumeric, and can contain underscores.
@@ -141,6 +158,12 @@ Class | Method | HTTP request | Description
 *FieldDataResourceApi* | [**getShapeFromIDWithHttpInfo**](docs/FieldDataResourceApi.md#getShapeFromIDWithHttpInfo) | **GET** /api/v1/fieldData/shape/{fieldDataID} | Get the shape of the field data. That is it&#39;s size, origin, extent, times, and data identifiers.
 *FieldDataResourceApi* | [**save**](docs/FieldDataResourceApi.md#save) | **POST** /api/v1/fieldData/save | Take the generated field data, and save it to the server. User may adjust the analyzed file before uploading to edit defaults.
 *FieldDataResourceApi* | [**saveWithHttpInfo**](docs/FieldDataResourceApi.md#saveWithHttpInfo) | **POST** /api/v1/fieldData/save | Take the generated field data, and save it to the server. User may adjust the analyzed file before uploading to edit defaults.
+*GeometriesApi* | [**getGeometryAccess**](docs/GeometriesApi.md#getGeometryAccess) | **GET** /api/v2/geometries/{geometryId}/access | Get who may read a geometry
+*GeometriesApi* | [**getGeometryAccessWithHttpInfo**](docs/GeometriesApi.md#getGeometryAccessWithHttpInfo) | **GET** /api/v2/geometries/{geometryId}/access | Get who may read a geometry
+*GeometriesApi* | [**listGeometryReferencingDocuments**](docs/GeometriesApi.md#listGeometryReferencingDocuments) | **GET** /api/v2/geometries/{geometryId}/referencing-documents | List documents that use a geometry
+*GeometriesApi* | [**listGeometryReferencingDocumentsWithHttpInfo**](docs/GeometriesApi.md#listGeometryReferencingDocumentsWithHttpInfo) | **GET** /api/v2/geometries/{geometryId}/referencing-documents | List documents that use a geometry
+*GeometriesApi* | [**replaceGeometryAccess**](docs/GeometriesApi.md#replaceGeometryAccess) | **PUT** /api/v2/geometries/{geometryId}/access | Set who may read a geometry
+*GeometriesApi* | [**replaceGeometryAccessWithHttpInfo**](docs/GeometriesApi.md#replaceGeometryAccessWithHttpInfo) | **PUT** /api/v2/geometries/{geometryId}/access | Set who may read a geometry
 *GeometryResourceApi* | [**deleteGeometry**](docs/GeometryResourceApi.md#deleteGeometry) | **DELETE** /api/v1/geometry/{id} | 
 *GeometryResourceApi* | [**deleteGeometryWithHttpInfo**](docs/GeometryResourceApi.md#deleteGeometryWithHttpInfo) | **DELETE** /api/v1/geometry/{id} | 
 *GeometryResourceApi* | [**getGeometrySummaries**](docs/GeometryResourceApi.md#getGeometrySummaries) | **GET** /api/v1/geometry/summaries | 
@@ -153,6 +176,10 @@ Class | Method | HTTP request | Description
 *GeometryResourceApi* | [**saveGeometryWithHttpInfo**](docs/GeometryResourceApi.md#saveGeometryWithHttpInfo) | **POST** /api/v1/geometry | 
 *HelloWorldApi* | [**getHelloWorld**](docs/HelloWorldApi.md#getHelloWorld) | **GET** /api/v1/helloworld | Get hello world message.
 *HelloWorldApi* | [**getHelloWorldWithHttpInfo**](docs/HelloWorldApi.md#getHelloWorldWithHttpInfo) | **GET** /api/v1/helloworld | Get hello world message.
+*ImagesApi* | [**getImageAccess**](docs/ImagesApi.md#getImageAccess) | **GET** /api/v2/images/{imageId}/access | Get who may read an image
+*ImagesApi* | [**getImageAccessWithHttpInfo**](docs/ImagesApi.md#getImageAccessWithHttpInfo) | **GET** /api/v2/images/{imageId}/access | Get who may read an image
+*ImagesApi* | [**replaceImageAccess**](docs/ImagesApi.md#replaceImageAccess) | **PUT** /api/v2/images/{imageId}/access | Set who may read an image
+*ImagesApi* | [**replaceImageAccessWithHttpInfo**](docs/ImagesApi.md#replaceImageAccessWithHttpInfo) | **PUT** /api/v2/images/{imageId}/access | Set who may read an image
 *MathModelResourceApi* | [**deleteMathModel**](docs/MathModelResourceApi.md#deleteMathModel) | **DELETE** /api/v1/mathModel/{id} | 
 *MathModelResourceApi* | [**deleteMathModelWithHttpInfo**](docs/MathModelResourceApi.md#deleteMathModelWithHttpInfo) | **DELETE** /api/v1/mathModel/{id} | 
 *MathModelResourceApi* | [**getSummaries**](docs/MathModelResourceApi.md#getSummaries) | **GET** /api/v1/mathModel/summaries | 
@@ -163,6 +190,16 @@ Class | Method | HTTP request | Description
 *MathModelResourceApi* | [**getVCMLWithHttpInfo**](docs/MathModelResourceApi.md#getVCMLWithHttpInfo) | **GET** /api/v1/mathModel/{id} | 
 *MathModelResourceApi* | [**saveMathModel**](docs/MathModelResourceApi.md#saveMathModel) | **POST** /api/v1/mathModel | 
 *MathModelResourceApi* | [**saveMathModelWithHttpInfo**](docs/MathModelResourceApi.md#saveMathModelWithHttpInfo) | **POST** /api/v1/mathModel | 
+*MathModelsApi* | [**getMathModelAccess**](docs/MathModelsApi.md#getMathModelAccess) | **GET** /api/v2/mathmodels/{mathModelId}/access | Get who may read a MathModel
+*MathModelsApi* | [**getMathModelAccessWithHttpInfo**](docs/MathModelsApi.md#getMathModelAccessWithHttpInfo) | **GET** /api/v2/mathmodels/{mathModelId}/access | Get who may read a MathModel
+*MathModelsApi* | [**getMathModelCurationStatus**](docs/MathModelsApi.md#getMathModelCurationStatus) | **GET** /api/v2/mathmodels/{mathModelId}/curation-status | Get a MathModel&#39;s curation state
+*MathModelsApi* | [**getMathModelCurationStatusWithHttpInfo**](docs/MathModelsApi.md#getMathModelCurationStatusWithHttpInfo) | **GET** /api/v2/mathmodels/{mathModelId}/curation-status | Get a MathModel&#39;s curation state
+*MathModelsApi* | [**listMathModelGeometries**](docs/MathModelsApi.md#listMathModelGeometries) | **GET** /api/v2/mathmodels/{mathModelId}/geometries | List a MathModel&#39;s geometries
+*MathModelsApi* | [**listMathModelGeometriesWithHttpInfo**](docs/MathModelsApi.md#listMathModelGeometriesWithHttpInfo) | **GET** /api/v2/mathmodels/{mathModelId}/geometries | List a MathModel&#39;s geometries
+*MathModelsApi* | [**replaceMathModelAccess**](docs/MathModelsApi.md#replaceMathModelAccess) | **PUT** /api/v2/mathmodels/{mathModelId}/access | Set who may read a MathModel
+*MathModelsApi* | [**replaceMathModelAccessWithHttpInfo**](docs/MathModelsApi.md#replaceMathModelAccessWithHttpInfo) | **PUT** /api/v2/mathmodels/{mathModelId}/access | Set who may read a MathModel
+*MathModelsApi* | [**replaceMathModelCurationStatus**](docs/MathModelsApi.md#replaceMathModelCurationStatus) | **PUT** /api/v2/mathmodels/{mathModelId}/curation-status | Set a MathModel&#39;s curation state
+*MathModelsApi* | [**replaceMathModelCurationStatusWithHttpInfo**](docs/MathModelsApi.md#replaceMathModelCurationStatusWithHttpInfo) | **PUT** /api/v2/mathmodels/{mathModelId}/curation-status | Set a MathModel&#39;s curation state
 *OptimizationResourceApi* | [**getOptimizationStatus**](docs/OptimizationResourceApi.md#getOptimizationStatus) | **GET** /api/v1/optimization/{optId} | Get status, progress, or results of an optimization job
 *OptimizationResourceApi* | [**getOptimizationStatusWithHttpInfo**](docs/OptimizationResourceApi.md#getOptimizationStatusWithHttpInfo) | **GET** /api/v1/optimization/{optId} | Get status, progress, or results of an optimization job
 *OptimizationResourceApi* | [**listOptimizationJobs**](docs/OptimizationResourceApi.md#listOptimizationJobs) | **GET** /api/v1/optimization | List optimization jobs for the authenticated user
@@ -183,16 +220,58 @@ Class | Method | HTTP request | Description
 *PublicationResourceApi* | [**publishBioModelsWithHttpInfo**](docs/PublicationResourceApi.md#publishBioModelsWithHttpInfo) | **PUT** /api/v1/publications/{id}/publish | Publish selected BioModels and MathModels associated with a publication
 *PublicationResourceApi* | [**updatePublication**](docs/PublicationResourceApi.md#updatePublication) | **PUT** /api/v1/publications | Update publication
 *PublicationResourceApi* | [**updatePublicationWithHttpInfo**](docs/PublicationResourceApi.md#updatePublicationWithHttpInfo) | **PUT** /api/v1/publications | Update publication
+*ServerApi* | [**getAnnouncement**](docs/ServerApi.md#getAnnouncement) | **GET** /api/v2/announcement | Get the announcement
+*ServerApi* | [**getAnnouncementWithHttpInfo**](docs/ServerApi.md#getAnnouncementWithHttpInfo) | **GET** /api/v2/announcement | Get the announcement
+*ServerApi* | [**getCapabilities**](docs/ServerApi.md#getCapabilities) | **GET** /api/v2/capabilities | Get the server&#39;s capabilities
+*ServerApi* | [**getCapabilitiesWithHttpInfo**](docs/ServerApi.md#getCapabilitiesWithHttpInfo) | **GET** /api/v2/capabilities | Get the server&#39;s capabilities
+*ServerApi* | [**getVersion**](docs/ServerApi.md#getVersion) | **GET** /api/v2/version | Get the server&#39;s version and the supported client versions
+*ServerApi* | [**getVersionWithHttpInfo**](docs/ServerApi.md#getVersionWithHttpInfo) | **GET** /api/v2/version | Get the server&#39;s version and the supported client versions
+*SimulationDataApi* | [**getDatasetInfo**](docs/SimulationDataApi.md#getDatasetInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info | Get the metadata of one job&#39;s results
+*SimulationDataApi* | [**getDatasetInfoWithHttpInfo**](docs/SimulationDataApi.md#getDatasetInfoWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info | Get the metadata of one job&#39;s results
+*SimulationDataApi* | [**getFieldValues**](docs/SimulationDataApi.md#getFieldValues) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values | Get the values of one variable at one saved time
+*SimulationDataApi* | [**getFieldValuesWithHttpInfo**](docs/SimulationDataApi.md#getFieldValuesWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values | Get the values of one variable at one saved time
+*SimulationDataApi* | [**getMesh**](docs/SimulationDataApi.md#getMesh) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId} | Get the structure of one mesh of a job&#39;s results
+*SimulationDataApi* | [**getMeshWithHttpInfo**](docs/SimulationDataApi.md#getMeshWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId} | Get the structure of one mesh of a job&#39;s results
+*SimulationDataApi* | [**getMeshMembraneElements**](docs/SimulationDataApi.md#getMeshMembraneElements) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/membrane-elements | Get the membrane element table of a mesh
+*SimulationDataApi* | [**getMeshMembraneElementsWithHttpInfo**](docs/SimulationDataApi.md#getMeshMembraneElementsWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/membrane-elements | Get the membrane element table of a mesh
+*SimulationDataApi* | [**getMeshVolumeElements**](docs/SimulationDataApi.md#getMeshVolumeElements) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/volume-elements | Get the volume element table of a mesh
+*SimulationDataApi* | [**getMeshVolumeElementsWithHttpInfo**](docs/SimulationDataApi.md#getMeshVolumeElementsWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/volume-elements | Get the volume element table of a mesh
+*SimulationDataApi* | [**getParticles**](docs/SimulationDataApi.md#getParticles) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/particles | Get the particle positions at one saved time
+*SimulationDataApi* | [**getParticlesWithHttpInfo**](docs/SimulationDataApi.md#getParticlesWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/particles | Get the particle positions at one saved time
+*SimulationDataApi* | [**queryFieldValues**](docs/SimulationDataApi.md#queryFieldValues) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values/query | Get the values of one variable at one saved time, with functions of the caller&#39;s own
+*SimulationDataApi* | [**queryFieldValuesWithHttpInfo**](docs/SimulationDataApi.md#queryFieldValuesWithHttpInfo) | **POST** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values/query | Get the values of one variable at one saved time, with functions of the caller&#39;s own
 *SimulationResourceApi* | [**getSimulationStatus**](docs/SimulationResourceApi.md#getSimulationStatus) | **GET** /api/v1/Simulation/{simID}/simulationStatus | Get the status of simulation running
 *SimulationResourceApi* | [**getSimulationStatusWithHttpInfo**](docs/SimulationResourceApi.md#getSimulationStatusWithHttpInfo) | **GET** /api/v1/Simulation/{simID}/simulationStatus | Get the status of simulation running
 *SimulationResourceApi* | [**startSimulation**](docs/SimulationResourceApi.md#startSimulation) | **POST** /api/v1/Simulation/{simID}/startSimulation | Start a simulation.
 *SimulationResourceApi* | [**startSimulationWithHttpInfo**](docs/SimulationResourceApi.md#startSimulationWithHttpInfo) | **POST** /api/v1/Simulation/{simID}/startSimulation | Start a simulation.
 *SimulationResourceApi* | [**stopSimulation**](docs/SimulationResourceApi.md#stopSimulation) | **POST** /api/v1/Simulation/{simID}/stopSimulation | Stop a simulation.
 *SimulationResourceApi* | [**stopSimulationWithHttpInfo**](docs/SimulationResourceApi.md#stopSimulationWithHttpInfo) | **POST** /api/v1/Simulation/{simID}/stopSimulation | Stop a simulation.
+*SimulationsApi* | [**getSimulationRun**](docs/SimulationsApi.md#getSimulationRun) | **GET** /api/v2/simulations/{simulationId}/runs/{runId} | Get a run of a simulation
+*SimulationsApi* | [**getSimulationRunWithHttpInfo**](docs/SimulationsApi.md#getSimulationRunWithHttpInfo) | **GET** /api/v2/simulations/{simulationId}/runs/{runId} | Get a run of a simulation
+*SimulationsApi* | [**getSimulationRunRequest**](docs/SimulationsApi.md#getSimulationRunRequest) | **GET** /api/v2/simulations/{simulationId}/run-requests/{requestId} | Get a run request
+*SimulationsApi* | [**getSimulationRunRequestWithHttpInfo**](docs/SimulationsApi.md#getSimulationRunRequestWithHttpInfo) | **GET** /api/v2/simulations/{simulationId}/run-requests/{requestId} | Get a run request
+*SimulationsApi* | [**getSimulationRunStatus**](docs/SimulationsApi.md#getSimulationRunStatus) | **GET** /api/v2/simulations/{simulationId}/run-status | Get a simulation&#39;s run status
+*SimulationsApi* | [**getSimulationRunStatusWithHttpInfo**](docs/SimulationsApi.md#getSimulationRunStatusWithHttpInfo) | **GET** /api/v2/simulations/{simulationId}/run-status | Get a simulation&#39;s run status
+*SimulationsApi* | [**listBioModelSimulationRunStatuses**](docs/SimulationsApi.md#listBioModelSimulationRunStatuses) | **GET** /api/v2/biomodels/{bioModelId}/simulation-run-statuses | List the run status of a BioModel&#39;s simulations
+*SimulationsApi* | [**listBioModelSimulationRunStatusesWithHttpInfo**](docs/SimulationsApi.md#listBioModelSimulationRunStatusesWithHttpInfo) | **GET** /api/v2/biomodels/{bioModelId}/simulation-run-statuses | List the run status of a BioModel&#39;s simulations
+*SimulationsApi* | [**listMathModelSimulationRunStatuses**](docs/SimulationsApi.md#listMathModelSimulationRunStatuses) | **GET** /api/v2/mathmodels/{mathModelId}/simulation-run-statuses | List the run status of a MathModel&#39;s simulations
+*SimulationsApi* | [**listMathModelSimulationRunStatusesWithHttpInfo**](docs/SimulationsApi.md#listMathModelSimulationRunStatusesWithHttpInfo) | **GET** /api/v2/mathmodels/{mathModelId}/simulation-run-statuses | List the run status of a MathModel&#39;s simulations
+*SimulationsApi* | [**listMySimulationJobs**](docs/SimulationsApi.md#listMySimulationJobs) | **GET** /api/v2/users/me/simulation-jobs | List your simulation jobs
+*SimulationsApi* | [**listMySimulationJobsWithHttpInfo**](docs/SimulationsApi.md#listMySimulationJobsWithHttpInfo) | **GET** /api/v2/users/me/simulation-jobs | List your simulation jobs
+*SimulationsApi* | [**startSimulationRun**](docs/SimulationsApi.md#startSimulationRun) | **POST** /api/v2/simulations/{simulationId}/runs | Start a run of a simulation
+*SimulationsApi* | [**startSimulationRunWithHttpInfo**](docs/SimulationsApi.md#startSimulationRunWithHttpInfo) | **POST** /api/v2/simulations/{simulationId}/runs | Start a run of a simulation
+*SimulationsApi* | [**stopSimulationRun**](docs/SimulationsApi.md#stopSimulationRun) | **POST** /api/v2/simulations/{simulationId}/runs/{runId}/stop | Stop a run of a simulation
+*SimulationsApi* | [**stopSimulationRunWithHttpInfo**](docs/SimulationsApi.md#stopSimulationRunWithHttpInfo) | **POST** /api/v2/simulations/{simulationId}/runs/{runId}/stop | Stop a run of a simulation
 *SolverResourceApi* | [**getFVSolverInputFromSBML**](docs/SolverResourceApi.md#getFVSolverInputFromSBML) | **POST** /api/v1/solver/getFVSolverInput | Retrieve finite volume input from SBML spatial model.
 *SolverResourceApi* | [**getFVSolverInputFromSBMLWithHttpInfo**](docs/SolverResourceApi.md#getFVSolverInputFromSBMLWithHttpInfo) | **POST** /api/v1/solver/getFVSolverInput | Retrieve finite volume input from SBML spatial model.
 *SolverResourceApi* | [**getFVSolverInputFromVCML**](docs/SolverResourceApi.md#getFVSolverInputFromVCML) | **POST** /api/v1/solver/getFVSolverInputFromVCML | Retrieve finite volume input from SBML spatial model.
 *SolverResourceApi* | [**getFVSolverInputFromVCMLWithHttpInfo**](docs/SolverResourceApi.md#getFVSolverInputFromVCMLWithHttpInfo) | **POST** /api/v1/solver/getFVSolverInputFromVCML | Retrieve finite volume input from SBML spatial model.
+*UsersAccountsApi* | [**getMyPreferences**](docs/UsersAccountsApi.md#getMyPreferences) | **GET** /api/v2/users/me/preferences | Get your preferences
+*UsersAccountsApi* | [**getMyPreferencesWithHttpInfo**](docs/UsersAccountsApi.md#getMyPreferencesWithHttpInfo) | **GET** /api/v2/users/me/preferences | Get your preferences
+*UsersAccountsApi* | [**listMyEvents**](docs/UsersAccountsApi.md#listMyEvents) | **GET** /api/v2/users/me/events | Poll your events
+*UsersAccountsApi* | [**listMyEventsWithHttpInfo**](docs/UsersAccountsApi.md#listMyEventsWithHttpInfo) | **GET** /api/v2/users/me/events | Poll your events
+*UsersAccountsApi* | [**replaceMyPreferences**](docs/UsersAccountsApi.md#replaceMyPreferences) | **PUT** /api/v2/users/me/preferences | Replace your preferences
+*UsersAccountsApi* | [**replaceMyPreferencesWithHttpInfo**](docs/UsersAccountsApi.md#replaceMyPreferencesWithHttpInfo) | **PUT** /api/v2/users/me/preferences | Replace your preferences
 *UsersResourceApi* | [**forgotLegacyPassword**](docs/UsersResourceApi.md#forgotLegacyPassword) | **POST** /api/v1/users/forgotLegacyPassword | The end user has forgotten the legacy password they used for VCell, so they will be emailed it.
 *UsersResourceApi* | [**forgotLegacyPasswordWithHttpInfo**](docs/UsersResourceApi.md#forgotLegacyPasswordWithHttpInfo) | **POST** /api/v1/users/forgotLegacyPassword | The end user has forgotten the legacy password they used for VCell, so they will be emailed it.
 *UsersResourceApi* | [**getGuestLegacyApiToken**](docs/UsersResourceApi.md#getGuestLegacyApiToken) | **POST** /api/v1/users/guestBearerToken | Method to get legacy tokens for guest users
@@ -337,6 +416,14 @@ Authentication schemes defined for the API:
 <a id="openId"></a>
 ### openId
 
+
+- **Type**: OAuth
+- **Flow**: accessCode
+- **Authorization URL**: https://dev-dzhx7i2db3x3kkvq.us.auth0.com/authorize
+- **Scopes**: 
+  - openid: Sign in with OpenID Connect
+  - profile: The user&#39;s name and profile
+  - email: The user&#39;s email address
 
 
 ## Recommendation

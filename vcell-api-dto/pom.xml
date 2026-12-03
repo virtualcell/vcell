@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.vcell</groupId>
+        <artifactId>vcell-pom</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>vcell-api-dto</artifactId>
+    <name>vcell-api-dto</name>
+    <description>
+        Wire types of the /api/v2 REST API: Java records only, shared by the server and the Java
+        client (docs/api-style-guide.md §2.1). Depends on Jackson and MicroProfile OpenAPI
+        annotations and nothing else; the enforcer rules below and the ArchUnit tests keep it so.
+    </description>
+    <inceptionYear>2026</inceptionYear>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-annotations</artifactId>
+            <version>${jackson-annotations.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.eclipse.microprofile.openapi</groupId>
+            <artifactId>microprofile-openapi-api</artifactId>
+            <version>${microprofile-openapi.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>api-dto-dependencies</id>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <!-- No VCell module, in any scope, directly or transitively (§2.1 rule 2). -->
+                                <bannedDependencies>
+                                    <message>vcell-api-dto must not depend on any VCell module (docs/api-style-guide.md §2.1). Map domain objects in vcell-api-mapping.</message>
+                                    <excludes>
+                                        <exclude>org.vcell*</exclude>
+                                        <exclude>com.github.virtualcell*</exclude>
+                                    </excludes>
+                                </bannedDependencies>
+                                <!-- Outside test scope, only the two annotation artifacts (§2.1 table). -->
+                                <bannedDependencies>
+                                    <message>vcell-api-dto may depend only on jackson-annotations and microprofile-openapi-api outside test scope (docs/api-style-guide.md §2.1).</message>
+                                    <excludes>
+                                        <exclude>*:*:*:*:compile</exclude>
+                                        <exclude>*:*:*:*:runtime</exclude>
+                                        <exclude>*:*:*:*:provided</exclude>
+                                        <exclude>*:*:*:*:system</exclude>
+                                    </excludes>
+                                    <includes>
+                                        <include>com.fasterxml.jackson.core:jackson-annotations</include>
+                                        <include>org.eclipse.microprofile.openapi:microprofile-openapi-api</include>
+                                    </includes>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

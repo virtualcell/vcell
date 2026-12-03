@@ -157,10 +157,11 @@ public class PublicationServerResource extends AbstractServerResource implements
 				for (int i = 0; i < publishTheseMathmodels.length; i++) {
 					publishTheseMathmodels[i] = new KeyValue(mmKeys[i]);
 				}
-				if (publishTheseBiomodels.length > 0 || publishTheseMathmodels.length > 0) {
-					((VCellApiApplication) getApplication()).getRestDatabaseService().publishDirectly(publishTheseBiomodels, publishTheseMathmodels, vcellUser);
-				}
 				Object pubidObj = getRequestAttributes().get(VCellApiApplication.PUBLICATIONID);
+				if (publishTheseBiomodels.length > 0 || publishTheseMathmodels.length > 0) {
+					// the same rule as v1: keys of this publication only, each archived and public (DbDriver.publishDirectly)
+					((VCellApiApplication) getApplication()).getRestDatabaseService().publishDirectly(new KeyValue(pubidObj.toString()), publishTheseBiomodels, publishTheseMathmodels, vcellUser);
+				}
 				StringRepresentation s = getPubInfoHtml(new KeyValue(pubidObj.toString()));
 				return s;
 			} else {

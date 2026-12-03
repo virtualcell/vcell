@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.vcell</groupId>
+        <artifactId>vcell-pom</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>vcell-api-mapping</artifactId>
+    <name>vcell-api-mapping</name>
+    <description>
+        Mappers between the /api/v2 DTOs (vcell-api-dto) and VCell domain objects, in both
+        directions, used by both the server and the desktop client (docs/api-style-guide.md §2.1).
+    </description>
+    <inceptionYear>2026</inceptionYear>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.vcell</groupId>
+            <artifactId>vcell-api-dto</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.vcell</groupId>
+            <artifactId>vcell-core</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <!-- Arrow IPC streams, the binary form of /api/v2 bulk arrays (docs/api-v2-field-values-mesh-design.md FM-1,
+             FM-16): the encoder lives here so vcell-rest and the desktop's local viewer server write identical bytes
+             (docs/api-v2-hosted-viewer-design.md §6.1). Versions and exclusions are in the parent pom. -->
+        <dependency>
+            <groupId>org.apache.arrow</groupId>
+            <artifactId>arrow-vector</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.arrow</groupId>
+            <artifactId>arrow-memory-unsafe</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- WireJson: the one JSON configuration of the v2 records, used by sched for the event log payload
+             (docs/sched-event-log-proposal.md §3.4, Q7) and by the tests. -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <version>${jackson-databind.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.datatype</groupId>
+            <artifactId>jackson-datatype-jsr310</artifactId>
+            <version>${jackson-datatype.version}</version>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- Arrow (FM-16) needs java.nio opened, as the rest image and the desktop launchers do -->
+                    <argLine>--add-opens=java.base/java.nio=ALL-UNNAMED</argLine>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

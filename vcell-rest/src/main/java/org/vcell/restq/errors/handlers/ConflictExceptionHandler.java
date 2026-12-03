@@ -22,6 +22,8 @@ public class ConflictExceptionHandler extends GenericAPIExceptionHandler impleme
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = VCellHTTPError.class))
     )
     public Response toResponse(ConflictWebException e) {
-        return genericExceptionHandler(e, logger);
+        // a 409 is an expected outcome (the resource's state refuses the request), not a fault: no ERROR, no stack trace
+        logger.info("409: " + e.getMessage());
+        return errorResponse(e, e.getHttpCode(), logger);
     }
 }

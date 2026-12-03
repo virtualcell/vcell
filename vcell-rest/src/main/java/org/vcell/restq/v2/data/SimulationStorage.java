@@ -1,0 +1,377 @@
+package org.vcell.restq.v2.data;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.StringTokenizer;
+
+import cbit.vcell.simdata.Cachetable;
+import cbit.vcell.simdata.DataIdentifier;
+import cbit.vcell.simdata.DataSetControllerImpl;
+import cbit.vcell.math.MathException;
+import cbit.vcell.simdata.OutputContext;
+import cbit.vcell.simdata.ParticleDataBlock;
+import cbit.vcell.simdata.SimDataBlock;
+import cbit.vcell.simdata.SimDataConstants;
+import cbit.vcell.simdata.SimulationData;
+import cbit.vcell.simdata.VCData;
+import cbit.vcell.solver.AnnotatedFunction;
+import cbit.vcell.solver.VCSimulationDataIdentifier;
+import cbit.vcell.solvers.CartesianMesh;
+import org.vcell.api.mapping.data.DatasetInfoMapper;
+import org.vcell.util.DataAccessException;
+
+/**
+ * {@link DatasetStorage} over {@link DataSetControllerImpl}, in the pod (DM-10), as the exporter and {@code FieldDataService}
+ * already read storage, but with a {@link Cachetable} (design §4.1): the data service's 20-minute expiry and a byte budget
+ * that the {@code Cachetable} spends at 2,000 bytes per dataset, whatever its mesh holds (§1.1), so the budget is really
+ * an entry count (DM-19).
+ *
+ * <p>The functions are those stored with the results: an empty {@link OutputContext} (DM-4).
+ *
+ * <p><b>Users whose results are only on secondary storage.</b> {@code DataSetControllerImpl} creates a user's primary
+ * directory when it is missing, and {@code SimulationData} needs one to exist before it looks on secondary storage. A
+ * read-only data pod must not create directories, so when the user has no primary directory the dataset is read through
+ * a second controller rooted at secondary storage (same {@code Cachetable}; the cache key is the dataset), exactly where
+ * the RPC path would find it after creating the empty primary directory.
+ *
+ * <p><b>Fields</b> (docs/api-v2-field-values-mesh-design.md §5.1, FM-13). The controllers never put blocks into the
+ * {@code Cachetable} ({@code DataSetControllerImpl}'s block caching is off), which so holds datasets only; the data
+ * store caches fields in a cache of its own. A stored variable's block is read through the dataset's {@link VCData}
+ * (which reads the file each time), never through {@code DataSetControllerImpl.getSimDataBlock}, which writes NaN over
+ * the Chombo sentinel in the array it returns (row 3 (b)).
+ */
+public final class SimulationStorage implements DatasetStorage {
+
+    /** The data service's expiry ({@code SimDataServer}). */
+    static final long CACHE_EXPIRY_MS = 20 * Cachetable.minute;
+
+    /** What the {@code Cachetable} counts for one dataset ({@code SimulationData}'s "a guess"). */
+    public static final long BYTES_PER_DATASET = 2_000;
+
+    /** The longest {@code .log} header read to find a non-spatial data file's name; the name is on its first lines. */
+    static final int LOG_HEADER_BYTES = 4_096;
+
+    private static final OutputContext STORED_FUNCTIONS_ONLY = new OutputContext(new AnnotatedFunction[0]);
+
+    private final File primaryRoot;
+    private final File secondaryRoot;
+    private final DataSetControllerImpl primaryFirst;
+    private final DataSetControllerImpl secondaryOnly;
+
+    /**
+     * @param primaryRoot   {@code vcell.primarySimdatadir.internal}
+     * @param secondaryRoot {@code vcell.secondarySimdatadir.internal}; null is the primary
+     * @param cacheBytes    {@code vcell.api.data.cacheBytes}
+     */
+    public SimulationStorage(File primaryRoot, File secondaryRoot, long cacheBytes) throws FileNotFoundException {
+        this(primaryRoot, secondaryRoot, new Cachetable(CACHE_EXPIRY_MS, cacheBytes));
+    }
+
+    /** Over a given {@code Cachetable}: tests share one with an RPC {@code DataSetControllerImpl}, as a pod could. */
+    SimulationStorage(File primaryRoot, File secondaryRoot, Cachetable cache) throws FileNotFoundException {
+        this.primaryRoot = primaryRoot;
+        this.secondaryRoot = secondaryRoot == null ? primaryRoot : secondaryRoot;
+        this.primaryFirst = new DataSetControllerImpl(cache, this.primaryRoot, this.secondaryRoot, false);
+        this.secondaryOnly = new DataSetControllerImpl(cache, this.secondaryRoot, null, false);
+    }
+
+    public File primaryRoot() {
+        return primaryRoot;
+    }
+
+    @Override
+    public boolean onPrimary(VCSimulationDataIdentifier id) {
+        File userDir = primaryUserDir(id);
+        return new File(userDir, SimulationData.createCanonicalSimLogFileName(id.getSimulationKey(), id.getJobIndex(), false)).exists()
+                || new File(userDir, SimulationData.createCanonicalSimLogFileName(id.getSimulationKey(), 0, true)).exists();
+    }
+
+    @Override
+    public String fingerprint(VCSimulationDataIdentifier id) throws DataAccessException {
+        SimulationData.SimDataFileLocator locator = locate(id);
+        if (locator == null) {
+            return null;
+        }
+        File log = locator.getLogFile();
+        String stamp = stamp(log) + "|" + stamp(locator.getFunctionsFile(false));
+        String dataFile = nonSpatialDataFile(log);
+        return dataFile == null ? stamp : stamp + "|" + stamp(locator.getFile(dataFile));
+    }
+
+    @Override
+    public StoredMetadata read(VCSimulationDataIdentifier id) throws DataAccessException {
+        DataSetControllerImpl dataSetController = controllerFor(id);
+        try {
+            DataIdentifier[] identifiers = dataSetController.getDataIdentifiers(STORED_FUNCTIONS_ONLY, id);
+            AnnotatedFunction[] functions = dataSetController.getFunctions(STORED_FUNCTIONS_ONLY, id);
+            boolean comsol = dataSetController.getIsComsol(id);
+            boolean chombo = dataSetController.getIsChombo(id);
+            boolean movingBoundary = dataSetController.getIsMovingBoundary(id);
+            VCData vcData = dataSetController.getVCData(id);
+            SimulationData.SimDataFileLocator locator = locate(id);
+            // non-spatial: ODE, IDA, stochastic and Langevin batch results, which SimulationData reports as ODE data,
+            // and NFSim's (rule-based) results, which it does not but which have no mesh either (decision 2026-12-03,
+            // dataset-metadata design §2.2)
+            boolean nonSpatial = vcData instanceof SimulationData sd
+                    && (sd.getIsODEData() || (locator != null && isNFSimLog(locator.getLogFile())));
+            // D24's rule (DataServerImpl.getVtuTimes): COMSOL's times come from its VTU source, every other format's are D2
+            double[] times = comsol
+                    ? dataSetController.getVtuTimes(dataSetController.getComsolSimFiles(id), id)
+                    : dataSetController.getDataSetTimes(id);
+            boolean particles = dataSetController.getParticleDataExists(id);
+            boolean nfsim = locator != null && locator.getNFSimOutputFile().exists();
+            return new StoredMetadata(DatasetInfoMapper.formatOf(nonSpatial, chombo, movingBoundary, comsol), times,
+                    identifiers, functions, particles, nfsim);
+        } catch (DataAccessException e) {
+            throw e;
+        } catch (IOException | RuntimeException | cbit.vcell.parser.ExpressionBindingException e) {
+            throw new DataAccessException("could not read the metadata of " + id.getID() + ": " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public CartesianMesh mesh(VCSimulationDataIdentifier id) throws DataAccessException {
+        try {
+            return controllerFor(id).getMesh(id);
+        } catch (IOException | MathException | RuntimeException e) {
+            throw new DataAccessException("could not read the mesh of " + id.getID() + ": " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public String meshFingerprint(VCSimulationDataIdentifier id) {
+        SimulationData.SimDataFileLocator locator = locate(id);
+        if (locator == null) {
+            return null;
+        }
+        // the files SimulationData reads the mesh from (getMeshFile tries .mesh, then .mesh.hdf5; a moving boundary
+        // run's locator names its .h5 for both), with its metrics and subdomain names
+        return stamp(locator.getMeshFile(false)) + "|" + stamp(locator.getMeshFile(true)) + "|"
+                + stamp(locator.getMeshMetricsFile()) + "|" + stamp(locator.getSubdomainFile());
+    }
+
+    @Override
+    public String timeFingerprint(VCSimulationDataIdentifier id, double time, boolean function) throws DataAccessException {
+        VCData vcData;
+        try {
+            vcData = controllerFor(id).getVCData(id);
+        } catch (IOException e) {
+            throw new DataAccessException("could not read " + id.getID() + ": " + e.getMessage(), e);
+        }
+        if (!(vcData instanceof SimulationData sd)) {
+            throw new DataAccessException("no field versions for " + id.getID());
+        }
+        StringBuilder stamp = new StringBuilder();
+        for (File f : sd.getPDEDataFilesOf(time)) {
+            stamp.append(f == null ? "-" : stamp(f)).append('|');
+        }
+        if (function) {
+            SimulationData.SimDataFileLocator locator = locate(id);
+            stamp.append(locator == null ? "-" : stamp(locator.getFunctionsFile(false)));
+        }
+        return stamp.toString();
+    }
+
+    @Override
+    public double[] readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
+            throws DataAccessException {
+        DataSetControllerImpl controller = controllerFor(id);
+        try {
+            SimDataBlock block = function
+                    // evaluated into a new array each time (functions are never cached); the arguments' blocks are read
+                    // from storage too, block caching being off
+                    ? controller.getSimDataBlock(STORED_FUNCTIONS_ONLY, id, variable, time)
+                    // as stored: VCData reads the file into a new array and keeps nothing
+                    : controller.getVCData(id).getSimDataBlock(STORED_FUNCTIONS_ONLY, variable, time);
+            if (block == null || block.getData() == null) {
+                throw new DataAccessException("no values of " + variable + " at time " + time + " in " + id.getID());
+            }
+            return block.getData();
+        } catch (DataAccessException e) {
+            throw e;
+        } catch (IOException | RuntimeException e) {
+            throw new DataAccessException("could not read " + variable + " of " + id.getID() + ": " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public ParticleFile particleFile(VCSimulationDataIdentifier id, double time) throws DataAccessException {
+        File file = particleFileOf(id, time);
+        return new ParticleFile(stamp(file), file.length());
+    }
+
+    @Override
+    public void readParticles(VCSimulationDataIdentifier id, double time, ParticleDataBlock.ParticleSink sink)
+            throws DataAccessException {
+        File file = particleFileOf(id, time);
+        // decoded as RPC's ParticleDataBlock reads it (FileUtils.readLines: the platform charset, malformed bytes
+        // replaced), one line at a time; nothing goes through the Cachetable, which RPC's getParticleDataBlock fills
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(file), Charset.defaultCharset()))) {
+            ParticleDataBlock.readParticles(reader, sink);
+        } catch (IOException e) {
+            throw new DataAccessException("could not read the particles of " + id.getID() + " at time " + time + ": "
+                    + e.getMessage(), e);
+        }
+    }
+
+    /** The particle file of {@code time}, as RPC's {@code getParticleDataBlock} finds it. */
+    private File particleFileOf(VCSimulationDataIdentifier id, double time) throws DataAccessException {
+        VCData vcData;
+        try {
+            vcData = controllerFor(id).getVCData(id);
+        } catch (IOException e) {
+            throw new DataAccessException("could not read " + id.getID() + ": " + e.getMessage(), e);
+        }
+        File file = vcData instanceof SimulationData sd ? sd.getParticleDataFileOf(time) : null;
+        if (file == null) {
+            throw new DataAccessException("particle data doesn't exist for time = " + time + " in " + id.getID());
+        }
+        return file;
+    }
+
+    /**
+     * Evaluates the client's function {@code variable} with the functions stored with the results and the request's
+     * own ({@code clientFunctions}, an {@code OutputContext} as the desktop sends RPC) through
+     * {@code DataSetControllerImpl.getSimDataBlock}, as RPC D15 does: into a new array each time, the arguments' blocks
+     * read from storage (block caching is off). The dataset rebuilds its function list for this context, under its own
+     * lock, and the next read for another context rebuilds it again (as RPC does for every desktop's context).
+     */
+    @Override
+    public double[] readField(VCSimulationDataIdentifier id, String variable, double time,
+                              AnnotatedFunction[] clientFunctions) throws DataAccessException {
+        if (clientFunctions == null || clientFunctions.length == 0) {
+            return readField(id, variable, time, true);
+        }
+        DataSetControllerImpl controller = controllerFor(id);
+        try {
+            SimDataBlock block = controller.getSimDataBlock(new OutputContext(clientFunctions), id, variable, time);
+            if (block == null || block.getData() == null) {
+                throw new DataAccessException("no values of " + variable + " at time " + time + " in " + id.getID());
+            }
+            return block.getData();
+        } catch (DataAccessException | RuntimeException e) {
+            cbit.vcell.parser.ExpressionException expression = expressionCause(e);
+            if (expression != null) {
+                throw new ClientFunctionException(expression.getMessage(), e);
+            }
+            if (e instanceof DataAccessException dae) {
+                throw dae;
+            }
+            throw new DataAccessException("could not evaluate " + variable + " of " + id.getID() + ": " + e.getMessage(), e);
+        }
+    }
+
+    /** The expression error that caused {@code e}, if one did. */
+    private static cbit.vcell.parser.ExpressionException expressionCause(Throwable e) {
+        for (Throwable c = e; c != null; c = c.getCause() == c ? null : c.getCause()) {
+            if (c instanceof cbit.vcell.parser.ExpressionException ee) {
+                return ee;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The controller that reads the dataset without creating a directory: the primary-first one when the user has a
+     * primary directory, else the one rooted at secondary storage.
+     */
+    private DataSetControllerImpl controllerFor(VCSimulationDataIdentifier id) throws DataAccessException {
+        if (primaryUserDir(id).isDirectory()) {
+            return primaryFirst;
+        }
+        if (secondaryUserDir(id).isDirectory()) {
+            return secondaryOnly;
+        }
+        throw new DataAccessException("no results directory for " + id.getID());
+    }
+
+    /** The dataset's files, located as {@code SimulationData} locates them, creating nothing; null when there are none. */
+    private SimulationData.SimDataFileLocator locate(VCSimulationDataIdentifier id) {
+        File primaryUserDir = primaryUserDir(id);
+        File secondaryUserDir = secondaryUserDir(id);
+        try {
+            if (primaryUserDir.isDirectory()) {
+                return new SimulationData.SimDataFileLocator(id, primaryUserDir, secondaryUserDir);
+            }
+            if (secondaryUserDir.isDirectory()) {
+                // the locator needs its first directory to exist; with none on primary, secondary is the only place to look
+                return new SimulationData.SimDataFileLocator(id, secondaryUserDir, null);
+            }
+            return null;
+        } catch (FileNotFoundException e) {
+            return null;
+        }
+    }
+
+    private File primaryUserDir(VCSimulationDataIdentifier id) {
+        return new File(primaryRoot, id.getOwner().getName());
+    }
+
+    private File secondaryUserDir(VCSimulationDataIdentifier id) {
+        return new File(secondaryRoot, id.getOwner().getName());
+    }
+
+    /**
+     * The data file a non-spatial {@code .log} names, as {@code SimulationData.readLog} parses it, or null for spatial
+     * results (their saved times are listed in {@code .log} itself, which grows with them):
+     * <ul>
+     *   <li>{@code IDAData}, {@code ODEData}, {@code NetCDFData} (ODE, IDA, stochastic, and Langevin batch, whose
+     *       {@code .log} is an {@code IDAData} log naming {@code <base>.ida}): the third line, such as
+     *       {@code SimID_123_0_.ida};</li>
+     *   <li>{@code NFSimData}: the third word, the {@code .gdat} file.</li>
+     * </ul>
+     */
+    static String nonSpatialDataFile(File log) throws DataAccessException {
+        String header = logHeader(log);
+        if (header.startsWith(SimDataConstants.IDA_DATA_IDENTIFIER) || header.startsWith(SimDataConstants.ODE_DATA_IDENTIFIER)
+                || header.startsWith(SimDataConstants.NETCDF_DATA_IDENTIFIER)) {
+            StringTokenizer lines = new StringTokenizer(header, "\n\r");
+            return nth(lines, 3);
+        }
+        if (header.startsWith(SimDataConstants.NFSIM_DATA_IDENTIFIER)) {
+            String name = nth(new StringTokenizer(header), 3);
+            return name == null ? null : new File(name).getName();
+        }
+        return null;
+    }
+
+    /**
+     * True when {@code log} is an NFSim results {@code .log} ({@code SimulationData.readLog}'s {@code NFSimData});
+     * false when there is no such file.
+     */
+    static boolean isNFSimLog(File log) throws DataAccessException {
+        return log.isFile() && logHeader(log).startsWith(SimDataConstants.NFSIM_DATA_IDENTIFIER);
+    }
+
+    private static String logHeader(File log) throws DataAccessException {
+        try (InputStream in = Files.newInputStream(log.toPath())) {
+            return new String(in.readNBytes(LOG_HEADER_BYTES), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new DataAccessException("could not read " + log.getName() + ": " + e.getMessage(), e);
+        }
+    }
+
+    private static String nth(StringTokenizer tokens, int n) {
+        String token = null;
+        for (int i = 0; i < n; i++) {
+            if (!tokens.hasMoreTokens()) {
+                return null;
+            }
+            token = tokens.nextToken();
+        }
+        return token.trim();
+    }
+
+    private static String stamp(File file) {
+        // File.length() and lastModified() answer 0 for a missing file: one stat each, no exception
+        return file.getName() + ":" + file.length() + ":" + file.lastModified();
+    }
+}

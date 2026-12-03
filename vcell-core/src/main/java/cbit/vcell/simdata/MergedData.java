@@ -315,7 +315,9 @@ public double[] getDataTimes() {
  * @return cbit.vcell.parser.SymbolTableEntry
  * @param identifier java.lang.String
  */
-public SymbolTableEntry getEntry(String identifier) {
+// synchronized, with getEntries, getFunction and getFunctions: all read, and getEntry extends, the lists the function
+// lookups rebuild for each output context (as in SimulationData)
+public synchronized SymbolTableEntry getEntry(String identifier) {
 	SymbolTableEntry entry = null;
 	
 	entry = ReservedMathSymbolEntries.getEntry(identifier, false);
@@ -328,22 +330,36 @@ public SymbolTableEntry getEntry(String identifier) {
 		return entry;
 	}
 
+	// not added to the dataset's identifier list, as SimulationData.getEntry (field-values step 7's review)
+	return besideMembrane(identifier);
+}
+
+
+/**
+ * {@link #getDataSetIdentifier}, and for {@code X_INSIDE} or {@code X_OUTSIDE} of a listed {@code X} an identifier of
+ * that name with {@code X}'s type and domain, made for this caller and not added to the list (as {@link #getEntry}
+ * makes it): callers name a volume variable's values beside a membrane so (the Chombo time series of a membrane
+ * function, {@code DataSetControllerImpl.findFunctionIndexes}), and the list no longer keeps such names (field-values
+ * step 7's review: they were listed as variables of the results for every later caller).
+ */
+private DataSetIdentifier getDataSetIdentifierOrBesideMembrane(String identifier) {
+	DataSetIdentifier dsi = getDataSetIdentifier(identifier);
+	return dsi != null ? dsi : besideMembrane(identifier);
+}
+
+/** For {@code X_INSIDE} or {@code X_OUTSIDE} of a listed {@code X}, an identifier of that name, not listed; else null. */
+private DataSetIdentifier besideMembrane(String identifier) {
 	if (identifier.endsWith(OutsideVariable.OUTSIDE_VARIABLE_SUFFIX) || identifier.endsWith(InsideVariable.INSIDE_VARIABLE_SUFFIX)){
-		int index = identifier.lastIndexOf("_");		
-		String realvar = identifier.substring(0, index);
-		DataSetIdentifier dsi = getDataSetIdentifier(realvar);
+		DataSetIdentifier dsi = getDataSetIdentifier(identifier.substring(0, identifier.lastIndexOf("_")));
 		if (dsi != null) {
-			DataSetIdentifier adsi = new DataSetIdentifier(identifier, dsi.getVariableType(), dsi.getDomain(), dsi.isFunction());
-			dataSetIdentifierList.addElement(adsi);
-			return adsi;
+			return new DataSetIdentifier(identifier, dsi.getVariableType(), dsi.getDomain(), dsi.isFunction());
 		}
 	}
-	
 	return null;
 }
 
 
-public AnnotatedFunction getFunction(OutputContext outputContext,String identifier) {
+public synchronized AnnotatedFunction getFunction(OutputContext outputContext,String identifier) {
 	try {
 		getFunctionDataIdentifiers(outputContext);
 	} catch (Exception ex) {
@@ -394,7 +410,7 @@ private void getFunctionDataIdentifiers(OutputContext outputContext) throws Data
 }
 
 
-public AnnotatedFunction[] getFunctions(OutputContext outputContext) {
+public synchronized AnnotatedFunction[] getFunctions(OutputContext outputContext) {
 	try {
 		getFunctionDataIdentifiers(outputContext);
 	} catch (Exception ex) {
@@ -587,7 +603,7 @@ public SimDataBlock getSimDataBlock(OutputContext outputContext,String varName, 
 	if (vcDataID == null) {
 		return null;
 	}
-	DataSetIdentifier varDatasetID = getDataSetIdentifier(varName);
+	DataSetIdentifier varDatasetID = getDataSetIdentifierOrBesideMembrane(varName);
 
 	int actualVarNameIndx = varName.indexOf(".");
 	String actualVarName = varName.substring(actualVarNameIndx+1);
@@ -785,7 +801,7 @@ synchronized double[][][] getSimDataTimeSeries0(
 	DataSetIdentifier[] varDataSetIDs = new DataSetIdentifier[varNames.length];
 	for (int i = 0; i < varNames.length; i++) {
 		varVCDataIDs[i] = getVCDataIdentifierFromDataId(varNames[i]);
-		varDataSetIDs[i] = getDataSetIdentifier(varNames[i]);
+		varDataSetIDs[i] = getDataSetIdentifierOrBesideMembrane(varNames[i]);
 	}
 	
 	//
@@ -1096,7 +1112,7 @@ private ODESolverResultSet resampleODEData(ODESimData refSimdata, ODESimData sim
 	return newODEresultSet;
 }
 
-public void getEntries(Map<String, SymbolTableEntry> entryMap) {
+public synchronized void getEntries(Map<String, SymbolTableEntry> entryMap) {
 	ReservedMathSymbolEntries.getAll(entryMap, false);
 	for (DataSetIdentifier dsi : dataSetIdentifierList) {
 		entryMap.put(dsi.getName(), dsi);
