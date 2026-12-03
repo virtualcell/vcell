@@ -16,10 +16,11 @@ public record FieldValuesQuery(
         @Schema(required = true, description = "The variable: a name of the dataset or of a function in "
                 + "functions.", example = "Ca_total")
         String variable,
-        @Schema(required = true, description = "The saved time, an index into the dataset's times.", example = "3")
-        int timeIndex,
+        @Schema(required = true, description = "The saved time, an index into the dataset's times, from 0.",
+                minimum = "0", example = "3")
+        Integer timeIndex,
         @Schema(description = "Only this subdomain's elements; null (absent) for the whole mesh.", example = "cyt")
         String subdomain,
-        @Schema(description = "Functions defined for this request; absent or empty for none.")
+        @Schema(description = "Functions defined for this request (at most 50); absent or empty for none.")
         List<FunctionDefinition> functions) {
 }
