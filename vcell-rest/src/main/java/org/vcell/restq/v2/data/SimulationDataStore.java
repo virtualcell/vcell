@@ -286,9 +286,8 @@ public class SimulationDataStore {
                 stored.times, stored.identifiers, stored.functions, stored.particles,
                 stored.nfsimMolecularConfigurations);
         if (DatasetInfoMapper.MESH_FORMATS.contains(stored.format)) {
-            // results with no mesh at all (NFSim's, which SimulationData does not report as ODE data, so they read as
-            // finite volume) have no
-            // spatial fields, so no mesh endpoint serves them
+            // non-spatial results (NFSim's included, since 2026-12-03) never get here: they have no spatial fields, so
+            // no mesh endpoint serves them
             CartesianMesh mesh;
             try {
                 mesh = store.mesh(dataset.dataIdentifier());

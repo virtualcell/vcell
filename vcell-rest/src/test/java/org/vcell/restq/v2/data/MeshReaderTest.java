@@ -42,8 +42,12 @@ import org.vcell.api.dto.data.MeshKind;
 import org.vcell.api.dto.data.MeshMembraneElements;
 import org.vcell.api.dto.data.MeshSummary;
 import org.vcell.api.dto.data.MeshVolumeElements;
+import org.vcell.api.dto.data.ResultsFormat;
+import org.vcell.api.dto.data.VariableKind;
+import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.api.mapping.arrow.ArrowStream;
+import org.vcell.api.mapping.data.FieldValuesMapper;
 import org.vcell.api.mapping.data.MeshMapper;
 import org.vcell.restq.v2.arrow.BulkRepresentations.Form;
 import org.vcell.restq.v2.problems.ProblemException;
@@ -298,14 +302,45 @@ public class MeshReaderTest {
         assertNull(nonSpatial.extent());
         assertNull(nonSpatial.lengthUnit());
         assertNull(nonSpatial.meshes());
-        // NFSim results read as finite volume (SimulationData does not report them as ODE data) but have no mesh:
-        // no spatial fields, and no mesh endpoint serves them
+    }
+
+    /**
+     * NFSim results are non-spatial (decision 2026-12-03, dataset-metadata design §2.2): the format ODE results have,
+     * no spatial fields, their outputs listed (the molecular configurations), the mesh endpoints answering as for ODE
+     * results, and field reads refused as not spatial. Negative control: classified by {@code getIsODEData} alone
+     * (the behaviour before), they read as {@code finite-volume} and the first assertion fails.
+     */
+    @Test
+    public void nfsimResultsAreNonSpatial() throws Exception {
         Rig nfsim = rig(NFSIM);
-        DatasetInfo nfsimInfo = nfsim.info(nfsim.dataset);
-        assertEquals(org.vcell.api.dto.data.ResultsFormat.FINITE_VOLUME, nfsimInfo.format(), "the pre-existing classification");
-        assertNull(nfsimInfo.dimension());
-        assertNull(nfsimInfo.meshes());
-        problem(nfsim::mesh, ProblemType.NOT_FOUND);
+        DatasetInfo info = viaJson(nfsim.info(nfsim.dataset), DatasetInfo.class);
+        assertEquals(ResultsFormat.NONSPATIAL, info.format());
+        assertNull(info.dimension());
+        assertNull(info.origin());
+        assertNull(info.extent());
+        assertNull(info.lengthUnit());
+        assertNull(info.meshes());
+        assertTrue(info.outputs().nfsimMolecularConfigurations(), "the .species output is listed");
+        assertFalse(info.outputs().particles());
+        assertFalse(info.times().isEmpty());
+        assertFalse(info.variables().isEmpty());
+        assertTrue(info.variables().stream().filter(v -> !v.function()).allMatch(v -> v.kind() == VariableKind.NONSPATIAL),
+                "every stored variable is non-spatial");
+
+        // the mesh endpoints answer as they do for ODE results
+        Rig ode = rig(NON_SPATIAL);
+        String odeDetail = problem(ode::mesh, ProblemType.NOT_FOUND).detail();
+        assertEquals(odeDetail, problem(nfsim::mesh, ProblemType.NOT_FOUND).detail());
+        assertEquals(odeDetail, problem(() -> nfsim.volume(Form.JSON), ProblemType.NOT_FOUND).detail());
+        assertEquals(odeDetail, problem(() -> nfsim.reader.meshVersion(nfsim.dataset, MeshMapper.MESH_ID),
+                ProblemType.NOT_FOUND).detail(), "a conditional request is refused as the read is");
+        assertEquals(0, nfsim.reservations.reservedBytes());
+
+        // a field read is refused as not spatial, for any variable
+        String variable = info.variables().get(0).name();
+        List<FieldError> errors = FieldValuesMapper.validate(info, variable, 0);
+        assertEquals(1, errors.size());
+        assertEquals(FieldValuesMapper.NOT_SPATIAL, errors.get(0).code());
     }
 
     private static void assertSpatialFields(Rig r, MeshKind kind) throws Exception {
