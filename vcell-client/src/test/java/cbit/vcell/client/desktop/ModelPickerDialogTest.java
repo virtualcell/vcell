@@ -35,6 +35,7 @@ import org.vcell.util.document.Version;
 import org.vcell.util.document.VersionFlag;
 
 import cbit.vcell.clientdb.DocumentManager;
+import cbit.vcell.desktop.DatabaseModelsPanel;
 import cbit.vcell.geometry.GeometryInfo;
 
 @Tag("Fast")
@@ -63,12 +64,13 @@ public class ModelPickerDialogTest {
 				JButton select = ModelPickerDialogTest.find(dialog, JButton.class, "ModelPickerSelect");
 				assertFalse(select.isEnabled(), "nothing chosen yet");
 
-				// the database's Personal list (the user's own): only the BioModel, not the MathModel or Geometry
+				// the database's Personal tab, its Private list (the user's own, shared with no one): only the BioModel,
+				// not the MathModel or Geometry
 				ModelPickerDialogTest.find(dialog, JTabbedPane.class, "ModelPickerTabs").setSelectedIndex(1);
 				JTabbedPane databaseTabs = ModelPickerDialogTest.find(dialog, JTabbedPane.class, "DatabaseModelsTabs");
-				databaseTabs.setSelectedIndex(databaseTabs.indexOfTab("Personal (1)"));
+				databaseTabs.setSelectedIndex(databaseTabs.indexOfTab(DatabaseModelsPanel.PERSONAL_TITLE));
 				@SuppressWarnings("unchecked")
-				JList<VCDocumentInfo> personal = ModelPickerDialogTest.find(dialog, JList.class, "MINEModelsList");
+				JList<VCDocumentInfo> personal = ModelPickerDialogTest.find(dialog, JList.class, "PRIVATEModelsList");
 				assertEquals(List.of(frap), ModelPickerDialogTest.items(personal.getModel()));
 
 				personal.setSelectedIndex(0);
