@@ -25,7 +25,10 @@ import cbit.vcell.simdata.VCData;
 import cbit.vcell.solver.AnnotatedFunction;
 import cbit.vcell.solver.VCSimulationDataIdentifier;
 import cbit.vcell.solvers.CartesianMesh;
+import org.vcell.api.dto.data.VariableKind;
 import org.vcell.api.mapping.data.DatasetInfoMapper;
+import org.vcell.api.mapping.data.DatasetVariableMapper;
+import org.vcell.api.mapping.data.FieldValuesMapper;
 import org.vcell.util.DataAccessException;
 
 /**
@@ -181,7 +184,7 @@ public final class SimulationStorage implements DatasetStorage {
     }
 
     @Override
-    public double[] readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
+    public StoredField readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
             throws DataAccessException {
         DataSetControllerImpl controller = controllerFor(id);
         try {
@@ -191,10 +194,7 @@ public final class SimulationStorage implements DatasetStorage {
                     ? controller.getSimDataBlock(STORED_FUNCTIONS_ONLY, id, variable, time)
                     // as stored: VCData reads the file into a new array and keeps nothing
                     : controller.getVCData(id).getSimDataBlock(STORED_FUNCTIONS_ONLY, variable, time);
-            if (block == null || block.getData() == null) {
-                throw new DataAccessException("no values of " + variable + " at time " + time + " in " + id.getID());
-            }
-            return block.getData();
+            return fieldOf(block, variable, time, id);
         } catch (DataAccessException e) {
             throw e;
         } catch (IOException | RuntimeException e) {
@@ -245,18 +245,15 @@ public final class SimulationStorage implements DatasetStorage {
      * lock, and the next read for another context rebuilds it again (as RPC does for every desktop's context).
      */
     @Override
-    public double[] readField(VCSimulationDataIdentifier id, String variable, double time,
-                              AnnotatedFunction[] clientFunctions) throws DataAccessException {
+    public StoredField readField(VCSimulationDataIdentifier id, String variable, double time,
+                                 AnnotatedFunction[] clientFunctions) throws DataAccessException {
         if (clientFunctions == null || clientFunctions.length == 0) {
             return readField(id, variable, time, true);
         }
         DataSetControllerImpl controller = controllerFor(id);
         try {
             SimDataBlock block = controller.getSimDataBlock(new OutputContext(clientFunctions), id, variable, time);
-            if (block == null || block.getData() == null) {
-                throw new DataAccessException("no values of " + variable + " at time " + time + " in " + id.getID());
-            }
-            return block.getData();
+            return fieldOf(block, variable, time, id);
         } catch (DataAccessException | RuntimeException e) {
             cbit.vcell.parser.ExpressionException expression = expressionCause(e);
             if (expression != null) {
@@ -267,6 +264,23 @@ public final class SimulationStorage implements DatasetStorage {
             }
             throw new DataAccessException("could not evaluate " + variable + " of " + id.getID() + ": " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * A block's values with the kind it is labelled with: for a function, the kind its evaluation produced
+     * ({@link StoredField#kind}), as RPC answers it.
+     */
+    private static StoredField fieldOf(SimDataBlock block, String variable, double time, VCSimulationDataIdentifier id)
+            throws DataAccessException {
+        if (block == null || block.getData() == null) {
+            throw new DataAccessException("no values of " + variable + " at time " + time + " in " + id.getID());
+        }
+        VariableKind kind = block.getVariableType() == null ? null : DatasetVariableMapper.kindOf(block.getVariableType());
+        if (kind == null || !FieldValuesMapper.FIELD_KINDS.contains(kind)) {
+            throw new DataAccessException("the values of " + variable + " at time " + time + " in " + id.getID()
+                    + " are of type " + block.getVariableType() + ", which has no field values");
+        }
+        return new StoredField(block.getData(), kind);
     }
 
     /** The expression error that caused {@code e}, if one did. */
