@@ -63,6 +63,7 @@ from vcell_client.models.field_data_reference import FieldDataReference
 from vcell_client.models.field_data_saved_results import FieldDataSavedResults
 from vcell_client.models.field_data_shape import FieldDataShape
 from vcell_client.models.field_error import FieldError
+from vcell_client.models.field_values import FieldValues
 from vcell_client.models.function_category import FunctionCategory
 from vcell_client.models.function_origin import FunctionOrigin
 from vcell_client.models.geometry_mode import GeometryMode

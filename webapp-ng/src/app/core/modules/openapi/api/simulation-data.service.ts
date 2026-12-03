@@ -21,6 +21,8 @@ import { Observable }                                        from 'rxjs';
 // @ts-ignore
 import { DatasetInfo } from '../model/dataset-info';
 // @ts-ignore
+import { FieldValues } from '../model/field-values';
+// @ts-ignore
 import { Mesh } from '../model/mesh';
 // @ts-ignore
 import { MeshMembraneElements } from '../model/mesh-membrane-elements';
@@ -168,6 +170,106 @@ export class SimulationDataService implements SimulationDataServiceInterface {
         return this.httpClient.request<DatasetInfo>('get', `${this.configuration.basePath}${localVarPath}`,
             {
                 context: localVarHttpContext,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
+     * Get the values of one variable at one saved time
+     * Returns the values of one variable, or one function stored with the results, at one saved time of a job\&#39;s spatial results: one value per element of the variable\&#39;s kind (volume elements, membrane elements, or regions), in element index order, as the mesh\&#39;s element tables number them; or, with subdomain, only that compartment\&#39;s or membrane\&#39;s elements, in ascending element index. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable\&#39;s domain and where the results stored no value. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one float64 column \&#39;value\&#39;; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). Post-processing and contour variables, functions not stored with the results, and non-spatial results have no field values here (400). Readable by whoever can read the dataset\&#39;s info. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed. Saving later times does not change it.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param timeIndex The saved time: an index into the dataset\&#39;s info.times, from 0.
+     * @param variable The variable, or a function stored with the results, as the dataset\&#39;s info lists it (variables[].name).
+     * @param subdomain Only the elements of this compartment (a volume variable) or membrane (a membrane variable), as the mesh names them; omit it for the whole mesh.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the values have not changed since.
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public getFieldValues(simulationId: string, jobIndex: string, timeIndex: number, variable: string, subdomain?: string, ifNoneMatch?: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<FieldValues>;
+    public getFieldValues(simulationId: string, jobIndex: string, timeIndex: number, variable: string, subdomain?: string, ifNoneMatch?: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<FieldValues>>;
+    public getFieldValues(simulationId: string, jobIndex: string, timeIndex: number, variable: string, subdomain?: string, ifNoneMatch?: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<FieldValues>>;
+    public getFieldValues(simulationId: string, jobIndex: string, timeIndex: number, variable: string, subdomain?: string, ifNoneMatch?: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (simulationId === null || simulationId === undefined) {
+            throw new Error('Required parameter simulationId was null or undefined when calling getFieldValues.');
+        }
+        if (jobIndex === null || jobIndex === undefined) {
+            throw new Error('Required parameter jobIndex was null or undefined when calling getFieldValues.');
+        }
+        if (timeIndex === null || timeIndex === undefined) {
+            throw new Error('Required parameter timeIndex was null or undefined when calling getFieldValues.');
+        }
+        if (variable === null || variable === undefined) {
+            throw new Error('Required parameter variable was null or undefined when calling getFieldValues.');
+        }
+
+        let localVarQueryParameters = new HttpParams({encoder: this.encoder});
+        if (subdomain !== undefined && subdomain !== null) {
+          localVarQueryParameters = this.addToHttpParams(localVarQueryParameters,
+            <any>subdomain, 'subdomain');
+        }
+        if (timeIndex !== undefined && timeIndex !== null) {
+          localVarQueryParameters = this.addToHttpParams(localVarQueryParameters,
+            <any>timeIndex, 'timeIndex');
+        }
+        if (variable !== undefined && variable !== null) {
+          localVarQueryParameters = this.addToHttpParams(localVarQueryParameters,
+            <any>variable, 'variable');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+        if (ifNoneMatch !== undefined && ifNoneMatch !== null) {
+            localVarHeaders = localVarHeaders.set('If-None-Match', String(ifNoneMatch));
+        }
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+            localVarHeaders = localVarHeaders.set('Authorization', 'Bearer ' + localVarCredential);
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/json',
+                'application/vnd.apache.arrow.stream',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/data/simulations/${this.configuration.encodeParam({name: "simulationId", value: simulationId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/jobs/${this.configuration.encodeParam({name: "jobIndex", value: jobIndex, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/field-values`;
+        return this.httpClient.request<FieldValues>('get', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                params: localVarQueryParameters,
                 responseType: <any>responseType_,
                 withCredentials: this.configuration.withCredentials,
                 headers: localVarHeaders,

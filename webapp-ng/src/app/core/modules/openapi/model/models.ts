@@ -49,6 +49,8 @@ export * from './field-data-reference';
 export * from './field-data-saved-results';
 export * from './field-data-shape';
 export * from './field-error';
+export * from './field-values';
+export * from './float64-or-null';
 export * from './function-category';
 export * from './function-origin';
 export * from './geometry-mode';

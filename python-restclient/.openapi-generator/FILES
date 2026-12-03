@@ -59,6 +59,7 @@ docs/FieldDataResourceApi.md
 docs/FieldDataSavedResults.md
 docs/FieldDataShape.md
 docs/FieldError.md
+docs/FieldValues.md
 docs/FunctionCategory.md
 docs/FunctionOrigin.md
 docs/GeometriesApi.md
@@ -257,6 +258,7 @@ vcell_client/models/field_data_reference.py
 vcell_client/models/field_data_saved_results.py
 vcell_client/models/field_data_shape.py
 vcell_client/models/field_error.py
+vcell_client/models/field_values.py
 vcell_client/models/function_category.py
 vcell_client/models/function_origin.py
 vcell_client/models/geometry_mode.py
