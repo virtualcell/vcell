@@ -101,7 +101,7 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-17 | decided | style §1.4, §5 |
 | D-18 | partly decided 2026-12-02: anonymous access for public data; the guest account `vcellguest` and its guest token retired, through [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) (all defaults accepted, PR #2387); the signed-in legacy token (`/users/bearerToken`) is still open | style §10.3; anonymous-access design |
 | D-19 | decided; roles come from VCell's database | style §10 |
-| D-20 | partly; limits and numbers open. _2026-12-03:_ a Phase 3 build step (limits and quotas for anonymous reads), ahead of the hosted viewer's anonymous-read step; a prerequisite for anonymous data reads on prod. _2026-12-03 (lead architect, `RELEASING.md` item 13):_ D-20 and field values steps 7–10 are prerequisites of the master-line release, for anonymous result viewing at parity with 8.1 guests. _Proposed 2026-12-03:_ [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) (D20-1 to D20-15, for the lead architect's decision) | style §8.3–8.4; Phase 3 below; anonymous limits design |
+| D-20 | **decided 2026-12-03 (lead architect):** [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) D20-1 to D20-16: dedicated data pods (stage B), an ingress guard on the data route, a per-pod limiter for anonymous callers (no token, or no linked VCell account), anonymous shares of the data budgets; the dev trial gates the release; prod's `VCELL_API_DATA_ANONYMOUS=true` in the cutover change. _Before:_ a Phase 3 build step (limits and quotas for anonymous reads), ahead of the hosted viewer's anonymous-read step; a prerequisite for anonymous data reads on prod. _2026-12-03 (lead architect, `RELEASING.md` item 13):_ D-20 and field values steps 7–10 are prerequisites of the master-line release, for anonymous result viewing at parity with 8.1 guests. | style §8.3–8.4; Phase 3 below; anonymous limits design |
 | D-21 | decided 2026-11-28 | §3.5 below |
 | D-22 | decided 2026-11-28: API areas, one image configured at run time | §3.5 below |
 | D-23 | decided | style §3 |
@@ -337,6 +337,7 @@ Also the role source: Auth0 `roles` claim
 (inv §4, §7). Options: per-identity and anonymous rate limits in vcell-rest vs at the ingress; request
 cost limits (mesh size, rows, points); `Cache-Control`/`ETag` for immutable results (a finished
 simulation's data does not change; a running one does); robots policy for the new public URLs.
+_Decided 2026-12-03 (lead architect):_ [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md).
 
 **D-21. Scope cuts.** _Decided 2026-11-28: `getSpecialUsers` is not ported (roles on `/users/me` replace it); the dead stubs are deleted; the testing framework (B5, B16, B17) is left out of the migration, and is dropped if prod telemetry shows no calls for 30 days, otherwise it gets an admin-only endpoint later. Amended 2026-12-01 (Phase 4 design Q-3–Q-5): the testing framework is delayed indefinitely or discarded, with no telemetry test, and B15 goes with it; the species and reaction dictionary (B8–B10, B12, B13, B18) is deferred out of Phase 4; the RPC handlers of both stay until RPC retires, and their tables and rows are retained._ Which RPC families are not worth a public API? Candidates to drop or keep
 admin-only: testing framework (B5, B16, B17); `getSpecialUsers` (replaceable by roles on
@@ -611,7 +612,8 @@ _Decided 2026-12-03 (lead architect):_
   viewer's anonymous-read step (R3 in [`api-v2-hosted-viewer-design.md`](api-v2-hosted-viewer-design.md) §8). It is a
   prerequisite for turning anonymous data reads on in prod (`VCELL_API_DATA_ANONYMOUS`, DM-22). Its design (the
   numbers, where limits are enforced) is still to be agreed with the lead architect (§3.5 D-20; style §8.3–8.4).
-  _Proposed 2026-12-03:_ [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md).
+  _Decided 2026-12-03 (lead architect):_ [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md)
+  (D20-1 to D20-16), including stage B (dedicated `rest-data` pods for `/api/v2/data/`) for the master-line release.
 
 ### Phase 4 — Database families
 
@@ -972,7 +974,7 @@ serialization.
 | Data endpoints slower or larger than RPC, regressing the desktop viewer | Binary format decision (D-6), measured budgets; the desktop switches only within budget (no RPC fallback, D-25; this mitigation said "keep RPC fallback until parity" before 2026-12-02) |
 | vcell-rest cannot reach backend services the way it needs (D-22) | Decide in Phase 1; prototype the chosen path in the pilot if Phase 3 depends on it |
 | Moving data compute into rest pods causes OOMs (rest limit 1 GB) | Size and limit per request; consider D-22 (c) |
-| Public data endpoints attract the same crawling that broke v0 | D-20 before any public data endpoint ships; D-20's Phase 3 step (decided 2026-12-03) before anonymous data reads are turned on in prod; D-20 and field values steps 7–10 are prerequisites of the master-line release (`RELEASING.md` item 13, 2026-12-03); design proposed in [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) |
+| Public data endpoints attract the same crawling that broke v0 | D-20 before any public data endpoint ships; D-20's Phase 3 step (decided 2026-12-03) before anonymous data reads are turned on in prod; D-20 and field values steps 7–10 are prerequisites of the master-line release (`RELEASING.md` item 13, 2026-12-03); design decided in [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md), with dedicated data pods (stage B) |
 | The desktop has no fallback (D-25), so a vcell-rest outage is a desktop outage | at least 2 replicas and `RollingUpdate` for rest on prod before the master-line release; the cursor-key check ([`RELEASING.md`](RELEASING.md) step 4). _Decided 2026-12-03 (lead architect, decision D)_ |
 | Authorization mistakes when opening data to anonymous users | D-19 explicit model; cross-user and anonymous tests on every endpoint |
 | Wire-format changes force full client releases (as 8.0.2.04 did) | Compatibility rules (D-15); additive changes; version gating |

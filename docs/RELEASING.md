@@ -334,8 +334,11 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
    the exporter): it must be in prod's `rest-secrets` before *any* prod release from the master line, whether
    or not that release serves `/api/v2`. See step 4 of the release-cut procedure above. Sites on the `dev`
    profile (island) use the fixed development key.
-3. **`VCELL_API_DATA_ANONYMOUS=false` in prod's configuration** until D-20's rate limits exist
-   ([`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) DM-22).
+3. **`VCELL_API_DATA_ANONYMOUS=true` in the cutover change itself** (D-20 decided 2026-12-03, D20-13 in
+   [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md)): the same vcell-fluxcd change as the rollout
+   (#75, updated) sets it, with the anonymous limiter in `enforce` (the code default of `VCELL_API_ANONYMOUS_LIMITS`), so
+   desktops that are not signed in keep the result viewing 8.1 guests have from day one. It said before: "`false` until
+   D-20's rate limits exist" (DM-22). Turning it off again alone is always safe (D-20 design §6.2).
 4. **The event-volume measurement:** the event log's rows per minute
    ([`api-v2-run-control-design.md`](api-v2-run-control-design.md) §5.4), recorded in run-control §3.
 5. **The check of sched's 2 s event-insert timeout on the real Oracle path:** whether the route from sched to
@@ -368,7 +371,15 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
 13. **Built: field values steps 7–10 and D-20** (lead architect, 2026-12-03). The desktop's data viewers read over
     `/api/v2` (field values step 9, with dataset-metadata step 7; field data in step 10), and the D-20 limits exist, so
     prod can set `VCELL_API_DATA_ANONYMOUS=true` and desktops that are not signed in keep viewing public results as 8.1
-    guests do today.
+    guests do today. D-20 is decided in [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) (2026-12-03). Two of its decisions belong
+    to this release:
+    - **The dev trial gates cutting the release** (D20-12): the anonymous limiter runs on dev in `observe` mode, with
+      field values step 9 deployed, for a few days; the numbers are measured and recorded in the D-20 design (§4); dev
+      is then switched to `enforce` to confirm. Only then is the release cut. Prod starts in `enforce`.
+    - **Stage B is part of the release's configuration** (D20-16): `/api/v2/data/` is routed by ingress path to a
+      separate `rest-data` deployment (`VCELL_API_AREAS=data`), on its own Ingress with D-20's per-address limits; the
+      `rest` deployment serves the core area only (`VCELL_API_AREAS=core`), so load on the data endpoints cannot take
+      down the main ones. The dev vcell-fluxcd PR and the update of #75 are in progress.
 
 **Decided for the first master-line release (lead architect, 2026-12-03):**
 
