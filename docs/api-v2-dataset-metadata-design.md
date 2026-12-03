@@ -432,12 +432,19 @@ thread blocked on a hard mount cannot be interrupted. So:
 
 | Check | Kind | Area | What it tests |
 |---|---|---|---|
-| database | readiness | all | the Agroal data source (Quarkus' built-in check) |
+| database | readiness, and the `database` group | all | the Agroal data source the application uses (`DatabaseReadinessCheck`; Quarkus' built-in check is off, §8 step 2): take a connection and validate it, on its own thread, answering within `vcell.health.database-timeout-seconds` (2 s). A probe still stuck from the last run counts as DOWN without starting another thread |
 | simulation storage | readiness | `data` only | a `stat` of the primary root, on its own thread, answering within `vcell.api.data.health-timeout` (2 s). A probe still stuck from the last run counts as DOWN without starting another thread |
 | process | liveness | all | the default; **no storage or database check in liveness**, because restarting a pod does not unstick NFS |
 
 When primary storage stalls, data pods go unready and the ingress answers `503` for the data area; core pods
 are unaffected. Secondary storage is not probed (its stalls affect only old datasets).
+
+**The Kubernetes readiness probe uses `/q/health/group/database`, not `/q/health/ready`** (approved by the lead
+architect). The `database` health group holds the database check alone: not storage, not the broker. While one
+rest deployment serves both areas (stage A), `/q/health/ready` includes the storage check, so probing it would take
+the core area out of service with storage; `/q/health/live` would not notice a dead database. `/q/health/ready` is
+unchanged and still reports both checks. After the split (stage B) a data-only deployment may probe
+`/q/health/ready`.
 
 ### 3.5 Deployment (vcell-fluxcd implications; this PR changes nothing there)
 
@@ -716,7 +723,7 @@ compared with `info` mapped back by the desktop's mapper:
 | DM-20 | Core pods and `/simdata` | keep the mounts until v1 field data leaves core | `FieldDataService` writes there from core today |
 | DM-21 | Size limits | none on `info`; `times` stay JSON numbers | finite, metadata, default 1,000 times ≈ 20 KB; revisit if dev shows over 100,000 |
 | DM-22 | Anonymous reads | `vcell.api.data.anonymous` on by default: anonymous callers read public datasets; private ones stay 404. A deployment may turn it off (`401` with `WWW-Authenticate: Bearer` for anonymous and unlinked callers). **Dev and stage: the default (on). Production: off until D-20's rate limits exist**, so vcell-fluxcd's prod config sets `VCELL_API_DATA_ANONYMOUS=false` before any prod release carries the endpoint. _Decided by the lead architect 2026-12-01 (the step 6 review's fail-closed default reverted; prod off until D-20)_ | anonymous reads of public data are the point of public models; plan §9 asks for D-20 before a public data endpoint ships on prod |
-| DM-23 | Health | readiness: database (all), primary storage (data, bounded); liveness: process only | a restart does not fix NFS; core must not go unready with storage |
+| DM-23 | Health | readiness: database (all), primary storage (data, bounded); liveness: process only. The readiness probe of a deployment serving core uses `/q/health/group/database`, the database check alone (§3.4) | a restart does not fix NFS; core must not go unready with storage |
 
 ### 7.2 Open questions (no defensible default)
 

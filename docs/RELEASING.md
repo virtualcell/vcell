@@ -332,7 +332,12 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
    (2026-12-02); see [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) AA-9.
 9. **vcell-rest availability on prod:** at least 2 replicas and the `RollingUpdate` strategy for rest (prod runs one
    replica with `Recreate`), with the cursor-key check of step 4 above. The desktop has no fallback (plan D-25), so a
-   vcell-rest outage is a desktop outage (plan §9; decision D, 2026-12-03).
+   vcell-rest outage is a desktop outage (plan §9; decision D, 2026-12-03). The readiness probe uses
+   **`/q/health/group/database`**: the database check alone, answering within 2 s. Not `/q/health/ready`, which also
+   checks primary storage, so an NFS stall would take every rest pod, and the core API, out of service (DM-23 in
+   [`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md) §3.4); not `/q/health/live`, which does
+   not notice a dead database. Needs a vcell-rest image with the `database` group; an older image answers `404`
+   there and would never be ready.
 10. **The version endpoint and forced update** (plan D-16, decision C, 2026-12-03): `GET /api/v2/version`, the
     desktop's forced-update check and its refusal of an older server, and the server's `426 client-too-old` filter
     are built (#2402). What remains is prod's settings: `VCELL_CLIENT_MINIMUM_VERSION` in prod's `rest.env` (the
