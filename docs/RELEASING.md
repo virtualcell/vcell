@@ -239,6 +239,21 @@ shows "The VCell server hasn't been updated to this version yet" and works offli
 (older than the endpoint) is refused the same way. So publishing installers before their server is rolled out locks
 the new desktops out of that site until it is.
 
+**How the order is enforced.** CD-sites (`.github/workflows/site_deploy.yml`) runs twice per release:
+
+1. The normal run (`server_only=false`) builds and notarizes the installers, keeps them as the run's `installers`
+   artifact for 7 days, and rolls the server out (the vcell-fluxcd dispatch). It publishes nothing. It still waits
+   for the installers to build before rolling the server, so a server never goes out without its desktop ready.
+2. After `tools/release/verify-deploy.sh` passes (pods on the new tag and Ready, and the site's
+   `GET /api/v2/version` `serverVersion` names the release, or `/api/v0/swversion` on a server older than that
+   endpoint), a run with `publish_installers_only=true` and `installers_run_id=<run 1>` publishes run 1's
+   installers to `webstart/<Site>`. That run refuses unless run 1 rolled out this same version to this same site, and
+   unless the site itself reports the version within 15 minutes (`tools/release/check-site-version.sh`).
+
+`tools/release/release-and-deploy.sh` does both runs with the verify between them; `tools/release/publish-installers.sh`
+does the second one alone. `server_only=true` rolls the server and builds no installers, as before. Procedure:
+[`.claude/skills/deploy/SKILL.md`](../.claude/skills/deploy/SKILL.md); scripts: [`tools/release/`](../tools/release/README.md).
+
 **The minimum client version** (plan D-16, decision C). Each site's vcell-rest has three settings, in vcell-fluxcd
 `kustomize/config/<site>/rest.env`, one line each, no quotes:
 

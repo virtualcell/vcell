@@ -27,9 +27,9 @@ draft autonomously; execute only after sign-off.
 
 ## Site mapping
 
-CD-sites (`.github/workflows/site_deploy.yml`) uses legacy site names; its last
-job dispatches `vcell-fluxcd`'s `deploy.yaml`, which flips the kustomize overlay
-image tags and lets Flux reconcile the namespace.
+CD-sites (`.github/workflows/site_deploy.yml`) uses legacy site names; its
+`Deploy server to site` job dispatches `vcell-fluxcd`'s `deploy.yaml`, which flips
+the kustomize overlay image tags and lets Flux reconcile the namespace.
 
 | `vcell_site` | K8s overlay / namespace | URL | installer dir (vcellapi.cam.uchc.edu) |
 |---|---|---|---|
@@ -45,8 +45,9 @@ Prefer them over ad-hoc commands, and never keep a copy in a scratch directory -
 
 ```bash
 tools/release/merge-when-green.sh <branch>                       # step 1
-tools/release/release-and-deploy.sh <version> <site> <notes.md>  # steps 2-4
-tools/release/verify-deploy.sh <version> <site>                  # step 5
+tools/release/release-and-deploy.sh <version> <site> <notes.md>  # steps 2-6
+tools/release/verify-deploy.sh <version> <site>                  # step 5 alone
+tools/release/publish-installers.sh <version> <site> <cd-run-id> # step 6 alone
 ```
 
 ## Procedure
@@ -74,19 +75,34 @@ tools/release/verify-deploy.sh <version> <site>                  # step 5
    `gh run rerun <id> --failed`. The clientgen image is release-critical:
    desktop installers must match the server version.
 
-4. **Dispatch CD-sites.**
+4. **Dispatch CD-sites: build installers, roll the server.**
    `gh workflow run site_deploy.yml --ref master -f vcell_version=X.Y.Z
    -f vcell_build=BB -f vcell_site=<site> -f server_only=false`
    (checkout ref is the tag `X.Y.Z.BB`, so the tag must exist first).
-   This builds + notarizes desktop installers, publishes them to
-   `webstart/<Site>`, then POSTs `vcell-fluxcd/deploy.yaml` with
-   `{overlay, tag, swversion}`.
+   This builds + notarizes the desktop installers (kept 7 days as the run's
+   `installers` artifact), then POSTs `vcell-fluxcd/deploy.yaml` with
+   `{overlay, tag, swversion}`. It does **not** publish the installers. Note
+   the run id: step 6 publishes that run's installers.
 
-5. **Verify.** A "Changed image tag of <overlay> to X.Y.Z.BB" commit appears in
-   vcell-fluxcd; `KUBECONFIG=~/.kube/kubeconfig_vxrails.yaml kubectl -n <ns>
-   get pods` shows pods Running on the new tag; the site URL loads; then a
-   targeted smoke test of whatever this release changed.
+5. **Verify the rollout** (`verify-deploy.sh`, needs the VPN). A "Changed image
+   tag of <overlay> to X.Y.Z.BB" commit appears in vcell-fluxcd; every vcell
+   deployment is on the new tag with pods Ready; the site URL loads; and the
+   site reports X.Y.Z.BB at `GET /api/v2/version` (`serverVersion`; on a server
+   older than that endpoint, `/api/v0/swversion`). Then a targeted smoke test
+   of whatever this release changed.
 
-6. **Post-deploy.** Only when PROD rolls to a new `MAJOR.MINOR` line:
+6. **Publish the installers, only after step 5 passes** (decision B,
+   `docs/RELEASING.md` "Order and rollback"): a new desktop refuses an older
+   server, so installers that go out first lock their users out.
+   `tools/release/publish-installers.sh X.Y.Z.BB <site> <run id from step 4>`
+   dispatches CD-sites with `publish_installers_only=true
+   installers_run_id=<id>`, which checks that run rolled this version to this
+   site, waits up to 15 minutes for the site to report the version, then copies
+   the installers to `webstart/<Site>` and relinks the `latest` ones. Add
+   `--dry-run` (`publish_dry_run=true`) to run every check without copying.
+   If step 5 fails, do not publish: fix the rollout first (the installers
+   stay available for 7 days, after that rerun step 4).
+
+7. **Post-deploy.** Only when PROD rolls to a new `MAJOR.MINOR` line:
    transcribe `release-notes/major/<MAJOR.MINOR>.md` to the vcell.org
    accordion (see `docs/RELEASING.md` "vcell.org transcription").
