@@ -141,6 +141,8 @@ from vcell_client.models.opt_result_set import OptResultSet
 from vcell_client.models.optimization_job_status import OptimizationJobStatus
 from vcell_client.models.origin import Origin
 from vcell_client.models.parameter_description import ParameterDescription
+from vcell_client.models.particle_species import ParticleSpecies
+from vcell_client.models.particles import Particles
 from vcell_client.models.preference import Preference
 from vcell_client.models.preferences import Preferences
 from vcell_client.models.preview_rep import PreviewRep

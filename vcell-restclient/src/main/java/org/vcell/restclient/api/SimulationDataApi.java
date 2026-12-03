@@ -582,4 +582,113 @@ public class SimulationDataApi {
     }
     return localVarRequestBuilder;
   }
+  /**
+   * Get the particle positions at one saved time
+   * Returns the positions of the particles at one saved time of a job&#39;s spatial stochastic results (Smoldyn; the dataset&#39;s info.outputs.particles is true), per species: species sorted by name, each one&#39;s positions [x, y, z] in micrometres in the order the results store them; or, with species, only that species (no species at all when it has no particles at that time). As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one row per particle in the same order, columns &#39;species&#39; (dictionary-encoded string), &#39;x&#39;, &#39;y&#39;, &#39;z&#39; (float64); the schema metadata carries vcell.timeIndex, vcell.time, vcell.species when asked for, and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values, 3 a particle (413 above it). Results without particle positions have none here (400). Readable by whoever can read the dataset&#39;s info. The ETag depends on that time&#39;s particle file, the species and the representation; send it back in If-None-Match to get 304 while they have not changed. Saving later times does not change it.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param timeIndex The saved time: an index into the dataset&#39;s info.times, from 0. (required)
+   * @param species Only the particles of this species, as the results name it; omit it for every species. (optional)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the particles have not changed since. (optional)
+   * @return org.vcell.api.dto.data.Particles
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.Particles getParticles(String simulationId, String jobIndex, Integer timeIndex, String species, String ifNoneMatch) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.Particles> localVarResponse = getParticlesWithHttpInfo(simulationId, jobIndex, timeIndex, species, ifNoneMatch);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get the particle positions at one saved time
+   * Returns the positions of the particles at one saved time of a job&#39;s spatial stochastic results (Smoldyn; the dataset&#39;s info.outputs.particles is true), per species: species sorted by name, each one&#39;s positions [x, y, z] in micrometres in the order the results store them; or, with species, only that species (no species at all when it has no particles at that time). As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one row per particle in the same order, columns &#39;species&#39; (dictionary-encoded string), &#39;x&#39;, &#39;y&#39;, &#39;z&#39; (float64); the schema metadata carries vcell.timeIndex, vcell.time, vcell.species when asked for, and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values, 3 a particle (413 above it). Results without particle positions have none here (400). Readable by whoever can read the dataset&#39;s info. The ETag depends on that time&#39;s particle file, the species and the representation; send it back in If-None-Match to get 304 while they have not changed. Saving later times does not change it.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param timeIndex The saved time: an index into the dataset&#39;s info.times, from 0. (required)
+   * @param species Only the particles of this species, as the results name it; omit it for every species. (optional)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the particles have not changed since. (optional)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.Particles&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.Particles> getParticlesWithHttpInfo(String simulationId, String jobIndex, Integer timeIndex, String species, String ifNoneMatch) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getParticlesRequestBuilder(simulationId, jobIndex, timeIndex, species, ifNoneMatch);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("getParticles", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.Particles>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.Particles>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder getParticlesRequestBuilder(String simulationId, String jobIndex, Integer timeIndex, String species, String ifNoneMatch) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling getParticles");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling getParticles");
+    }
+    // verify the required parameter 'timeIndex' is set
+    if (timeIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'timeIndex' when calling getParticles");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/particles"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()));
+
+    List<Pair> localVarQueryParams = new ArrayList<>();
+    StringJoiner localVarQueryStringJoiner = new StringJoiner("&");
+    String localVarQueryParameterBaseName;
+    localVarQueryParameterBaseName = "species";
+    localVarQueryParams.addAll(ApiClient.parameterToPairs("species", species));
+    localVarQueryParameterBaseName = "timeIndex";
+    localVarQueryParams.addAll(ApiClient.parameterToPairs("timeIndex", timeIndex));
+
+    if (!localVarQueryParams.isEmpty() || localVarQueryStringJoiner.length() != 0) {
+      StringJoiner queryJoiner = new StringJoiner("&");
+      localVarQueryParams.forEach(p -> queryJoiner.add(p.getName() + '=' + p.getValue()));
+      if (localVarQueryStringJoiner.length() != 0) {
+        queryJoiner.add(localVarQueryStringJoiner.toString());
+      }
+      localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath + '?' + queryJoiner.toString()));
+    } else {
+      localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+    }
+
+    if (ifNoneMatch != null) {
+      localVarRequestBuilder.header("If-None-Match", ifNoneMatch.toString());
+    }
+    localVarRequestBuilder.header("Accept", "application/json, application/vnd.apache.arrow.stream, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
 }

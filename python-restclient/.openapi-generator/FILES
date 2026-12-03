@@ -101,6 +101,8 @@ docs/OptimizationJobStatus.md
 docs/OptimizationResourceApi.md
 docs/Origin.md
 docs/ParameterDescription.md
+docs/ParticleSpecies.md
+docs/Particles.md
 docs/Preference.md
 docs/Preferences.md
 docs/PreviewRep.md
@@ -175,6 +177,8 @@ docs/VersionInfo.md
 docs/VersionRep.md
 docs/VolumeRegion.md
 test/__init__.py
+test/test_particle_species.py
+test/test_particles.py
 tox.ini
 vcell_client/__init__.py
 vcell_client/api/__init__.py
@@ -293,6 +297,8 @@ vcell_client/models/opt_result_set.py
 vcell_client/models/optimization_job_status.py
 vcell_client/models/origin.py
 vcell_client/models/parameter_description.py
+vcell_client/models/particle_species.py
+vcell_client/models/particles.py
 vcell_client/models/preference.py
 vcell_client/models/preferences.py
 vcell_client/models/preview_rep.py
