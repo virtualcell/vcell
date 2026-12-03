@@ -83,6 +83,8 @@ import org.vcell.util.document.User;
  *
  * <p>The data area's storage objects (the {@code DataSetControllerImpl}, its {@code Cachetable}, the worker pool and its
  * metrics, the field reader) are built on first use, so a pod that never serves the data area never builds them (§3.2).
+ * Its two scheduled jobs are skipped on such a pod ({@link DataAreaNotServed}), so the scheduler does not build this bean
+ * there either.
  */
 @ApplicationScoped
 public class SimulationDataStore {
@@ -404,7 +406,8 @@ public class SimulationDataStore {
      * Releases the memory reservations of field responses past {@code vcell.api.data.write-timeout} (a slow or stalled
      * client, or a reservation its endpoint forgot to release) and closes their responses.
      */
-    @Scheduled(identity = "data-field-write-deadline", every = "5s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    @Scheduled(identity = "data-field-write-deadline", every = "5s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
+            skipExecutionIf = DataAreaNotServed.class)
     void expireOverdueFieldReads() {
         FieldReader r = fieldReader;
         if (r != null) {
@@ -449,7 +452,8 @@ public class SimulationDataStore {
      * holding them, or more load than they serve), at most every five minutes. Exported continuously as the gauge
      * {@code vcell_api_data_workers_saturated_seconds}. Not a readiness check (DM-23: readiness is primary storage only).
      */
-    @Scheduled(identity = "data-storage-saturation", every = "15s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    @Scheduled(identity = "data-storage-saturation", every = "15s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
+            skipExecutionIf = DataAreaNotServed.class)
     void checkSaturation() {
         DataStorageWorkers w = workers;
         if (w == null) {

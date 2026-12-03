@@ -1,17 +1,25 @@
 package org.vcell.restq.v2;
 
 import static io.restassured.RestAssured.given;
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.equalTo;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.QuarkusTestProfile;
 import io.quarkus.test.junit.TestProfile;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.spi.Bean;
+import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.metrics.MetricRegistry;
 import org.junit.jupiter.api.Test;
+import org.vcell.restq.v2.data.SimulationDataStore;
 
 /**
  * Startup test of the production configuration of a core pod, {@code VCELL_API_AREAS=core} (D-22 condition 1;
@@ -31,6 +39,12 @@ public class CoreAreaOnlyTest {
 
     @Inject
     MetricRegistry metrics;
+
+    @Inject
+    SkippedJobs skippedJobs;
+
+    @Inject
+    BeanManager beanManager;
 
     @Test
     public void servesTheCoreArea() {
@@ -56,5 +70,24 @@ public class CoreAreaOnlyTest {
     @Test
     public void healthReadinessIsTheDatabaseAndLivenessIsTheProcess() {
         AreaSwitchSupport.assertHealth(false);
+    }
+
+    /**
+     * The data area's scheduled jobs are skipped, so the scheduler does not build the data store on a core pod
+     * (design §3.2). Waits for the first skip of the 5 s write-deadline job, or for the bean to appear (which is what
+     * happens without the skip predicate), then checks both.
+     */
+    @Test
+    public void theDataAreaJobsAreSkippedAndTheDataStoreIsNeverBuilt() {
+        await().atMost(Duration.ofSeconds(15)).until(
+                () -> skippedJobs.wasSkipped("data-field-write-deadline") || dataStoreInstance() != null);
+        assertNull(dataStoreInstance(), "the scheduler built the data store on a core-only pod");
+        assertTrue(skippedJobs.wasSkipped("data-field-write-deadline"));
+    }
+
+    /** The application-scoped data store's instance, if one was built; never builds one. */
+    private Object dataStoreInstance() {
+        Bean<?> bean = beanManager.resolve(beanManager.getBeans(SimulationDataStore.class));
+        return beanManager.getContext(ApplicationScoped.class).get(bean);
     }
 }
