@@ -81,6 +81,34 @@ public interface DatasetStorage {
         throw new UnsupportedOperationException(getClass().getSimpleName() + " has no fields");
     }
 
+    /**
+     * The values of the client's own function {@code variable} at {@code time} (field-values design §2.1 #8, build
+     * step 7): as {@link #readField} reads a stored function, but evaluated beside the request's functions
+     * ({@code clientFunctions}, the desktop's {@code OutputContext}), as RPC {@code getSimDataBlock} evaluates them.
+     *
+     * @param clientFunctions the request's functions, each after those it uses; empty for none
+     * @throws ClientFunctionException storage could not evaluate the function (a symbol it cannot bind, such as a
+     *                                 region size the results do not store)
+     */
+    default double[] readField(VCSimulationDataIdentifier id, String variable, double time,
+                               AnnotatedFunction[] clientFunctions) throws DataAccessException {
+        if (clientFunctions == null || clientFunctions.length == 0) {
+            return readField(id, variable, time, true);
+        }
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " evaluates no client functions");
+    }
+
+    /**
+     * A client's function (field-values design §2.1 #8) that storage could not evaluate: an expression error, not a
+     * storage failure, so the request is answered {@code 400 validation-failed} ({@code expression-rejected}), not
+     * {@code 500}.
+     */
+    final class ClientFunctionException extends DataAccessException {
+        public ClientFunctionException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
     // ------------------------------------------------------------------ particles (field-values design §2.1 #9, step 8)
 
     /**

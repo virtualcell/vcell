@@ -147,7 +147,12 @@ public final class DatasetInfoMapper {
         return List.copyOf(list);
     }
 
-    /** Domain to wire: D1's entries in order, each function with its D3 function. */
+    /**
+     * Domain to wire: D1's entries in order, each function with its D3 function. An {@code X_INSIDE}/{@code X_OUTSIDE}
+     * entry of a listed {@code X} is left out: it is not a variable of the results but a name for {@code X}'s values
+     * beside a membrane, which binding a function added to the dataset's shared identifier list (until field-values
+     * step 7's review), so every later caller's D1 listed it, and reading it as a variable failed.
+     */
     static List<DatasetVariable> variablesToDto(DataIdentifier[] identifiers, AnnotatedFunction[] functions) {
         Map<String, AnnotatedFunction> byName = new HashMap<>();
         if (functions != null) {
@@ -155,13 +160,33 @@ public final class DatasetInfoMapper {
                 byName.put(f.getName(), f);
             }
         }
+        java.util.Set<String> names = new java.util.HashSet<>();
+        if (identifiers != null) {
+            for (DataIdentifier di : identifiers) {
+                names.add(di.getName());
+            }
+        }
         List<DatasetVariable> list = new ArrayList<>();
         if (identifiers != null) {
             for (DataIdentifier di : identifiers) {
+                if (isBesideMembraneName(di.getName(), names)) {
+                    continue;
+                }
                 list.add(DatasetVariableMapper.toDto(di, di.isFunction() ? byName.get(di.getName()) : null));
             }
         }
         return List.copyOf(list);
+    }
+
+    /** {@code X_INSIDE} or {@code X_OUTSIDE} where {@code X} is one of {@code names}. */
+    static boolean isBesideMembraneName(String name, java.util.Set<String> names) {
+        for (String suffix : new String[]{cbit.vcell.math.InsideVariable.INSIDE_VARIABLE_SUFFIX,
+                cbit.vcell.math.OutsideVariable.OUTSIDE_VARIABLE_SUFFIX}) {
+            if (name.endsWith(suffix) && names.contains(name.substring(0, name.length() - suffix.length()))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ------------------------------------------------------------------ wire to domain

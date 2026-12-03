@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
+import cbit.vcell.solver.AnnotatedFunction;
 import cbit.vcell.solver.VCSimulationDataIdentifier;
 import cbit.vcell.solvers.CartesianMesh;
 import cbit.vcell.solvers.CartesianMeshFactory;
@@ -22,11 +23,13 @@ import com.google.common.util.concurrent.ExecutionError;
 import com.google.common.util.concurrent.UncheckedExecutionException;
 import org.vcell.api.dto.data.DatasetInfo;
 import org.vcell.api.dto.data.DatasetVariable;
+import org.vcell.api.dto.data.FieldValuesQuery;
 import org.vcell.api.dto.data.ResultsFormat;
 import org.vcell.api.dto.data.VariableKind;
 import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.api.mapping.arrow.ArrowStream;
+import org.vcell.api.mapping.data.ClientFunctions;
 import org.vcell.api.mapping.data.FieldValuesMapper;
 import org.vcell.api.mapping.data.MeshMapper;
 import org.vcell.restq.v2.arrow.BulkRepresentations;
@@ -87,6 +90,20 @@ public final class FieldReader {
     /** Heap bytes a value of the JSON form holds: a boxed {@code Double} and its list slot. */
     static final long JSON_BYTES_PER_VALUE = 24;
 
+    /**
+     * The default of {@code vcell.api.data.function-max-work}: the most operations × values the client's functions of
+     * one query may take to evaluate (build step 7). Measured at about 3.5 ns an operation a value in VCell's expression
+     * evaluator, so about 2 s of one storage worker at most, well inside {@code vcell.api.data.timeout}: a read the
+     * request gives up on cannot be stopped, so the limit, not the timeout, bounds a worker's time.
+     */
+    public static final long DEFAULT_FUNCTION_MAX_WORK = 500_000_000L;
+
+    /**
+     * Test only: hands storage the query's functions as sent (nested, looked up by name while evaluated) instead of the
+     * requested one expanded, putting back the evaluation the step 7 review found racy, for its negative control.
+     */
+    static volatile boolean nestedClientFunctionsForTesting = false;
+
     /** How long a cached field is kept after it was loaded (§5.1). */
     static final Duration CACHE_EXPIRY = Duration.ofMinutes(20);
 
@@ -119,6 +136,7 @@ public final class FieldReader {
     private final long jsonMaxValues;
     private final long fieldCacheBytes;
     private final int batchValues;
+    private final long functionMaxWork;
     private final Cache<String, CachedField> cache;
     private final AtomicInteger storageReads = new AtomicInteger();
 
@@ -130,7 +148,17 @@ public final class FieldReader {
      */
     public FieldReader(Supplier<DatasetStorage> storage, Supplier<DataStorageWorkers> workers, ByteReservations reservations,
                        InfoSource infos, long fieldMaxValues, long jsonMaxValues, long fieldCacheBytes, int batchValues) {
-        if (fieldMaxValues < 1 || jsonMaxValues < 0 || fieldCacheBytes < 0 || batchValues < 1) {
+        this(storage, workers, reservations, infos, fieldMaxValues, jsonMaxValues, fieldCacheBytes, batchValues,
+                DEFAULT_FUNCTION_MAX_WORK);
+    }
+
+    /**
+     * @param functionMaxWork {@code vcell.api.data.function-max-work}: operations × values a query's functions may take
+     */
+    public FieldReader(Supplier<DatasetStorage> storage, Supplier<DataStorageWorkers> workers, ByteReservations reservations,
+                       InfoSource infos, long fieldMaxValues, long jsonMaxValues, long fieldCacheBytes, int batchValues,
+                       long functionMaxWork) {
+        if (fieldMaxValues < 1 || jsonMaxValues < 0 || fieldCacheBytes < 0 || batchValues < 1 || functionMaxWork < 1) {
             throw new IllegalArgumentException("field limits must be positive");
         }
         this.storage = storage;
@@ -141,6 +169,7 @@ public final class FieldReader {
         this.jsonMaxValues = jsonMaxValues;
         this.fieldCacheBytes = fieldCacheBytes;
         this.batchValues = batchValues;
+        this.functionMaxWork = functionMaxWork;
         this.cache = CacheBuilder.newBuilder()
                 .maximumWeight(fieldCacheBytes)
                 .weigher((String key, CachedField f) -> f.weight())
@@ -165,9 +194,34 @@ public final class FieldReader {
         String what = "field " + variable + " at time index " + timeIndex + " of " + dataset;
         ByteReservations.Reservation reservation = reservations.open(what);
         try {
-            return onStorage(dataset, what, () -> readOnWorker(dataset, variable, timeIndex, subdomain, form, reservation));
+            return onStorage(dataset, what, () -> readOnWorker(dataset, variable, timeIndex, subdomain, form, null, reservation));
         } catch (RuntimeException | Error | DataAccessException e) {
             // also when the request gave up on a stalled read: the worker then cannot grow the closed reservation
+            reservation.close();
+            throw e;
+        }
+    }
+
+    /**
+     * {@link #read} for {@code POST …/field-values/query} (design §2.1 #8, build step 7): the query's variable may be one
+     * of its own functions ({@link ClientFunctions}), which are checked against the dataset ({@code duplicate},
+     * {@code expression-rejected}, {@code too-many}) and their domains against the mesh, then evaluated beside the
+     * functions stored with the results. Everything {@link #read} checks, reserves and caches is the same: a client
+     * function is read as a stored function would be, its arguments counted in the reservation, its values masked
+     * outside its domain, cached under a version that adds the hash of the query's functions. Its evaluation's work,
+     * operations × values, is checked against {@code function-max-work} before any block is read. A query for a
+     * variable or stored function is {@link #read}'s read exactly (the same cache entry), whatever functions it defines.
+     *
+     * @param query a query {@link ClientFunctions#validateQuery} found valid
+     */
+    public FieldRead query(ResolvedDataset dataset, FieldValuesQuery query, BulkRepresentations.Form form)
+            throws DataAccessException {
+        String what = "field query " + query.variable() + " at time index " + query.timeIndex() + " of " + dataset;
+        ByteReservations.Reservation reservation = reservations.open(what);
+        try {
+            return onStorage(dataset, what, () -> readOnWorker(dataset, query.variable(), query.timeIndex(),
+                    query.subdomain(), form, query, reservation));
+        } catch (RuntimeException | Error | DataAccessException e) {
             reservation.close();
             throw e;
         }
@@ -192,20 +246,38 @@ public final class FieldReader {
     }
 
     private FieldRead readOnWorker(ResolvedDataset dataset, String variable, int timeIndex, String subdomain,
-                                   BulkRepresentations.Form form, ByteReservations.Reservation reservation)
+                                   BulkRepresentations.Form form, FieldValuesQuery query,
+                                   ByteReservations.Reservation reservation)
             throws DataAccessException {
         DatasetStorage store = storage.get();
         VCSimulationDataIdentifier id = dataset.dataIdentifier();
-        // 1. the dataset's metadata, and the request against it
+        // 1. the dataset's metadata, and the request against it (with a query's own functions added to it)
         DatasetInfo info = infos.info(dataset);
+        ClientFunctions.Resolved functions = null;
+        if (query != null && query.functions() != null && !query.functions().isEmpty()
+                && FieldValuesMapper.FIELD_FORMATS.contains(info.format())) {
+            functions = ClientFunctions.resolve(info, query);
+            if (!functions.errors().isEmpty()) {
+                throw invalid(functions.errors());
+            }
+            info = functions.info();
+        }
         DatasetVariable v = validated(info, variable, timeIndex);
         double time = info.times().get(timeIndex);
         // 2. the mesh, shared and never changed; the field's size before any block is read
         CartesianMesh mesh = store.mesh(id);
+        if (functions != null) {
+            List<FieldError> domainErrors = ClientFunctions.validateDomains(mesh, functions, query);
+            if (!domainErrors.isEmpty()) {
+                throw invalid(domainErrors);
+            }
+        }
         List<FieldError> subdomainErrors = FieldValuesMapper.validateSubdomain(mesh, v.kind(), subdomain);
         if (!subdomainErrors.isEmpty()) {
             throw invalid(subdomainErrors);
         }
+        // a client function is evaluated with the query's functions; anything else is read exactly as GET reads it
+        ClientFunctions.Resolved client = functions != null && functions.defines(variable) ? functions : null;
         int whole = expectedValues(mesh, v.kind());
         requireWithinFieldMax(whole);
         boolean sub = subdomain != null;
@@ -217,8 +289,22 @@ public final class FieldReader {
         for (long a : arguments) {
             requireWithinFieldMax(a);
         }
-        // 3. the version, from stats
-        String block = blockVersion(dataset, variable, timeIndex, time, store.timeFingerprint(id, time, v.function()));
+        if (client != null && whole == 0) {
+            // RPC sizes the result by the arguments instead and labels it with their kind; that is not this function
+            throw invalid(List.of(ClientFunctions.noValues(query, variable, v.kind())));
+        }
+        if (client != null) {
+            // the evaluation's time: a read the request gives up on cannot be stopped, so this bounds a worker's time
+            long values = whole >= 0 ? whole : Math.max(expectedValues(mesh, VariableKind.VOLUME), 0);
+            long work = evaluationWork(client, variable, v.kind(), values, arguments, mesh);
+            if (work > functionMaxWork) {
+                throw invalid(List.of(ClientFunctions.tooCostly(variable, work, values, functionMaxWork)));
+            }
+        }
+        // 3. the version, from stats (and the hash of the query's functions)
+        String fingerprint = store.timeFingerprint(id, time, v.function());
+        String block = blockVersion(dataset, client == null ? variable : variable + "\n" + client.version(variable), timeIndex,
+                time, fingerprint);
         String valuesVersion = valuesVersion(block, subdomain, form);
         // 4. the reservation, and 5. the values
         String key = dataset.dataSimulationKey() + "/" + dataset.jobIndex() + "/" + variable + "/" + timeIndex + "/" + block;
@@ -246,7 +332,11 @@ public final class FieldReader {
         if (!fromCache) {
             // a read its request gave up on (the worker timeout) still caches what it read, within the cache's own
             // budget: the client's retry is then answered from the cache instead of waiting on slow storage again
-            Callable<CachedField> load = () -> load(store, id, v, time, mesh, info.format(), whole);
+            ResultsFormat format = info.format();
+            // the function alone, expanded to stored variables: nothing is looked up by name while it is evaluated
+            AnnotatedFunction[] clientFunctions = client == null ? null : nestedClientFunctionsForTesting
+                    ? client.outputFunctions() : new AnnotatedFunction[]{client.evaluated(variable)};
+            Callable<CachedField> load = () -> load(store, id, v, time, mesh, format, whole, clientFunctions);
             if (cacheable) {
                 field = cached(key, load);
             } else {
@@ -274,9 +364,20 @@ public final class FieldReader {
 
     /** Reads and masks a whole field. */
     private CachedField load(DatasetStorage store, VCSimulationDataIdentifier id, DatasetVariable v, double time,
-                             CartesianMesh mesh, ResultsFormat format, int whole) throws DataAccessException {
+                             CartesianMesh mesh, ResultsFormat format, int whole, AnnotatedFunction[] clientFunctions)
+            throws DataAccessException {
         storageReads.incrementAndGet();
-        double[] values = store.readField(id, v.name(), time, v.function());
+        double[] values;
+        if (clientFunctions == null) {
+            values = store.readField(id, v.name(), time, v.function());
+        } else {
+            try {
+                values = store.readField(id, v.name(), time, clientFunctions);
+            } catch (DatasetStorage.ClientFunctionException e) {
+                // the client's expression, not storage: 400 (a region size or normal the results do not store)
+                throw invalid(List.of(ClientFunctions.notEvaluable(v.name(), e.getMessage())));
+            }
+        }
         if (whole >= 0 && values.length != whole) {
             throw new DataAccessException("the stored values of " + v.name() + " at time " + time + " are " + values.length
                     + ", the mesh has " + whole);
@@ -342,6 +443,43 @@ public final class FieldReader {
     /** The most reserved before the read of a field whose size is not known until then: a quarter of the budget. */
     long unknownSizeReservationCap() {
         return Math.max(1, reservations.capacity() / 4);
+    }
+
+    /**
+     * The work of evaluating a client function, in the unit of {@code function-max-work} (one expression operation at
+     * one value): its operations at every value; reading each argument block (one unit a value); re-reading and
+     * re-binding the functions stored with the results and the function itself, which storage does once for the
+     * function and once per argument it reads ({@code SimulationData.readFunctions} on each lookup); and, for a
+     * membrane-region function, the scan for the membrane element of each region that each of its {@code _INSIDE}/
+     * {@code _OUTSIDE} arguments makes (regions × membrane elements per such argument,
+     * {@code DataSetControllerImpl.evaluateFunction}).
+     */
+    static long evaluationWork(ClientFunctions.Resolved client, String variable, VariableKind kind, long values,
+                               long[] arguments, CartesianMesh mesh) {
+        long work = saturatingMultiply(client.operations(variable), values);
+        for (long a : arguments) {
+            work = saturatingAdd(work, Math.max(a, 0));
+        }
+        long rebind = saturatingAdd(client.storedFunctionOperations(), client.operations(variable));
+        work = saturatingAdd(work, saturatingMultiply(rebind, arguments.length + 1L));
+        if (kind == VariableKind.MEMBRANE_REGION) {
+            long membraneElements = Math.max(expectedValues(mesh, VariableKind.MEMBRANE), 0);
+            work = saturatingAdd(work, saturatingMultiply(saturatingMultiply(values, membraneElements),
+                    client.insideOutsideSymbols(variable)));
+        }
+        return work;
+    }
+
+    private static long saturatingAdd(long a, long b) {
+        long r = a + b;
+        return r < 0 ? Long.MAX_VALUE : r;
+    }
+
+    private static long saturatingMultiply(long a, long b) {
+        if (a <= 0 || b <= 0) {
+            return 0;
+        }
+        return a > Long.MAX_VALUE / b ? Long.MAX_VALUE : a * b;
     }
 
     /** The bytes a function's evaluation holds besides its result: one array per argument ({@link #argumentSizes}). */

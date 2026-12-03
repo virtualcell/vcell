@@ -469,14 +469,30 @@ public synchronized SymbolTableEntry getEntry(String identifier) {
 		return entry;
 	}
 
+	// not added to the dataset's identifier list: it would then be listed as a variable of the results (D1, and
+	// /api/v2 info) for every later caller (field-values step 7's review)
+	return besideMembrane(identifier);
+}
+
+
+/**
+ * {@link #getDataSetIdentifier}, and for {@code X_INSIDE} or {@code X_OUTSIDE} of a listed {@code X} an identifier of
+ * that name with {@code X}'s type and domain, made for this caller and not added to the list (as {@link #getEntry}
+ * makes it): callers name a volume variable's values beside a membrane so (the Chombo time series of a membrane
+ * function, {@code DataSetControllerImpl.findFunctionIndexes}), and the list no longer keeps such names (field-values
+ * step 7's review: they were listed as variables of the results for every later caller).
+ */
+private DataSetIdentifier getDataSetIdentifierOrBesideMembrane(String identifier) {
+	DataSetIdentifier dsi = getDataSetIdentifier(identifier);
+	return dsi != null ? dsi : besideMembrane(identifier);
+}
+
+/** For {@code X_INSIDE} or {@code X_OUTSIDE} of a listed {@code X}, an identifier of that name, not listed; else null. */
+private DataSetIdentifier besideMembrane(String identifier) {
 	if (identifier.endsWith(OutsideVariable.OUTSIDE_VARIABLE_SUFFIX) || identifier.endsWith(InsideVariable.INSIDE_VARIABLE_SUFFIX)){
-		int index = identifier.lastIndexOf("_");
-		String realvar = identifier.substring(0, index);
-		DataSetIdentifier dsi = getDataSetIdentifier(realvar);
+		DataSetIdentifier dsi = getDataSetIdentifier(identifier.substring(0, identifier.lastIndexOf("_")));
 		if (dsi != null) {
-			DataSetIdentifier adsi = new DataSetIdentifier(identifier, dsi.getVariableType(), dsi.getDomain(), dsi.isFunction());
-			dataSetIdentifierList.addElement(adsi);
-			return adsi;
+			return new DataSetIdentifier(identifier, dsi.getVariableType(), dsi.getDomain(), dsi.isFunction());
 		}
 	}
 	return null;
@@ -1056,7 +1072,7 @@ public synchronized SimDataBlock getSimDataBlock(OutputContext outputContext, St
 	}
 
 	long lastModified = getLastModified(pdeFile, zipFile);
-	DataSetIdentifier dsi = getDataSetIdentifier(varName);
+	DataSetIdentifier dsi = getDataSetIdentifierOrBesideMembrane(varName);
 	if (dsi == null) {
 		throw new DataAccessException("data not found for variable " + varName);
 	}
@@ -1149,7 +1165,7 @@ synchronized double[][][] getSimDataTimeSeries0(
 
 	String varNamesInDataSet[] = new String[varNames.length];
 	for (int i = 0; i < varNamesInDataSet.length; i++) {
-		varNamesInDataSet[i] = getDataSetIdentifier(varNames[i]).getQualifiedName();
+		varNamesInDataSet[i] = getDataSetIdentifierOrBesideMembrane(varNames[i]).getQualifiedName();
 	}
 	// Setup parameters for SimDataReader
 	double[] tempDataTimes = dataTimes.clone();
@@ -2061,7 +2077,7 @@ public VCDataIdentifier getVcDataId() {
 		}
 
 		long lastModified = getLastModified(pdeFile, zipFile);
-		DataSetIdentifier dsi = getDataSetIdentifier(varName);
+		DataSetIdentifier dsi = getDataSetIdentifierOrBesideMembrane(varName);
 		if (dsi == null) {
 			throw new DataAccessException("data not found for variable " + varName);
 		}

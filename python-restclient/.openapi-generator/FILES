@@ -60,7 +60,9 @@ docs/FieldDataSavedResults.md
 docs/FieldDataShape.md
 docs/FieldError.md
 docs/FieldValues.md
+docs/FieldValuesQuery.md
 docs/FunctionCategory.md
+docs/FunctionDefinition.md
 docs/FunctionOrigin.md
 docs/GeometriesApi.md
 docs/GeometryMode.md
@@ -177,8 +179,6 @@ docs/VersionInfo.md
 docs/VersionRep.md
 docs/VolumeRegion.md
 test/__init__.py
-test/test_particle_species.py
-test/test_particles.py
 tox.ini
 vcell_client/__init__.py
 vcell_client/api/__init__.py
@@ -263,7 +263,9 @@ vcell_client/models/field_data_saved_results.py
 vcell_client/models/field_data_shape.py
 vcell_client/models/field_error.py
 vcell_client/models/field_values.py
+vcell_client/models/field_values_query.py
 vcell_client/models/function_category.py
+vcell_client/models/function_definition.py
 vcell_client/models/function_origin.py
 vcell_client/models/geometry_mode.py
 vcell_client/models/geometry_spec_dto.py

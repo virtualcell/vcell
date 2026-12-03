@@ -23,6 +23,8 @@ import { DatasetInfo } from '../model/dataset-info';
 // @ts-ignore
 import { FieldValues } from '../model/field-values';
 // @ts-ignore
+import { FieldValuesQuery } from '../model/field-values-query';
+// @ts-ignore
 import { Mesh } from '../model/mesh';
 // @ts-ignore
 import { MeshMembraneElements } from '../model/mesh-membrane-elements';
@@ -614,6 +616,92 @@ export class SimulationDataService implements SimulationDataServiceInterface {
             {
                 context: localVarHttpContext,
                 params: localVarQueryParameters,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
+     * Get the values of one variable at one saved time, with functions of the caller\&#39;s own
+     * Returns what getFieldValues returns, for a variable that may also be one of the functions the body defines: expressions of the dataset\&#39;s variables, its stored functions, t, x, y, z and each other, in VCell\&#39;s infix syntax, evaluated on the server as the desktop\&#39;s own output functions are. Each function may give the compartment or membrane it is defined on (values outside it are missing) and its kind (one value per volume element, membrane element, volume region or membrane region; inferred from its variables when absent). At most 50 functions in a body of at most 64 KB; an expression calls only the built-in math functions and vcRegionVolume, vcRegionArea, normalX, normalY and vcGrad (field data functions are refused); each, with the functions it uses substituted, has at most 10,000 operations 250 levels deep, and its evaluation over the field\&#39;s values is limited in work. Readable by whoever can read the dataset\&#39;s info. A POST is not cached: the response carries the valuesVersion but no ETag, and conditional headers are ignored.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param fieldValuesQuery 
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public queryFieldValues(simulationId: string, jobIndex: string, fieldValuesQuery: FieldValuesQuery, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<FieldValues>;
+    public queryFieldValues(simulationId: string, jobIndex: string, fieldValuesQuery: FieldValuesQuery, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<FieldValues>>;
+    public queryFieldValues(simulationId: string, jobIndex: string, fieldValuesQuery: FieldValuesQuery, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<FieldValues>>;
+    public queryFieldValues(simulationId: string, jobIndex: string, fieldValuesQuery: FieldValuesQuery, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (simulationId === null || simulationId === undefined) {
+            throw new Error('Required parameter simulationId was null or undefined when calling queryFieldValues.');
+        }
+        if (jobIndex === null || jobIndex === undefined) {
+            throw new Error('Required parameter jobIndex was null or undefined when calling queryFieldValues.');
+        }
+        if (fieldValuesQuery === null || fieldValuesQuery === undefined) {
+            throw new Error('Required parameter fieldValuesQuery was null or undefined when calling queryFieldValues.');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+            localVarHeaders = localVarHeaders.set('Authorization', 'Bearer ' + localVarCredential);
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/json',
+                'application/vnd.apache.arrow.stream',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        // to determine the Content-Type header
+        const consumes: string[] = [
+            'application/json'
+        ];
+        const httpContentTypeSelected: string | undefined = this.configuration.selectHeaderContentType(consumes);
+        if (httpContentTypeSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Content-Type', httpContentTypeSelected);
+        }
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/data/simulations/${this.configuration.encodeParam({name: "simulationId", value: simulationId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/jobs/${this.configuration.encodeParam({name: "jobIndex", value: jobIndex, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/field-values/query`;
+        return this.httpClient.request<FieldValues>('post', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                body: fieldValuesQuery,
                 responseType: <any>responseType_,
                 withCredentials: this.configuration.withCredentials,
                 headers: localVarHeaders,

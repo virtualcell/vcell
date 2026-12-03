@@ -597,8 +597,10 @@ _Status 2026-12-01:_ steps 1 (#2343), 2 (#2344), 3 (#2315), 4 (#2342), 5 (#2345)
 endpoint) built; step 6's dev counts (design §6.4) were recorded 2026-12-01.
 Field values and mesh: steps 1 (#2374; dev counts not yet run), 2 (#2379), 3 (#2380), 4 (#2386) built; step 5
 (#2407: the mesh endpoints and `info`'s spatial fields, `data.mesh`) built; step 6 (#2415: the field values
-endpoint, `data.field-values`, and the spec's `Float64`/`Float64OrNull` schemas, style §2.3) built; step 8 (#2421:
-the particles endpoint, `data.particles`, replacing D13 for Smoldyn results) built.
+endpoint, `data.field-values`, and the spec's `Float64`/`Float64OrNull` schemas, style §2.3) built; step 7 (#2422:
+`POST …/field-values/query` with the client's own functions, D-9's `POST` form, and its limits; equivalent to RPC with
+the same `OutputContext` on every fixture family) built, its defaults (design §2.2, §2.6, §4.3) for the lead
+architect to confirm; step 8 (#2421: the particles endpoint, `data.particles`, replacing D13 for Smoldyn results) built.
 
 _Decided 2026-12-03 (lead architect):_
 

@@ -105,8 +105,10 @@ model/field-data-saved-results.ts
 model/field-data-shape.ts
 model/field-data.ts
 model/field-error.ts
+model/field-values-query.ts
 model/field-values.ts
 model/function-category.ts
+model/function-definition.ts
 model/function-origin.ts
 model/geometry-mode.ts
 model/geometry-spec-dto.ts
