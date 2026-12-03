@@ -166,6 +166,11 @@ public class DatabaseModelsPanel extends JPanel {
 	}
 
 	/** The model selected in the Tutorials list, wherever it shows (see detachTutorials), or null. */
+	/** Whether each model of every list takes one line, cut off where the list ends, or two. */
+	public void setOneLine(boolean oneLine) {
+		for (ModelListView view : this.views.values()) view.setOneLine(oneLine);
+	}
+
 	public VCDocumentInfo getSelectedTutorial() {
 		return this.views.get(ModelList.TUTORIAL).list.getSelectedValue();
 	}
@@ -479,6 +484,12 @@ public class DatabaseModelsPanel extends JPanel {
 
 		List<VCDocumentInfo> getModels() {
 			return Collections.list(this.listModel.elements());
+		}
+
+		void setOneLine(boolean oneLine) {
+			this.renderer.setOneLine(oneLine);
+			this.fixCellHeight();
+			this.list.repaint();
 		}
 
 		private void fixCellHeight() {

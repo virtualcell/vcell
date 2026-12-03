@@ -84,6 +84,7 @@ public class WelcomePanel extends JPanel {
 	private final JPanel statusRow = new JPanel(new FlowLayout(FlowLayout.TRAILING, 0, 0)); // who is signed in
 	private final JCheckBox keepOpen = new JCheckBox("Keep this window open after opening a model");
 	private final JCheckBox workOffline = new JCheckBox("Work offline");
+	private final JCheckBox oneLine = new JCheckBox("Show each model on one line");
 	private DocumentManager documentManager = null;
 	private int state = ConnectionStatus.NOT_CONNECTED;
 	private boolean loggedOut = true; // not connected, or a connection that failed to start
@@ -680,6 +681,14 @@ public class WelcomePanel extends JPanel {
 		this.workOffline.setToolTipText("VCell doesn't connect to its servers while this is checked: no public models, and nothing saved or run there");
 		this.workOffline.setSelected(this.manager.isWorkingOfflineChosen());
 		this.workOffline.addActionListener(e -> this.manager.setWorkingOffline(this.workOffline.isSelected()));
+		this.oneLine.setName("WelcomeOneLine");
+		this.oneLine.setToolTipText("Lists each model on one line, cut off where the list ends; point at one to see all of it");
+		this.oneLine.setSelected(WelcomeWindowManager.isOneLine());
+		this.showOnOneLine(this.oneLine.isSelected());
+		this.oneLine.addActionListener(e -> {
+			WelcomeWindowManager.setOneLine(this.oneLine.isSelected());
+			this.showOnOneLine(this.oneLine.isSelected());
+		});
 
 		JButton learn = new JButton("Learn VCell");
 		learn.setName("WelcomeLearn");
@@ -697,11 +706,19 @@ public class WelcomePanel extends JPanel {
 		checkboxes.setOpaque(false);
 		this.keepOpen.setAlignmentX(Component.LEFT_ALIGNMENT);
 		this.workOffline.setAlignmentX(Component.LEFT_ALIGNMENT);
+		this.oneLine.setAlignmentX(Component.LEFT_ALIGNMENT);
 		checkboxes.add(this.keepOpen);
+		checkboxes.add(this.oneLine);
 		checkboxes.add(this.workOffline);
 		footer.add(checkboxes, BorderLayout.NORTH);
 		footer.add(learnRow, BorderLayout.SOUTH);
 		return footer;
+	}
+
+	// every list of models, the Tutorials' included, one line or two to a model
+	private void showOnOneLine(boolean oneLine) {
+		this.recentModels.setOneLine(oneLine);
+		this.databaseModels.setOneLine(oneLine);
 	}
 
 	private static JComponent section(String title, JComponent content) {

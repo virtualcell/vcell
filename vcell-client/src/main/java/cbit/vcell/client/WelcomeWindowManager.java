@@ -26,6 +26,7 @@ public class WelcomeWindowManager extends TopLevelWindowManager {
 	// Whether the user keeps the window open after opening a model, kept in ~/.vcell/vcellconfig.properties
 	private static final String KEEP_OPEN_KEY = "vcell.client.welcome.keepOpen";
 	private static final String WORK_OFFLINE_KEY = "vcell.client.workOffline";
+	private static final String ONE_LINE_KEY = "vcell.client.welcome.oneLineModels";
 
 	/** The kinds of new model the welcome window offers, as File > New does; the MathModels labeled as in its MathModel menu. */
 	public enum NewModel {
@@ -190,6 +191,24 @@ public class WelcomeWindowManager extends TopLevelWindowManager {
 		} catch (Exception e) {
 			lg.warn("Could not read {} from the VCell configuration", KEEP_OPEN_KEY, e);
 			return false;
+		}
+	}
+
+	/** Whether the welcome window lists each model on one line, cut off where the list ends, rather than two. */
+	public static boolean isOneLine() {
+		try {
+			return Boolean.parseBoolean(VCellConfiguration.getValue(ONE_LINE_KEY, "false"));
+		} catch (Exception e) {
+			lg.warn("Could not read {} from the VCell configuration", ONE_LINE_KEY, e);
+			return false;
+		}
+	}
+
+	public static void setOneLine(boolean oneLine) {
+		try {
+			VCellConfiguration.putValue(ONE_LINE_KEY, Boolean.toString(oneLine));
+		} catch (Exception e) {
+			lg.warn("Could not save {} to the VCell configuration", ONE_LINE_KEY, e);
 		}
 	}
 
