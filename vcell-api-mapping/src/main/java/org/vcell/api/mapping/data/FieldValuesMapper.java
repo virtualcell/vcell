@@ -527,6 +527,73 @@ public final class FieldValuesMapper {
         }
     }
 
+    /**
+     * A field's Arrow stream read straight into the desktop's block (field values step 9): what
+     * {@code toSimDataBlock(fromArrow(in), …)} answers, without a boxed {@code Double} per value, which at 10⁶-10⁷
+     * values costs the desktop more than the transfer. {@code header} is the stream's record with no values.
+     */
+    public record ArrowBlock(FieldValues header, SimDataBlock block) {
+    }
+
+    /**
+     * Wire to domain: the block of a field's Arrow stream ({@link #toArrow}) read through {@link ArrowStream#read},
+     * which checks the declared row count; a cleared validity bit is filled with {@code fill}. Equal to
+     * {@code toSimDataBlock(fromArrow(in), owner, simId, timeStamp, fill)}.
+     *
+     * @throws java.io.IOException as {@link #fromArrow}, and for a subdomain's values (a block is the whole mesh)
+     */
+    public static ArrowBlock blockFromArrow(java.io.InputStream in, User owner, String simId, long timeStamp, double fill)
+            throws java.io.IOException {
+        double[][] data = {new double[0]};
+        int[] n = {0};
+        org.apache.arrow.vector.types.pojo.Schema schema = ArrowStream.read(in, batch -> {
+            org.apache.arrow.vector.FieldVector v = batch.getVector(VALUE_COLUMN);
+            if (!(v instanceof org.apache.arrow.vector.Float8Vector f)) {
+                throw new java.io.IOException("the stream has no float64 " + VALUE_COLUMN + " column: not a field's values");
+            }
+            if (data[0].length == 0) {
+                // the declared total, already checked against the batches by ArrowStream.read as they come
+                data[0] = new double[(int) Math.min(Integer.MAX_VALUE - 8, declaredRows(batch.getSchema()))];
+            }
+            int rows = batch.getRowCount();
+            if (n[0] + rows > data[0].length) {
+                data[0] = Arrays.copyOf(data[0], Math.max(n[0] + rows, data[0].length * 2));
+            }
+            for (int i = 0; i < rows; i++) {
+                data[0][n[0] + i] = f.isNull(i) ? fill : f.get(i);
+            }
+            n[0] += rows;
+        });
+        Map<String, String> md = schema.getCustomMetadata();
+        if (schema.findField(VALUE_COLUMN) == null || md == null) {
+            throw new java.io.IOException("the stream has no " + VALUE_COLUMN + " column: not a field's values");
+        }
+        FieldValues header;
+        try {
+            header = new FieldValues(required(md, META_VARIABLE), VariableKind.fromValue(required(md, META_KIND)),
+                    md.get(META_DOMAIN), Integer.parseInt(required(md, META_TIME_INDEX)),
+                    Double.parseDouble(required(md, META_TIME)), required(md, META_MESH_ID), md.get(META_SUBDOMAIN),
+                    md.get(META_VALUES_VERSION), List.of());
+        } catch (IllegalArgumentException e) {
+            throw new java.io.IOException("the stream's metadata is not a field's: " + e.getMessage(), e);
+        }
+        if (header.subdomain() != null) {
+            throw new java.io.IOException("a block holds the whole mesh, not subdomain " + header.subdomain());
+        }
+        double[] values = n[0] == data[0].length ? data[0] : Arrays.copyOf(data[0], n[0]);
+        return new ArrowBlock(header, new SimDataBlock(new PDEDataInfo(owner, simId, header.variable(), header.time(),
+                timeStamp), values, DatasetVariableMapper.toVariableType(header.kind())));
+    }
+
+    private static long declaredRows(org.apache.arrow.vector.types.pojo.Schema schema) {
+        String declared = schema.getCustomMetadata() == null ? null : schema.getCustomMetadata().get(ArrowStream.ROW_COUNT_KEY);
+        try {
+            return declared == null ? 0 : Math.max(0, Long.parseLong(declared));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
     private static String required(Map<String, String> metadata, String key) throws java.io.IOException {
         String value = metadata.get(key);
         if (value == null) {
