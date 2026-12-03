@@ -1,0 +1,289 @@
+package org.vcell.api.messaging;
+
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+import java.util.function.Function;
+import java.util.zip.GZIPInputStream;
+
+import org.vcell.api.client.VCellApiClient;
+import org.vcell.api.dto.data.DatasetInfo;
+import org.vcell.api.dto.data.FieldValuesQuery;
+import org.vcell.api.dto.data.Mesh;
+import org.vcell.api.mapping.arrow.ArrowStream;
+import org.vcell.api.mapping.arrow.ArrowUnavailableException;
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+
+/**
+ * The {@code /api/v2/data} calls the desktop's data facade makes ({@link SimulationDataV2Facade};
+ * docs/api-v2-dataset-metadata-design.md #1, docs/api-v2-field-values-mesh-design.md #4-#9), as one seam: production
+ * uses the session's generated client ({@link #of}); tests use a fake, or a client signed in as a test user
+ * ({@link #over}).
+ *
+ * <p>Written over the generated client's HTTP client, base URI and interceptors (so the same sign-in, identification
+ * and 426/401 watches), not over the generated {@code SimulationDataApi}, which reads only JSON: #5-#9 are asked for as
+ * Arrow IPC streams (FM-1, §6.1) and decoded while they arrive, with {@code Accept-Encoding: gzip} (§2.3: compression is
+ * HTTP's). Every method throws the generated client's {@link ApiException}: code 0 for a transport failure, a timeout or
+ * a malformed or short body, otherwise the HTTP status with the RFC 9457 problem as the response body.
+ * {@code 304 Not Modified} is an {@link Answer} with no body.
+ */
+public interface SimulationDataClient {
+
+    /** Read timeout of {@code info} and the mesh structure (until the response's headers arrive). */
+    Duration METADATA_TIMEOUT = Duration.ofSeconds(30);
+
+    /**
+     * Read timeout of the bulk reads (until the response's headers arrive; the body may take longer): longer than the
+     * server's worker timeout ({@code vcell.api.data.timeout}, 30 s), so a stalled storage answers {@code 503} before
+     * the desktop gives up.
+     */
+    Duration DATA_TIMEOUT = Duration.ofSeconds(60);
+
+    /** Reads an Arrow body as it arrives. */
+    @FunctionalInterface
+    interface Decoder<T> {
+        T read(InputStream in) throws IOException;
+    }
+
+    /**
+     * An answer: the decoded body, or null for {@code 304 Not Modified}; the {@code ETag} (null if none); the bytes the
+     * response body took on the wire (compressed, if it was).
+     */
+    record Answer<T>(T body, String eTag, long wireBytes) {
+        public boolean notModified() {
+            return body == null;
+        }
+    }
+
+    /** #1 {@code GET …/info}, with {@code If-None-Match} when not null. */
+    Answer<DatasetInfo> getDatasetInfo(String simulationId, int jobIndex, String ifNoneMatch) throws ApiException;
+
+    /** #4 {@code GET …/meshes/{meshId}}, with {@code If-None-Match} when not null. */
+    Answer<Mesh> getMesh(String simulationId, int jobIndex, String meshId, String ifNoneMatch) throws ApiException;
+
+    /** #5 {@code GET …/meshes/{meshId}/volume-elements} as Arrow. */
+    <T> Answer<T> getMeshVolumeElements(String simulationId, int jobIndex, String meshId, Decoder<T> arrow) throws ApiException;
+
+    /** #6 {@code GET …/meshes/{meshId}/membrane-elements?columns=…} as Arrow. */
+    <T> Answer<T> getMeshMembraneElements(String simulationId, int jobIndex, String meshId, List<String> columns,
+                                          Decoder<T> arrow) throws ApiException;
+
+    /** #7 {@code GET …/field-values?variable=&timeIndex=} as Arrow, with {@code If-None-Match} when not null. */
+    <T> Answer<T> getFieldValues(String simulationId, int jobIndex, String variable, int timeIndex, String ifNoneMatch,
+                                 Decoder<T> arrow) throws ApiException;
+
+    /** #8 {@code POST …/field-values/query} as Arrow (no {@code ETag}, §5.2). */
+    <T> Answer<T> queryFieldValues(String simulationId, int jobIndex, FieldValuesQuery query, Decoder<T> arrow) throws ApiException;
+
+    /** #9 {@code GET …/particles?timeIndex=} as Arrow. */
+    <T> Answer<T> getParticles(String simulationId, int jobIndex, int timeIndex, Decoder<T> arrow) throws ApiException;
+
+    /** The session's generated client, with gzip. */
+    static SimulationDataClient of(VCellApiClient apiClient) {
+        return over(apiClient::getApiClient, true);
+    }
+
+    /**
+     * These calls over the client {@code clients} gives for a read timeout (production: the connection's shared client
+     * with that timeout; tests: a client signed in as a test user). {@code gzip}: send {@code Accept-Encoding: gzip}
+     * (always in the desktop; off only to measure the uncompressed size, §7.4).
+     */
+    static SimulationDataClient over(Function<Duration, ApiClient> clients, boolean gzip) {
+        return new Http(clients, gzip);
+    }
+
+    /** The HTTP implementation. */
+    final class Http implements SimulationDataClient {
+        static final String JSON = "application/json";
+        private final Function<Duration, ApiClient> clients;
+        private final boolean gzip;
+
+        Http(Function<Duration, ApiClient> clients, boolean gzip) {
+            this.clients = clients;
+            this.gzip = gzip;
+        }
+
+        private static String job(String simulationId, int jobIndex) {
+            return "/api/v2/data/simulations/" + encode(simulationId) + "/jobs/" + jobIndex;
+        }
+
+        private static String encode(String s) {
+            return URLEncoder.encode(s, StandardCharsets.UTF_8).replace("+", "%20");
+        }
+
+        @Override
+        public Answer<DatasetInfo> getDatasetInfo(String simulationId, int jobIndex, String ifNoneMatch) throws ApiException {
+            ApiClient c = clients.apply(METADATA_TIMEOUT);
+            return send(c, "GET", job(simulationId, jobIndex) + "/info", JSON, ifNoneMatch, null,
+                    in -> c.getObjectMapper().readValue(in, DatasetInfo.class));
+        }
+
+        @Override
+        public Answer<Mesh> getMesh(String simulationId, int jobIndex, String meshId, String ifNoneMatch) throws ApiException {
+            ApiClient c = clients.apply(METADATA_TIMEOUT);
+            return send(c, "GET", job(simulationId, jobIndex) + "/meshes/" + encode(meshId), JSON, ifNoneMatch, null,
+                    in -> c.getObjectMapper().readValue(in, Mesh.class));
+        }
+
+        @Override
+        public <T> Answer<T> getMeshVolumeElements(String simulationId, int jobIndex, String meshId, Decoder<T> arrow)
+                throws ApiException {
+            return send(clients.apply(DATA_TIMEOUT), "GET", job(simulationId, jobIndex) + "/meshes/" + encode(meshId)
+                    + "/volume-elements", ArrowStream.MEDIA_TYPE, null, null, arrow);
+        }
+
+        @Override
+        public <T> Answer<T> getMeshMembraneElements(String simulationId, int jobIndex, String meshId, List<String> columns,
+                                                     Decoder<T> arrow) throws ApiException {
+            return send(clients.apply(DATA_TIMEOUT), "GET", job(simulationId, jobIndex) + "/meshes/" + encode(meshId)
+                    + "/membrane-elements?columns=" + encode(String.join(",", columns)), ArrowStream.MEDIA_TYPE, null, null, arrow);
+        }
+
+        @Override
+        public <T> Answer<T> getFieldValues(String simulationId, int jobIndex, String variable, int timeIndex,
+                                            String ifNoneMatch, Decoder<T> arrow) throws ApiException {
+            return send(clients.apply(DATA_TIMEOUT), "GET", job(simulationId, jobIndex) + "/field-values?variable="
+                    + encode(variable) + "&timeIndex=" + timeIndex, ArrowStream.MEDIA_TYPE, ifNoneMatch, null, arrow);
+        }
+
+        @Override
+        public <T> Answer<T> queryFieldValues(String simulationId, int jobIndex, FieldValuesQuery query, Decoder<T> arrow)
+                throws ApiException {
+            ApiClient c = clients.apply(DATA_TIMEOUT);
+            byte[] body;
+            try {
+                body = c.getObjectMapper().writeValueAsBytes(query);
+            } catch (IOException e) {
+                throw new ApiException(e);
+            }
+            return send(c, "POST", job(simulationId, jobIndex) + "/field-values/query", ArrowStream.MEDIA_TYPE, null, body, arrow);
+        }
+
+        @Override
+        public <T> Answer<T> getParticles(String simulationId, int jobIndex, int timeIndex, Decoder<T> arrow) throws ApiException {
+            return send(clients.apply(DATA_TIMEOUT), "GET", job(simulationId, jobIndex) + "/particles?timeIndex=" + timeIndex,
+                    ArrowStream.MEDIA_TYPE, null, null, arrow);
+        }
+
+        /**
+         * One request: {@code accept} as the only acceptable type, gzip when asked, {@code If-None-Match} when given, a
+         * JSON body for a POST. A {@code 2xx} body of another type than {@code accept} is refused (code 0), as is one the
+         * decoder cannot read.
+         */
+        private <T> Answer<T> send(ApiClient c, String method, String pathAndQuery, String accept, String ifNoneMatch,
+                                   byte[] jsonBody, Decoder<T> decoder) throws ApiException {
+            HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(c.getBaseUri() + pathAndQuery));
+            b.header("Accept", accept);
+            if (gzip) {
+                b.header("Accept-Encoding", "gzip");
+            }
+            if (ifNoneMatch != null) {
+                b.header("If-None-Match", ifNoneMatch);
+            }
+            if (jsonBody != null) {
+                b.header("Content-Type", JSON);
+                b.method(method, HttpRequest.BodyPublishers.ofByteArray(jsonBody));
+            } else {
+                b.method(method, HttpRequest.BodyPublishers.noBody());
+            }
+            if (c.getReadTimeout() != null) {
+                b.timeout(c.getReadTimeout());
+            }
+            if (c.getRequestInterceptor() != null) {
+                c.getRequestInterceptor().accept(b);
+            }
+            HttpResponse<InputStream> r;
+            try {
+                r = c.getHttpClient().send(b.build(), HttpResponse.BodyHandlers.ofInputStream());
+            } catch (IOException e) {
+                throw new ApiException(e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new ApiException(e);
+            }
+            if (c.getResponseInterceptor() != null) {
+                c.getResponseInterceptor().accept(r);
+            }
+            String eTag = r.headers().firstValue("ETag").orElse(null);
+            Counting counted = new Counting(r.body() == null ? InputStream.nullInputStream() : r.body());
+            try (InputStream in = r.headers().firstValue("Content-Encoding").map(e -> e.trim().equalsIgnoreCase("gzip")).orElse(false)
+                    ? new GZIPInputStream(counted) : counted) {
+                int status = r.statusCode();
+                if (status == 304) {
+                    return new Answer<>(null, eTag, counted.count);
+                }
+                if (status / 100 != 2) {
+                    String text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                    throw new ApiException(status, method + " " + pathAndQuery + " answered " + status + " - " + text,
+                            r.headers(), text);
+                }
+                String type = r.headers().firstValue("Content-Type").orElse("");
+                if (!type.toLowerCase().startsWith(accept)) {
+                    throw new ApiException(0, method + " " + pathAndQuery + " answered " + type + ", not " + accept);
+                }
+                // a decoder may close what it reads (Jackson does): the stream is closed here, after it is counted
+                T body = decoder.read(new FilterInputStream(in) {
+                    @Override
+                    public void close() {
+                    }
+                });
+                in.transferTo(OutputStreamSink.INSTANCE);   // a well-formed body has nothing after it; count it all
+                return new Answer<>(body, eTag, counted.count);
+            } catch (IOException | RuntimeException e) {
+                if (e instanceof ArrowUnavailableException unavailable) {
+                    throw unavailable;   // the facade's own message (checked before any request, so not expected here)
+                }
+                throw new ApiException(0, method + " " + pathAndQuery + ": the response could not be read ("
+                        + e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage()) + ")");
+            }
+        }
+
+        /** Counts the bytes read from the wire. */
+        static final class Counting extends FilterInputStream {
+            long count;
+
+            Counting(InputStream in) {
+                super(in);
+            }
+
+            @Override
+            public int read() throws IOException {
+                int b = super.read();
+                if (b >= 0) {
+                    count++;
+                }
+                return b;
+            }
+
+            @Override
+            public int read(byte[] buf, int off, int len) throws IOException {
+                int n = super.read(buf, off, len);
+                if (n > 0) {
+                    count += n;
+                }
+                return n;
+            }
+        }
+
+        /** Discards what it is given. */
+        static final class OutputStreamSink extends java.io.OutputStream {
+            static final OutputStreamSink INSTANCE = new OutputStreamSink();
+
+            @Override
+            public void write(int b) {
+            }
+
+            @Override
+            public void write(byte[] b, int off, int len) {
+            }
+        }
+    }
+}

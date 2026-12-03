@@ -1,0 +1,816 @@
+package org.vcell.api.messaging;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
+
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.vcell.api.dto.data.DatasetInfo;
+import org.vcell.api.dto.data.DatasetOutputs;
+import org.vcell.api.dto.data.DatasetVariable;
+import org.vcell.api.dto.data.FieldValuesQuery;
+import org.vcell.api.dto.data.FunctionDefinition;
+import org.vcell.api.dto.data.FunctionOrigin;
+import org.vcell.api.dto.data.Mesh;
+import org.vcell.api.dto.data.MeshKind;
+import org.vcell.api.dto.data.MeshSummary;
+import org.vcell.api.dto.data.ResultsFormat;
+import org.vcell.api.dto.data.VariableKind;
+import org.vcell.api.mapping.arrow.ArrowStream;
+import org.vcell.api.mapping.data.FieldValuesMapper;
+import org.vcell.api.mapping.data.MeshMapper;
+import org.vcell.api.mapping.data.ParticlesMapper;
+import org.vcell.restclient.ApiException;
+import org.vcell.util.Coordinate;
+import org.vcell.util.DataAccessException;
+import org.vcell.util.Extent;
+import org.vcell.util.ISize;
+import org.vcell.util.ObjectNotFoundException;
+import org.vcell.util.Origin;
+import org.vcell.util.document.ExternalDataIdentifier;
+import org.vcell.util.document.KeyValue;
+import org.vcell.util.document.User;
+import org.vcell.util.document.VCDataIdentifier;
+
+import cbit.vcell.math.VariableType;
+import cbit.vcell.parser.Expression;
+import cbit.vcell.simdata.DataIdentifier;
+import cbit.vcell.simdata.OutputContext;
+import cbit.vcell.simdata.ParticleDataBlock;
+import cbit.vcell.simdata.SimDataBlock;
+import cbit.vcell.solver.AnnotatedFunction;
+import cbit.vcell.solver.VCSimulationDataIdentifier;
+import cbit.vcell.solver.VCSimulationIdentifier;
+import cbit.vcell.solvers.CartesianMesh;
+import cbit.vcell.solvers.CartesianMeshFactory;
+import cbit.vcell.solvers.SubdomainInfo.CompartmentSubdomainInfo;
+import cbit.vcell.solvers.MembraneElement;
+import cbit.vcell.solvers.SubdomainInfo.MembraneSubdomainInfo;
+import cbit.vcell.solvers.SubdomainInfo;
+
+/**
+ * The desktop's results facade (field values step 9, dataset metadata step 7) against fakes of the v2 client and of
+ * RPC, which count every call: each method over v2 with the right request, the {@code OutputContext}'s functions
+ * appended as {@code SimulationData} does, only a client function's dependencies in #8's body, the caches and their
+ * revalidation, what stays on RPC, and no RPC fallback (plan D-25) for any failure. The HTTP plumbing (Arrow, gzip,
+ * headers) is tested in {@link SimulationDataClientHttpTest}; the equivalence with {@code DataServerImpl} on the
+ * repository's fixtures in vcell-rest's {@code DesktopDataFacadeEquivalenceTest}.
+ */
+@Tag("Fast")
+@ResourceLock("arrowAllocator")
+public class SimulationDataV2FacadeTest {
+
+    static final User OWNER = new User("jdoe", new KeyValue("101"));
+    static final VCSimulationDataIdentifier ID =
+            new VCSimulationDataIdentifier(new VCSimulationIdentifier(new KeyValue("123"), OWNER), 2);
+    static final String INFO_TAG = "\"info-1\"";
+    static final String MESH_TAG = "\"mesh-1\"";
+    static final List<Double> TIMES = List.of(0.0, 0.5, 1.0);
+
+    // ------------------------------------------------------------------ fixtures
+
+    static DatasetVariable variable(String name, VariableKind kind, String domain) {
+        return new DatasetVariable(name, name, kind, domain, false, false, null, null, null);
+    }
+
+    static DatasetVariable function(String name, VariableKind kind, String domain, String expression, FunctionOrigin origin) {
+        return new DatasetVariable(name, name, kind, domain, true, false, expression, origin, null);
+    }
+
+    static final List<DatasetVariable> VARIABLES = List.of(
+            variable("C", VariableKind.VOLUME, "cyt"),
+            variable("J", VariableKind.MEMBRANE, "pm"),
+            variable("projectionZ", VariableKind.POSTPROCESSING, null),
+            variable("contourV", VariableKind.CONTOUR, null),
+            function("fStored", VariableKind.VOLUME, "cyt", "(2.0 * C)", FunctionOrigin.PREDEFINED),
+            function("ppFn", VariableKind.VOLUME, "cyt", "C", FunctionOrigin.POST_PROCESSING));
+
+    static DatasetInfo info(ResultsFormat format, List<Double> times, MeshKind meshKind) {
+        return new DatasetInfo("123", 2, "123", "rv", true, format, times, VARIABLES, new DatasetOutputs(true, false),
+                2, List.of(0.0, 0.0, 0.0), List.of(3.0, 1.0, 1.0), "um",
+                meshKind == null ? List.of() : List.of(new MeshSummary("0", meshKind, 0, times.size() - 1)));
+    }
+
+    /** SyntheticMeshTest's mesh: four compartment regions of three subdomains, two membranes. */
+    static CartesianMesh mesh() throws Exception {
+        List<CartesianMeshFactory.VolumeRegion> volumes = List.of(
+                new CartesianMeshFactory.VolumeRegion(0, 5, 3.0, "ec"),
+                new CartesianMeshFactory.VolumeRegion(1, 2, 2.0, "cyt"),
+                new CartesianMeshFactory.VolumeRegion(2, 9, 1.0, "nuc"),
+                new CartesianMeshFactory.VolumeRegion(3, 2, 2.0, "cyt"));
+        List<CartesianMeshFactory.MembraneRegion> membranes = List.of(
+                new CartesianMeshFactory.MembraneRegion(0, 1, 0, 1.5),
+                new CartesianMeshFactory.MembraneRegion(1, 2, 1, 0.5),
+                new CartesianMeshFactory.MembraneRegion(2, 3, 0, 1.0));
+        MembraneElement[] elements = {
+                new MembraneElement(0, 1, 0, 2, -1, -1, -1, 0.5f, 1f, 0f, 0f, 0.25f, 0.5f, 0f),
+                new MembraneElement(1, 2, 3, -1, -1, -1, -1, 0.5f, -1f, 0f, 0f, 2.5f, 0.5f, 0f),
+                new MembraneElement(2, 5, 4, 0, 3, -1, -1, 0.5f, 0f, 1f, 0f, 0.75f, 1.5f, 0f),
+                new MembraneElement(3, 6, 7, 2, -1, -1, -1, 0.5f, 0f, -1f, 0f, 2.75f, 1.5f, 0f)};
+        CompartmentSubdomainInfo ec = new CompartmentSubdomainInfo("ec", 5);
+        CompartmentSubdomainInfo cyt = new CompartmentSubdomainInfo("cyt", 2);
+        CompartmentSubdomainInfo nuc = new CompartmentSubdomainInfo("nuc", 9);
+        SubdomainInfo subdomains = new SubdomainInfo(new CompartmentSubdomainInfo[]{ec, cyt, nuc},
+                new MembraneSubdomainInfo[]{new MembraneSubdomainInfo("pm", cyt, ec),
+                        new MembraneSubdomainInfo("ne", nuc, cyt)});
+        return CartesianMeshFactory.create(new ISize(4, 2, 1), new Origin(0, 0, 0), new Extent(3, 1, 1), volumes,
+                membranes, new int[]{0, 1, 2, 1, 0, 3, 3, 0}, elements, new int[]{0, 1, 2, 2}, subdomains);
+    }
+
+    static byte[] bytes(ArrowStream stream) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        stream.writeTo(out);
+        return out.toByteArray();
+    }
+
+    static byte[] field(String variable, VariableKind kind, int timeIndex, double time, double[] values, BitSet missing)
+            throws IOException {
+        return bytes(FieldValuesMapper.toArrow(variable, kind, "cyt", timeIndex, time, "0", null, "vv", values, missing, 3));
+    }
+
+    static ApiException problem(int status, String slug) {
+        String body = "{\"type\":\"/api/problems/" + slug + "\",\"title\":\"" + slug + "\",\"status\":" + status
+                + ",\"detail\":\"detail of " + slug + "\"}";
+        return new ApiException(status, "HTTP " + status, null, body);
+    }
+
+    static ApiException validation(String code) {
+        String body = "{\"type\":\"/api/problems/validation-failed\",\"title\":\"The request failed validation\","
+                + "\"status\":400,\"errors\":[{\"field\":\"meshId\",\"code\":\"" + code + "\",\"message\":\"m\"}]}";
+        return new ApiException(400, "HTTP 400", null, body);
+    }
+
+    // ------------------------------------------------------------------ fakes
+
+    /** RPC, recording each call; answers fixed values. */
+    static final class FakeRpc implements SimulationDataV2Facade.Legacy {
+        final List<String> calls = new ArrayList<>();
+        final SimDataBlock block = new SimDataBlock(new cbit.vcell.simdata.PDEDataInfo(OWNER, "rpc", "x", 0, 0),
+                new double[]{42}, VariableType.VOLUME);
+
+        @Override
+        public DataIdentifier[] getDataIdentifiers(OutputContext oc, VCDataIdentifier id) {
+            calls.add("getDataIdentifiers");
+            return new DataIdentifier[0];
+        }
+
+        @Override
+        public double[] getDataSetTimes(VCDataIdentifier id) {
+            calls.add("getDataSetTimes");
+            return new double[]{9};
+        }
+
+        @Override
+        public AnnotatedFunction[] getFunctions(OutputContext oc, VCDataIdentifier id) {
+            calls.add("getFunctions");
+            return new AnnotatedFunction[0];
+        }
+
+        @Override
+        public boolean getParticleDataExists(VCDataIdentifier id) {
+            calls.add("getParticleDataExists");
+            return false;
+        }
+
+        @Override
+        public double[] getVtuTimes(VCDataIdentifier id) {
+            calls.add("getVtuTimes");
+            return new double[]{9};
+        }
+
+        @Override
+        public CartesianMesh getMesh(VCDataIdentifier id) {
+            calls.add("getMesh");
+            return null;
+        }
+
+        @Override
+        public SimDataBlock getSimDataBlock(OutputContext oc, VCDataIdentifier id, String variable, double time) {
+            calls.add("getSimDataBlock " + variable);
+            return block;
+        }
+
+        @Override
+        public ParticleDataBlock getParticleDataBlock(VCDataIdentifier id, double time) {
+            calls.add("getParticleDataBlock");
+            return null;
+        }
+    }
+
+    /** What one fake request answers: a body (Arrow bytes or a DTO), a 304, or an exception. */
+    record Reply(Object body, String eTag, ApiException error) {
+        static Reply ok(Object body, String eTag) {
+            return new Reply(body, eTag, null);
+        }
+
+        static Reply notModified(String eTag) {
+            return new Reply(null, eTag, null);
+        }
+
+        static Reply fail(ApiException e) {
+            return new Reply(null, null, e);
+        }
+    }
+
+    /** The v2 client: each request recorded as text, answered by the function for its endpoint. */
+    static final class FakeV2 implements SimulationDataClient {
+        final List<String> requests = new ArrayList<>();
+        final List<FieldValuesQuery> queries = new ArrayList<>();
+        Function<String, Reply> info = req -> Reply.ok(info(ResultsFormat.FINITE_VOLUME, TIMES, MeshKind.CARTESIAN), INFO_TAG);
+        Function<String, Reply> mesh = req -> Reply.fail(new ApiException(0, "no mesh answer set"));
+        Function<String, Reply> volume = req -> Reply.fail(new ApiException(0, "no volume answer set"));
+        Function<String, Reply> membrane = req -> Reply.fail(new ApiException(0, "no membrane answer set"));
+        Function<String, Reply> fieldValues = req -> Reply.fail(new ApiException(0, "no field answer set"));
+        Function<FieldValuesQuery, Reply> query = q -> Reply.fail(new ApiException(0, "no query answer set"));
+        Function<String, Reply> particles = req -> Reply.fail(new ApiException(0, "no particles answer set"));
+
+        @SuppressWarnings("unchecked")
+        private <T> Answer<T> answer(Reply r, Decoder<T> decoder) throws ApiException {
+            if (r.error() != null) {
+                throw r.error();
+            }
+            if (r.body() == null) {
+                return new Answer<>(null, r.eTag(), 0);
+            }
+            if (r.body() instanceof byte[] arrow) {
+                try {
+                    return new Answer<>(decoder.read(new ByteArrayInputStream(arrow)), r.eTag(), arrow.length);
+                } catch (IOException e) {
+                    throw new ApiException(0, "unreadable: " + e.getMessage());
+                }
+            }
+            return new Answer<>((T) r.body(), r.eTag(), 100);
+        }
+
+        @Override
+        public Answer<DatasetInfo> getDatasetInfo(String sim, int job, String ifNoneMatch) throws ApiException {
+            String req = "info " + sim + "/" + job + (ifNoneMatch == null ? "" : " If-None-Match=" + ifNoneMatch);
+            requests.add(req);
+            return answer(info.apply(req), null);
+        }
+
+        @Override
+        public Answer<Mesh> getMesh(String sim, int job, String meshId, String ifNoneMatch) throws ApiException {
+            String req = "mesh " + sim + "/" + job + "/" + meshId + (ifNoneMatch == null ? "" : " If-None-Match=" + ifNoneMatch);
+            requests.add(req);
+            return answer(mesh.apply(req), null);
+        }
+
+        @Override
+        public <T> Answer<T> getMeshVolumeElements(String sim, int job, String meshId, Decoder<T> arrow) throws ApiException {
+            String req = "volume-elements " + sim + "/" + job + "/" + meshId;
+            requests.add(req);
+            return answer(volume.apply(req), arrow);
+        }
+
+        @Override
+        public <T> Answer<T> getMeshMembraneElements(String sim, int job, String meshId, List<String> columns, Decoder<T> arrow)
+                throws ApiException {
+            String req = "membrane-elements " + sim + "/" + job + "/" + meshId + " columns=" + String.join(",", columns);
+            requests.add(req);
+            return answer(membrane.apply(req), arrow);
+        }
+
+        @Override
+        public <T> Answer<T> getFieldValues(String sim, int job, String variable, int timeIndex, String ifNoneMatch,
+                                            Decoder<T> arrow) throws ApiException {
+            String req = "field-values " + sim + "/" + job + " " + variable + "@" + timeIndex
+                    + (ifNoneMatch == null ? "" : " If-None-Match=" + ifNoneMatch);
+            requests.add(req);
+            return answer(fieldValues.apply(req), arrow);
+        }
+
+        @Override
+        public <T> Answer<T> queryFieldValues(String sim, int job, FieldValuesQuery q, Decoder<T> arrow) throws ApiException {
+            requests.add("query " + sim + "/" + job + " " + q.variable() + "@" + q.timeIndex());
+            queries.add(q);
+            return answer(query.apply(q), arrow);
+        }
+
+        @Override
+        public <T> Answer<T> getParticles(String sim, int job, int timeIndex, Decoder<T> arrow) throws ApiException {
+            String req = "particles " + sim + "/" + job + "@" + timeIndex;
+            requests.add(req);
+            return answer(particles.apply(req), arrow);
+        }
+    }
+
+    final FakeRpc rpc = new FakeRpc();
+    final FakeV2 v2 = new FakeV2();
+    final AtomicLong now = new AtomicLong(1_000_000);
+    boolean arrow = true;
+    boolean enabled = true;
+
+    SimulationDataV2Facade facade() {
+        return new SimulationDataV2Facade(rpc, v2, () -> arrow, () -> enabled, now::get);
+    }
+
+    static AnnotatedFunction outputFunction(String name, String expression) throws Exception {
+        return new AnnotatedFunction(name, new Expression(expression), new cbit.vcell.math.Variable.Domain("cyt"), name, null,
+                VariableType.VOLUME, AnnotatedFunction.FunctionCategory.OUTPUTFUNCTION);
+    }
+
+    // ------------------------------------------------------------------ dataset metadata
+
+    @Test
+    public void theMetadataOfAViewerOpeningADatasetIsOneRequest() throws Exception {
+        SimulationDataV2Facade f = facade();
+        DataIdentifier[] ids = f.getDataIdentifiers(null, ID);
+        assertEquals(VARIABLES.stream().map(DatasetVariable::name).toList(), Arrays.stream(ids).map(DataIdentifier::getName).toList());
+        assertArrayEquals(new double[]{0, 0.5, 1}, f.getDataSetTimes(ID));
+        assertEquals(List.of("fStored", "ppFn"), Arrays.stream(f.getFunctions(null, ID)).map(AnnotatedFunction::getName).toList());
+        assertTrue(f.getParticleDataExists(ID));
+        assertArrayEquals(new double[]{0, 0.5, 1}, f.getVtuTimes(ID));
+        assertEquals(List.of("info 123/2"), v2.requests, "one GET …/info for the five calls");
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    @Test
+    public void aLaterTimesReadRevalidatesWithTheETag() throws Exception {
+        SimulationDataV2Facade f = facade();
+        f.getDataSetTimes(ID);
+        now.addAndGet(SimulationDataV2Facade.INFO_FRESH_MILLIS);
+        v2.info = req -> Reply.notModified(INFO_TAG);
+        assertArrayEquals(new double[]{0, 0.5, 1}, f.getDataSetTimes(ID), "304: the cached times");
+        now.addAndGet(SimulationDataV2Facade.INFO_FRESH_MILLIS);
+        v2.info = req -> Reply.ok(info(ResultsFormat.FINITE_VOLUME, List.of(0.0, 0.5, 1.0, 1.5), MeshKind.CARTESIAN), "\"info-2\"");
+        assertArrayEquals(new double[]{0, 0.5, 1, 1.5}, f.getDataSetTimes(ID), "200: a live run's new time");
+        now.addAndGet(SimulationDataV2Facade.INFO_FRESH_MILLIS);
+        v2.info = req -> Reply.notModified("\"info-2\"");
+        f.getDataSetTimes(ID);
+        assertEquals(List.of("info 123/2", "info 123/2 If-None-Match=" + INFO_TAG, "info 123/2 If-None-Match=" + INFO_TAG,
+                "info 123/2 If-None-Match=\"info-2\""), v2.requests);
+    }
+
+    @Test
+    public void theOutputContextsFunctionsAreAppendedAsSimulationDataAppendsThem() throws Exception {
+        SimulationDataV2Facade f = facade();
+        AnnotatedFunction mine = outputFunction("mine", "C + 1");
+        OutputContext oc = new OutputContext(new AnnotatedFunction[]{mine});
+        DataIdentifier[] ids = f.getDataIdentifiers(oc, ID);
+        DataIdentifier last = ids[ids.length - 1];
+        assertEquals("mine", last.getName());
+        assertTrue(last.isFunction());
+        assertEquals(VariableType.VOLUME, last.getVariableType());
+        assertEquals("cyt", last.getDomain().getName());
+        AnnotatedFunction[] functions = f.getFunctions(oc, ID);
+        assertSame(mine, functions[functions.length - 1]);
+        assertEquals(3, functions.length);
+    }
+
+    @Test
+    public void aClashingOutputFunctionFailsD1AndEndsD3AsRpcDoes() throws Exception {
+        SimulationDataV2Facade f = facade();
+        AnnotatedFunction first = outputFunction("first", "C");
+        OutputContext variableClash = new OutputContext(new AnnotatedFunction[]{first, outputFunction("C", "2"),
+                outputFunction("after", "C")});
+        DataAccessException e = assertThrows(DataAccessException.class, () -> f.getDataIdentifiers(variableClash, ID));
+        assertEquals("Error adding function 'C', identifier exists with same name", e.getMessage());
+        assertEquals(List.of("fStored", "ppFn", "first"),
+                Arrays.stream(f.getFunctions(variableClash, ID)).map(AnnotatedFunction::getName).toList(),
+                "D3 answers the functions added before the refusal");
+        OutputContext functionClash = new OutputContext(new AnnotatedFunction[]{outputFunction("fStored", "C")});
+        assertEquals("Error adding function 'fStored', already defined",
+                assertThrows(DataAccessException.class, () -> f.getDataIdentifiers(functionClash, ID)).getMessage());
+        OutputContext twice = new OutputContext(new AnnotatedFunction[]{outputFunction("a", "C"), outputFunction("a", "C")});
+        assertEquals("Error adding function 'a', already defined",
+                assertThrows(DataAccessException.class, () -> f.getDataIdentifiers(twice, ID)).getMessage());
+        OutputContext self = new OutputContext(new AnnotatedFunction[]{outputFunction("s", "s + 1")});
+        assertTrue(assertThrows(DataAccessException.class, () -> f.getDataIdentifiers(self, ID)).getMessage()
+                .contains("cannot refer to self"));
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    // ------------------------------------------------------------------ mesh
+
+    private void serveMesh(CartesianMesh mesh, String meshVersion) {
+        Mesh dto = MeshMapper.toDto(mesh, "0", meshVersion);
+        v2.mesh = req -> Reply.ok(dto, MESH_TAG);
+        v2.volume = req -> {
+            try {
+                return Reply.ok(bytes(MeshMapper.volumeElementsToArrow(MeshMapper.volumeElementRegions(mesh), "0", meshVersion, 3)), null);
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        };
+        v2.membrane = req -> {
+            try {
+                return Reply.ok(bytes(MeshMapper.membraneElementsToArrow(MeshMapper.membraneTable(mesh, MeshMapper.MEMBRANE_COLUMNS),
+                        "0", meshVersion, 3)), null);
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        };
+    }
+
+    @Test
+    public void theMeshIsRebuiltFromItsThreeResourcesAndRevalidated() throws Exception {
+        CartesianMesh expected = mesh();
+        serveMesh(expected, "mv1");
+        SimulationDataV2Facade f = facade();
+        CartesianMesh mesh = f.getMesh(ID);
+        assertEquals(CartesianMeshFactory.describe(expected), CartesianMeshFactory.describe(mesh));
+        assertEquals(List.of("info 123/2", "mesh 123/2/0", "volume-elements 123/2/0",
+                "membrane-elements 123/2/0 columns=" + String.join(",", MeshMapper.MEMBRANE_COLUMNS)), v2.requests);
+        // a job change or a function edit opens a new context: one revalidation, no tables
+        v2.requests.clear();
+        v2.mesh = req -> Reply.notModified(MESH_TAG);
+        assertSame(mesh, f.getMesh(ID));
+        assertEquals(List.of("mesh 123/2/0 If-None-Match=" + MESH_TAG), v2.requests);
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    @Test
+    public void tablesOfAnotherMeshVersionAreRefusedNotStitched() throws Exception {
+        CartesianMesh m = mesh();
+        serveMesh(m, "mv1");
+        Mesh newer = MeshMapper.toDto(m, "0", "mv2");
+        v2.mesh = req -> Reply.ok(newer, MESH_TAG);
+        DataAccessException e = assertThrows(DataAccessException.class, () -> facade().getMesh(ID));
+        assertTrue(e.getMessage().contains("not of mesh"), e.getMessage());
+    }
+
+    @Test
+    public void aMovingBoundaryMeshIsItsStructureOnly() throws Exception {
+        v2.info = req -> Reply.ok(info(ResultsFormat.MOVING_BOUNDARY, TIMES, MeshKind.MOVING_BOUNDARY), INFO_TAG);
+        Mesh mb = new Mesh("0", MeshKind.MOVING_BOUNDARY, 2, List.of(12, 12, 1), List.of(0.0, 0.0, 0.0),
+                List.of(1.0, 1.0, 1.0), org.vcell.api.dto.data.ElementCenters.CELL_CENTERS, 144, 0, List.of(), List.of(),
+                null, "mv");
+        v2.mesh = req -> Reply.ok(mb, MESH_TAG);
+        CartesianMesh mesh = facade().getMesh(ID);
+        assertEquals(144, mesh.getNumVolumeElements());
+        assertEquals(List.of("info 123/2", "mesh 123/2/0"), v2.requests);
+    }
+
+    @Test
+    public void chomboMeshesAndResultsWithoutAMeshStayOnRpc() throws Exception {
+        for (ResultsFormat format : List.of(ResultsFormat.CHOMBO, ResultsFormat.NONSPATIAL, ResultsFormat.COMSOL)) {
+            FakeRpc r = new FakeRpc();
+            FakeV2 c = new FakeV2();
+            c.info = req -> Reply.ok(info(format, TIMES, format == ResultsFormat.CHOMBO ? MeshKind.CHOMBO : null), INFO_TAG);
+            new SimulationDataV2Facade(r, c, () -> true, () -> true, now::get).getMesh(ID);
+            assertEquals(List.of("getMesh"), r.calls, format.value());
+            assertEquals(List.of("info 123/2"), c.requests, format.value() + ": only the description, no mesh request");
+        }
+    }
+
+    @Test
+    public void aMeshTheServerDoesNotServeStaysOnRpc() throws Exception {
+        v2.mesh = req -> Reply.fail(validation(MeshMapper.UNSUPPORTED_MESH));
+        facade().getMesh(ID);
+        assertEquals(List.of("getMesh"), rpc.calls);
+        // negative control: another 400 is reported, not sent to RPC
+        FakeRpc r = new FakeRpc();
+        FakeV2 c = new FakeV2();
+        c.mesh = req -> Reply.fail(validation("unknown-name"));
+        assertThrows(DataAccessException.class, () -> new SimulationDataV2Facade(r, c, () -> true, () -> true, now::get).getMesh(ID));
+        assertEquals(List.of(), r.calls);
+    }
+
+    // ------------------------------------------------------------------ field values
+
+    @Test
+    public void aStoredVariableIsReadAtItsTimeIndexAndRevalidated() throws Exception {
+        BitSet missing = new BitSet();
+        missing.set(1);
+        byte[] arrowBytes = field("C", VariableKind.VOLUME, 1, 0.5, new double[]{1.5, 99, 3.5}, missing);
+        v2.fieldValues = req -> Reply.ok(arrowBytes, "\"fv-1\"");
+        SimulationDataV2Facade f = facade();
+        SimDataBlock block = f.getSimDataBlock(null, ID, "C", 0.5);
+        assertArrayEquals(new double[]{1.5, 0.0, 3.5}, block.getData(), "a missing value is finite volume's 0.0 (FM-5)");
+        assertEquals(VariableType.VOLUME, block.getVariableType());
+        assertEquals(ID.getID(), block.getPDEDataInfo().getSimID());
+        assertEquals(0.5, block.getPDEDataInfo().getSimTime());
+        block.getData()[0] = -7;   // the caller's array is its own
+        v2.fieldValues = req -> Reply.notModified("\"fv-1\"");
+        SimDataBlock again = f.getSimDataBlock(null, ID, "C", 0.5);
+        assertArrayEquals(new double[]{1.5, 0.0, 3.5}, again.getData(), "a 304 answers from the cache, unchanged");
+        assertNotSame(again.getData(), f.getSimDataBlock(null, ID, "C", 0.5).getData());
+        assertEquals(List.of("info 123/2", "field-values 123/2 C@1", "field-values 123/2 C@1 If-None-Match=\"fv-1\"",
+                "field-values 123/2 C@1 If-None-Match=\"fv-1\""), v2.requests);
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    @Test
+    public void aStoredFunctionIsTheGetAndChomboFillsNaN() throws Exception {
+        v2.info = req -> Reply.ok(info(ResultsFormat.CHOMBO, TIMES, MeshKind.CHOMBO), INFO_TAG);
+        BitSet missing = new BitSet();
+        missing.set(0);
+        v2.fieldValues = req -> {
+            try {
+                return Reply.ok(field("fStored", VariableKind.VOLUME, 0, 0.0, new double[]{5, 6}, missing), "\"t\"");
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        };
+        SimDataBlock block = facade().getSimDataBlock(new OutputContext(new AnnotatedFunction[]{outputFunction("other", "C")}),
+                ID, "fStored", 0.0);
+        assertTrue(Double.isNaN(block.getData()[0]), "Chombo's missing values are NaN, as RPC's sentinel (FM-8)");
+        assertEquals(6, block.getData()[1]);
+        assertEquals(List.of("info 123/2", "field-values 123/2 fStored@0"), v2.requests, "a stored function is #7, not #8");
+        assertEquals(List.of(), v2.queries);
+    }
+
+    @Test
+    public void anOutputFunctionIsTheQueryWithOnlyTheFunctionsItUses() throws Exception {
+        AnnotatedFunction a = outputFunction("a", "C + 1");
+        AnnotatedFunction b = outputFunction("b", "a * 2");
+        AnnotatedFunction asked = outputFunction("asked", "b + fStored");
+        AnnotatedFunction unrelated = outputFunction("unrelated", "vcField('fd', 'v', 0.0, 'Volume')");
+        AnnotatedFunction alsoUnrelated = outputFunction("alsoUnrelated", "a + 2");
+        OutputContext oc = new OutputContext(new AnnotatedFunction[]{unrelated, a, alsoUnrelated, b, asked});
+        v2.query = q -> {
+            try {
+                return Reply.ok(field("asked", VariableKind.VOLUME, 2, 1.0, new double[]{8, 9}, null), null);
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        };
+        SimulationDataV2Facade f = facade();
+        SimDataBlock block = f.getSimDataBlock(oc, ID, "asked", 1.0);
+        assertArrayEquals(new double[]{8, 9}, block.getData());
+        FieldValuesQuery q = v2.queries.get(0);
+        assertEquals("asked", q.variable());
+        assertEquals(2, q.timeIndex());
+        assertNull(q.subdomain());
+        assertEquals(List.of("a", "b", "asked"), q.functions().stream().map(FunctionDefinition::name).toList(),
+                "the function and what it uses, in the OutputContext's order; not the unrelated ones");
+        assertEquals("cyt", q.functions().get(2).domain());
+        assertEquals(VariableKind.VOLUME, q.functions().get(2).kind());
+        // #8 has no ETag: not cached, a repeat is another query
+        f.getSimDataBlock(oc, ID, "asked", 1.0);
+        assertEquals(2, v2.queries.size());
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    @Test
+    public void dependenciesFollowChainsAndCycles() throws Exception {
+        AnnotatedFunction x = outputFunction("x", "y + 1");
+        AnnotatedFunction y = outputFunction("y", "x + 1");
+        AnnotatedFunction z = outputFunction("z", "C");
+        OutputContext oc = new OutputContext(new AnnotatedFunction[]{z, y, x});
+        assertEquals(List.of("y", "x"), SimulationDataV2Facade.dependencies(x, oc).stream().map(AnnotatedFunction::getName).toList());
+        assertEquals(List.of("z"), SimulationDataV2Facade.dependencies(z, oc).stream().map(AnnotatedFunction::getName).toList());
+    }
+
+    @Test
+    public void variablesWithoutFieldValuesHereStayOnRpc() throws Exception {
+        SimulationDataV2Facade f = facade();
+        for (String v : List.of("projectionZ", "contourV", "ppFn")) {
+            assertSame(rpc.block, f.getSimDataBlock(null, ID, v, 0.5), v);
+        }
+        assertEquals(List.of("getSimDataBlock projectionZ", "getSimDataBlock contourV", "getSimDataBlock ppFn"), rpc.calls);
+        assertEquals(List.of("info 123/2"), v2.requests);
+    }
+
+    @Test
+    public void anOutputFunctionNamedLikeAStoredOneIsRefusedAsRpcRefusesIt() throws Exception {
+        OutputContext oc = new OutputContext(new AnnotatedFunction[]{outputFunction("C", "2")});
+        assertEquals("Error adding function 'C', identifier exists with same name",
+                assertThrows(DataAccessException.class, () -> facade().getSimDataBlock(oc, ID, "C", 0.5)).getMessage());
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    @Test
+    public void aTimeNotInTheDescriptionRevalidatesItOnceThenFailsAsRpc() throws Exception {
+        SimulationDataV2Facade f = facade();
+        v2.info = req -> req.contains("If-None-Match") ? Reply.notModified(INFO_TAG)
+                : Reply.ok(info(ResultsFormat.FINITE_VOLUME, TIMES, MeshKind.CARTESIAN), INFO_TAG);
+        DataAccessException e = assertThrows(DataAccessException.class, () -> f.getSimDataBlock(null, ID, "C", 0.25));
+        assertEquals("data at time=0.25 not found", e.getMessage());
+        assertEquals(List.of("info 123/2", "info 123/2 If-None-Match=" + INFO_TAG), v2.requests);
+        // a live run saved it meanwhile: the revalidation brings it
+        v2.requests.clear();
+        v2.info = req -> Reply.ok(info(ResultsFormat.FINITE_VOLUME, List.of(0.0, 0.5, 1.0, 1.25), MeshKind.CARTESIAN), "\"i2\"");
+        v2.fieldValues = req -> {
+            try {
+                return Reply.ok(field("C", VariableKind.VOLUME, 3, 1.25, new double[]{1}, null), "\"f\"");
+            } catch (IOException ex) {
+                throw new RuntimeException(ex);
+            }
+        };
+        assertArrayEquals(new double[]{1}, f.getSimDataBlock(null, ID, "C", 1.25).getData());
+        assertEquals(List.of("info 123/2 If-None-Match=" + INFO_TAG, "field-values 123/2 C@3"), v2.requests);
+        // times are matched exactly: 0.5000000001 is not 0.5
+        assertThrows(DataAccessException.class, () -> f.getSimDataBlock(null, ID, "C", 0.5000000001));
+    }
+
+    @Test
+    public void anAnswerOfAnotherTimeRereadsTheDescription() throws Exception {
+        // the simulation was re-run with other times: index 1 is now t=0.75
+        v2.fieldValues = req -> {
+            try {
+                return req.endsWith("@1") ? Reply.ok(field("C", VariableKind.VOLUME, 1, 0.75, new double[]{1}, null), "\"a\"")
+                        : Reply.ok(field("C", VariableKind.VOLUME, 2, 0.5, new double[]{2}, null), "\"b\"");
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        };
+        SimulationDataV2Facade f = facade();
+        f.getDataSetTimes(ID);
+        v2.info = req -> Reply.ok(info(ResultsFormat.FINITE_VOLUME, List.of(0.0, 0.75, 0.5), MeshKind.CARTESIAN), "\"i2\"");
+        assertArrayEquals(new double[]{2}, f.getSimDataBlock(null, ID, "C", 0.5).getData());
+        assertEquals(List.of("info 123/2", "field-values 123/2 C@1", "info 123/2 If-None-Match=" + INFO_TAG,
+                "field-values 123/2 C@2"), v2.requests);
+    }
+
+    @Test
+    public void theFieldCacheKeepsItsBudget() throws Exception {
+        // fields of 900,000 values (7.2 MB): four fit in 32 MB, a fifth evicts the least recently used
+        int n = 900_000;
+        List<Double> times = List.of(0.0, 0.5, 1.0, 1.5, 2.0);
+        v2.fieldValues = req -> {
+            try {
+                int ti = Integer.parseInt(req.replaceAll(".*@(\\d+).*", "$1"));
+                return req.contains("If-None-Match") ? Reply.notModified("\"f" + ti + "\"")
+                        : Reply.ok(field("C", VariableKind.VOLUME, ti, times.get(ti), new double[n], null), "\"f" + ti + "\"");
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        };
+        v2.info = req -> Reply.ok(info(ResultsFormat.FINITE_VOLUME, times, MeshKind.CARTESIAN), INFO_TAG);
+        SimulationDataV2Facade f = facade();
+        for (double t : new double[]{0.0, 0.5, 1.0, 1.5}) {
+            f.getSimDataBlock(null, ID, "C", t);
+        }
+        assertEquals(4 * (8L * n + 128), f.fieldCacheBytes(), "four fields kept");
+        f.getSimDataBlock(null, ID, "C", 0.0);    // a hit: 0.0 is now the most recently used
+        f.getSimDataBlock(null, ID, "C", 2.0);    // the fifth: 0.5 is evicted
+        assertEquals(4 * (8L * n + 128), f.fieldCacheBytes());
+        v2.requests.clear();
+        f.getSimDataBlock(null, ID, "C", 0.5);
+        f.getSimDataBlock(null, ID, "C", 0.0);
+        assertEquals(List.of("field-values 123/2 C@1", "field-values 123/2 C@0 If-None-Match=\"f0\""), v2.requests,
+                "0.5 was evicted, 0.0 kept");
+        assertTrue(f.fieldCacheBytes() <= SimulationDataV2Facade.FIELD_CACHE_BYTES);
+    }
+
+    @Test
+    public void aFieldOverAQuarterOfTheBudgetIsNotCached() throws Exception {
+        int n = (int) (SimulationDataV2Facade.FIELD_CACHE_BYTES / 4 / 8) + 1;
+        v2.fieldValues = req -> {
+            try {
+                return Reply.ok(field("C", VariableKind.VOLUME, 0, 0.0, new double[n], null), "\"big\"");
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        };
+        SimulationDataV2Facade f = facade();
+        f.getSimDataBlock(null, ID, "C", 0.0);
+        f.getSimDataBlock(null, ID, "C", 0.0);
+        assertEquals(List.of("info 123/2", "field-values 123/2 C@0", "field-values 123/2 C@0"), v2.requests,
+                "no If-None-Match: nothing was kept");
+        assertEquals(0, f.fieldCacheBytes());
+    }
+
+    // ------------------------------------------------------------------ particles
+
+    @Test
+    public void particlesAreReadAtTheTimesIndex() throws Exception {
+        Map<String, List<Coordinate>> positions = new LinkedHashMap<>();
+        positions.put("A", List.of(new Coordinate(1, 2, 3), new Coordinate(4, 5, 6)));
+        positions.put("B", List.of(new Coordinate(7, 8, 9)));
+        ParticleDataBlock expected = new ParticleDataBlock(OWNER, ID.getID(), 1.0, 0L, positions);
+        v2.particles = req -> {
+            try {
+                return Reply.ok(bytes(ParticlesMapper.toArrow(ParticlesMapper.ParticleTable.of(expected), 2, 1.0, null, 2)), null);
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        };
+        ParticleDataBlock block = facade().getParticleDataBlock(ID, 1.0);
+        assertEquals(java.util.Set.of("A", "B"), block.getSpecies());
+        assertEquals(expected.getCoordinates("A").toString(), block.getCoordinates("A").toString());
+        assertEquals(expected.getCoordinates("B").toString(), block.getCoordinates("B").toString());
+        assertEquals(List.of("info 123/2", "particles 123/2@2"), v2.requests);
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    // ------------------------------------------------------------------ failures: reported, never over RPC (D-25)
+
+    @Test
+    public void aNotFoundIsFinal() throws Exception {
+        v2.info = req -> Reply.fail(problem(404, "not-found"));
+        assertInstanceOf(ObjectNotFoundException.class, assertThrows(DataAccessException.class, () -> facade().getDataSetTimes(ID)));
+        assertEquals(List.of("info 123/2"), v2.requests);
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    @Test
+    public void noResultsIsTheDataAccessExceptionForMissingData() throws Exception {
+        v2.info = req -> Reply.fail(problem(404, "no-results"));
+        DataAccessException e = assertThrows(DataAccessException.class, () -> facade().getDataIdentifiers(null, ID));
+        assertFalse(e instanceof ObjectNotFoundException, "no-results is not not-found (DM §5.1)");
+        assertTrue(e.getMessage().contains("detail of no-results"), e.getMessage());
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    @Test
+    public void everyOtherFailureIsReportedOnceAndNeverRepeatedOverRpc() throws Exception {
+        List<ApiException> failures = List.of(problem(500, "internal-error"), problem(503, "service-unavailable"),
+                problem(401, "not-authenticated"), problem(400, "validation-failed"), new ApiException(new IOException("reset")),
+                new ApiException(502, "HTTP 502", null, "<html>bad gateway</html>"));
+        for (ApiException failure : failures) {
+            for (String call : List.of("info", "field", "query", "mesh", "particles")) {
+                FakeRpc r = new FakeRpc();
+                FakeV2 c = new FakeV2();
+                switch (call) {
+                    case "info" -> c.info = req -> Reply.fail(failure);
+                    case "field" -> c.fieldValues = req -> Reply.fail(failure);
+                    case "query" -> c.query = q -> Reply.fail(failure);
+                    case "mesh" -> c.mesh = req -> Reply.fail(failure);
+                    default -> c.particles = req -> Reply.fail(failure);
+                }
+                SimulationDataV2Facade f = new SimulationDataV2Facade(r, c, () -> true, () -> true, now::get);
+                OutputContext oc = new OutputContext(new AnnotatedFunction[]{outputFunction("mine", "C")});
+                String what = call + " " + failure.getCode();
+                DataAccessException e = assertThrows(DataAccessException.class, () -> {
+                    switch (call) {
+                        case "info", "field" -> f.getSimDataBlock(null, ID, "C", 0.5);
+                        case "query" -> f.getSimDataBlock(oc, ID, "mine", 0.5);
+                        case "mesh" -> f.getMesh(ID);
+                        default -> f.getParticleDataBlock(ID, 0.5);
+                    }
+                }, what);
+                assertFalse(e instanceof ObjectNotFoundException, what);
+                assertEquals(List.of(), r.calls, what + ": no RPC");
+                assertEquals(call.equals("info") ? 1 : 2, c.requests.size(), what + ": one request, not retried " + c.requests);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Arrow missing
+
+    @Test
+    public void withoutArrowEveryBulkReadFailsWithOneClearMessage() throws Exception {
+        arrow = false;
+        serveMesh(mesh(), "mv1");
+        SimulationDataV2Facade f = facade();
+        OutputContext oc = new OutputContext(new AnnotatedFunction[]{outputFunction("mine", "C")});
+        for (org.junit.jupiter.api.function.Executable read : List.<org.junit.jupiter.api.function.Executable>of(
+                () -> f.getMesh(ID), () -> f.getSimDataBlock(null, ID, "C", 0.5), () -> f.getSimDataBlock(oc, ID, "mine", 0.5),
+                () -> f.getParticleDataBlock(ID, 0.5))) {
+            DataAccessException e = assertThrows(DataAccessException.class, read);
+            assertEquals(SimulationDataV2Facade.ARROW_MISSING, e.getMessage());
+            assertTrue(e.getMessage().contains("--add-opens=java.base/java.nio=ALL-UNNAMED"));
+        }
+        assertEquals(List.of("info 123/2"), v2.requests, "no bulk request is sent");
+        assertEquals(List.of(), rpc.calls, "no RPC");
+        // the metadata needs no Arrow
+        assertArrayEquals(new double[]{0, 0.5, 1}, f.getDataSetTimes(ID));
+    }
+
+    // ------------------------------------------------------------------ what stays on RPC
+
+    @Test
+    public void otherIdentifiersStayOnRpc() throws Exception {
+        SimulationDataV2Facade f = facade();
+        VCDataIdentifier fieldData = new ExternalDataIdentifier(new KeyValue("77"), OWNER, "fd");
+        f.getDataIdentifiers(null, fieldData);
+        f.getDataSetTimes(fieldData);
+        f.getMesh(fieldData);
+        f.getSimDataBlock(null, fieldData, "v", 0);
+        assertEquals(List.of("getDataIdentifiers", "getDataSetTimes", "getMesh", "getSimDataBlock v"), rpc.calls);
+        assertEquals(List.of(), v2.requests);
+    }
+
+    @Test
+    public void theMeasurementSwitchOffSendsEveryMethodToRpc() throws Exception {
+        enabled = false;
+        SimulationDataV2Facade f = facade();
+        f.getDataIdentifiers(null, ID);
+        f.getDataSetTimes(ID);
+        f.getFunctions(null, ID);
+        f.getParticleDataExists(ID);
+        f.getVtuTimes(ID);
+        f.getMesh(ID);
+        f.getSimDataBlock(null, ID, "C", 0.5);
+        f.getParticleDataBlock(ID, 0.5);
+        assertEquals(8, rpc.calls.size());
+        assertEquals(List.of(), v2.requests);
+        // and on again: v2, read on each call
+        enabled = true;
+        f.getDataSetTimes(ID);
+        assertEquals(List.of("info 123/2"), v2.requests);
+    }
+}
