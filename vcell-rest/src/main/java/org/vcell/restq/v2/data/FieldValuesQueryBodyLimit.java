@@ -43,13 +43,28 @@ public class FieldValuesQueryBodyLimit {
     @ConfigProperty(name = DatasetInfoResource.ANONYMOUS_SETTING, defaultValue = "true")
     boolean anonymousReads;
 
+    /**
+     * Whether {@code path} is the query endpoint's, in any form routing may match it in (#2422 re-review): matrix
+     * parameters on any segment ({@code …/query;x=1}) and trailing slashes are dropped before comparing, so a variant the
+     * router sends to the endpoint is never let past this filter.
+     */
+    static boolean isQueryPath(String path) {
+        if (path == null) {
+            return false;
+        }
+        String normalized = path.replaceAll(";[^/]*", "");
+        while (normalized.endsWith("/") && normalized.length() > 1) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        return normalized.endsWith(SUFFIX) && normalized.contains("/data/simulations/");
+    }
+
     @ServerRequestFilter(preMatching = true)
     public Response limit(ContainerRequestContext request) {
         if (!HttpMethod.POST.equals(request.getMethod())) {
             return null;
         }
-        String path = request.getUriInfo().getPath();
-        if (path == null || !path.endsWith(SUFFIX) || !path.contains("/data/simulations/")) {
+        if (!isQueryPath(request.getUriInfo().getPath())) {
             return null;
         }
         // without a token, from the identity alone: whether a login is linked to a VCell account needs the database,

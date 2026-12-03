@@ -685,6 +685,41 @@ public class FieldValuesQueryResourceTest {
         assertEquals(0, storage.touched.get(), "refused before storage");
     }
 
+    /**
+     * #2422 re-review: the path forms the router may send to the endpoint. For a trailing slash and a matrix parameter,
+     * whatever a small valid body gets (200 when the router serves the variant), an over-limit {@code Content-Length}
+     * is refused before the body is read (400 at once, not a read that times out) whenever the variant is served.
+     * Negative control: {@code isQueryPath} without normalization does not match these forms (so the filter would let a
+     * served variant past).
+     */
+    @Test
+    public void theBodyLimitsHoldForEveryPathFormTheEndpointServes() throws Exception {
+        KeyValue sim = simulation(DatasetInfoResourceTest.Reach.OTHER_PUBLIC);
+        String body = objectMapper.writeValueAsString(query1("g", "C_cyt * 2"));
+        int served = 0;
+        for (String path : List.of(query(sim, 0) + "/", query(sim, 0) + ";x=1", query(sim, 0))) {
+            int status = given().contentType(JSON).accept(JSON).body(body).post(path).statusCode();
+            System.out.println("step 7 re-review: POST " + path.substring(path.lastIndexOf("/field-values")) + " -> " + status);
+            String over = rawStatus("POST " + path + " HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
+                    + "Content-Length: " + (ClientFunctions.MAX_BODY_BYTES + 1) + "\r\n\r\n");
+            if (status == 200) {
+                served++;
+                assertTrue(over.startsWith("HTTP/1.1 400"), path + " is served, so its body limit holds before reading: " + over);
+            } else {
+                assertNotEquals("timeout", over, path + " is not served, and is not read either");
+            }
+        }
+        assertTrue(served >= 1, "the plain path is served");
+        assertTrue(FieldValuesQueryBodyLimit.isQueryPath("/api/v2/data/simulations/1/jobs/0/field-values/query/"));
+        assertTrue(FieldValuesQueryBodyLimit.isQueryPath("/api/v2/data/simulations/1/jobs/0/field-values/query;x=1"));
+        assertTrue(FieldValuesQueryBodyLimit.isQueryPath("/api/v2/data/simulations/1/jobs/0;j=2/field-values;a=b/query;x=1/"));
+        assertTrue(!FieldValuesQueryBodyLimit.isQueryPath("/api/v2/data/simulations/1/jobs/0/field-values"));
+        // the control: the comparison this filter made before normalizing
+        java.util.function.Predicate<String> before = p -> p.endsWith(FieldValuesQueryBodyLimit.SUFFIX) && p.contains("/data/simulations/");
+        assertTrue(!before.test("/api/v2/data/simulations/1/jobs/0/field-values/query/")
+                && !before.test("/api/v2/data/simulations/1/jobs/0/field-values/query;x=1"));
+    }
+
     /** The status line the server answers to {@code head} sent alone on a socket within 3 s, or "timeout". */
     String rawStatus(String head) throws Exception {
         try (java.net.Socket socket = new java.net.Socket("localhost", testPort)) {
