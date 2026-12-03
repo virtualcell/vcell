@@ -10,6 +10,13 @@
 
 package cbit.vcell.client.desktop;
 
+import javax.swing.SwingWorker;
+import cbit.vcell.mathmodel.MathModel;
+import org.vcell.util.document.PublicationInfo;
+import org.vcell.util.document.KeyValue;
+import cbit.vcell.clientdb.DocumentManager;
+import cbit.vcell.client.DocumentWindowManager;
+import cbit.vcell.client.laf.VCellColors;
 import cbit.util.xml.XmlUtil;
 import cbit.vcell.biomodel.BioModel;
 import cbit.vcell.biomodel.meta.VCMetaData;
@@ -96,6 +103,8 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
     private JMenu ivjServerMenu = null;
     private JCheckBoxMenuItem ivjStatusbarMenuItem = null;
     private JPanel ivjStatusBarPane = null;
+    private JLabel ownerLabel = null; // in the status bar's middle: whose model this is, when it is someone else's
+    private static final javax.swing.Icon OWNER_ICON = VCellIcons.makeIcon("/icons/aUser.png");
     private long usedMemoryBytes = 0, totalMemoryBytes = 0;
     private boolean showMemoryAmounts = false; // while the pointer is over the memory bar
     //--------------------------------------
@@ -1255,10 +1264,18 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 gbc = new GridBagConstraints();
                 gbc.gridx = gridx;
                 gbc.gridy = 0;
-                gbc.weightx = 1;
-                gbc.fill = GridBagConstraints.HORIZONTAL;
                 gbc.insets = new Insets(4, 4, 4, 4);
                 this.ivjStatusBarPane.add(this.getWarningBar(), gbc);
+
+                // the spare width, with the owner centered in it
+                gridx++;
+                gbc = new GridBagConstraints();
+                gbc.gridx = gridx;
+                gbc.gridy = 0;
+                gbc.weightx = 1;
+                gbc.anchor = GridBagConstraints.CENTER;
+                gbc.insets = new Insets(4, 4, 4, 4);
+                this.ivjStatusBarPane.add(this.getOwnerLabel(), gbc);
 
                 gridx++;
                 gbc = new GridBagConstraints();
@@ -1275,6 +1292,114 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
         }
         return this.ivjStatusBarPane;
     }
+
+    // Whose model this is, in the status bar's middle, while it is someone else's
+    private JLabel getOwnerLabel() {
+        if (null != this.ownerLabel) return this.ownerLabel;
+        this.ownerLabel = new JLabel();
+        this.ownerLabel.setName("StatusBarOwner");
+        // never hidden, only empty: it holds the bar's spare width, which keeps the connection at the left and the
+        // memory at the right (a hidden one would leave the bar's cells centered)
+        return this.ownerLabel;
+    }
+
+    /**
+     * Shows whose model this is, in the middle of the status bar, with the bar tinted, while it is someone else's (or
+     * while not signed in, anyone's saved model); nothing for the user's own, or one not yet saved. Called when the
+     * window's document or the connection changes.
+     */
+    public void showOwnership() {
+        DocumentWindowManager manager = this.getWindowManager();
+        VCDocument document = null == manager ? null : manager.getVCDocument();
+        User owner = null == document || null == document.getVersion() ? null : document.getVersion().getOwner();
+        User user = null == manager ? null : manager.getUser();
+        boolean someoneElses = null != owner && (null == user || !owner.compareEqual(user));
+        String ownerText = someoneElses ? "Owned by " + owner.getName() : "";
+        String ownerTip = someoneElses ? "This model is " + owner.getName() + "'s: saving it makes a copy of your own" : null;
+        this.getOwnerLabel().setText(ownerText);
+        this.getOwnerLabel().setToolTipText(ownerTip);
+        this.getOwnerLabel().setIcon(someoneElses ? OWNER_ICON : null);
+        this.getStatusBarPane().setBackground(someoneElses ? VCellColors.getOthersModelBackground() : null); // null: the theme's
+        this.getStatusBarPane().repaint();
+        this.tintTitleBar(someoneElses);
+        if (someoneElses) this.showPublicationLater(document, ownerText, ownerTip);
+    }
+
+    private static final String FULL_WINDOW_CONTENT = "apple.awt.fullWindowContent";
+    private static final String TRANSPARENT_TITLE_BAR = "apple.awt.transparentTitleBar";
+    private static final int DEFAULT_TITLE_BAR_HEIGHT = 28; // macOS's, in points, when the window can't say yet
+    private int titleBarHeight = DEFAULT_TITLE_BAR_HEIGHT;
+
+    /**
+     * On macOS, gives the title bar the status bar's tint too, while the model is someone else's: the window's content
+     * goes up under a see-through title bar, and a strip of the tint as tall as the bar (the root pane's top border)
+     * shows through it, the rest of the content below as before. Elsewhere the system draws the title bar.
+     */
+    private void tintTitleBar(boolean tinted) {
+        if (!OperatingSystemInfo.getInstance().isMac()) return;
+        JRootPane rootPane = this.getRootPane();
+        if (tinted == Boolean.TRUE.equals(rootPane.getClientProperty(FULL_WINDOW_CONTENT))) return;
+        if (tinted) this.titleBarHeight = this.measureTitleBar(); // before the content goes up under it
+        rootPane.putClientProperty(FULL_WINDOW_CONTENT, tinted);
+        rootPane.putClientProperty(TRANSPARENT_TITLE_BAR, tinted);
+        rootPane.setBorder(tinted ? BorderFactory.createMatteBorder(this.titleBarHeight, 0, 0, 0, VCellColors.getOthersModelBackground()) : null);
+        rootPane.revalidate();
+        rootPane.repaint();
+    }
+
+    // the title bar's height: the window's top inset, while its content is below the bar; the default before it shows
+    private int measureTitleBar() {
+        int top = this.isDisplayable() ? this.getInsets().top : 0;
+        return top > 0 ? top : DEFAULT_TITLE_BAR_HEIGHT;
+    }
+
+    /**
+     * Adds the model's publication (title and year) to its owner, if it has one: published, or curated for publishing.
+     * The listing that holds it is looked up away from the event thread, since a lookup it misses reloads the whole
+     * listing; nothing changes if the window shows another model by then.
+     */
+    private void showPublicationLater(VCDocument document, String ownerText, String ownerTip) {
+        DocumentManager documentManager = this.getWindowManager().getRequestManager().getDocumentManager();
+        KeyValue versionKey = document.getVersion().getVersionKey();
+        if (null == documentManager || null == versionKey) return;
+        new SwingWorker<PublicationInfo, Void>() {
+            @Override
+            protected PublicationInfo doInBackground() throws Exception {
+                PublicationInfo[] publications = null;
+                if (document instanceof BioModel) publications = documentManager.getBioModelInfo(versionKey).getPublicationInfos();
+                if (document instanceof MathModel) publications = documentManager.getMathModelInfo(versionKey).getPublicationInfos();
+                return null == publications || 0 == publications.length ? null : publications[0];
+            }
+
+            @Override
+            protected void done() {
+                if (document != DocumentWindow.this.getWindowManager().getVCDocument()) return; // another model by now
+                PublicationInfo publication;
+                try {
+                    publication = this.get();
+                } catch (Exception e) {
+                    org.apache.logging.log4j.LogManager.getLogger(DocumentWindow.class).debug("Could not look up the publication of {}", document.getName(), e);
+                    return;
+                }
+                if (null == publication) return;
+                DocumentWindow.this.getOwnerLabel().setText(ownerText + "  \u00B7  " + DocumentWindow.publicationText(publication));
+                String citation = null == publication.getCitation() || publication.getCitation().isBlank() ? "" : "<br>" + publication.getCitation().strip();
+                DocumentWindow.this.getOwnerLabel().setToolTipText("<html>" + ownerTip + "<br><br>Published in: " + publication.getTitle() + citation + "</html>");
+            }
+        }.execute();
+    }
+
+    // A publication's title, shortened if long, and its year: "Systems-level analysis of… (2019)"
+    static String publicationText(PublicationInfo publication) {
+        String title = null == publication.getTitle() || publication.getTitle().isBlank() ? "Untitled publication" : publication.getTitle().strip();
+        if (title.length() > PUBLICATION_TITLE_LENGTH) title = title.substring(0, PUBLICATION_TITLE_LENGTH).strip() + "\u2026";
+        if (null == publication.getPubDate()) return title;
+        java.util.Calendar date = java.util.Calendar.getInstance();
+        date.setTime(publication.getPubDate());
+        return title + " (" + date.get(java.util.Calendar.YEAR) + ")";
+    }
+
+    private static final int PUBLICATION_TITLE_LENGTH = 60; // characters of a publication's title the status bar shows
 
     public JLabel getWarningBar() {
         if (this.warningText == null) {
@@ -1809,6 +1934,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
      * Creation date: (5/10/2004 4:32:17 PM)
      */
     public void updateConnectionStatus(ConnectionStatus connStatus) {
+        this.showOwnership(); // the user may have changed: signed in, or out
 
         // other updates
         String status = "";
