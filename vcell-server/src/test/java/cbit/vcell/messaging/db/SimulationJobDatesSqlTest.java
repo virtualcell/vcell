@@ -1,5 +1,6 @@
 package cbit.vcell.messaging.db;
 
+import cbit.vcell.modeldb.VersionTable;
 import cbit.vcell.server.SimulationExecutionStatusPersistent;
 import cbit.vcell.server.SimulationJobStatusPersistent;
 import cbit.vcell.server.SimulationJobStatusPersistent.SchedulerStatus;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -26,10 +28,12 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Date;
+import java.util.TimeZone;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -44,9 +48,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * formatted, so Oracle stores what it stored before. Dates are cut to whole seconds, as the literal cut them. The
  * status message carries a {@code ?} to show that a question mark inside a quoted literal is not a placeholder.
  *
+ * <p>{@link #oracleInProdZone} and {@link #postgresInProdZone} run in prod's zone, America/New_York, with a date in
+ * daylight saving time and one outside it: on Oracle the bound date stores the same wall-clock text as the old
+ * {@code formatDateToOracle} literal written from the same {@code Date}; on PostgreSQL it keeps the time of day.
+ *
  * <p>Runs the real {@code vc_simulationjob} DDL on Oracle and PostgreSQL. Tagged Oracle_IT (regression group).
  */
 @Tag("Oracle_IT")
+@ResourceLock("jvmDefaultTimeZone") // reads, and in the prod-zone checks sets, the JVM's default zone
 public class SimulationJobDatesSqlTest {
 
 	private static final String ORACLE_IMAGE = "gvenzl/oracle-free:23-slim-faststart";
@@ -59,7 +68,7 @@ public class SimulationJobDatesSqlTest {
 	private static PostgreSQLContainer<?> postgres;
 
 	@BeforeAll
-	public static void startDatabases() {
+	public static void startDatabases() throws Exception {
 		Assumptions.assumeTrue(DockerClientFactory.instance().isDockerAvailable(), "needs Docker");
 		oracle = new GenericContainer<>(ORACLE_IMAGE)
 				.withExposedPorts(1521)
@@ -70,6 +79,19 @@ public class SimulationJobDatesSqlTest {
 		postgres = new PostgreSQLContainer<>(POSTGRES_IMAGE)
 				.withUsername("vcell").withPassword(PASSWORD).withDatabaseName("vcelltest");
 		postgres.start();
+		// the tables once per database: Oracle commits DDL, so a test cannot roll it back
+		for (DatabaseSyntax syntax : DatabaseSyntax.values()) {
+			try (Connection con = connect(syntax); Statement stmt = con.createStatement()) {
+				stmt.executeUpdate("CREATE TABLE vc_simulation (id " + (syntax == DatabaseSyntax.ORACLE ? "NUMBER" : "NUMERIC") + " PRIMARY KEY)");
+				stmt.executeUpdate(SimulationJobTable.table.getCreateSQL(syntax));
+			}
+		}
+	}
+
+	private static Connection connect(DatabaseSyntax syntax) throws Exception {
+		return syntax == DatabaseSyntax.ORACLE
+				? DriverManager.getConnection("jdbc:oracle:thin:@//" + oracle.getHost() + ":" + oracle.getMappedPort(1521) + "/FREEPDB1", "system", PASSWORD)
+				: DriverManager.getConnection(postgres.getJdbcUrl(), "vcell", PASSWORD);
 	}
 
 	@AfterAll
@@ -80,25 +102,95 @@ public class SimulationJobDatesSqlTest {
 
 	@Test
 	public void oracle() throws Exception {
-		try (Connection con = DriverManager.getConnection(
-				"jdbc:oracle:thin:@//" + oracle.getHost() + ":" + oracle.getMappedPort(1521) + "/FREEPDB1", "system", PASSWORD)) {
+		try (Connection con = connect(DatabaseSyntax.ORACLE)) {
 			check(con, DatabaseSyntax.ORACLE);
 		}
 	}
 
 	@Test
 	public void postgres() throws Exception {
-		try (Connection con = DriverManager.getConnection(postgres.getJdbcUrl(), "vcell", PASSWORD)) {
+		try (Connection con = connect(DatabaseSyntax.POSTGRES)) {
 			check(con, DatabaseSyntax.POSTGRES);
+		}
+	}
+
+	@Test
+	public void oracleInProdZone() throws Exception {
+		inProdZone(DatabaseSyntax.ORACLE);
+	}
+
+	@Test
+	public void postgresInProdZone() throws Exception {
+		inProdZone(DatabaseSyntax.POSTGRES);
+	}
+
+	/** prod's zone; the instants are given in UTC, the expected wall clock is New York's */
+	private static final String PROD_ZONE = "America/New_York";
+	private static final Object[][] PROD_ZONE_DATES = {
+			{Instant.parse("2026-07-15T18:23:45.678Z"), "2026-07-15 14:23:45"}, // EDT, UTC-4
+			{Instant.parse("2026-01-15T14:08:07.400Z"), "2026-01-15 09:08:07"}, // EST, UTC-5
+	};
+
+	/**
+	 * For each date, one row's submit date is written through the old literal and another's through the bound path,
+	 * from the same {@code Date}, with the JVM (and the connection, opened after) in America/New_York.
+	 */
+	private static void inProdZone(DatabaseSyntax syntax) throws Exception {
+		TimeZone previous = TimeZone.getDefault();
+		TimeZone.setDefault(TimeZone.getTimeZone(PROD_ZONE));
+		try (Connection con = connect(syntax)) {
+			con.setAutoCommit(false);
+			SimulationJobDbDriver driver = new SimulationJobDbDriver(syntax);
+			long key = 300_000;
+			for (Object[] d : PROD_ZONE_DATES) {
+				Date date = Date.from((Instant) d[0]);
+				String expected = (String) d[1];
+				KeyValue literalSim = new KeyValue(Long.toString(++key));
+				KeyValue boundSim = new KeyValue(Long.toString(++key));
+				try (Statement stmt = con.createStatement()) {
+					stmt.executeUpdate("INSERT INTO vc_simulation (id) VALUES (" + literalSim + ")");
+					stmt.executeUpdate("INSERT INTO vc_simulation (id) VALUES (" + boundSim + ")");
+				}
+				SimulationJobStatusPersistent waiting = waiting(literalSim, date);
+				driver.insertSimulationJobStatus(con, waiting, new KeyValue(Long.toString(key * 10)));
+				try (Statement stmt = con.createStatement()) {
+					// the old path: the same column written through the literal (#2310)
+					stmt.executeUpdate("UPDATE vc_simulationjob SET submitDate = " + VersionTable.formatDateToOracle(date)
+							+ " WHERE simRef = " + literalSim);
+				}
+				driver.insertSimulationJobStatus(con, waiting(boundSim, date), new KeyValue(Long.toString(key * 10 + 1)));
+
+				String at = syntax + " in " + PROD_ZONE + ", " + d[0] + ": ";
+				String bound = wallClock(con, boundSim, "submitDate");
+				String literal = wallClock(con, literalSim, "submitDate");
+				assertEquals(expected, bound, at + "the bound date keeps New York's wall-clock time");
+				if (syntax == DatabaseSyntax.ORACLE) {
+					assertEquals(literal, bound, at + "the bound date stores what the literal stored");
+				} else {
+					assertEquals(expected.substring(0, 10) + " 00:00:00", literal, at + "the literal stores midnight on PostgreSQL (#2310)");
+				}
+			}
+			con.rollback();
+		} finally {
+			TimeZone.setDefault(previous);
+		}
+	}
+
+	private static SimulationJobStatusPersistent waiting(KeyValue simKey, Date submitted) {
+		return new SimulationJobStatusPersistent(VCellServerID.getServerID("TEST"), new VCSimulationIdentifier(simKey, OWNER), 0,
+				submitted, SchedulerStatus.WAITING, 0, SimulationMessagePersistent.MESSAGE_JOB_WAITING, null, null);
+	}
+
+	private static String wallClock(Connection con, KeyValue simKey, String column) throws Exception {
+		try (Statement stmt = con.createStatement();
+			 ResultSet rs = stmt.executeQuery("SELECT TO_CHAR(" + column + ", 'YYYY-MM-DD HH24:MI:SS') FROM vc_simulationjob WHERE simRef = " + simKey)) {
+			rs.next();
+			return rs.getString(1);
 		}
 	}
 
 	private static void check(Connection con, DatabaseSyntax syntax) throws Exception {
 		con.setAutoCommit(false);
-		try (Statement stmt = con.createStatement()) {
-			stmt.executeUpdate("CREATE TABLE vc_simulation (id " + (syntax == DatabaseSyntax.ORACLE ? "NUMBER" : "NUMERIC") + " PRIMARY KEY)");
-			stmt.executeUpdate(SimulationJobTable.table.getCreateSQL(syntax));
-		}
 		SimulationJobDbDriver driver = new SimulationJobDbDriver(syntax);
 		KeyValue simKey = new KeyValue("200001");
 		try (Statement stmt = con.createStatement()) {
@@ -155,11 +247,7 @@ public class SimulationJobDatesSqlTest {
 	private static void assertDate(Connection con, KeyValue simKey, String column, LocalDateTime expected, String at) throws Exception {
 		LocalDateTime seconds = expected.withNano(0);
 		assertEquals(seconds, read(con, simKey, column), at + column + " read back");
-		try (Statement stmt = con.createStatement();
-			 ResultSet rs = stmt.executeQuery("SELECT TO_CHAR(" + column + ", 'YYYY-MM-DD HH24:MI:SS') FROM vc_simulationjob WHERE simRef = " + simKey)) {
-			rs.next();
-			assertEquals(WALL_CLOCK.format(seconds), rs.getString(1), at + column + " stored wall clock");
-		}
+		assertEquals(WALL_CLOCK.format(seconds), wallClock(con, simKey, column), at + column + " stored wall clock");
 	}
 
 	private static LocalDateTime read(Connection con, KeyValue simKey, String column) throws Exception {
