@@ -460,7 +460,7 @@ unchanged and still reports both checks. After the split (stage B) a data-only d
 | `vcell.api.data.anonymous` (`VCELL_API_DATA_ANONYMOUS`) | `true` (dev, stage) | — | prod: `false` until D-20's rate limits exist, set in vcell-fluxcd's prod config before any prod release carries the endpoint (DM-22) |
 | `mp.messaging.incoming.subscriber-opt-status.enabled` | `true` | `true` | `false` |
 | `vcell.eventlog.cleanup.every`, `vcell.simrunrequest.cleanup.every` | `15m`, `1h` | as default | `off` |
-| `vcell.api.site-areas` (`VCELL_API_SITE_AREAS`; what `GET /api/v2/capabilities` reports) | the pod's `vcell.api.areas` | `core,data` | `core,data` (or unset) |
+| `vcell.api.site-areas` (`VCELL_API_SITE_AREAS`; what `GET /api/v2/capabilities` reports; #2423, chosen by the lead architect 2026-12-03 for stage B) | the pod's `vcell.api.areas` | `core,data` | `core,data` (or unset) |
 
 **Two stages** (DM-18):
 
