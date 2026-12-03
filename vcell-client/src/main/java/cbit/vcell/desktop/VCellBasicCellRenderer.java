@@ -22,6 +22,7 @@ import org.vcell.util.ISize;
 import org.vcell.util.document.BioModelChildSummary;
 import org.vcell.util.document.BioModelInfo;
 import org.vcell.util.document.MathModelInfo;
+import org.vcell.util.gui.VCellIcons;
 import org.vcell.util.document.User;
 import org.vcell.util.document.VCDocumentInfo;
 import org.vcell.util.document.Version;
@@ -113,7 +114,7 @@ public VCellBasicCellRenderer() {
 	fieldBioModelWarningIcon = new ImageIcon(getClass().getResource("/images/bioModelWarning_16x16.gif"));
 	fieldGeometryIcon = new ImageIcon(getClass().getResource("/images/geometry2_16x16.gif"));
 	fieldAppTypeIcon = new ImageIcon(getClass().getResource("/images/type.gif"));
-	fieldSimulationIcon = new ImageIcon(getClass().getResource("/images/run2_16x16.gif"));
+	fieldSimulationIcon = VCellIcons.simulationIcon; // its light / dark theme version
 	fieldSimulationErrorIcon = new ImageIcon(getClass().getResource("/images/run2Error_16x16.gif"));
 	fieldSimulationWarningIcon = new ImageIcon(getClass().getResource("/images/run2Warning_16x16.gif"));
 	fieldSimulationContextIcon = new ImageIcon(getClass().getResource("/images/application3_16x16.gif"));
