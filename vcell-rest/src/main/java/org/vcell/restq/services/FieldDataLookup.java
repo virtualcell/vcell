@@ -1,0 +1,84 @@
+package org.vcell.restq.services;
+
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Vector;
+
+import cbit.vcell.field.FieldDataAllDBEntries;
+import cbit.vcell.modeldb.DatabaseServerImpl;
+import cbit.vcell.simdata.DataSetControllerImpl;
+import cbit.vcell.simdata.ExternalDataIdentifierService;
+import com.google.inject.Guice;
+import io.quarkus.runtime.StartupEvent;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
+import jakarta.inject.Inject;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.vcell.restq.db.AgroalConnectionFactory;
+import org.vcell.util.DataAccessException;
+import org.vcell.util.document.ExternalDataIdentifier;
+import org.vcell.util.document.User;
+
+/**
+ * Installs, at startup, the field data lookup {@code DataSetControllerImpl} resolves a {@code vcField(...)} call's
+ * name with (its static {@code extDataIDService}, a Guice static injection): the results' owner's field data
+ * identifiers, read through vcell-rest's database ({@link AgroalConnectionFactory}, {@link DatabaseServerImpl}, as
+ * {@link FieldDataService} reads them). Without it every read of a function stored with the results that uses field
+ * data failed: {@code GET …/field-values} and {@code POST …/field-values/query} answered {@code 500}
+ * (docs/api-v2-field-values-mesh-design.md §9 row 7, "Found on the way" (a)), and so did the exporter's and
+ * {@code /api/v1}'s reads of such a function in this process.
+ *
+ * <p>Process-wide: every {@code DataSetControllerImpl} in the process uses it, in every pod whatever its API areas
+ * ({@code rest-data} serves the data area and reads the same database for access).
+ *
+ * <p><b>Access.</b> The lookup is by the <i>results' owner</i> ({@code DataSetControllerImpl} passes the data set's
+ * owner), never by the caller, exactly as RPC's data service: the caller's access was decided on the simulation before
+ * anything is read, and a function stored with the results reads only its owner's field data. A query's own functions
+ * cannot call {@code vcField} ({@code ClientFunctions}), so a caller cannot name field data.
+ */
+@ApplicationScoped
+public class FieldDataLookup {
+    private static final Logger lg = LogManager.getLogger(FieldDataLookup.class);
+
+    @Inject
+    AgroalConnectionFactory connectionFactory;
+
+    void install(@Observes StartupEvent event) throws DataAccessException {
+        install(new OwnersFieldData(new DatabaseServerImpl(connectionFactory, connectionFactory.getKeyFactory())));
+        lg.info("installed the field data lookup of DataSetControllerImpl");
+    }
+
+    /** Installs {@code service} as {@code DataSetControllerImpl}'s lookup, through the static injection it declares. */
+    static void install(ExternalDataIdentifierService service) {
+        Guice.createInjector(binder -> {
+            binder.bind(ExternalDataIdentifierService.class).toInstance(service);
+            binder.requestStaticInjection(DataSetControllerImpl.class);
+        });
+    }
+
+    /**
+     * One owner's field data identifiers, from the database on each call (as RPC: {@code DataSetControllerImpl} keeps
+     * no copy between reads, so a field data set saved or deleted since is seen at once). A plain class: Guice injects
+     * the members of an instance it is given, and must find nothing to inject here.
+     */
+    static final class OwnersFieldData implements ExternalDataIdentifierService {
+        private final DatabaseServerImpl databaseServer;
+
+        OwnersFieldData(DatabaseServerImpl databaseServer) {
+            this.databaseServer = databaseServer;
+        }
+
+        @Override
+        public Vector<ExternalDataIdentifier> getExternalDataIdentifiers(User owner) throws DataAccessException {
+            FieldDataAllDBEntries entries = databaseServer.getFieldDataIDs(owner);
+            return entries == null || entries.ids == null ? new Vector<>() : new Vector<>(Arrays.asList(entries.ids));
+        }
+
+        /** Not used: {@code DataSetControllerImpl} asks for one owner's ({@link #getExternalDataIdentifiers(User)}). */
+        @Override
+        public HashMap<User, Vector<ExternalDataIdentifier>> getAllExternalDataIdentifiers() {
+            throw new UnsupportedOperationException("vcell-rest looks up one owner's field data at a time");
+        }
+    }
+}
