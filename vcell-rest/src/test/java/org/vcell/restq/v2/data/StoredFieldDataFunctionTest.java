@@ -501,6 +501,43 @@ public class StoredFieldDataFunctionTest {
         }
     }
 
+    /**
+     * {@code function-max-work} on the query path counts the field data reads: the expanded {@code h} has three
+     * argument arrays (RanC_cyt and the two distinct {@code vcField} calls), each read counted at the volume's size; the
+     * query fits a limit of exactly its work, is {@code too-many} one below it, and is refused at the work less the
+     * field data reads (negative control: an estimate that ignored them would let it through).
+     */
+    @Test
+    public void theWorkLimitCountsTheFieldDataReads() throws Exception {
+        KeyValue sim = bobsSimulation();
+        DatasetInfo info = info(sim);
+        CartesianMesh mesh = storage.real.mesh(storage.fixtureId);
+        int elements = mesh.getNumVolumeElements();
+        FieldValuesQuery q = FieldValuesMapper.queryOf("h", 1, null, clientContext("2"));
+        ClientFunctions.Resolved resolved = ClientFunctions.resolve(info, q);
+        assertEquals(List.of(), resolved.errors());
+        DatasetVariable h = resolved.info().variables().stream().filter(x -> x.name().equals("h")).findFirst().orElseThrow();
+        long[] arguments = FieldReader.argumentSizes(resolved.info(), h, mesh, elements);
+        assertEquals(3, arguments.length, "RanC_cyt and two field data arrays: " + java.util.Arrays.toString(arguments));
+        long work = FieldReader.evaluationWork(resolved, "h", VariableKind.VOLUME, elements, arguments, mesh);
+        long withoutFieldData = FieldReader.evaluationWork(resolved, "h", VariableKind.VOLUME, elements,
+                new long[]{elements}, mesh);
+        assertTrue(work >= withoutFieldData + 2L * elements, work + " counts both field data reads beyond " + withoutFieldData);
+        for (long limit : new long[]{withoutFieldData, work - 1}) {
+            reservations = store.setFieldLimitsForTesting(256L << 20, 64L << 20, 1L << 24, 100_000L,
+                    ArrowStream.DEFAULT_BATCH_VALUES, limit).reservations();
+            store.clearCachesForTesting();
+            Response refused = postQuery(sim, q, "application/json");
+            FieldValuesResourceTest.assertProblem(refused, 400, ProblemType.VALIDATION_FAILED);
+            FieldValuesResourceTest.assertFieldError(refused, "functions", ClientFunctions.TOO_MANY);
+        }
+        reservations = store.setFieldLimitsForTesting(256L << 20, 64L << 20, 1L << 24, 100_000L,
+                ArrowStream.DEFAULT_BATCH_VALUES, work).reservations();
+        store.clearCachesForTesting();
+        assertEquals(200, postQuery(sim, q, "application/json").statusCode(), "at exactly its work");
+        assertReservationsReleased();
+    }
+
     private void deleteResampledFiles() throws Exception {
         try (Stream<Path> files = Files.list(root.resolve("primary").resolve(OWNER.getName()))) {
             for (Path p : (Iterable<Path>) files::iterator) {
