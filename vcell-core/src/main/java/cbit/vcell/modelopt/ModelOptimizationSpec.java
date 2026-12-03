@@ -26,6 +26,7 @@ import cbit.util.graph.Edge;
 import cbit.util.graph.Graph;
 import cbit.util.graph.Node;
 import cbit.util.graph.Tree;
+import cbit.vcell.client.constants.GuiConstants;
 import cbit.vcell.mapping.MathMapping;
 import cbit.vcell.mapping.MembraneMapping;
 import cbit.vcell.mapping.ReactionSpec;
@@ -107,20 +108,31 @@ public class ModelOptimizationSpec implements java.io.Serializable, Matchable, P
             issueList.add(new Issue(this, issueContext, IssueCategory.ParameterEstimationNoParameterSelected, "No parameters are selected for optimization.", Issue.SEVERITY_INFO));
         }
 
-        boolean bExperimentalDataMapped = true;
-        if(fieldReferenceDataMappingSpecs != null){
-            for(ReferenceDataMappingSpec rms : fieldReferenceDataMappingSpecs){
-                if(rms.getModelObject() == null){
-                    bExperimentalDataMapped = false;
-                    break;
-                }
-            }
-        }
-        if(!bExperimentalDataMapped){
-            issueList.add(new Issue(this, issueContext, IssueCategory.ParameterEstimationRefereceDataNotMapped, "There is unmapped experimental data column.", Issue.SEVERITY_WARNING));
+        // An unmapped column is a warning, not an error: the model must still open (and display saved results),
+        // but solving refuses it (see ParameterEstimationTask.refreshMappings()).
+        String taskName = (parameterEstimationTask != null) ? parameterEstimationTask.getName() : null;
+        for(String columnName : getUnmappedReferenceDataColumnNames()){
+            issueList.add(new Issue(this, issueContext, IssueCategory.ParameterEstimationRefereceDataNotMapped,
+                    "Parameter estimation task '" + taskName + "': reference data column '" + columnName + "' has no model association; " +
+                            "map it in the '" + GuiConstants.PARAMETER_ESTIMATION_TAB_EXPDATAMAPPING + "' tab.", Issue.SEVERITY_WARNING));
         }
 
         issueList.addAll(localIssueList);
+    }
+
+    /**
+     * @return the names of reference data columns that are not associated with a model symbol (empty if all are mapped).
+     */
+    public List<String> getUnmappedReferenceDataColumnNames(){
+        List<String> unmapped = new ArrayList<>();
+        if(fieldReferenceDataMappingSpecs != null){
+            for(ReferenceDataMappingSpec rms : fieldReferenceDataMappingSpecs){
+                if(rms.getModelObject() == null){
+                    unmapped.add(rms.getReferenceDataColumnName());
+                }
+            }
+        }
+        return unmapped;
     }
 
     public boolean hasSelectedParameters(){
