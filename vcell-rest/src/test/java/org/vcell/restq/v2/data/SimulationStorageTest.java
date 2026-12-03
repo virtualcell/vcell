@@ -136,6 +136,19 @@ public class SimulationStorageTest {
         assertNull(logNames("IDAData logfile\n"), "truncated: no data file yet");
     }
 
+    /** Only an NFSim {@code .log} marks NFSim results (non-spatial since 2026-12-03); a missing log is not one. */
+    @Test
+    public void onlyAnNFSimLogIsAnNFSimLog() throws Exception {
+        File log = new File(root.toFile(), "probe.log");
+        Files.writeString(log.toPath(), "NFSimData logfile /run/dir/SimID_1_0_.gdat\n");
+        assertTrue(SimulationStorage.isNFSimLog(log));
+        Files.writeString(log.toPath(), "IDAData logfile\nIDAData text format version 1\nSimID_1_0_.ida\n");
+        assertFalse(SimulationStorage.isNFSimLog(log));
+        Files.writeString(log.toPath(), "   0 SimID_1_0_0000.sim SimID_1_0_00.zip 0\n");
+        assertFalse(SimulationStorage.isNFSimLog(log));
+        assertFalse(SimulationStorage.isNFSimLog(new File(root.toFile(), "missing.log")));
+    }
+
     private String logNames(String content) throws Exception {
         File log = new File(root.toFile(), "probe.log");
         Files.writeString(log.toPath(), content);

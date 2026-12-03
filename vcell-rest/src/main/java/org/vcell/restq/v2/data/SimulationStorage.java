@@ -111,13 +111,17 @@ public final class SimulationStorage implements DatasetStorage {
             boolean chombo = dataSetController.getIsChombo(id);
             boolean movingBoundary = dataSetController.getIsMovingBoundary(id);
             VCData vcData = dataSetController.getVCData(id);
-            boolean nonSpatial = vcData instanceof SimulationData sd && sd.getIsODEData();
+            SimulationData.SimDataFileLocator locator = locate(id);
+            // non-spatial: ODE, IDA, stochastic and Langevin batch results, which SimulationData reports as ODE data,
+            // and NFSim's (rule-based) results, which it does not but which have no mesh either (decision 2026-12-03,
+            // dataset-metadata design §2.2)
+            boolean nonSpatial = vcData instanceof SimulationData sd
+                    && (sd.getIsODEData() || (locator != null && isNFSimLog(locator.getLogFile())));
             // D24's rule (DataServerImpl.getVtuTimes): COMSOL's times come from its VTU source, every other format's are D2
             double[] times = comsol
                     ? dataSetController.getVtuTimes(dataSetController.getComsolSimFiles(id), id)
                     : dataSetController.getDataSetTimes(id);
             boolean particles = dataSetController.getParticleDataExists(id);
-            SimulationData.SimDataFileLocator locator = locate(id);
             boolean nfsim = locator != null && locator.getNFSimOutputFile().exists();
             return new StoredMetadata(DatasetInfoMapper.formatOf(nonSpatial, chombo, movingBoundary, comsol), times,
                     identifiers, functions, particles, nfsim);
@@ -244,12 +248,7 @@ public final class SimulationStorage implements DatasetStorage {
      * </ul>
      */
     static String nonSpatialDataFile(File log) throws DataAccessException {
-        String header;
-        try (InputStream in = Files.newInputStream(log.toPath())) {
-            header = new String(in.readNBytes(LOG_HEADER_BYTES), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new DataAccessException("could not read " + log.getName() + ": " + e.getMessage(), e);
-        }
+        String header = logHeader(log);
         if (header.startsWith(SimDataConstants.IDA_DATA_IDENTIFIER) || header.startsWith(SimDataConstants.ODE_DATA_IDENTIFIER)
                 || header.startsWith(SimDataConstants.NETCDF_DATA_IDENTIFIER)) {
             StringTokenizer lines = new StringTokenizer(header, "\n\r");
@@ -260,6 +259,22 @@ public final class SimulationStorage implements DatasetStorage {
             return name == null ? null : new File(name).getName();
         }
         return null;
+    }
+
+    /**
+     * True when {@code log} is an NFSim results {@code .log} ({@code SimulationData.readLog}'s {@code NFSimData});
+     * false when there is no such file.
+     */
+    static boolean isNFSimLog(File log) throws DataAccessException {
+        return log.isFile() && logHeader(log).startsWith(SimDataConstants.NFSIM_DATA_IDENTIFIER);
+    }
+
+    private static String logHeader(File log) throws DataAccessException {
+        try (InputStream in = Files.newInputStream(log.toPath())) {
+            return new String(in.readNBytes(LOG_HEADER_BYTES), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new DataAccessException("could not read " + log.getName() + ": " + e.getMessage(), e);
+        }
     }
 
     private static String nth(StringTokenizer tokens, int n) {
