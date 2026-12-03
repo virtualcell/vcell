@@ -1,0 +1,451 @@
+# API v2: limits for anonymous callers (D-20 design)
+
+**Status: proposed 2026-12-03, for the lead architect's decision.** Nothing here is built, and this document changes no
+code. §8 lists every decision (D20-1 to D20-15) with a recommended default. It is the Phase 3 build step that decision
+F of 2026-12-03 asks for ("limits and quotas for anonymous reads"; plan
+[`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §3.0 D-20 and Phase 3). It is a prerequisite for
+turning anonymous data reads on in prod (`VCELL_API_DATA_ANONYMOUS`, DM-22 in
+[`api-v2-dataset-metadata-design.md`](api-v2-dataset-metadata-design.md)).
+
+**Goal (lead architect, 2026-12-03).** Anonymous result viewing on the master-line prod release, so that people who
+are not signed in keep what 8.1 guests can do today. D-20 must therefore be buildable in about 1–2 weeks, and must be
+in place before prod's switch is turned on.
+
+**Related records.** Style guide [`api-style-guide.md`](api-style-guide.md) §7 (observability), §8.3 (rate, quota and
+cost limits), §8.4 (`ETag`), §8.5 (watching for patterns), §9.2 (`429`, `503`), §10.3 (anonymous callers get the
+strictest tier). DM-9, DM-13, DM-19, DM-22, DM-23 (dataset metadata). FM-2, FM-12, FM-15 and the budgets of §4.3 of
+[`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md). AA-3, §4.3 and §6.4 of
+[`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md). §4.2 and HV-17 (`too-many-requests`) of
+[`api-v2-hosted-viewer-design.md`](api-v2-hosted-viewer-design.md). Items 3 and 9 of "Before the first prod release
+from the master line" in [`RELEASING.md`](RELEASING.md). Plan §9 (crawling risk).
+
+Code references are against `master` at `84f1d6c1b7`. vcell-fluxcd references are against `main` at `1b5a3bf` and
+PR #75 (prod's master-line configuration, content approved, not merged) at `d803f37`. Where a statement was read and
+not run, the text says so. §9 lists what could not be verified.
+
+---
+
+## 1. Summary
+
+- **Three layers, from cheap to precise.** (1) A coarse per-address flood guard in ingress-nginx, on a separate
+  Ingress for `/api/v2/data/` only. (2) In vcell-rest, a per-pod limiter for requests **without a token**:
+  cost-weighted token buckets per client address, plus a per-address and a per-pod concurrency cap. (3) Inside the
+  data area, **anonymous sub-budgets** of the existing per-pod budgets (storage workers, in-flight bytes). Anonymous
+  traffic, however many addresses it comes from, can then never take the capacity that signed-in users need.
+- **No shared limiter state.** Each of the 2 prod rest pods keeps its own state in memory. The numbers are per pod
+  and are chosen so that the total over 2 pods is the intended limit (§3.2). No database table, no Redis, no DDL.
+- **The client address is `X-Real-IP`.** ingress-nginx sets it to the TCP peer and overwrites any value the client
+  sends. The ingress logs show the real public addresses of crawlers. One check on the live cluster remains (§3.1).
+- **Over a caller's share:** `429 too-many-requests` (the catalogue type HV-17 decided) with `Retry-After`, which is
+  usually 1–3 s. The desktop already waits for it and retries once (#2404). **Over the pod's anonymous capacity:**
+  `503 service-unavailable` with `Retry-After`, as a full worker pool answers today (DM-9).
+- **Response caching is unchanged.** `ETag` and `Cache-Control: private, no-cache` (DM-13) already make revalidation
+  cheap. No shared HTTP cache in front of results.
+- **Build plan: 3 steps, about 1.5 weeks.** Step 1 is the limiter and the `429` type. Step 2 is the data-area
+  sub-budgets and cost weights. Step 3 is configuration and a soak on dev. Steps 1 and 2 must be on master before the
+  master-line release is cut. Prod's switch is turned on in a separate vcell-fluxcd change after that release's rollout
+  is verified, with the lead architect's OK.
+
+---
+
+## 2. What to protect, and against what
+
+### 2.1 What to protect
+
+| Resource | How anonymous traffic uses it | What bounds it today | Gap |
+|---|---|---|---|
+| **Memory of rest pods** (1000 Mi limit; prod 2 replicas from #75 item 9) | field and mesh-table arrays, Arrow buffers, JSON boxing, the `Cachetable` and the field cache | `inflight-bytes` 256 MB, `arrow-max-bytes` 256 MB, `field-max-values` 2²⁴, `json-max-values` 100,000, `field-cache-bytes` 64 MB, `cacheBytes` (FM §4.3, DM-19). All per pod, shared by every caller | anonymous callers can hold the whole budget, and signed-in reads then get `503` |
+| **CPU of rest pods** | function evaluation, Arrow and JSON encoding, gzip, VCML parsing on v1 anonymous routes | the worker pool (16) for storage reads only | v1 routes and request floods are unbounded |
+| **NFS reads** (primary and secondary storage) | every dataset, mesh and field read | `workers` 16, `secondary-workers` 4, `timeout` 30 s (DM-9) | anonymous callers can hold all 16 workers |
+| **Database** (shared Oracle; each pod's pool has up to 20 connections, Agroal's default) | resolution of every data request (simulation row, `canReadResults`, job row; dataset metadata §2.7), v1 summaries, `vcInfoContainer`. A `404` for an unknown id still costs a query | `AccessPolicy`'s 60 s decision cache (`AccessPolicy.java:94-99`); nothing else | many anonymous requests at once can hold most of a pod's pool |
+| **Fairness for signed-in users** | — | nothing | the gaps above all end here: today an anonymous flood degrades signed-in users first |
+
+The ingress node itself is also at risk. On 2026-11-08 a crawler drove prod's `api` pods into an out-of-memory loop.
+nginx's error logging then grew the controller to 29 GiB, and the one DMZ node, `k8s-in-01`, went NotReady for 18.5 h.
+The 2 GiB memory limit on the controller (vcell-fluxcd `kustomize/rke2/rke2-ingress-nginx-helmchartconfig.yaml`) now
+bounds that. **The lesson for D-20: no layer may answer a flood with a flood of log lines.** Every refusal log here is
+windowed (§5.2).
+
+### 2.2 Threat model
+
+| Threat | Looks like | Which layer stops it |
+|---|---|---|
+| **Honest crawler** (identifies itself, reads `robots.txt`) | Googlebot, Bingbot | `robots.txt` already disallows `/api/` (`webapp-ng/src/robots.txt`). It never comes |
+| **Dishonest crawler, one or few addresses** | PetalBot with a browser user agent from 114.119.x.x; `ElevenlabsCrawl`; `node-fetch` (2026-10-30, 2026-11-08) | the per-address buckets (layer 2) and the ingress guard (layer 1). A user-agent refusal stops the ones that name themselves (layer 1, as #75 does for `/api/v0/`) |
+| **Dishonest crawler, many addresses** (one request per address) | the distributed crawl that led to prod's global export limit (`vcell_export`, keyed by `$host`) | per-address limits do not help. The **per-pod anonymous caps** (layer 2's concurrency cap, layer 3's sub-budgets) bound the total, so signed-in users keep their share. Anonymous users share what is left |
+| **One heavy anonymous user** (a script reading every time of every variable) | a steady stream from one address, often large fields | the buckets and their cost weights; the per-address concurrency cap; the anonymous byte budget. `field-max-values` and the JSON cap, as today |
+| **Many anonymous users** (a class, a workshop, a link that went viral) | many addresses, or **many desktops behind one NAT** | per-pod caps bound the total. A classroom behind one address shares one bucket (AA §6.4). The burst is sized so that a class can open a model, but a class that scrubs time together is throttled to the sustained rate (§4.1). Signing in, which is free, removes the anonymous limits |
+| **A client bug that loops** (signed in or not) | the same request many times a second from one address | anonymous: the buckets. Signed in: only the ingress guard (layer 1). Per-identity limits for signed-in callers are not part of D-20 (D20-14) |
+
+Out of scope: denial of service at the network level (the university's firewall handles that) and `/api/v0` (the
+legacy `api` pod; #75 moves it to its own Ingress with a crawler refusal, and it retires in Phase 8).
+
+---
+
+## 3. Options and trade-offs
+
+### 3.1 Layer 1: ingress-level limits by client address
+
+**Does the real client address reach nginx?** Very likely yes:
+
+- **Live evidence (2026-11-09):** the ingress-nginx logs in Loki (namespace `kube-system`) recorded public crawler
+  addresses during the outage investigation (Huawei's 114.119.x.x, 111.225.214.188). The default log format starts
+  with `$remote_addr`, so nginx sees the real peer. There is no SNAT in front of `k8s-in-01`.
+- **Configuration (read):** the HelmChartConfig sets neither `use-forwarded-headers` nor `use-proxy-protocol`, so
+  `$remote_addr` is the TCP peer, not a header a client can forge.
+- **Not yet checked:** a request from a known address, with its log line looked up. PR #75's comment on the v0
+  Ingress ("Settle that before adding limits") asks for this check. It is step 3's first item (§6).
+
+**Does it reach Quarkus?** Not as the peer address. vcell-rest sees the controller pod as its peer, and
+`application.properties` sets no `quarkus.http.proxy.*`. But ingress-nginx's template (`nginx.tmpl` at
+`controller-v1.12.6`, read; the cluster runs `v1.12.6-hardened1`) sets, for every proxied request:
+
+```
+proxy_set_header X-Real-IP       $remote_addr;
+proxy_set_header X-Forwarded-For $remote_addr;   # when use-forwarded-headers is off
+```
+
+Both headers **replace** whatever the client sent. So vcell-rest can key on `X-Real-IP` (D20-3). The `rest` Service is
+a ClusterIP Service with no other way in from outside (vcell-fluxcd `base/rest.yaml`). Only pods inside the cluster
+could send a forged value, and they are VCell's own. Quarkus's forwarded-header support
+(`quarkus.http.proxy.proxy-address-forwarding`) is not needed. Turning it on would change the peer address for all
+code, and with some settings it trusts the *first* `X-Forwarded-For` entry. The limiter reads `X-Real-IP` itself
+instead.
+
+**What ingress-nginx offers.** The `nginx.ingress.kubernetes.io/limit-rps`, `limit-rpm`, `limit-connections`,
+`limit-burst-multiplier` and `limit-whitelist` annotations. They are keyed on `$binary_remote_addr` and apply to
+**every path of the Ingress object** that carries them. Their status code is the controller-wide
+`limit-req-status-code`, `503` by default. A `configuration-snippet` can set `limit_req_status 429;`, as prod's
+`vcell-ingress` already does for exports.
+
+| | For | Against |
+|---|---|---|
+| **Ingress guard** | refuses a flood before it reaches Java (no thread, no TLS work in the pod, no log line in vcell-rest). One controller carries all external traffic, so its limit is global | cannot tell anonymous callers from signed-in ones (a snippet `map` on `$http_authorization` could, but only in the cluster-wide `http-snippet`, which is applied by hand and can take every site down at once). Refusals are HTML, not problem details, and carry no `Retry-After` (the desktop then waits its default 1 s). Not cost-aware. Annotations apply to a whole Ingress object |
+| **No ingress guard** | nothing to configure in the cluster | a looping signed-in client or a raw flood reaches the pod |
+
+**Recommendation (D20-10):** a **separate Ingress object, `vcell-api-v2-data-ingress`, for `/api/v2/data/` only**,
+with generous limits for every caller and the same crawler user-agent refusal as #75's v0 Ingress. nginx merges
+Ingresses for one host, and the longer prefix wins over `vcell-ingress`'s `/api/v2/`. The core API (event polling,
+run status, the webapp at `/`) is untouched. This is a new vcell-fluxcd change and does not alter #75's approved
+content. Numbers in §4.3.
+
+### 3.2 Layer 2: an app-level token bucket per address, per pod
+
+A JAX-RS `@ServerRequestFilter` in vcell-rest for `/api/v1/**` and `/api/v2/**`. It runs after proactive
+authentication, so it can see whether a valid token was sent. It applies only to requests **without an authenticated
+identity**. It holds, per client address:
+
+- **two token buckets** (D20-4): a *burst* bucket (capacity 120, refilled at 3 tokens/s) and an *hourly* bucket
+  (capacity 3,000, refilled continuously at 3,000 per hour). Together they allow interactive bursts and about 20
+  minutes at 3 requests/s, then cap sustained use at about 0.83 tokens/s per pod. A request takes its tokens from
+  both buckets, or from neither;
+- **a concurrency count** (at most 4 anonymous requests in progress per address per pod);
+
+and per pod:
+
+- **an anonymous concurrency cap** (at most 10 anonymous requests in progress), half of the pod's database pool, so
+  anonymous resolution can never hold most of the pool.
+
+The counts are released from the response's end handler. This is the release pattern that `MeshResource` and
+`FieldValuesResource` already use (field values design §9, steps 5 and 6), with the same lesson: register the release
+before any work, and release at once if the response has already ended.
+
+**Per pod, with 2 replicas.** ingress-nginx spreads requests over the endpoints per request (round robin by default),
+so a client's requests split about evenly between the pods. The effective limit is then about 2× the per-pod
+numbers: a burst of about 240 and about 6,000 tokens an hour. When a pod restarts, its buckets start full again; this
+costs little. When the data area is split into its own deployment (stage B, DM-18), the per-pod numbers are worked
+out again for that replica count.
+
+| Where to keep the state | For | Against |
+|---|---|---|
+| **In memory, per pod** (recommended, D20-1) | no dependency, no DDL, no network round trip on each request; correct to within the replica factor | the limits are approximate (×replicas); a restart forgets them |
+| Shared Oracle table | exact across pods | a write on the shared prod database for every anonymous request. That is the load we want to shed, and DDL needs the lead architect's OK. Rejected |
+| Redis or Infinispan | exact | a new stateful service to run on every site. Out of proportion for 2 replicas. Rejected |
+| ingress-nginx only | global by construction | cannot tell the caller class or the cost (§3.1) |
+
+**The map of addresses** is a bounded Guava cache (Guava is already on rest's classpath through `AccessPolicy`). It
+holds at most `tracked-clients` entries (50,000, about 7 MB), which expire 1 hour after last use. An evicted address
+starts again with full buckets. An attacker with more than 50,000 addresses gains nothing from this, because the
+per-pod caps still hold. An IPv6 address is keyed by its /64 prefix, since one host commonly holds a whole /64
+(D20-3).
+
+**Cost weights** (D20-5). The style guide asks for expensive endpoints to be weighted (§8.3). The filter cannot know
+a field's size before resolution, so cost is charged in two parts:
+
+- **Up front, by route:** 1 token for every request, including `304`, `404` and every `4xx`, because each one costs
+  database queries. 10 tokens for the few anonymous v1 routes that parse a whole document or compute:
+  `GET /api/v1/bioModel/{id}`, `…/vcml_download`, `GET /api/v1/vcInfoContainer`, `POST /api/v1/solver/*`.
+  `GET /api/v2/version` is exempt, like the `426` gate exempts it, so a refused client can always read why.
+- **Afterwards, by size:** when a data read has sized its byte reservation (field values, mesh tables), it debits
+  1 more token for every 8 MB reserved (8 MB is 10⁶ float64 values, the hosted viewer's weight unit, §4.2). The
+  debit happens **after** the request is admitted, and the bucket may go negative. So a request is never refused
+  half-way, and a client that has just read a 10⁷-value field waits about 3 s before its next request. Small fields
+  (under 10⁶ values, which is every 2D field and most 3D ones in the fixtures) cost 1 token.
+
+**Who counts as anonymous** (D20-2). A request with no valid token. A login with no linked VCell account reads as
+anonymous at the data endpoints (DM-15). But the filter cannot tell such a login from a linked one without a
+database lookup, so it does not rate-limit it. Such a login is still an Auth0 account, which can be identified and
+revoked. Layer 3 covers it anyway: the sub-budgets apply to every read the endpoint resolves as anonymous.
+
+### 3.3 Layer 3: anonymous sub-budgets inside the data area
+
+The data area's budgets bound the pod. They do not divide it. Step 2 gives anonymous reads (every read whose resolved
+caller is `null`: no token, or an unlinked login) a **smaller share of each budget**, taken **in addition to** the
+pod-wide permit:
+
+| Budget | Pod-wide (FM §4.3, DM-9) | Anonymous share (D20-6) | Signed-in users always keep |
+|---|---|---|---|
+| storage workers | 16 | **4** (`anonymous-workers`) | 12 |
+| in-flight bytes | 256 MB | **96 MB** (`anonymous-inflight-bytes`) | 160 MB |
+| secondary-storage workers | 4 | taken within the 4 above | — |
+| JSON values per response | 100,000 (FM-2) | unchanged | — |
+| field size | 2²⁴ values (`field-max-values`) | unchanged; an anonymous read larger than its byte share is `413 too-large` with "sign in to read fields this large" | — |
+
+- **Why 96 MB:** a 10⁷-value field is 80 MB on the heap plus a 16 MB Arrow batch buffer (FM §4.3), so an anonymous
+  caller can still read the largest field FM mentions. Fields above about 10⁷ values, up to `field-max-values`
+  (1.7 × 10⁷), need sign-in. 8.1 guests can read those over RPC today. This is the one place where D-20 gives less than parity
+  (D20-6).
+- **Mechanism:** the same non-blocking `tryAcquire` that `DataStorageWorkers` and `ByteReservations` already use. An
+  anonymous read takes the anonymous permit first and then the pod-wide permit, and returns both. When none is free:
+  `503` + `Retry-After` at once, as for a full pool. The shares are capacity, not a caller's share, so they answer
+  `503`, not `429` (the hosted viewer's rule, §4.2).
+- **The compute pool** that the hosted viewer's R2 adds (`compute-workers` 4) gets the same treatment when it is built:
+  `anonymous-compute-workers` 1. This is recorded here so that R2 does not need a new decision.
+- **Fairness proof by test:** with the anonymous share saturated, a signed-in read succeeds. The control: with the
+  share set to the whole budget, the same signed-in read gets `503` (§6, step 2).
+
+### 3.4 Response caching
+
+| Option | For | Against |
+|---|---|---|
+| **Keep DM-13** (`ETag`, `Cache-Control: private, no-cache`; `304` from `stat`s, never a block read) (recommended, D20-9) | already built. A revalidation costs the resolution queries and a few `stat`s. The desktop's LRU and the browser's cache serve repeats | each revalidation still costs 1 token and the queries |
+| `Cache-Control: public, max-age` for anonymous responses to finished public results, plus nginx `proxy_cache` | repeated reads never reach Java | a dataset made private stays readable from the cache until it expires. Responses would need `Vary: Authorization`. The cache would live on the DMZ node whose memory and disk failed on 2026-11-08. Live runs change. Rejected for D-20 |
+| A short server-side cache of the anonymous `vcInfoContainer` (the public listing is the same for every anonymous caller) | removes the heaviest anonymous database query; a classroom of desktops starting together | not a data read. 8.1 guests make the same query over RPC with no cache, so it is not a regression. **A follow-up, not part of D-20** |
+
+Finished results are immutable, so `ETag`s stay valid. The server-side caches (`Cachetable`, the `DatasetInfo` cache,
+the 64 MB field cache) already serve the reads that clients repeat.
+
+### 3.5 The `429` problem and how clients react
+
+- **Problem type `too-many-requests`** (`429`), added to `ProblemType` and `ProblemMapper`. HV-17 decided this name;
+  D-20 keeps it. The `detail` names the reason without the numbers ("Too many requests from your address without
+  sign-in. Wait and retry, or sign in."). The extension member `reason` is one of `rate`, `hourly`, `concurrency`.
+- **`Retry-After`** is the seconds until enough tokens have refilled, rounded up, at least 1. For the burst bucket it is
+  normally 1–3 s. For a per-address concurrency refusal it is 1. A `503` for the pod's anonymous capacity carries
+  `Retry-After: 2`.
+- **The spec:** an OpenAPI build filter, like `ClientTooOldResponsesFilter`, documents `429 too-many-requests` on every
+  operation that admits anonymous callers. The clients are regenerated.
+- **How clients react:**
+
+| Client | `429` | Read from |
+|---|---|---|
+| VCell desktop (all generated-client calls, `CustomApiClientCode` → `RetryAfterHttpClient`, #2404) | waits `Retry-After` and retries **once**, if the wait is at most 10 s (`MAX_WAIT`), the request can be replayed, and the call is not on the Swing event thread. Otherwise, and after a second `429`: "The server is busy; try again shortly" (`ExceptionHandler`, `ProblemMapper`) | code |
+| Hosted viewer | waits `Retry-After`, retries once, then says so (HV design §5, "Errors") | design, not built |
+| webapp-ng (anonymous v1 browsing) | no retry; shows an error. The burst (120) is far above a page load | read, not tested |
+| pyvcell | not verified (§9) | — |
+| Ingress refusals (layer 1) | plain `429` without `Retry-After`. The desktop waits its default 1 s and retries once | code |
+
+  **Because the desktop waits at most 10 s, `Retry-After` must stay at or below 10 s in normal operation.** It may
+  exceed that only after a large debit or an exhausted hourly bucket. The desktop then reports "busy" at once, which
+  is the intended answer to a sustained crawl.
+- **`RateLimit-Policy` / `RateLimit` headers** (style §8.3): **not sent in D-20** (D20-8). The IETF draft is still
+  changing, and no VCell client reads them. The numbers are published in the API description instead (the operation
+  text and `info.description`). This deviates from style §8.3 and needs the lead architect's OK. The headers can be
+  added later as an additive change.
+
+---
+
+## 4. Recommended defaults
+
+Each setting below is a property in `application.properties` with the code default given. It is set per site in
+vcell-fluxcd's `config/<site>/rest.env` by its UPPER_SNAKE name.
+
+### 4.1 Layer 2: the anonymous limiter (step 1)
+
+| Property | Environment variable | Default (per pod) | Why |
+|---|---|---|---|
+| `vcell.api.anonymous.limits` | `VCELL_API_ANONYMOUS_LIMITS` | `enforce` (`enforce`, `observe`, `off`) | `observe` counts and logs would-be refusals and refuses nothing, for tuning on dev. The code default is `enforce`, so if the setting is forgotten, the limits are on |
+| `vcell.api.anonymous.burst` | `VCELL_API_ANONYMOUS_BURST` | 120 tokens | a desktop opening a result takes about 5 requests (`info`, mesh, two tables, a field); a class of about 40 can open one together on 2 pods (240 tokens); webapp page loads take a handful |
+| `vcell.api.anonymous.rate` | `VCELL_API_ANONYMOUS_RATE` | 3 tokens/s | one person scrubbing time at a few fields a second; about 6/s over 2 pods |
+| `vcell.api.anonymous.hourly` | `VCELL_API_ANONYMOUS_HOURLY` | 3,000 tokens/h | caps a sustained crawl at about 6,000 requests an hour per address over 2 pods (144,000 a day, against #1967's 907 simulations in 30 days); a class of 30 reading 100 fields each fits |
+| `vcell.api.anonymous.concurrent-per-client` | `VCELL_API_ANONYMOUS_CONCURRENT_PER_CLIENT` | 4 | the hosted viewer sends a probe and a kymograph together (HV §4.2); a mesh and its tables load in parallel |
+| `vcell.api.anonymous.concurrent` | `VCELL_API_ANONYMOUS_CONCURRENT` | 10 | half of a pod's database pool (20) |
+| `vcell.api.anonymous.tracked-clients` | `VCELL_API_ANONYMOUS_TRACKED_CLIENTS` | 50,000 | bounded memory (about 7 MB) |
+| `vcell.api.anonymous.bytes-per-token` | `VCELL_API_ANONYMOUS_BYTES_PER_TOKEN` | 8,388,608 (8 MB) | 10⁶ float64 values; the hosted viewer's unit |
+| `vcell.api.client-address-header` | `VCELL_API_CLIENT_ADDRESS_HEADER` | `X-Real-IP` | §3.1. Without the header the peer address is used (tests, local runs) |
+
+Route weights (10 for the four heavy v1 routes; `/api/v2/version` exempt) are a small table in code, not settings.
+
+### 4.2 Layer 3: data-area shares (step 2)
+
+| Property | Environment variable | Default (per pod) |
+|---|---|---|
+| `vcell.api.data.anonymous-workers` | `VCELL_API_DATA_ANONYMOUS_WORKERS` | 4 (of `workers` 16) |
+| `vcell.api.data.anonymous-inflight-bytes` | `VCELL_API_DATA_ANONYMOUS_INFLIGHT_BYTES` | 100,663,296 (96 MB, of `inflight-bytes` 256 MB) |
+
+Startup check (as `FieldReadSettingsCheck` does): each share is at least 1 and at most its pod-wide budget. At least
+one worker and 64 MB must be left to signed-in reads, or vcell-rest refuses to start.
+
+### 4.3 Layer 1: the ingress guard (step 3, vcell-fluxcd)
+
+`vcell-api-v2-data-ingress`, path `/api/v2/data/` → `rest`. All callers, per address, on the one controller that
+carries external traffic:
+
+| Annotation | Value | Effect |
+|---|---|---|
+| `nginx.ingress.kubernetes.io/limit-rps` | `"20"` | 20 requests/s per address, over 3× the app's anonymous rate over 2 pods; aimed at floods and loops, not at people |
+| `nginx.ingress.kubernetes.io/limit-burst-multiplier` | `"5"` | bursts of 100 |
+| `nginx.ingress.kubernetes.io/limit-connections` | `"32"` | open connections per address |
+| `configuration-snippet` | `limit_req_status 429; limit_conn_status 429;` plus #75's user-agent refusal (`403`) and `X-Robots-Tag: noindex, nofollow` | the controller's default would be `503` |
+
+A signed-in class behind one NAT, scrubbing together, could reach 20 requests/s. If dev's soak shows that, the number
+is raised. It is not lowered without data.
+
+### 4.4 Prod's switch
+
+`VCELL_API_DATA_ANONYMOUS=false` stays in #75 as approved (RELEASING item 3). It becomes `true` only in a later,
+separate vcell-fluxcd change (§6.2).
+
+---
+
+## 5. Observability
+
+### 5.1 Metrics
+
+All are SmallRye metrics (`MetricRegistry`, as `ClientVersionGate` uses), with labels bounded by design (style §7.3:
+never an address or an id).
+
+| Metric | Kind | Labels |
+|---|---|---|
+| `vcell_api_anonymous_requests_total` | counter | `area` (`core`, `data`, `v1`) |
+| `vcell_api_anonymous_tokens_total` | counter (tokens charged, up front and by size) | `area` |
+| `vcell_api_anonymous_limited_total` | counter | `reason` (`rate`, `hourly`, `concurrency`, `capacity`), `mode` (`enforce`, `observe`) |
+| `vcell_api_anonymous_inflight` | gauge | — |
+| `vcell_api_anonymous_tracked_clients` | gauge | — |
+| `vcell_api_data_anonymous_workers_busy` | gauge (step 2) | — |
+| `vcell_api_data_anonymous_inflight_bytes` | gauge (step 2) | — |
+
+Suggested alerts: `limited_total{reason="capacity"}` above 0 for 10 min (the anonymous share is saturated, which
+may be a distributed crawl); anonymous workers busy at their share for 10 min.
+
+### 5.2 Logs
+
+- **The per-request line** (style §7.1, `RequestLogLine`) gains **`client.ip`** (ECS) and **`url.path`** (the raw
+  path, capped at 200 characters), **for anonymous requests only** (D20-11). The address lets the limits be tuned.
+  The path gives the "distinct simulations per address per hour" signal of style §8.5, which the route template
+  alone cannot. Signed-in lines stay as they are: they are identified by `user.id`. Addresses are personal data. They
+  are already in the ingress logs in Loki under the same retention, so this adds no new kind of data.
+- **Refusals are logged by the limiter itself,** because a request refused before routing never reaches the
+  per-request filter (style §7.1, "known gap"). It writes **one line per (address, reason) per 5-minute window**
+  (`event.action: anonymous-limit`, `event.count`, `event.start`, `event.end`, `client.ip`, `user_agent.original`,
+  `mode`), as the `/api/v0/events` line is windowed (`logWindowSeconds`). At most 1,000 windows are open at once;
+  past that, refusals are only counted. No flood of log lines, whatever the request flood (§2.1).
+- **At startup,** one line with the mode and the numbers, as the anonymous switch is logged today.
+
+### 5.3 Queries to tune with (LogQL, against the `rest` namespace)
+
+- Anonymous requests and tokens per address per hour: the top 20.
+- Distinct `url.path` simulation ids per address per hour. More than 200 is a crawl (style §8.5).
+- Would-be refusals in `observe` mode, by reason. These say whether the burst, the rate or the hourly bucket is the
+  binding one.
+- Anonymous desktop traffic (`user_agent.name: vcell-desktop`) against everything else, by version (AA §6.4).
+
+---
+
+## 6. Build plan
+
+### 6.1 Steps
+
+| # | PR | Contents | Tests | Size |
+|---|---|---|---|---|
+| 1 | Anonymous limiter | `org.vcell.restq.limits`: `ClientAddress` (`X-Real-IP` or the peer; IPv6 by /64), `TokenBuckets` (two buckets, an injectable clock), `AnonymousLimiter` (the bounded map, the concurrency counts, the modes), the `@ServerRequestFilter` for `/api/v1/**` and `/api/v2/**` (no identity → charge or refuse; release on the response's end), the route weights; `too-many-requests` in `ProblemType`, `ProblemMapper` and the desktop's mapping; the OpenAPI filter that documents `429` on anonymous-capable operations; the settings of §4.1; the metrics; the windowed refusal log; `client.ip` and `url.path` on anonymous request lines; spec and clients regenerated | unit tests of the bucket arithmetic on a fake clock (refill, the two-bucket "both or neither", negative balance, `Retry-After` rounding); `@QuarkusTest`: an anonymous caller over the burst gets `429` with the problem body and `Retry-After`, and a signed-in caller at the same rate does not (control); two `X-Real-IP` values are limited separately; per-address and pod-wide concurrency (`429` and `503`); `/api/v2/version` never refused; `observe` counts and never refuses; `off` charges nothing; a refusal flood writes one log line per window; `vcell-restclient`: `RetryAfterHttpClient` against the real filter succeeds after the wait (negative control: with `Retry-After` above 10 s it does not retry) | ~600 |
+| 2 | Data-area shares and cost | `anonymous-workers` in `DataStorageWorkers`, `anonymous-inflight-bytes` in `ByteReservations` (taken from the resolved caller, so unlinked logins count); the size debit (§3.2) from the reservation to the request's bucket; `413` for an anonymous read over its byte share; the startup check; gauges | the fairness test: anonymous share saturated, a signed-in field read succeeds; **control:** share = whole budget, the same read gets `503`; an anonymous read over 96 MB is `413` with the sign-in detail, signed-in is not; the debit makes the next request wait; an unlinked login takes the anonymous share; all existing data tests unchanged | ~350 |
+| 3 | Configuration and soak | **First, the client-address check (§3.1):** a request from a known address to dev, its ingress log line and the `X-Real-IP` that vcell-rest logs; then the same request with a forged `X-Real-IP: 192.0.2.1` and `X-Forwarded-For`, which must **not** appear (the negative control). vcell-fluxcd: `vcell-api-v2-data-ingress` on dev (§4.3); dev's `rest.env` `VCELL_API_ANONYMOUS_LIMITS=observe`. **Soak:** 3 days in `observe` with the anonymous desktop and the hosted viewer on dev, plus a scripted crawl from one address and a scripted classroom (30 anonymous desktops' request patterns from one address); then `enforce` on dev, and the numbers recorded here (§4, revised if needed) | the queries of §5.3; the soak's results recorded in this document | docs + fluxcd |
+
+Steps 1 and 2 are independent and can be built in parallel. Step 3 needs both on dev. The whole plan is about
+1.5 weeks.
+
+### 6.2 Order relative to the master-line release, and prod's switch
+
+1. **Steps 1 and 2 merge before the master-line release is cut,** so that its image carries the limits. Step 3's soak
+   runs on dev on a build that contains them.
+2. **The master-line release rolls out with `VCELL_API_DATA_ANONYMOUS=false`** (#75 unchanged, RELEASING item 3). The
+   limiter is already active in `enforce` mode on prod for the anonymous `/api/v1` and `/api/v2` core routes, the
+   webapp's browsing included. So prod's real anonymous traffic shows up in §5's metrics before the data routes open.
+3. **After the rollout is verified** (`verify-deploy.sh`, RELEASING "Order and rollback"), and after a few days of prod
+   metrics with no unexpected refusals of webapp or desktop traffic: **a separate vcell-fluxcd change** sets
+   `VCELL_API_DATA_ANONYMOUS=true` in prod's `rest.env` and adds `vcell-api-v2-data-ingress` to prod's overlay. It
+   rolls only `rest` and `export` (both read `rest-config`; #75's description). **It needs the lead architect's
+   explicit OK** (plan §5.1 rule 1).
+4. **Rollback:** setting `VCELL_API_DATA_ANONYMOUS=false` again rolls `rest` only and removes no client contract,
+   because desktops already handle `401` as "Sign in to view results" (AA §4.3). So turning the switch off is always
+   safe.
+
+**Parity also needs the desktop's reads.** D-20 alone does not restore anonymous result viewing on the desktop. Until
+the desktop reads dataset info and field values over v2 (dataset-metadata step 7 together with field-values step 9,
+decision H), a session that is not signed in has no result viewing on any site (AA §6.2). For the master-line release
+to keep guests' result viewing, those steps must also be in it. This is not a D-20 item, but it is on the same
+critical path, so it is recorded here (D20-13).
+
+**RELEASING.md** item 3 is reworded when this design is decided: "`VCELL_API_DATA_ANONYMOUS=false` at the cutover;
+`true` in a separate change after the rollout is verified, with the lead architect's OK (D-20 design §6.2)".
+
+---
+
+## 7. What D-20 does not do
+
+- **Per-identity limits for signed-in callers** (style §8.3) and automation tokens (§8.1–8.2). These come later, with
+  telemetry from signed-in use (D20-14).
+- **`/api/v0`.** #75 refuses crawler user agents there, and v0 retires in Phase 8 (D20-15).
+- **The anonymous `vcInfoContainer` cache** (§3.4): a follow-up.
+- **A usage policy and a documented bulk route** (style §8.6). The exports and Zenodo archives exist; writing the
+  policy is separate.
+
+---
+
+## 8. Decisions (recommended defaults, for the lead architect)
+
+| # | Decision | Default | Why |
+|---|---|---|---|
+| D20-1 | Where limits are enforced, and where state lives | **Three layers** (§3): ingress guard on `/api/v2/data/`; app limiter for requests without a token; anonymous data-area shares. **State in memory, per pod**; no shared store, no DDL | the in-app layers know the caller class and the cost; the ingress layer stops floods before Java; per-pod state is exact to within the replica factor, and the shared database is the load we are shedding |
+| D20-2 | Who the limiter treats as anonymous | **Requests with no valid token.** Unlinked logins are not rate-limited by the filter, but they take the anonymous data-area shares (layer 3) | telling them apart in the filter needs a database lookup on every request; a login is an identifiable, revocable Auth0 account |
+| D20-3 | The client's address | **`X-Real-IP`**, set by ingress-nginx and overwriting what the client sends; trusted without a proxy list because `rest` is reachable only through the ingress; IPv6 keyed by /64. Quarkus's forwarded-header support stays off | read from the ingress-nginx template and the Service; confirmed by step 3's check and negative control before prod |
+| D20-4 | Numbers, per pod | burst **120** tokens, rate **3**/s, hourly **3,000**; **4** concurrent per address; **10** anonymous concurrent per pod; 50,000 tracked addresses | §4.1; about 2× over 2 pods; tuned in step 3's soak |
+| D20-5 | Cost weights | **1** token per request (`304`/`404` included); **10** for four heavy anonymous v1 routes; **+1 per 8 MB** reserved, debited after admission; `/api/v2/version` exempt | style §8.3; a request is never refused half-way; a big field slows the next request instead |
+| D20-6 | Anonymous shares of the data area | **4 of 16** workers; **96 MB of 256 MB** in-flight bytes; JSON cap and `field-max-values` unchanged; an anonymous read over its share is `413` with "sign in" | signed-in reads always keep 12 workers and 160 MB; 96 MB still admits a 10⁷-value field. The one gap against 8.1 guests: fields above about 10⁷ values, up to `field-max-values`, need sign-in |
+| D20-7 | Status codes | over the caller's share: **`429 too-many-requests`** (HV-17's type) with `Retry-After` (seconds to refill, at least 1, normally at most 3) and `reason`; the pod's anonymous capacity full: **`503 service-unavailable`**, `Retry-After: 2`; ingress refusals `429` (configured) | the hosted viewer's rule (§4.2): the caller's share → `429`, capacity → `503`; the desktop's `RetryAfterHttpClient` waits up to 10 s |
+| D20-8 | `RateLimit-Policy` / `RateLimit` headers | **Not sent in D-20**; the numbers are published in the API description | the draft is still changing and no client reads the headers; can be added later as an additive change. Deviates from style §8.3 |
+| D20-9 | Response caching | **Unchanged (DM-13):** `ETag`, `private, no-cache`, cheap `304`s. No shared or proxy cache for results | a cache in front of results breaks immediate privacy changes and puts memory on the DMZ node |
+| D20-10 | The ingress guard | **A separate Ingress `vcell-api-v2-data-ingress`** (`/api/v2/data/`): `limit-rps` 20, burst ×5, `limit-connections` 32, `429`, #75's crawler user-agent refusal and `X-Robots-Tag`. Not in #75; dev first, prod with the switch (§6.2) | annotations apply per Ingress object, so the core API, the desktop's polling and the webapp stay unlimited; generous enough for a signed-in class |
+| D20-11 | Logging addresses | **`client.ip` and `url.path` on anonymous request lines only**; refusals windowed per (address, reason) per 5 min, at most 1,000 open windows | needed to tune limits and to see crawls (style §8.5); the same data is already in the ingress logs; no log flood |
+| D20-12 | Mode switch | **`VCELL_API_ANONYMOUS_LIMITS`: `enforce`, `observe` or `off`**, code default `enforce`; dev soaks in `observe` for 3 days, then `enforce` | tuning on real traffic without refusing anyone; fails closed if forgotten |
+| D20-13 | Release order and prod's switch | Steps 1–2 **on master before the master-line release is cut**; the release rolls out with `VCELL_API_DATA_ANONYMOUS=false` (#75 as approved); **a separate change sets it `true`** after the rollout is verified and a few days of prod metrics, with the lead architect's OK; RELEASING item 3 reworded. Parity also needs dataset-metadata step 7 + field-values step 9 in the release | one risk at a time; the switch rolls only `rest` and is safe to turn back |
+| D20-14 | Signed-in callers | **No per-identity limits in D-20**; the ingress guard covers looping clients on the data area | anonymous access is what was switched off; signed-in limits need signed-in telemetry first |
+| D20-15 | `/api/v0` | **Out of scope**: #75's crawler refusal; retirement in Phase 8 | no new v0 work (plan §3.7, §9) |
+
+### 8.1 Open questions (no defensible default)
+
+None. The numbers in D20-4, D20-6 and D20-10 are starting points to be confirmed by step 3's soak. They are not
+guesses that need a ruling first.
+
+---
+
+## 9. Not verified
+
+- **The real client address at nginx on the live cluster.** The evidence is strong: Loki ingress logs from
+  2026-11-09 show public crawler addresses, and the HelmChartConfig sets neither `use-forwarded-headers` nor proxy
+  protocol. But no request from a known address has been checked. Step 3 does this first.
+- **That the cluster's controller overwrites a forged `X-Real-IP` and `X-Forwarded-For`.** Read from the upstream
+  template at `controller-v1.12.6`; the cluster runs `v1.12.6-hardened1` (rke2's build). Step 3's negative control
+  confirms it.
+- **IPv6.** Whether the DMZ accepts IPv6 at all is not known. The /64 keying costs nothing if it does not.
+- **The anonymous desktop's request pattern for results** (requests per opened result, fields per second while
+  scrubbing). The desktop does not read results over v2 yet (field-values step 9 is not built), so the burst and
+  rate are derived, not measured. Step 3's soak measures them once step 9 is on dev. Until then, the soak uses the
+  hosted viewer's pattern and a scripted one.
+- **pyvcell's handling of `429`.** Not read. Its generated client may or may not honour `Retry-After`.
+- **webapp-ng's anonymous burst on a page load.** Expected to be far below 120 tokens. Not measured.
+- **How many datasets have fields above about 10⁷ values** (the D20-6 gap). Field-values step 1's dev counts
+  have not been run yet (FM §9).
+- **ingress-nginx's per-Ingress limit annotations under rke2** have not been tried. Prod's existing export limit uses
+  the `http-snippet` zones instead. Step 3 tries them on dev first.
