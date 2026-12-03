@@ -927,7 +927,7 @@ private SimDataBlock evaluateFunction(
 			exp.bindExpression(new PrivateDataSetIdentifiers(simData));
 		}
 	}
-	exp = fieldFunctionSubstitution(outputContext, vcdID, exp);
+	exp = fieldFunctionSubstitution(outputContext, vcdID, exp, frame);
 	
 	//
 	// get Dependent datasets
@@ -1914,7 +1914,8 @@ private FunctionIndexes[] findFunctionIndexes(VCDataIdentifier vcdID,AnnotatedFu
 }
 
 
-private Expression fieldFunctionSubstitution(OutputContext outputContext,final VCDataIdentifier vcdID, Expression functionExpression)
+private Expression fieldFunctionSubstitution(OutputContext outputContext,final VCDataIdentifier vcdID, Expression functionExpression,
+		FunctionEvaluationProbe.Frame frame)
 	throws ExpressionException, DataAccessException, IOException, MathException{
 	
 	SimResampleInfoProvider simResampleInfoProvider = null;
@@ -2001,6 +2002,7 @@ private Expression fieldFunctionSubstitution(OutputContext outputContext,final V
 //					simResampleInfoProvider, fieldfuncArgumentsArr[i]));
 			File resampledFile = ((SimulationData)getVCData(simResampleInfoProvider)).getFieldDataFile(simResampleInfoProvider, fieldfuncArgumentsArr[i]);
 			resampledFieldDatas[i] = DataSet.fetchSimData(fieldfuncArgumentsArr[i].getVariableName(),resampledFile);
+			frame.hold(8L * resampledFieldDatas[i].length);
 		}
 //	}
 	
@@ -2149,8 +2151,12 @@ FieldFunctionArguments[] fieldFuncArgumentsArr,User user,boolean bForceUpdate, H
 		userExtDataIdentifiersV.size() < fieldFuncArgumentsArr.length ||
 		bForceUpdate){
 		//must refresh
-		userExtDataIDH2 = extDataIDService.getAllExternalDataIdentifiers();
-		userExtDataIdentifiersV = userExtDataIDH2.get(user);
+		if (extDataIDService == null) {
+			// installed by the process's startup (Guice static injection; vcell-rest's FieldDataLookup)
+			throw new DataAccessException("Field data cannot be looked up in this process: no "
+				+ ExternalDataIdentifierService.class.getSimpleName() + " is installed in DataSetControllerImpl.");
+		}
+		userExtDataIdentifiersV = extDataIDService.getExternalDataIdentifiers(user);
 	}
 	FieldDataIdentifierSpec[] fieldDataIdentifierSpecs =
 	new FieldDataIdentifierSpec[fieldFuncArgumentsArr.length];
@@ -3699,7 +3705,7 @@ public void writeFieldFunctionData(
 			bFieldDataResample.put(argFieldDataIDSpecs[i], bResampleFlags[i]);
 		}
 	}
-	try {
+	try (FunctionEvaluationProbe.Frame resampling = new FunctionEvaluationProbe.Frame()) {
 		Set<Entry<FieldDataIdentifierSpec, File>> resampleSet = uniqueFieldDataIDSpecAndFileH.entrySet();
 		Iterator<Entry<FieldDataIdentifierSpec, File>> resampleSetIter = resampleSet.iterator();
 		while(resampleSetIter.hasNext()) {
@@ -3718,6 +3724,7 @@ public void writeFieldFunctionData(
 				throw new IllegalArgumentException("field function variable type (" + varType.getTypeName() + ") doesn't match real variable type (" + dataVarType.getTypeName() + ")");
 			}
 			double[] origData = simDataBlock.getData();
+			resampling.hold(8L * origData.length);
 			double[] newData = null;
 			CartesianMesh resampleMesh = newMesh;
 			if (!bResample) {				
@@ -3761,11 +3768,15 @@ public void writeFieldFunctionData(
 					}
 				}
 			}
+			if (newData != origData) {
+				resampling.hold(8L * newData.length);
+			}
 			DataSet.writeNew(resampleEntry.getValue(),
 					new String[] {fieldDataIdSpec.getFieldFuncArgs().getVariableName()},
 					new VariableType[]{simDataBlock.getVariableType()},
 					new ISize(resampleMesh.getSizeX(),resampleMesh.getSizeY(),resampleMesh.getSizeZ()),
 					new double[][]{newData});
+			resampling.close();   // this field's arrays are released; the next one counts from nothing
 		}
 	} catch (Exception ex) {
 		throw new DataAccessException(ex.getMessage(), ex);
