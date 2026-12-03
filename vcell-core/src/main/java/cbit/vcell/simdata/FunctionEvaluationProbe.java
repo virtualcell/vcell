@@ -33,18 +33,29 @@ public final class FunctionEvaluationProbe {
         return peak.get();
     }
 
-    /** The bytes one evaluation holds, released when it ends. */
+    /**
+     * The bytes one evaluation holds, released when it ends. A frame counts only what it held in the current
+     * measurement ({@link #start}'s generation): a frame that began before {@code start} and ends after it releases
+     * nothing it did not count, so a thread's count never goes below what its running frames hold and the peak is
+     * never under-reported (#2422 re-review).
+     */
     static final class Frame implements AutoCloseable {
         private long held;
+        private long heldGeneration = -1;
 
         void hold(long bytes) {
             if (!enabled) {
                 return;
             }
+            long g = generation;
             long[] l = live.get();
-            if (l[0] != generation) {
-                l[0] = generation;
+            if (l[0] != g) {
+                l[0] = g;
                 l[1] = 0;
+            }
+            if (heldGeneration != g) {
+                heldGeneration = g;
+                held = 0;
             }
             l[1] += bytes;
             held += bytes;
@@ -54,9 +65,17 @@ public final class FunctionEvaluationProbe {
         @Override
         public void close() {
             if (held != 0) {
-                live.get()[1] -= held;
+                long[] l = live.get();
+                if (l[0] == heldGeneration) {
+                    l[1] = Math.max(0, l[1] - held);
+                }
                 held = 0;
             }
         }
+    }
+
+    /** Test only: a frame, for the probe's own test. */
+    static Frame frameForTesting() {
+        return new Frame();
     }
 }

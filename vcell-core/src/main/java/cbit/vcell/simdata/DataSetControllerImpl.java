@@ -1795,7 +1795,7 @@ private FunctionIndexes[] findFunctionIndexes(VCDataIdentifier vcdID,AnnotatedFu
 						if (!varName.endsWith(InsideVariable.INSIDE_VARIABLE_SUFFIX) && !varName.endsWith(OutsideVariable.OUTSIDE_VARIABLE_SUFFIX))
 						{
 							varName += InsideVariable.INSIDE_VARIABLE_SUFFIX;
-							// add this new varname to the list if it's not already there
+							// the dataset resolves X_INSIDE from X where it reads it (getSimDataTimeSeries0); nothing is added to its list
 							getVCData(vcdID).getEntry(varName); 
 						}
 						simFileVarNames[j] = varName;
