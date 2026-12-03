@@ -355,15 +355,20 @@ public final class ClientFunctions {
         private final DatasetInfo info;
         private final List<DatasetVariable> functions;
         private final Map<String, Shape> expanded;
-        private final String version;
+        private final List<DatasetVariable> originals;
+        private final Map<String, Integer> insideOutside;
+        private final long storedFunctionOperations;
 
         private Resolved(List<FieldError> errors, DatasetInfo info, List<DatasetVariable> functions,
-                         Map<String, Shape> expanded, String version) {
+                         Map<String, Shape> expanded, List<DatasetVariable> originals,
+                         Map<String, Integer> insideOutside, long storedFunctionOperations) {
             this.errors = errors;
             this.info = info;
             this.functions = functions;
             this.expanded = expanded;
-            this.version = version;
+            this.originals = originals;
+            this.insideOutside = insideOutside;
+            this.storedFunctionOperations = storedFunctionOperations;
         }
 
         /** {@code validation-failed} errors; when not empty, nothing else is set. */
@@ -371,7 +376,10 @@ public final class ClientFunctions {
             return errors;
         }
 
-        /** The dataset's view with the query's functions added after its own variables and functions. */
+        /**
+         * The dataset's view with the query's functions added after its own variables and functions, each with its
+         * expanded expression ({@link #evaluated}).
+         */
         public DatasetInfo info() {
             return info;
         }
@@ -390,15 +398,44 @@ public final class ClientFunctions {
             return s == null ? 0 : s.nodes;
         }
 
+        /** How many {@code _INSIDE}/{@code _OUTSIDE} symbols {@code name}'s expanded expression has (the work limit). */
+        public int insideOutsideSymbols(String name) {
+            return insideOutside.getOrDefault(name, 0);
+        }
+
         /**
-         * The functions storage evaluates, in an order where each comes after the functions it uses: storage binds
-         * them one after the other ({@code SimulationData.readFunctions}), each against those before it.
+         * The operations of the functions stored with the results: storage re-reads and re-binds them (and the
+         * evaluated function) once for the function and once per argument it reads ({@code SimulationData.readFunctions}
+         * for each lookup), a cost the work limit counts.
+         */
+        public long storedFunctionOperations() {
+            return storedFunctionOperations;
+        }
+
+        /**
+         * What storage evaluates for {@code name}: the function alone, with its kind and domain and its expression
+         * expanded to the results' stored variables ({@link #expand}).
+         */
+        public AnnotatedFunction evaluated(String name) {
+            DatasetVariable v = functions.stream().filter(f -> f.name().equals(name)).findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException(name + " is not one of the query's functions"));
+            try {
+                return DatasetVariableMapper.toFunction(v);
+            } catch (cbit.vcell.parser.ExpressionException e) {
+                throw new IllegalStateException("an expanded expression no longer parses", e);
+            }
+        }
+
+        /**
+         * The query's functions as sent (not expanded), each after the functions it uses: the desktop's
+         * {@code OutputContext} as RPC receives it. Only tests use it, to put back the evaluation that looked nested
+         * functions up by name (their negative control).
          */
         public AnnotatedFunction[] outputFunctions() {
-            AnnotatedFunction[] out = new AnnotatedFunction[functions.size()];
+            AnnotatedFunction[] out = new AnnotatedFunction[originals.size()];
             for (int i = 0; i < out.length; i++) {
                 try {
-                    out[i] = DatasetVariableMapper.toFunction(functions.get(i));
+                    out[i] = DatasetVariableMapper.toFunction(originals.get(i));
                 } catch (cbit.vcell.parser.ExpressionException e) {
                     throw new IllegalStateException("a checked expression no longer parses", e);
                 }
@@ -406,12 +443,16 @@ public final class ClientFunctions {
             return out;
         }
 
-        /** A hash of the query's functions (names, expressions, domains, kinds), for the field's version and cache key. */
-        public String version() {
-            return version;
+        /**
+         * A hash of what is evaluated for {@code name} (its expanded expression, kind and domain), for the field's
+         * version and cache key: two queries that evaluate the same share a cache entry, two that do not never do.
+         */
+        public String version(String name) {
+            DatasetVariable v = functions.stream().filter(f -> f.name().equals(name)).findFirst().orElse(null);
+            return v == null ? null : hash(List.of(v));
         }
 
-        /** The query's functions with a domain: (field of the domain, kind, domain). */
+        /** The query's functions, with their kinds and domains and expanded expressions. */
         List<DatasetVariable> functions() {
             return functions;
         }
@@ -467,8 +508,14 @@ public final class ClientFunctions {
                 if (v == null) {
                     String base = baseOfInsideOutside(s);
                     DatasetVariable b = base == null ? null : dataset.get(base);
-                    if (b != null && FieldValuesMapper.FIELD_KINDS.contains(b.kind())) {
+                    if (b != null && !b.function()
+                            && (b.kind() == VariableKind.VOLUME || b.kind() == VariableKind.VOLUME_REGION)) {
                         continue;
+                    }
+                    if (b != null) {
+                        errors.add(new FieldError(at, EXPRESSION_REJECTED, "'" + f.name() + "' uses '" + s + "': only a "
+                                + "stored volume variable has values beside a membrane (_INSIDE, _OUTSIDE)."));
+                        break;
                     }
                     errors.add(new FieldError(at, EXPRESSION_REJECTED, "'" + f.name() + "' uses '" + s + "', which is "
                             + "not a variable or function of the results or of the query."));
@@ -538,11 +585,61 @@ public final class ClientFunctions {
             }
             expanded.put(name, s);
         }
-        // the dataset's view with the functions added, in dependency order
+        // each function expanded into one expression of the results' stored variables only: every function it uses,
+        // the query's and the results' own, substituted all the way down (within the limits just checked)
+        Map<String, Expression> expansions = new HashMap<>();
+        Map<String, String> expandedText = new HashMap<>();
+        Map<String, Integer> insideOutside = new HashMap<>();
+        for (String name : order) {
+            Expression e;
+            try {
+                e = expand(name, expressions, expansions, new LinkedHashSet<>());
+            } catch (cbit.vcell.parser.ExpressionException | RuntimeException ex) {
+                errors.add(new FieldError(FUNCTIONS + "[" + index.get(name) + "].expression", EXPRESSION_REJECTED,
+                        "'" + name + "' cannot be expanded: " + firstLine(ex.getMessage())));
+                return failed(errors);
+            }
+            for (FunctionInvocation call : e.getFunctionInvocations(null)) {
+                if (FIELD_DATA_CALLS.contains(call.getFunctionName())) {
+                    errors.add(new FieldError(FUNCTIONS + "[" + index.get(name) + "].expression", EXPRESSION_REJECTED,
+                            "'" + name + "' uses a function of the results that reads field data (" + call.getFunctionName()
+                                    + "), which a query's functions cannot use."));
+                    return failed(errors);
+                }
+            }
+            int io = 0;
+            for (String symbol : e.getSymbols() == null ? new String[0] : e.getSymbols()) {
+                String base = baseOfInsideOutside(symbol);
+                DatasetVariable b = base == null || dataset.containsKey(symbol) ? null : dataset.get(base);
+                if (b != null && b.function()) {
+                    errors.add(new FieldError(FUNCTIONS + "[" + index.get(name) + "].expression", EXPRESSION_REJECTED,
+                            "'" + name + "' uses '" + symbol + "' through a function of the results: only a stored volume "
+                                    + "variable has values beside a membrane."));
+                    return failed(errors);
+                }
+                if (b != null) {
+                    io++;
+                }
+            }
+            expandedText.put(name, e.infix());
+            insideOutside.put(name, io);
+        }
+        long storedFunctionOperations = 0;
+        for (DatasetVariable v : dataset.values()) {
+            if (v.function() && v.expression() != null) {
+                storedFunctionOperations = saturatingAdd(storedFunctionOperations,
+                        shapeOf(v.expression(), Set.of()).shape.nodes);
+            }
+        }
+        // the dataset's view with the functions added, in dependency order, each with its expanded expression (what is
+        // evaluated, so the read's argument sizes are those of its stored variables)
         List<DatasetVariable> functions = new ArrayList<>();
+        List<DatasetVariable> originals = new ArrayList<>();
         for (String name : order) {
             FunctionDefinition f = byName.get(name);
             functions.add(new DatasetVariable(name, name, kinds.get(name), f.domain(), true, false,
+                    expandedText.get(name), FunctionOrigin.OUTPUT_FUNCTION, null));
+            originals.add(new DatasetVariable(name, name, kinds.get(name), f.domain(), true, false,
                     parsed.get(name).canonical, FunctionOrigin.OUTPUT_FUNCTION, null));
         }
         List<DatasetVariable> variables = new ArrayList<>(dataset.values());
@@ -550,11 +647,40 @@ public final class ClientFunctions {
         DatasetInfo withFunctions = new DatasetInfo(info.simulationId(), info.jobIndex(), info.dataSimulationId(),
                 info.resultsVersion(), info.resultsFinal(), info.format(), info.times(), Collections.unmodifiableList(variables), info.outputs(),
                 info.dimension(), info.origin(), info.extent(), info.lengthUnit(), info.meshes());
-        return new Resolved(List.of(), withFunctions, Collections.unmodifiableList(functions), expanded, hash(functions));
+        return new Resolved(List.of(), withFunctions, Collections.unmodifiableList(functions), expanded,
+                Collections.unmodifiableList(originals), insideOutside, storedFunctionOperations);
+    }
+
+    /**
+     * {@code name}'s expression with every function it uses (the query's and the results' own) substituted, recursively,
+     * so it refers only to stored variables, their {@code _INSIDE}/{@code _OUTSIDE}, {@code t, x, y, z} and calls.
+     * Storage then evaluates it in one pass: no function is looked up by name while it is evaluated (field-values step
+     * 7 review: a nested function looked up through the dataset's shared, per-context function list could bind another
+     * request's same-named function), and no evaluation recurses (each level held its own arrays).
+     */
+    private static Expression expand(String name, Map<String, String> expressions, Map<String, Expression> memo,
+                                     Set<String> expanding) throws cbit.vcell.parser.ExpressionException {
+        Expression known = memo.get(name);
+        if (known != null) {
+            return new Expression(known);
+        }
+        if (!expanding.add(name)) {
+            throw new cbit.vcell.parser.ExpressionException("the functions use each other in a cycle through '" + name + "'");
+        }
+        Expression e = new Expression(expressions.get(name));
+        String[] symbols = e.getSymbols();
+        for (String s : symbols == null ? new String[0] : symbols) {
+            if (expressions.containsKey(s) && expressions.get(s) != null) {
+                e.substituteInPlace(new Expression(s), expand(s, expressions, memo, expanding));
+            }
+        }
+        expanding.remove(name);
+        memo.put(name, new Expression(e));
+        return e;
     }
 
     private static Resolved failed(List<FieldError> errors) {
-        return new Resolved(Collections.unmodifiableList(errors), null, List.of(), Map.of(), null);
+        return new Resolved(Collections.unmodifiableList(errors), null, List.of(), Map.of(), List.of(), Map.of(), 0);
     }
 
     /** Depth-first: appends {@code name} after the functions it uses; the cycle as text when there is one. */
@@ -697,9 +823,9 @@ public final class ClientFunctions {
     }
 
     /** The {@value #TOO_MANY} error of an evaluation over {@code vcell.api.data.function-max-work}. */
-    public static FieldError tooCostly(String variable, long operations, long values, long maxWork) {
-        return new FieldError(FUNCTIONS, TOO_MANY, "Evaluating '" + variable + "' takes " + operations + " operations at "
-                + values + " values; a query may take at most " + maxWork + " in all. Simplify the function.");
+    public static FieldError tooCostly(String variable, long work, long values, long maxWork) {
+        return new FieldError(FUNCTIONS, TOO_MANY, "Evaluating '" + variable + "' at its " + values + " values takes about "
+                + work + " operations (reads included); a query may take at most " + maxWork + ". Simplify the function.");
     }
 
     /**

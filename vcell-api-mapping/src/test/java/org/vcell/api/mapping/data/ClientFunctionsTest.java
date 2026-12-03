@@ -134,14 +134,44 @@ public class ClientFunctionsTest {
         assertEquals(0, r.operations("C_cyt"));
     }
 
+    /**
+     * Step 7's review: what storage evaluates is the requested function alone, every function it uses (the query's
+     * and the results' own) substituted all the way down, so it names only stored variables: nothing is looked up by
+     * name while it is evaluated. Its version is of that expansion, so a changed nested function changes it.
+     */
+    @Test
+    public void theEvaluatedFunctionIsExpandedToStoredVariables() {
+        ClientFunctions.Resolved r = valid(query("h", f("h", "k * 2"), f("k", "g + 0"), f("g", "C_cyt * 3 + J_flux")));
+        AnnotatedFunction h = r.evaluated("h");
+        assertEquals("h", h.getName());
+        assertEquals(List.of("C_cyt", "C_cyt_INSIDE", "C_ec_OUTSIDE"),
+                Arrays.stream(h.getExpression().getSymbols()).sorted().toList());
+        // the nested functions as sent are still what the negative control evaluates
+        assertEquals("(k * 2.0)", Arrays.stream(r.outputFunctions()).filter(a -> a.getName().equals("h")).findFirst()
+                .orElseThrow().getExpression().infix());
+        String version = r.version("h");
+        assertEquals(version, valid(query("h", f("h", "k * 2"), f("k", "g + 0"), f("g", "C_cyt * 3 + J_flux"))).version("h"));
+        assertNotEquals(version, valid(query("h", f("h", "k * 2"), f("k", "g + 0"), f("g", "C_cyt * 4 + J_flux"))).version("h"),
+                "a nested function changed: h's text is the same, its values are not");
+    }
+
+    /** {@code _INSIDE}/{@code _OUTSIDE} only of a stored volume variable (RPC cannot substitute them of a function). */
+    @Test
+    public void besideMembraneNamesAreOnlyOfStoredVolumeVariables() {
+        assertError(query("g", f("g", "J_flux_INSIDE * 2")), "functions[0].expression", ClientFunctions.EXPRESSION_REJECTED);
+        assertError(query("g", f("g", "M_pm_INSIDE * 2")), "functions[0].expression", ClientFunctions.EXPRESSION_REJECTED);
+        assertError(query("g", f("k", "C_cyt"), f("g", "k_INSIDE * 2")), "functions[1].expression", ClientFunctions.EXPRESSION_REJECTED);
+        valid(query("g", f("g", "C_cyt_INSIDE + R_cyt_OUTSIDE")));
+    }
+
     @Test
     public void theVersionIsTheFunctions() {
-        String a = valid(query("f", f("f", "C_cyt + 1"))).version();
-        assertEquals(a, valid(query("f", f("f", "C_cyt + 1"))).version());
-        assertEquals(a, valid(query("f", f("f", "C_cyt+1"))).version(), "the parsed expression, not its spacing");
-        assertNotEquals(a, valid(query("f", f("f", "C_cyt + 2"))).version());
-        assertNotEquals(a, valid(query("f", new FunctionDefinition("f", "C_cyt + 1", "cyt", null))).version());
-        assertNotEquals(a, valid(query("f", new FunctionDefinition("f", "C_cyt + 1", null, VariableKind.VOLUME_REGION))).version());
+        String a = valid(query("f", f("f", "C_cyt + 1"))).version("f");
+        assertEquals(a, valid(query("f", f("f", "C_cyt + 1"))).version("f"));
+        assertEquals(a, valid(query("f", f("f", "C_cyt+1"))).version("f"), "the parsed expression, not its spacing");
+        assertNotEquals(a, valid(query("f", f("f", "C_cyt + 2"))).version("f"));
+        assertNotEquals(a, valid(query("f", new FunctionDefinition("f", "C_cyt + 1", "cyt", null))).version("f"));
+        assertNotEquals(a, valid(query("f", new FunctionDefinition("f", "C_cyt + 1", null, VariableKind.VOLUME_REGION))).version("f"));
     }
 
     // ------------------------------------------------------------------ refused before resolution
