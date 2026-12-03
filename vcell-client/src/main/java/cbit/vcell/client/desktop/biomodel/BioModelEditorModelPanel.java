@@ -10,6 +10,7 @@
 
 package cbit.vcell.client.desktop.biomodel;
 
+import org.vcell.util.gui.TrashIcon;
 import org.vcell.documentation.HelpContext;
 import org.vcell.documentation.HelpIds;
 import cbit.vcell.client.laf.VCellColors;
@@ -244,6 +245,8 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 //	};
 
 	private JPanel buttonPanel;
+	private JButton diagramDeleteButton = null; // in the diagram's tool bar: Delete, as the row below the tables has it
+	private JButton diagramPathwayButton = null; // and Pathway Links
 	private PhysiologyRelationshipPanel relationshipPanel;
 	
 	private class InternalEventHandler implements ActionListener, PropertyChangeListener, ListSelectionListener, ChangeListener, MouseListener, DocumentListener, KeyListener {
@@ -519,6 +522,8 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 			}
 		}
 		
+		// the diagram has its own Delete and Pathway Links, and its own search, in its tool bar: no row below it
+		if (null != this.buttonPanel) this.buttonPanel.setVisible(selectedIndex != ModelPanelTabID.reaction_diagram.ordinal());
 		deleteButton.setEnabled(false);
 		pathwayButton.setEnabled(false);
 		duplicateButton.setEnabled(false);
@@ -619,6 +624,48 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 		}
 		return showPathwayMenuItem;
 	}
+	// Delete and Pathway Links in the diagram's tool bar, enabled as the row's are, and Pathway Links in its right-click menu
+	private void addDiagramTools() {
+		this.diagramDeleteButton = new JButton(new TrashIcon());
+		this.diagramDeleteButton.setName("DiagramDeleteButton");
+		this.diagramDeleteButton.setToolTipText("Delete the selected items");
+		this.diagramDeleteButton.getAccessibleContext().setAccessibleName("Delete");
+		ReactionCartoonEditorPanel.setToolBarButtonSizes(this.diagramDeleteButton);
+		this.diagramDeleteButton.addActionListener(e -> this.deleteButtonPressed());
+		this.diagramPathwayButton = new JButton("\u25BE", VCellIcons.linkIcon);
+		this.diagramPathwayButton.setName("DiagramPathwayLinksButton");
+		this.diagramPathwayButton.setToolTipText("Pathway Links of the selected item");
+		this.diagramPathwayButton.getAccessibleContext().setAccessibleName("Pathway Links");
+		this.diagramPathwayButton.setHorizontalTextPosition(SwingConstants.RIGHT);
+		this.diagramPathwayButton.setIconTextGap(1);
+		this.diagramPathwayButton.addActionListener(e -> this.getPathwayPopupMenu().show(this.diagramPathwayButton, 0, this.diagramPathwayButton.getHeight()));
+		BioModelEditorModelPanel.mirrorEnabled(this.deleteButton, this.diagramDeleteButton);
+		BioModelEditorModelPanel.mirrorEnabled(this.pathwayButton, this.diagramPathwayButton);
+		this.reactionCartoonEditorPanel.setHostTools(java.util.List.of(this.diagramDeleteButton, this.diagramPathwayButton));
+		this.reactionCartoonEditorPanel.setHostMenuItems(() -> java.util.List.of(this.createPathwayLinksMenu()));
+	}
+
+	// a button enabled whenever another is
+	private static void mirrorEnabled(JButton from, JButton to) {
+		to.setEnabled(from.isEnabled());
+		from.addPropertyChangeListener("enabled", e -> to.setEnabled(from.isEnabled()));
+	}
+
+	// Pathway Links, for the diagram's right-click menu: its two items, doing what the tool bar's menu does
+	private javax.swing.JMenu createPathwayLinksMenu() {
+		javax.swing.JMenu menu = new javax.swing.JMenu("Pathway Links");
+		menu.setEnabled(this.pathwayButton.isEnabled());
+		this.getPathwayPopupMenu(); // makes its items
+		JMenuItem show = new JMenuItem(this.getShowPathwayMenuItem().getText());
+		show.setEnabled(this.getShowPathwayMenuItem().isEnabled());
+		show.addActionListener(e -> this.getShowPathwayMenuItem().doClick());
+		JMenuItem edit = new JMenuItem(this.editPathwayMenuItem.getText());
+		edit.addActionListener(e -> this.editPathwayMenuItem.doClick());
+		menu.add(show);
+		menu.add(edit);
+		return menu;
+	}
+
 	private JPopupMenu getPathwayPopupMenu() {
 		if (pathwayPopupMenu == null) {
 			pathwayPopupMenu = new JPopupMenu();
@@ -716,6 +763,7 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 		deleteButton.setEnabled(false);
 		pathwayButton.addActionListener(eventHandler);
 		pathwayButton.setEnabled(false);
+		this.addDiagramTools();
 		textFieldSearch.addActionListener(eventHandler);
 		textFieldSearch.getDocument().addDocumentListener(eventHandler);
 		structuresTable.getSelectionModel().addListSelectionListener(eventHandler);

@@ -10,6 +10,8 @@
 
 package cbit.vcell.graph.gui;
 
+import javax.swing.JSeparator;
+import javax.swing.JMenu;
 import org.vcell.documentation.HelpIds;
 import org.vcell.documentation.HelpContext;
 import java.awt.Color;
@@ -1716,6 +1718,7 @@ public class ReactionCartoonTool extends BioCartoonTool implements BioCartoonToo
 			}
 			return;
 		}
+		if (mode == Mode.SELECT && this.hoverCompartmentEdge(startPointWorld)) return;
 		Shape mouseShape = getReactionCartoon().pickWorld(startPointWorld);
 		if(mouseShape instanceof ReactionContainerShape){
 			Rectangle labelOutlineRectangle = ((ReactionContainerShape)mouseShape).getLabelOutline(mouseShape.getAbsX(), mouseShape.getAbsY());
@@ -1736,6 +1739,158 @@ public class ReactionCartoonTool extends BioCartoonTool implements BioCartoonToo
 		}
 	}
 	
+	private java.util.function.Supplier<List<JComponent>> menuSections = List::of; // the editor's sections, below the menu's own
+	private RXContainerDropTargetInfo hoveredEdge = null; // Select mode: the compartment edge lit under the mouse
+
+	/** What the right-click menu adds below its own items: the editor's sections, mirroring its tool bar's groups. */
+	public void setMenuSections(java.util.function.Supplier<List<JComponent>> menuSections) {
+		this.menuSections = null == menuSections ? List::of : menuSections;
+	}
+
+	/**
+	 * The right-click menu's items for making things where it was opened, first (a reaction from the species clicked; a
+	 * species there, or a compartment or membrane beside the compartment clicked), and the editor's sections last.
+	 */
+	@Override
+	protected void addMenuItems(JPopupMenu menu, Shape shape, int x, int y) {
+		Point world = this.screenToWorld(x, y);
+		Shape under = null == world || null == this.getReactionCartoon() ? null : this.getReactionCartoon().pickWorld(world);
+		List<JComponent> create = this.createHereItems(under, world);
+		for (int index = 0; index < create.size(); index++) menu.insert(create.get(index), index);
+		if (!create.isEmpty() && menu.getComponentCount() > create.size()) menu.insert(new JSeparator(), create.size());
+		for (JComponent section : this.menuSections.get()) {
+			// a separator only between items: not first, nor after another
+			boolean afterSeparator = 0 == menu.getComponentCount() || ReactionCartoonTool.isSeparator(menu.getComponent(menu.getComponentCount() - 1));
+			if (ReactionCartoonTool.isSeparator(section) && afterSeparator) continue;
+			menu.add(section);
+		}
+	}
+
+	// A reaction from the species clicked; or a species where the compartment was clicked, and a compartment or membrane
+	// before or after it
+	private List<JComponent> createHereItems(Shape under, Point world) {
+		List<JComponent> items = new ArrayList<>();
+		if (under instanceof SpeciesContextShape speciesShape && speciesShape.getModelObject() instanceof SpeciesContext speciesContext) {
+			items.add(ReactionCartoonTool.menuItem("New Reaction From " + speciesContext.getName(), () -> this.newReactionFrom(speciesContext, speciesShape)));
+			return items;
+		}
+		if (!(under instanceof ReactionContainerShape container)) return items;
+		items.add(ReactionCartoonTool.menuItem("New Species Here", () -> this.newSpeciesAt(container, world)));
+		String name = container.getStructure().getName();
+		for (boolean membrane : new boolean[] {false, true}) {
+			JMenu add = new JMenu(membrane ? "New Membrane" : "New Compartment");
+			add.add(ReactionCartoonTool.menuItem("Before " + name, () -> this.addStructure(membrane, this.beside(container, false))));
+			add.add(ReactionCartoonTool.menuItem("After " + name, () -> this.addStructure(membrane, this.beside(container, true))));
+			items.add(add);
+		}
+		return items;
+	}
+
+	private static boolean isSeparator(Component component) {
+		return component instanceof JSeparator || component instanceof JPopupMenu.Separator;
+	}
+
+	private static JMenuItem menuItem(String text, Runnable action) {
+		JMenuItem item = new JMenuItem(text);
+		item.addActionListener(e -> action.run());
+		return item;
+	}
+
+	// Where a new structure goes, just before or just after a compartment, in the diagram's order
+	private RXContainerDropTargetInfo beside(ReactionContainerShape container, boolean after) {
+		List<Structure> structures = new ArrayList<>(this.getReactionCartoon().getStructureSuite().getStructures());
+		int index = structures.indexOf(container.getStructure());
+		if (!after) {
+			if (0 == index) return new RXContainerDropTargetInfo(container, null, RXContainerDropTargetInfo.INSERT_BEGINNING);
+			return new RXContainerDropTargetInfo(container, (ReactionContainerShape) this.getReactionCartoon().getShapeFromModelObject(structures.get(index - 1)), null);
+		}
+		if (structures.size() - 1 == index) return new RXContainerDropTargetInfo(container, null, RXContainerDropTargetInfo.INSERT_END);
+		return new RXContainerDropTargetInfo((ReactionContainerShape) this.getReactionCartoon().getShapeFromModelObject(structures.get(index + 1)), container, null);
+	}
+
+	// A new species where the compartment was clicked, selected, as the Species tool makes one
+	private void newSpeciesAt(ReactionContainerShape container, Point world) {
+		try {
+			SpeciesContext speciesContext = this.getReactionCartoon().getModel().createSpeciesContext(container.getStructure());
+			this.getReactionCartoon().clearSelection();
+			this.getGraphModel().select(speciesContext);
+			this.positionShapeForObject(speciesContext.getStructure(), speciesContext, world);
+			this.saveDiagram();
+		} catch (Exception e) {
+			DialogUtils.showErrorDialog(this.getGraphPane(), "Could not add the species: " + e.getMessage(), e);
+		}
+	}
+
+	// A new reaction in the species' compartment, with the species as its reactant, just to its right, selected: for its
+	// products to be drawn to it with the Reaction tool, or added in its properties
+	private void newReactionFrom(SpeciesContext speciesContext, Shape speciesShape) {
+		try {
+			Structure structure = speciesContext.getStructure();
+			ReactionStep reaction = this.getModel().createSimpleReaction(structure);
+			reaction.addReactant(speciesContext, 1);
+			this.positionShapeForObject(structure, reaction, new Point(speciesShape.getAbsX() + speciesShape.getWidth() + 40, speciesShape.getAbsY()));
+			this.getReactionCartoon().notifyChangeEvent();
+			this.getGraphModel().clearSelection();
+			this.getGraphModel().select(reaction);
+			this.saveDiagram();
+		} catch (Exception e) {
+			DialogUtils.showErrorDialog(this.getGraphPane(), "Could not make the reaction: " + e.getMessage(), e);
+		}
+	}
+
+	// A right-click on a shape not selected selects it first, so the menu is about what was clicked
+	private void selectForMenu(Point world) {
+		Shape picked = null == world ? null : this.getReactionCartoon().pickWorld(world);
+		if (null == picked || picked.isSelected()) return;
+		this.selectEventFromWorld(world, false);
+	}
+
+	// Add Compartment and Add Membrane, at a compartment's edge
+	private void showAddStructureMenu(RXContainerDropTargetInfo target, Component invoker, int x, int y) {
+		JPopupMenu menu = new JPopupMenu();
+		menu.setName("AddStructureMenu");
+		menu.add(ReactionCartoonTool.menuItem("Add Compartment", () -> this.addStructure(false, target)));
+		menu.add(ReactionCartoonTool.menuItem("Add Membrane", () -> this.addStructure(true, target)));
+		menu.show(invoker, x, y);
+	}
+
+	/**
+	 * Select mode: lights the edge of a compartment under the mouse (over the compartment's empty space, not a shape or
+	 * its name), as the Structure tool lights its targets, for a click there to add a compartment or membrane. Says
+	 * whether one is lit.
+	 */
+	private boolean hoverCompartmentEdge(Point pointWorld) {
+		if (!(this.getReactionCartoon().getStructureSuite() instanceof AllStructureSuite)) return false;
+		Shape under = this.getReactionCartoon().pickWorld(pointWorld);
+		boolean emptySpace = under instanceof ReactionContainerShape container
+				&& !container.getLabelOutline(container.getAbsX(), container.getAbsY()).contains(pointWorld.x, pointWorld.y);
+		RXContainerDropTargetInfo edge = null;
+		if (emptySpace) {
+			lastRXContainerDropTargetInfoMap = this.updateRXContainerDropTargetInfoMap(pointWorld);
+			edge = this.getSelectedContainerDropTargetInfo();
+		}
+		if (!Compare.isEqualOrNull(this.hoveredEdge, edge)) {
+			this.resetDropTargets(null, true);
+			if (null != edge) ReactionCartoonTool.lightEdge(edge);
+			this.getGraphPane().repaint();
+		}
+		this.hoveredEdge = edge;
+		if (null == edge) return false;
+		this.getGraphPane().setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		return true;
+	}
+
+	private static void lightEdge(RXContainerDropTargetInfo edge) {
+		if (null == edge.insertFlag) {
+			edge.dropShape.setDropTargetEnableLow(true, true);
+			edge.closestNeighborShape.setDropTargetEnableHigh(true, true);
+		} else if (RXContainerDropTargetInfo.INSERT_BEGINNING == edge.insertFlag) {
+			edge.dropShape.setDropTargetEnableLow(true, true);
+		} else {
+			edge.dropShape.setDropTargetEnableHigh(true, true);
+		}
+	}
+
 	private void addStructure(boolean bMembrane,RXContainerDropTargetInfo selectedContainerDropTargetInfo){
 		Integer insertFlag = selectedContainerDropTargetInfo.insertFlag;
 		try{
@@ -1762,7 +1917,9 @@ public class ReactionCartoonTool extends BioCartoonTool implements BioCartoonToo
 			}
 			getModel().setDiagrams(newDiagramOrderList.toArray(new Diagram[0]));
 		    lastRXContainerDropTargetInfoMap = updateRXContainerDropTargetInfoMap(new Point(-1,-1));
-		    resetDropTargets(false,mode == Mode.STRUCTURE);
+		    this.hoveredEdge = null;
+		    // the Structure tool shows every target, unlit; otherwise none show (null)
+		    this.resetDropTargets(mode == Mode.STRUCTURE ? Boolean.FALSE : null, mode == Mode.STRUCTURE);
 		    getGraphPane().repaint();
 		}catch(Exception e2){
 			e2.printStackTrace();
@@ -1783,6 +1940,7 @@ public class ReactionCartoonTool extends BioCartoonTool implements BioCartoonToo
 					(int) (eventY * 100.0 / getReactionCartoon().getZoomPercent()));
 			startShape = getReactionCartoon().pickWorld(startPointWorld);
 			if(event.isPopupTrigger()){//Mac popup
+				this.selectForMenu(startPointWorld);
 				popupMenu(getReactionCartoon().getSelectedShape(),eventX,eventY);
 			}else if(event.getButton() != MouseEvent.BUTTON1){
 				//this may be a win, linux popup menu gesture on mouseRELEASED, let it pass through
@@ -1790,25 +1948,11 @@ public class ReactionCartoonTool extends BioCartoonTool implements BioCartoonToo
 			}else if(mode == Mode.STRUCTURE){
 				final RXContainerDropTargetInfo selectedContainerDropTargetInfo = getSelectedContainerDropTargetInfo();
 				if(selectedContainerDropTargetInfo != null){
-					JPopupMenu jPopupMenu = new JPopupMenu();
-					JMenuItem menuItem = new JMenuItem("Add Compartment");
-				    menuItem.addActionListener(new ActionListener() {
-						@Override
-						public void actionPerformed(ActionEvent e) {
-							addStructure(false,selectedContainerDropTargetInfo);
-						}
-					});
-				    jPopupMenu.add(menuItem);
-				    menuItem = new JMenuItem("Add Membrane");
-				    menuItem.addActionListener(new ActionListener() {
-						@Override
-						public void actionPerformed(ActionEvent e) {
-							addStructure(true,selectedContainerDropTargetInfo);
-						}
-					});
-				    jPopupMenu.add(menuItem);
-				    jPopupMenu.show(event.getComponent(),event.getX(), event.getY());
+					this.showAddStructureMenu(selectedContainerDropTargetInfo, event.getComponent(), event.getX(), event.getY());
 				}
+			}else if(mode == Mode.SELECT && null != this.hoveredEdge){
+				// the lit edge of a compartment: add one there, as the Structure tool does
+				this.showAddStructureMenu(this.hoveredEdge, event.getComponent(), event.getX(), event.getY());
 			}else if(mode == Mode.SELECT){
 					// User force select
 					boolean bShift = (event.getModifiers() & InputEvent.SHIFT_MASK) == InputEvent.SHIFT_MASK;
@@ -1955,6 +2099,7 @@ public class ReactionCartoonTool extends BioCartoonTool implements BioCartoonToo
 			endPointWorld = getReactionCartoon().getResizeManager().unzoom(event.getPoint());
 			Shape endShape = getReactionCartoon().pickWorld(endPointWorld);
 			if (event.isPopupTrigger() && mode == Mode.SELECT) {//win, linux popup
+				this.selectForMenu(endPointWorld);
 				popupMenu(getReactionCartoon().getSelectedShape(), event.getX(), event.getY());
 				return;
 			}
@@ -2847,9 +2992,7 @@ public class ReactionCartoonTool extends BioCartoonTool implements BioCartoonToo
 			}
 		}
 		if (menuAction.equals(CartoonToolMiscActions.AddSpecies.MENU_ACTION)) {
-			if (shape instanceof ReactionContainerShape) {
-				return true;
-			}
+			return false; // New Species Here (see createHereItems) does it now, where the menu was opened
 		}
 		if (menuAction.equals(CartoonToolMiscActions.SearchReactions.MENU_ACTION)) {
 			if (shape instanceof ReactionContainerShape) {
@@ -3127,6 +3270,7 @@ public class ReactionCartoonTool extends BioCartoonTool implements BioCartoonToo
 			return;
 		}
 		resetMouseActionHistory();
+		this.hoveredEdge = null;
 		if (getReactionCartoon() != null) {
 			getReactionCartoon().clearSelection();
 			//turn off all structure drop targets
