@@ -2,10 +2,8 @@ package org.vcell.restq.apiclient;
 
 import cbit.vcell.biomodel.BioModel;
 import cbit.vcell.mapping.MappingException;
-import cbit.vcell.message.VCMessagingException;
 import cbit.vcell.modeldb.BioModelRep;
 import cbit.vcell.resource.PropertyLoader;
-import cbit.vcell.server.SimulationJobStatus;
 import cbit.vcell.solver.server.SimulationMessagePersistent;
 import cbit.vcell.xml.XmlHelper;
 import cbit.vcell.xml.XmlParseException;
@@ -17,7 +15,6 @@ import org.junit.jupiter.api.*;
 import org.vcell.restclient.ApiClient;
 import org.vcell.restclient.ApiException;
 import org.vcell.restclient.api.SimulationResourceApi;
-import org.vcell.restclient.model.SchedulerStatus;
 import org.vcell.restclient.model.Status;
 import org.vcell.restq.Simulations.SimulationStatusPersistentRecord;
 import org.vcell.restq.Simulations.StatusMessage;
@@ -111,51 +108,60 @@ public class SimulationApiTest {
 
 
     @Test
-    public void testDBLayerStartStopAndStatus() throws ApiException, PropertyVetoException, XmlParseException, IOException, DataAccessException, SQLException, VCMessagingException {
+    public void testDBLayerStartStopAndStatus() throws Exception {
         KeyValue simKey = bioModelRep.getSimKeyList()[0];
+        String bmKey = bioModelRep.getBmKey().toString();
+        SchedStandIn sched = new SchedStandIn(agroalConnectionFactory);
 
-        SimulationStatusPersistentRecord statusPersistent = simulationRestService.getBioModelSimulationStatus(simKey.toString(), bioModelRep.getBmKey().toString(), TestEndpointUtils.administratorUser);
-        Assertions.assertNull(statusPersistent);
+        SimulationStatusPersistentRecord statusPersistent = simulationRestService.getBioModelSimulationStatus(simKey.toString(), bmKey, TestEndpointUtils.administratorUser);
+        Assertions.assertEquals(SimulationStatusPersistentRecord.Status.NEVER_RAN, statusPersistent.status(), "never ran: not an empty body");
 
+        // v1 start records a request (docs/sched-run-request-proposal.md §3.8); sched starts the job
         ArrayList<StatusMessage> statusMessages = simulationRestService.startSimulation(simKey.toString(), TestEndpointUtils.administratorUser);
-        StatusMessage statusMessage = statusMessages.get(0);
+        Assertions.assertTrue(statusMessages.isEmpty());
+        statusPersistent = simulationRestService.getBioModelSimulationStatus(simKey.toString(), bmKey, TestEndpointUtils.administratorUser);
+        Assertions.assertEquals(SimulationStatusPersistentRecord.Status.START_REQUESTED, statusPersistent.status());
+        Assertions.assertEquals(1, sched.processRunRequests());
+        statusPersistent = simulationRestService.getBioModelSimulationStatus(simKey.toString(), bmKey, TestEndpointUtils.administratorUser);
+        Assertions.assertEquals(SimulationStatusPersistentRecord.Status.WAITING, statusPersistent.status());
 
-        Assertions.assertEquals(1, statusMessages.size());
-        Assertions.assertEquals(SimulationJobStatus.SchedulerStatus.WAITING, statusMessage.jobStatus().fieldSchedulerStatus());
-        Assertions.assertEquals(TestEndpointUtils.administratorUser.getName(), statusMessage.userName());
-        Assertions.assertEquals(simKey.toString(), statusMessage.jobStatus().fieldVCSimID().getSimulationKey().toString());
-
-        simulationRestService.stopSimulation(simKey.toString(), TestEndpointUtils.administratorUser);
-        statusPersistent = simulationRestService.getBioModelSimulationStatus(simKey.toString(), bioModelRep.getBmKey().toString(), TestEndpointUtils.administratorUser);
+        Assertions.assertTrue(simulationRestService.stopSimulation(simKey.toString(), TestEndpointUtils.administratorUser).isEmpty());
+        statusPersistent = simulationRestService.getBioModelSimulationStatus(simKey.toString(), bmKey, TestEndpointUtils.administratorUser);
+        Assertions.assertEquals(SimulationStatusPersistentRecord.Status.STOP_REQUESTED, statusPersistent.status());
+        Assertions.assertEquals(1, sched.processRunRequests());
+        statusPersistent = simulationRestService.getBioModelSimulationStatus(simKey.toString(), bmKey, TestEndpointUtils.administratorUser);
         Assertions.assertEquals(SimulationStatusPersistentRecord.Status.STOPPED.statusDescription, statusPersistent.status().statusDescription);
+        Assertions.assertEquals(List.of("_" + simKey + "_"), sched.killJobsCalls, "one site-filtered kill");
     }
 
-
-
-
-    //TODO: Test that ensures the proper request to start or stop a simulation was made to the RPC. A different test
-    // class should ensure this RPC actually fulfills on its promise. Don't need actual simulations in DB for this
+    /**
+     * Start and stop through the generated client. Since step 2c both return an empty list, and the status shows
+     * the pending request until sched (the real processor, via {@link SchedStandIn}) carries it out.
+     */
     @Test
     public void testStartAndStop() throws Exception {
         KeyValue simKey = bioModelRep.getSimKeyList()[0];
+        String bmKey = bioModelRep.getBmKey().toString();
+        SchedStandIn sched = new SchedStandIn(agroalConnectionFactory);
 
         SimulationResourceApi simulationResourceApi = new SimulationResourceApi(aliceAPIClient);
         TestEndpointUtils.mapApiClientToAdmin(aliceAPIClient);
 
         List<org.vcell.restclient.model.StatusMessage> startStatus = simulationResourceApi.startSimulation(simKey.toString());
-        Assertions.assertEquals(1, startStatus.size());
-        Assertions.assertEquals(TestEndpointUtils.administratorUser.getName(), startStatus.get(0).getUserName());
-        Assertions.assertEquals(SchedulerStatus.WAITING, startStatus.get(0).getJobStatus().getFieldSchedulerStatus());
+        Assertions.assertEquals(0, startStatus.size());
+        Assertions.assertEquals(Status.START_REQUESTED, simulationResourceApi.getSimulationStatus(simKey.toString(), bmKey, null).getStatus());
 
-        org.vcell.restclient.model.SimulationStatusPersistentRecord getStatus = simulationResourceApi.getSimulationStatus(simKey.toString(), bioModelRep.getBmKey().toString(), null);
+        sched.processRunRequests();
+        org.vcell.restclient.model.SimulationStatusPersistentRecord getStatus = simulationResourceApi.getSimulationStatus(simKey.toString(), bmKey, null);
         Assertions.assertNotNull(getStatus);
         Assertions.assertEquals(Status.WAITING, getStatus.getStatus());
         Assertions.assertEquals(SimulationMessagePersistent.MESSAGE_JOB_WAITING.getDisplayMessage(), getStatus.getDetails());
 
         List<org.vcell.restclient.model.StatusMessage> stopStatus = simulationResourceApi.stopSimulation(simKey.toString());
-        Assertions.assertEquals(1, stopStatus.size());
-        Assertions.assertEquals(TestEndpointUtils.administratorUser.getName(), stopStatus.get(0).getUserName());
-        Assertions.assertEquals(SchedulerStatus.STOPPED, stopStatus.get(0).getJobStatus().getFieldSchedulerStatus());
+        Assertions.assertEquals(0, stopStatus.size());
+        Assertions.assertEquals(Status.STOP_REQUESTED, simulationResourceApi.getSimulationStatus(simKey.toString(), bmKey, null).getStatus());
 
+        sched.processRunRequests();
+        Assertions.assertEquals(Status.STOPPED, simulationResourceApi.getSimulationStatus(simKey.toString(), bmKey, null).getStatus());
     }
 }

@@ -6,10 +6,20 @@ Computational cell biology simulation platform (since 1997). Java monorepo with 
 **License:** MIT
 **Main branch:** `master`
 
+**Active refactor:** the `/api/v0` → `/api/v2` REST migration, [docs/api-v0-to-v1-migration-plan.md](docs/api-v0-to-v1-migration-plan.md). Its documents are listed in [docs/api-v2-migration-manifest.md](docs/api-v2-migration-manifest.md). Review rounds follow the `refactor-review` skill (plan §5.2).
+
 ## Build & Test
 
 **Full instructions: [docs/BUILDING.md](docs/BUILDING.md).** Read it before debugging a
-build or test failure in a fresh checkout or worktree.
+build or test failure in a fresh checkout or worktree. Building or checking a **Docker image**
+(including the `vcell-rest`/`vcell-exporter` two-build trap) or dry-running the installers:
+the `build` skill, [.claude/skills/build/SKILL.md](.claude/skills/build/SKILL.md).
+
+**Cutting a release or deploying to a site** (alpha/dev, test/stage, rel/prod): the `deploy`
+skill, [.claude/skills/deploy/SKILL.md](.claude/skills/deploy/SKILL.md), which runs the gated
+scripts in [tools/release/](tools/release/). Version and CHANGELOG conventions:
+[docs/RELEASING.md](docs/RELEASING.md). "A release" is a PATCH bump, and the `CHANGELOG.md`
+section lands on master before the tag.
 
 Two steps, in this order — the Python packages **first**, then Maven:
 
@@ -165,27 +175,26 @@ npm run build_prod # Production build
 
 GitHub Actions, split by concern:
 
-- **`ci.yml`** (fast lane, ~4 min) — every push + merge queue: `build` (compile + Docker image test + Python package tests), `CI-Test-group-Fast` (JUnit class-level parallel, sharded core/other), `CI-Test-group-Quarkus`.
-- **`regression.yml`** (~9 min) — heavy integration suites (MathGen/SBML/SEDML_*/BSTS), sharded, gated by `regression-gate`. Runs on: the **merge queue** (`merge_group`) — the authoritative gate before landing — the **nightly** schedule, and manual **`workflow_dispatch`** (any ref; with an `include-slow` option for the slow cases the merge gate skips). Deliberately **NOT** on `pull_request` events: because no PR trigger produces `regression-gate`, GitHub doesn't expect it on the PR, so a PR enters the queue once the fast lane + review pass and the queue runs regression on the merge commit. For an ad-hoc pre-queue run, `gh workflow run regression.yml --ref <pr-branch>`.
+- **`ci.yml`** (fast lane, ~4 min) — every push to any branch (so it runs on PRs): `build` (compile + Docker image test + Python package tests), `CI-Test-group-Fast` (JUnit class-level parallel, sharded core/other), `CI-Test-group-Quarkus`, and `api-contract`.
+- **`regression.yml`** (~9 min) — heavy integration suites (MathGen/SBML/SEDML_*/BSTS), sharded, aggregated into `regression-gate`. Runs **nightly** on master, on manual **`workflow_dispatch`** (any ref; `include-slow` adds the slow cases), and as the **gate in `tools/release/release-and-deploy.sh`**, which runs it on the exact commit it is about to tag and refuses to tag unless it passes. It does **not** run on pull requests.
 - **`cd.yml`** — Docker push to `ghcr.io` on release.
 - **`codeql-analysis.yml`** — security scan on push/PR to `master`.
 
-**`master` protection** (a ruleset): 1 required review; required checks `build` / `CI-Test-group-Fast` / `CI-Test-group-Quarkus` / `regression-gate`; a merge queue that runs the full suite before landing; force-pushes blocked.
-
-**After an admin-merge to `master`** (`gh pr merge --admin`, used to bypass the 1-review requirement when no reviewer is available): the merge queue is skipped, so `regression.yml` does **not** run automatically (only `CI` + `CodeQL` do). **Manually kick it off:**
+**How changes actually land on `master`.** The `master` ruleset lists a review, the checks `build` / `CI-Test-group-Fast` / `CI-Test-group-Quarkus` / `api-contract` / `regression-gate`, and a merge queue, but the queue has never run. The team merges with an admin merge (`gh pr merge <n> --merge --admin`, always a merge commit) once the PR is mergeable and its required fast-lane checks are green (or skipped, for docs-only changes). Since `regression-gate` does not run on PRs, an admin merge is the only way it is satisfied. Nothing runs regression on the merge, so after a merge that could affect the heavy suites, or whenever you want a result before the nightly:
 
 ```bash
 gh workflow run regression.yml --ref master
 ```
 
-Normal team merges go through the queue and gate on regression automatically — this manual step is only needed after an admin (queue-bypassing) merge.
+Release rules: [docs/RELEASING.md](docs/RELEASING.md) and [tools/release/README.md](tools/release/README.md).
 
 ## Validation Checklist
 
 After major changes (especially removing/renaming user-facing features):
 
-- [ ] Check `vcell-client/UserDocumentation/` for references to changed features. This is an ad-hoc XML format compiled into JavaHelp (in-app help) and HTML published at https://vcell.org/webstart/VCell_Tutorials/VCell_Help/index.html. Update documentation to stay consistent with code.
+- [ ] Check `vcell-client/UserDocumentation/` for references to changed features. The help is Markdown (see its `README.md`), shown in-app by `org.vcell.documentation.HelpViewer` and exported as HTML to https://vcell.org/webstart/VCell_Tutorials/VCell_Help/index.html. Update documentation to stay consistent with code; `HelpBookTest` (Fast) checks links, images and `HelpIds`.
 - [ ] After regenerating OpenAPI clients (`tools/openapi-clients.sh`), compile downstream: `mvn compile test-compile -pl vcell-rest -am`
+- [ ] After changing a desktop client screen, audit its keyboard use in each of its states: `tools/debug-bridge/bridge.sh focusorder <window>` should report `0 issues` (tab order, unreachable or nameless controls). See the `swing-debug` skill.
 
 ## Conventions
 

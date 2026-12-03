@@ -219,6 +219,12 @@ public class PublicationApiTest {
         Assertions.assertEquals(1, fetchedPub.getBiomodelRefs().size());
         Assertions.assertNotEquals(VersionFlag.Published.getIntValue(), fetchedPub.getBiomodelRefs().get(0).getVersionFlag());
 
+        // A current, private version is refused (the owner archives it and makes it public first; PublishModelsTest)
+        ApiException refused = Assertions.assertThrows(ApiException.class, () -> pubAPI.publishBioModels(pubKey, null));
+        Assertions.assertEquals(409, refused.getCode());
+        Assertions.assertTrue(refused.getResponseBody().contains("nothing was published"), refused.getResponseBody());
+        prepareForPublication(savedModelKey);
+
         // Publish all models linked to this publication (null request = all)
         pubAPI.publishBioModels(pubKey, null);
 
@@ -241,6 +247,18 @@ public class PublicationApiTest {
         setVersionFlag(savedModelKey, VersionFlag.Current.getIntValue());
         pubAPI.deletePublication(pubKey);
         bioModelAPI.deleteBioModel(savedModelKey);
+    }
+
+    /** What the owner does before a curator publishes: share the version with everyone and archive it. */
+    private void prepareForPublication(String bioModelKey) throws DataAccessException, SQLException {
+        Object lock = new Object();
+        java.sql.Connection connection = agroalConnectionFactory.getConnection(lock);
+        connection.prepareStatement(
+                "UPDATE vc_biomodel SET privacy = 0, versionFlag = " + VersionFlag.Archived.getIntValue() +
+                        " WHERE id = " + bioModelKey
+        ).executeUpdate();
+        connection.commit();
+        connection.close();
     }
 
     private void setVersionFlag(String bioModelKey, int versionFlagValue) throws DataAccessException, SQLException {
@@ -268,8 +286,7 @@ public class PublicationApiTest {
             bobPubAPI.publishBioModels(pubKey, null);
             Assertions.fail("Expected ApiException for unauthorized user");
         } catch (ApiException e) {
-            Assertions.assertTrue(e.getCode() == 403 || e.getCode() == 500,
-                    "Expected 403 or 500 error, got " + e.getCode());
+            Assertions.assertEquals(403, e.getCode(), "a caller without publicationEditors");
         }
 
         // Cleanup

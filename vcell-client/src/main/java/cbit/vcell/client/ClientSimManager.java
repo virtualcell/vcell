@@ -15,6 +15,7 @@ import cbit.vcell.client.data.DataViewer;
 import cbit.vcell.client.data.DataViewerController;
 import cbit.vcell.client.data.SimResultsViewer;
 import cbit.vcell.client.data.SimulationWorkspaceModelInfo;
+import cbit.vcell.client.desktop.simulation.SimulationListTableModel;
 import cbit.vcell.client.desktop.simulation.SimulationStatusDetails;
 import cbit.vcell.client.desktop.simulation.SimulationStatusDetailsPanel;
 import cbit.vcell.client.desktop.simulation.SimulationWindow;
@@ -48,6 +49,7 @@ import org.apache.logging.log4j.Logger;
 import org.vcell.client.viz.FieldViewerServer;
 import org.vcell.solver.fenics.FenicsDocker;
 import org.vcell.solver.fenics.FenicsSolver;
+import org.vcell.solver.langevin.LangevinSolver;
 import org.vcell.solver.smoldyn.SmoldynFileWriter;
 import org.vcell.solver.smoldyn.SmoldynSolver;
 import org.vcell.util.*;
@@ -59,6 +61,7 @@ import org.vcell.util.document.LocalVCDataIdentifier;
 import org.vcell.util.document.User;
 import org.vcell.util.gui.DialogUtils;
 import org.vcell.util.gui.GeneralGuiUtils;
+import org.vcell.util.gui.ShortcutsWizard;
 
 import java.awt.*;
 import java.awt.event.WindowAdapter;
@@ -118,6 +121,11 @@ public User getLoggedInUser() {
 	return getDocumentWindowManager().getUser();
 }
 
+/** Whether a VCell user is signed in ({@link DocumentWindowManager#isSignedIn()}). */
+public boolean isSignedIn() {
+	return getDocumentWindowManager().isSignedIn();
+}
+
 DocumentWindowManager getDocumentWindowManager() {
 	return documentWindowManager;
 }
@@ -150,6 +158,20 @@ public SimulationWorkspace getSimWorkspace() {
 	return simWorkspace;
 }
 
+/**
+ * What the windows show for a status read from the server: "never ran" when there is none, and for a read that
+ * failed, "status unavailable", with the status shown before as its last known one (marked as possibly out of date).
+ */
+static SimulationStatus shownStatus(SimulationStatus serverStatus, SimulationStatus lastShown, int jobCount) {
+	if (serverStatus == null) {
+		return SimulationStatus.newNeverRan(jobCount);
+	}
+	if (serverStatus.isStatusUnavailable()) {
+		return serverStatus.withLastKnown(lastShown);
+	}
+	return serverStatus;
+}
+
 public void preloadSimulationStatus(Simulation[] simulations) {
 	initHash(simulations);
 }
@@ -161,11 +183,14 @@ private void initHash(Simulation[] simulations) {
 			SimulationStatus simStatus = simHash.getSimulationStatus(simulations[i]);
 			if (simStatus==null || simStatus.isUnknown()){
 				// try to get status from server
+				SimulationStatus lastShown = simStatus;
 				simStatus = getDocumentWindowManager().getRequestManager().getServerSimulationStatus(simulations[i].getSimulationInfo());
-				if (simStatus != null) {
+				if (simStatus != null && !simStatus.isStatusUnavailable()) {
 					simHash.setSimulationStatus(simulations[i], simStatus);
+					getDocumentWindowManager().getSimulationRunQueue().serverStatus(simulations[i], simStatus); // a run from before: listed
 				} else {
-					simHash.setSimulationStatus(simulations[i], SimulationStatus.newNeverRan(simulations[i].getJobCount()));
+					// never ran; or its status could not be read: "status unavailable", not "never ran"
+					simHash.setSimulationStatus(simulations[i], shownStatus(simStatus, lastShown, simulations[i].getJobCount()));
 				}
 			}
 		}
@@ -640,6 +665,7 @@ private AsynchClientTask[] showSimulationResults0(final boolean isLocal, final V
 					ChildWindowManager childWindowManager = ChildWindowManager.findChildWindowManager(documentWindowManager.getComponent());
 					ChildWindow childWindow = childWindowManager.getChildWindowFromContext(simWindow);
 					if (childWindow==null){
+						// help: the data viewers (ODEDataViewer, PDEDataViewer) say the page about their open tab
 						childWindow = childWindowManager.addChildWindow(simWindow.getDataViewer(), simWindow);
 						childWindow.pack();
 						childWindow.setIsCenteredOnParent();
@@ -669,7 +695,7 @@ private AsynchClientTask[] showSimulationResults0(final boolean isLocal, final V
 						viewer.setDataViewerManager(documentWindowManager);
 						
 						SimulationWindow newWindow = new SimulationWindow(vcSimulationIdentifier, sim, getSimWorkspace().getSimulationOwner(), viewer);						
-						GeneralGuiUtils.addCloseWindowKeyboardAction(newWindow.getDataViewer());
+						ShortcutsWizard.addCloseWindowShortcut(newWindow.getDataViewer());
 						documentWindowManager.addResultsFrame(newWindow);
 						setFinalWindow(hashTable, viewer); 
 						newWindow.setLocalState(localState);
@@ -727,7 +753,11 @@ void updateStatusFromServer(Simulation simulation) {
 	SimulationStatus serverStatus = getDocumentWindowManager().getRequestManager().getServerSimulationStatus(simulation.getSimulationInfo());
 
 	SimulationStatus newStatus = null;
-	if (oldStatus.isStopRequested() && serverStatus.numberOfJobsDone() < simulation.getJobCount()) {
+	if (serverStatus == null || serverStatus.isStatusUnavailable()) {
+		// never ran, or the status could not be read: "status unavailable" (keeping what was shown as last known),
+		// never "running" nor "never ran" for a read that failed
+		newStatus = shownStatus(serverStatus, oldStatus, simulation.getJobCount());
+	} else if (oldStatus.isStopRequested() && serverStatus.numberOfJobsDone() < simulation.getJobCount()) {
 		// if stop requested but still going, get updated server info but adjust status
 		newStatus = SimulationStatus.newStopRequest(serverStatus);
 	} else {
@@ -737,6 +767,7 @@ void updateStatusFromServer(Simulation simulation) {
 
 	// update cache
 	simHash.setSimulationStatus(simulation,newStatus);
+	getDocumentWindowManager().getSimulationRunQueue().serverStatus(simulation, newStatus);
 	
 	System.out.println("---ClientSimManager.updateStatusFromServer[newStatus=" + newStatus + "], simulation="+simulation.toString());
 	if (oldStatus!=newStatus){
@@ -750,6 +781,7 @@ void updateStatusFromServer(Simulation simulation) {
 public void updateStatusFromStartRequest(final Simulation simulation, SimulationStatus newStatusFromServer) {
 	// asynchronous call - from start request worker thread
 	simHash.setSimulationStatus(simulation,newStatusFromServer);
+	getDocumentWindowManager().getSimulationRunQueue().serverStatus(simulation, newStatusFromServer);
 	int simIndex = getSimWorkspace().getSimulationIndex(simulation);
 	getSimWorkspace().firePropertyChange(SimulationWorkspace.PROPERTY_NAME_SIMULATION_STATUS, -1, simIndex);
 }
@@ -757,6 +789,7 @@ public void updateStatusFromStartRequest(final Simulation simulation, Simulation
 public void updateStatusFromStopRequest(final Simulation simulation, SimulationStatus newStatusFromServer) {
 	// asynchronous call - from stop request worker thread
 	simHash.setSimulationStatus(simulation,newStatusFromServer);
+	getDocumentWindowManager().getSimulationRunQueue().serverStatus(simulation, newStatusFromServer);
 	int simIndex = getSimWorkspace().getSimulationIndex(simulation);
 	getSimWorkspace().firePropertyChange(SimulationWorkspace.PROPERTY_NAME_SIMULATION_STATUS, -1, simIndex);
 }
@@ -892,6 +925,10 @@ public void runQuickSimulation(final Simulation originalSimulation, ViewerType v
 					}
 				}
 			}
+			// listed in the window's run queue, from now until it ends
+			final SimulationRunQueue runQueue = getDocumentWindowManager().getSimulationRunQueue();
+			final SimulationRunQueue.Run queuedRun = runQueue.localRunStarted(originalSimulation);
+			hashTable.put(H_QUEUED_LOCAL_RUN, queuedRun);
 			solver.addSolverListener(new SolverListener() {
 				/** what a running solver last said it was doing: its phase ("solving 37%"), or the generic text */
 				private String runningMessage = "Running...";
@@ -914,6 +951,8 @@ public void runQuickSimulation(final Simulation originalSimulation, ViewerType v
 					getClientTaskStatusSupport().setMessage(runningMessage);
 					int progress = (int)(event.getProgress() * 100);
 					getClientTaskStatusSupport().setProgress(progress);
+					getClientTaskStatusSupport().setDetail(estimatedDurationText(solver));
+					runQueue.localProgress(queuedRun, event.getProgress(), runningMessage);
 				}
 				public void solverPrinted(SolverEvent event) {
 					getClientTaskStatusSupport().setMessage(runningMessage);
@@ -925,6 +964,7 @@ public void runQuickSimulation(final Simulation originalSimulation, ViewerType v
 					getClientTaskStatusSupport().setMessage(event.getSimulationMessage().getDisplayMessage());
 				}
 			});
+			try { // its end, however it comes, is the queued run's too
 			solver.startSolver();
 
 			int sleepInterval = 500;
@@ -961,6 +1001,14 @@ public void runQuickSimulation(final Simulation originalSimulation, ViewerType v
 					if(solverStatus.getStatus() == SolverStatus.SOLVER_RUNNING) {
 					}
 				}		
+			}
+			runQueue.localEnded(queuedRun, true, null);
+			} catch (UserCancelException cancel) {
+				runQueue.localEnded(queuedRun, false, null); // stopped
+				throw cancel;
+			} catch (Exception failure) {
+				runQueue.localEnded(queuedRun, false, failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage());
+				throw failure;
 			}
 			
 			ArrayList<AnnotatedFunction> outputFunctionsList = getSimWorkspace().getSimulationOwner().getOutputFunctionContext().getOutputFunctionsList();
@@ -1146,6 +1194,7 @@ private void showFenicsServerResults(Simulation simulation) {
 }
 
 private static final String H_FENICS_BUNDLE = "fenicsBundleDirectory";
+private static final String H_QUEUED_LOCAL_RUN = "queuedLocalRun"; // the quick run's entry in the window's run queue
 private static final String H_FENICS_SIMKEY = "fenicsSimKey";
 
 /**
@@ -1192,6 +1241,12 @@ private AsynchClientTask reportFenicsBundleTask() {
 						+ "Results bundle (VTU meshes + zarr fields):\n" + bundle.getAbsolutePath());
 				return;
 			}
+			if (!FieldViewerServer.isServingViewerPage() && !FieldViewerServer.hasDeveloperViewer()) {
+				PopupGenerator.showInfoDialog(getDocumentWindowManager(),
+						"FEniCSx simulation finished. " + FieldViewerServer.VIEWER_PAGE_MISSING + "\n\n"
+						+ "Results bundle (VTU meshes + zarr fields):\n" + bundle.getAbsolutePath());
+				return;
+			}
 			DialogUtils.browserLauncher(getDocumentWindowManager().getComponent(), FieldViewerServer.viewerUrl(port, simKey, 0),
 					"Failed to open the FEniCSx results viewer. Results bundle: " + bundle.getAbsolutePath());
 		}
@@ -1225,6 +1280,14 @@ public static Solver createQuickRunSolver(File directory, SimulationTask simTask
 	Solver solver = SolverFactory.createSolver(directory, simTask, false);
 
 	return solver;
+}
+
+// only the Langevin (SpringSaLaD) solver reports an estimated total duration (since solver 1.4.18); null = none yet
+private static String estimatedDurationText(Solver solver) {
+	if (solver instanceof LangevinSolver langevinSolver && langevinSolver.getEstimatedTotalTimeSec() > 0) {
+		return "Estimated duration " + SimulationListTableModel.formatRoughDuration(langevinSolver.getEstimatedTotalTimeSec());
+	}
+	return null;
 }
 
 }

@@ -25,6 +25,15 @@ public abstract class GenericAPIExceptionHandler {
     @Produces(MediaType.APPLICATION_JSON)
     public static Response genericExceptionHandler(Throwable e, int httpCode, Logger logger){
         logger.error(e);
+        return errorResponse(e, httpCode, logger);
+    }
+
+    /**
+     * The error response without logging the exception: for expected outcomes (a 409), which the handler logs itself
+     * below ERROR.
+     */
+    @Produces(MediaType.APPLICATION_JSON)
+    public static Response errorResponse(Throwable e, int httpCode, Logger logger){
         try{
             return Response.status(httpCode)
                     .entity(new ObjectMapper().writeValueAsString(VCellHTTPError.fromException(e)))

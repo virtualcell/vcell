@@ -1,6 +1,7 @@
 package cbit.vcell.biomodel;
 
 import cbit.image.ImageException;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import cbit.vcell.geometry.*;
 import cbit.vcell.mapping.*;
 import cbit.vcell.mapping.SimulationContext.Application;
@@ -46,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.vcell.util.document.BioModelChildSummary.MathType.SpringSaLaD;
 
 @Tag("Fast")
+@ResourceLock("vcellGlobalConfig") // sets vcell.installDir, which other Fast tests set and clear
 public class SpringSaLaDGoodReactionsTest {
 	
 	private static final String reactionTestString = "'r0' ::     'MT0' : 'Site1' : 'state0' --> 'state1'  Rate 50.0  Condition None";

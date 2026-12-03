@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 public class Hdf5PostProcessor {
@@ -61,7 +62,7 @@ public class Hdf5PostProcessor {
         }
 
         Dataset getDataset(HdfFile hdfFile, int timeIndex) {
-            return hdfFile.getDatasetByPath(groupPath + "time" + String.format("%06d", timeIndex));
+            return hdfFile.getDatasetByPath(groupPath + "time" + String.format(Locale.ROOT, "%06d", timeIndex));
         }
 
         void read(HdfFile hdfFile) {
@@ -149,7 +150,7 @@ public class Hdf5PostProcessor {
                 List<double[]> statistics_by_time = new ArrayList<>();
                 for (int time_index=0; time_index<times.length; time_index++) {
                     // Read dataset with path /PostProcessing/VariableStatistics/time000000
-                    Dataset variableStatisticsDataset = hdfFile.getDatasetByPath("/PostProcessing/VariableStatistics/time" + String.format("%06d", time_index));
+                    Dataset variableStatisticsDataset = hdfFile.getDatasetByPath("/PostProcessing/VariableStatistics/time" + String.format(Locale.ROOT, "%06d", time_index));
                     statistics_by_time.add((double[])variableStatisticsDataset.getData());
                 }
                 // transpose statistics_by_time into statistics_by_channel

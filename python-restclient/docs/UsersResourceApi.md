@@ -23,6 +23,7 @@ The end user has forgotten the legacy password they used for VCell, so they will
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -40,6 +41,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -73,7 +76,7 @@ void (empty response body)
 ### HTTP request headers
 
  - **Content-Type**: Not defined
- - **Accept**: Not defined
+ - **Accept**: application/json
 
 ### HTTP response details
 | Status code | Description | Response headers |
@@ -154,6 +157,7 @@ Get token for legacy API
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -172,6 +176,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -222,6 +228,7 @@ Get mapped VCell identity
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -240,6 +247,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -352,6 +361,7 @@ create vcell user
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -370,6 +380,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -423,6 +435,7 @@ map vcell user
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -441,6 +454,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -560,6 +575,7 @@ request a recovery email to link a VCell account.
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -577,6 +593,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -633,6 +651,7 @@ remove vcell identity mapping
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -650,6 +669,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:

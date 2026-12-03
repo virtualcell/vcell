@@ -23,6 +23,7 @@ import org.jose4j.jwt.consumer.InvalidJwtException;
 import org.jose4j.lang.JoseException;
 import org.vcell.auth.JWTUtils;
 import org.vcell.restq.auth.CustomSecurityIdentityAugmentor;
+import org.vcell.restq.services.GuestTokenService;
 import org.vcell.restq.services.UserRestService;
 import org.vcell.restq.errors.exceptions.*;
 import org.vcell.util.DataAccessException;
@@ -50,6 +51,9 @@ public class UsersResource {
 
     @Inject
     Mailer mailer;
+
+    @Inject
+    GuestTokenService guestTokenService;
 
     private final UserRestService userRestService;
 
@@ -264,7 +268,8 @@ public class UsersResource {
     @Produces(MediaType.APPLICATION_JSON)
     public AccesTokenRepresentationRecord generateGuestBearerToken() throws DataAccessWebException {
         if(securityIdentity.isAnonymous()){
-            ApiAccessToken apiAccessToken = userRestService.generateApiAccessToken(userRestService.getAPIClient().getKey(), User.VCELL_GUEST);
+            // one shared guest token, reused until 3 days before it expires (not a new row per call)
+            ApiAccessToken apiAccessToken = guestTokenService.guestToken();
             return AccesTokenRepresentationRecord.getRecordFromAccessTokenRepresentation(apiAccessToken);
         }
         return null;
@@ -280,17 +285,13 @@ public class UsersResource {
             @APIResponse(responseCode = "401", description = "Need to login to Auth0"),
             @APIResponse(responseCode = "500", description = "Internal Error")
     })
-    public void forgotLegacyPassword(@QueryParam("userID") String userID) throws DataAccessWebException, NotAuthenticatedWebException {
+    public void forgotLegacyPassword(@QueryParam("userID") String userID) throws NotAuthenticatedWebException, PermissionWebException {
         if(securityIdentity.isAnonymous()){
             throw new NotAuthenticatedWebException("securityIdentity is missing jwt");
         }
-        try {
-            userRestService.sendOldLegacyPassword(userID);
-        } catch (DataAccessException e){
-            throw new DataAccessWebException(e.getMessage(), e);
-        } catch (SQLException e) {
-            throw new RuntimeWebException(e.getMessage(), e);
-        }
+        // Retired: it reset any named account's legacy password and emailed the new one in clear text.
+        // Users who cannot remember their legacy password claim their username through requestRecoveryEmail.
+        throw new PermissionWebException("Legacy password reset is no longer available; use account recovery to claim your VCell username.");
     }
     
 

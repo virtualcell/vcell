@@ -16,6 +16,7 @@ Get the status of simulation running
 
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -34,6 +35,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -81,6 +84,7 @@ Name | Type | Description  | Notes
 **200** | OK |  -  |
 **401** | Not Authenticated |  -  |
 **403** | Not Allowed |  -  |
+**404** | Not found |  -  |
 **500** | Data Access Exception |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
@@ -90,8 +94,11 @@ Name | Type | Description  | Notes
 
 Start a simulation.
 
+Records a start request and returns an empty list; the scheduler starts the jobs within seconds. Until it does, the simulation status is START_REQUESTED. 409 when the run its status shows is active or a start is already pending (simulation-running; for a never-started child that shows its parent's runs, also a start pending on the parent), or when the parameter scan has more jobs than allowed (too-many-jobs).
+
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -110,6 +117,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -153,6 +162,8 @@ Name | Type | Description  | Notes
 **200** | OK |  -  |
 **401** | Not Authenticated |  -  |
 **403** | Not Allowed |  -  |
+**404** | Not found |  -  |
+**409** | Conflict with server state. |  -  |
 **500** | Data Access Exception |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
@@ -162,8 +173,11 @@ Name | Type | Description  | Notes
 
 Stop a simulation.
 
+Cancels a pending start and records a stop request for the latest run; returns an empty list. The scheduler stops the jobs within seconds. Until it does, the simulation status is STOP_REQUESTED.
+
 ### Example
 
+* OAuth Authentication (openId):
 ```python
 import time
 import os
@@ -182,6 +196,8 @@ configuration = vcell_client.Configuration(
 # in accordance with the API server security policy.
 # Examples for each auth method are provided below, use the example that
 # satisfies your auth use case.
+
+configuration.access_token = os.environ["ACCESS_TOKEN"]
 
 # Enter a context with an instance of the API client
 with vcell_client.ApiClient(configuration) as api_client:
@@ -225,6 +241,7 @@ Name | Type | Description  | Notes
 **200** | OK |  -  |
 **401** | Not Authenticated |  -  |
 **403** | Not Allowed |  -  |
+**404** | Not found |  -  |
 **500** | Data Access Exception |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)

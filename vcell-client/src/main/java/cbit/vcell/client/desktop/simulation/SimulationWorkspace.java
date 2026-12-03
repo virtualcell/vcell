@@ -60,6 +60,11 @@ public class SimulationWorkspace implements java.beans.PropertyChangeListener {
 public User getLoggedInUser() {
 	return getClientSimManager().getLoggedInUser();
 }
+
+/** Whether a VCell user is signed in: running on the VCell servers needs it (a session with no user has no name). */
+public boolean isSignedIn() {
+	return getClientSimManager().isSignedIn();
+}
 /**
  * The addPropertyChangeListener method was generated to support the propertyChange field.
  */

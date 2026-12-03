@@ -42,7 +42,6 @@ import cbit.vcell.solvers.CartesianMesh;
 import cbit.vcell.solvers.FVSolverStandalone;
 import cbit.vcell.solvers.MembraneElement;
 import cbit.vcell.solvers.mb.MovingBoundaryReader;
-import cbit.vcell.util.AmplistorUtils;
 import cbit.vcell.util.EventRateLimiter;
 import cbit.vcell.xml.XmlParseException;
 import com.google.inject.Inject;
@@ -150,6 +149,12 @@ public class DataSetControllerImpl implements SimDataConstants,DataJobListenerHo
 	};
 	
 	private boolean dataCachingEnabled = true;
+	/**
+	 * Whether stored variables' blocks are put into the Cachetable; {@link #dataCachingEnabled} returns to it after a
+	 * time series turns caching off. The /api/v2 data area turns it off (docs/api-v2-field-values-mesh-design.md
+	 * section 5.1, FM-13): it caches fields in a cache of its own, and its Cachetable holds datasets only.
+	 */
+	private final boolean blockCaching;
 	
 	private HashMap<User, Vector<ExternalDataIdentifier>>
 	userExtDataIDH =
@@ -371,9 +376,24 @@ public class DataSetControllerImpl implements SimDataConstants,DataJobListenerHo
  * This method was created by a SmartGuide.
  */
 	public DataSetControllerImpl (Cachetable aCacheTable, File primaryDir, File secondDir) throws FileNotFoundException {
+		this(aCacheTable, primaryDir, secondDir, true);
+	}
+
+/**
+ * @param blockCaching false: blocks of stored variables are never put into {@code aCacheTable}, which then holds
+ *                     datasets ({@link VCData}) only; every block is read from storage
+ */
+	public DataSetControllerImpl (Cachetable aCacheTable, File primaryDir, File secondDir, boolean blockCaching) throws FileNotFoundException {
 		this.cacheTable0 = aCacheTable;
 		this.primaryRootDirectory = primaryDir;
 		this.secondaryRootDirectory = secondDir;
+		this.blockCaching = blockCaching;
+		this.dataCachingEnabled = blockCaching;
+	}
+
+	/** False when blocks of stored variables are never cached (the constructor's {@code blockCaching}). */
+	public boolean isBlockCaching() {
+		return blockCaching;
 	}
 
 
@@ -879,17 +899,34 @@ private VolumeIndexNearFar interpolateFindNearFarIndex(CartesianMesh mesh,int me
 	return new VolumeIndexNearFar(volIndexNear,volIndexFar);
 }
 
+private SimDataBlock evaluateFunction(OutputContext outputContext, final VCDataIdentifier vcdID, VCData simData,
+		AnnotatedFunction function, double time) throws ExpressionException, DataAccessException, IOException, MathException {
+	try (FunctionEvaluationProbe.Frame frame = new FunctionEvaluationProbe.Frame()) {
+		return evaluateFunction(outputContext, vcdID, simData, function, time, frame);
+	}
+}
+
 private SimDataBlock evaluateFunction(
 		OutputContext outputContext,
 	final VCDataIdentifier vcdID, 
 	VCData simData, 
 	AnnotatedFunction function, 
-	double time)
+	double time,
+	FunctionEvaluationProbe.Frame frame)
 	throws ExpressionException, DataAccessException, IOException, MathException {
 
 	Expression exp = new Expression(function.getExpression());
 	exp = SolverUtilities.substituteSizeAndNormalFunctions(exp, function.getFunctionType().getVariableDomain());
-	exp.bindExpression(simData);
+	// private copies of the identifiers: the loop below numbers them (setIndex), and the dataset's own are shared by
+	// every concurrent evaluation (PrivateDataSetIdentifiers). Bound under the dataset's lock, so every name resolves
+	// against one state of its identifier list, which another output context's lookup rebuilds (field-values step 7)
+	if (FunctionEvaluationTestModes.sharedIdentifierBindings) {
+		exp.bindExpression(simData);
+	} else {
+		synchronized (simData) {
+			exp.bindExpression(new PrivateDataSetIdentifiers(simData));
+		}
+	}
 	exp = fieldFunctionSubstitution(outputContext, vcdID, exp);
 	
 	//
@@ -934,6 +971,7 @@ private SimDataBlock evaluateFunction(
 			if (dsi.getName().endsWith(OutsideVariable.OUTSIDE_VARIABLE_SUFFIX) || dsi.getName().endsWith(InsideVariable.INSIDE_VARIABLE_SUFFIX)){
 				String volVarName = dsi.getName().substring(0,dsi.getName().lastIndexOf("_"));
 				SimDataBlock simDataBlock = getSimDataBlock(outputContext,vcdID, volVarName, time);
+				frame.hold(8L * simDataBlock.getData().length);
 				lastModified = simDataBlock.getPDEDataInfo().getTimeStamp();
 				//
 				// if inside/outside volume element dependent, then can only be a membrane type 
@@ -951,6 +989,7 @@ private SimDataBlock evaluateFunction(
 				dataSetList.addElement(simDataBlock);
 			}else{	
 				SimDataBlock simDataBlock = getSimDataBlock(outputContext,vcdID, dsi.getName(), time);
+				frame.hold(8L * simDataBlock.getData().length);
 				if (variableType==null || simDataBlock.getVariableType().isExpansionOf(variableType)) {
 					lastModified = simDataBlock.getPDEDataInfo().getTimeStamp();
 					computedDataLength = simDataBlock.getData().length;
@@ -1038,6 +1077,7 @@ private SimDataBlock evaluateFunction(
 	}
 	double args[] = new double[varIndex+(isGrad?12*varIndex:0)];
 	double data[] = new double[dataLength];
+	frame.hold(8L * dataLength);
 	args[0] = time; // time
 	args[1] = 0.0; // x
 	args[2] = 0.0; // y
@@ -1755,7 +1795,7 @@ private FunctionIndexes[] findFunctionIndexes(VCDataIdentifier vcdID,AnnotatedFu
 						if (!varName.endsWith(InsideVariable.INSIDE_VARIABLE_SUFFIX) && !varName.endsWith(OutsideVariable.OUTSIDE_VARIABLE_SUFFIX))
 						{
 							varName += InsideVariable.INSIDE_VARIABLE_SUFFIX;
-							// add this new varname to the list if it's not already there
+							// the dataset resolves X_INSIDE from X where it reads it (getSimDataTimeSeries0); nothing is added to its list
 							getVCData(vcdID).getEntry(varName); 
 						}
 						simFileVarNames[j] = varName;
@@ -2129,6 +2169,37 @@ FieldFunctionArguments[] fieldFuncArgumentsArr,User user,boolean bForceUpdate, H
 		}
 	}
 	return fieldDataIdentifierSpecs;
+}
+
+/**
+ * The function {@code variableName} of {@code outputContext}, simplified ({@code SimulationData.simplifyFunction}: the
+ * functions it uses substituted) when the dataset is a {@code SimulationData}; null when it is not a function.
+ *
+ * <p>Looked up and simplified under <b>one</b> acquisition of the dataset's lock: the dataset rebuilds its function list
+ * for each output context it is asked about, so between a lookup in context A and a simplification another thread's
+ * call with context B (or with none) would replace the definitions A's function is substituted from, and the result
+ * would silently use B's (the field-values design's step 4 review). The dataset's methods that read or rebuild the list
+ * are synchronized on the dataset itself, so holding its monitor across both makes the pair atomic. Only the dataset's
+ * own methods run under it (no Cachetable call: the dataset is passed in), so no lock is taken in a new order.
+ */
+private AnnotatedFunction getSimplifiedFunction(OutputContext outputContext, VCDataIdentifier vcdID, VCData vcData, String variableName)
+		throws DataAccessException, ExpressionException {
+	AnnotatedFunction function;
+	if (FunctionEvaluationTestModes.separateLookupAndSimplify) {
+		function = vcData.getFunction(outputContext, variableName);
+		if (function != null && vcData instanceof SimulationData) {
+			function = ((SimulationData)vcData).simplifyFunction(function);
+		}
+	} else {
+		synchronized (vcData) {
+			function = vcData.getFunction(outputContext, variableName);
+			if (function != null && vcData instanceof SimulationData) {
+				function = ((SimulationData)vcData).simplifyFunction(function);
+			}
+		}
+	}
+	checkFieldDataExists(function, vcdID.getOwner());
+	return function;
 }
 
 public AnnotatedFunction getFunction(OutputContext outputContext,VCDataIdentifier vcdID,String variableName) throws DataAccessException{
@@ -2543,6 +2614,47 @@ public org.vcell.solver.fenics.FenicsSamples getFenicsBundleSamples(VCDataIdenti
 	}
 }
 
+/**
+ * Lab-frame points located in a moving FEniCSx mesh row by row, with the located cells' vertices, their positions
+ * and some arrays' values there ({@link org.vcell.solver.fenics.FenicsBundle#locate}): a desktop drawing a kymograph
+ * or probe of a moving run is sent those instead of every row's whole positions and values. Files are read exactly
+ * as {@link #getFenicsBundleFile} reads them (same location rules, same refusals); the reply covers the longest
+ * prefix of {@code rows} within {@link org.vcell.solver.fenics.FenicsBundle#MAX_SAMPLE_VALUES} values sent and
+ * {@link org.vcell.solver.fenics.FenicsBundle#MAX_LOCATE_WORK} of work (values decoded, cells sorted).
+ */
+public org.vcell.solver.fenics.FenicsLocatedSamples getFenicsBundleLocatedSamples(VCDataIdentifier vcdID, String meshPath, String coordsPath, String[] arrayPaths, double[] points, boolean snap, int[] rows) throws DataAccessException {
+	return getFenicsBundleLocatedSamples(vcdID, meshPath, coordsPath, arrayPaths, points, snap, rows,
+			org.vcell.solver.fenics.FenicsBundle.MAX_SAMPLE_VALUES, org.vcell.solver.fenics.FenicsBundle.MAX_LOCATE_WORK);
+}
+
+/** {@link #getFenicsBundleLocatedSamples(VCDataIdentifier, String, String, String[], double[], boolean, int[])} with budgets */
+public org.vcell.solver.fenics.FenicsLocatedSamples getFenicsBundleLocatedSamples(VCDataIdentifier vcdID, String meshPath, String coordsPath, String[] arrayPaths, double[] points, boolean snap, int[] rows, long maxValues, long maxWork) throws DataAccessException {
+	try {
+		return org.vcell.solver.fenics.FenicsBundle.locate(fenicsBundleStore(vcdID), meshPath, coordsPath, arrayPaths, points, snap, rows, maxValues, maxWork);
+	} catch (IOException e) {
+		throw new DataAccessException("locating points in FEniCSx results of " + vcdID.getID() + ": " + e.getMessage(), e);
+	}
+}
+
+/** the bundle of {@code vcdID}, its files read as {@link #getFenicsBundleFile} reads them */
+private org.vcell.solver.fenics.BundleStore fenicsBundleStore(VCDataIdentifier vcdID) {
+	return new org.vcell.solver.fenics.BundleStore() {
+		@Override
+		public byte[] read(String relativePath) throws IOException {
+			try {
+				return getFenicsBundleFile(vcdID, relativePath);
+			} catch (DataAccessException e) {
+				throw new IOException(e.getMessage(), e);
+			}
+		}
+
+		@Override
+		public String describe() {
+			return "FEniCSx results of " + vcdID.getID();
+		}
+	};
+}
+
 public byte[] getFenicsBundleFile(VCDataIdentifier vcdID, String relativePath) throws DataAccessException {
 	if (!(vcdID instanceof VCSimulationDataIdentifier)) {
 		throw new DataAccessException("FEniCSx results are simulation data; got " + vcdID);
@@ -2685,7 +2797,8 @@ public SimDataBlock getSimDataBlock(OutputContext outputContext, VCDataIdentifie
 		VCMongoMessage.sendTrace("DataSetControllerImpl.getSimDataBlock(" + varName + ", " + time + ") got dataBlockTimeStamp");
 		PDEDataInfo pdeDataInfo = new PDEDataInfo(vcdID.getOwner(),vcdID.getID(),varName,time,dataBlockTimeStamp);
 		SimDataBlock simDataBlock = null;
-		AnnotatedFunction function = getFunction(outputContext,vcdID,varName);
+		// looked up and simplified in one step: the function list is rebuilt for each output context
+		AnnotatedFunction function = getSimplifiedFunction(outputContext,vcdID,simData,varName);
 		VCMongoMessage.sendTrace("DataSetControllerImpl.getSimDataBlock(" + varName + ", " + time + ") got function");
 		if (function == null){
 			simDataBlock = (cacheTable0 != null?cacheTable0.get(pdeDataInfo):null);
@@ -2704,9 +2817,6 @@ public SimDataBlock getSimDataBlock(OutputContext outputContext, VCDataIdentifie
 				}
 			}				
 		}else{
-			if (simData instanceof SimulationData) {
-				function = ((SimulationData)simData).simplifyFunction(function);
-			}
 			VCMongoMessage.sendTrace("DataSetControllerImpl.getSimDataBlock(" + varName + ", " + time + ") evaluating function");
 			simDataBlock = evaluateFunction(outputContext,vcdID,simData,function,time);
 		}
@@ -3155,11 +3265,9 @@ private TimeSeriesJobResults getTimeSeriesValues_private(OutputContext outputCon
 					//ignore
 				}
 			};
-			AnnotatedFunction function = getFunction(outputContext,vcdID,varName);
+			AnnotatedFunction function = getSimplifiedFunction(outputContext,vcdID,vcData,varName);
 			if(function != null){
-				if (vcData instanceof SimulationData) {
-					function = ((SimulationData)vcData).simplifyFunction(function);
-				} else {
+				if (!(vcData instanceof SimulationData)) {
 					throw new Exception("DataSetControllerImpl::getTimeSeriesValues_private(): has to be SimulationData to get time plot.");
 				}
 				MultiFunctionIndexes mfi = new MultiFunctionIndexes(vcdID,function,indices,wantsTheseTimes, progressListener,outputContext);
@@ -3299,7 +3407,7 @@ public TimeSeriesJobResults getTimeSeriesValues(OutputContext outputContext,fina
 			throw new DataAccessException(e.getClass().getName()+"\n"+e.getMessage());
 		}
 	}finally{
-		dataCachingEnabled = true;
+		dataCachingEnabled = blockCaching;
 		if(failException != null){
 			fireDataJobEventIfNecessary(timeSeriesJobSpec.getVcDataJobID(),
 				MessageEvent.DATA_FAILURE, vcdID, 0.0, null,failException);
@@ -3333,17 +3441,18 @@ private File getPrimaryUserDir(User user, boolean bVerify) throws FileNotFoundEx
 	return null;
 }
 
-private File getSecondaryUserDir(User user) throws FileNotFoundException {
-	File userDir = getUserDirectoryName(secondaryRootDirectory, user);
-	if (userDir.exists()){
-		if (userDir.isDirectory()){
-			return userDir;
-		}else{
-			throw new FileNotFoundException("file " + userDir.getPath() + " is not a directory");
-		}
-	}else{
+/**
+ * The user's directory on secondary (archive) storage, or null when no secondary root is configured.
+ * Deliberately not checked on disk: secondary storage is an older NFS server that can stop responding
+ * for many minutes, and a check here would make every request wait on it, including requests whose
+ * data is on primary. Callers try primary first and touch this directory only on a miss; a directory
+ * that does not exist simply finds no files there.
+ */
+private File getSecondaryUserDir(User user) {
+	if (secondaryRootDirectory == null){
 		return null;
 	}
+	return getUserDirectoryName(secondaryRootDirectory, user);
 }
 
 public VCData getVCData(VCDataIdentifier vcdID) throws DataAccessException, IOException {
@@ -3367,8 +3476,7 @@ public VCData getVCData(VCDataIdentifier vcdID) throws DataAccessException, IOEx
 			}
 		} else {  // assume vcdID instanceof cbit.vcell.solver.SimulationInfo or a test adapter
 			VCMongoMessage.sendTrace("DataSetControllerImpl.getVCData("+vcdID.getID()+") : creating new SimulationData : <<BEGIN>>");
-			SimulationData.SimDataAmplistorInfo simDataAmplistorInfo = AmplistorUtils.getSimDataAmplistorInfoFromPropertyLoader();
-			vcData = new SimulationData(vcdID, getPrimaryUserDir(vcdID.getOwner(), false), getSecondaryUserDir(vcdID.getOwner()),simDataAmplistorInfo);
+			vcData = new SimulationData(vcdID, getPrimaryUserDir(vcdID.getOwner(), false), getSecondaryUserDir(vcdID.getOwner()));
 			VCMongoMessage.sendTrace("DataSetControllerImpl.getVCData("+vcdID.getID()+") : creating new SimulationData : <<END>>");
 		}
 		if(cacheTable0 != null){
@@ -3422,19 +3530,11 @@ private void adjustMembraneAdjacentVolumeValues(
 			Expression insideExp = null;
 			Expression outsideExp = null;
 			if(myDataIdentifers[i].isFunction()){
-				AnnotatedFunction sourceFunction = null;
-				AnnotatedFunction[] functionsArr = getFunctions(outputContext,vcdID);
-				for (int j = 0; j < functionsArr.length; j++) {
-					if(functionsArr[j].getName().equals(varName)){
-						// need to subsitute and flatten the expression since we no longer store simplified expression.
-						if (vcData instanceof SimulationData) {
-							sourceFunction = ((SimulationData)vcData).simplifyFunction(functionsArr[j]);
-						} else {
-							throw new Exception("DataSetControllerImpl::getTimeSeriesValues_private(): has to be SimulationData to get time plot.");
-						}						
-						break;
-					}
+				// need to subsitute and flatten the expression since we no longer store simplified expression.
+				if (!(vcData instanceof SimulationData)) {
+					throw new Exception("DataSetControllerImpl::getTimeSeriesValues_private(): has to be SimulationData to get time plot.");
 				}
+				AnnotatedFunction sourceFunction = getSimplifiedFunction(outputContext,vcdID,vcData,varName);
 				
 				Vector<DataSetIdentifier> dependencyList = identifyDataDependencies(sourceFunction);
 				insideExp = new Expression(sourceFunction.getExpression());
@@ -3453,8 +3553,8 @@ private void adjustMembraneAdjacentVolumeValues(
 				outsideExp = new Expression(varName+OutsideVariable.OUTSIDE_VARIABLE_SUFFIX);
 			}
 			if(insideExp != null && outsideExp != null){
-				insideExp.bindExpression(vcData);
-				outsideExp.bindExpression(vcData);
+				insideExp.bindExpression(new PrivateDataSetIdentifiers(vcData));
+				outsideExp.bindExpression(new PrivateDataSetIdentifiers(vcData));
 				Domain domain = null; //TODO domain
 				insideFunction = new AnnotatedFunction("",insideExp,domain,"",VariableType.MEMBRANE, FunctionCategory.PREDEFINED);
 				outsideFunction = new AnnotatedFunction("",outsideExp,domain,"",VariableType.MEMBRANE,FunctionCategory.PREDEFINED);
@@ -4140,7 +4240,7 @@ if (name.toUpperCase().contains("SIZE")){
 			VCData vcData = getVCData(vcdID);
 			if(vcData instanceof SimulationData) {
 				SimulationData simData = (SimulationData)vcData;
-				File file = simData.amplistorHelper.getNFSimOutputFile();
+				File file = simData.fileLocator.getNFSimOutputFile();
 				if(!file.exists()) {
 					return null;
 				}

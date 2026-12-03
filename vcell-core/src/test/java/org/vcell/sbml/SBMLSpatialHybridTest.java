@@ -1,6 +1,7 @@
 package org.vcell.sbml;
 
 import cbit.vcell.biomodel.BioModel;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import cbit.vcell.biomodel.ModelUnitConverter;
 import cbit.vcell.mapping.SimulationContext;
 import cbit.vcell.mapping.SpeciesContextSpec;
@@ -30,6 +31,7 @@ import java.nio.charset.StandardCharsets;
  * default when the annotation is absent.
  */
 @Tag("Fast")
+@ResourceLock("vcellGlobalConfig") // sets vcell.installDir, which other Fast tests set and clear
 public class SBMLSpatialHybridTest {
 
 	@BeforeAll

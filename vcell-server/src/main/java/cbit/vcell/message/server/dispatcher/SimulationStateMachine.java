@@ -188,15 +188,21 @@ public class SimulationStateMachine {
 
         if (workerEvent.isAcceptedEvent()) {
             //
-            // job message accepted by HtcSimulationWorker and sent to Scheduler (PBS/SGE/SLURM) (with a htcJobID) ... previous state should be "WAITING"
+            // job message accepted by HtcSimulationWorker and sent to Scheduler (PBS/SGE/SLURM) (with a htcJobID)
+            // previous state is normally "DISPATCHED": onDispatch() sets it before the submit service even sees the task,
+            // and this is the only event that carries the slurm job id (htcJobID), so it must not be ignored then
             //
-            if (oldSchedulerStatus.isWaiting() || oldSchedulerStatus.isQueued()) {
+            if (oldSchedulerStatus.isWaiting() || oldSchedulerStatus.isQueued() || oldSchedulerStatus.isDispatched()) {
                 // new queue status
                 SimulationQueueEntryStatus newQueueStatus = new SimulationQueueEntryStatus(queueDate, queuePriority, SimulationQueueID.QUEUE_ID_NULL);
 
                 // new exe status
                 lastUpdateDate = new Date();
-                startDate = lastUpdateDate;
+                if (!oldSchedulerStatus.isDispatched()) {
+                    startDate = lastUpdateDate;
+                }
+                // when DISPATCHED the start date is kept (onDispatch() leaves it empty): the job has only been accepted
+                // by slurm, not started, so the STARTING event sets it and the "actual" duration excludes the queue wait
                 endDate = null;
                 SimulationExecutionStatus newExeStatus = new SimulationExecutionStatus(startDate, computeHost, lastUpdateDate, endDate, hasData, htcJobID);
 
@@ -367,7 +373,8 @@ public class SimulationStateMachine {
                     runningStateInfo = new RunningStateInfo(progress,timepoint);
                 }
                 simulationDatabase.updateSimulationJobStatus(newJobStatus,runningStateInfo);
-                StatusMessage msgForClient = new StatusMessage(newJobStatus, userName, progress, timepoint);
+                // estimated time (total job duration) is only sent by langevin (the watchdog for a batch, the run itself for a single run), null for all other solvers
+                StatusMessage msgForClient = new StatusMessage(newJobStatus, userName, progress, workerEvent.getEstimatedTime(), timepoint);
 
                 msgForClient.sendToClient(session);
                 if (lg.isTraceEnabled()) lg.trace("Send status to client: " + msgForClient);
@@ -385,7 +392,8 @@ public class SimulationStateMachine {
                 runningStateInfo = new RunningStateInfo(progress,timepoint);
             }
             simulationDatabase.updateSimulationJobStatus(oldSimulationJobStatus,runningStateInfo);
-            StatusMessage msgForClient = new StatusMessage(oldSimulationJobStatus, userName, progress, timepoint);
+            // estimated time (total job duration) is only sent by langevin (the watchdog for a batch, the run itself for a single run), null for all other solvers
+            StatusMessage msgForClient = new StatusMessage(oldSimulationJobStatus, userName, progress, workerEvent.getEstimatedTime(), timepoint);
             // TODO: Implement messaging to client
             msgForClient.sendToClient(session);
             if (lg.isTraceEnabled()) lg.trace("Send status to client: " + msgForClient);
@@ -560,7 +568,12 @@ public class SimulationStateMachine {
 
         if (schedulerStatus.isActive()){
             SimulationQueueEntryStatus simQueueEntryStatus = simJobStatus.getSimulationQueueEntryStatus();
-            SimulationExecutionStatus simExeStatus = simJobStatus.getSimulationExecutionStatus();
+            SimulationExecutionStatus oldExeStatus = simJobStatus.getSimulationExecutionStatus();
+            // same as the running status, plus the stop time as end date (as for a failure or an operator scancel),
+            // so the client can show how long the job ran before the user stopped it ("Stopped after")
+            Date stopDate = new Date();
+            SimulationExecutionStatus simExeStatus = new SimulationExecutionStatus(oldExeStatus.getStartDate(), oldExeStatus.getComputeHost(),
+                    stopDate, stopDate, oldExeStatus.hasData(), oldExeStatus.getHtcJobID());
             SimulationJobStatus newJobStatus = new SimulationJobStatus(simJobStatus.getServerID(),simJobStatus.getVCSimulationIdentifier(),jobIndex,simJobStatus.getSubmitDate(),
                     SchedulerStatus.STOPPED,taskID,SimulationMessage.solverStopped("simulation stopped by user"),simQueueEntryStatus,simExeStatus);
 

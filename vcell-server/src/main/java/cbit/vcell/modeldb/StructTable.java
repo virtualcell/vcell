@@ -57,7 +57,7 @@ private StructTable() {
  * @param key KeyValue
  * @param modelName java.lang.String
  */
-public String getSQLValueList(KeyValue key, Structure structure, KeyValue parentKey, KeyValue cellTypeKey, KeyValue negKey, KeyValue posKey) throws DataAccessException {
+public String getSQLValueList(KeyValue key, Structure structure, KeyValue parentKey, KeyValue cellTypeKey, KeyValue negKey, KeyValue posKey, java.util.List<Object> bindValues) throws DataAccessException {
 
 	int defaultCharge = 0;
 
@@ -69,7 +69,8 @@ public String getSQLValueList(KeyValue key, Structure structure, KeyValue parent
 	buffer.append(parentKey+",");  // structRef
 	buffer.append(cellTypeKey+",");  // cellTypeRef
 	if (structure instanceof Membrane){
-		buffer.append("'"+((Membrane)structure).getMembraneVoltage().getName()+"'"+",");
+		buffer.append("?,");
+		bindValues.add(String.valueOf(((Membrane)structure).getMembraneVoltage().getName()));
 	}else{
 		buffer.append("null"+",");
 	}

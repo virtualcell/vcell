@@ -62,7 +62,8 @@ public class CustomApiClientCode {
         if (isRetryWorkaroundNeeded()) {
             builder.version(HttpClient.Version.HTTP_1_1);
         }
-        return builder;
+        // a 429 is sent again once, after its Retry-After (anonymous-access design §4.3)
+        return RetryAfterHttpClient.builder(builder);
     }
 
     public static HttpClient.Builder createInsecureHttpClientBuilder() {

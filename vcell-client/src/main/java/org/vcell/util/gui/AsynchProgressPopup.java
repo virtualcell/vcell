@@ -273,6 +273,22 @@ public class AsynchProgressPopup extends AsynchGuiUpdater implements ClientTaskS
 
     }
 
+    // the optional line under the progress bar (e.g. the estimated duration); null or empty hides it
+    @Override
+    public void setDetail(final String detail){
+        new SwingDispatcherAsync() {
+            public void runSwing(){
+                if(dialog != null){
+                    dialog.setDetail(detail);
+                }
+            }
+
+            public void handleException(Throwable e){
+                e.printStackTrace();
+            }
+        }.dispatch();
+    }
+
 
     /**
      * Insert the method's description here.

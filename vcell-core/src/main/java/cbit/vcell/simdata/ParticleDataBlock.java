@@ -10,12 +10,14 @@
 
 package cbit.vcell.simdata;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -47,6 +49,19 @@ public class ParticleDataBlock implements java.io.Serializable {
 public ParticleDataBlock(User user, String simIdentifier, double time, File file, File zipFile) throws DataAccessException, IOException {
 	cMap =  new HashMap<>();
 	long timeStamp = read(file, zipFile);
+	this.particleDataInfo = new ParticleDataInfo(user,simIdentifier,time,timeStamp);
+}
+
+/**
+ * A block from positions already read, per species in the given order (the /api/v2 particles mapper rebuilds the
+ * desktop's block with it; docs/api-v2-field-values-mesh-design.md section 2.5). The lists are copied.
+ */
+public ParticleDataBlock(User user, String simIdentifier, double time, long timeStamp, Map<String, List<Coordinate>> positions) {
+	cMap = new LinkedHashMap<>();
+	for (Map.Entry<String, List<Coordinate>> e : positions.entrySet()) {
+		VCAssert.assertValid(e.getKey());
+		cMap.put(e.getKey(), new ArrayList<>(e.getValue()));
+	}
 	this.particleDataInfo = new ParticleDataInfo(user,simIdentifier,time,timeStamp);
 }
 
@@ -146,25 +161,51 @@ private long read(File file, File zipFile) throws DataAccessException, IOExcepti
 }
 
 private void readParticleData(List<String> lines) throws DataAccessException {
-	String lastSpecies = null;
-	List<Coordinate> working = null;
-
 	for (String line: lines) {
-		try {
-			CommentStringTokenizer st = new CommentStringTokenizer(line);
-			String sp = st.nextToken();
-			if (!sp.equals(lastSpecies)) {
-				lastSpecies = sp;
-				working = fetch(sp);
-			}
-			double x = Double.parseDouble(st.nextToken());
-			double y = Double.parseDouble(st.nextToken());
-			double z = Double.parseDouble(st.nextToken());
-			Coordinate c = new Coordinate(x,y,z);
-			working.add(c);
-		} catch (Exception exc) {
-			throw new DataAccessException("Particle data file invalid. " + exc.getMessage());
-		}
+		readParticle(line, (species, x, y, z) -> fetch(species).add(new Coordinate(x,y,z)));
 	}
+}
+
+/**
+ * Receives the particles of a results file one at a time, in the file's order.
+ */
+@FunctionalInterface
+public interface ParticleSink {
+	void accept(String species, double x, double y, double z) throws DataAccessException;
+}
+
+/**
+ * Reads the particles of a Smoldyn output file one line at a time, exactly as a block reads them (the same
+ * tokenizing, the same refusals), without holding the file's lines or a {@link Coordinate} per particle: the
+ * /api/v2 particles endpoint reads with it into primitive arrays, and stops at its size limit when the sink throws
+ * (docs/api-v2-field-values-mesh-design.md section 2.1 #9). The reader is not closed.
+ *
+ * @throws DataAccessException a line is not "species x y z", or the sink refuses a particle
+ */
+public static void readParticles(BufferedReader reader, ParticleSink sink) throws DataAccessException, IOException {
+	String line;
+	while ((line = reader.readLine()) != null) {
+		readParticle(line, sink);
+	}
+}
+
+/**
+ * One line of a Smoldyn output file, "species x y z". The sink is called outside the parse's own error handling, so
+ * whatever it throws propagates as it is.
+ */
+private static void readParticle(String line, ParticleSink sink) throws DataAccessException {
+	String sp;
+	double x, y, z;
+	try {
+		CommentStringTokenizer st = new CommentStringTokenizer(line);
+		sp = st.nextToken();
+		java.util.Objects.requireNonNull(sp, "no species");
+		x = Double.parseDouble(st.nextToken());
+		y = Double.parseDouble(st.nextToken());
+		z = Double.parseDouble(st.nextToken());
+	} catch (Exception exc) {
+		throw new DataAccessException("Particle data file invalid. " + exc.getMessage());
+	}
+	sink.accept(sp, x, y, z);
 }
 }
