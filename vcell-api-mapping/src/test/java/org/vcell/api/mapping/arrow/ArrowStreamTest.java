@@ -1,5 +1,6 @@
 package org.vcell.api.mapping.arrow;
 
+import org.junit.jupiter.api.parallel.ResourceLock;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -33,6 +34,7 @@ import org.junit.jupiter.api.Test;
  * as short; the off-heap memory limit holds; no Arrow memory outlives a stream.
  */
 @Tag("Fast")
+@ResourceLock("arrowAllocator")
 public class ArrowStreamTest {
 
     /** The IPC end-of-stream marker: continuation token 0xFFFFFFFF, then a zero metadata length. */

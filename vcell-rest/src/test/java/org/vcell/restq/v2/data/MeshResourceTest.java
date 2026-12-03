@@ -1,5 +1,6 @@
 package org.vcell.restq.v2.data;
 
+import org.junit.jupiter.api.parallel.ResourceLock;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.emptyString;
 import static org.hamcrest.Matchers.equalTo;
@@ -84,6 +85,7 @@ import org.vcell.util.document.VersionableType;
  * fixture's files, so the access rows can use the test database's own simulations.
  */
 @QuarkusTest
+@ResourceLock("arrowAllocator")
 public class MeshResourceTest {
 
     static final User NAGIOS = TestEndpointUtils.vcellNagiosUser;
