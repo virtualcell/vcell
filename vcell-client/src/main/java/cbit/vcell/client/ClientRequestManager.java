@@ -4396,8 +4396,10 @@ private BioModel createDefaultBioModelDocument(BngUnitSystem bngUnitSystem) thro
 					getMdiManager().showWindow(documentWindowManager.getManagerID());
 					return;
 				} else {
+					// closing: the window closes without saving, and nothing is saved over the owner's model
 					ClientTaskDispatcher.dispatch(documentWindowManager.getComponent(), new Hashtable<String, Object>(),
 							new AsynchClientTask[] { closeWindowTask }, false);
+					return;
 				}
 			}
 		}
