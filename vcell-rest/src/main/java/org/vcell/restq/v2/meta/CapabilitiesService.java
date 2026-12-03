@@ -18,9 +18,11 @@ import org.vcell.restq.v2.ApiAreas;
  * area that serves it, in the same PR, and a constant for it on {@link Capabilities}. An identifier is never
  * renamed or reused once published.
  *
- * <p><b>Areas:</b> the areas this server serves are the run-time setting {@code vcell.api.areas} (D-22,
- * {@link ApiAreas}; dataset-metadata design §3.2), and {@link #featureGroups()} lists only the groups of the areas
- * served. The answer describes the deployment that answers {@code /api/v2/capabilities}.
+ * <p><b>Areas:</b> the areas this server serves are the areas the <b>site</b> serves, {@code vcell.api.site-areas}
+ * (D-22, {@link ApiAreas#siteAreas()}; dataset-metadata design §3.2, §3.5), which defaults to the pod's own
+ * {@code vcell.api.areas}. {@link #featureGroups()} lists only the groups of those areas. When the areas are split over
+ * deployments (stage B), a core pod answers this path and still reports the data area that {@code rest-data} serves,
+ * so the answer describes the site at this base URL, not the one pod that answered.
  */
 @ApplicationScoped
 public class CapabilitiesService {
@@ -51,9 +53,9 @@ public class CapabilitiesService {
     @Inject
     ApiAreas apiAreas;
 
-    /** The API areas this server serves, sorted: {@code vcell.api.areas} (D-22). */
+    /** The API areas this site serves, sorted: {@code vcell.api.site-areas}, by default {@code vcell.api.areas} (D-22). */
     public List<String> servedAreas() {
-        return apiAreas.served();
+        return apiAreas.siteAreas();
     }
 
     /** The feature groups whose area this server serves, sorted ({@code Capabilities.featureGroups}). */

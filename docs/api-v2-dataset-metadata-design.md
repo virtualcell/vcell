@@ -404,7 +404,7 @@ process.
 | **Area gate** (one `@PreMatching` JAX-RS filter in `org.vcell.restq.v2`) | maps `/api/v2/data/…` to `data` and every other `/api/v2/…` path to `core`. A request for an area the pod does not serve gets `404` with `type: about:blank` (the same answer Phase 5's P5-10 specifies for a path no resource matches, built with step 6, §8), a `WARN` log line with the area, and a counter, so a misrouted request fails loudly and is visible. `/api/v1` and `/api/v0` paths are not gated |
 | **`VCell-Api-Areas` response header** | the gate adds the areas the pod serves (`core,data`) to **every** `/api/v2` response, problems included, so operations can see which pod answered. It is for operations only: clients decide by `GET /api/v2/capabilities` (D-16, #2297; §5.1), whose `areas` `CapabilitiesService` reports from the same `vcell.api.areas` |
 | **Data-area beans** | `@ApplicationScoped`, so Quarkus creates them on first use: a core-only pod never builds the `DataSetControllerImpl`, its `Cachetable` or the worker pool. At startup, when `data` is enabled, required settings (the simulation-storage roots) are checked and a missing one fails startup with a clear message (startup check not built; deferred to stage B, §8 step 5) |
-| **Background work** | each consumer and scheduler checks its own runtime setting. Data-only pods turn off rest's AMQP consumer `subscriber-opt-status` (`mp.messaging.incoming.subscriber-opt-status.enabled=false`; the `enabled` attribute of SmallRye Reactive Messaging, verified on Quarkus 3.5.2 in §8 step 2) |
+| **Background work** | each consumer and scheduler checks its own runtime setting. Data-only pods turn off rest's AMQP consumer `subscriber-opt-status` (`mp.messaging.incoming.subscriber-opt-status.enabled=false`; the `enabled` attribute of SmallRye Reactive Messaging, verified on Quarkus 3.5.2 in §8 step 2) and the core cleanups (`vcell.eventlog.cleanup.every=off`, `vcell.simrunrequest.cleanup.every=off`; both are safe with several replicas, so this only keeps core writes out of data pods). The data area's own jobs (the field write deadline, the saturation check) follow the area: they are skipped on pods that do not serve `data` (`DataAreaNotServed`, stage B), so the scheduler does not build the data store there |
 | **Build-time switch** | not used. The exporter's `@IfBuildProperty(vcell.exporter)` stays until the exporter moves to this model (plan §3.5, after this group) |
 
 **Startup tests per production configuration** (D-22 condition 1): `@QuarkusTest` profiles `CoreAreaOnly` and
@@ -459,6 +459,8 @@ unchanged and still reports both checks. After the split (stage B) a data-only d
 | `vcell.api.data.saturation-warn` (`WARN` when every worker has been busy this long) | 60 s | — | tuned on dev |
 | `vcell.api.data.anonymous` (`VCELL_API_DATA_ANONYMOUS`) | `true` (dev, stage) | — | prod: `false` until D-20's rate limits exist, set in vcell-fluxcd's prod config before any prod release carries the endpoint (DM-22) |
 | `mp.messaging.incoming.subscriber-opt-status.enabled` | `true` | `true` | `false` |
+| `vcell.eventlog.cleanup.every`, `vcell.simrunrequest.cleanup.every` | `15m`, `1h` | as default | `off` |
+| `vcell.api.site-areas` (`VCELL_API_SITE_AREAS`; what `GET /api/v2/capabilities` reports) | the pod's `vcell.api.areas` | `core,data` | `core,data` (or unset) |
 
 **Two stages** (DM-18):
 
@@ -801,7 +803,10 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
   is a core path, so after the split it is answered by a core pod, whose `areas` is `core` alone, although
   `rest-data` serves `data`. Before stage B, either the capabilities answer lists the areas the *deployment*
   serves (a setting naming every area routed to some pod), or clients learn the data area another way; stage A
-  is unaffected.
+  is unaffected. _Resolved for stage B (2026-12-03, branch `rest/area-scheduled-jobs`): the setting,
+  `vcell.api.site-areas` (`VCELL_API_SITE_AREAS`), set to `core,data` on a split site. Capabilities reports it and
+  its feature groups; unset it is the pod's own areas; it must include them, or startup fails. The same change
+  skips the data area's scheduled jobs on core pods (`DataAreaNotServed`), which had built the data store there._
 - **Step 4's shape defaults** (where §2.2 left a field open; review in step 6, when the spec shows them):
   - **A function's `kind` is D1's type.** D1 resolves a function stored with an unknown type through field
     data (DSI:2050-2056); D3 does not. One `kind` cannot carry both, so the desktop's D3 mapped back gets D1's
