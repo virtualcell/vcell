@@ -547,7 +547,9 @@ RPC. `MergedDataInfo` identifiers stay on RPC (DM-16); `ExternalDataIdentifier`s
 
 _As built in step 7 (#2428, with field-values step 9; the facade and its defaults are recorded there, §6.1):_
 `SimulationDataV2Facade` answers D1, D2, D3, D14 and D24 of a `VCSimulationDataIdentifier` from #1 with no RPC
-fallback and no capability check. The `OutputContext` functions are appended to D1 and D3 with
+fallback and no capability check. For spatial results only (finite volume, Chombo, moving boundary: RPC reads no
+`OutputContext` for ODE, NFSim or Langevin results, as #2343's recordings show; corrected in #2428's review), the
+`OutputContext` functions are appended to D1 and D3 with
 `SimulationData.readFunctions`' refusals in its order: a name of a stored function or of an earlier one ("already
 defined"), of a variable ("identifier exists with same name"), or an expression using its own name; D1 then fails
 with that message, D3 answers the functions added before it (RPC's D3 logs the refusal). Not repeated: binding the
