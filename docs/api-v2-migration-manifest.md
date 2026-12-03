@@ -35,7 +35,7 @@ Status:
 | `docs/api-v2-run-control-design.md` | design | authoritative | Phase 5: run control, status and jobs, events; §4.3 sched review gate |
 | `docs/sched-status-guard-proposal.md` | decisions | authoritative | sched job-status fixes A, B1, C (approved 2026-11-29, merged) |
 | `docs/database-design-patterns.md` | rules | authoritative | how tables, drivers, keys and DDL are done; updated with any DB change |
-| `docs/SECURITY-FIXES.md` | rules | open PR #2239 | how a security fix lands without disclosing it; cited by the plan and inventory |
+| `docs/SECURITY-FIXES.md` | rules | authoritative | how a security fix lands: master only, neutral public wording, specifics in private notes, independent review before merge; cited by the plan and inventory |
 | `docs/RELEASING.md` | rules | authoritative | release mechanics behind plan §5.1; decisions for the first master-line release (2026-12-03: window, item 13, #75 approved with #52 folded in) |
 | `docs/api-v2-dataset-metadata-design.md` | design | authoritative | Phase 3 dataset metadata and area switch; decided 2026-12-01 (DM-1 to DM-23, Q-1 to Q-3; Q-2 by the hosted viewer design's HV-6) |
 | `docs/api-v2-field-values-mesh-design.md` | design | authoritative | Phase 3 field values and mesh (D5, D13, D15; D21-D23 deferred): Arrow IPC for bulk arrays (D-6), mesh DTO (D-7); decided 2026-12-01 (FM-1 to FM-17) |

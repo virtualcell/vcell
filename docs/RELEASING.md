@@ -220,6 +220,9 @@ is not transcribed to the website until prod rolls.
 
 ## Release-cut procedure
 
+For a fix to a vulnerability, follow [`SECURITY-FIXES.md`](SECURITY-FIXES.md) as well as this procedure: it
+changes what the PR, the CHANGELOG and the release notes may say.
+
 Which sites a release goes to, in what order, and who may approve a prod release: see the release
 plan in [`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5.1 (rings dev, stage and
 prod; prod only with the lead architect's explicit permission; prod-line fixes on `vc8.1-prod` and
