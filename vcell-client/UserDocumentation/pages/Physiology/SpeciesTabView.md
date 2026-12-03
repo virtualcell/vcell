@@ -43,12 +43,15 @@ The Species Tab has several columns:
 **Edit** molecular details of species in the
 [Species Properties pane](../PropertiesPanes/PP_Species.md) in the lower window.
 
-**Filter** the list of species using the Search Box to enter a species name or a structure name.
+**Filter** the list of species using the search field that the search button (the magnifier, or ⌘F /
+Ctrl+F) at the right of the toolbar above the table shows to enter a species name or a structure
+name.
 
-**Delete** species by highlighting and using the "Delete" button below the table.
+**Delete** species by highlighting and using the delete button (the trash can) at the right of the
+toolbar.
 
 If you wish to use [Pathways Commons](../BiologicalPathways/PathwayOverview.md) data, select the
-species and use the [Pathway Links](PathLink.md) button.
+species and use the [Pathway Links](PathLink.md) button (the chain).
 
 **Add or Edit Annotations** using the [Annotations](../PropertiesPanes/PP_Annotations.md) tab in the
 Properties Pane.
