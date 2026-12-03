@@ -116,7 +116,7 @@ export class PublicationEditComponent implements OnInit {
     const mathmodelKeys = Array.from(this.selectedMathmodelKeys);
     if (biomodelKeys.length === 0 && mathmodelKeys.length === 0) return;
 
-    if (!confirm('Are you sure you want to publish the selected models? This will set them to public access with Published status.')) {
+    if (!confirm('Are you sure you want to publish the selected models? Each must already be archived and public (its owner does both); publishing sets them to Published and cannot be undone.')) {
       return;
     }
 
@@ -126,7 +126,8 @@ export class PublicationEditComponent implements OnInit {
         this.published.emit();
       },
       error: (err: any) => {
-        this.snackBar.open('Error publishing models: ' + (err.error?.message || err.message), 'Dismiss', { duration: 5000 });
+        // a refusal names each version and what it lacks (not archived, not public, not linked); keep it until dismissed
+        this.snackBar.open('Error publishing models: ' + (err.error?.message || err.message), 'Dismiss');
         console.error('Error publishing models', err);
       }
     });

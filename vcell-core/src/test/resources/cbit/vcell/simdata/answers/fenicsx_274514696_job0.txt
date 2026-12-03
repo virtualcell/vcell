@@ -1,0 +1,27 @@
+
+### empty OutputContext, fresh cache
+== D2 getDataSetTimes (first call)
+! DataAccessException: simulation data for [VCSimulationIdentifier[274514696,0,schaff(17)]] newStyle=SimID_274514696_0_.log oldStyle=SimID_274514696.log not exist in primary <root>/primary/schaff dir or secondary <root>/secondary/schaff dir.
+== D1 getDataIdentifiers
+! DataAccessException: simulation data for [VCSimulationIdentifier[274514696,0,schaff(17)]] newStyle=SimID_274514696_0_.log oldStyle=SimID_274514696.log not exist in primary <root>/primary/schaff dir or secondary <root>/secondary/schaff dir.
+== D2 getDataSetTimes (after D1)
+! DataAccessException: simulation data for [VCSimulationIdentifier[274514696,0,schaff(17)]] newStyle=SimID_274514696_0_.log oldStyle=SimID_274514696.log not exist in primary <root>/primary/schaff dir or secondary <root>/secondary/schaff dir.
+== D3 getFunctions
+! DataAccessException: simulation data for [VCSimulationIdentifier[274514696,0,schaff(17)]] newStyle=SimID_274514696_0_.log oldStyle=SimID_274514696.log not exist in primary <root>/primary/schaff dir or secondary <root>/secondary/schaff dir.
+== D14 getParticleDataExists
+! DataAccessException: simulation data for [VCSimulationIdentifier[274514696,0,schaff(17)]] newStyle=SimID_274514696_0_.log oldStyle=SimID_274514696.log not exist in primary <root>/primary/schaff dir or secondary <root>/secondary/schaff dir.
+== D19 getDataSetMetadata
+! DataAccessException: Datasetcontrollerimpl.doDataOperation error: simulation data for [VCSimulationIdentifier[274514696,0,schaff(17)]] newStyle=SimID_274514696_0_.log oldStyle=SimID_274514696.log not exist in primary <root>/primary/schaff dir or secondary <root>/secondary/schaff dir.
+== D24 getVtuTimes
+! DataAccessException: simulation data for [VCSimulationIdentifier[274514696,0,schaff(17)]] newStyle=SimID_274514696_0_.log oldStyle=SimID_274514696.log not exist in primary <root>/primary/schaff dir or secondary <root>/secondary/schaff dir.
+== D25 getNFSimMolecularConfigurations
+! DataAccessException: simulation data for [VCSimulationIdentifier[274514696,0,schaff(17)]] newStyle=SimID_274514696_0_.log oldStyle=SimID_274514696.log not exist in primary <root>/primary/schaff dir or secondary <root>/secondary/schaff dir.
+
+### OutputContext with one desktop function, fresh cache
+== D1 getDataIdentifiers
+! DataAccessException: simulation data for [VCSimulationIdentifier[274514696,0,schaff(17)]] newStyle=SimID_274514696_0_.log oldStyle=SimID_274514696.log not exist in primary <root>/primary/schaff dir or secondary <root>/secondary/schaff dir.
+== D3 getFunctions
+! DataAccessException: simulation data for [VCSimulationIdentifier[274514696,0,schaff(17)]] newStyle=SimID_274514696_0_.log oldStyle=SimID_274514696.log not exist in primary <root>/primary/schaff dir or secondary <root>/secondary/schaff dir.
+
+### OutputContext with a desktop function named like a stored one, fresh cache
+(skipped: D1 named nothing)

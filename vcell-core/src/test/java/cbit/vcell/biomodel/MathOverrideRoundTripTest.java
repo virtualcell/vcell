@@ -1,6 +1,7 @@
 package cbit.vcell.biomodel;
 
 import cbit.util.xml.XmlUtil;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import cbit.vcell.mapping.SimulationContext;
 import cbit.vcell.resource.PropertyLoader;
 import cbit.vcell.xml.XMLSource;
@@ -32,6 +33,7 @@ import java.util.function.Predicate;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 @Tag("Fast")
+@ResourceLock("vcellGlobalConfig") // sets vcell.installDir, which other Fast tests set and clear
 public class MathOverrideRoundTripTest {
 
     private final boolean bDebug = true;

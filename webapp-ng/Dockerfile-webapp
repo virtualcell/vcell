@@ -16,6 +16,12 @@ RUN npm install --legacy-peer-deps
 
 COPY . .
 
+# The release this image is built for, sent as VCell-Client-Version (src/app/client-version.ts).
+# Only a plain version string is accepted; anything else is reported as "unknown".
+ARG VCELL_VERSION=unknown
+RUN case "$VCELL_VERSION" in *[!A-Za-z0-9._-]*|'') v=unknown ;; *) v="$VCELL_VERSION" ;; esac && \
+    printf "export const clientVersion: string = '%s';\n" "$v" > src/app/client-version.ts
+
 RUN npm run ${BUILD_COMMAND}
 
 # -----------------

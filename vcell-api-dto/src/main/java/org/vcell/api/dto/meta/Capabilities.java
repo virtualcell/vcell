@@ -1,0 +1,113 @@
+package org.vcell.api.dto.meta;
+
+import java.util.List;
+
+import org.eclipse.microprofile.openapi.annotations.media.Schema;
+
+/**
+ * What this server serves, read once per session by clients that choose between {@code /api/v2} and an
+ * older path (the desktop's RPC fallback; migration plan D-16). A client that finds an area or feature group
+ * it needs missing, or gets no answer at all (an older server), uses the older path for the whole session.
+ *
+ * <p>Identifiers are lowercase words separated by {@code -}; a feature group is namespaced by the resource
+ * family it belongs to ({@code users.preferences}). Both lists only grow (docs/api-style-guide.md §6.1): a
+ * client ignores identifiers it does not know, and an identifier keeps its meaning once published.
+ */
+@Schema(description = "What this server serves: its VCell version, the API areas it serves, and the "
+        + "feature groups it offers. Clients read it once per session to decide whether to use /api/v2 or "
+        + "an older path. Both lists only grow; ignore identifiers you do not know.")
+public record Capabilities(
+        @Schema(required = true, nullable = true,
+                description = "VCell software version of this server, as configured on it (the string "
+                        + "/api/v0/swversion returns). Null if the server has no version configured.",
+                example = "Rel_Version_8.3.5_build_02")
+        String serverVersion,
+        @Schema(required = true,
+                description = "API areas this server serves (migration plan D-22), sorted: core (/api/v2/...) "
+                        + "and data (/api/v2/data/...). Paths of an area not listed are not served "
+                        + "here.",
+                example = "[\"core\", \"data\"]")
+        List<String> areas,
+        @Schema(required = true,
+                description = "Feature groups this server offers, sorted. Each names a set of /api/v2 "
+                        + "endpoints that a client switches to together, such as users.preferences "
+                        + "(GET and PUT /api/v2/users/me/preferences).",
+                example = "[\"simulations.runs\", \"users.preferences\"]")
+        List<String> featureGroups) {
+
+    /** Area of every {@code /api/v2} path outside the other areas: documents, simulations, users, ... (D-22). */
+    public static final String AREA_CORE = "core";
+    /** Area of the simulation-results and field-data reads under {@code /api/v2/data} (D-22). */
+    public static final String AREA_DATA = "data";
+
+    /** {@code GET} and {@code PUT /api/v2/users/me/preferences} (the Phase 2 pilot). */
+    public static final String FEATURE_USERS_PREFERENCES = "users.preferences";
+
+    /**
+     * API v2 Phase 5, as one group (docs/api-v2-run-control-design.md §4.1, added with step 7): simulation run control
+     * and run requests, run status (one simulation and a document's simulations), job lists, the event log
+     * ({@code /api/v2/users/me/events}) and the announcement. A client uses all of them, or none, for a session.
+     */
+    public static final String FEATURE_SIMULATIONS_RUNS = "simulations.runs";
+
+    /**
+     * {@code GET} and {@code PUT /api/v2/biomodels/{bioModelId}/access} and the same for MathModels, geometries and
+     * images (docs/api-v2-database-families-design.md §2.1 #1-#8, build step 3).
+     */
+    public static final String FEATURE_DOCUMENTS_ACCESS = "documents.access";
+
+    /**
+     * {@code GET} and {@code PUT /api/v2/biomodels/{bioModelId}/curation-status} and the same for MathModels
+     * (docs/api-v2-database-families-design.md §2.1 #9-#12, build step 4a).
+     */
+    public static final String FEATURE_DOCUMENTS_CURATION = "documents.curation";
+
+    /**
+     * {@code GET /api/v2/geometries/{geometryId}/referencing-documents} and
+     * {@code GET /api/v2/field-data/{fieldDataId}/referencing-documents} (docs/api-v2-database-families-design.md §2.1
+     * #13, #14, build step 5).
+     */
+    public static final String FEATURE_DOCUMENTS_REFERENCES = "documents.references";
+
+    /**
+     * {@code GET /api/v2/biomodels/{bioModelId}/geometries} and {@code GET /api/v2/mathmodels/{mathModelId}/geometries}
+     * (docs/api-v2-database-families-design.md §2.1 #15, #16, build step 5).
+     */
+    public static final String FEATURE_DOCUMENTS_GEOMETRIES = "documents.geometries";
+
+    /**
+     * {@code GET /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info}: a dataset's metadata (area
+     * {@code data}; docs/api-v2-dataset-metadata-design.md §5.1, §8 step 6).
+     */
+    public static final String FEATURE_DATA_DATASET_INFO = "data.dataset-info";
+
+    /**
+     * {@code GET …/jobs/{jobIndex}/meshes/{meshId}} with its {@code volume-elements} and {@code membrane-elements}
+     * tables, and the spatial fields of {@code info}: a dataset's mesh (area {@code data};
+     * docs/api-v2-field-values-mesh-design.md §2.1 #4-#6, FM-17, §9 step 5).
+     */
+    public static final String FEATURE_DATA_MESH = "data.mesh";
+
+    /**
+     * {@code GET …/jobs/{jobIndex}/field-values}: the values of one stored variable or stored function at one saved
+     * time, of the whole mesh or of one subdomain (area {@code data}; docs/api-v2-field-values-mesh-design.md §2.1 #7,
+     * FM-17, §9 step 6). The desktop's own functions ({@code POST …/field-values/query}, #8) are not part of it yet.
+     */
+    public static final String FEATURE_DATA_FIELD_VALUES = "data.field-values";
+
+    /**
+     * {@code GET …/jobs/{jobIndex}/particles}: the particle positions of one saved time of spatial stochastic results
+     * (area {@code data}; docs/api-v2-field-values-mesh-design.md §2.1 #9, FM-17, §9 step 8).
+     */
+    public static final String FEATURE_DATA_PARTICLES = "data.particles";
+
+    /** True if this server serves the given area. */
+    public boolean servesArea(String area) {
+        return areas != null && areas.contains(area);
+    }
+
+    /** True if this server offers the given feature group. */
+    public boolean offersFeatureGroup(String featureGroup) {
+        return featureGroups != null && featureGroups.contains(featureGroup);
+    }
+}

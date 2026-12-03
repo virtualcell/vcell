@@ -14,6 +14,7 @@ import java.awt.Component;
 import java.util.Hashtable;
 
 import org.vcell.util.UserCancelException;
+import cbit.vcell.client.server.SignInRequired;
 import org.vcell.util.document.User;
 import org.vcell.util.document.VCDocument;
 import org.vcell.util.document.VCDocument.VCDocumentType;
@@ -44,8 +45,8 @@ public class NewName extends AsynchClientTask {
  */
 public void run(Hashtable<String, Object> hashTable) throws java.lang.Exception {
 	DocumentWindowManager documentWindowManager = (DocumentWindowManager)hashTable.get(CommonTask.DOCUMENT_WINDOW_MANAGER.name);
-	if(documentWindowManager.getUser() == null || User.isGuest(documentWindowManager.getUser().getName())){
-		throw new IllegalArgumentException(User.createGuestErrorMessage("saveNewDocument"));
+	if(!documentWindowManager.isSignedIn()){
+		throw new cbit.vcell.client.server.SignInRequiredException(SignInRequired.SAVE); // shown with a Sign in button
 	}
 	VCDocument document = documentWindowManager.getVCDocument();
 	if (document.getDocumentType() == VCDocumentType.MATHMODEL_DOC) {
@@ -74,12 +75,18 @@ public void run(Hashtable<String, Object> hashTable) throws java.lang.Exception 
 		vcDocumentInfos = documentManager.getGeometryInfos();
 	}
 	String newDocumentName = (oldName==null?"New"+documentTypeDescription:oldName);
+	java.util.Set<String> takenNames = new java.util.HashSet<>(); // the dialog won't accept these; the check below stays as a backstop
+	for (VCDocumentInfo vcDocumentInfo : vcDocumentInfos) {
+		if (!vcDocumentInfo.getVersion().getOwner().compareEqual(user)) continue;
+		takenNames.add(vcDocumentInfo.getVersion().getName());
+	}
 	while(true){
 		newDocumentName =
 			mdiManager.getDatabaseWindowManager().showSaveDialog(
 					document.getDocumentType(),
 					(Component)hashTable.get("currentDocumentWindow"),
-					newDocumentName);
+					newDocumentName,
+					takenNames);
 			if (newDocumentName == null || newDocumentName.trim().length()==0){
 				newDocumentName = null;
 				DialogUtils.showWarningDialog(

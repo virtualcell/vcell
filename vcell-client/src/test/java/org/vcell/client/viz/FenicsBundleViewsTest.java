@@ -1,5 +1,7 @@
 package org.vcell.client.viz;
 
+import org.vcell.vis.sampling.PointSeries;
+
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -13,7 +15,6 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 import java.io.File;
 import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 
 /**
@@ -44,7 +45,7 @@ public class FenicsBundleViewsTest {
 
 	private JsonObject get(String path, String query) throws Exception {
 		HttpResponse<String> r = HttpClient.newHttpClient().send(
-				HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path + "?sim=" + SIM + "&job=0" + query)).build(),
+				ViewerRequests.newBuilder(URI.create("http://127.0.0.1:" + port + path + "?sim=" + SIM + "&job=0" + query)).build(),
 				HttpResponse.BodyHandlers.ofString());
 		Assertions.assertEquals(200, r.statusCode(), r.body());
 		return JsonParser.parseString(r.body()).getAsJsonObject();
@@ -125,7 +126,7 @@ public class FenicsBundleViewsTest {
 
 	private String body(String sim, String path, String query) throws Exception {
 		HttpResponse<String> r = HttpClient.newHttpClient().send(
-				HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path + "?sim=" + sim + "&job=0" + query)).build(),
+				ViewerRequests.newBuilder(URI.create("http://127.0.0.1:" + port + path + "?sim=" + sim + "&job=0" + query)).build(),
 				HttpResponse.BodyHandlers.ofString());
 		Assertions.assertEquals(200, r.statusCode(), r.body());
 		return r.body();
@@ -276,7 +277,7 @@ public class FenicsBundleViewsTest {
 			many.append(i > 0 ? ";" : "").append("0,0");
 		}
 		HttpResponse<String> r = HttpClient.newHttpClient().send(
-				HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/timeseries?sim=" + SIM + "&job=0" + many)).build(),
+				ViewerRequests.newBuilder(URI.create("http://127.0.0.1:" + port + "/timeseries?sim=" + SIM + "&job=0" + many)).build(),
 				HttpResponse.BodyHandlers.ofString());
 		Assertions.assertEquals(400, r.statusCode(), r.body());
 		Assertions.assertTrue(r.body().contains("at most 64 points"), r.body());
@@ -312,7 +313,7 @@ public class FenicsBundleViewsTest {
 
 	private JsonObject get777(String path, String query) throws Exception {
 		HttpResponse<String> r = HttpClient.newHttpClient().send(
-				HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path + "?sim=777&job=0" + query)).build(),
+				ViewerRequests.newBuilder(URI.create("http://127.0.0.1:" + port + path + "?sim=777&job=0" + query)).build(),
 				HttpResponse.BodyHandlers.ofString());
 		Assertions.assertEquals(200, r.statusCode(), r.body());
 		return JsonParser.parseString(r.body()).getAsJsonObject();
@@ -321,7 +322,7 @@ public class FenicsBundleViewsTest {
 	@Test
 	public void unknownVariableIsABadRequest() throws Exception {
 		HttpResponse<String> r = HttpClient.newHttpClient().send(
-				HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/field?sim=" + SIM + "&job=0&var=nope")).build(),
+				ViewerRequests.newBuilder(URI.create("http://127.0.0.1:" + port + "/field?sim=" + SIM + "&job=0&var=nope")).build(),
 				HttpResponse.BodyHandlers.ofString());
 		Assertions.assertEquals(400, r.statusCode(), r.body());
 	}

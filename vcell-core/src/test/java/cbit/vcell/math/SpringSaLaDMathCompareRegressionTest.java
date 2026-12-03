@@ -1,6 +1,7 @@
 package cbit.vcell.math;
 
 import cbit.vcell.mathmodel.MathModel;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import cbit.vcell.xml.XMLSource;
 import cbit.vcell.xml.XmlHelper;
 import org.junit.jupiter.api.AfterAll;
@@ -50,6 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * have shown up here as a model that fails to compare equal with itself.
  */
 @Tag("Fast")
+@ResourceLock("vcellGlobalConfig") // sets vcell.installDir, which other Fast tests set and clear
 public class SpringSaLaDMathCompareRegressionTest {
 
 	private static String previousInstallDir = null;

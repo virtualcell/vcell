@@ -14,6 +14,7 @@ package cbit.vcell.export;
  */
 
 import cbit.vcell.export.server.*;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import cbit.vcell.math.MathException;
 import cbit.vcell.math.VariableType;
 import cbit.vcell.resource.PropertyLoader;
@@ -39,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 @Tag("Fast")
+@ResourceLock("vcellGlobalConfig") // sets vcell.installDir, which other Fast tests set and clear
 public class N5ExporterTest {
 
     enum TestModels{

@@ -15,6 +15,7 @@ import org.vcell.util.document.VCellServerID;
 
 import cbit.vcell.field.FieldDataIdentifierSpec;
 import cbit.vcell.messaging.db.SimulationRequirements;
+import cbit.vcell.modeldb.SimulationRep;
 import cbit.vcell.server.SimpleJobStatus;
 import cbit.vcell.server.SimpleJobStatusQuerySpec;
 import cbit.vcell.server.SimulationJobStatus;
@@ -60,6 +61,12 @@ public interface SimulationDatabase {
 	public TreeMap<SpecialUser.SPECIAL_CLAIM,TreeMap<User,String>> getSpecialUsers() throws DataAccessException, SQLException;
 
 	public SimulationInfo getSimulationInfo(User user, KeyValue simKey) throws ObjectNotFoundException, DataAccessException;
+
+	/**
+	 * The simulation's summary (owner, scan count) as stored, read without a user and without a cache, or null if the
+	 * simulation does not exist. Used by sched's run-request processor (docs/sched-run-request-proposal.md §3.2).
+	 */
+	public SimulationRep getSimulationRep(KeyValue simKey) throws DataAccessException, SQLException;
 
 	public SimulationStatus[] getSimulationStatus(KeyValue[] simKeys) throws ObjectNotFoundException, DataAccessException;
 

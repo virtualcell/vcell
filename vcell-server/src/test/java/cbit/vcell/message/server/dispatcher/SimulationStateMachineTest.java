@@ -4,9 +4,13 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 import cbit.rmi.event.WorkerEvent;
 import cbit.vcell.math.MathException;
 import cbit.vcell.message.VCMessagingException;
+import cbit.vcell.message.VCMessage;
+import cbit.vcell.message.VCMessagingConstants;
 import cbit.vcell.message.VCellTopic;
 import cbit.vcell.message.messages.StatusMessage;
 import cbit.vcell.parser.ExpressionBindingException;
+import cbit.vcell.server.HtcJobID;
+import cbit.vcell.server.SimulationExecutionStatus;
 import cbit.vcell.server.SimulationJobStatus;
 import cbit.vcell.solver.Simulation;
 import cbit.vcell.solver.VCSimulationIdentifier;
@@ -241,8 +245,32 @@ public class SimulationStateMachineTest {
         WorkerEvent acceptedWorker = createWorkerEvent(new ChangedStateValues(simID, null, WorkerEvent.JOB_ACCEPTED, taskID, "Worker just got accepted"));
         stateMachine.onWorkerEvent(acceptedWorker, simulationDB, testMessageSession);
         SimulationJobStatus jobStatus = getLatestJobSubmission();
-        Assertions.assertTrue(jobStatus.getSchedulerStatus().isDispatched(), "Job recently got accepted, only works if previous state was waiting.");
+        Assertions.assertTrue(jobStatus.getSchedulerStatus().isDispatched(), "Job recently got accepted, works if previous state was waiting, queued or dispatched.");
         Assertions.assertTrue(getClientTopicMessage().getSchedulerStatus().isDispatched());
+
+        // the real path: onDispatch() already set DISPATCHED when the submit service sends ACCEPTED with the slurm job id
+        DispatcherTestUtils.insertOrUpdateStatus(simKey, jobIndex, taskID, testUser, SimulationJobStatus.SchedulerStatus.DISPATCHED, simulationDB);
+        // as onDispatch() leaves it: DISPATCHED with no start date yet (the job has not started)
+        SimulationJobStatus dispatched = getLatestJobSubmission();
+        SimulationExecutionStatus dispatchedExe = dispatched.getSimulationExecutionStatus();
+        simulationDB.updateSimulationJobStatus(new SimulationJobStatus(dispatched.getServerID(), dispatched.getVCSimulationIdentifier(),
+                dispatched.getJobIndex(), dispatched.getSubmitDate(), dispatched.getSchedulerStatus(), dispatched.getTaskID(),
+                dispatched.getSimulationMessage(), dispatched.getSimulationQueueEntryStatus(),
+                new SimulationExecutionStatus(null, dispatchedExe.getComputeHost(), dispatchedExe.getLatestUpdateDate(), null,
+                        dispatchedExe.hasData(), dispatchedExe.getHtcJobID())));
+        java.util.Date startDateWhileDispatched = getLatestJobSubmission().getSimulationExecutionStatus().getStartDate();
+        Assertions.assertNull(startDateWhileDispatched, "test setup: dispatched with no start date");
+        WorkerEvent acceptedWithHtcJobID = createWorkerEvent(new ChangedStateValues(simID, null, WorkerEvent.JOB_ACCEPTED, taskID, "Worker just got accepted"));
+        // any slurm job number different from the one DispatcherTestUtils puts in the mock status (2), so we can tell they apart
+        acceptedWithHtcJobID.setHtcJobID(new HtcJobID("2710593", HtcJobID.BatchSystemType.SLURM));
+        stateMachine.onWorkerEvent(acceptedWithHtcJobID, simulationDB, testMessageSession);
+        jobStatus = getLatestJobSubmission();
+        Assertions.assertTrue(jobStatus.getSchedulerStatus().isDispatched(), "Accepted while dispatched stays dispatched.");
+        Assertions.assertNotNull(jobStatus.getSimulationExecutionStatus().getHtcJobID(), "The slurm job id must be kept.");
+        Assertions.assertEquals(2710593L, jobStatus.getSimulationExecutionStatus().getHtcJobID().getJobNumber(), "The slurm job id must be kept.");
+        Assertions.assertEquals(2710593L, getClientTopicMessage().getSimulationExecutionStatus().getHtcJobID().getJobNumber(), "The client gets the slurm job id too.");
+        Assertions.assertEquals(startDateWhileDispatched, jobStatus.getSimulationExecutionStatus().getStartDate(),
+                "Accepted while dispatched keeps the start date: the job has not started yet, so the queue wait is not counted as run time.");
 
         DispatcherTestUtils.insertOrUpdateStatus(simulationDB);
         stateMachine.onWorkerEvent(acceptedWorker, simulationDB, testMessageSession);
@@ -321,6 +349,30 @@ public class SimulationStateMachineTest {
                 } catch (NoSuchElementException ignored){}
             }
         }
+    }
+
+    /**
+     * Characterization (API v2 run-control design §1.5 / §5.2, build step 1): records what sched does
+     * today, it is not a statement that this is right. A system abort (sched failing a job itself,
+     * e.g. on a dispatch timeout) publishes the FAILED status addressed to the user name "All", while a
+     * worker-driven transition is addressed to the job's owner. The v0 event service delivers an event
+     * only to its addressee or, when it has none, to everyone (RestEventService.query), so an "All"
+     * event reaches no desktop client; see RestEventServiceAddressingTest in vcell-api.
+     */
+    @Test
+    public void systemAbortIsAddressedToAllWhileWorkerEventsAreAddressedToTheOwner() throws Exception {
+        DispatcherTestUtils.insertOrUpdateStatus(simulationDB);
+        stateMachine.onWorkerEvent(createWorkerEvent(WorkerEvent.JOB_PROGRESS, SimulationMessage.workerProgress(0.5)),
+                simulationDB, testMessageSession);
+        VCMessage workerDriven = testMessageSession.getTopicMessage(VCellTopic.ClientStatusTopic);
+        Assertions.assertEquals(simID.getOwner().getName(), workerDriven.getStringProperty(VCMessagingConstants.USERNAME_PROPERTY),
+                "a worker-driven status goes to the owner");
+
+        stateMachine.onSystemAbort(getLatestJobSubmission(), "characterization abort", simulationDB, testMessageSession);
+        VCMessage abort = testMessageSession.getTopicMessage(VCellTopic.ClientStatusTopic);
+        Assertions.assertTrue(((SimulationJobStatus) abort.getObjectContent()).getSchedulerStatus().isFailed());
+        Assertions.assertEquals(VCMessagingConstants.USERNAME_PROPERTY_VALUE_ALL, abort.getStringProperty(VCMessagingConstants.USERNAME_PROPERTY),
+                "today a system abort is addressed to \"All\", not to the owner");
     }
 
     @Test

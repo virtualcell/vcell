@@ -1,6 +1,7 @@
 package cbit.vcell.mapping.stoch;
 
 import cbit.image.ImageException;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import cbit.vcell.biomodel.BioModel;
 import cbit.vcell.geometry.GeometryException;
 import cbit.vcell.mapping.*;
@@ -30,6 +31,7 @@ import static cbit.vcell.mapping.SimulationContext.NetworkGenerationRequirements
 import static cbit.vcell.mapping.stoch.StochasticTransformer.StochasticTransformException;
 
 @Tag("Fast")
+@ResourceLock("vcellGlobalConfig") // sets vcell.installDir, which other Fast tests set and clear
 public class GeneralKineticsSolverTest {
 
     private String savedInstalldirProperty;

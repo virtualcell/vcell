@@ -1,5 +1,7 @@
 package org.vcell.client.viz;
 
+import org.vcell.vis.sampling.FenicsFunctions;
+
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,8 +13,9 @@ import cbit.vcell.resource.PropertyLoader;
  * serves the viewer page from a {@code webapp-viewer} directory and every fixture run through the same
  * {@link FieldViewerServer} the desktop client starts.
  * <p>
- * Runs until killed. Prints one line, {@code FIXTURE {"port":…,"datasets":{…}}}, once it is listening: the
- * datasets by role, each as the {@code sim} and {@code job} a viewer URL names.
+ * Runs until killed. Prints one line, {@code FIXTURE {"port":…,"token":…,"datasets":{…}}}, once it is listening: the
+ * datasets by role, each as the {@code sim} and {@code job} a viewer URL names, and the token the page needs
+ * (in the URL fragment, {@code #token=…}).
  *
  * <pre>
  * java -cp &lt;vcell-client test classpath&gt; org.vcell.client.viz.FieldViewerFixtureServer &lt;webapp-viewer dir&gt;
@@ -54,6 +57,18 @@ public final class FieldViewerFixtureServer {
 		FieldViewerServer.registerBundle("556", 0, SamplingBundleStore.of(bundle("receptor_2d.fenics")), "fenics::receptor 2d");
 		// a hybrid PDE/particle run: the 3D receptor bundle with molecule positions (the particles extension)
 		FieldViewerServer.registerBundle("557", 0, SamplingBundleStore.of(bundle("receptor_3d_particles.fenics")), "fenics::receptor 3d + particles");
+		// VCell's nucleus model (nucleus | ne_dom | cytosol | pm_dom with receptors R | extracellular), written with the
+		// membrane-to-volume point maps: membrane functions of the adjacent volume values, on the species-less
+		// nuclear envelope (Jne, of s_cyto and s_nuc) and on the plasma membrane (Jpm, of R, s_ext_OUTSIDE, s_cyto_INSIDE)
+		FieldViewerServer.registerBundle("558", 0, SamplingBundleStore.of(bundle("nucleus_2d.fenics")), "fenics::nucleus 2d",
+				new FenicsFunctions(java.util.List.of(
+						new FenicsFunctions.Definition("Jne", new cbit.vcell.parser.Expression("30*(s_cyto - s_nuc)*(1 + s_cyto*s_nuc)"),
+								"ne_dom", true, null),
+						new FenicsFunctions.Definition("Jpm", new cbit.vcell.parser.Expression("R*s_ext_OUTSIDE/(1 + s_cyto_INSIDE*s_cyto_INSIDE) + x"),
+								"pm_dom", true, null)),
+						java.util.Set.of(), java.util.Map.of(
+								"ne_dom", new FenicsFunctions.Sides("cyto_dom", "nuc_dom"),
+								"pm_dom", new FenicsFunctions.Sides("cyto_dom", "ext_dom"))));
 		// MovingBoundary: a disk moving along x, through the VTU seam
 		FakeMovingBoundaryRun.register();
 		// Chombo: a disk (2D) and a ball (3D) on one static embedded-boundary mesh, through the VTU seam
@@ -65,7 +80,7 @@ public final class FieldViewerFixtureServer {
 		if (port < 0) {
 			throw new IllegalStateException("the field viewer server did not start");
 		}
-		System.out.println("FIXTURE {\"port\":" + port + ",\"datasets\":{"
+		System.out.println("FIXTURE {\"port\":" + port + ",\"token\":\"" + FieldViewerServer.sessionToken() + "\",\"datasets\":{"
 				+ "\"fv2d\":{\"sim\":\"" + FieldViewerServerFvTest.SIM_2D + "\",\"job\":0},"
 				+ "\"fv3d\":{\"sim\":\"" + FieldViewerServerFvTest.SIM_3D + "\",\"job\":0},"
 				+ "\"fvMembrane3d\":{\"sim\":\"" + FieldViewerServerFvTest.SIM_MEMBRANE_3D + "\",\"job\":0},"
@@ -75,6 +90,7 @@ public final class FieldViewerFixtureServer {
 				+ "\"fenics3d\":{\"sim\":\"555\",\"job\":0},"
 				+ "\"fenics2dMembrane\":{\"sim\":\"556\",\"job\":0},"
 				+ "\"fenicsParticles\":{\"sim\":\"557\",\"job\":0},"
+				+ "\"fenicsNucleus\":{\"sim\":\"558\",\"job\":0},"
 				+ "\"movingBoundary\":{\"sim\":\"" + FakeMovingBoundaryRun.SIM + "\",\"job\":0},"
 				+ "\"chombo2d\":{\"sim\":\"" + FakeChomboRun.SIM_2D + "\",\"job\":0},"
 				+ "\"chombo3d\":{\"sim\":\"" + FakeChomboRun.SIM_3D + "\",\"job\":0},"

@@ -35,6 +35,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         ExportResourceApi apiInstance = new ExportResourceApi(defaultClient);
         N5ExportRequest n5ExportRequest = new N5ExportRequest(); // N5ExportRequest | 
@@ -108,6 +111,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         ExportResourceApi apiInstance = new ExportResourceApi(defaultClient);
         N5ExportRequest n5ExportRequest = new N5ExportRequest(); // N5ExportRequest | 
@@ -183,6 +189,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         ExportResourceApi apiInstance = new ExportResourceApi(defaultClient);
         Long timestamp = 56L; // Long | 
@@ -254,6 +263,9 @@ public class Example {
         ApiClient defaultClient = Configuration.getDefaultApiClient();
         defaultClient.setBasePath("https://vcell.cam.uchc.edu");
         
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
 
         ExportResourceApi apiInstance = new ExportResourceApi(defaultClient);
         Long timestamp = 56L; // Long | 

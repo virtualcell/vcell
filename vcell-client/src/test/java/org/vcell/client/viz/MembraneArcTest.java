@@ -1,5 +1,7 @@
 package org.vcell.client.viz;
 
+import org.vcell.vis.sampling.MembraneArc;
+
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -14,9 +16,9 @@ import java.io.File;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import org.vcell.vis.vtk.VtuGridParser;
 
 /**
  * Membrane curves on a 2D FEniCSx membrane (docs/plan-plotting.md P7): {@code /kymograph} on a line-mesh domain
@@ -48,7 +50,7 @@ public class MembraneArcTest {
 
 	private HttpResponse<String> send(String route, String query) throws Exception {
 		return HttpClient.newHttpClient().send(
-				HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + route + "?sim=" + SIM + "&job=0" + query)).build(),
+				ViewerRequests.newBuilder(URI.create("http://127.0.0.1:" + port + route + "?sim=" + SIM + "&job=0" + query)).build(),
 				HttpResponse.BodyHandlers.ofString());
 	}
 

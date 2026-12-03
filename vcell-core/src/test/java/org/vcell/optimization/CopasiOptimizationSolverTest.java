@@ -1,6 +1,7 @@
 package org.vcell.optimization;
 
 import cbit.vcell.biomodel.BioModel;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import cbit.vcell.mapping.MappingException;
 import cbit.vcell.math.MathException;
 import cbit.vcell.modelopt.ParameterEstimationTask;
@@ -32,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.vcell.optimization.jtd.VcelloptStatus.COMPLETE;
 
 @Tag("Fast")
+@ResourceLock("vcellGlobalConfig") // sets vcell.installDir, which other Fast tests set and clear
 public class CopasiOptimizationSolverTest {
 
     @BeforeAll

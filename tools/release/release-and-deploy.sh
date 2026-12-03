@@ -1,6 +1,7 @@
 #!/bin/bash
 #
-# Tag a release, wait for its images, and deploy a site.
+# Tag a release, wait for its images, deploy a site's server, verify it, then publish the
+# site's desktop installers.
 #
 #   tools/release/release-and-deploy.sh <version> <site> <notes-file> [--skip-regression]
 #
@@ -19,15 +20,26 @@
 #      friendly `version.build` image tags the deploy pulls. Deploying without it fails with
 #      "manifest unknown", so a CI-full that is merely "completed" is not enough -- the job
 #      itself must be success. NEVER cancel CI-full before it.
-#   3. site_deploy itself.
+#   3. site_deploy itself (server_only=false): builds and notarizes the installers, then rolls
+#      the server (vcell-fluxcd). It does NOT publish the installers.
+#   4. verify-deploy.sh: the pods are on <version>, Ready, and the site itself reports
+#      <version> (GET /api/v2/version, or /api/v0/swversion on an older server).
+#   5. publish-installers.sh: a second site_deploy run (publish_installers_only=true) publishes
+#      gate 3's installers to webstart/<Site>, after checking the site reports <version> again.
+#
+# Gates 4 and 5 are decision B of 2026-12-03 (docs/RELEASING.md, "Order and rollback"): a
+# release's installers are published only after its server rollout is verified, because a new
+# desktop refuses a server older than itself. If gate 4 fails, the installers stay unpublished
+# (gate 3's run keeps them 7 days); fix the rollout, then run the publish-installers.sh line this
+# script prints. Gate 4 reads the cluster, so it needs the VPN and the kubeconfig.
 #
 # Publishing a release also triggers cd.yml ("CD"), which builds only the biosimulators
 # image. Its failure does NOT block the site deploy, and it builds --no-cache, so an apt 404
 # there is transient mirror lag: rerun it, do not "fix" the Dockerfile.
 #
 # Deploy-workflow success is not the same as deployed. site_deploy POSTs to vcell-fluxcd,
-# which commits "Changed image tag of <overlay> to <version>"; Flux then reconciles. Verify
-# with tools/release/verify-deploy.sh.
+# which commits "Changed image tag of <overlay> to <version>"; Flux then reconciles. That is
+# why gate 4 exists.
 #
 set -u
 
@@ -112,13 +124,23 @@ if [ "$TAG_AND_PUSH" != "success" ]; then
 	exit 1
 fi
 
-# ---- gate 3: the deploy
+# ---- gate 3: build the installers and roll the server (installers are NOT published yet)
+# Run ids only grow, so the run this dispatch creates is the first one above the newest now.
+# Matching "the latest run" would follow someone else's dispatch, and gate 5 publishes the
+# installers of exactly this run.
+BEFORE=$(gh run list --repo "$REPO" --workflow=site_deploy.yml --limit 1 --json databaseId -q '.[0].databaseId // 0')
 gh workflow run site_deploy.yml --repo "$REPO" --ref master \
 	-f vcell_version="$VC_VERSION" -f vcell_build="$VC_BUILD" \
 	-f vcell_site="$SITE" -f server_only=false \
 	|| { echo "could not dispatch site_deploy" >&2; exit 1; }
-sleep 20
-DEPLOY=$(gh run list --repo "$REPO" --workflow=site_deploy.yml --limit 1 --json databaseId -q '.[0].databaseId')
+DEPLOY=""
+for _ in $(seq 1 20); do
+	sleep 15
+	DEPLOY=$(gh run list --repo "$REPO" --workflow=site_deploy.yml --event workflow_dispatch --limit 10 \
+		--json databaseId -q "[.[] | select(.databaseId > $BEFORE)] | sort_by(.databaseId) | .[0].databaseId // empty")
+	[ -n "$DEPLOY" ] && break
+done
+[ -n "$DEPLOY" ] || { echo "could not find the site_deploy run" >&2; exit 1; }
 echo "site_deploy run=$DEPLOY"
 
 STATUS=""
@@ -132,10 +154,20 @@ echo "site_deploy: $STATUS"
 gh run view "$DEPLOY" --repo "$REPO" --json jobs \
 	-q '.jobs[] | select(.conclusion!="success" and .conclusion!="skipped" and .conclusion!=null) | "  FAILED: \(.name)"'
 
-case "$STATUS" in
-	completed/success)
-		echo "dispatched and built. Flux still has to reconcile -- verify with:"
-		echo "  tools/release/verify-deploy.sh $VERSION $SITE"
-		;;
-	*) exit 1 ;;
-esac
+[ "$STATUS" = "completed/success" ] || { echo "site_deploy failed -- nothing published" >&2; exit 1; }
+echo "installers built and server rollout dispatched; installers NOT published yet"
+
+# ---- gate 4: the rollout really landed, and the site reports this version
+if ! "$HERE/verify-deploy.sh" "$VERSION" "$SITE"; then
+	echo "rollout NOT verified -- installers NOT published." >&2
+	echo "Once verify-deploy.sh passes, publish them (within 7 days) with:" >&2
+	echo "  tools/release/publish-installers.sh $VERSION $SITE $DEPLOY" >&2
+	exit 1
+fi
+
+# ---- gate 5: publish the installers gate 3 built
+if ! REPO="$REPO" "$HERE/publish-installers.sh" "$VERSION" "$SITE" "$DEPLOY"; then
+	echo "retry with: tools/release/publish-installers.sh $VERSION $SITE $DEPLOY" >&2
+	exit 1
+fi
+echo "released $VERSION to $SITE: server verified, installers published"

@@ -73,6 +73,31 @@ public class RestDatabaseService {
 
 	}
 
+	/** A service with no database or messaging behind it, for a test double that overrides what a test calls. */
+	protected RestDatabaseService() {
+	}
+
+	private record CachedRpcCaller(SpecialUser user, long expiresAtMS) {}
+	private static final long RPC_CALLER_CACHE_MS = 60_000;
+	private final ConcurrentHashMap<KeyValue, CachedRpcCaller> rpcCallerCache = new ConcurrentHashMap<>();
+
+	/**
+	 * The user an RPC acts as, read from the database (with its real special claims) rather than taken from
+	 * the client's serialized arguments, which could carry forged claims. Cached briefly per user.
+	 */
+	public SpecialUser getRpcCaller(User authenticatedUser) throws DataAccessException {
+		long nowMS = System.currentTimeMillis();
+		CachedRpcCaller cachedCaller = this.rpcCallerCache.get(authenticatedUser.getID());
+		if (cachedCaller != null && cachedCaller.expiresAtMS() > nowMS) return cachedCaller.user();
+
+		SpecialUser databaseUser = this.localAdminDbServer.getUser(authenticatedUser.getName());
+		if (databaseUser == null || !authenticatedUser.getID().equals(databaseUser.getID())) {
+			throw new PermissionException("authenticated user '" + authenticatedUser.getName() + "' not found");
+		}
+		this.rpcCallerCache.put(authenticatedUser.getID(), new CachedRpcCaller(databaseUser, nowMS + RestDatabaseService.RPC_CALLER_CACHE_MS));
+		return databaseUser;
+	}
+
 	public SpecialUser.SPECIAL_CLAIM[] getSpecialClaims(User user) throws DataAccessException {
 		SpecialUser userWithClaims = localAdminDbServer.getUser(user.getName());
 		return userWithClaims.getMySpecials();
@@ -334,17 +359,20 @@ public class RestDatabaseService {
 			maxRows = maxRowsParam.intValue();
 		}
 		ArrayList<String> conditions = new ArrayList<String>();
+		// caller-supplied values for the conditions' ? placeholders, in the order the conditions are added
+		ArrayList<Object> conditionValues = new ArrayList<Object>();
 
 		//java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("MM/dd/yyyy HH:mm:ss", java.util.Locale.US);
 		SimpleDateFormat df = new SimpleDateFormat("yyyy/MM/dd",Locale.US);
+		df.setLenient(false);
 
 		if (savedLow != null && savedLow.length()>0){
-			df.parse(savedLow);
-			conditions.add("(" + BioModelTable.table.versionDate.getQualifiedColName() + " >= to_date('" + savedLow + "', 'yyyy/mm/dd'))");
+			conditions.add("(" + BioModelTable.table.versionDate.getQualifiedColName() + " >= to_date(?, 'yyyy/mm/dd'))");
+			conditionValues.add(df.format(parseWholeDate(df, savedLow)));
 		}
 		if (savedHigh != null && savedHigh.length()>0){
-			df.parse(savedHigh);
-			conditions.add("(" + BioModelTable.table.versionDate.getQualifiedColName() + " <= to_date('" + savedHigh + "', 'yyyy/mm/dd'))");
+			conditions.add("(" + BioModelTable.table.versionDate.getQualifiedColName() + " <= to_date(?, 'yyyy/mm/dd'))");
+			conditionValues.add(df.format(parseWholeDate(df, savedHigh)));
 		}
 		if (bioModelName != null && bioModelName.trim().length()>0){
 			String pattern = bioModelName.trim();
@@ -356,7 +384,8 @@ public class RestDatabaseService {
 			pattern = pattern.replace("*","%");
 			pattern = "%"+pattern+"%";
 			pattern = pattern.replace("%%","%");
-			conditions.add("(" + "lower("+BioModelTable.table.name.getQualifiedColName()+")" + " like " + "lower('"+pattern+"')" + ")");
+			conditions.add("(" + "lower("+BioModelTable.table.name.getQualifiedColName()+")" + " like " + "lower(?)" + ")");
+			conditionValues.add(pattern);
 		}
 		if (bioModelID != null){
 			conditions.add("(" + BioModelTable.table.id.getQualifiedColName() + " = " + bioModelID + ")");
@@ -388,7 +417,8 @@ public class RestDatabaseService {
 			//
 			// return all models owned by me (none if not authenticated).
 			//
-			conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " = '" + vcellUser.getName() + "')");
+			conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " = ?)");
+			conditionValues.add(vcellUser.getName());
 
 		}else if (categoryParam.equals(VCellApiApplication.CATEGORY_PUBLIC)){
 			//
@@ -398,7 +428,8 @@ public class RestDatabaseService {
 			//
 			conditions.add("(" + BioModelTable.table.privacy.getQualifiedColName() + " = " + GroupAccess.GROUPACCESS_ALL + ")");
 			if (ownerParam!=null && ownerParam.trim().length()>0){
-				conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " = '" + ownerParam + "')");
+				conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " = ?)");
+				conditionValues.add(ownerParam);
 			}
 			conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " != '" + VCellApiApplication.USERNAME_TUTORIAL + "')");
 			conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " != '" + VCellApiApplication.USERNAME_EDUCATION + "')");
@@ -421,10 +452,12 @@ public class RestDatabaseService {
 			// we will display all shared models (even if owned by this user)
 			//
 			if (!vcellUser.compareEqual(VCellApiApplication.DUMMY_USER)){
-				conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " != '" + vcellUser.getName() + "')");
+				conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " != ?)");
+				conditionValues.add(vcellUser.getName());
 			}
 			if (ownerParam!=null && ownerParam.trim().length()>0){
-				conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " = '" + ownerParam + "')");
+				conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " = ?)");
+				conditionValues.add(ownerParam);
 			}
 			conditions.add("(" + BioModelTable.table.privacy.getQualifiedColName() + " != " + GroupAccess.GROUPACCESS_ALL + ")");
 			conditions.add("(" + BioModelTable.table.privacy.getQualifiedColName() + " != " + GroupAccess.GROUPACCESS_NONE + ")");
@@ -433,7 +466,8 @@ public class RestDatabaseService {
 			// not a pseudo-owner (like shared, public, education, tutorial) return all from this user that we have permission for
 			//
 			if (ownerParam!=null && ownerParam.length()>0){
-				conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " = '" + ownerParam + "')");
+				conditions.add("(" + UserTable.table.userid.getQualifiedColName() + " = ?)");
+				conditionValues.add(ownerParam);
 			}
 		}
 
@@ -456,7 +490,7 @@ public class RestDatabaseService {
 				orderBy = OrderBy.name_desc;
 			}
 		}
-		BioModelRep[] bioModelReps = databaseServerImpl.getBioModelReps(vcellUser, conditionsBuffer.toString(), orderBy, startRow, maxRows);
+		BioModelRep[] bioModelReps = databaseServerImpl.getBioModelReps(vcellUser, conditionsBuffer.toString(), conditionValues.toArray(), orderBy, startRow, maxRows);
 		for (BioModelRep bioModelRep : bioModelReps) {
 			KeyValue[] simContextKeys = bioModelRep.getSimContextKeyList();
 			for (KeyValue scKey : simContextKeys) {
@@ -559,6 +593,18 @@ public class RestDatabaseService {
 //	}
 
 
+	/**
+	 * A date in {@code df}'s format, strictly: the whole text must be a valid date (no trailing text, no rollover).
+	 */
+	static java.util.Date parseWholeDate(SimpleDateFormat df, String text) throws ParseException {
+		java.text.ParsePosition position = new java.text.ParsePosition(0);
+		java.util.Date date = df.parse(text, position);
+		if (date == null || position.getIndex() != text.length()){
+			throw new ParseException("invalid date '" + text + "', expecting " + df.toPattern(), position.getErrorIndex() >= 0 ? position.getErrorIndex() : position.getIndex());
+		}
+		return date;
+	}
+
 	public BioModelRep getBioModelRep(KeyValue bmKey, User vcellUser) throws SQLException, ObjectNotFoundException, DataAccessException {
 		if (vcellUser==null){
 			vcellUser = VCellApiApplication.DUMMY_USER;
@@ -603,8 +649,8 @@ public class RestDatabaseService {
 		return bioModelReps[0];
 	}
 
-	public void publishDirectly(KeyValue[] publishTheseBiomodels,KeyValue[] publishTheseMathmodels, User user) throws SQLException, DataAccessException {
-		databaseServerImpl.publishDirectly(publishTheseBiomodels, publishTheseMathmodels, user);
+	public void publishDirectly(KeyValue publicationKey, KeyValue[] publishTheseBiomodels,KeyValue[] publishTheseMathmodels, User user) throws SQLException, DataAccessException {
+		databaseServerImpl.publishDirectly(publicationKey, publishTheseBiomodels, publishTheseMathmodels, user);
 	}
 
 	public KeyValue savePublicationRep(PublicationRep publicationRep,User vcellUser) throws SQLException, DataAccessException{
@@ -643,7 +689,7 @@ public class RestDatabaseService {
 		ArrayList<String> conditions = new ArrayList<String>();
 		String bioModelID = (String)resource.getRequestAttributes().get(VCellApiApplication.BIOMODELID);
 		if (bioModelID != null){
-			conditions.add("(" + BioModelTable.table.id.getQualifiedColName() + " = " + bioModelID + ")");
+			conditions.add("(" + BioModelTable.table.id.getQualifiedColName() + " = " + new KeyValue(bioModelID) + ")");
 		}else{
 			throw new RuntimeException(VCellApiApplication.BIOMODELID+" not specified");
 		}

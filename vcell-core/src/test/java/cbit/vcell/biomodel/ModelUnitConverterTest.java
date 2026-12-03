@@ -367,6 +367,28 @@ public class ModelUnitConverterTest {
     }
 
 
+    /**
+     * Simulation overrides follow the unit conversion. biomodel_147699816's simulation '10x Ras', in the application
+     * "const. active Ras-GTP, -sorafenib" (a name containing '.'), overrides GTP_Ras, a membrane species, to an
+     * initial density of 270000 molecules/um2. In SBML units (umol/dm2) that is 270000 * 1e10 / 6.02214179e17.
+     */
+    @Test
+    public void test_overrides_in_SBML_units() throws Exception {
+        BioModel bioModel = getBioModelFromResource("/org/vcell/sbml/vcml_published/biomodel_147699816.vcml");
+        bioModel.updateAll(false);
+        BioModel bioModel_sbmlUnits = ModelUnitConverter.createBioModelWithSBMLUnitSystem(bioModel);
+        Simulation simulation = null;
+        for (Simulation candidate : bioModel_sbmlUnits.getSimulations()) {
+            if ("10x Ras".equals(candidate.getName())) simulation = candidate;
+        }
+        assertNotNull(simulation);
+        Expression density = new Expression(simulation.getMathOverrides()
+                .getActualExpression("GTP_Ras_init_umol_dm_2", MathOverrides.ScanIndex.ZERO));
+        density.substituteInPlace(new Expression("KMOLE"), new Expression(1.0 / 602.214179));
+        double expected = 270000.0 * 1e10 / 6.02214179e17;
+        assertEquals(expected, density.evaluateConstant(), 1e-12 * expected);
+    }
+
     private static BioModel getBioModelFromResource(String fileName) throws IOException, XmlParseException {
         InputStream inputStream = ModelUnitConverterTest.class.getResourceAsStream(fileName);
         if (inputStream == null) {

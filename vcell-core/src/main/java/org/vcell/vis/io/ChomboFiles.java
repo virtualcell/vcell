@@ -111,7 +111,7 @@ public class ChomboFiles {
 	}
 
 	public String getCannonicalFilePrefix(String domainName, int timeIndex) {
-		return Simulation.createSimulationID(simKey)+"_"+getJobIndex()+"_"+domainName+"_"+String.format("%06d",timeIndex);
+		return Simulation.createSimulationID(simKey)+"_"+getJobIndex()+"_"+domainName+"_"+String.format(java.util.Locale.ROOT, "%06d",timeIndex);
 	}
 
 	public String getCannonicalFilePrefix(String domainName) {

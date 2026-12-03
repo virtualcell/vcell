@@ -53,8 +53,13 @@ public class ExportService {
     }
 
     public ExportRequestListenerMQ.ExportJob createExportJobFromRequest(User user, ExportResource.StandardExportInfo request, FormatSpecificSpecs formatSpecificSpecs, ExportFormat format) throws DataAccessException, SQLException {
-        SimulationRep simulationRep = simulationRestService.getSimulationRep(new KeyValue(request.simulationKey()));
-        VCSimulationIdentifier simulationIdentifier = new VCSimulationIdentifier(simulationRep.getKey(), simulationRep.getOwner());
+        KeyValue simKey = new KeyValue(request.simulationKey());
+        SimulationRep simulationRep = simulationRestService.getSimulationRep(simKey);
+        // The results are the data simulation's (docs/api-v2-run-control-design.md §2.9): a never-started child's
+        // same-owner parent, else the simulation itself, as v1 status reads them. The owner is the named simulation's,
+        // which the rule makes the parent's too.
+        VCSimulationIdentifier simulationIdentifier = new VCSimulationIdentifier(
+                simulationRestService.dataSimulationKey(simulationRep.getKey()), simulationRep.getOwner());
         JobRequest newExportJob = JobRequest.createExportJobRequest(user);
         long exportID = newExportJob.getExportJobID();
         AnnotatedFunction[] annotatedFunctions = {};

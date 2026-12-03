@@ -1,6 +1,7 @@
 package cbit.vcell.math;
 
 import cbit.vcell.mathmodel.MathModel;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import cbit.vcell.parser.Expression;
 import cbit.vcell.resource.PropertyLoader;
 import cbit.vcell.solver.SimulationSymbolTable;
@@ -40,6 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * particle molecular types, so before this was fixed a changed radius was reported as equivalent.
  */
 @Tag("Fast")
+@ResourceLock("vcellGlobalConfig") // sets vcell.installDir, which other Fast tests set and clear
 public class LangevinEquivalenceTest {
 
 	private static final String MODEL = "Spring_simulation_transition.vcml";

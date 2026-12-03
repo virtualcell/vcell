@@ -19,6 +19,7 @@ import java.beans.PropertyVetoException;
 import cbit.vcell.client.RequestManager;
 import cbit.vcell.client.TopLevelWindowManager;
 import cbit.vcell.client.desktop.DocumentWindow;
+import cbit.vcell.mapping.MathMapping;
 import cbit.vcell.mapping.SimulationContext;
 import cbit.vcell.server.ServerInfo;
 import org.apache.commons.lang3.time.DurationFormatUtils;
@@ -327,7 +328,10 @@ private void displayOther() {
 private void displayOverrides() {
 	try {
 		if (getSimulation().getSimulationOwner() instanceof SimulationContext simContext){
-			getMathOverridesPanel1().setMath(getSimulation().getMathOverrides(), simContext.getMostRecentlyCreatedMathMapping().getMathSymbolMapping());
+			// the math mapping is created on demand (e.g. by the simulation editor), so right after a model is loaded there is none yet;
+			// the overrides panel doesn't need it to show the overrides
+			MathMapping mathMapping = simContext.getMostRecentlyCreatedMathMapping();
+			getMathOverridesPanel1().setMath(getSimulation().getMathOverrides(), mathMapping == null ? null : mathMapping.getMathSymbolMapping());
 		} else {
 			getMathOverridesPanel1().setMath(getSimulation().getMathOverrides(), null);
 		}

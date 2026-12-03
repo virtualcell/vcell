@@ -25,7 +25,6 @@ ziptool
 .vagrant
 /update/
 /.checksums
-vcell-client/UserDocumentation/originalXML/helpSearchConfig.txt
 *.iml
 .metadata/
 .jython_cache
@@ -218,7 +217,6 @@ run_sim.sh
 
 remove_temp.sh
 
-vcell-client/UserDocumentation/originalXML/helpSearchConfig.txt
 .vscode/launch.json
 .vscode/settings.json
 
@@ -234,6 +232,9 @@ temp*.err
 vcell-core/src/test/resources/simdata/n5/N5ExportData/
 !vcell-core/src/test/resources/simdata/n5/ezequiel23/SimID_1136922340_0_.log
 !vcell-core/src/test/resources/simdata/n5/ezequiel23/SimID_1136922340_0_00.zip
+# field values and mesh characterization fixtures (docs/api-v2-field-values-mesh-design.md §7.1)
+!vcell-core/src/test/resources/cbit/vcell/simdata/fields/*/SimID_*.log
+!vcell-core/src/test/resources/cbit/vcell/simdata/fields/*/SimID_*.zip
 
 docker/swarm/zeke_env.txt
 
@@ -270,3 +271,8 @@ active_users*.csv
 
 # backlog tooling output
 obsolescence-sweep.json
+
+# Obsidian, used to edit the in-app help: share the vault's link settings, not each person's layout
+vcell-client/UserDocumentation/.obsidian/*
+!vcell-client/UserDocumentation/.obsidian/app.json
+vcell-client/UserDocumentation/.trash/

@@ -921,9 +921,10 @@ public class GeomDbDriver extends DbDriver {
             //Insert Filament
             //
             Filament currentFilament = filaments[i];
+            java.util.List<Object> bindValues = new java.util.ArrayList<>();
             sql = "INSERT INTO " + filamentTable.getTableName() + " " + filamentTable.getSQLColumnList() +
-                    " VALUES " + filamentTable.getSQLValueList(newFilamentKey, currentFilament.getName(), geomKey);
-            updateCleanSQL(con, sql);
+                    " VALUES " + filamentTable.getSQLValueList(newFilamentKey, currentFilament.getName(), geomKey, bindValues);
+            updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_EXPECTED, bindValues.toArray());
             //
             //Insert all Curves for this filament
             //
@@ -1030,10 +1031,10 @@ public class GeomDbDriver extends DbDriver {
             SurfaceClass surfaceClass = surfaceClasses[i];
             if(hash.getDatabaseKey(surfaceClass) == null){
                 KeyValue newSurfaceClassKey = keyFactory.getNewKey(con);
+                java.util.List<Object> bindValues = new java.util.ArrayList<>();
                 String sql = "INSERT INTO " + SurfaceClassTable.table.getTableName() + " " + SurfaceClassTable.table.getSQLColumnList() +
-                        " VALUES " + SurfaceClassTable.table.getSQLValueList(hash, newSurfaceClassKey, geom, surfaceClass, geomKey);
-                //lg.info(sql);
-                updateCleanSQL(con, sql);
+                        " VALUES " + SurfaceClassTable.table.getSQLValueList(hash, newSurfaceClassKey, geom, surfaceClass, geomKey, bindValues);
+                updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_EXPECTED, bindValues.toArray());
                 hash.put(surfaceClass, newSurfaceClassKey);
             }
         }
@@ -1090,10 +1091,10 @@ public class GeomDbDriver extends DbDriver {
                 if(hash.getDatabaseKey(volumeRegion) == null){
                     KeyValue newVolumeRegionKey = keyFactory.getNewKey(con);
                     KeyValue subvolumeKey = hash.getDatabaseKey(volumeRegion.getSubVolume());
+                    java.util.List<Object> bindValues = new java.util.ArrayList<>();
                     sql = "INSERT INTO " + geoRegionTable.getTableName() + " " + geoRegionTable.getSQLColumnList() +
-                            " VALUES " + geoRegionTable.getSQLValueList(newVolumeRegionKey, volumeRegion, subvolumeKey, geomKey);
-                    //lg.info(sql);
-                    updateCleanSQL(con, sql);
+                            " VALUES " + geoRegionTable.getSQLValueList(newVolumeRegionKey, volumeRegion, subvolumeKey, geomKey, bindValues);
+                    updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_EXPECTED, bindValues.toArray());
                     hash.put(volumeRegion, newVolumeRegionKey);
                 }
             }
@@ -1108,10 +1109,10 @@ public class GeomDbDriver extends DbDriver {
                     KeyValue newSurfaceRegionKey = keyFactory.getNewKey(con);
                     KeyValue volumeRegion1Key = hash.getDatabaseKey((VolumeGeometricRegion) surfaceRegion.getAdjacentGeometricRegions()[0]);
                     KeyValue volumeRegion2Key = hash.getDatabaseKey((VolumeGeometricRegion) surfaceRegion.getAdjacentGeometricRegions()[1]);
+                    java.util.List<Object> bindValues = new java.util.ArrayList<>();
                     sql = "INSERT INTO " + geoRegionTable.getTableName() + " " + geoRegionTable.getSQLColumnList() +
-                            " VALUES " + geoRegionTable.getSQLValueList(newSurfaceRegionKey, surfaceRegion, volumeRegion1Key, volumeRegion2Key, geomKey);
-                    //lg.info(sql);
-                    updateCleanSQL(con, sql);
+                            " VALUES " + geoRegionTable.getSQLValueList(newSurfaceRegionKey, surfaceRegion, volumeRegion1Key, volumeRegion2Key, geomKey, bindValues);
+                    updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_EXPECTED, bindValues.toArray());
                     hash.put(surfaceRegion, newSurfaceRegionKey);
                 }
             }
@@ -1156,12 +1157,12 @@ public class GeomDbDriver extends DbDriver {
 
     private void insertPixelClassSQL(Connection con, KeyValue key, KeyValue imageKey, VCPixelClass pc) throws SQLException, cbit.image.ImageException{
         String sql;
+        java.util.List<Object> bindValues = new java.util.ArrayList<>();
         sql = "INSERT INTO " + imageRegionTable.getTableName() + " " +
                 imageRegionTable.getSQLColumnList() + " VALUES " +
-                imageRegionTable.getSQLValueList(key, imageKey, pc);
-//lg.info(sql);
+                imageRegionTable.getSQLValueList(key, imageKey, pc, bindValues);
 
-        updateCleanSQL(con, sql);
+        updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_EXPECTED, bindValues.toArray());
     }
 
 
@@ -1173,10 +1174,10 @@ public class GeomDbDriver extends DbDriver {
             SubVolume sv = (SubVolume) subVolumes[i];
             if(hash.getDatabaseKey(sv) == null){
                 KeyValue newSVKey = keyFactory.getNewKey(con);
+                java.util.List<Object> bindValues = new java.util.ArrayList<>();
                 sql = "INSERT INTO " + subVolumeTable.getTableName() + " " + subVolumeTable.getSQLColumnList() +
-                        " VALUES " + subVolumeTable.getSQLValueList(hash, newSVKey, geom, sv, geomKey, ordinal);
-                //lg.info(sql);
-                updateCleanSQL(con, sql);
+                        " VALUES " + subVolumeTable.getSQLValueList(hash, newSVKey, geom, sv, geomKey, ordinal, bindValues);
+                updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_EXPECTED, bindValues.toArray());
                 hash.put(sv, newSVKey);
             }
             ordinal++;

@@ -16,6 +16,10 @@ public interface ClientTaskStatusSupport {
 	void setProgress(int progress);
 	int getProgress();
 	boolean isInterrupted();
+
+	// an optional second line under the progress bar (e.g. an estimated duration); null or empty hides it
+	default void setDetail(String detail) {
+	}
 	
 	void addProgressDialogListener(ProgressDialogListener progressDialogListener);
 }

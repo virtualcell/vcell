@@ -10,6 +10,8 @@
 
 package cbit.vcell.client.data;
 
+import org.vcell.documentation.HelpContext;
+import org.vcell.documentation.HelpIds;
 import cbit.vcell.client.laf.VCellFonts;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -146,7 +148,6 @@ import cbit.vcell.parser.SymbolTable;
 import cbit.vcell.parser.SymbolTableEntry;
 import cbit.vcell.render.Vect3d;
 import cbit.vcell.simdata.ClientPDEDataContext;
-import cbit.vcell.resource.PropertyLoader;
 import cbit.vcell.simdata.DataIdentifier;
 import cbit.vcell.simdata.DataInfoProvider;
 import cbit.vcell.simdata.DataOperationResults.DataProcessingOutputInfo;
@@ -172,6 +173,7 @@ import cbit.vcell.solvers.MeshDisplayAdapter;
 import cbit.vcell.util.FunctionRangeGenerator;
 import cbit.vcell.util.FunctionRangeGenerator.FunctionStatistics;
 import cbit.vcell.util.FunctionRangeGenerator.VarStatistics;
+import org.vcell.client.logicalwindow.LWSize;
 /**
  * Insert the type's description here.
  * Creation date: (6/11/2004 6:03:07 AM)
@@ -1044,6 +1046,7 @@ void plotSpaceStats (TSJobResultsSpaceStats tsjrss) {
 	}
 		
 	ChildWindowManager childWindowManager = ChildWindowManager.findChildWindowManager(PDEDataViewer.this);
+	HelpContext.setPage(plotPane, HelpIds.SPATIAL_RESULTS_PLOTS);
 	ChildWindow childWindow = childWindowManager.addChildWindow(plotPane,plotPane,title);
 	childWindow.setIsCenteredOnParent();
 	childWindow.pack();
@@ -1687,6 +1690,7 @@ private JButton getPlotButton() {
 			plotButton = new JButton("Plot");
 			plotButton.setHorizontalTextPosition(SwingConstants.LEFT);
 			plotButton.setIcon(new DownArrowIcon());
+			DownArrowIcon.keepPushButtonLook(plotButton);
 			plotButton.addActionListener(ivjEventHandler);
 			plotButton.setEnabled(false);
 		} catch (java.lang.Throwable ivjExc) {
@@ -1702,6 +1706,7 @@ private JButton getROIButton() {
 			roiButton = new JButton("ROI");
 			roiButton.setHorizontalTextPosition(SwingConstants.LEFT);
 			roiButton.setIcon(new DownArrowIcon());
+			DownArrowIcon.keepPushButtonLook(roiButton);
 			roiButton.addActionListener(ivjEventHandler);
 		} catch (java.lang.Throwable ivjExc) {
 			handleException(ivjExc);
@@ -1709,8 +1714,6 @@ private JButton getROIButton() {
 	}
 	return roiButton;
 }
-
-private static final String DEFAULT_VIEWER_URL = "http://localhost:4400/";
 
 private JButton getView3DButton() {
 	if (view3DButton == null) {
@@ -1775,13 +1778,15 @@ private void openInBrowserViewer() {
 		params.append("&time=").append(dataContext.getTimePoint());
 
 		// Prefer the page the field server serves itself: same origin as the data, so no
-		// cross-origin fetch. Only fall back to an external viewer when it has no page to serve,
-		// which is how a developer points at a dev server.
-		String viewer = FieldViewerServer.isServingViewerPage()
-				? "http://127.0.0.1:" + port + "/"
-				: PropertyLoader.getProperty(PropertyLoader.fieldViewerUrl, DEFAULT_VIEWER_URL);
-		String url = viewer + (viewer.contains("?") ? "&" : "?") + params;
-		DialogUtils.browserLauncher(this, url, "Failed to open the 3D viewer at " + viewer);
+		// cross-origin fetch. Only fall back to an external viewer when it has no page to serve and
+		// one is configured, which is how a developer points at a dev server. The URL carries the
+		// server's token in its fragment, which never leaves the browser.
+		if (!FieldViewerServer.isServingViewerPage() && !FieldViewerServer.hasDeveloperViewer()) {
+			DialogUtils.showErrorDialog(this, FieldViewerServer.VIEWER_PAGE_MISSING);
+			return;
+		}
+		String url = FieldViewerServer.viewerUrl(port, params.toString());
+		DialogUtils.browserLauncher(this, url, "Failed to open the 3D viewer.");
 	} catch (java.lang.Throwable ivjExc) {
 		handleException(ivjExc);
 	}
@@ -2228,10 +2233,26 @@ private void initialize() {
 		setLayout(new java.awt.BorderLayout());
 		setSize(725, 569);
 		add(getJTabbedPane1(), "Center");
+		HelpContext.setPage(this, this::helpPage); // Help > VCell Help, and the results window's "?"
 		initConnections();
 	} catch (java.lang.Throwable ivjExc) {
 		handleException(ivjExc);
 	}
+}
+
+// the help page about the open tab
+private String helpPage() {
+	java.awt.Component shown = this.getJTabbedPane1().getSelectedComponent();
+	if (shown == null) return HelpIds.SPATIAL_RESULTS;
+	if (shown == this.dataProcessingResultsPanel) return HelpIds.POST_PROCESSING_STATISTICS;
+	if (shown == this.postProcessPdeDataViewerPanel) return HelpIds.POST_PROCESSING_IMAGES;
+	String title = this.getJTabbedPane1().getTitleAt(this.getJTabbedPane1().getSelectedIndex());
+	if (EXPORT_DATA_TABNAME.equals(title)) return HelpIds.EXPORTING_SPATIAL_RESULTS;
+	if (this.viewDataTabbedPane != null && this.viewDataTabbedPane.getSelectedIndex() >= 0
+			&& CurrentView.SURFACE_VIEW.title.equals(this.viewDataTabbedPane.getTitleAt(this.viewDataTabbedPane.getSelectedIndex()))) {
+		return HelpIds.SPATIAL_RESULTS_SURFACE_VIEW;
+	}
+	return HelpIds.SPATIAL_RESULTS_SLICE_VIEW;
 }
 
 /**
@@ -2500,8 +2521,9 @@ private void showKymograph() {
 			}
 			
 			ChildWindowManager childWindowManager = ChildWindowManager.findChildWindowManager(PDEDataViewer.this);
+			HelpContext.setPage(kymographPanel, HelpIds.SPATIAL_RESULTS_PLOTS);
 			ChildWindow childWindow = childWindowManager.addChildWindow(kymographPanel, kymographPanel,  title);
-			childWindow.setSize(new Dimension(700,500));
+			childWindow.setSize(LWSize.ems(58, 42));
 			childWindow.show();
 			
 			
@@ -2578,6 +2600,7 @@ private void showSpatialPlot() {
 					String title = createContextTitle(PDEDataViewer.this.isPostProcess(),"Spatial Plot:'"+varName+"' ",getPdeDataContext(),getSimulationModelInfo(),getSimulation());
 					
 					ChildWindowManager childWindowManager = ChildWindowManager.findChildWindowManager(PDEDataViewer.this);
+					HelpContext.setPage(plotPane, HelpIds.SPATIAL_RESULTS_PLOTS);
 					ChildWindow childWindow = childWindowManager.addChildWindow(plotPane,plotPane,title);
 					childWindow.setIsCenteredOnParent();
 					childWindow.pack();
@@ -2678,6 +2701,7 @@ private void showTimePlot() {
 					PdeTimePlotMultipleVariablesPanel pdeTimePlotPanel = new PdeTimePlotMultipleVariablesPanel(multiTimePlotHelper,singlePointSSOnly, singlePointSSOnly2, tsJobResultsNoStats);
 					ChildWindowManager childWindowManager = ChildWindowManager.findChildWindowManager(PDEDataViewer.this);
 					String prefix = "Time Plot ("+getPDEPlotControlPanel1().getPlotVariableJList().getSelectedValue().getVariableType().getTypeName()+") ";
+					HelpContext.setPage(pdeTimePlotPanel, HelpIds.SPATIAL_RESULTS_PLOTS);
 					ChildWindow childWindow = childWindowManager.addChildWindow(pdeTimePlotPanel, pdeTimePlotPanel, createContextTitle(PDEDataViewer.this.isPostProcess(),prefix,getPdeDataContext(),getSimulationModelInfo(),getSimulation()));
 					childWindow.getParent().addWindowListener(new WindowAdapter() {
 						@Override
@@ -2701,7 +2725,7 @@ private void showTimePlot() {
 //							multiTimePlotHelper.removeallPropertyChangeListeners();
 //						}
 //					});
-					childWindow.setSize(900, 550);
+					childWindow.setSize(LWSize.ems(75, 46));
 					childWindow.setIsCenteredOnParent();
 					childWindow.show();
 				}catch(Exception e){

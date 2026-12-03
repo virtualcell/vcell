@@ -9,6 +9,7 @@
  */
 
 package cbit.vcell.client.desktop.simulation;
+import org.vcell.documentation.HelpIds;
 import cbit.vcell.client.laf.VCellFonts;
 import java.awt.BorderLayout;
 import java.awt.Component;
@@ -53,7 +54,6 @@ import cbit.vcell.solver.*;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.vcell.util.NumberUtils;
-import org.vcell.util.document.User;
 import org.vcell.util.gui.DefaultScrollTableActionManager;
 import org.vcell.util.gui.DefaultScrollTableCellRenderer;
 import org.vcell.util.gui.DialogUtils;
@@ -69,6 +69,7 @@ import cbit.vcell.client.desktop.biomodel.BioModelEditor;
 import cbit.vcell.client.desktop.biomodel.DocumentEditorSubPanel;
 import cbit.vcell.client.desktop.biomodel.IssueManager;
 import cbit.vcell.client.desktop.biomodel.SimulationConsolePanel;
+import cbit.vcell.client.server.SignInRequired;
 import cbit.vcell.client.server.UserPreferences;
 import cbit.vcell.client.task.AsynchClientTask;
 import cbit.vcell.client.task.ClientTaskDispatcher;
@@ -240,7 +241,7 @@ private void showHelp() {
 	 message += "expense of slightly longer simulation times, users may now turn off variable reduction. This makes the generated ";
 	 message += "math easier to understand and can avoid occasional numerical simulation issues.";
 //	message = "<html>" + message + "</html>";
-	PopupGenerator.showInfoDialog(this, "Variable reduction by mass conservation", message);
+	DialogUtils.showInfoDialog(this, "Variable reduction by mass conservation", message, HelpIds.MASS_CONSERVATION_REDUCTION);
 }
 
 /**
@@ -983,6 +984,23 @@ private void initConnections() throws java.lang.Exception {
 	getScrollPaneTable().setDefaultRenderer(String.class, renderer);
 	getScrollPaneTable().setDefaultRenderer(SolverDescription.class, renderer);
 	getScrollPaneTable().setDefaultEditor(OutputTimeSpec.class, new DefaultCellEditor(new JTextField()));
+	// Duration column (SpringSaLaD applications only): rough duration, tooltip says whether it is an estimate or actual
+	getScrollPaneTable().setDefaultRenderer(SimulationListTableModel.DurationDisplay.class, new DefaultScrollTableCellRenderer() {
+		@Override
+		public Component getTableCellRendererComponent(JTable table,
+				Object value, boolean isSelected, boolean hasFocus, int row,
+				int column) {
+			super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
+			if (value instanceof SimulationListTableModel.DurationDisplay durationDisplay) {
+				setText(durationDisplay.text());
+				setToolTipText(durationDisplay.toolTip());
+			} else {
+				setText("");
+				setToolTipText(null);	// the renderer is reused for every cell: don't keep another row's tooltip
+			}
+			return this;
+		}
+	});
 	getScrollPaneTable().setDefaultRenderer(SimulationStatus.class, new DefaultScrollTableCellRenderer() {
 		@Override
 		public Component getTableCellRendererComponent(JTable table,
@@ -1276,8 +1294,8 @@ private void massConservationButtonAdjust() {
  * Comment
  */
 private void runSimulations() {
-	if(User.isGuest(getSimulationWorkspace().getLoggedInUser().getName())) {
-		DialogUtils.showErrorDialog(this, User.createGuestErrorMessage("runVCellServerSimulations"));
+	if(!getSimulationWorkspace().isSignedIn()) {
+		DialogUtils.showErrorDialog(this, SignInRequired.RUN_ON_SERVER, null, null, cbit.vcell.client.SignInGate.signInAction());
 		return;
 	}
 	final ArrayList<Simulation> simList = new ArrayList<Simulation>();
@@ -1398,7 +1416,7 @@ private void stopSimulations() {
 	private javax.swing.JButton getMoreActionsButton() {
 		if (moreActionsButton == null) {
 			try {
-				moreActionsButton = new JButton("More Actions", new DownArrowIcon());
+				moreActionsButton = DownArrowIcon.keepPushButtonLook(new JButton("More Actions", new DownArrowIcon()));
 				moreActionsButton.setHorizontalTextPosition(SwingConstants.LEFT);
 				moreActionsButton.setName("MoreActionsButton");
 			} catch (java.lang.Throwable ivjExc) {

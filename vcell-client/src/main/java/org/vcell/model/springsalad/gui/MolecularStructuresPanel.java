@@ -1,5 +1,7 @@
 package org.vcell.model.springsalad.gui;
 
+import org.vcell.documentation.HelpIds;
+import org.vcell.documentation.HelpContext;
 import cbit.vcell.client.laf.VCellColors;
 import cbit.gui.ScopedExpression;
 import cbit.vcell.client.ChildWindowManager;
@@ -55,6 +57,7 @@ import java.util.ArrayList;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.vcell.client.logicalwindow.LWSize;
 
 
 @SuppressWarnings("serial")
@@ -976,11 +979,10 @@ public class MolecularStructuresPanel extends DocumentEditorSubPanel implements 
 	private void addLinkActionPerformed() {
 		AddLinkPanel panel = new AddLinkPanel(this);
 		ChildWindowManager childWindowManager = ChildWindowManager.findChildWindowManager(this);
+		HelpContext.setPage(panel, HelpIds.SPRINGSALAD_SPECIES_SPECIFICATIONS);
 		ChildWindow childWindow = childWindowManager.addChildWindow(panel, panel, " Add Link ");
-		Dimension dim = new Dimension(320, 330);
-		childWindow.pack();
 		panel.setChildWindow(childWindow);
-		childWindow.setPreferredSize(dim);
+		childWindow.setSize(LWSize.ems(27, 27.5f));
 		childWindow.showModal();
 		if(panel.getButtonPushed() == AddLinkPanel.ActionButtons.Apply) {
 			LinkNode firstMcp = panel.getFirstSiteList().getSelectedValue();

@@ -1,0 +1,313 @@
+package org.vcell.restq.v2.data;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.vcell.api.dto.problem.ProblemType;
+import org.vcell.restq.v2.problems.ProblemException;
+import org.vcell.restq.v2.problems.ServiceUnavailableException;
+
+/**
+ * The memory budget of field reads in flight, {@code vcell.api.data.inflight-bytes}
+ * (docs/api-v2-field-values-mesh-design.md §4.3, FM-12). The worker pool bounds threads; this bounds what they hold: a
+ * 10⁷-value field is an 80 MB {@code double[]}, and its Arrow stream holds a record batch off the heap besides.
+ *
+ * <p>A read {@linkplain #open opens} a reservation before it is handed to a worker, and the worker
+ * {@linkplain Reservation#resize sizes} it before reading anything, counting every array the read and its response
+ * will hold ({@link FieldReader}). It never waits: when the budget cannot take it, the request answers {@code 503}
+ * with {@code Retry-After} at once, like a full worker pool (DM-9). A reservation larger than the whole budget could
+ * never be granted, so it is {@code 413 too-large} instead.
+ *
+ * <p><b>Lifetime.</b> A reservation is released when its response ends ({@link Reservation#close}, idempotent, from any
+ * thread). {@link #expireOverdue}, run every few seconds, releases the ones that will not be:
+ * <ul>
+ *   <li>a response whose writing has not <b>started</b> ({@link Reservation#start}) within
+ *       {@code vcell.api.data.unwritten-timeout} (60 s) of the reservation's opening: a body that is never written (a
+ *       response abandoned before its writer ran) holds nothing for long;</li>
+ *   <li>a response that has not ended by its <b>write deadline</b> ({@code vcell.api.data.write-timeout}, 5 min from
+ *       the opening): a slow or stalled client.</li>
+ * </ul>
+ * An expired reservation runs its expiry hooks (an endpoint registers one that closes the connection), and its stream
+ * stops before its next batch. A worker still reading when its request has given up (a stalled storage read) finds its
+ * reservation closed: it cannot grow it, though what it read is still cached (within the cache's budget) for the retry. Until that read finishes, the memory it
+ * allocates is held by a thread nobody waits for and is <b>not counted</b>: a stalled read cannot be interrupted
+ * (see {@link DataStorageWorkers}).
+ */
+public final class ByteReservations {
+
+    private static final Logger lg = LogManager.getLogger(ByteReservations.class);
+
+    /** The default of {@code vcell.api.data.unwritten-timeout}. */
+    public static final Duration DEFAULT_UNWRITTEN_TIMEOUT = Duration.ofSeconds(60);
+
+    private final long capacity;
+    private final Duration writeTimeout;
+    private final Duration unwrittenTimeout;
+    private final int retryAfterSeconds;
+    private final AtomicLong reserved = new AtomicLong();
+    /** The most bytes reserved at once since the last {@link #resetPeak} (tests compare it with what a read held). */
+    private final AtomicLong peak = new AtomicLong();
+    private final Set<Reservation> open = ConcurrentHashMap.newKeySet();
+
+    /** With the default {@code unwritten-timeout}. */
+    public ByteReservations(long capacity, Duration writeTimeout, int retryAfterSeconds) {
+        this(capacity, writeTimeout, DEFAULT_UNWRITTEN_TIMEOUT, retryAfterSeconds);
+    }
+
+    /**
+     * @param capacity          {@code vcell.api.data.inflight-bytes}
+     * @param writeTimeout      {@code vcell.api.data.write-timeout}: the longest a reservation is held
+     * @param unwrittenTimeout  {@code vcell.api.data.unwritten-timeout}: the longest a response may take to start writing
+     * @param retryAfterSeconds the {@code Retry-After} of the {@code 503}
+     */
+    public ByteReservations(long capacity, Duration writeTimeout, Duration unwrittenTimeout, int retryAfterSeconds) {
+        if (capacity < 1) {
+            throw new IllegalArgumentException("vcell.api.data.inflight-bytes must be positive: " + capacity);
+        }
+        if (writeTimeout.isNegative() || writeTimeout.isZero()) {
+            throw new IllegalArgumentException("vcell.api.data.write-timeout must be positive: " + writeTimeout);
+        }
+        if (unwrittenTimeout.isNegative() || unwrittenTimeout.isZero() || unwrittenTimeout.compareTo(writeTimeout) > 0) {
+            throw new IllegalArgumentException("vcell.api.data.unwritten-timeout must be positive and at most "
+                    + "vcell.api.data.write-timeout: " + unwrittenTimeout);
+        }
+        this.capacity = capacity;
+        this.writeTimeout = writeTimeout;
+        this.unwrittenTimeout = unwrittenTimeout;
+        this.retryAfterSeconds = retryAfterSeconds;
+    }
+
+    /** A reservation of no bytes yet; its deadlines count from now. */
+    public Reservation open(String what) {
+        long now = System.nanoTime();
+        Reservation r = new Reservation(what, now + unwrittenTimeout.toNanos(), now + writeTimeout.toNanos());
+        open.add(r);
+        return r;
+    }
+
+    /** The budget. */
+    public long capacity() {
+        return capacity;
+    }
+
+    /** Bytes reserved by open reservations. */
+    public long reservedBytes() {
+        return reserved.get();
+    }
+
+    /** The most bytes reserved at once since the last {@link #resetPeak}. */
+    public long peakBytes() {
+        return peak.get();
+    }
+
+    /** Starts {@link #peakBytes} again from what is reserved now. */
+    public void resetPeak() {
+        peak.set(reserved.get());
+    }
+
+    /** The number of open reservations. */
+    public int openCount() {
+        return open.size();
+    }
+
+    public Duration writeTimeout() {
+        return writeTimeout;
+    }
+
+    public Duration unwrittenTimeout() {
+        return unwrittenTimeout;
+    }
+
+    public int retryAfterSeconds() {
+        return retryAfterSeconds;
+    }
+
+    /** Expires every reservation past one of its deadlines; returns how many. */
+    public int expireOverdue() {
+        return expireOverdue(System.nanoTime());
+    }
+
+    int expireOverdue(long now) {
+        int n = 0;
+        for (Reservation r : open) {
+            if (r.expire(now)) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /** Takes {@code bytes} from the budget if it has them, without waiting. */
+    private boolean take(long bytes) {
+        while (true) {
+            long now = reserved.get();
+            if (now + bytes > capacity) {
+                return false;
+            }
+            if (reserved.compareAndSet(now, now + bytes)) {
+                peak.accumulateAndGet(now + bytes, Math::max);
+                return true;
+            }
+        }
+    }
+
+    /** One response's share of the budget. Thread-safe: a worker sizes it, the response's end or the sweep closes it. */
+    public final class Reservation implements AutoCloseable {
+        private final String what;
+        private final long startBy;
+        private final long deadline;
+        private long bytes;               // guarded by this
+        private boolean closed;           // guarded by this
+        private boolean started;          // guarded by this
+        private volatile boolean expired;
+        private final List<Runnable> onExpiry = new CopyOnWriteArrayList<>();
+
+        private Reservation(String what, long startBy, long deadline) {
+            this.what = what;
+            this.startBy = startBy;
+            this.deadline = deadline;
+        }
+
+        /**
+         * Grows or shrinks the reservation to {@code newBytes}. Shrinking always succeeds; growing takes the difference
+         * from the budget without waiting.
+         *
+         * @throws ProblemException            {@code too-large}: {@code newBytes} is more than the whole budget
+         * @throws ServiceUnavailableException the budget does not have the bytes now, or the reservation was closed
+         *                                     (its request gave up, or a deadline passed)
+         */
+        public synchronized void resize(long newBytes) {
+            if (newBytes < 0) {
+                throw new IllegalArgumentException("a reservation cannot be negative: " + newBytes);
+            }
+            if (closed) {
+                throw new ServiceUnavailableException("The read was abandoned. Try again later.", retryAfterSeconds, null);
+            }
+            long delta = newBytes - bytes;
+            if (delta > 0) {
+                if (newBytes > capacity) {
+                    throw new ProblemException(ProblemType.TOO_LARGE, "Reading this result needs " + newBytes
+                            + " bytes of server memory, more than the " + capacity + " the server reads with. Export the results instead.");
+                }
+                if (!take(delta)) {
+                    lg.debug("field reads: {} bytes reserved of {}, refusing {} more for {}", reserved.get(), capacity, delta, what);
+                    throw new ServiceUnavailableException("The server is reading too much data now. Try again later.",
+                            retryAfterSeconds, null);
+                }
+            } else if (delta < 0) {
+                reserved.addAndGet(delta);
+            }
+            bytes = newBytes;
+        }
+
+        /**
+         * Marks the response's writing as started (an Arrow stream's {@code writeTo}, or a JSON body built): from now
+         * only the write deadline applies. False when it had already started, or the reservation is closed: a second
+         * write of the same response, or one whose memory was released, must be refused.
+         */
+        public synchronized boolean start() {
+            if (closed || started) {
+                return false;
+            }
+            started = true;
+            return true;
+        }
+
+        /** The {@code Retry-After} of a {@code 503} about this reservation. */
+        public int retryAfterSeconds() {
+            return retryAfterSeconds;
+        }
+
+        /** The bytes held. */
+        public synchronized long bytes() {
+            return bytes;
+        }
+
+        /** True once a deadline passed and the reservation was expired: the stream must stop. */
+        public boolean expired() {
+            return expired;
+        }
+
+        /**
+         * Runs {@code hook} if the reservation expires (at once if it already has); an endpoint closes its connection.
+         * A hook added while the reservation expires may run twice, so it must be idempotent.
+         */
+        public void onExpiry(Runnable hook) {
+            onExpiry.add(hook);
+            if (expired) {
+                runHook(hook);
+            }
+        }
+
+        /** Releases the bytes; idempotent. */
+        @Override
+        public void close() {
+            synchronized (this) {
+                if (closed) {
+                    return;
+                }
+                closed = true;
+                reserved.addAndGet(-bytes);
+                bytes = 0;
+            }
+            open.remove(this);
+        }
+
+        public synchronized boolean isClosed() {
+            return closed;
+        }
+
+        // guarded by this: expire decides and acts under one acquisition
+        private boolean overdue(long now) {
+            return now - deadline >= 0 || (!started && now - startBy >= 0);
+        }
+
+        /**
+         * Expires the reservation if it is overdue at {@code now}, deciding under the same lock {@link #start} takes, so
+         * a response that has just started writing is judged by its write deadline, never by the unwritten one.
+         */
+        boolean expire(long now) {
+            long held;
+            boolean wasStarted;
+            synchronized (this) {
+                if (closed || !overdue(now)) {
+                    return false;
+                }
+                held = bytes;
+                wasStarted = started;
+                expired = true;
+            }
+            close();
+            if (wasStarted) {
+                lg.warn("field read {} still held {} bytes at its write deadline ({} s); released, and its response closed",
+                        what, held, writeTimeout.toSeconds());
+            } else {
+                lg.warn("field read {} held {} bytes for {} s without its response being written; released",
+                        what, held, unwrittenTimeout.toSeconds());
+            }
+            for (Runnable hook : onExpiry) {
+                runHook(hook);
+            }
+            return true;
+        }
+
+        private void runHook(Runnable hook) {
+            try {
+                hook.run();
+            } catch (RuntimeException e) {
+                lg.warn("expiry hook of {} failed: {}", what, e.getMessage());
+            }
+        }
+
+        @Override
+        public String toString() {
+            return what;
+        }
+    }
+}

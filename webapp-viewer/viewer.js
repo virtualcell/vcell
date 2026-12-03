@@ -17,8 +17,14 @@
  * server, so page and data share an origin, and it must work with no network beyond that server.
  *
  * Point it at a dataset with ?sim=<key>&job=<n>, optionally &var=&domain=&time= for the initial
- * selection, and &base=<url> if the data lives somewhere other than this page's own origin.
+ * selection, and &api=<url> (older name: &base=) if the data lives somewhere other than this page's own
+ * origin. The local viewer server requires a per-session token: the desktop passes it in the fragment,
+ * #token=<token>, and every data request sends it back as `Authorization: Bearer <token>`.
+ *
+ * Every request goes through the data layer (data.js): this file asks it for results and never builds a URL.
  */
+import { createDataClient, credentialFor, datasetFromSearch } from './data.js';
+
 const BUNDLE_URL = 'assets/vtk-wasm/vcell-vtk-wasm32-emscripten.tar.gz';
 
 /**
@@ -100,7 +106,8 @@ const el = {
 };
 
 const state = {
-  dataset: null,
+  dataset: null, // what the address names: {api, sim, job, variable, domain, time, title}
+  data: null, // the data client for that dataset (data.js)
   variables: [],
   times: [],
   timeIndex: 0,
@@ -194,43 +201,64 @@ const setStatus = (text, isError = false) => {
 
 /**
  * The client passes the dataset it registered, not a frozen snapshot, so the viewer can choose
- * variables and times for itself. Only loopback origins are accepted, so a crafted link cannot turn
+ * variables and times for itself. The data layer reads it from the address (datasetFromSearch) and
+ * accepts only this page's own origin or a loopback one as the data origin, so a crafted link cannot turn
  * this page into a fetcher for an arbitrary host.
+ *
+ * The server's per-session token comes in the fragment (`#token=…`), which the browser never sends to a
+ * server or in a Referer; see sessionToken() for where it is kept after that, and credentialFor() for
+ * where it is sent: only to the API origin it was issued for.
  */
-function datasetFromSearch(search) {
-  const p = new URLSearchParams(search);
-  const sim = p.get('sim');
-  if (!sim) return null;
-  // served by the field server itself, so its own origin is the data source unless told otherwise
-  const base = p.get('base') ?? window.location.origin;
-  let parsed;
+function openDataset(search, issued) {
+  const dataset = datasetFromSearch(search, window.location.origin);
+  if (!dataset) return null;
+  state.data = createDataClient({
+    api: dataset.api,
+    sim: dataset.sim,
+    job: dataset.job,
+    credential: credentialFor(dataset.api, issued),
+  });
+  return dataset;
+}
+
+/** Where this tab keeps the token issued for an API origin. */
+const tokenKey = (apiOrigin) => `vcell.fieldViewer.token@${apiOrigin}`;
+
+/**
+ * The local viewer server's per-session token, with the API origin it was issued for: `{ origin, token }`, or
+ * null when the page has none. The token arrives in the fragment of the address the desktop opens, and belongs
+ * to that address's API origin (`api`, else the page's own). It is read once, kept in this tab's sessionStorage
+ * under that origin (so a reload still works) and taken out of the address bar, so it is not left in the visible
+ * URL, history entries or a copied address. A later address in the same tab that names another API origin finds
+ * no token for it, and credentialFor() sends the token to no origin but its own.
+ */
+function sessionToken(hash, search) {
+  let origin = null;
   try {
-    parsed = new URL(base);
-  } catch {
-    throw new Error(`'base' is not a valid URL: ${base}`);
+    origin = datasetFromSearch(search, window.location.origin)?.api ?? window.location.origin;
+  } catch { /* an 'api' the page refuses: no origin to bind a token to, and the page reports the address */ }
+  const fragment = new URLSearchParams(hash.replace(/^#/, ''));
+  const given = fragment.get('token');
+  if (given) {
+    if (origin) {
+      try { sessionStorage.setItem(tokenKey(origin), given); } catch { /* no storage: the token lasts this load only */ }
+    }
+    fragment.delete('token');
+    const rest = fragment.toString();
+    try {
+      history.replaceState(history.state, '',
+        window.location.pathname + window.location.search + (rest ? `#${rest}` : ''));
+    } catch { /* the address bar keeps it; the page still works */ }
+    return origin ? { origin, token: given } : null;
   }
-  const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname);
-  if (parsed.protocol !== 'http:' || !loopback) {
-    throw new Error(`'base' must be an http URL on the loopback interface, got ${parsed.origin}`);
-  }
-  return {
-    base: parsed.origin,
-    sim,
-    job: p.get('job') ?? '0',
-    variable: p.get('var'),
-    domain: p.get('domain'),
-    time: p.get('time'),
-  };
+  if (!origin) return null;
+  let kept = null;
+  try { kept = sessionStorage.getItem(tokenKey(origin)); } catch { /* storage unavailable */ }
+  return kept ? { origin, token: kept } : null;
 }
 
-const url = (path, params) =>
-  `${state.dataset.base}${path}?${new URLSearchParams({ sim: state.dataset.sim, job: state.dataset.job, ...params })}`;
-
-async function fetchJson(u, what) {
-  const r = await fetch(u);
-  if (!r.ok) throw new Error(`${what} failed: ${r.status} ${r.statusText}`);
-  return r.json();
-}
+/** This page's address without its fragment, which is where a token would be. */
+const pageAddress = () => window.location.origin + window.location.pathname + window.location.search;
 
 /**
  * Label the window and the page with what this run IS — several viewers tile on one screen, and
@@ -249,7 +277,7 @@ function showRunTitle(info) {
 
 async function loadInfo() {
   setStatus('asking the server what this run contains…');
-  const info = await fetchJson(url('/info', {}), '/info');
+  const info = await state.data.info();
   showRunTitle(info);
   state.solver = info.solver ?? null;
   state.times = info.times ?? [];
@@ -314,18 +342,14 @@ async function loadGeometry() {
   // initial time — the exact mismatch seen live ("field is for ...@t0 but the view holds
   // ...@tN"). Cartesian runs ignore the parameter.
   const t = state.times[state.timeIndex];
-  const geometry = await fetchJson(url('/grid', {
-    domain: state.selectedDomain,
-    ...(t !== undefined ? { time: String(t) } : {}),
-  }), '/grid');
+  const geometry = await state.data.grid({ domain: state.selectedDomain, time: t });
   state.geometryId = geometry.geometryId;
   return geometry;
 }
 
 async function loadField(allowMismatch = false) {
   const time = state.times[state.timeIndex];
-  const field = await fetchJson(
-    url('/field', { domain: state.selectedDomain, var: state.selectedVar, time: String(time) }), '/field');
+  const field = await state.data.field({ domain: state.selectedDomain, variable: state.selectedVar, time });
   // values are only meaningful against the geometry they were computed for; pairing them with a
   // different one would draw something silently wrong rather than obviously broken. The
   // body-fitted scrub path passes allowMismatch and treats a mismatch as "rebuild the geometry".
@@ -895,7 +919,7 @@ async function buildParticleLayers() {
 async function updateParticles() {
   if (!particleLayers.length) return;
   if (state.particlesRow !== state.timeIndex) {
-    state.particles = await fetchJson(url('/particles', { time: String(state.times[state.timeIndex]) }), '/particles');
+    state.particles = await state.data.particles({ time: state.times[state.timeIndex] });
     state.particlesRow = state.timeIndex;
   }
   await applyParticles();
@@ -909,6 +933,7 @@ async function applyParticles() {
   if (!particleLayers.length || !state.particles) return;
   const cut = state.cropCut;
   const legend = [];
+  // species names come from the run: the legend is built as DOM nodes, never as HTML text
   for (const layer of particleLayers) {
     const sp = state.particles.species.find((s) => s.name === layer.name);
     const P = sp?.points ?? [];
@@ -930,11 +955,17 @@ async function applyParticles() {
     const css = `rgb(${layer.color.map((c) => Math.round(255 * c)).join(',')})`;
     // the label counts the run's molecules; the tooltip says how many are drawn (a cut and the cap hide some)
     const sent = shown < count ? `, at most ${shown} sent` : '';
-    legend.push(`<span data-species="${layer.name}" data-drawn="${keep.length}" title="${count} molecules${sent}; `
-      + `${keep.length} drawn"><span class="swatch" style="background:${css}"></span>${layer.name} ${count}`
-      + `${shown < count ? '*' : ''}</span>`);
+    const item = document.createElement('span');
+    item.setAttribute('data-species', layer.name);
+    item.setAttribute('data-drawn', String(keep.length));
+    item.title = `${count} molecules${sent}; ${keep.length} drawn`;
+    const swatch = document.createElement('span');
+    swatch.className = 'swatch';
+    swatch.style.background = css;
+    item.append(swatch, `${layer.name} ${count}${shown < count ? '*' : ''}`);
+    legend.push(item);
   }
-  el.particleLegend.innerHTML = legend.join('');
+  el.particleLegend.replaceChildren(...legend);
 }
 
 el.particles?.addEventListener('change', async () => {
@@ -1662,26 +1693,16 @@ async function fetchProbes() {
   const controller = new AbortController();
   probeFetch = controller;
   const probes = state.probes.slice();
-  const params = {
-    domain: state.selectedDomain,
-    var: state.selectedVar,
-    points: probes.map((p) => p.point.map(String).join(',')).join(';'),
-  };
-  // a membrane probe snaps onto the curve or surface it was clicked beside; volume domains ignore it
-  if (state.bodyFitted) params.snap = 'nearest';
   try {
-    let r = await fetch(url('/timeseries', params), { signal: controller.signal });
-    if (r.status === 503) { // the server is busy with a heavy job and already has one waiting: retry once, later
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-      if (probeFetch !== controller) return; // superseded meanwhile
-      r = await fetch(url('/timeseries', params), { signal: controller.signal });
-    }
-    if (!r.ok) {
-      let detail = '';
-      try { detail = (await r.json()).error ?? ''; } catch { /* not JSON */ }
-      throw new Error(`/timeseries failed: ${r.status} ${detail || r.statusText}`);
-    }
-    const series = await r.json();
+    // a busy server (a heavy job running, another already waiting) is asked again once, after a pause; a newer
+    // request aborts this one, pause included. A membrane probe snaps onto the curve or surface it was clicked
+    // beside; volume domains ignore `snap`.
+    const series = await state.data.timeSeries({
+      domain: state.selectedDomain,
+      variable: state.selectedVar,
+      points: probes.map((p) => p.point),
+      snap: state.bodyFitted ? 'nearest' : undefined,
+    }, { signal: controller.signal });
     if (probeFetch !== controller) return; // superseded while the body was read
     state.probeSeries = { ...series, probes };
     renderProbes();
@@ -2369,39 +2390,21 @@ function scheduleKymoFetch() {
 }
 
 /**
- * One /kymograph request for a line: {data, tstep}. Over the server's limit on samples × times it answers 400
- * with the smallest stride over the saved times that fits (`suggestedTstep`): the viewer retries once with
- * it, and says so. A 503 means another heavy job is running on the server: it retries once, after a pause.
+ * One kymograph request for a line: {data, tstep}. Over the server's limit on samples × times it answers
+ * `too-large` with the smallest stride over the saved times that fits (`suggestedEvery`): the data layer retries
+ * once with it, and the viewer says so. A busy server (another heavy job running) is asked again once, after a
+ * pause.
  */
 async function requestKymograph(line, { raw = false, tstep = 1, signal } = {}) {
-  let strided = false;
-  let busyRetried = false;
-  for (;;) {
-    const params = {
-      domain: state.selectedDomain,
-      var: state.selectedVar,
-      path: line.vertices.map((v) => v.map(String).join(',')).join(';'),
-    };
-    if (tstep > 1) params.tstep = String(tstep);
-    if (raw) params.raw = '1';
+  const { data, tstep: every } = await state.data.kymograph({
+    domain: state.selectedDomain,
+    variable: state.selectedVar,
+    vertices: line.vertices,
+    raw,
     // a curve along a 3D finite-volume membrane lies in the slice normal to the crop's axis
-    if (state.membraneMesh && state.dimension === 3 && state.sliceAxis >= 0) params.plane = 'xyz'[state.sliceAxis];
-    const r = await fetch(url('/kymograph', params), { signal });
-    if (r.ok) return { data: await r.json(), tstep };
-    let body = {};
-    try { body = await r.json(); } catch { /* not JSON */ }
-    if (r.status === 400 && Number.isInteger(body.suggestedTstep) && !strided) {
-      tstep = body.suggestedTstep;
-      strided = true;
-      continue;
-    }
-    if (r.status === 503 && !busyRetried) {
-      busyRetried = true;
-      await new Promise((resolve) => setTimeout(resolve, 600));
-      continue;
-    }
-    throw new Error(`/kymograph failed: ${r.status} ${body.error || r.statusText}`);
-  }
+    plane: state.membraneMesh && state.dimension === 3 && state.sliceAxis >= 0 ? 'xyz'[state.sliceAxis] : undefined,
+  }, { tstep, signal });
+  return { data, tstep: every };
 }
 
 async function fetchKymograph() {
@@ -3284,7 +3287,7 @@ async function plotStats() {
     // the server defaults to all volume variables; ask for a handful so the plot stays readable
     const vars = state.variables.slice(0, STATS_MAX_VARIABLES).map((v) => v.name);
     setStatus(`fetching space statistics for ${vars.length} variable(s)…`);
-    const stats = await fetchJson(url('/stats', { var: vars.join(',') }), '/stats');
+    const stats = await state.data.stats({ variables: vars });
     renderStatsPlot(stats);
     setStatus(`${describe()} ✓`);
   } catch (e) {
@@ -3432,7 +3435,7 @@ async function refreshRun({ auto = false } = {}) {
     return;
   }
   try {
-    const info = await fetchJson(url('/info', {}), '/info');
+    const info = await state.data.info();
     const wasAtEnd = state.timeIndex >= state.times.length - 1;
     const before = state.times.length;
     state.times = info.times ?? state.times;
@@ -3625,10 +3628,12 @@ function missingBrowserSupport() {
   if (!missing.length) return null;
   return `This browser can't run the field viewer: it lacks ${missing.join(' and ')}.\n`
     + 'Use a current Safari (26 or later), Chrome or Edge (137 or later), or Firefox — updating this one may be '
-    + 'enough — or copy this page\'s address into one of them:\n' + window.location.href;
+    + 'enough — or copy this page\'s address into one of them:\n' + pageAddress();
 }
 
 (async () => {
+  // first of all, so the token leaves the address bar whatever happens next
+  const issued = sessionToken(window.location.hash, window.location.search);
   try {
     const t0 = performance.now();
     if (!window.vtkwasm) throw new Error('vtkwasm global not available — vendor/vtk.umd.js did not load');
@@ -3642,7 +3647,7 @@ function missingBrowserSupport() {
       console.error('vcell field viewer: unsupported browser —', navigator.userAgent);
       return;
     }
-    state.dataset = datasetFromSearch(window.location.search);
+    state.dataset = openDataset(window.location.search, issued);
     if (!state.dataset) {
       throw new Error('no dataset given. Open this page with ?sim=<simulationKey>&job=<n> — the '
         + 'VCell client does that for you from "View in 3D".');
