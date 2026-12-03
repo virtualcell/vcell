@@ -98,6 +98,12 @@ public final class FieldReader {
      */
     public static final long DEFAULT_FUNCTION_MAX_WORK = 500_000_000L;
 
+    /**
+     * Test only: hands storage the query's functions as sent (nested, looked up by name while evaluated) instead of the
+     * requested one expanded, putting back the evaluation the step 7 review found racy, for its negative control.
+     */
+    static volatile boolean nestedClientFunctionsForTesting = false;
+
     /** How long a cached field is kept after it was loaded (§5.1). */
     static final Duration CACHE_EXPIRY = Duration.ofMinutes(20);
 
@@ -290,14 +296,14 @@ public final class FieldReader {
         if (client != null) {
             // the evaluation's time: a read the request gives up on cannot be stopped, so this bounds a worker's time
             long values = whole >= 0 ? whole : Math.max(expectedValues(mesh, VariableKind.VOLUME), 0);
-            long operations = client.operations(variable);
-            if (operations > 0 && values > 0 && operations > functionMaxWork / values) {
-                throw invalid(List.of(ClientFunctions.tooCostly(variable, operations, values, functionMaxWork)));
+            long work = evaluationWork(client, variable, v.kind(), values, arguments, mesh);
+            if (work > functionMaxWork) {
+                throw invalid(List.of(ClientFunctions.tooCostly(variable, work, values, functionMaxWork)));
             }
         }
         // 3. the version, from stats (and the hash of the query's functions)
         String fingerprint = store.timeFingerprint(id, time, v.function());
-        String block = blockVersion(dataset, client == null ? variable : variable + "\n" + client.version(), timeIndex,
+        String block = blockVersion(dataset, client == null ? variable : variable + "\n" + client.version(variable), timeIndex,
                 time, fingerprint);
         String valuesVersion = valuesVersion(block, subdomain, form);
         // 4. the reservation, and 5. the values
@@ -327,7 +333,9 @@ public final class FieldReader {
             // a read its request gave up on (the worker timeout) still caches what it read, within the cache's own
             // budget: the client's retry is then answered from the cache instead of waiting on slow storage again
             ResultsFormat format = info.format();
-            AnnotatedFunction[] clientFunctions = client == null ? null : client.outputFunctions();
+            // the function alone, expanded to stored variables: nothing is looked up by name while it is evaluated
+            AnnotatedFunction[] clientFunctions = client == null ? null : nestedClientFunctionsForTesting
+                    ? client.outputFunctions() : new AnnotatedFunction[]{client.evaluated(variable)};
             Callable<CachedField> load = () -> load(store, id, v, time, mesh, format, whole, clientFunctions);
             if (cacheable) {
                 field = cached(key, load);
@@ -435,6 +443,43 @@ public final class FieldReader {
     /** The most reserved before the read of a field whose size is not known until then: a quarter of the budget. */
     long unknownSizeReservationCap() {
         return Math.max(1, reservations.capacity() / 4);
+    }
+
+    /**
+     * The work of evaluating a client function, in the unit of {@code function-max-work} (one expression operation at
+     * one value): its operations at every value; reading each argument block (one unit a value); re-reading and
+     * re-binding the functions stored with the results and the function itself, which storage does once for the
+     * function and once per argument it reads ({@code SimulationData.readFunctions} on each lookup); and, for a
+     * membrane-region function, the scan for the membrane element of each region that each of its {@code _INSIDE}/
+     * {@code _OUTSIDE} arguments makes (regions × membrane elements per such argument,
+     * {@code DataSetControllerImpl.evaluateFunction}).
+     */
+    static long evaluationWork(ClientFunctions.Resolved client, String variable, VariableKind kind, long values,
+                               long[] arguments, CartesianMesh mesh) {
+        long work = saturatingMultiply(client.operations(variable), values);
+        for (long a : arguments) {
+            work = saturatingAdd(work, Math.max(a, 0));
+        }
+        long rebind = saturatingAdd(client.storedFunctionOperations(), client.operations(variable));
+        work = saturatingAdd(work, saturatingMultiply(rebind, arguments.length + 1L));
+        if (kind == VariableKind.MEMBRANE_REGION) {
+            long membraneElements = Math.max(expectedValues(mesh, VariableKind.MEMBRANE), 0);
+            work = saturatingAdd(work, saturatingMultiply(saturatingMultiply(values, membraneElements),
+                    client.insideOutsideSymbols(variable)));
+        }
+        return work;
+    }
+
+    private static long saturatingAdd(long a, long b) {
+        long r = a + b;
+        return r < 0 ? Long.MAX_VALUE : r;
+    }
+
+    private static long saturatingMultiply(long a, long b) {
+        if (a <= 0 || b <= 0) {
+            return 0;
+        }
+        return a > Long.MAX_VALUE / b ? Long.MAX_VALUE : a * b;
     }
 
     /** The bytes a function's evaluation holds besides its result: one array per argument ({@link #argumentSizes}). */

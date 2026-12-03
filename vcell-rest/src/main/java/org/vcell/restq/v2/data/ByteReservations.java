@@ -51,6 +51,8 @@ public final class ByteReservations {
     private final Duration unwrittenTimeout;
     private final int retryAfterSeconds;
     private final AtomicLong reserved = new AtomicLong();
+    /** The most bytes reserved at once since the last {@link #resetPeak} (tests compare it with what a read held). */
+    private final AtomicLong peak = new AtomicLong();
     private final Set<Reservation> open = ConcurrentHashMap.newKeySet();
 
     /** With the default {@code unwritten-timeout}. */
@@ -99,6 +101,16 @@ public final class ByteReservations {
         return reserved.get();
     }
 
+    /** The most bytes reserved at once since the last {@link #resetPeak}. */
+    public long peakBytes() {
+        return peak.get();
+    }
+
+    /** Starts {@link #peakBytes} again from what is reserved now. */
+    public void resetPeak() {
+        peak.set(reserved.get());
+    }
+
     /** The number of open reservations. */
     public int openCount() {
         return open.size();
@@ -139,6 +151,7 @@ public final class ByteReservations {
                 return false;
             }
             if (reserved.compareAndSet(now, now + bytes)) {
+                peak.accumulateAndGet(now + bytes, Math::max);
                 return true;
             }
         }

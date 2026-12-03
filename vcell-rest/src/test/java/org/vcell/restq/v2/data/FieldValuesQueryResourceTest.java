@@ -17,6 +17,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -308,6 +309,12 @@ public class FieldValuesQueryResourceTest {
         assertEquals(0, reservations.openCount(), "open reservations after the responses ended");
     }
 
+    /** The fixture's first stored volume variable, with a domain or not. */
+    private DatasetVariable anyVolumeVariable(DatasetInfo info) {
+        return info.variables().stream().filter(v -> !v.function() && v.kind() == VariableKind.VOLUME)
+                .findFirst().orElseThrow();
+    }
+
     /** The fixture's first stored volume variable with a domain. */
     private DatasetVariable volumeVariable(DatasetInfo info) {
         return info.variables().stream().filter(v -> !v.function() && v.kind() == VariableKind.VOLUME && v.domain() != null)
@@ -383,6 +390,8 @@ public class FieldValuesQueryResourceTest {
         }
         if (firstOwn != null) {
             out.add(outputFunction("q2", firstOwn + " / 2 + sin(x)", firstOwnVariable.domain(), firstOwnVariable.kind()));
+            // three levels: RPC substitutes one and evaluates the rest by looking them up; v2 expands them all
+            out.add(outputFunction("q3", "q2 * 1.5 - " + firstOwn, firstOwnVariable.domain(), firstOwnVariable.kind()));
         }
         if (mesh != null && cbit.vcell.solvers.CartesianMeshFactory.subdomainInfo(mesh) != null
                 && cbit.vcell.solvers.CartesianMeshFactory.subdomainInfo(mesh).getMembraneSubdomainInfos().length > 0
@@ -481,7 +490,41 @@ public class FieldValuesQueryResourceTest {
         if (name.equals("MOVING_BOUNDARY")) {
             assertTrue(rpcFailures > 0, "the moving boundary fixture's region-size function fails on RPC (§1.4)");
         }
+        // step 7's review: evaluating X_INSIDE/X_OUTSIDE no longer adds them to the dataset's shared identifiers, which
+        // every later caller's D1 and info then listed (the RPC reads above bound them on their own controller, these
+        // on the store's)
+        assertEquals(List.of(), besideMembraneNames(storage.real.read(storage.fixtureId).identifiers), name + ": D1");
+        store.clearCachesForTesting();
+        assertEquals(List.of(), besideMembraneNames(info(sim).variables().stream().map(DatasetVariableMapper::toDataIdentifier)
+                .toArray(cbit.vcell.simdata.DataIdentifier[]::new)), name + ": info");
         assertReservationsReleased();
+    }
+
+    /** The identifiers named X_INSIDE or X_OUTSIDE. */
+    static List<String> besideMembraneNames(cbit.vcell.simdata.DataIdentifier[] identifiers) {
+        return Arrays.stream(identifiers).map(cbit.vcell.simdata.DataIdentifier::getName)
+                .filter(n -> n.endsWith("_INSIDE") || n.endsWith("_OUTSIDE")).toList();
+    }
+
+    /**
+     * Negative control of that check: the results' D1 answered with a beside-membrane name (as a binding added one
+     * before step 7's review) is caught by {@link #besideMembraneNames}, and {@code info} leaves it out.
+     */
+    @Test
+    public void aBesideMembraneIdentifierIsNotListedByInfo() throws Exception {
+        KeyValue sim = bobsSimulation();
+        DatasetVariable v = anyVolumeVariable(info(sim));
+        storage.metadataEdit = m -> {
+            cbit.vcell.simdata.DataIdentifier[] ids = Arrays.copyOf(m.identifiers, m.identifiers.length + 1);
+            ids[ids.length - 1] = new cbit.vcell.simdata.DataIdentifier(v.name() + "_INSIDE",
+                    cbit.vcell.math.VariableType.VOLUME, null, false, v.name() + "_INSIDE");
+            return new DatasetStorage.StoredMetadata(m.format, m.times, ids, m.functions, m.particles, m.nfsimMolecularConfigurations);
+        };
+        assertEquals(List.of(v.name() + "_INSIDE"), besideMembraneNames(storage.read(storage.fixtureId).identifiers));
+        store.clearCachesForTesting();
+        DatasetInfo info = info(sim);
+        assertTrue(info.variables().stream().noneMatch(x -> x.name().equals(v.name() + "_INSIDE")));
+        assertTrue(info.variables().stream().anyMatch(x -> x.name().equals(v.name())));
     }
 
     /**
@@ -613,15 +656,50 @@ public class FieldValuesQueryResourceTest {
         Response withLength = post(Caller.BOB, sim, JSON, big);
         FieldValuesResourceTest.assertProblem(withLength, 400, ProblemType.VALIDATION_FAILED);
         FieldValuesResourceTest.assertFieldError(withLength, "functions", ClientFunctions.TOO_MANY);
-        Response chunked = as(Caller.BOB).contentType(JSON).accept(JSON)
-                .body(new java.io.ByteArrayInputStream(big.getBytes(StandardCharsets.UTF_8))).post(query(sim, 0));
-        FieldValuesResourceTest.assertProblem(chunked, 400, ProblemType.VALIDATION_FAILED);
-        FieldValuesResourceTest.assertFieldError(chunked, "functions", ClientFunctions.TOO_MANY);
         assertEquals(0, storage.touched.get(), "refused before storage");
         String fits = "{\"variable\":\"g\",\"timeIndex\":0,\"functions\":[{\"name\":\"g\",\"expression\":\"C_cyt"
                 + " ".repeat(ClientFunctions.MAX_BODY_BYTES - 200) + "\"}]}";
         json(post(Caller.BOB, sim, JSON, fits));
         assertReservationsReleased();
+    }
+
+    /**
+     * Step 7's review: the limits hold <b>before the body is read</b>. Over a raw socket, the headers alone, with no body
+     * sent: a {@code Content-Length} over 64 KB is answered {@code 400 too-many} and a chunked body {@code 411} at once.
+     * Without the pre-read filter (the negative control this test is) the server would wait for the body and the
+     * socket read would time out, failing the test; a length within the limit (the third case) is indeed waited for.
+     */
+    @Test
+    public void theBodyLimitsHoldBeforeTheBodyIsRead() throws Exception {
+        KeyValue sim = simulation(DatasetInfoResourceTest.Reach.OTHER_PUBLIC);   // anonymous: no token on the socket
+        String path = query(sim, 0);
+        String over = rawStatus("POST " + path + " HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
+                + "Content-Length: " + (ClientFunctions.MAX_BODY_BYTES + 1) + "\r\n\r\n");
+        assertTrue(over.startsWith("HTTP/1.1 400"), over);
+        String chunked = rawStatus("POST " + path + " HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
+                + "Transfer-Encoding: chunked\r\n\r\n");
+        assertTrue(chunked.startsWith("HTTP/1.1 411"), chunked);
+        String within = rawStatus("POST " + path + " HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
+                + "Content-Length: 100\r\n\r\n");
+        assertEquals("timeout", within, "a body within the limit is waited for: the server reads it");
+        assertEquals(0, storage.touched.get(), "refused before storage");
+    }
+
+    /** The status line the server answers to {@code head} sent alone on a socket within 3 s, or "timeout". */
+    String rawStatus(String head) throws Exception {
+        try (java.net.Socket socket = new java.net.Socket("localhost", testPort)) {
+            socket.setSoTimeout(3_000);
+            socket.getOutputStream().write(head.getBytes(StandardCharsets.US_ASCII));
+            socket.getOutputStream().flush();
+            java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream(),
+                    StandardCharsets.US_ASCII));
+            try {
+                String line = in.readLine();
+                return line == null ? "closed" : line;
+            } catch (java.net.SocketTimeoutException e) {
+                return "timeout";
+            }
+        }
     }
 
     /**
@@ -668,23 +746,65 @@ public class FieldValuesQueryResourceTest {
     }
 
     /**
-     * {@code function-max-work}: operations × values over the limit is {@code too-many} before any block is read; the
-     * same query fits a limit just above its work (10,201 values; {@code C_cyt * 2 + t} is 5 operations).
+     * {@code function-max-work}: the evaluation's work over the limit is {@code too-many} before any block is read; the
+     * same query fits a limit of exactly its work. The work counts (step 7's review) the operations at every value
+     * (10,201 values; {@code C_cyt * 2 + t} is 5 operations), the argument blocks read, and the stored functions
+     * re-read and re-bound once per lookup: the negative control is that a limit of operations × values alone, the
+     * first estimate, is now refused.
      */
     @Test
     public void theWorkLimitIsCheckedBeforeAnyBlockIsRead() throws Exception {
         KeyValue sim = bobsSimulation();
-        DatasetVariable v = volumeVariable(info(sim));
+        DatasetInfo info = info(sim);
+        DatasetVariable v = volumeVariable(info);
         FieldValuesQuery q = query1("g", v.name() + " * 2 + t");
-        reservations = limits(5L * 10_201 - 1);
-        Response refused = post(Caller.BOB, sim, JSON, q);
-        FieldValuesResourceTest.assertProblem(refused, 400, ProblemType.VALIDATION_FAILED);
-        FieldValuesResourceTest.assertFieldError(refused, "functions", ClientFunctions.TOO_MANY);
+        ClientFunctions.Resolved resolved = ClientFunctions.resolve(info, q);
+        DatasetVariable g = resolved.info().variables().stream().filter(x -> x.name().equals("g")).findFirst().orElseThrow();
+        CartesianMesh mesh = storage.real.mesh(storage.fixtureId);
+        long work = FieldReader.evaluationWork(resolved, "g", VariableKind.VOLUME, 10_201,
+                FieldReader.argumentSizes(resolved.info(), g, mesh, 10_201), mesh);
+        assertTrue(work > 5L * 10_201 + 10_201, "reads and re-binding are counted: " + work);
+        for (long limit : new long[]{5L * 10_201, work - 1}) {
+            reservations = limits(limit);
+            Response refused = post(Caller.BOB, sim, JSON, q);
+            FieldValuesResourceTest.assertProblem(refused, 400, ProblemType.VALIDATION_FAILED);
+            FieldValuesResourceTest.assertFieldError(refused, "functions", ClientFunctions.TOO_MANY);
+        }
         assertEquals(0, storage.fieldReads.get(), "refused before any block is read");
-        reservations = limits(5L * 10_201);
+        reservations = limits(work);
         json(post(Caller.BOB, sim, JSON, q));
         assertEquals(1, storage.fieldReads.get());
         assertReservationsReleased();
+    }
+
+    /**
+     * The membrane-region scan is counted: a membrane-region function with {@code _INSIDE}/{@code _OUTSIDE} arguments
+     * makes evaluation look, per region and per such argument, through the membrane elements (regions × membrane
+     * elements × arguments); the same function without them does not.
+     */
+    @Test
+    public void theMembraneRegionScanIsCounted() throws Exception {
+        KeyValue sim = bobsSimulation();
+        DatasetInfo info = info(sim);
+        DatasetVariable region = info.variables().stream().filter(x -> !x.function() && x.kind() == VariableKind.VOLUME_REGION)
+                .findFirst().orElse(null);
+        DatasetVariable volume = anyVolumeVariable(info);
+        String base = region != null ? region.name() : volume.name();
+        CartesianMesh mesh = storage.real.mesh(storage.fixtureId);
+        long regions = FieldReader.expectedValues(mesh, VariableKind.MEMBRANE_REGION);
+        long membrane = FieldReader.expectedValues(mesh, VariableKind.MEMBRANE);
+        assertTrue(regions > 0 && membrane > 0);
+        long[] work = new long[2];
+        String[] expressions = {base + "_INSIDE - " + base + "_OUTSIDE", base + " * 2"};
+        for (int i = 0; i < 2; i++) {
+            FieldValuesQuery q = new FieldValuesQuery("m", 0, null, List.of(new FunctionDefinition("m", expressions[i],
+                    null, VariableKind.MEMBRANE_REGION)));
+            ClientFunctions.Resolved r = ClientFunctions.resolve(info, q);
+            assertEquals(List.of(), r.errors());
+            work[i] = FieldReader.evaluationWork(r, "m", VariableKind.MEMBRANE_REGION, regions, new long[0], mesh);
+        }
+        assertTrue(work[0] >= regions * membrane * 2, "the scan of two beside-membrane arguments: " + work[0]);
+        assertTrue(work[1] < regions * membrane, "no scan without them: " + work[1]);
     }
 
     @Test
@@ -721,6 +841,157 @@ public class FieldValuesQueryResourceTest {
         }
         json(post(Caller.BOB, sim, JSON, q));
         assertReservationsReleased();
+    }
+
+    // ------------------------------------------------------------------ step 7's review: concurrency and memory
+
+    /** Two bodies defining the same nested names differently (h uses k uses g), on different domains. */
+    private List<FieldValuesQuery> conflictingNestedQueries(DatasetInfo info) {
+        DatasetVariable v = volumeVariable(info);
+        DatasetVariable other = info.variables().stream().filter(x -> !x.function() && x.kind() == VariableKind.VOLUME
+                && x.domain() != null && !x.domain().equals(v.domain())).findFirst().orElse(v);
+        return List.of(
+                new FieldValuesQuery("h", 1, null, List.of(new FunctionDefinition("h", "k * 2", v.domain(), VariableKind.VOLUME),
+                        new FunctionDefinition("k", "g + 0", v.domain(), VariableKind.VOLUME),
+                        new FunctionDefinition("g", v.name() + " * 3", v.domain(), VariableKind.VOLUME))),
+                new FieldValuesQuery("h", 1, null, List.of(new FunctionDefinition("h", "k * 5", other.domain(), VariableKind.VOLUME),
+                        new FunctionDefinition("k", "g - 1", other.domain(), VariableKind.VOLUME),
+                        new FunctionDefinition("g", other.name() + " * 7 + t", other.domain(), VariableKind.VOLUME))));
+    }
+
+    /**
+     * Runs the two conflicting nested queries many times on 8 threads, beside GETs of a stored variable and of info (each
+     * of which rebuilds the dataset's function list for its own, empty, output context), with the field cache off so
+     * every query is evaluated; the number of answers that were not 200 with the values the same query gave alone.
+     */
+    private int concurrentNestedQueries(KeyValue sim, DatasetInfo info, int rounds) throws Exception {
+        List<FieldValuesQuery> queries = conflictingNestedQueries(info);
+        List<List<Double>> expected = new ArrayList<>();
+        for (FieldValuesQuery q : queries) {
+            expected.add(json(post(Caller.BOB, sim, JSON, q)).values());
+        }
+        assertNotEquals(expected.get(0), expected.get(1), "the two definitions give different values");
+        String token = keycloakClient.getAccessToken(TestOIDCUsers.bob.name());
+        String stored = FieldValuesResourceTest.fieldValues(sim, 0, volumeVariable(info).name(), "1", null);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        java.util.concurrent.atomic.AtomicInteger wrong = new java.util.concurrent.atomic.AtomicInteger();
+        try {
+            List<java.util.concurrent.Future<?>> futures = new ArrayList<>();
+            for (int i = 0; i < rounds; i++) {
+                int which = i % 3;
+                futures.add(pool.submit(() -> {
+                    if (which == 2) {
+                        given().auth().oauth2(token).get(stored).then().statusCode(200);
+                        given().auth().oauth2(token).get(DatasetInfoResourceTest.info(sim, 0)).then().statusCode(200);
+                        return null;
+                    }
+                    Response r = given().auth().oauth2(token).contentType(JSON).accept(JSON)
+                            .body(objectMapper.writeValueAsString(queries.get(which))).post(query(sim, 0));
+                    if (r.statusCode() != 200
+                            || !objectMapper.readValue(r.asString(), FieldValues.class).values().equals(expected.get(which))) {
+                        wrong.incrementAndGet();
+                    }
+                    return null;
+                }));
+            }
+            for (java.util.concurrent.Future<?> f : futures) {
+                f.get(120, java.util.concurrent.TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        return wrong.get();
+    }
+
+    /**
+     * Step 7's review, finding 1: concurrent queries defining the same nested names differently, beside GETs that
+     * rebuild the dataset's function list, each get their own values, every time. Negative control: with the nested
+     * functions handed to storage as sent (looked up by name while evaluated, the code before the fix), the same
+     * workload goes wrong.
+     */
+    @Test
+    public void concurrentNestedFunctionsGetTheirOwnValues() throws Exception {
+        KeyValue sim = bobsSimulation();
+        DatasetInfo info = info(sim);
+        reservations = store.setFieldLimitsForTesting(256L << 20, 0L, 1L << 24, 100_000L,
+                ArrowStream.DEFAULT_BATCH_VALUES, FieldReader.DEFAULT_FUNCTION_MAX_WORK).reservations();   // no field cache
+        assertEquals(0, concurrentNestedQueries(sim, info, 600), "wrong or failed answers");
+        FieldReader.nestedClientFunctionsForTesting = true;
+        try {
+            // the race is a narrow window: up to 10 batches of the same load, stopping at the first wrong answer
+            int wrong = 0;
+            int batches = 0;
+            while (wrong == 0 && batches < 10) {
+                wrong += concurrentNestedQueries(sim, info, 600);
+                batches++;
+            }
+            System.out.println("step 7 review control: nested evaluation, " + wrong + " wrong or failed answers in "
+                    + batches + " batches of 400 queries");
+            assertTrue(wrong > 0, "the nested evaluation, looked up by name, goes wrong under the same load");
+        } finally {
+            FieldReader.nestedClientFunctionsForTesting = false;
+        }
+        assertReservationsReleased();
+    }
+
+    /**
+     * Two interleaved chains of 11 levels, each level using both chains' level before: evaluated nested, a level holds
+     * the first function argument's evaluated block while it evaluates the second, one more frame every two levels.
+     * (A chain whose levels use only the level before holds about three arrays at any time whatever its length: the
+     * probe measured it; each level's frame has released its arrays before the next one reads.)
+     */
+    private FieldValuesQuery chain(DatasetVariable v) {
+        List<FunctionDefinition> fs = new ArrayList<>();
+        fs.add(new FunctionDefinition("f0", v.name() + " + t", v.domain(), VariableKind.VOLUME));
+        fs.add(new FunctionDefinition("g0", v.name() + " - t", v.domain(), VariableKind.VOLUME));
+        for (int i = 1; i <= 10; i++) {
+            fs.add(new FunctionDefinition("f" + i, "f" + (i - 1) + " * 0.5 + g" + (i - 1) + " * 0.25", v.domain(), VariableKind.VOLUME));
+            fs.add(new FunctionDefinition("g" + i, "g" + (i - 1) + " * 0.5 - f" + (i - 1) + " * 0.25", v.domain(), VariableKind.VOLUME));
+        }
+        return new FieldValuesQuery("f10", 1, null, fs);
+    }
+
+    /**
+     * Step 7's review, finding 2: the reservation covers the value arrays the evaluation actually holds at its peak
+     * (measured by {@code FunctionEvaluationProbe} inside {@code DataSetControllerImpl.evaluateFunction}), for a chain of
+     * 40 functions. Negative control: the nested evaluation (each level looked up and evaluated in its own frame, each
+     * frame holding its arrays) holds more than that reservation, so the probe can show an undercount.
+     */
+    @Test
+    public void theReservationCoversAChainsEvaluation() throws Exception {
+        KeyValue sim = bobsSimulation();
+        DatasetInfo info = info(sim);
+        FieldValuesQuery q = chain(volumeVariable(info));
+        long[] expanded = measure(sim, q);
+        assertTrue(expanded[0] > 0, "the probe saw the evaluation");
+        assertTrue(expanded[0] <= expanded[1], "evaluation held " + expanded[0] + " bytes; the read reserved " + expanded[1]);
+        FieldReader.nestedClientFunctionsForTesting = true;
+        try {
+            long[] nested = measure(sim, q);
+            System.out.println("step 7 review: expanded evaluation held " + expanded[0] + " bytes of " + expanded[1]
+                    + " reserved; nested evaluation held " + nested[0]);
+            assertTrue(nested[0] > expanded[1], "the nested evaluation held " + nested[0]
+                    + " bytes, more than the " + expanded[1] + " reserved for the expanded one");
+        } finally {
+            FieldReader.nestedClientFunctionsForTesting = false;
+        }
+        assertReservationsReleased();
+    }
+
+    /** {evaluation arrays' peak, reservation's peak} for one uncached Arrow read of {@code q}. */
+    private long[] measure(KeyValue sim, FieldValuesQuery q) throws Exception {
+        store.clearCachesForTesting();
+        assertReservationsReleased();
+        reservations.resetPeak();
+        cbit.vcell.simdata.FunctionEvaluationProbe.start();
+        long peak;
+        try {
+            arrow(post(Caller.BOB, sim, ARROW, q));
+        } finally {
+            peak = cbit.vcell.simdata.FunctionEvaluationProbe.stop();
+        }
+        assertReservationsReleased();
+        return new long[]{peak, reservations.peakBytes()};
     }
 
     /** The Java and JSON client's view: the query's record round-trips, its functions' optional fields left out. */

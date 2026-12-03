@@ -3,6 +3,7 @@ package org.vcell.restq.v2.data;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Map;
@@ -225,6 +226,26 @@ public class DatasetInfoAnonymousOffTest {
                 .post(path);
         DatasetInfoResourceTest.assertProblem(linked, 400, ProblemType.VALIDATION_FAILED);
         linked.then().body("errors[0].code", equalTo(FieldValuesMapper.NOT_SPATIAL));
+    }
+
+    /**
+     * Step 7's review: a caller without a token is refused before the query's body is read. Over a raw socket, the
+     * headers alone with a length and no body: answered 401 at once; without the pre-read check the server would wait
+     * for the body and the read would time out (the negative control this test is).
+     */
+    @Test
+    public void theFieldValuesQueryIs401BeforeItsBodyIsRead() throws Exception {
+        try (java.net.Socket socket = new java.net.Socket("localhost", testPort)) {
+            socket.setSoTimeout(3_000);
+            socket.getOutputStream().write(("POST " + FieldValuesQueryResourceTest.query(publicSim, 0) + " HTTP/1.1\r\n"
+                    + "Host: localhost\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n")
+                    .getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            socket.getOutputStream().flush();
+            String status = new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream(),
+                    java.nio.charset.StandardCharsets.US_ASCII)).readLine();
+            assertTrue(status != null && status.startsWith("HTTP/1.1 401"), String.valueOf(status));
+        }
+        assertEquals(0, storage.touched.get(), "refused before storage");
     }
 
     @Test

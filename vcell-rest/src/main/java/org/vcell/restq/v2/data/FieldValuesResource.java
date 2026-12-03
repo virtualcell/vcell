@@ -284,6 +284,9 @@ public class FieldValuesResource {
             + "limit (ask for application/vnd.apache.arrow.stream, or for one subdomain), or the field more values "
             + "than one response may carry (export the results instead).",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "411", description = "Problem about:blank: the request has no Content-Length (a chunked "
+            + "body); send the body with its length.",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "415", description = "Problem about:blank: the body is not application/json.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error, such as stored "
@@ -301,7 +304,8 @@ public class FieldValuesResource {
             FieldValuesQuery query,
             @Context HttpHeaders headers) throws DataAccessException, SQLException {
         BulkRepresentations.Form form = representations.negotiate(headers);
-        // the body as received (also a chunked one, which FieldValuesQueryBodyLimit could not refuse by its length)
+        // the body as received: FieldValuesQueryBodyLimit has refused a chunked one and a Content-Length over the limit
+        // before reading; this holds if a length understated the body
         long bodyBytes = routingContext.request().bytesRead();
         List<FieldError> errors = bodyBytes > ClientFunctions.MAX_BODY_BYTES
                 ? List.of(ClientFunctions.bodyTooLarge(bodyBytes)) : ClientFunctions.validateQuery(query);
