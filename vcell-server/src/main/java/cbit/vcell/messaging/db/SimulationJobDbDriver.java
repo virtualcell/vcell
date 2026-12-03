@@ -11,6 +11,7 @@
 package cbit.vcell.messaging.db;
 import java.math.BigDecimal;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -73,27 +74,24 @@ public SimulationJobDbDriver(DatabaseSyntax dbSyntax) {
 
 
 /**
- * Insert the method's description here.
- * Creation date: (10/16/2003 11:22:44 AM)
- * @param con java.sql.Connection
- * @param sql java.lang.String
- */
-private int executeUpdate(Connection con, String sql) throws SQLException {
-	return executeUpdate(con, sql, false);
-}
-
-/**
+ * Runs a job-status insert or update whose {@code ?} placeholders the bind values fill in order: the job-status
+ * dates, bound so PostgreSQL keeps their time of day (#2310).
+ *
  * @param zeroRowsExpected true for the guarded job-status update, where 0 rows means the job is already done in
  * the database and the caller handles it (docs/sched-stop-robustness-proposal.md, change G); it is then logged at
  * DEBUG, not as an error with a stack trace. Any other count but 1 is still an error.
  */
-int executeUpdate(Connection con, String sql, boolean zeroRowsExpected) throws SQLException {
-	Statement s = con.createStatement();
-	try {
-        if (lg.isDebugEnabled()) {
-            lg.debug("executeUpdate() SQL: '" + sql + "'", new DbDriver.StackTraceGenerationException());
-        }
-        int numRecordsChanged = s.executeUpdate(sql); // jcs: added logging
+int executeUpdate(Connection con, String sql, List<Object> bindValues, boolean zeroRowsExpected) throws SQLException {
+	try (PreparedStatement ps = con.prepareStatement(sql)) {
+		if (lg.isDebugEnabled()) {
+			lg.debug("executeUpdate() SQL: '" + sql + "' " + bindValues, new DbDriver.StackTraceGenerationException());
+		}
+		DbDriver.bindParameters(ps, bindValues.toArray());
+		return checkRecordsChanged(ps.executeUpdate(), sql, zeroRowsExpected);
+	}
+}
+
+private static int checkRecordsChanged(int numRecordsChanged, String sql, boolean zeroRowsExpected) {
         if (numRecordsChanged == 0 && zeroRowsExpected) {
             if (lg.isDebugEnabled()) {
                 lg.debug("0 records changed (the job is done or the row is missing; the caller handles it): " + sql);
@@ -102,9 +100,6 @@ int executeUpdate(Connection con, String sql, boolean zeroRowsExpected) throws S
             lg.error(numRecordsChanged + " records changed: " + sql, new DbDriver.StackTraceGenerationException());
         }
         return numRecordsChanged;
-    } finally {
-		s.close();
-	}	
 }
 
 
@@ -967,13 +962,14 @@ public void insertSimulationJobStatus(Connection con, SimulationJobStatusPersist
 	if (lg.isTraceEnabled()) {
 		lg.trace("SimulationJobDbDriver.insertSimulationJobStatus(simKey="+simulationJobStatus.getVCSimulationIdentifier().getSimulationKey()+")");
 	}
+	List<Object> bindValues = new ArrayList<>();
 	String sql = "INSERT INTO " + jobTable.getTableName() + " " + jobTable.getSQLColumnList() + " VALUES " 
-		+ jobTable.getSQLValueList(key, simulationJobStatus);
+		+ jobTable.getSQLValueList(key, simulationJobStatus, bindValues);
 
 	if (lg.isTraceEnabled()) {
-		lg.trace(sql);			
+		lg.trace(sql + " " + bindValues);
 	}
-	executeUpdate(con,sql);
+	executeUpdate(con, sql, bindValues, false);
 }
 
 
@@ -994,7 +990,8 @@ public int updateSimulationJobStatus(Connection con, SimulationJobStatusPersiste
 		lg.trace("SimulationJobDbDriver.updateSimulationJobStatus(simKey="+simulationJobStatus.getVCSimulationIdentifier().getSimulationKey()+")");
 	}
 	
-	String sql = "UPDATE " + jobTable.getTableName() +	" SET "  + jobTable.getSQLUpdateList(simulationJobStatus) + 
+	List<Object> bindValues = new ArrayList<>();
+	String sql = "UPDATE " + jobTable.getTableName() +	" SET "  + jobTable.getSQLUpdateList(simulationJobStatus, bindValues) + 
 			" WHERE " + jobTable.simRef + "=" + simulationJobStatus.getVCSimulationIdentifier().getSimulationKey() +
 			" AND " + jobTable.jobIndex + "=" + simulationJobStatus.getJobIndex() +
 			" AND " + jobTable.taskID + "=" + simulationJobStatus.getTaskID() +
@@ -1003,8 +1000,8 @@ public int updateSimulationJobStatus(Connection con, SimulationJobStatusPersiste
 				SimulationJobStatusPersistent.SchedulerStatus.STOPPED.getDatabaseNumber() + "," +
 				SimulationJobStatusPersistent.SchedulerStatus.FAILED.getDatabaseNumber() + ")";
 	if (lg.isTraceEnabled()) {
-		lg.trace(sql);			
+		lg.trace(sql + " " + bindValues);
 	}
-	return executeUpdate(con,sql,true);
+	return executeUpdate(con, sql, bindValues, true);
 }
 }

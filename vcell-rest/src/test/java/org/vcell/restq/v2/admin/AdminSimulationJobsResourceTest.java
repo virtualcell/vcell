@@ -45,7 +45,8 @@ import org.vcell.restq.v2.simulations.SimulationJobRows;
  * docs/api-v2-run-control-design.md §2.4 row 8, §2.6): administrators only, decided from the database's special users
  * and never from the token; every user's jobs with the owner's name; the admin-only filters; paging; validation.
  * Responses are validated against tools/openapi.yaml. Test data: {@link SimulationJobRows} (whole-day submit dates,
- * issue #2310).
+ * from when PostgreSQL dropped the job table's time of day; it keeps it since #2409, the other tables still lose it,
+ * #2310).
  */
 @QuarkusTest
 public class AdminSimulationJobsResourceTest {

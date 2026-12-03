@@ -14,7 +14,8 @@ import org.vcell.db.DatabaseSyntax;
 
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
-import java.sql.Statement;
+import java.sql.PreparedStatement;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -52,17 +53,24 @@ public class SimulationJobDbDriverRefusalLoggingTest {
 		capture.stop();
 	}
 
-	/** A JDBC connection whose statements report {@code rows} changed rows. */
+	/** the job-status dates are bound (#2310): one, as the insert and update bind them */
+	private static final List<Object> BINDS = List.of(new Timestamp(0L));
+
+	/**
+	 * A JDBC connection whose prepared statements report {@code rows} changed rows, the path the job-status insert
+	 * and guarded update take.
+	 */
 	private static Connection connectionChanging(int rows) {
-		Statement statement = (Statement) Proxy.newProxyInstance(Statement.class.getClassLoader(), new Class<?>[]{Statement.class},
+		PreparedStatement statement = (PreparedStatement) Proxy.newProxyInstance(PreparedStatement.class.getClassLoader(),
+				new Class<?>[]{PreparedStatement.class},
 				(proxy, method, args) -> switch (method.getName()) {
 					case "executeUpdate" -> rows;
-					case "close" -> null;
+					case "setObject", "close" -> null;
 					default -> throw new UnsupportedOperationException(method.getName());
 				});
 		return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[]{Connection.class},
 				(proxy, method, args) -> {
-					if (method.getName().equals("createStatement")) return statement;
+					if (method.getName().equals("prepareStatement")) return statement;
 					throw new UnsupportedOperationException(method.getName());
 				});
 	}
@@ -73,17 +81,17 @@ public class SimulationJobDbDriverRefusalLoggingTest {
 
 	@Test
 	public void aRefusedGuardedUpdateIsNotAnError() throws Exception {
-		int rows = new SimulationJobDbDriver(DatabaseSyntax.POSTGRES).executeUpdate(connectionChanging(0), "UPDATE vc_simulationjob SET x=1", true);
+		int rows = new SimulationJobDbDriver(DatabaseSyntax.POSTGRES).executeUpdate(connectionChanging(0), "UPDATE vc_simulationjob SET x=?", BINDS, true);
 		Assertions.assertEquals(0, rows);
 		Assertions.assertEquals(0, errors(), "0 rows from the guarded update is expected, not an error");
 	}
 
 	@Test
 	public void anUnexpectedRowCountIsStillAnErrorForOtherCallers() throws Exception {
-		new SimulationJobDbDriver(DatabaseSyntax.POSTGRES).executeUpdate(connectionChanging(0), "UPDATE vc_simulationjob SET x=1", false);
+		new SimulationJobDbDriver(DatabaseSyntax.POSTGRES).executeUpdate(connectionChanging(0), "UPDATE vc_simulationjob SET x=?", BINDS, false);
 		Assertions.assertEquals(1, errors());
 		events.clear();
-		new SimulationJobDbDriver(DatabaseSyntax.POSTGRES).executeUpdate(connectionChanging(2), "UPDATE vc_simulationjob SET x=1", true);
+		new SimulationJobDbDriver(DatabaseSyntax.POSTGRES).executeUpdate(connectionChanging(2), "UPDATE vc_simulationjob SET x=?", BINDS, true);
 		Assertions.assertEquals(1, errors(), "more than one row is never expected");
 	}
 }

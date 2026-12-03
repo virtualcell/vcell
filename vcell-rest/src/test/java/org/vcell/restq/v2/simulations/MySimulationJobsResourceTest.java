@@ -48,7 +48,8 @@ import org.vcell.restq.db.AgroalConnectionFactory;
  * docs/api-v2-run-control-design.md §2.4 row 7, §2.6, §5.1): the access matrix, isolation between users, keyset
  * paging while rows change, filters, and parameter validation with stable codes. Every response is validated against
  * the committed spec, tools/openapi.yaml (§3.1.4). Test data: {@link SimulationJobRows}, whose submit dates are
- * whole days because PostgreSQL drops the time of day of dates sched writes (issue #2310).
+ * whole days, written when PostgreSQL dropped the time of day of dates sched writes; {@code vc_simulationjob} keeps
+ * it since #2409 (the other five tables still lose it, #2310).
  */
 @QuarkusTest
 public class MySimulationJobsResourceTest {

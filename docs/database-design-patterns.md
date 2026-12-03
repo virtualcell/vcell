@@ -135,7 +135,9 @@ public String getSQLValueList(KeyValue key, SimulationJobStatus jobStatus, Datab
 - Strings a table already stores escaped (version names and annotations, structure names, expressions, XML fragments)
   keep `TokenMangler.getSQLEscapedString()`; readers restore them with `getSQLRestoredString()`, so the stored format
   must not change
-- Dates formatted with `VersionTable.formatDateToOracle()`
+- Dates the caller gives are bound `java.sql.Timestamp`s, not `VersionTable.formatDateToOracle()` literals (see
+  [Dates: bound timestamps, not `TO_DATE` literals](#dates-bound-timestamps-not-to_date-literals)). `SimulationJobTable`
+  does this; five tables still write the literal (#2310)
 - Null values written as literal `null`
 - Enum values stored as integers via `.getDatabaseNumber()`
 
@@ -322,6 +324,33 @@ one is a 400. It parses a BioModel id from the request path into a `KeyValue`. `
 (Oracle_IT) covers the bound listing.
 
 The Oracle_IT tests run in `regression.yml` (merge queue, nightly, manual dispatch), not in the fast lane.
+
+### Dates: bound timestamps, not `TO_DATE` literals
+
+`VersionTable.formatDateToOracle(date)` writes `TO_DATE('02-Dec-2026 21:35:42','DD-MON-YYYY HH24:MI:SS')`. Oracle keeps
+the time of day. PostgreSQL's `to_date` returns a `date`, so the `timestamp` column stores midnight (#2310).
+
+**`SimulationJobTable` binds its dates.** `getSQLValueList(key, status, bindValues)` and
+`getSQLUpdateList(status, bindValues)` write a `?` for each date the status gives (submit, queue, start, end) and
+append a `java.sql.Timestamp` to `bindValues`; `SimulationJobDbDriver` runs the insert and the guarded update as a
+`PreparedStatement`. Dates the database supplies stay `current_timestamp`: `latestUpdateDate` on every write, and the
+submit, queue, start and end dates in the cases that used it before (no date given, e.g. a done job with no end date).
+To keep Oracle's stored value what it was:
+
+- **Whole seconds.** `SimulationJobTable.boundDate` cuts the instant to the second, as the literal's format did and as
+  an Oracle `DATE` holds. A fractional `TIMESTAMP` bound into a `DATE` would leave Oracle to round or truncate it.
+- **The JVM's zone.** The driver writes a `Timestamp` as wall-clock time in the JVM's default zone, the zone the literal
+  was formatted in, so Oracle stores the same wall-clock time as before; PostgreSQL's zone-less `timestamp` gets the same.
+- **Typed, non-null binds only.** A missing date is still the literal `null` or `current_timestamp`; nothing binds a
+  SQL NULL into a date column.
+
+`SimulationJobDatesSqlTest` (Oracle_IT, both databases) inserts and updates a job with known dates and reads them back
+through `getTimestamp` and as `TO_CHAR` wall-clock text. `SchedEventLogSqlTest` compares every date of the job row with
+its event on both databases, including the explicit end date sched writes for a stop (#2373).
+
+**Still literals (#2310, a separate change):** `VersionTable` (the save date of every versioned document),
+`UserTable` (insert), `ApiAccessTokenTable` (creation and expiration), `UserLogTable`, and `ResultSetMetaDataTable`
+(commented-out code). On PostgreSQL these still store midnight.
 
 ### Cross-database SQL patterns (Oracle and PostgreSQL)
 

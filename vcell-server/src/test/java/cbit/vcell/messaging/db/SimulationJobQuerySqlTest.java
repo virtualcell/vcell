@@ -48,8 +48,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   <li>the latest linking document per simulation (BioModel over MathModel, newest version), one row per job.</li>
  * </ul>
  *
- * <p>Rows are inserted with bound timestamps, so they keep their time of day on PostgreSQL too (unlike dates written
- * through {@code VersionTable.formatDateToOracle}, issue #2310). Tagged Oracle_IT because it needs the Oracle image.
+ * <p>Rows are inserted with bound timestamps, so they keep their time of day on PostgreSQL too; sched's own job writes
+ * bind them too since #2409 (the other five tables still write {@code VersionTable.formatDateToOracle} literals, #2310). Tagged Oracle_IT because it needs the Oracle image.
  */
 @Tag("Oracle_IT")
 @ResourceLock("jvmDefaultTimeZone") // daylightSavingGap sets the JVM's default zone; tests that do take this lock

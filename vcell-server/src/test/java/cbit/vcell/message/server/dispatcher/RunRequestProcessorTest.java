@@ -413,8 +413,9 @@ public class RunRequestProcessorTest {
 	/**
 	 * The submit-date rule compares whole seconds. Sched's cached job 0 keeps the milliseconds of {@code new Date()}
 	 * (12:00:00.900) while a job re-read from Oracle's DATE is cut to the second (12:00:00): they are the same start.
-	 * PostgreSQL can't show this: the vc_simulationjob SQL writes the submit date there through TO_DATE, which stores
-	 * midnight, so the rule is covered by these Fast tests and not in RunRequestProcessorPostgresTest.
+	 * The rule is covered by these Fast tests, not in RunRequestProcessorPostgresTest: they were written when the
+	 * vc_simulationjob SQL stored midnight on PostgreSQL (TO_DATE); the job table keeps the time of day since #2409
+	 * (the other five tables still lose it, #2310).
 	 */
 	@Test
 	public void theSubmitDateRuleComparesWholeSecondsSoAMillisecondJob0MatchesATruncatedJob() throws Exception {

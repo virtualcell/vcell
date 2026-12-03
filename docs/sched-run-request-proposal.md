@@ -221,8 +221,8 @@ review round 3:
     - a DST fall-back: the `DATE` columns hold local wall-clock time, so a partial or very long insert loop during
       the repeated hour can compare wrongly.
 
-    PostgreSQL stores the submit date at midnight (`TO_DATE`), so the rule is tested by Fast unit tests, not on
-    PostgreSQL.
+    The rule is tested by Fast unit tests, written when PostgreSQL stored the submit date at midnight (`TO_DATE`);
+    `vc_simulationjob` keeps the time of day since #2409 (the other five tables still lose it, #2310).
 
   A partial run is stopped (as for a cancel: `onStopRequest` and the site-filtered `killJobs`) and the request is
   `REJECTED internal-error`, with a detail saying how many jobs were created. If the processor's own engine call made

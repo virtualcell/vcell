@@ -344,7 +344,8 @@ public class SchedEventLogSqlTest {
 		/**
 		 * The event is the record a read of the row returns (§3.4): after each write, the event's dates and host agree
 		 * with the stored row's. Sched's real clock here, since the row's dates are the database's current_timestamp.
-		 * Dates the SQL takes from the status are compared on Oracle only: PostgreSQL stores them at midnight (#2310).
+		 * Every date is compared on both databases, including those the SQL takes from the status (submit, and the
+		 * explicit end date of a stop, #2373): they are bound, so PostgreSQL keeps their time of day (#2310).
 		 */
 		private void eachEventHasTheDatesAndHostOfTheStoredRow() throws Exception {
 			KeyValue simKey = simulation(2081);
@@ -354,19 +355,19 @@ public class SchedEventLogSqlTest {
 			VCSimulationIdentifier vcSimID = new VCSimulationIdentifier(simKey, OWNER);
 
 			sm.onStartRequest(OWNER, vcSimID, db, session);
-			compareWithRow(simKey, "waiting", false, false);
+			compareWithRow(simKey, "waiting");
 			sm.onDispatch(simulation, db.getLatestSimulationJobStatus(simKey, 0), db, session);
-			compareWithRow(simKey, "dispatched", true, false);  // startDate = current_timestamp
+			compareWithRow(simKey, "dispatched");  // startDate = current_timestamp
 			Thread.sleep(1_100);
 			sm.onWorkerEvent(new WorkerEvent(WorkerEvent.JOB_STARTING, simKey, vcSimID, 0, "Node-07.Cluster", 0, null, null,
 					SimulationMessage.MESSAGE_SOLVEREVENT_STARTING), db, session);
-			compareWithRow(simKey, "running", false, false);
+			compareWithRow(simKey, "running");
 			Thread.sleep(1_100);
 			sm.onWorkerEvent(new WorkerEvent(WorkerEvent.JOB_PROGRESS, simKey, vcSimID, 0, "Node-07.Cluster", 0, 0.5, 1.0,
 					SimulationMessage.workerProgress(0.5)), db, session);
-			compareWithRow(simKey, "progress", false, false);
+			compareWithRow(simKey, "progress");
 			sm.onStopRequest(OWNER, db.getLatestSimulationJobStatus(simKey, 0), db, session);
-			compareWithRow(simKey, "stopped", false, true);    // endDate = current_timestamp
+			compareWithRow(simKey, "stopped");     // endDate from the status: the stop time (#2373)
 			assertEquals("node-07.cluster", last(simKey).job.computeHost(), syntax + ": lowercased, as stored");
 		}
 
@@ -375,7 +376,7 @@ public class SchedEventLogSqlTest {
 			return events.get(events.size() - 1);
 		}
 
-		private void compareWithRow(KeyValue simKey, String step, boolean startedByDatabase, boolean endedByDatabase) throws Exception {
+		private void compareWithRow(KeyValue simKey, String step) throws Exception {
 			SimulationJob event = last(simKey).job;
 			SimulationJobStatus stored = new SimulationDatabaseDirect(new AdminDBTopLevel(conFactory), null, false).getLatestSimulationJobStatus(simKey, 0);
 			SimulationJob row = org.vcell.api.mapping.simulations.SimulationJobMapper.toDto(stored, 0, null, null, true);
@@ -384,15 +385,9 @@ public class SchedEventLogSqlTest {
 			assertEquals(row.computeHost(), event.computeHost(), at + "computeHost");
 			assertEquals(row.endedAt() == null, event.endedAt() == null, at + "endedAt set " + row.endedAt() + " / " + event.endedAt());
 			assertEquals(row.startedAt() == null, event.startedAt() == null, at + "startedAt set " + row.startedAt() + " / " + event.startedAt());
-			if (startedByDatabase || syntax == DatabaseSyntax.ORACLE) {
-				assertClose(row.startedAt(), event.startedAt(), at + "startedAt");
-			}
-			if (endedByDatabase || syntax == DatabaseSyntax.ORACLE) {
-				assertClose(row.endedAt(), event.endedAt(), at + "endedAt");
-			}
-			if (syntax == DatabaseSyntax.ORACLE) {
-				assertClose(row.submittedAt(), event.submittedAt(), at + "submittedAt");
-			}
+			assertClose(row.startedAt(), event.startedAt(), at + "startedAt");
+			assertClose(row.endedAt(), event.endedAt(), at + "endedAt");
+			assertClose(row.submittedAt(), event.submittedAt(), at + "submittedAt");
 		}
 
 		/** within 2 s: the JVM's now and the database's current_timestamp are taken a moment apart */
