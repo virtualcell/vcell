@@ -3277,6 +3277,202 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values:
+    get:
+      tags:
+      - Simulation data
+      summary: Get the values of one variable at one saved time
+      description: "Returns the values of one variable, or one function stored with\
+        \ the results, at one saved time of a job's spatial results: one value per\
+        \ element of the variable's kind (volume elements, membrane elements, or regions),\
+        \ in element index order, as the mesh's element tables number them; or, with\
+        \ subdomain, only that compartment's or membrane's elements, in ascending\
+        \ element index. A value is missing (null in JSON, a cleared validity bit\
+        \ in Arrow) outside the variable's domain and where the results stored no\
+        \ value. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream;\
+        \ one float64 column 'value'; the schema metadata carries vcell.variable,\
+        \ vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain,\
+        \ vcell.valuesVersion and vcell.rowCount, which a reader must check) or as\
+        \ JSON, up to the JSON limit of values (413 above it). Post-processing and\
+        \ contour variables, functions not stored with the results, and non-spatial\
+        \ results have no field values here (400). Readable by whoever can read the\
+        \ dataset's info. The ETag is the valuesVersion, which also depends on the\
+        \ subdomain and the representation; send it back in If-None-Match to get 304\
+        \ while the values have not changed. Saving later times does not change it."
+      operationId: getFieldValues
+      parameters:
+      - name: simulationId
+        in: path
+        description: The simulation.
+        required: true
+        schema:
+          type: string
+          example: "301234567"
+      - name: jobIndex
+        in: path
+        description: "The job's index, from 0: its parameter scan point."
+        required: true
+        schema:
+          type: string
+          example: "0"
+      - name: subdomain
+        in: query
+        description: "Only the elements of this compartment (a volume variable) or\
+          \ membrane (a membrane variable), as the mesh names them; omit it for the\
+          \ whole mesh."
+        schema:
+          type: string
+        example: cyt
+      - name: timeIndex
+        in: query
+        description: "The saved time: an index into the dataset's info.times, from\
+          \ 0."
+        required: true
+        schema:
+          minimum: 0
+          type: integer
+        example: 0
+      - name: variable
+        in: query
+        description: "The variable, or a function stored with the results, as the\
+          \ dataset's info lists it (variables[].name)."
+        required: true
+        schema:
+          type: string
+        example: Ca_cyt
+      - name: If-None-Match
+        in: header
+        description: The ETag of a copy the caller already has; 304 if the values
+          have not changed since.
+        schema:
+          type: string
+        example: '"51be0f9a2c7d4e18"'
+      responses:
+        "200":
+          description: The values.
+          headers:
+            ETag:
+              description: "The values' version (valuesVersion), quoted."
+              style: simple
+              schema:
+                type: string
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FieldValues'
+            application/vnd.apache.arrow.stream:
+              schema:
+                format: binary
+                type: string
+        "304":
+          description: "Not modified: If-None-Match names the values' current version."
+          headers:
+            ETag:
+              description: "The values' version (valuesVersion), quoted."
+              style: simple
+              schema:
+                type: string
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              style: simple
+              schema:
+                type: string
+        "400":
+          description: "Problem validation-failed: an id in the path is not valid\
+            \ (code invalid-id); variable or timeIndex is missing (code required);\
+            \ timeIndex is not a whole number, subdomain is empty, or a parameter\
+            \ is sent more than once (code invalid-value); timeIndex is not an index\
+            \ into the dataset's times (code out-of-range); the results have no such\
+            \ variable or stored function, or no such subdomain (code unknown-name);\
+            \ the subdomain is a membrane for a volume variable or a compartment for\
+            \ a membrane variable (code wrong-domain); the variable is a post-processing\
+            \ or contour variable, or the results' format has no field values here\
+            \ (code unsupported-variable); the results are not spatial (code not-spatial)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "401":
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              style: simple
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "403":
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "404":
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, or no such job index. Problem no-results: the simulation has\
+            \ no results for this job."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "406":
+          description: "Problem about:blank: neither JSON nor the Arrow stream is\
+            \ acceptable."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "413":
+          description: "Problem too-large: the JSON form would have more values than\
+            \ its limit (ask for application/vnd.apache.arrow.stream, or for one subdomain),\
+            \ or the field more values than one response may carry (export the results\
+            \ instead)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "426":
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "500":
+          description: "Problem internal-error: unexpected server error, such as stored\
+            \ values that cannot be read."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "503":
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              style: simple
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - openId: []
+      - {}
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info:
     get:
       tags:
@@ -7022,6 +7218,68 @@ components:
         message:
           description: "Human-readable explanation, safe to show to a user."
           type: string
+    FieldValues:
+      description: "The values of one variable at one saved time: one value per element\
+        \ of the variable's kind (volume elements, membrane elements, or regions),\
+        \ in element index order, or only one subdomain's elements in ascending element\
+        \ index. A value is null where it is missing (outside the variable's domain,\
+        \ or no value stored); NaN and infinities are the strings \"NaN\", \"Infinity\"\
+        , \"-Infinity\"."
+      required:
+      - variable
+      - kind
+      - timeIndex
+      - time
+      - meshId
+      - valuesVersion
+      - values
+      type: object
+      properties:
+        variable:
+          description: The variable's name.
+          type: string
+          example: Ca_cyt
+        kind:
+          description: "Where the variable's values live, which says what the values\
+            \ are indexed by."
+          type: string
+          allOf:
+          - $ref: '#/components/schemas/VariableKind'
+        domain:
+          description: The subdomain or membrane the variable is defined on; null
+            when it is defined everywhere.
+          type: string
+          example: cyt
+        timeIndex:
+          format: int32
+          description: "The saved time, an index into the dataset's times."
+          type: integer
+          example: 3
+        time:
+          format: double
+          description: "The saved time itself, in seconds."
+          type: number
+          example: 0.3
+        meshId:
+          description: The mesh the values are indexed by.
+          type: string
+          example: "0"
+        subdomain:
+          description: The subdomain the values were restricted to; null for the whole
+            mesh.
+          type: string
+          example: cyt
+        valuesVersion:
+          description: Opaque version of these values; changes whenever they do. Also
+            sent as the response's ETag.
+          type: string
+          example: 51be0f9a2c7d4e18
+        values:
+          description: "The values (Float64: a number, null where missing, or \"NaN\"\
+            , \"Infinity\", \"-Infinity\")."
+          type: array
+          items:
+            $ref: '#/components/schemas/Float64OrNull'
     FunctionCategory:
       enum:
       - PREDEFINED
@@ -7476,50 +7734,43 @@ components:
             \ 2D); null where not stored."
           type: array
           items:
-            format: double
-            type: number
+            $ref: '#/components/schemas/Float64OrNull'
         normalX:
           description: The x component of the element's unit normal; null where not
             stored.
           type: array
           items:
-            format: double
-            type: number
+            $ref: '#/components/schemas/Float64OrNull'
         normalY:
           description: The y component of the element's unit normal; null where not
             stored.
           type: array
           items:
-            format: double
-            type: number
+            $ref: '#/components/schemas/Float64OrNull'
         normalZ:
           description: The z component of the element's unit normal; null where not
             stored.
           type: array
           items:
-            format: double
-            type: number
+            $ref: '#/components/schemas/Float64OrNull'
         centroidX:
           description: "The x coordinate of the element's centroid, in micrometres;\
             \ null where not stored."
           type: array
           items:
-            format: double
-            type: number
+            $ref: '#/components/schemas/Float64OrNull'
         centroidY:
           description: The y coordinate of the element's centroid; null where not
             stored.
           type: array
           items:
-            format: double
-            type: number
+            $ref: '#/components/schemas/Float64OrNull'
         centroidZ:
           description: The z coordinate of the element's centroid; null where not
             stored.
           type: array
           items:
-            format: double
-            type: number
+            $ref: '#/components/schemas/Float64OrNull'
     MeshSubdomain:
       description: "A subdomain of the simulation's math: a compartment (with its\
         \ handle) or a membrane (with the compartments inside and outside it)."
@@ -9029,6 +9280,19 @@ components:
             \ gives it, also in the mesh's subdomains."
           type: integer
           example: 1
+    Float64OrNull:
+      description: "A double (style guide §2.3): a finite value is a JSON number;\
+        \ NaN and the infinities are the strings \"NaN\", \"Infinity\" and \"-Infinity\"\
+        . Null where the value is missing."
+      anyOf:
+      - format: double
+        type: number
+        nullable: true
+      - enum:
+        - NaN
+        - Infinity
+        - -Infinity
+        type: string
   securitySchemes:
     openId:
       type: oauth2

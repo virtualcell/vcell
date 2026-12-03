@@ -14,6 +14,7 @@ import { HttpHeaders }                                       from '@angular/comm
 import { Observable }                                        from 'rxjs';
 
 import { DatasetInfo } from '../model/models';
+import { FieldValues } from '../model/models';
 import { Mesh } from '../model/models';
 import { MeshMembraneElements } from '../model/models';
 import { MeshVolumeElements } from '../model/models';
@@ -36,6 +37,18 @@ export interface SimulationDataServiceInterface {
      * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the results have not changed since.
      */
     getDatasetInfo(simulationId: string, jobIndex: string, ifNoneMatch?: string, extraHttpRequestParams?: any): Observable<DatasetInfo>;
+
+    /**
+     * Get the values of one variable at one saved time
+     * Returns the values of one variable, or one function stored with the results, at one saved time of a job\&#39;s spatial results: one value per element of the variable\&#39;s kind (volume elements, membrane elements, or regions), in element index order, as the mesh\&#39;s element tables number them; or, with subdomain, only that compartment\&#39;s or membrane\&#39;s elements, in ascending element index. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable\&#39;s domain and where the results stored no value. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one float64 column \&#39;value\&#39;; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). Post-processing and contour variables, functions not stored with the results, and non-spatial results have no field values here (400). Readable by whoever can read the dataset\&#39;s info. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed. Saving later times does not change it.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param timeIndex The saved time: an index into the dataset\&#39;s info.times, from 0.
+     * @param variable The variable, or a function stored with the results, as the dataset\&#39;s info lists it (variables[].name).
+     * @param subdomain Only the elements of this compartment (a volume variable) or membrane (a membrane variable), as the mesh names them; omit it for the whole mesh.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the values have not changed since.
+     */
+    getFieldValues(simulationId: string, jobIndex: string, timeIndex: number, variable: string, subdomain?: string, ifNoneMatch?: string, extraHttpRequestParams?: any): Observable<FieldValues>;
 
     /**
      * Get the structure of one mesh of a job\&#39;s results

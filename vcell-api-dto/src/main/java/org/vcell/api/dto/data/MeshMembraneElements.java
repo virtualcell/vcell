@@ -4,6 +4,7 @@ import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
+import org.vcell.api.dto.Float64;
 
 /**
  * The membrane element table of a mesh, column-major (docs/api-v2-field-values-mesh-design.md §2.2): each column
@@ -43,17 +44,24 @@ public record MeshMembraneElements(
         List<Integer> n3,
         @Schema(description = "The element's area, in square micrometres (micrometres in 2D); null where not "
                 + "stored.")
+        @Float64(nullable = true)
         List<Double> area,
         @Schema(description = "The x component of the element's unit normal; null where not stored.")
+        @Float64(nullable = true)
         List<Double> normalX,
         @Schema(description = "The y component of the element's unit normal; null where not stored.")
+        @Float64(nullable = true)
         List<Double> normalY,
         @Schema(description = "The z component of the element's unit normal; null where not stored.")
+        @Float64(nullable = true)
         List<Double> normalZ,
         @Schema(description = "The x coordinate of the element's centroid, in micrometres; null where not stored.")
+        @Float64(nullable = true)
         List<Double> centroidX,
         @Schema(description = "The y coordinate of the element's centroid; null where not stored.")
+        @Float64(nullable = true)
         List<Double> centroidY,
         @Schema(description = "The z coordinate of the element's centroid; null where not stored.")
+        @Float64(nullable = true)
         List<Double> centroidZ) {
 }

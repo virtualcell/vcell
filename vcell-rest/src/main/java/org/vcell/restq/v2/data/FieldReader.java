@@ -35,8 +35,8 @@ import org.vcell.util.DataAccessException;
 
 /**
  * Reads the values of one variable at one saved time for a response (docs/api-v2-field-values-mesh-design.md §4.2,
- * §4.3, §5; build step 4), for {@link SimulationDataStore}. No endpoint yet: {@code getFieldValues} (step 6) calls
- * {@link #valuesVersion} for a conditional request and {@link #read} otherwise.
+ * §4.3, §5; build step 4), for {@link SimulationDataStore}. {@code getFieldValues} ({@link FieldValuesResource}, step 6)
+ * calls {@link #valuesVersion} for a conditional request and {@link #read} otherwise.
  *
  * <p><b>The read path</b>, after resolution (the database steps, {@link SimulationDataStore#resolve}), all of it on one
  * storage worker ({@link DataStorageWorkers}, with a secondary permit for a dataset not on primary storage):

@@ -435,17 +435,17 @@ public class MeshResource {
      * {@link ArrowStream}, written by {@code ArrowStreamBodyWriter} (the OpenAPI document lists both media types).
      */
     @SuppressWarnings("unchecked")
-    private static <T> RestResponse<T> typed(RestResponse<?> response) {
+    static <T> RestResponse<T> typed(RestResponse<?> response) {
         return (RestResponse<T>) response;
     }
 
-    private static boolean hasConditions(HttpHeaders headers) {
+    static boolean hasConditions(HttpHeaders headers) {
         List<String> conditions = headers.getRequestHeader(HttpHeaders.IF_NONE_MATCH);
         return conditions != null && !conditions.isEmpty();
     }
 
     /** Whether {@code If-None-Match} is {@code *} (in any of its lines). */
-    private static boolean hasStar(HttpHeaders headers) {
+    static boolean hasStar(HttpHeaders headers) {
         List<String> conditions = headers.getRequestHeader(HttpHeaders.IF_NONE_MATCH);
         if (conditions == null) {
             return false;
@@ -461,12 +461,12 @@ public class MeshResource {
     }
 
     /** Whether any {@code If-None-Match} line names {@code version} ({@link DatasetInfoResource#matches}). */
-    private static boolean conditionsMatch(HttpHeaders headers, String version) {
+    static boolean conditionsMatch(HttpHeaders headers, String version) {
         return headers.getRequestHeader(HttpHeaders.IF_NONE_MATCH).stream()
                 .anyMatch(c -> DatasetInfoResource.matches(c, version));
     }
 
-    private static <T> RestResponse<T> notModified(String version) {
+    static <T> RestResponse<T> notModified(String version) {
         return RestResponse.ResponseBuilder.<T>create(RestResponse.Status.NOT_MODIFIED).tag(new EntityTag(version))
                 .header(HttpHeaders.CACHE_CONTROL, DatasetInfoResource.CACHE_CONTROL).header(HttpHeaders.VARY, VARY).build();
     }

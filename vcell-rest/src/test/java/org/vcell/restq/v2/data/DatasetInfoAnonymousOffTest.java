@@ -27,6 +27,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.vcell.api.dto.problem.ProblemType;
+import org.vcell.api.mapping.data.FieldValuesMapper;
 import org.vcell.restq.TestEndpointUtils;
 import org.vcell.restq.TestEndpointUtils.TestOIDCUsers;
 import org.vcell.restq.config.CDIVCellConfigProvider;
@@ -176,6 +177,27 @@ public class DatasetInfoAnonymousOffTest {
         TestEndpointUtils.mapApiClientToNagios(TestEndpointUtils.createAuthenticatedAPIClient(keycloakClient, testPort, TestOIDCUsers.bob));
         DatasetInfoResourceTest.assertProblem(spec().auth().oauth2(keycloakClient.getAccessToken(TestOIDCUsers.bob.name()))
                 .get(MeshResourceTest.mesh(publicSim, 0, "0")), 404, ProblemType.NOT_FOUND);
+    }
+
+    /** The field values endpoint (field-values design step 6) follows the same switch, before validation or storage. */
+    @Test
+    public void theFieldValuesEndpointIs401ForAnAnonymousCaller() throws Exception {
+        for (String path : List.of(FieldValuesResourceTest.fieldValues(publicSim, 0, "C_cyt", "0", null),
+                FieldValuesResourceTest.fieldValues(publicSim, 0, null, null, null),
+                FieldValuesResourceTest.fieldValues("abc", 0, "C_cyt", "0", null))) {
+            Response response = spec().get(path);
+            DatasetInfoResourceTest.assertProblem(response, 401, ProblemType.NOT_AUTHENTICATED);
+            response.then().header("WWW-Authenticate", equalTo("Bearer"));
+            Response unlinked = spec().auth().oauth2(keycloakClient.getAccessToken(TestOIDCUsers.bob.name())).get(path);
+            DatasetInfoResourceTest.assertProblem(unlinked, 401, ProblemType.NOT_AUTHENTICATED);
+        }
+        assertEquals(0, storage.touched.get(), "refused before storage");
+        // a linked user gets past the switch (this dataset is not spatial)
+        TestEndpointUtils.mapApiClientToNagios(TestEndpointUtils.createAuthenticatedAPIClient(keycloakClient, testPort, TestOIDCUsers.bob));
+        Response linked = spec().auth().oauth2(keycloakClient.getAccessToken(TestOIDCUsers.bob.name()))
+                .get(FieldValuesResourceTest.fieldValues(publicSim, 0, "C_cyt", "0", null));
+        DatasetInfoResourceTest.assertProblem(linked, 400, ProblemType.VALIDATION_FAILED);
+        linked.then().body("errors[0].code", equalTo(FieldValuesMapper.NOT_SPATIAL));
     }
 
     @Test

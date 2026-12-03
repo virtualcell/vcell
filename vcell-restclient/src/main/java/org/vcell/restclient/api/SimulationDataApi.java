@@ -172,6 +172,123 @@ public class SimulationDataApi {
     return localVarRequestBuilder;
   }
   /**
+   * Get the values of one variable at one saved time
+   * Returns the values of one variable, or one function stored with the results, at one saved time of a job&#39;s spatial results: one value per element of the variable&#39;s kind (volume elements, membrane elements, or regions), in element index order, as the mesh&#39;s element tables number them; or, with subdomain, only that compartment&#39;s or membrane&#39;s elements, in ascending element index. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable&#39;s domain and where the results stored no value. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one float64 column &#39;value&#39;; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). Post-processing and contour variables, functions not stored with the results, and non-spatial results have no field values here (400). Readable by whoever can read the dataset&#39;s info. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed. Saving later times does not change it.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param timeIndex The saved time: an index into the dataset&#39;s info.times, from 0. (required)
+   * @param variable The variable, or a function stored with the results, as the dataset&#39;s info lists it (variables[].name). (required)
+   * @param subdomain Only the elements of this compartment (a volume variable) or membrane (a membrane variable), as the mesh names them; omit it for the whole mesh. (optional)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the values have not changed since. (optional)
+   * @return org.vcell.api.dto.data.FieldValues
+   * @throws ApiException if fails to make API call
+   */
+  public org.vcell.api.dto.data.FieldValues getFieldValues(String simulationId, String jobIndex, Integer timeIndex, String variable, String subdomain, String ifNoneMatch) throws ApiException {
+    ApiResponse<org.vcell.api.dto.data.FieldValues> localVarResponse = getFieldValuesWithHttpInfo(simulationId, jobIndex, timeIndex, variable, subdomain, ifNoneMatch);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Get the values of one variable at one saved time
+   * Returns the values of one variable, or one function stored with the results, at one saved time of a job&#39;s spatial results: one value per element of the variable&#39;s kind (volume elements, membrane elements, or regions), in element index order, as the mesh&#39;s element tables number them; or, with subdomain, only that compartment&#39;s or membrane&#39;s elements, in ascending element index. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable&#39;s domain and where the results stored no value. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one float64 column &#39;value&#39;; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). Post-processing and contour variables, functions not stored with the results, and non-spatial results have no field values here (400). Readable by whoever can read the dataset&#39;s info. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed. Saving later times does not change it.
+   * @param simulationId The simulation. (required)
+   * @param jobIndex The job&#39;s index, from 0: its parameter scan point. (required)
+   * @param timeIndex The saved time: an index into the dataset&#39;s info.times, from 0. (required)
+   * @param variable The variable, or a function stored with the results, as the dataset&#39;s info lists it (variables[].name). (required)
+   * @param subdomain Only the elements of this compartment (a volume variable) or membrane (a membrane variable), as the mesh names them; omit it for the whole mesh. (optional)
+   * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the values have not changed since. (optional)
+   * @return ApiResponse&lt;org.vcell.api.dto.data.FieldValues&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<org.vcell.api.dto.data.FieldValues> getFieldValuesWithHttpInfo(String simulationId, String jobIndex, Integer timeIndex, String variable, String subdomain, String ifNoneMatch) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = getFieldValuesRequestBuilder(simulationId, jobIndex, timeIndex, variable, subdomain, ifNoneMatch);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("getFieldValues", localVarResponse);
+        }
+        return new ApiResponse<org.vcell.api.dto.data.FieldValues>(
+          localVarResponse.statusCode(),
+          localVarResponse.headers().map(),
+          localVarResponse.body() == null ? null : memberVarObjectMapper.readValue(localVarResponse.body(), new TypeReference<org.vcell.api.dto.data.FieldValues>() {}) // closes the InputStream
+        );
+      } finally {
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder getFieldValuesRequestBuilder(String simulationId, String jobIndex, Integer timeIndex, String variable, String subdomain, String ifNoneMatch) throws ApiException {
+    // verify the required parameter 'simulationId' is set
+    if (simulationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'simulationId' when calling getFieldValues");
+    }
+    // verify the required parameter 'jobIndex' is set
+    if (jobIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'jobIndex' when calling getFieldValues");
+    }
+    // verify the required parameter 'timeIndex' is set
+    if (timeIndex == null) {
+      throw new ApiException(400, "Missing the required parameter 'timeIndex' when calling getFieldValues");
+    }
+    // verify the required parameter 'variable' is set
+    if (variable == null) {
+      throw new ApiException(400, "Missing the required parameter 'variable' when calling getFieldValues");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values"
+        .replace("{simulationId}", ApiClient.urlEncode(simulationId.toString()))
+        .replace("{jobIndex}", ApiClient.urlEncode(jobIndex.toString()));
+
+    List<Pair> localVarQueryParams = new ArrayList<>();
+    StringJoiner localVarQueryStringJoiner = new StringJoiner("&");
+    String localVarQueryParameterBaseName;
+    localVarQueryParameterBaseName = "subdomain";
+    localVarQueryParams.addAll(ApiClient.parameterToPairs("subdomain", subdomain));
+    localVarQueryParameterBaseName = "timeIndex";
+    localVarQueryParams.addAll(ApiClient.parameterToPairs("timeIndex", timeIndex));
+    localVarQueryParameterBaseName = "variable";
+    localVarQueryParams.addAll(ApiClient.parameterToPairs("variable", variable));
+
+    if (!localVarQueryParams.isEmpty() || localVarQueryStringJoiner.length() != 0) {
+      StringJoiner queryJoiner = new StringJoiner("&");
+      localVarQueryParams.forEach(p -> queryJoiner.add(p.getName() + '=' + p.getValue()));
+      if (localVarQueryStringJoiner.length() != 0) {
+        queryJoiner.add(localVarQueryStringJoiner.toString());
+      }
+      localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath + '?' + queryJoiner.toString()));
+    } else {
+      localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+    }
+
+    if (ifNoneMatch != null) {
+      localVarRequestBuilder.header("If-None-Match", ifNoneMatch.toString());
+    }
+    localVarRequestBuilder.header("Accept", "application/json, application/vnd.apache.arrow.stream, application/problem+json");
+
+    localVarRequestBuilder.method("GET", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+  /**
    * Get the structure of one mesh of a job&#39;s results
    * Returns one mesh of a job&#39;s results, as the dataset&#39;s info lists them (meshes): its grid (size, origin, extent, how an element index maps to a position), its volume and membrane regions, and the compartments and membranes they belong to. The per-element tables are separate resources (volume-elements, membrane-elements). Finite volume and moving boundary meshes are served; a Chombo mesh is not (400 unsupported-mesh). Readable by whoever can read the dataset&#39;s info. The ETag is the meshVersion; send it back in If-None-Match to get 304 while the mesh has not changed.
    * @param simulationId The simulation. (required)

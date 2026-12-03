@@ -9,6 +9,7 @@
  * https://openapi-generator.tech
  * Do not edit the class manually.
  */
+import { Float64OrNull } from './float64-or-null';
 
 
 /**
@@ -58,30 +59,30 @@ export interface MeshMembraneElements {
     /**
      * The element\'s area, in square micrometres (micrometres in 2D); null where not stored.
      */
-    area?: Array<number>;
+    area?: Array<Float64OrNull>;
     /**
      * The x component of the element\'s unit normal; null where not stored.
      */
-    normalX?: Array<number>;
+    normalX?: Array<Float64OrNull>;
     /**
      * The y component of the element\'s unit normal; null where not stored.
      */
-    normalY?: Array<number>;
+    normalY?: Array<Float64OrNull>;
     /**
      * The z component of the element\'s unit normal; null where not stored.
      */
-    normalZ?: Array<number>;
+    normalZ?: Array<Float64OrNull>;
     /**
      * The x coordinate of the element\'s centroid, in micrometres; null where not stored.
      */
-    centroidX?: Array<number>;
+    centroidX?: Array<Float64OrNull>;
     /**
      * The y coordinate of the element\'s centroid; null where not stored.
      */
-    centroidY?: Array<number>;
+    centroidY?: Array<Float64OrNull>;
     /**
      * The z coordinate of the element\'s centroid; null where not stored.
      */
-    centroidZ?: Array<number>;
+    centroidZ?: Array<Float64OrNull>;
 }
 

@@ -506,7 +506,8 @@ public class SimulationDataStore {
         if (r == null) {
             synchronized (this) {
                 if (fieldReader == null) {
-                    fieldReader = newFieldReader(inflightBytes, fieldCacheBytes, fieldMaxValues, ArrowStream.DEFAULT_BATCH_VALUES);
+                    fieldReader = newFieldReader(inflightBytes, fieldCacheBytes, fieldMaxValues, jsonMaxValues,
+                            ArrowStream.DEFAULT_BATCH_VALUES);
                     lg.info("data area: field reads with {} bytes in flight, a {} byte field cache, at most {} values a field, "
                             + "write deadline {} s", inflightBytes, fieldCacheBytes, fieldMaxValues, writeTimeout.toSeconds());
                 }
@@ -516,10 +517,10 @@ public class SimulationDataStore {
         return r;
     }
 
-    private FieldReader newFieldReader(long inflight, long cacheBytes, long maxValues, int batchValues) {
+    private FieldReader newFieldReader(long inflight, long cacheBytes, long maxValues, long jsonMax, int batchValues) {
         return new FieldReader(this::storage, this::workers,
                 new ByteReservations(inflight, writeTimeout, unwrittenTimeout, FIELD_RETRY_AFTER_SECONDS),
-                dataset -> infoOnWorker(storage(), dataset), maxValues, jsonMaxValues, cacheBytes, batchValues);
+                dataset -> infoOnWorker(storage(), dataset), maxValues, jsonMax, cacheBytes, batchValues);
     }
 
     /**
@@ -691,8 +692,14 @@ public class SimulationDataStore {
      * use); returns the new one, or null.
      */
     public FieldReader setFieldLimitsForTesting(Long inflight, Long cacheBytes, Long maxValues, Integer batchValues) {
+        return setFieldLimitsForTesting(inflight, cacheBytes, maxValues, jsonMaxValues, batchValues);
+    }
+
+    /** {@link #setFieldLimitsForTesting(Long, Long, Long, Integer)} with a JSON cap of its own ({@code json-max-values}). */
+    public FieldReader setFieldLimitsForTesting(Long inflight, Long cacheBytes, Long maxValues, long jsonMax,
+                                                Integer batchValues) {
         synchronized (this) {
-            fieldReader = inflight == null ? null : newFieldReader(inflight, cacheBytes, maxValues, batchValues);
+            fieldReader = inflight == null ? null : newFieldReader(inflight, cacheBytes, maxValues, jsonMax, batchValues);
             return fieldReader;
         }
     }

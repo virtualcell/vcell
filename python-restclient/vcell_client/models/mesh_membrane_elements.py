@@ -19,8 +19,8 @@ import re  # noqa: F401
 import json
 
 
-from typing import Any, ClassVar, Dict, List, Optional, Union
-from pydantic import BaseModel, StrictFloat, StrictInt, StrictStr
+from typing import Any, ClassVar, Dict, List, Optional
+from pydantic import BaseModel, StrictInt, StrictStr
 from pydantic import Field
 try:
     from typing import Self
@@ -41,13 +41,13 @@ class MeshMembraneElements(BaseModel):
     n1: Optional[List[StrictInt]] = Field(default=None, description="The second neighbouring membrane element; -1 for none.")
     n2: Optional[List[StrictInt]] = Field(default=None, description="The third neighbouring membrane element; -1 for none.")
     n3: Optional[List[StrictInt]] = Field(default=None, description="The fourth neighbouring membrane element; -1 for none.")
-    area: Optional[List[Union[StrictFloat, StrictInt]]] = Field(default=None, description="The element's area, in square micrometres (micrometres in 2D); null where not stored.")
-    normal_x: Optional[List[Union[StrictFloat, StrictInt]]] = Field(default=None, description="The x component of the element's unit normal; null where not stored.", alias="normalX")
-    normal_y: Optional[List[Union[StrictFloat, StrictInt]]] = Field(default=None, description="The y component of the element's unit normal; null where not stored.", alias="normalY")
-    normal_z: Optional[List[Union[StrictFloat, StrictInt]]] = Field(default=None, description="The z component of the element's unit normal; null where not stored.", alias="normalZ")
-    centroid_x: Optional[List[Union[StrictFloat, StrictInt]]] = Field(default=None, description="The x coordinate of the element's centroid, in micrometres; null where not stored.", alias="centroidX")
-    centroid_y: Optional[List[Union[StrictFloat, StrictInt]]] = Field(default=None, description="The y coordinate of the element's centroid; null where not stored.", alias="centroidY")
-    centroid_z: Optional[List[Union[StrictFloat, StrictInt]]] = Field(default=None, description="The z coordinate of the element's centroid; null where not stored.", alias="centroidZ")
+    area: Optional[List[Optional[float]]] = Field(default=None, description="The element's area, in square micrometres (micrometres in 2D); null where not stored.")
+    normal_x: Optional[List[Optional[float]]] = Field(default=None, description="The x component of the element's unit normal; null where not stored.", alias="normalX")
+    normal_y: Optional[List[Optional[float]]] = Field(default=None, description="The y component of the element's unit normal; null where not stored.", alias="normalY")
+    normal_z: Optional[List[Optional[float]]] = Field(default=None, description="The z component of the element's unit normal; null where not stored.", alias="normalZ")
+    centroid_x: Optional[List[Optional[float]]] = Field(default=None, description="The x coordinate of the element's centroid, in micrometres; null where not stored.", alias="centroidX")
+    centroid_y: Optional[List[Optional[float]]] = Field(default=None, description="The y coordinate of the element's centroid; null where not stored.", alias="centroidY")
+    centroid_z: Optional[List[Optional[float]]] = Field(default=None, description="The z coordinate of the element's centroid; null where not stored.", alias="centroidZ")
     __properties: ClassVar[List[str]] = ["meshId", "meshVersion", "count", "inside", "outside", "region", "n0", "n1", "n2", "n3", "area", "normalX", "normalY", "normalZ", "centroidX", "centroidY", "centroidZ"]
 
     model_config = {
