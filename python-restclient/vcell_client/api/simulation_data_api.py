@@ -35,6 +35,7 @@ from vcell_client.models.field_values import FieldValues
 from vcell_client.models.mesh import Mesh
 from vcell_client.models.mesh_membrane_elements import MeshMembraneElements
 from vcell_client.models.mesh_volume_elements import MeshVolumeElements
+from vcell_client.models.particles import Particles
 
 from vcell_client.api_client import ApiClient
 from vcell_client.api_response import ApiResponse
@@ -1758,6 +1759,364 @@ class SimulationDataApi:
         return self.api_client.param_serialize(
             method='GET',
             resource_path='/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/volume-elements',
+            path_params=_path_params,
+            query_params=_query_params,
+            header_params=_header_params,
+            body=_body_params,
+            post_params=_form_params,
+            files=_files,
+            auth_settings=_auth_settings,
+            collection_formats=_collection_formats,
+            _host=_host,
+            _request_auth=_request_auth
+        )
+
+
+
+
+    @validate_call
+    def get_particles(
+        self,
+        simulation_id: Annotated[StrictStr, Field(description="The simulation.")],
+        job_index: Annotated[StrictStr, Field(description="The job's index, from 0: its parameter scan point.")],
+        time_index: Annotated[int, Field(strict=True, ge=0, description="The saved time: an index into the dataset's info.times, from 0.")],
+        species: Annotated[Optional[StrictStr], Field(description="Only the particles of this species, as the results name it; omit it for every species.")] = None,
+        if_none_match: Annotated[Optional[StrictStr], Field(description="The ETag of a copy the caller already has; 304 if the particles have not changed since.")] = None,
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)],
+                Annotated[StrictFloat, Field(gt=0)]
+            ]
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> Particles:
+        """Get the particle positions at one saved time
+
+        Returns the positions of the particles at one saved time of a job's spatial stochastic results (Smoldyn; the dataset's info.outputs.particles is true), per species: species sorted by name, each one's positions [x, y, z] in micrometres in the order the results store them; or, with species, only that species (no species at all when it has no particles at that time). As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one row per particle in the same order, columns 'species' (dictionary-encoded string), 'x', 'y', 'z' (float64); the schema metadata carries vcell.timeIndex, vcell.time, vcell.species when asked for, and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values, 3 a particle (413 above it). Results without particle positions have none here (400). Readable by whoever can read the dataset's info. The ETag depends on that time's particle file, the species and the representation; send it back in If-None-Match to get 304 while they have not changed. Saving later times does not change it.
+
+        :param simulation_id: The simulation. (required)
+        :type simulation_id: str
+        :param job_index: The job's index, from 0: its parameter scan point. (required)
+        :type job_index: str
+        :param time_index: The saved time: an index into the dataset's info.times, from 0. (required)
+        :type time_index: int
+        :param species: Only the particles of this species, as the results name it; omit it for every species.
+        :type species: str
+        :param if_none_match: The ETag of a copy the caller already has; 304 if the particles have not changed since.
+        :type if_none_match: str
+        :param _request_timeout: timeout setting for this request. If one
+                                 number provided, it will be total request
+                                 timeout. It can also be a pair (tuple) of
+                                 (connection, read) timeouts.
+        :type _request_timeout: int, tuple(int, int), optional
+        :param _request_auth: set to override the auth_settings for an a single
+                              request; this effectively ignores the
+                              authentication in the spec for a single request.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: set to override the headers for a single
+                         request; this effectively ignores the headers
+                         in the spec for a single request.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """ # noqa: E501
+
+        _param = self._get_particles_serialize(
+            simulation_id=simulation_id,
+            job_index=job_index,
+            time_index=time_index,
+            species=species,
+            if_none_match=if_none_match,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            '200': "Particles",
+            '304': None,
+            '400': "Problem",
+            '401': "Problem",
+            '403': "Problem",
+            '404': "Problem",
+            '406': "Problem",
+            '413': "Problem",
+            '426': "Problem",
+            '500': "Problem",
+            '503': "Problem"
+            
+        }
+        response_data = self.api_client.call_api(
+            *_param,
+            _request_timeout=_request_timeout
+        )
+        response_data.read()
+        return self.api_client.response_deserialize(
+            response_data=response_data,
+            response_types_map=_response_types_map,
+        ).data
+
+
+    @validate_call
+    def get_particles_with_http_info(
+        self,
+        simulation_id: Annotated[StrictStr, Field(description="The simulation.")],
+        job_index: Annotated[StrictStr, Field(description="The job's index, from 0: its parameter scan point.")],
+        time_index: Annotated[int, Field(strict=True, ge=0, description="The saved time: an index into the dataset's info.times, from 0.")],
+        species: Annotated[Optional[StrictStr], Field(description="Only the particles of this species, as the results name it; omit it for every species.")] = None,
+        if_none_match: Annotated[Optional[StrictStr], Field(description="The ETag of a copy the caller already has; 304 if the particles have not changed since.")] = None,
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)],
+                Annotated[StrictFloat, Field(gt=0)]
+            ]
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> ApiResponse[Particles]:
+        """Get the particle positions at one saved time
+
+        Returns the positions of the particles at one saved time of a job's spatial stochastic results (Smoldyn; the dataset's info.outputs.particles is true), per species: species sorted by name, each one's positions [x, y, z] in micrometres in the order the results store them; or, with species, only that species (no species at all when it has no particles at that time). As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one row per particle in the same order, columns 'species' (dictionary-encoded string), 'x', 'y', 'z' (float64); the schema metadata carries vcell.timeIndex, vcell.time, vcell.species when asked for, and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values, 3 a particle (413 above it). Results without particle positions have none here (400). Readable by whoever can read the dataset's info. The ETag depends on that time's particle file, the species and the representation; send it back in If-None-Match to get 304 while they have not changed. Saving later times does not change it.
+
+        :param simulation_id: The simulation. (required)
+        :type simulation_id: str
+        :param job_index: The job's index, from 0: its parameter scan point. (required)
+        :type job_index: str
+        :param time_index: The saved time: an index into the dataset's info.times, from 0. (required)
+        :type time_index: int
+        :param species: Only the particles of this species, as the results name it; omit it for every species.
+        :type species: str
+        :param if_none_match: The ETag of a copy the caller already has; 304 if the particles have not changed since.
+        :type if_none_match: str
+        :param _request_timeout: timeout setting for this request. If one
+                                 number provided, it will be total request
+                                 timeout. It can also be a pair (tuple) of
+                                 (connection, read) timeouts.
+        :type _request_timeout: int, tuple(int, int), optional
+        :param _request_auth: set to override the auth_settings for an a single
+                              request; this effectively ignores the
+                              authentication in the spec for a single request.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: set to override the headers for a single
+                         request; this effectively ignores the headers
+                         in the spec for a single request.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """ # noqa: E501
+
+        _param = self._get_particles_serialize(
+            simulation_id=simulation_id,
+            job_index=job_index,
+            time_index=time_index,
+            species=species,
+            if_none_match=if_none_match,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            '200': "Particles",
+            '304': None,
+            '400': "Problem",
+            '401': "Problem",
+            '403': "Problem",
+            '404': "Problem",
+            '406': "Problem",
+            '413': "Problem",
+            '426': "Problem",
+            '500': "Problem",
+            '503': "Problem"
+            
+        }
+        response_data = self.api_client.call_api(
+            *_param,
+            _request_timeout=_request_timeout
+        )
+        response_data.read()
+        return self.api_client.response_deserialize(
+            response_data=response_data,
+            response_types_map=_response_types_map,
+        )
+
+
+    @validate_call
+    def get_particles_without_preload_content(
+        self,
+        simulation_id: Annotated[StrictStr, Field(description="The simulation.")],
+        job_index: Annotated[StrictStr, Field(description="The job's index, from 0: its parameter scan point.")],
+        time_index: Annotated[int, Field(strict=True, ge=0, description="The saved time: an index into the dataset's info.times, from 0.")],
+        species: Annotated[Optional[StrictStr], Field(description="Only the particles of this species, as the results name it; omit it for every species.")] = None,
+        if_none_match: Annotated[Optional[StrictStr], Field(description="The ETag of a copy the caller already has; 304 if the particles have not changed since.")] = None,
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)],
+                Annotated[StrictFloat, Field(gt=0)]
+            ]
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> RESTResponseType:
+        """Get the particle positions at one saved time
+
+        Returns the positions of the particles at one saved time of a job's spatial stochastic results (Smoldyn; the dataset's info.outputs.particles is true), per species: species sorted by name, each one's positions [x, y, z] in micrometres in the order the results store them; or, with species, only that species (no species at all when it has no particles at that time). As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one row per particle in the same order, columns 'species' (dictionary-encoded string), 'x', 'y', 'z' (float64); the schema metadata carries vcell.timeIndex, vcell.time, vcell.species when asked for, and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values, 3 a particle (413 above it). Results without particle positions have none here (400). Readable by whoever can read the dataset's info. The ETag depends on that time's particle file, the species and the representation; send it back in If-None-Match to get 304 while they have not changed. Saving later times does not change it.
+
+        :param simulation_id: The simulation. (required)
+        :type simulation_id: str
+        :param job_index: The job's index, from 0: its parameter scan point. (required)
+        :type job_index: str
+        :param time_index: The saved time: an index into the dataset's info.times, from 0. (required)
+        :type time_index: int
+        :param species: Only the particles of this species, as the results name it; omit it for every species.
+        :type species: str
+        :param if_none_match: The ETag of a copy the caller already has; 304 if the particles have not changed since.
+        :type if_none_match: str
+        :param _request_timeout: timeout setting for this request. If one
+                                 number provided, it will be total request
+                                 timeout. It can also be a pair (tuple) of
+                                 (connection, read) timeouts.
+        :type _request_timeout: int, tuple(int, int), optional
+        :param _request_auth: set to override the auth_settings for an a single
+                              request; this effectively ignores the
+                              authentication in the spec for a single request.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: set to override the headers for a single
+                         request; this effectively ignores the headers
+                         in the spec for a single request.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """ # noqa: E501
+
+        _param = self._get_particles_serialize(
+            simulation_id=simulation_id,
+            job_index=job_index,
+            time_index=time_index,
+            species=species,
+            if_none_match=if_none_match,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            '200': "Particles",
+            '304': None,
+            '400': "Problem",
+            '401': "Problem",
+            '403': "Problem",
+            '404': "Problem",
+            '406': "Problem",
+            '413': "Problem",
+            '426': "Problem",
+            '500': "Problem",
+            '503': "Problem"
+            
+        }
+        response_data = self.api_client.call_api(
+            *_param,
+            _request_timeout=_request_timeout
+        )
+        return response_data.response
+
+
+    def _get_particles_serialize(
+        self,
+        simulation_id,
+        job_index,
+        time_index,
+        species,
+        if_none_match,
+        _request_auth,
+        _content_type,
+        _headers,
+        _host_index,
+    ) -> Tuple:
+
+        _host = None
+
+        _collection_formats: Dict[str, str] = {
+            
+        }
+
+        _path_params: Dict[str, str] = {}
+        _query_params: List[Tuple[str, str]] = []
+        _header_params: Dict[str, Optional[str]] = _headers or {}
+        _form_params: List[Tuple[str, str]] = []
+        _files: Dict[str, str] = {}
+        _body_params: Optional[bytes] = None
+
+        # process the path parameters
+        if simulation_id is not None:
+            _path_params['simulationId'] = simulation_id
+        if job_index is not None:
+            _path_params['jobIndex'] = job_index
+        # process the query parameters
+        if species is not None:
+            
+            _query_params.append(('species', species))
+            
+        if time_index is not None:
+            
+            _query_params.append(('timeIndex', time_index))
+            
+        # process the header parameters
+        if if_none_match is not None:
+            _header_params['If-None-Match'] = if_none_match
+        # process the form parameters
+        # process the body parameter
+
+
+        # set the HTTP header `Accept`
+        _header_params['Accept'] = self.api_client.select_header_accept(
+            [
+                'application/json', 
+                'application/vnd.apache.arrow.stream', 
+                'application/problem+json'
+            ]
+        )
+
+
+        # authentication setting
+        _auth_settings: List[str] = [
+            'openId'
+        ]
+
+        return self.api_client.param_serialize(
+            method='GET',
+            resource_path='/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/particles',
             path_params=_path_params,
             query_params=_query_params,
             header_params=_header_params,

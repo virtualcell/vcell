@@ -158,6 +158,7 @@ Class | Method | HTTP request | Description
 *SimulationDataApi* | [**get_mesh**](docs/SimulationDataApi.md#get_mesh) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId} | Get the structure of one mesh of a job&#39;s results
 *SimulationDataApi* | [**get_mesh_membrane_elements**](docs/SimulationDataApi.md#get_mesh_membrane_elements) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/membrane-elements | Get the membrane element table of a mesh
 *SimulationDataApi* | [**get_mesh_volume_elements**](docs/SimulationDataApi.md#get_mesh_volume_elements) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}/volume-elements | Get the volume element table of a mesh
+*SimulationDataApi* | [**get_particles**](docs/SimulationDataApi.md#get_particles) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/particles | Get the particle positions at one saved time
 *SimulationsApi* | [**get_simulation_run**](docs/SimulationsApi.md#get_simulation_run) | **GET** /api/v2/simulations/{simulationId}/runs/{runId} | Get a run of a simulation
 *SimulationsApi* | [**get_simulation_run_request**](docs/SimulationsApi.md#get_simulation_run_request) | **GET** /api/v2/simulations/{simulationId}/run-requests/{requestId} | Get a run request
 *SimulationsApi* | [**get_simulation_run_status**](docs/SimulationsApi.md#get_simulation_run_status) | **GET** /api/v2/simulations/{simulationId}/run-status | Get a simulation&#39;s run status
@@ -277,6 +278,8 @@ Class | Method | HTTP request | Description
  - [OptimizationJobStatus](docs/OptimizationJobStatus.md)
  - [Origin](docs/Origin.md)
  - [ParameterDescription](docs/ParameterDescription.md)
+ - [ParticleSpecies](docs/ParticleSpecies.md)
+ - [Particles](docs/Particles.md)
  - [Preference](docs/Preference.md)
  - [Preferences](docs/Preferences.md)
  - [PreviewRep](docs/PreviewRep.md)

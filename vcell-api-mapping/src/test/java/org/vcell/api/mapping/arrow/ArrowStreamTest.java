@@ -186,6 +186,45 @@ public class ArrowStreamTest {
         assertNoEos(out.toByteArray());
     }
 
+    /**
+     * A stream with a dictionary (particles' species, field-values design step 8): the writer keeps a copy of each
+     * dictionary it wrote, which must be freed whether the stream completes or fails, and a failed one still has no
+     * end-of-stream marker (closing the writer writes one, which must not reach the output).
+     */
+    @Test
+    public void aDictionaryStreamLeavesNoArrowMemoryAndAFailedOneStaysUnterminated() throws IOException {
+        Schema schema = new Schema(List.of(ArrowStream.dictionaryField("species", 0)));
+        List<ArrowStream.StringDictionary> dictionary = List.of(new ArrowStream.StringDictionary(0, List.of("A", "B")));
+        ArrowStream.BatchProducer two = (root, sink) -> {
+            org.apache.arrow.vector.IntVector v = (org.apache.arrow.vector.IntVector) root.getVector(0);
+            v.allocateNew(2);
+            v.set(0, 1);
+            v.set(1, 0);
+            v.setValueCount(2);
+            sink.writeBatch(2);
+        };
+        ByteArrayOutputStream whole = new ByteArrayOutputStream();
+        new ArrowStream(schema, 2, dictionary, two).writeTo(whole);
+        assertEquals(0, ArrowStream.allocatedBytes(), "no Arrow memory is left after a complete stream");
+        List<String> read = new ArrayList<>();
+        ArrowStream.readWithDictionaries(new ByteArrayInputStream(whole.toByteArray()), (batch, dictionaries) -> {
+            List<String> names = ArrowStream.dictionaryValues(batch.getSchema().findField("species"), dictionaries);
+            org.apache.arrow.vector.IntVector v = (org.apache.arrow.vector.IntVector) batch.getVector(0);
+            for (int i = 0; i < batch.getRowCount(); i++) {
+                read.add(names.get(v.get(i)));
+            }
+        });
+        assertEquals(List.of("B", "A"), read);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        IOException e = assertThrows(IOException.class, () -> new ArrowStream(schema, 2, dictionary, (root, sink) -> {
+            two.produce(root, sink);
+            throw new IOException("storage failed");
+        }).writeTo(out));
+        assertEquals("storage failed", e.getMessage());
+        assertNoEos(out.toByteArray());
+        assertEquals(0, ArrowStream.allocatedBytes(), "no Arrow memory is left after a failed stream");
+    }
+
     @Test
     public void aProducerWritingFewerRowsThanDeclaredLeavesTheStreamUnterminated() {
         ByteArrayOutputStream out = new ByteArrayOutputStream();

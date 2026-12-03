@@ -36,7 +36,8 @@ public class CapabilitiesService {
             Capabilities.FEATURE_SIMULATIONS_RUNS, Capabilities.AREA_CORE,
             Capabilities.FEATURE_DATA_DATASET_INFO, Capabilities.AREA_DATA,
             Capabilities.FEATURE_DATA_MESH, Capabilities.AREA_DATA,
-            Capabilities.FEATURE_DATA_FIELD_VALUES, Capabilities.AREA_DATA);
+            Capabilities.FEATURE_DATA_FIELD_VALUES, Capabilities.AREA_DATA,
+            Capabilities.FEATURE_DATA_PARTICLES, Capabilities.AREA_DATA);
 
     /** The VCell software version, as {@code /api/v0/swversion} reports it ({@code PropertyLoader.vcellSoftwareVersion}). */
     @ConfigProperty(name = "vcell.softwareVersion")

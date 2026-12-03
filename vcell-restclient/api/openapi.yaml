@@ -4343,6 +4343,206 @@ paths:
       tags:
       - Simulation data
       x-accepts: application/json
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/particles:
+    get:
+      description: "Returns the positions of the particles at one saved time of a\
+        \ job's spatial stochastic results (Smoldyn; the dataset's info.outputs.particles\
+        \ is true), per species: species sorted by name, each one's positions [x,\
+        \ y, z] in micrometres in the order the results store them; or, with species,\
+        \ only that species (no species at all when it has no particles at that time).\
+        \ As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one\
+        \ row per particle in the same order, columns 'species' (dictionary-encoded\
+        \ string), 'x', 'y', 'z' (float64); the schema metadata carries vcell.timeIndex,\
+        \ vcell.time, vcell.species when asked for, and vcell.rowCount, which a reader\
+        \ must check) or as JSON, up to the JSON limit of values, 3 a particle (413\
+        \ above it). Results without particle positions have none here (400). Readable\
+        \ by whoever can read the dataset's info. The ETag depends on that time's\
+        \ particle file, the species and the representation; send it back in If-None-Match\
+        \ to get 304 while they have not changed. Saving later times does not change\
+        \ it."
+      operationId: getParticles
+      parameters:
+      - description: The simulation.
+        explode: false
+        in: path
+        name: simulationId
+        required: true
+        schema:
+          example: "301234567"
+          type: string
+        style: simple
+      - description: "The job's index, from 0: its parameter scan point."
+        explode: false
+        in: path
+        name: jobIndex
+        required: true
+        schema:
+          example: "0"
+          type: string
+        style: simple
+      - description: "Only the particles of this species, as the results name it;\
+          \ omit it for every species."
+        example: A(solution)
+        explode: true
+        in: query
+        name: species
+        required: false
+        schema:
+          type: string
+        style: form
+      - description: "The saved time: an index into the dataset's info.times, from\
+          \ 0."
+        example: 0
+        explode: true
+        in: query
+        name: timeIndex
+        required: true
+        schema:
+          minimum: 0
+          type: integer
+        style: form
+      - description: The ETag of a copy the caller already has; 304 if the particles
+          have not changed since.
+        example: '"51be0f9a2c7d4e18"'
+        explode: false
+        in: header
+        name: If-None-Match
+        required: false
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Particles'
+            application/vnd.apache.arrow.stream:
+              schema:
+                format: binary
+                type: string
+          description: The particles.
+          headers:
+            ETag:
+              description: "The particles' version, quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "304":
+          description: "Not modified: If-None-Match names the particles' current version."
+          headers:
+            ETag:
+              description: "The particles' version, quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: an id in the path is not valid\
+            \ (code invalid-id); timeIndex is missing (code required); timeIndex is\
+            \ not a whole number, species is empty, or a parameter is sent more than\
+            \ once (code invalid-value); timeIndex is not an index into the dataset's\
+            \ times (code out-of-range); the results are not spatial (code not-spatial);\
+            \ the results saved no particle positions (code no-particles)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, or no such job index. Problem no-results: the simulation has\
+            \ no results for this job."
+        "406":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: neither JSON nor the Arrow stream is\
+            \ acceptable."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-large: the JSON form would have more values than\
+            \ its limit (ask for application/vnd.apache.arrow.stream, or for one species),\
+            \ or the set more particles than one response may carry (export the results\
+            \ instead)."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error, such as a\
+            \ particle file that cannot be read."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      - {}
+      summary: Get the particle positions at one saved time
+      tags:
+      - Simulation data
+      x-accepts: application/json
   /api/v2/field-data/{fieldDataId}/referencing-documents:
     get:
       description: "Returns the saved BioModel and MathModel versions that use this\
@@ -9649,6 +9849,81 @@ components:
           format: double
           type: number
       type: object
+    ParticleSpecies:
+      description: "The particles of one species: each position is [x, y, z] in micrometres\
+        \ (Float64), in the order the results store them."
+      example:
+        name: Ran_cyt
+        count: 165
+        positions:
+        - - null
+          - null
+        - - null
+          - null
+      properties:
+        name:
+          description: The species' name.
+          example: Ran_cyt
+          type: string
+        count:
+          description: "The number of particles: the length of positions."
+          example: 165
+          format: int32
+          type: integer
+        positions:
+          description: "The positions, [[x, y, z], …] (each a Float64: a number, or\
+            \ \"NaN\", \"Infinity\", \"-Infinity\")."
+          items:
+            items:
+              $ref: '#/components/schemas/Float64'
+            type: array
+          type: array
+      required:
+      - count
+      - name
+      - positions
+      type: object
+    Particles:
+      description: "The positions of the particles at one saved time, per species."
+      example:
+        timeIndex: 3
+        species:
+        - name: Ran_cyt
+          count: 165
+          positions:
+          - - null
+            - null
+          - - null
+            - null
+        - name: Ran_cyt
+          count: 165
+          positions:
+          - - null
+            - null
+          - - null
+            - null
+        time: 0.3
+      properties:
+        timeIndex:
+          description: "The saved time, an index into the dataset's times."
+          example: 3
+          format: int32
+          type: integer
+        time:
+          description: "The saved time itself, in seconds."
+          example: 0.3
+          format: double
+          type: number
+        species:
+          description: "The species with particles at that time, by name."
+          items:
+            $ref: '#/components/schemas/ParticleSpecies'
+          type: array
+      required:
+      - species
+      - time
+      - timeIndex
+      type: object
     Preference:
       description: "One preference of the signed-in user: an opaque key and its value.\
         \ The desktop client decides what keys mean; the server stores them unchanged."
@@ -12181,6 +12456,18 @@ components:
       - subdomainHandle
       - volume
       type: object
+    Float64:
+      anyOf:
+      - format: double
+        type: number
+      - enum:
+        - NaN
+        - Infinity
+        - -Infinity
+        type: string
+      description: "A double (style guide §2.3): a finite value is a JSON number;\
+        \ NaN and the infinities are the strings \"NaN\", \"Infinity\" and \"-Infinity\"\
+        ."
     Float64OrNull:
       anyOf:
       - format: double
