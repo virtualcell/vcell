@@ -119,6 +119,10 @@ final class AreaSwitchSupport {
                 .body("checks.find { it.name == 'database' }.data.kind", equalTo("postgres"))
                 .body("checks.find { it.name == 'simulation-storage' }.status", equalTo("UP"))
                 .body("checks.find { it.name == 'simulation-storage' }.data.served", equalTo(dataServed));
+        // the readiness probe's group: the database alone, whatever areas the pod serves
+        given().get("/q/health/group/database").then().statusCode(200)
+                .body("status", equalTo("UP"))
+                .body("checks.name", equalTo(List.of("database")));
         given().get("/q/health/live").then().statusCode(200)
                 .body("status", equalTo("UP"))
                 .body("checks", equalTo(List.of()));
