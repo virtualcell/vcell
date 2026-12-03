@@ -82,9 +82,9 @@ public class WelcomePanel extends JPanel {
 	private final JButton logOutButton = new JButton("Log Out"); // signed in
 	private final HelpButton accountHelp = new HelpButton("WelcomeAccountHelp", "signing in"); // beside who is signed in
 	private final JPanel statusRow = new JPanel(new FlowLayout(FlowLayout.TRAILING, 0, 0)); // who is signed in
-	private final JCheckBox keepOpen = new JCheckBox("Keep this window open after opening a model");
-	private final JCheckBox workOffline = new JCheckBox("Work offline");
-	private final JCheckBox oneLine = new JCheckBox("Show each model on one line");
+	private final JCheckBox keepOpen = new JCheckBox("Keep Open");
+	private final JCheckBox workOffline = new JCheckBox("Work Offline");
+	private final JCheckBox oneLine = new JCheckBox("Compact Mode");
 	private DocumentManager documentManager = null;
 	private int state = ConnectionStatus.NOT_CONNECTED;
 	private boolean loggedOut = true; // not connected, or a connection that failed to start
@@ -678,11 +678,9 @@ public class WelcomePanel extends JPanel {
 		this.keepOpen.setSelected(WelcomeWindowManager.isKeptOpen());
 		this.keepOpen.addActionListener(e -> WelcomeWindowManager.setKeptOpen(this.keepOpen.isSelected()));
 		this.workOffline.setName("WelcomeWorkOffline");
-		this.workOffline.setToolTipText("VCell doesn't connect to its servers while this is checked: no public models, and nothing saved or run there");
 		this.workOffline.setSelected(this.manager.isWorkingOfflineChosen());
 		this.workOffline.addActionListener(e -> this.manager.setWorkingOffline(this.workOffline.isSelected()));
 		this.oneLine.setName("WelcomeOneLine");
-		this.oneLine.setToolTipText("Lists each model on one line, cut off where the list ends; point at one to see all of it");
 		this.oneLine.setSelected(WelcomeWindowManager.isOneLine());
 		this.showOnOneLine(this.oneLine.isSelected());
 		this.oneLine.addActionListener(e -> {
@@ -704,15 +702,30 @@ public class WelcomePanel extends JPanel {
 		JPanel checkboxes = new JPanel();
 		checkboxes.setLayout(new BoxLayout(checkboxes, BoxLayout.Y_AXIS));
 		checkboxes.setOpaque(false);
-		this.keepOpen.setAlignmentX(Component.LEFT_ALIGNMENT);
-		this.workOffline.setAlignmentX(Component.LEFT_ALIGNMENT);
-		this.oneLine.setAlignmentX(Component.LEFT_ALIGNMENT);
-		checkboxes.add(this.keepOpen);
-		checkboxes.add(this.oneLine);
-		checkboxes.add(this.workOffline);
+		checkboxes.add(WelcomePanel.withHelp(this.keepOpen, "keeping this window open",
+				"When selected, keeps this Welcome Window open even after loading a model", null));
+		checkboxes.add(WelcomePanel.withHelp(this.oneLine, "compact mode",
+				"When selected, entries in the above model chooser will take up less space", null));
+		checkboxes.add(WelcomePanel.withHelp(this.workOffline, "working offline",
+				"When selected, VCell will not attempt to connect to the VCell Servers.<br><b>WARNING:</b> Some VCell features will not be available in this mode.",
+				HelpIds.LOGIN));
 		footer.add(checkboxes, BorderLayout.NORTH);
 		footer.add(learnRow, BorderLayout.SOUTH);
 		return footer;
+	}
+
+	// a checkbox, and beside it a "?" that explains it (and opens a help page, if given one)
+	private static JComponent withHelp(JCheckBox checkBox, String subject, String explanation, String pageId) {
+		HelpButton help = new HelpButton(checkBox.getName() + "Help", subject);
+		help.setExplanation("<html>" + explanation + "</html>");
+		if (null != pageId) help.setPage(pageId);
+		help.setLeadingGap(4);
+		JPanel row = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
+		row.setOpaque(false);
+		row.add(checkBox);
+		row.add(help);
+		row.setAlignmentX(Component.LEFT_ALIGNMENT);
+		return row;
 	}
 
 	// every list of models, the Tutorials' included, one line or two to a model
