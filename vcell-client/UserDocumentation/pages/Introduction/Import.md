@@ -9,7 +9,12 @@ comprehensive than Level 1 and better supported that Level 3.
 **Note:**
 
 - Presently, models can be imported into the Virtual Cell only as BioModels.
-- Each SBML model is imported as one BioModel with one non-spatial application
+- Each SBML model is imported as one BioModel with one application. A model that uses the SBML
+  spatial package becomes a spatial application (deterministic, stochastic, or a PDE/particle
+  hybrid, as the SBML describes); any other model becomes a non-spatial application.
+- A SED-ML document, or an archive containing one (.sedx, .omex), is imported as one BioModel per
+  model it describes, with the simulations and output functions the SED-ML defines. Models that
+  were exported from one VCell BioModel are merged back into one.
 
 ![](../../images/FileImport.gif)
 
@@ -19,8 +24,12 @@ file or **Cancel** to cancel the operation.
 
 **Unit conversions from SBML**
 
-While importing an SBML model into the Virtual Cell, the units are converted into Virtual Cell
-default units. Note that species in SBML can be represented in terms of substance units or
+An imported SBML model keeps the unit system declared in the SBML file, which becomes the
+BioModel's unit system. There are two exceptions. A spatial stochastic or hybrid model is converted
+to the Virtual Cell default units (micrometers, seconds, micromolar), because its particle
+simulation is only consistent in those units. And when a SED-ML document mixes such a model with
+other SBML models, those are converted to the default units as well, so that they can be merged
+back into one BioModel. Note that species in SBML can be represented in terms of substance units or
 concentration units, whereas Virtual Cell represents species only in terms of concentration. An SBML
 species which is defined in substance units is converted to concentration units in the Virtual Cell
 by dividing the quantity in substance units by the size of the compartment in which the species is

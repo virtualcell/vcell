@@ -44,16 +44,24 @@ where the model has to be saved on your local drive, select the desired export f
 **Exporting to SBML**
 
 SBML export is available only for BioModels. Exporting MathModels to SBML will be provided in future
-versions of VCell. SBML only supports non-spatial, deterministic modeling. Also, since there is no
-formal representation for electrophysiological models in SBML, if the BioModel to be exported is
-electrophysiology based, it is simply not exported and an error message is displayed.
+versions of VCell. Deterministic and stochastic applications can be exported, both non-spatial and
+spatial; a spatial application is written with the SBML spatial package, and a spatial stochastic
+or hybrid application records in a VCell annotation which species are particles.
 
-- **Multiple non-spatial applications**
+These applications cannot be exported, and the reason is reported: rule-based applications
+(reaction rules), SpringSaLaD applications, a membrane with membrane potential enabled, a reaction
+with an electric current, a species whose initial condition is field data, a microscope measurement
+with a point spread function, a lumped reaction in a spatial deterministic application, and a
+spatial application with spatial processes (cell kinematics). Since there is no formal
+representation for electrophysiological models in SBML, a BioModel that is electrophysiology based
+is likewise not exported and an error message is displayed.
+
+- **Multiple applications**
 
   ![](../../images/ExportAppSelect.gif)
 
-  When a VCell BioModel has multiple applications, a list of the non-spatial, deterministic
-  applications is presented. Select the application to export to SBML. If the compartment sizes for
+  When a VCell BioModel has multiple applications, a list of the applications that can be
+  exported is presented. Select the application to export to SBML. If the compartment sizes for
   the selected application are not already set, the user is asked to provide the size for any one
   compartment in the BioModel.
 
