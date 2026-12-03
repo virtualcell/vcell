@@ -47,9 +47,11 @@ import cbit.vcell.solvers.CartesianMesh;
  * variables and stored functions (as {@code info} lists them), their {@code _INSIDE}/{@code _OUTSIDE} values, or the
  * request's other functions. Its function calls must be the parser's built-in math functions or the
  * spatial ones the desktop's output functions use ({@code vcRegionVolume}, {@code vcRegionArea}, {@code normalX},
- * {@code normalY}, {@code vcGrad}). <b>Field-data functions ({@code vcField}, {@code field}) are refused</b>: they read
- * another dataset, a field data set of the results' owner, which only the owner and admins may read (DM-17), and its
- * lookup by name reloads every user's field data identifiers from the database on a miss.
+ * {@code normalY}, {@code vcGrad}). <b>Field-data functions ({@code vcField}, {@code field}) written in the request are
+ * refused</b>, in any of its functions: they would name another dataset, a field data set of the results' owner, which
+ * only the owner and admins may read (DM-17). A function stored with the results that reads field data may be used
+ * (decision A, 2026-12-03): its {@code vcField} enters only through its expansion, so only field data the owner's own
+ * stored functions reference is reachable, read as {@code GET …/field-values} reads that stored function.
  *
  * <p><b>What a request may cost</b> (§4.3 row "#8 body", and P-5's "limits on length, number of arguments and cost"):
  * at most {@value #MAX_FUNCTIONS} functions in a body of at most {@value #MAX_BODY_BYTES} bytes (design §2.6,
@@ -91,7 +93,7 @@ public final class ClientFunctions {
     static final Set<String> ALLOWED_CALLS = Set.of("vcRegionVolume", "vcRegionArea", "normalX", "normalY",
             cbit.vcell.math.GradientFunctionDefinition.FUNCTION_name, MathFunctionDefinitions.FunctionName_grad_old);
 
-    /** The field-data functions, refused with their own message. */
+    /** The field-data functions, refused with their own message when the request writes them. */
     static final Set<String> FIELD_DATA_CALLS = Set.of(cbit.vcell.math.FieldFunctionDefinition.FUNCTION_name,
             MathFunctionDefinitions.FunctionName_field_old);
 
@@ -599,14 +601,9 @@ public final class ClientFunctions {
                         "'" + name + "' cannot be expanded: " + firstLine(ex.getMessage())));
                 return failed(errors);
             }
-            for (FunctionInvocation call : e.getFunctionInvocations(null)) {
-                if (FIELD_DATA_CALLS.contains(call.getFunctionName())) {
-                    errors.add(new FieldError(FUNCTIONS + "[" + index.get(name) + "].expression", EXPRESSION_REJECTED,
-                            "'" + name + "' uses a function of the results that reads field data (" + call.getFunctionName()
-                                    + "), which a query's functions cannot use."));
-                    return failed(errors);
-                }
-            }
+            // a field data call here came from a function stored with the results (decision A, 2026-12-03): the body's
+            // own calls were refused by parse. Storage resolves it as for that stored function (#7): the owner's field
+            // data, looked up by the results' owner; the read reserves its array and the work limit counts its read
             int io = 0;
             for (String symbol : e.getSymbols() == null ? new String[0] : e.getSymbols()) {
                 String base = baseOfInsideOutside(symbol);
