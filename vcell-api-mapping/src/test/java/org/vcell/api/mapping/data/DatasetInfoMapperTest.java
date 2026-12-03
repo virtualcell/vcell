@@ -109,6 +109,22 @@ public class DatasetInfoMapperTest {
         assertTrue(DatasetInfoMapper.particleDataExists(info));
     }
 
+    /**
+     * Field-values step 7's review: {@code X_INSIDE}/{@code X_OUTSIDE} entries a binding added to the dataset's shared
+     * identifier list are not variables of the results and are not listed; a name with the suffix whose base the
+     * results do not have is an ordinary variable (the negative control: the filter is not by suffix alone).
+     */
+    @Test
+    public void besideMembraneNamesOfListedVariablesAreNotVariables() {
+        DataIdentifier[] ids = {
+                new DataIdentifier("C_cyt", VariableType.VOLUME, new Domain("cyt"), false, "C_cyt"),
+                new DataIdentifier("C_cyt_INSIDE", VariableType.VOLUME, new Domain("cyt"), false, "C_cyt_INSIDE"),
+                new DataIdentifier("C_cyt_OUTSIDE", VariableType.VOLUME, new Domain("cyt"), false, "C_cyt_OUTSIDE"),
+                new DataIdentifier("Lone_INSIDE", VariableType.VOLUME, new Domain("cyt"), false, "Lone_INSIDE")};
+        List<String> names = DatasetInfoMapper.variablesToDto(ids, null).stream().map(DatasetVariable::name).toList();
+        assertEquals(List.of("C_cyt", "Lone_INSIDE"), names);
+    }
+
     @Test
     public void everyVariableTypeRoundTrips() {
         for (Object[] row : TYPES) {

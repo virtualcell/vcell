@@ -20,7 +20,8 @@ import org.vcell.api.dto.Float64;
  * The spec's reusable {@code Float64} schema (docs/api-style-guide.md §2.3 rule 2): a finite double is a JSON number,
  * NaN and ±Infinity are the strings {@code "NaN"}, {@code "Infinity"}, {@code "-Infinity"}; and {@code Float64OrNull},
  * the same or {@code null} where a value is missing (rule 1). Every DTO component marked {@link Float64} refers to one
- * of them, by its {@linkplain Float64#nullable nullable}: a {@code List<Double>}'s items, or the property itself.
+ * of them, by its {@linkplain Float64#nullable nullable}: the items of a {@code List<Double>} (or of the inner lists of a
+ * {@code List<List<Double>>}), or the property itself.
  *
  * <p><b>Why a second schema</b> and not {@code {allOf: [$ref Float64], nullable: true}} (the client spike's form,
  * tools/api-spikes): OpenAPI 3.0.3 says {@code nullable} adds {@code null} only to a {@code type} given in the same
@@ -68,7 +69,12 @@ public class Float64SchemaFilter implements OASFilter {
             Schema value = reference(nullable);
             Schema current = schema.getProperties().get(property);
             if (current.getType() == Schema.SchemaType.ARRAY) {
-                current.setItems(value);
+                // the innermost items: a List<Double>'s, or a List<List<Double>>'s (particle positions)
+                Schema list = current;
+                while (list.getItems() != null && list.getItems().getType() == Schema.SchemaType.ARRAY) {
+                    list = list.getItems();
+                }
+                list.setItems(value);
             } else {
                 value.setDescription(current.getDescription());
                 schema.getProperties().put(property, value);

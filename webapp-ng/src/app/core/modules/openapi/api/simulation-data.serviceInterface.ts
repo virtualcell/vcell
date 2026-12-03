@@ -15,9 +15,11 @@ import { Observable }                                        from 'rxjs';
 
 import { DatasetInfo } from '../model/models';
 import { FieldValues } from '../model/models';
+import { FieldValuesQuery } from '../model/models';
 import { Mesh } from '../model/models';
 import { MeshMembraneElements } from '../model/models';
 import { MeshVolumeElements } from '../model/models';
+import { Particles } from '../model/models';
 import { Problem } from '../model/models';
 
 
@@ -80,5 +82,25 @@ export interface SimulationDataServiceInterface {
      * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the table has not changed since.
      */
     getMeshVolumeElements(simulationId: string, jobIndex: string, meshId: string, ifNoneMatch?: string, extraHttpRequestParams?: any): Observable<MeshVolumeElements>;
+
+    /**
+     * Get the particle positions at one saved time
+     * Returns the positions of the particles at one saved time of a job\&#39;s spatial stochastic results (Smoldyn; the dataset\&#39;s info.outputs.particles is true), per species: species sorted by name, each one\&#39;s positions [x, y, z] in micrometres in the order the results store them; or, with species, only that species (no species at all when it has no particles at that time). As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one row per particle in the same order, columns \&#39;species\&#39; (dictionary-encoded string), \&#39;x\&#39;, \&#39;y\&#39;, \&#39;z\&#39; (float64); the schema metadata carries vcell.timeIndex, vcell.time, vcell.species when asked for, and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values, 3 a particle (413 above it). Results without particle positions have none here (400). Readable by whoever can read the dataset\&#39;s info. The ETag depends on that time\&#39;s particle file, the species and the representation; send it back in If-None-Match to get 304 while they have not changed. Saving later times does not change it.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param timeIndex The saved time: an index into the dataset\&#39;s info.times, from 0.
+     * @param species Only the particles of this species, as the results name it; omit it for every species.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the particles have not changed since.
+     */
+    getParticles(simulationId: string, jobIndex: string, timeIndex: number, species?: string, ifNoneMatch?: string, extraHttpRequestParams?: any): Observable<Particles>;
+
+    /**
+     * Get the values of one variable at one saved time, with functions of the caller\&#39;s own
+     * Returns what getFieldValues returns, for a variable that may also be one of the functions the body defines: expressions of the dataset\&#39;s variables, its stored functions, t, x, y, z and each other, in VCell\&#39;s infix syntax, evaluated on the server as the desktop\&#39;s own output functions are. Each function may give the compartment or membrane it is defined on (values outside it are missing) and its kind (one value per volume element, membrane element, volume region or membrane region; inferred from its variables when absent). At most 50 functions in a body of at most 64 KB; an expression calls only the built-in math functions and vcRegionVolume, vcRegionArea, normalX, normalY and vcGrad (field data functions are refused); each, with the functions it uses substituted, has at most 10,000 operations 250 levels deep, and its evaluation over the field\&#39;s values is limited in work. Readable by whoever can read the dataset\&#39;s info. A POST is not cached: the response carries the valuesVersion but no ETag, and conditional headers are ignored.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param fieldValuesQuery 
+     */
+    queryFieldValues(simulationId: string, jobIndex: string, fieldValuesQuery: FieldValuesQuery, extraHttpRequestParams?: any): Observable<FieldValues>;
 
 }

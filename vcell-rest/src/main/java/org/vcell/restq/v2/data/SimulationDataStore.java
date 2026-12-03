@@ -158,6 +158,13 @@ public class SimulationDataStore {
     @ConfigProperty(name = "vcell.api.data.field-cache-bytes", defaultValue = "67108864")
     long fieldCacheBytes;
 
+    /**
+     * The most work, operations × values, the client's functions of one {@code field-values/query} may take to evaluate
+     * (build step 7; {@link FieldReader#DEFAULT_FUNCTION_MAX_WORK}).
+     */
+    @ConfigProperty(name = "vcell.api.data.function-max-work", defaultValue = "500000000")
+    long functionMaxWork;
+
     /** The longest a field response holds its memory reservation (design §4.3). */
     @ConfigProperty(name = "vcell.api.data.write-timeout", defaultValue = "5m")
     Duration writeTimeout;
@@ -186,6 +193,7 @@ public class SimulationDataStore {
     private volatile StorageReadiness readiness;
     private volatile FieldReader fieldReader;
     private volatile MeshReader meshReader;
+    private volatile ParticleReader particleReader;
     private volatile boolean metricsRegistered;
     /**
      * {@code vcell.primarySimdatadir.internal}, read when first needed from MicroProfile Config (the environment,
@@ -356,10 +364,40 @@ public class SimulationDataStore {
         return fieldReader().read(dataset, variable, timeIndex, subdomain, form);
     }
 
+    /**
+     * The values of a {@code POST …/field-values/query} (field-values design §2.1 #8, build step 7): {@link #fieldValues}
+     * for the query's variable, which may be one of its own functions ({@link FieldReader#query}).
+     *
+     * @throws ProblemException as {@link #fieldValues}; {@code validation-failed} also for the query's functions
+     */
+    public FieldRead fieldValuesQuery(ResolvedDataset dataset, org.vcell.api.dto.data.FieldValuesQuery query,
+                                      BulkRepresentations.Form form) throws DataAccessException {
+        return fieldReader().query(dataset, query, form);
+    }
+
     /** The {@code valuesVersion} {@link #fieldValues} would answer, from {@code stat}s only (a conditional request). */
     public String fieldValuesVersion(ResolvedDataset dataset, String variable, int timeIndex, String subdomain,
                                      BulkRepresentations.Form form) throws DataAccessException {
         return fieldReader().valuesVersion(dataset, variable, timeIndex, subdomain, form);
+    }
+
+    /**
+     * The particle positions at {@code timeIndex} (all species, or {@code species}) for a response in {@code form}
+     * (field-values design §2.1 #9, step 8), holding the response's memory reservation, which the response releases
+     * ({@link ParticleRead}).
+     *
+     * @throws ProblemException {@code validation-failed}, {@code too-large}, {@code no-results}, or {@code 503} with
+     *                          {@code Retry-After} (storage busy or slow, or no memory reservation free)
+     */
+    public ParticleRead particles(ResolvedDataset dataset, int timeIndex, String species, BulkRepresentations.Form form)
+            throws DataAccessException {
+        return particleReader().read(dataset, timeIndex, species, form);
+    }
+
+    /** The {@code ETag} {@link #particles} would answer, after the checks that they are served, from {@code stat}s. */
+    public String particlesVersion(ResolvedDataset dataset, int timeIndex, String species, BulkRepresentations.Form form)
+            throws DataAccessException {
+        return particleReader().version(dataset, timeIndex, species, form);
     }
 
     /**
@@ -509,7 +547,8 @@ public class SimulationDataStore {
                     fieldReader = newFieldReader(inflightBytes, fieldCacheBytes, fieldMaxValues, jsonMaxValues,
                             ArrowStream.DEFAULT_BATCH_VALUES);
                     lg.info("data area: field reads with {} bytes in flight, a {} byte field cache, at most {} values a field, "
-                            + "write deadline {} s", inflightBytes, fieldCacheBytes, fieldMaxValues, writeTimeout.toSeconds());
+                            + "write deadline {} s, client functions at most {} operations x values", inflightBytes,
+                            fieldCacheBytes, fieldMaxValues, writeTimeout.toSeconds(), functionMaxWork);
                 }
                 r = fieldReader;
             }
@@ -518,9 +557,14 @@ public class SimulationDataStore {
     }
 
     private FieldReader newFieldReader(long inflight, long cacheBytes, long maxValues, long jsonMax, int batchValues) {
+        return newFieldReader(inflight, cacheBytes, maxValues, jsonMax, batchValues, functionMaxWork);
+    }
+
+    private FieldReader newFieldReader(long inflight, long cacheBytes, long maxValues, long jsonMax, int batchValues,
+                                       long maxWork) {
         return new FieldReader(this::storage, this::workers,
                 new ByteReservations(inflight, writeTimeout, unwrittenTimeout, FIELD_RETRY_AFTER_SECONDS),
-                dataset -> infoOnWorker(storage(), dataset), maxValues, jsonMax, cacheBytes, batchValues);
+                dataset -> infoOnWorker(storage(), dataset), maxValues, jsonMax, cacheBytes, batchValues, maxWork);
     }
 
     /**
@@ -537,6 +581,25 @@ public class SimulationDataStore {
                             ArrowStream.DEFAULT_BATCH_VALUES);
                 }
                 r = meshReader;
+            }
+        }
+        return r;
+    }
+
+    /**
+     * The particle reader: the same storage, workers and {@code DatasetInfo} reads as fields, the field reader's memory
+     * reservations, and {@code field-max-values} and {@code json-max-values} as its limits (§4.3).
+     */
+    private ParticleReader particleReader() {
+        ParticleReader r = particleReader;
+        if (r == null) {
+            synchronized (this) {
+                if (particleReader == null) {
+                    particleReader = new ParticleReader(this::storage, this::workers, () -> fieldReader().reservations(),
+                            dataset -> infoOnWorker(storage(), dataset), fieldMaxValues, jsonMaxValues,
+                            ArrowStream.DEFAULT_BATCH_VALUES);
+                }
+                r = particleReader;
             }
         }
         return r;
@@ -698,8 +761,15 @@ public class SimulationDataStore {
     /** {@link #setFieldLimitsForTesting(Long, Long, Long, Integer)} with a JSON cap of its own ({@code json-max-values}). */
     public FieldReader setFieldLimitsForTesting(Long inflight, Long cacheBytes, Long maxValues, long jsonMax,
                                                 Integer batchValues) {
+        return setFieldLimitsForTesting(inflight, cacheBytes, maxValues, jsonMax, batchValues, functionMaxWork);
+    }
+
+    /** {@link #setFieldLimitsForTesting(Long, Long, Long, long, Integer)} with a {@code function-max-work} of its own. */
+    public FieldReader setFieldLimitsForTesting(Long inflight, Long cacheBytes, Long maxValues, long jsonMax,
+                                                Integer batchValues, long maxWork) {
         synchronized (this) {
-            fieldReader = inflight == null ? null : newFieldReader(inflight, cacheBytes, maxValues, jsonMax, batchValues);
+            fieldReader = inflight == null ? null
+                    : newFieldReader(inflight, cacheBytes, maxValues, jsonMax, batchValues, maxWork);
             return fieldReader;
         }
     }
@@ -712,6 +782,18 @@ public class SimulationDataStore {
         synchronized (this) {
             meshReader = maxRows == null ? null : new MeshReader(this::storage, this::workers,
                     () -> fieldReader().reservations(), dataset -> infoOnWorker(storage(), dataset), maxRows,
+                    jsonMaxValues, batchRows);
+        }
+    }
+
+    /**
+     * Replaces the particle reader with one of these limits (null {@code maxParticles}: the configured ones, built on
+     * next use); it shares the field reader's reservations.
+     */
+    public void setParticleLimitsForTesting(Long maxParticles, Long jsonMaxValues, Integer batchRows) {
+        synchronized (this) {
+            particleReader = maxParticles == null ? null : new ParticleReader(this::storage, this::workers,
+                    () -> fieldReader().reservations(), dataset -> infoOnWorker(storage(), dataset), maxParticles,
                     jsonMaxValues, batchRows);
         }
     }

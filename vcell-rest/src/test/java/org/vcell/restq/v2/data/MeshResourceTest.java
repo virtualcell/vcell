@@ -306,6 +306,50 @@ public class MeshResourceTest {
             }
             return real.readField(fixtureId, variable, time, function);
         }
+
+        @Override
+        public double[] readField(VCSimulationDataIdentifier id, String variable, double time,
+                                  cbit.vcell.solver.AnnotatedFunction[] clientFunctions) throws DataAccessException {
+            touched.incrementAndGet();
+            fieldReads.incrementAndGet();
+            if (refuseFieldReads) {
+                throw new AssertionError("the field's block was read: " + variable + " at " + time);
+            }
+            return real.readField(fixtureId, variable, time, clientFunctions);
+        }
+
+        /** Particle files read (particles, step 8). */
+        final AtomicInteger particleReads = new AtomicInteger();
+        /** When set, {@link #readParticles} waits for it (a slow storage read), uninterruptibly. */
+        volatile CountDownLatch particleGate;
+        /** Signalled when {@link #readParticles} starts waiting on {@link #particleGate}. */
+        final CountDownLatch particleWaiting = new CountDownLatch(1);
+
+        @Override
+        public ParticleFile particleFile(VCSimulationDataIdentifier id, double time) throws DataAccessException {
+            touched.incrementAndGet();
+            return real.particleFile(fixtureId, time);
+        }
+
+        @Override
+        public void readParticles(VCSimulationDataIdentifier id, double time,
+                                  cbit.vcell.simdata.ParticleDataBlock.ParticleSink sink) throws DataAccessException {
+            touched.incrementAndGet();
+            particleReads.incrementAndGet();
+            CountDownLatch gate = particleGate;
+            if (gate != null) {
+                particleWaiting.countDown();
+                while (true) {
+                    try {
+                        gate.await();
+                        break;
+                    } catch (InterruptedException ignored) {
+                        // as a hard mount
+                    }
+                }
+            }
+            real.readParticles(fixtureId, time, sink);
+        }
     }
 
     // ------------------------------------------------------------------ callers and documents

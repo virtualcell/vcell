@@ -3,6 +3,7 @@ package org.vcell.restq.v2.data;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Map;
@@ -198,6 +199,74 @@ public class DatasetInfoAnonymousOffTest {
                 .get(FieldValuesResourceTest.fieldValues(publicSim, 0, "C_cyt", "0", null));
         DatasetInfoResourceTest.assertProblem(linked, 400, ProblemType.VALIDATION_FAILED);
         linked.then().body("errors[0].code", equalTo(FieldValuesMapper.NOT_SPATIAL));
+    }
+
+    /** The particles endpoint (field-values design step 8) follows the same switch, before validation or storage. */
+    @Test
+    public void theParticlesEndpointIs401ForAnAnonymousCaller() throws Exception {
+        for (String path : List.of(ParticlesResourceTest.particles(publicSim, 0, "0", null),
+                ParticlesResourceTest.particles(publicSim, 0, null, null),
+                ParticlesResourceTest.particles("abc", 0, "0", null))) {
+            Response response = spec().get(path);
+            DatasetInfoResourceTest.assertProblem(response, 401, ProblemType.NOT_AUTHENTICATED);
+            response.then().header("WWW-Authenticate", equalTo("Bearer"));
+            Response unlinked = spec().auth().oauth2(keycloakClient.getAccessToken(TestOIDCUsers.bob.name())).get(path);
+            DatasetInfoResourceTest.assertProblem(unlinked, 401, ProblemType.NOT_AUTHENTICATED);
+        }
+        assertEquals(0, storage.touched.get(), "refused before storage");
+        // a linked user gets past the switch (this dataset is not spatial)
+        TestEndpointUtils.mapApiClientToNagios(TestEndpointUtils.createAuthenticatedAPIClient(keycloakClient, testPort, TestOIDCUsers.bob));
+        Response linked = spec().auth().oauth2(keycloakClient.getAccessToken(TestOIDCUsers.bob.name()))
+                .get(ParticlesResourceTest.particles(publicSim, 0, "0", null));
+        DatasetInfoResourceTest.assertProblem(linked, 400, ProblemType.VALIDATION_FAILED);
+        linked.then().body("errors[0].code", equalTo(FieldValuesMapper.NOT_SPATIAL));
+    }
+
+    /**
+     * The query endpoint (field-values design step 7) follows the same switch, before its body is validated or storage
+     * read: a POST is held to the same read access as the GET.
+     */
+    @Test
+    public void theFieldValuesQueryIs401ForAnAnonymousCaller() throws Exception {
+        String path = FieldValuesQueryResourceTest.query(publicSim, 0);
+        for (String body : List.of("{\"variable\":\"f\",\"timeIndex\":0,\"functions\":[{\"name\":\"f\",\"expression\":\"C_cyt*2\"}]}",
+                "{\"variable\":\"\",\"functions\":[{\"name\":\"f\",\"expression\":\"C_cyt +\"}]}")) {
+            Response response = spec().contentType("application/json").body(body).post(path);
+            DatasetInfoResourceTest.assertProblem(response, 401, ProblemType.NOT_AUTHENTICATED);
+            response.then().header("WWW-Authenticate", equalTo("Bearer"));
+            Response unlinked = spec().auth().oauth2(keycloakClient.getAccessToken(TestOIDCUsers.bob.name()))
+                    .contentType("application/json").body(body).post(path);
+            DatasetInfoResourceTest.assertProblem(unlinked, 401, ProblemType.NOT_AUTHENTICATED);
+        }
+        assertEquals(0, storage.touched.get(), "refused before storage");
+        // a linked user gets past the switch (this dataset is not spatial)
+        TestEndpointUtils.mapApiClientToNagios(TestEndpointUtils.createAuthenticatedAPIClient(keycloakClient, testPort, TestOIDCUsers.bob));
+        Response linked = spec().auth().oauth2(keycloakClient.getAccessToken(TestOIDCUsers.bob.name()))
+                .contentType("application/json")
+                .body("{\"variable\":\"f\",\"timeIndex\":0,\"functions\":[{\"name\":\"f\",\"expression\":\"C_cyt*2\"}]}")
+                .post(path);
+        DatasetInfoResourceTest.assertProblem(linked, 400, ProblemType.VALIDATION_FAILED);
+        linked.then().body("errors[0].code", equalTo(FieldValuesMapper.NOT_SPATIAL));
+    }
+
+    /**
+     * Step 7's review: a caller without a token is refused before the query's body is read. Over a raw socket, the
+     * headers alone with a length and no body: answered 401 at once; without the pre-read check the server would wait
+     * for the body and the read would time out (the negative control this test is).
+     */
+    @Test
+    public void theFieldValuesQueryIs401BeforeItsBodyIsRead() throws Exception {
+        try (java.net.Socket socket = new java.net.Socket("localhost", testPort)) {
+            socket.setSoTimeout(3_000);
+            socket.getOutputStream().write(("POST " + FieldValuesQueryResourceTest.query(publicSim, 0) + " HTTP/1.1\r\n"
+                    + "Host: localhost\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n")
+                    .getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            socket.getOutputStream().flush();
+            String status = new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream(),
+                    java.nio.charset.StandardCharsets.US_ASCII)).readLine();
+            assertTrue(status != null && status.startsWith("HTTP/1.1 401"), String.valueOf(status));
+        }
+        assertEquals(0, storage.touched.get(), "refused before storage");
     }
 
     @Test

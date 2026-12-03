@@ -81,6 +81,79 @@ public interface DatasetStorage {
         throw new UnsupportedOperationException(getClass().getSimpleName() + " has no fields");
     }
 
+    /**
+     * The values of the client's own function {@code variable} at {@code time} (field-values design §2.1 #8, build
+     * step 7): as {@link #readField} reads a stored function, but evaluated beside the request's functions
+     * ({@code clientFunctions}, the desktop's {@code OutputContext}), as RPC {@code getSimDataBlock} evaluates them.
+     *
+     * @param clientFunctions the request's functions, each after those it uses; empty for none
+     * @throws ClientFunctionException storage could not evaluate the function (a symbol it cannot bind, such as a
+     *                                 region size the results do not store)
+     */
+    default double[] readField(VCSimulationDataIdentifier id, String variable, double time,
+                               AnnotatedFunction[] clientFunctions) throws DataAccessException {
+        if (clientFunctions == null || clientFunctions.length == 0) {
+            return readField(id, variable, time, true);
+        }
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " evaluates no client functions");
+    }
+
+    /**
+     * A client's function (field-values design §2.1 #8) that storage could not evaluate: an expression error, not a
+     * storage failure, so the request is answered {@code 400 validation-failed} ({@code expression-rejected}), not
+     * {@code 500}.
+     */
+    final class ClientFunctionException extends DataAccessException {
+        public ClientFunctionException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    // ------------------------------------------------------------------ particles (field-values design §2.1 #9, step 8)
+
+    /**
+     * The particle (Smoldyn output) file of one saved time, from {@code stat}s only: the storage part of its version
+     * (its name, length and modification time) and its length.
+     *
+     * @throws DataAccessException the results have no particle file for exactly this time
+     */
+    default ParticleFile particleFile(VCSimulationDataIdentifier id, double time) throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no particles");
+    }
+
+    /**
+     * Reads the particles of {@code time} into {@code sink}, one at a time in the file's order, as RPC
+     * {@code getParticleDataBlock} reads them ({@code ParticleDataBlock.readParticles}), without holding the file. What
+     * the sink throws propagates.
+     *
+     * @throws DataAccessException the results have no particle file for this time, or it is not a particle file
+     */
+    default void readParticles(VCSimulationDataIdentifier id, double time, cbit.vcell.simdata.ParticleDataBlock.ParticleSink sink)
+            throws DataAccessException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " has no particles");
+    }
+
+    /** {@link #particleFile}'s answer (a class, not a record: no records in v2 code outside the DTOs). */
+    final class ParticleFile {
+        private final String fingerprint;
+        private final long length;
+
+        public ParticleFile(String fingerprint, long length) {
+            this.fingerprint = fingerprint;
+            this.length = length;
+        }
+
+        /** The file's name, length and modification time. */
+        public String fingerprint() {
+            return fingerprint;
+        }
+
+        /** The file's length in bytes. */
+        public long length() {
+            return length;
+        }
+    }
+
     /** What {@link #read} found, in domain types; mapped to the wire by {@code DatasetInfoMapper}. */
     final class StoredMetadata {
         final ResultsFormat format;

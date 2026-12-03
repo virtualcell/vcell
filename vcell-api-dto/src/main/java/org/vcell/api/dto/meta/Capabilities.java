@@ -95,6 +95,12 @@ public record Capabilities(
      */
     public static final String FEATURE_DATA_FIELD_VALUES = "data.field-values";
 
+    /**
+     * {@code GET …/jobs/{jobIndex}/particles}: the particle positions of one saved time of spatial stochastic results
+     * (area {@code data}; docs/api-v2-field-values-mesh-design.md §2.1 #9, FM-17, §9 step 8).
+     */
+    public static final String FEATURE_DATA_PARTICLES = "data.particles";
+
     /** True if this server serves the given area. */
     public boolean servesArea(String area) {
         return areas != null && areas.contains(area);

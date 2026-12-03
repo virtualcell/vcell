@@ -344,10 +344,16 @@ public class FieldValuesMapperTest {
     public void theQueryCarriesTheDesktopsFunctions() throws Exception {
         OutputContext context = new OutputContext(new AnnotatedFunction[]{
                 new AnnotatedFunction("total", new Expression("C_cyt + 2.0*t"), null, null, VariableType.VOLUME,
+                        AnnotatedFunction.FunctionCategory.OUTPUTFUNCTION),
+                // with its domain and type, which the server evaluates it by (build step 7)
+                new AnnotatedFunction("flux", new Expression("C_cyt_INSIDE - C_ec_OUTSIDE"),
+                        new cbit.vcell.math.Variable.Domain("pm"), null, VariableType.MEMBRANE,
                         AnnotatedFunction.FunctionCategory.OUTPUTFUNCTION)});
         FieldValuesQuery q = MeshMapperTest.viaJson(FieldValuesMapper.queryOf("total", 3, null, context),
                 FieldValuesQuery.class);
-        assertEquals(new FieldValuesQuery("total", 3, null, List.of(new FunctionDefinition("total", "(C_cyt + (2.0 * t))"))), q);
+        assertEquals(new FieldValuesQuery("total", 3, null, List.of(
+                new FunctionDefinition("total", "(C_cyt + (2.0 * t))", null, VariableKind.VOLUME),
+                new FunctionDefinition("flux", "(C_cyt_INSIDE - C_ec_OUTSIDE)", "pm", VariableKind.MEMBRANE))), q);
         assertEquals(List.of(), FieldValuesMapper.queryOf("C_cyt", 0, "cyt", null).functions());
     }
 

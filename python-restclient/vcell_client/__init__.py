@@ -107,7 +107,9 @@ from vcell_client.models.field_data_saved_results import FieldDataSavedResults
 from vcell_client.models.field_data_shape import FieldDataShape
 from vcell_client.models.field_error import FieldError
 from vcell_client.models.field_values import FieldValues
+from vcell_client.models.field_values_query import FieldValuesQuery
 from vcell_client.models.function_category import FunctionCategory
+from vcell_client.models.function_definition import FunctionDefinition
 from vcell_client.models.function_origin import FunctionOrigin
 from vcell_client.models.geometry_mode import GeometryMode
 from vcell_client.models.geometry_spec_dto import GeometrySpecDTO
@@ -141,6 +143,8 @@ from vcell_client.models.opt_result_set import OptResultSet
 from vcell_client.models.optimization_job_status import OptimizationJobStatus
 from vcell_client.models.origin import Origin
 from vcell_client.models.parameter_description import ParameterDescription
+from vcell_client.models.particle_species import ParticleSpecies
+from vcell_client.models.particles import Particles
 from vcell_client.models.preference import Preference
 from vcell_client.models.preferences import Preferences
 from vcell_client.models.preview_rep import PreviewRep

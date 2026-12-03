@@ -563,7 +563,9 @@ public final class FieldValuesMapper {
     }
 
     /**
-     * Domain to wire: the query for one variable at one time with the desktop's own functions (FM-10).
+     * Domain to wire: the query for one variable at one time with the desktop's own functions (FM-10), each with its
+     * domain and its function type as the kind, so the server evaluates it as RPC does (build step 7). A type without
+     * field values here (none the desktop gives a spatial result's output functions) is left for the server to infer.
      *
      * @param context the desktop's output functions; null for none
      */
@@ -571,7 +573,10 @@ public final class FieldValuesMapper {
         List<FunctionDefinition> functions = new ArrayList<>();
         if (context != null && context.getOutputFunctions() != null) {
             for (AnnotatedFunction f : context.getOutputFunctions()) {
-                functions.add(new FunctionDefinition(f.getName(), f.getExpression().infix()));
+                VariableKind kind = f.getFunctionType() == null ? null : DatasetVariableMapper.kindOf(f.getFunctionType());
+                functions.add(new FunctionDefinition(f.getName(), f.getExpression().infix(),
+                        f.getDomain() == null ? null : f.getDomain().getName(),
+                        kind != null && FIELD_KINDS.contains(kind) ? kind : null));
             }
         }
         return new FieldValuesQuery(variable, timeIndex, subdomain, List.copyOf(functions));
