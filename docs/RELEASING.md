@@ -365,6 +365,26 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
 11. **Built: anonymous-access steps 3–6** ([`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md)
     §7; decision E, 2026-12-03), so no released master-line desktop uses the guest token or RPC.
 12. **The 8.1 cutover** below ("Moving prod to the master line").
+13. **Built: field values steps 7–10 and D-20** (lead architect, 2026-12-03). The desktop's data viewers read over
+    `/api/v2` (field values step 9, with dataset-metadata step 7; field data in step 10), and the D-20 limits exist, so
+    prod can set `VCELL_API_DATA_ANONYMOUS=true` and desktops that are not signed in keep viewing public results as 8.1
+    guests do today.
+
+**Decided for the first master-line release (lead architect, 2026-12-03):**
+
+- **Window:** early to mid January; the date is fixed once item 13 is in sight, and the 8.1 notice (email, broadcast,
+  alert page) starts three weeks before it.
+- **Items 4–5 need no prod access:** dev and prod share one Oracle database, and dev's sched already writes the event
+  log to it. Item 4 is one read-only count of prod's job status changes per minute in `vc_simulationjob` (prod's
+  server ID), run as `vcell_dev`; item 5 is read from dev sched's slow or lost event-insert log lines, with the caveat
+  that prod's nodes reach the database from a different network zone.
+- **The refusal window is accepted:** the 8.1 refusal goes on with the rollout and the installers are published after
+  it is verified, so 8.1 users are refused for those minutes; the cutover is done at a quiet time, and the alert page
+  says when the new version will be available.
+- **`VCELL_CLIENT_MINIMUM_VERSION` stays unset** for the first master-line release: no master-line desktop exists on
+  prod yet, and 8.1 desktops are handled by the refusal switch.
+- **vcell-fluxcd #75's content is approved**; it merges only at the cutover, with the image bump. It also carries
+  vcell-fluxcd #52 (`/api/v0/` on its own Ingress, with the crawler refusal), folded in on 2026-12-03.
 
 ## Moving prod to the master line: retiring 8.1 desktops
 
