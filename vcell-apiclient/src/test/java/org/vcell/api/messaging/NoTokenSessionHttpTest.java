@@ -34,7 +34,8 @@ import cbit.vcell.solver.VCSimulationIdentifier;
  * §4.2, §7 step 4): it browses, opens, reads run status and polls the announcement with <b>no {@code Authorization} on
  * any request</b>, makes <b>no request to {@code /api/v0}</b> (no legacy token, no RPC, no {@code /events}, no
  * {@code /swversion}: the version check is {@code /api/v2/version}, #2402), and
- * requests no login-only route; result viewing, which has no anonymous v2 read in the desktop yet, is refused locally.
+ * requests no login-only route; results are read over {@code /api/v2/data} anonymously (field values step 9), and a
+ * results call with no v2 endpoint yet (D19) is refused locally.
  * The control runs the same script signed in: it sends {@code Authorization}, and is allowed the login-only routes.
  */
 @Tag("Fast")
@@ -125,9 +126,19 @@ public class NoTokenSessionHttpTest {
             // the stub has no status for it: only the request matters here
         }
         new AnnouncementPoll().poll(simulations.v2Client());
+        VCSimulationDataIdentifier results =
+                new VCSimulationDataIdentifier(new VCSimulationIdentifier(new KeyValue("1001"), new User("owner", new KeyValue("17"))), 0);
+        // results over /api/v2/data (field values step 9, dataset metadata step 7): anonymous where not signed in
         try {
-            connection.getDataSetController().getDataSetTimes(
-                    new VCSimulationDataIdentifier(new VCSimulationIdentifier(new KeyValue("1001"), new User("owner", new KeyValue("17"))), 0));
+            connection.getDataSetController().getDataSetTimes(results);
+        } catch (SignInRequiredException e) {
+            throw new AssertionError("results metadata is read over v2, not refused locally", e);
+        } catch (Exception e) {
+            // the stub has no such dataset (404): only the request matters here
+        }
+        // a results call with no v2 endpoint yet (D19) stays on RPC
+        try {
+            connection.getDataSetController().getDataSetMetadata(results);
         } catch (SignInRequiredException e) {
             throw e;
         } catch (Exception e) {
@@ -146,11 +157,12 @@ public class NoTokenSessionHttpTest {
         assertEquals(null, connection.getUserLoginInfo().getUser(), "no user");
 
         SignInRequiredException results = assertThrows(SignInRequiredException.class, () -> browseOpenStatusResults(connection));
-        assertEquals(SignInRequired.VIEW_RESULTS, results.getMessage(), "results over RPC: refused here, not sent");
+        assertEquals(SignInRequired.VIEW_RESULTS, results.getMessage(), "results over RPC (D19): refused here, not sent");
         assertThrows(SignInRequiredException.class, connection::getMessageEvents, "no v0 /events");
 
         assertEquals(List.of("GET /api/v2/version", "GET /api/v1/vcInfoContainer", "GET /api/v1/bioModel/303256593/vcml_download",
-                "GET /api/v2/simulations/1001/run-status", "GET /api/v2/announcement"), paths());
+                "GET /api/v2/simulations/1001/run-status", "GET /api/v2/announcement",
+                "GET /api/v2/data/simulations/1001/jobs/0/info"), paths(), "results metadata over v2, anonymously");
         for (String[] request : requests) {
             assertEquals("-", request[2], "no Authorization on " + request[0] + " " + request[1]);
             assertTrue(!request[1].startsWith("/api/v0"), "no /api/v0 request at all, /swversion included: " + request[1]);
@@ -175,7 +187,8 @@ public class NoTokenSessionHttpTest {
 
         List<String> paths = paths();
         assertEquals("POST /api/v1/users/bearerToken", paths.get(0), "the legacy token, for v0: login only");
-        assertTrue(paths.contains("POST /api/v0/rpc"), "results over RPC, with the legacy token: " + paths);
+        assertTrue(paths.contains("GET /api/v2/data/simulations/1001/jobs/0/info"), "results metadata over v2: " + paths);
+        assertTrue(paths.contains("POST /api/v0/rpc"), "D19 over RPC, with the legacy token: " + paths);
         for (String[] request : requests) {
             // the version check is asked without a sign-in for every session (#2402)
             String expected = request[1].equals("/api/v2/version") ? "-"
