@@ -1,5 +1,6 @@
 package org.vcell.api.mapping.data;
 
+import org.junit.jupiter.api.parallel.ResourceLock;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -34,6 +35,7 @@ import cbit.vcell.solvers.CartesianMeshFactory;
  * (§2.3): {@link FieldValuesMapper#validate}, {@link FieldValuesMapper#validateSubdomain}, {@link FieldValuesMapper#toArrow}.
  */
 @Tag("Fast")
+@ResourceLock("arrowAllocator")
 public class FieldRequestsTest {
 
     @TempDir

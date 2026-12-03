@@ -1,5 +1,6 @@
 package org.vcell.restq.v2.arrow;
 
+import org.junit.jupiter.api.parallel.ResourceLock;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
@@ -52,6 +53,7 @@ import org.vcell.api.mapping.arrow.ArrowStream;
  * {@code HttpClient} neither asks for nor undoes compression unless told to.
  */
 @QuarkusTest
+@ResourceLock("arrowAllocator")
 public class ArrowStreamResponseTest {
 
     private static final String ARROW = ArrowStream.MEDIA_TYPE;
