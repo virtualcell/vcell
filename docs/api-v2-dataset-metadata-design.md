@@ -233,6 +233,14 @@ enum FunctionOrigin { PREDEFINED, LEGACY_USER_DEFINED, OUTPUT_FUNCTION, POST_PRO
   `UNDETERMINED`.
 - **No units.** Results files do not store units; `VariableType` carries only defaults per kind
   (`math/VariableType.java:66-75`). Units can be added later from the model.
+- **`format` values.** `finite-volume` (VCell's finite volume solvers, and field data), `chombo`, `moving-boundary`,
+  `comsol`, and `nonspatial` for every result with no mesh: ODE, IDA, non-spatial stochastic, Langevin batch, and
+  **NFSim (rule-based)**. _Decided 2026-12-03 (lead architect): NFSim results are `nonspatial`. `SimulationData` does not report them as ODE data (its `NFSimData` log sets
+  `isRulesData`, not `isODEData`), so until then they read as `finite-volume` with no spatial fields (field-values
+  design step 5, #2407). The server now also recognises an `NFSimData` `.log` (`SimulationStorage.read`); an NFSim
+  dataset's `outputs.nfsimMolecularConfigurations` is unchanged, its mesh endpoints answer `404` as for ODE results,
+  and its field reads `400 not-spatial`. The `resultsVersion` representation became `dataset-info/3`, so a cached
+  `finite-volume` answer is not revalidated._
 - **Field data** (#2) answers the same record with `format` `FINITE_VOLUME`, `resultsFinal` true, `simulationId`
   and `jobIndex` naming the field data (`fieldDataId`, 0), and no functions. A dedicated record is not worth a
   second schema.
@@ -801,7 +809,8 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
   - **Non-finite times** are refused by the mapper (§2.2: always finite).
   - **`format`** comes from `DatasetInfoMapper.formatOf(nonSpatial, chombo, movingBoundary, comsol)`:
     COMSOL, then Chombo, then moving boundary, then non-spatial, else finite volume. The server (step 5) reads
-    the four flags from storage; no mapper reads storage.
+    the four flags from storage; no mapper reads storage. _Since 2026-12-03 the server's non-spatial flag also
+    covers NFSim results (§2.2, `format` values)._
   - **Field data:** `simulationId` and `dataSimulationId` are the field data id; `resultsVersion` is passed
     in, like a simulation's (step 8 decides how it is computed; #2 sends no `ETag` in §2.1).
   - **Old clients:** an unknown `kind` maps back to `VariableType.UNKNOWN` (as `undetermined` does); an
