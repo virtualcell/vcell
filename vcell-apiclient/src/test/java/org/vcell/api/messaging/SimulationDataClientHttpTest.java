@@ -121,7 +121,8 @@ public class SimulationDataClientHttpTest {
         assertEquals("GET " + JOB + "/info | application/json | gzip | null | ", requests.get(0));
         stop();
         requests.clear();
-        c = client(Map.of("GET " + JOB + "/info", new Stub(304, "application/json", new byte[0], "\"i1\"", false)), true);
+        c = client(Map.of("GET " + JOB + "/info", new Stub(304, "application/json", new byte[0], "\"i1\"", true)), true);
+        // a 304 that names the representation's encoding has no body (and so no gzip header) to read
         SimulationDataClient.Answer<DatasetInfo> revalidated = c.getDatasetInfo("123", 2, "\"i1\"");
         assertTrue(revalidated.notModified());
         assertEquals("\"i1\"", revalidated.eTag());

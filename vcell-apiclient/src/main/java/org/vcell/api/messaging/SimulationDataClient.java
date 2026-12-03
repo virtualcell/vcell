@@ -213,13 +213,18 @@ public interface SimulationDataClient {
                 c.getResponseInterceptor().accept(r);
             }
             String eTag = r.headers().firstValue("ETag").orElse(null);
+            int status = r.statusCode();
             Counting counted = new Counting(r.body() == null ? InputStream.nullInputStream() : r.body());
-            try (InputStream in = r.headers().firstValue("Content-Encoding").map(e -> e.trim().equalsIgnoreCase("gzip")).orElse(false)
-                    ? new GZIPInputStream(counted) : counted) {
-                int status = r.statusCode();
-                if (status == 304) {
-                    return new Answer<>(null, eTag, counted.count);
+            if (status == 304) {
+                // no body, though the server may name the encoding the representation would have had
+                try (InputStream in = counted) {
+                    in.transferTo(OutputStreamSink.INSTANCE);
+                } catch (IOException ignored) {
+                    // nothing to read
                 }
+                return new Answer<>(null, eTag, counted.count);
+            }
+            try (InputStream in = gzip(r, counted)) {
                 if (status / 100 != 2) {
                     String text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
                     throw new ApiException(status, method + " " + pathAndQuery + " answered " + status + " - " + text,
@@ -241,9 +246,25 @@ public interface SimulationDataClient {
                 if (e instanceof ArrowUnavailableException unavailable) {
                     throw unavailable;   // the facade's own message (checked before any request, so not expected here)
                 }
-                throw new ApiException(0, method + " " + pathAndQuery + ": the response could not be read ("
-                        + e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage()) + ")");
+                throw new ApiException(method + " " + pathAndQuery + ": the response could not be read ("
+                        + e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage()) + ")", e, 0,
+                        r.headers());
             }
+        }
+
+        /** The body, gunzipped when the response says so and has one (an empty body has no gzip header to read). */
+        private static InputStream gzip(HttpResponse<InputStream> r, InputStream body) throws IOException {
+            boolean gzipped = r.headers().firstValue("Content-Encoding").map(e -> e.trim().equalsIgnoreCase("gzip")).orElse(false);
+            if (!gzipped) {
+                return body;
+            }
+            java.io.PushbackInputStream peek = new java.io.PushbackInputStream(body, 1);
+            int first = peek.read();
+            if (first < 0) {
+                return peek;
+            }
+            peek.unread(first);
+            return new GZIPInputStream(peek);
         }
 
         /** Counts the bytes read from the wire. */
