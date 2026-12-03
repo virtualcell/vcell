@@ -35,6 +35,13 @@ import cbit.vcell.solver.VCSimulationIdentifier;
 import cbit.xml.merge.XmlTreeDiff;
 
 public abstract class DocumentWindowManager extends TopLevelWindowManager implements java.awt.event.ActionListener, DataViewerManager {
+
+	private final SimulationRunQueue simulationRunQueue = new SimulationRunQueue(); // this window's simulation runs, newest first
+
+	/** The simulation runs requested from this window: on the server, and on this computer. */
+	public SimulationRunQueue getSimulationRunQueue() {
+		return this.simulationRunQueue;
+	}
 	
 	/**
 	 * identifying string, for hashtable passing, et. al
@@ -171,6 +178,11 @@ public String getManagerID() {
 
 public User getUser() {
 	return getRequestManager().getDocumentManager().getUser();
+}
+
+/** Whether a VCell user is signed in ({@link cbit.vcell.clientdb.DocumentManager#isSignedIn()}): the gate on every login-only action. */
+public boolean isSignedIn() {
+	return getRequestManager().getDocumentManager().isSignedIn();
 }
 
 

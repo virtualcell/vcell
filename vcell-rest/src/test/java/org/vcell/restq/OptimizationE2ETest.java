@@ -2,6 +2,7 @@ package org.vcell.restq;
 
 import cbit.vcell.resource.PropertyLoader;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.keycloak.client.KeycloakTestClient;
 import jakarta.inject.Inject;
@@ -15,6 +16,7 @@ import org.vcell.restclient.ApiClient;
 import org.vcell.restclient.api.OptimizationResourceApi;
 import org.vcell.restq.config.CDIVCellConfigProvider;
 import org.vcell.restq.db.AgroalConnectionFactory;
+import org.vcell.restq.testresources.ParestDataDirTestResource;
 import org.vcell.util.DataAccessException;
 
 import java.io.File;
@@ -39,6 +41,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @QuarkusTest
 @Tag("Quarkus")
+@QuarkusTestResource(ParestDataDirTestResource.class)   // a fresh result folder per run: job ids repeat across test databases
 public class OptimizationE2ETest {
     private static final Logger lg = LogManager.getLogger(OptimizationE2ETest.class);
 

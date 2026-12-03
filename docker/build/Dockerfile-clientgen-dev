@@ -10,7 +10,7 @@ RUN $JAVA_HOME/bin/jlink \
          --output /javaruntime
 
 # Define base image and copy in jlink created minimal Java 17 environment
-FROM debian:bullseye-slim
+FROM debian:bookworm-slim
 ENV JAVA_HOME=/opt/java/openjdk
 ENV PATH "${JAVA_HOME}/bin:${PATH}"
 COPY --from=jre-build /javaruntime $JAVA_HOME
@@ -41,14 +41,19 @@ COPY ./vcell-client/target/vcell-client-0.0.1-SNAPSHOT.jar \
 #
 # The 3D field viewer's web content, served by the client's own loopback field server from
 # <installDir>/webviewer. webapp-viewer has no build step — the source directory is the deployable —
-# so only what the browser actually loads is copied; the fetch script and package.json stay behind.
+# so only what the browser actually loads is copied; the fetch script, the tests and package.json stay
+# behind. The page is ES modules with no bundler: every module viewer.js imports is a request of its
+# own and must be listed here, or the installed page 404s on it and does not load.
+# webapp-viewer/scripts/check-installer-files.mjs (run in CI) walks the page's imports and fails when
+# a module it loads is missing from this list.
 #
 # assets/ holds the vtk.wasm bundle, which is gitignored and downloaded by CI before this image is
 # built. If that step did not run, this COPY fails and the image build stops — which is the point:
 # an installer that shipped the page without the bundle would 404 at the moment a user clicks
 # "View in 3D".
 #
-COPY ./webapp-viewer/index.html ./webapp-viewer/viewer.js /vcellclient/webviewer/
+COPY ./webapp-viewer/index.html ./webapp-viewer/viewer.js ./webapp-viewer/data.js ./webapp-viewer/grid.js \
+    /vcellclient/webviewer/
 COPY ./webapp-viewer/vendor    /vcellclient/webviewer/vendor
 COPY ./webapp-viewer/assets    /vcellclient/webviewer/assets
 

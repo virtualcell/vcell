@@ -34,40 +34,17 @@ import org.vcell.restclient.model.AccesTokenRepresentationRecord;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
 import org.vcell.util.document.UserLoginInfo;
+import cbit.vcell.client.server.SignInRequired;
+import cbit.vcell.client.server.SignInRequiredException;
 
 import java.io.IOException;
 import java.security.KeyManagementException;
 import java.security.KeyStoreException;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
 public class RemoteProxyVCellConnectionFactory implements VCellConnectionFactory {
-
-	private static final List<String> vcellguestAllowed;
-	//MUST keep sycnhronized with org.vcell.rest.rpc.RpcRestlet
-	static {
-		String[] temp =  new String[] {
-				// "getVCInfoContainer" retired: now served by REST GET /api/v1/vcInfoContainer
-				"getBioModelXML",
-				"getMathModelXML",
-				"getSimulationStatus",
-				"getParticleDataExists",
-				"getMesh",
-				"getDataSetTimes",
-				"getDataIdentifiers",
-				"getPreferences",
-				"getSimDataBlock",
-				"doDataOperation",//Read post processing data
-				"getODEData",
-				"getNFSimMolecularConfigurations",
-		};
-		Arrays.sort(temp);
-		vcellguestAllowed = Collections.unmodifiableList(Arrays.asList(temp));
-	}
 
 	private final String apihost;
 	private final Integer apiport;
@@ -78,14 +55,41 @@ public class RemoteProxyVCellConnectionFactory implements VCellConnectionFactory
 	private final static Logger lg = LogManager.getLogger(RemoteProxyVCellConnectionFactory.class);
 
 	private RpcSender rpcSender = new RemoteProxyRpcSender();
-	
+
+	/**
+	 * The RPC sender of a session that is not signed in (docs/api-v2-anonymous-access-design.md §4.2): RPC and v0
+	 * {@code /events} need a token, and this session has none, so every call is refused here and nothing is sent. A
+	 * feature with no /api/v2 endpoint yet is therefore not offered without sign-in (plan D-25: no RPC fallback).
+	 */
+	static final class NotSignedInRpcSender implements RpcSender {
+		@Override
+		public Object sendRpcMessage(VCellQueue queue, VCRpcRequest vcRpcRequest, boolean returnRequired, int timeoutMS,
+				String[] specialProperties, Object[] specialValues, UserLoginInfo userLoginInfo) {
+			lg.info("not signed in: RPC " + vcRpcRequest.getMethodName() + " refused locally, not sent");
+			throw new SignInRequiredException(refusal(queue));
+		}
+
+		@Override
+		public MessageEvent[] getMessageEvents() {
+			throw new SignInRequiredException(SignInRequired.USE_FEATURE);
+		}
+
+		/** What the user is told: results for the data queue, running for the simulation queue. */
+		static String refusal(VCellQueue queue) {
+			if (VCellQueue.DataRequestQueue.equals(queue)) {
+				return SignInRequired.VIEW_RESULTS;
+			}
+			if (VCellQueue.SimReqQueue.equals(queue)) {
+				return SignInRequired.RUN_ON_SERVER;
+			}
+			return SignInRequired.USE_FEATURE;
+		}
+	}
+
 	public class RemoteProxyRpcSender implements RpcSender {
 		@Override
 		public Object sendRpcMessage(VCellQueue queue, VCRpcRequest vcRpcRequest, boolean returnRequired, int timeoutMS,
 				String[] specialProperties, Object[] specialValues, UserLoginInfo userLoginInfo) throws Exception {
-			if(User.isGuest(userLoginInfo.getUserName()) && !vcellguestAllowed.contains(vcRpcRequest.getMethodName())) {
-				throw new IllegalArgumentException(User.createGuestErrorMessage(vcRpcRequest.getMethodName()));
-			}
 			final VCellApiRpcBody.RpcDestination rpcDestination;
 			if (queue.equals(VCellQueue.DataRequestQueue)) {
 				rpcDestination = VCellApiRpcBody.RpcDestination.DataRequestQueue;
@@ -132,6 +136,7 @@ public class RemoteProxyVCellConnectionFactory implements VCellConnectionFactory
 					break;
 				}
 				case SimJob:{
+					// see example below of EventWrapper with the JSON inside, as string
 					SimulationJobStatusEventRepresentation simJobStatusEventRep =
 							gson.fromJson(eventWrapper.eventJSON, SimulationJobStatusEventRepresentation.class);
 					SimulationJobStatusEvent simJobStatusEvent = DTOModelTransformerV0.simulationJobStatusEventFromJsonRep(this, simJobStatusEventRep);
@@ -190,12 +195,19 @@ public class RemoteProxyVCellConnectionFactory implements VCellConnectionFactory
 		}
 	}
 
+	/**
+	 * A connection for {@code userLoginInfo}. With a user name, a signed-in session: its legacy token is requested for
+	 * v0 and the user is mapped. With none, a session that is not signed in (docs/api-v2-anonymous-access-design.md
+	 * §4.2): no token is requested, the user stays null, and every RPC is refused locally ({@link NotSignedInRpcSender});
+	 * its /api/v1 and /api/v2 calls go through the client built without credentials.
+	 */
 	@Override
 	public VCellConnection createVCellConnection(UserLoginInfo userLoginInfo) {
+		if (userLoginInfo.getUserName() == null) {
+			return new LocalVCellConnectionMessaging(userLoginInfo, new NotSignedInRpcSender(), vcellApiClient);
+		}
 		try {
-			AccesTokenRepresentationRecord accessTokenRep = userLoginInfo.getUserName().equals(User.VCELL_GUEST_NAME) ?
-				this.getVCellApiClient().getGuestLegacyToken()
-				:this.getVCellApiClient().getLegacyToken();
+			AccesTokenRepresentationRecord accessTokenRep = this.getVCellApiClient().getLegacyToken();
 			userLoginInfo.setUser(new User(accessTokenRep.getUserId(), new KeyValue(accessTokenRep.getUserKey())));
 			return new LocalVCellConnectionMessaging(userLoginInfo,rpcSender, vcellApiClient);
 		} catch (ApiException apiException){
@@ -208,22 +220,18 @@ public class RemoteProxyVCellConnectionFactory implements VCellConnectionFactory
 		return auth0ConnectionUtils;
 	}
 
-	public static String getVCellSoftwareVersion(String apihost, Integer apiport, String pathPrefix_v0) {
-	boolean bIgnoreCertProblems = PropertyLoader.getBooleanProperty(PropertyLoader.sslIgnoreCertProblems,false);
-	boolean bIgnoreHostMismatch = PropertyLoader.getBooleanProperty(PropertyLoader.sslIgnoreHostMismatch,false);;
-	boolean isHTTP = PropertyLoader.getBooleanProperty(PropertyLoader.isHTTP,false);
-	try {
-		VCellApiClient tempApiClient = new VCellApiClient(apihost, apiport, pathPrefix_v0, isHTTP, bIgnoreCertProblems, bIgnoreHostMismatch);
-		String serverSoftwareVersion = tempApiClient.getServerSoftwareVersion();
-		return serverSoftwareVersion;
-	} catch (KeyManagementException | NoSuchAlgorithmException | KeyStoreException e) {
-		throw new RuntimeException("VCellApiClient configuration exception: "+e.getMessage(),e);
-	} catch (IOException e) {
-		throw new RuntimeException("VCellApiClient communication exception while retrieving server software version: "+e.getMessage(),e);
-	}
-}
-
 public VCellApiClient getVCellApiClient() {
 	return vcellApiClient;
 }
 }
+
+/*
+					 EventWrapper example with the JSON inside, as string
+					 {
+					   "id": 4711,
+					   "timestamp": 1792610055123,
+					   "userid": "danv",
+					   "eventType": "SimJob",
+					   "eventJSON": "{\"jobStatus\":{...},\"progress\":0.42,\"estimatedTime\":172800,\"timePoint\":0.00168,\"username\":\"danv\"}"
+					 }
+*/

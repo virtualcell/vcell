@@ -54,6 +54,10 @@
     </dependency>
     <dependency>
       <groupId>io.quarkus</groupId>
+      <artifactId>quarkus-smallrye-health</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.quarkus</groupId>
       <artifactId>quarkus-smallrye-openapi</artifactId>
     </dependency>
     <dependency>
@@ -77,6 +81,30 @@
     <dependency>
       <groupId>io.quarkus</groupId>
       <artifactId>quarkus-agroal</artifactId>
+      <!--
+        issue #2041: org.jboss.narayana.jts:narayana-jts-integration, reached through
+        quarkus-narayana-jta, declares these two as `provided` - and neither exists in ANY
+        repository. Every repository 404s them and Maven shrugs, so builds work by accident.
+
+        That accident ended on 2026-08-27: maven.scijava.org answered 503 instead of 404, and
+        because Maven treats a 503 as a hard transfer error rather than "not here, ask the next
+        one", the whole dependency collection failed and no module could build (#2036 era, fixed
+        by dropping that repository in #2037).
+
+        Excluding them removes the exposure rather than relying on five third parties all
+        answering 404 correctly. Nothing is lost: they are `provided`, so they were never going
+        to reach our classpath, and they do not exist to be fetched.
+      -->
+      <exclusions>
+        <exclusion>
+          <groupId>org.jboss.narayana.jts</groupId>
+          <artifactId>idlj-idl-openjdk</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>org.jboss.narayana.jts</groupId>
+          <artifactId>jtax</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
     <dependency>
       <groupId>io.quarkus</groupId>
@@ -163,6 +191,36 @@
         </exclusion>
       </exclusions>
     </dependency>
+    <!-- /api/v2 wire types and their mappers (docs/api-style-guide.md §2.1) -->
+    <dependency>
+      <groupId>org.vcell</groupId>
+      <artifactId>vcell-api-dto</artifactId>
+      <version>0.0.1-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <groupId>org.vcell</groupId>
+      <artifactId>vcell-api-mapping</artifactId>
+      <version>0.0.1-SNAPSHOT</version>
+      <exclusions>
+        <!-- declared above, with this module's logging exclusions -->
+        <exclusion>
+          <groupId>org.vcell</groupId>
+          <artifactId>vcell-core</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>com.tngtech.archunit</groupId>
+      <artifactId>archunit</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- validates /api/v2 responses against tools/openapi.yaml in the HTTP tests (docs/api-style-guide.md §3.1.4) -->
+    <dependency>
+      <groupId>com.atlassian.oai</groupId>
+      <artifactId>swagger-request-validator-restassured</artifactId>
+      <version>2.44.9</version>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>org.jboss.logmanager</groupId>
       <artifactId>log4j-jboss-logmanager</artifactId>
@@ -184,6 +242,27 @@
         <exclusion>
           <groupId>org.apache.logging.log4j</groupId>
           <artifactId>log4j-core</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <!-- tests only: the desktop's /api/v2 document calls against this server (DocumentFamiliesDesktopClientTest) -->
+      <groupId>org.vcell</groupId>
+      <artifactId>vcell-apiclient</artifactId>
+      <version>0.0.1-SNAPSHOT</version>
+      <scope>test</scope>
+      <exclusions>
+        <exclusion>
+          <groupId>org.apache.logging.log4j</groupId>
+          <artifactId>log4j-api</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>org.apache.logging.log4j</groupId>
+          <artifactId>log4j-core</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>org.apache.logging.log4j</groupId>
+          <artifactId>log4j-1.2-api</artifactId>
         </exclusion>
       </exclusions>
     </dependency>
@@ -231,6 +310,10 @@
       <artifactId>quarkus-smallrye-reactive-messaging-amqp</artifactId>
     </dependency>
     <dependency>
+      <groupId>io.quarkus</groupId>
+      <artifactId>quarkus-scheduler</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.awaitility</groupId>
       <artifactId>awaitility</artifactId>
       <scope>test</scope>
@@ -262,6 +345,10 @@
         <artifactId>quarkus-maven-plugin</artifactId>
         <version>${quarkus.platform.version}</version>
         <extensions>true</extensions>
+        <configuration>
+          <!-- quarkus:dev: Arrow (FM-16) needs java.nio opened, as in the image's JAVA_DEFAULT_OPTS -->
+          <jvmArgs>--add-opens=java.base/java.nio=ALL-UNNAMED</jvmArgs>
+        </configuration>
         <executions>
           <execution>
             <goals>
@@ -285,6 +372,8 @@
         <artifactId>maven-surefire-plugin</artifactId>
         <version>${surefire-plugin.version}</version>
         <configuration>
+          <!-- Arrow (FM-16) needs java.nio opened, as in the image's JAVA_DEFAULT_OPTS -->
+          <argLine>--add-opens=java.base/java.nio=ALL-UNNAMED</argLine>
           <systemPropertyVariables>
             <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
 <!--            <maven.home>${maven.home}</maven.home>-->

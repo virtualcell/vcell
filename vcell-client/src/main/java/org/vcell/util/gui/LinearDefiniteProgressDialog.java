@@ -1,5 +1,7 @@
 package org.vcell.util.gui;
 
+import cbit.vcell.client.laf.VCellLookAndFeel;
+import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dialog;
 import java.awt.Dimension;
@@ -18,6 +20,7 @@ import java.awt.event.ComponentEvent;
 import java.awt.event.ComponentListener;
 import java.awt.geom.Rectangle2D;
 
+import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JLabel;
@@ -38,6 +41,8 @@ public class LinearDefiniteProgressDialog extends ProgressDialog implements Acti
     private Timer displayTimer;
     private Timer workingPanelTimer;
     private WorkingPanel graphicPanel;
+    private JPanel detailPanel;
+    private JLabel lblDetail;
 
     private String currentMessage = "Working";
 
@@ -50,7 +55,7 @@ public class LinearDefiniteProgressDialog extends ProgressDialog implements Acti
         getContentPane().setPreferredSize(ps);
 
         JPanel msgPanel = new JPanel();
-        msgPanel.setBackground(Color.white);
+        msgPanel.setBackground(VCellLookAndFeel.getContentBackground());
         getContentPane().add(msgPanel);
 
         displayTimer = new Timer(SHOW_DELAY_TIME_MILLIS, this);
@@ -59,11 +64,21 @@ public class LinearDefiniteProgressDialog extends ProgressDialog implements Acti
         graphicPanel = new WorkingPanel(workingPanelTimer);
         ps = new Dimension(DialogWidth, 30);
         graphicPanel.setPreferredSize(ps);
-        graphicPanel.setBackground(Color.WHITE);
+        graphicPanel.setBackground(VCellLookAndFeel.getContentBackground());
         getContentPane().add(graphicPanel);
 
+        // optional line under the bar (the estimated duration), right-aligned to end where the bar ends; hidden until used
+        detailPanel = new JPanel(new BorderLayout());
+        detailPanel.setBackground(VCellLookAndFeel.getContentBackground());
+        detailPanel.setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 8));
+        lblDetail = new JLabel();
+        lblDetail.setHorizontalAlignment(SwingConstants.RIGHT);
+        detailPanel.add(lblDetail, BorderLayout.CENTER);
+        detailPanel.setVisible(false);
+        getContentPane().add(detailPanel);
+
         JPanel cancelPanel = new JPanel();
-        cancelPanel.setBackground(Color.white);
+        cancelPanel.setBackground(VCellLookAndFeel.getContentBackground());
         getContentPane().add(cancelPanel);
 
         lblMessage = new JLabel("Message");
@@ -133,6 +148,17 @@ public class LinearDefiniteProgressDialog extends ProgressDialog implements Acti
         }
         currentMessage = s;
         lblMessage.setText(currentMessage + "  (" + graphicPanel.getProgress() + "%)");
+    }
+
+    @Override
+    public void setDetail(String detail){
+        boolean show = detail != null && !detail.isEmpty();
+        lblDetail.setText(show ? detail : "");
+        if(show != detailPanel.isVisible()){
+            detailPanel.setVisible(show);
+            getContentPane().setPreferredSize(new Dimension(DialogWidth, show ? 90 : 70));
+            pack();
+        }
     }
 
     // ===========================================================================================================

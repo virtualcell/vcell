@@ -89,6 +89,9 @@ class ApiClient:
         # Set default User-Agent.
         self.user_agent = 'OpenAPI-Generator/1.0.0/python'
         self.client_side_validation = configuration.client_side_validation
+        # VCell client identification (added by tools/python-fix.sh)
+        from vcell_client.client_identification import identify
+        identify(self)
 
     def __enter__(self):
         return self

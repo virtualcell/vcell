@@ -9,6 +9,7 @@ import org.restlet.data.ChallengeResponse;
 import org.restlet.data.ChallengeScheme;
 import org.restlet.security.Verifier;
 import org.vcell.rest.UserService;
+import org.vcell.rest.telemetry.V0RequestLogFilter;
 import org.vcell.util.DataAccessException;
 
 import java.sql.SQLException;
@@ -31,7 +32,9 @@ public class BearerTokenVerifier implements Verifier {
         }
         String token = cr.getRawValue();
         try {
-            if (userService.getApiAccessToken(token) != null) {
+            ApiAccessToken accessToken = userService.getApiAccessToken(token);
+            if (accessToken != null) {
+                V0RequestLogFilter.recordUser(request, accessToken);
                 return RESULT_VALID;
             } else {
                 lg.info("token invalid from Bearer Token Scheme");

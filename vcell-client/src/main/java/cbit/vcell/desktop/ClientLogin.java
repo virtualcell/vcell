@@ -1,6 +1,6 @@
 package cbit.vcell.desktop;
 
-import cbit.vcell.client.DocumentWindowManager;
+import cbit.vcell.client.TopLevelWindowManager;
 import cbit.vcell.client.VCellClient;
 import cbit.vcell.client.server.ClientServerInfo;
 import cbit.vcell.client.task.AsynchClientTask;
@@ -8,7 +8,6 @@ import org.vcell.api.utils.Auth0ConnectionUtils;
 import com.google.inject.Inject;
 import com.google.inject.name.Named;
 import org.vcell.DependencyConstants;
-import org.vcell.util.document.User;
 import org.vcell.util.gui.VCellIcons;
 
 import javax.swing.*;
@@ -16,29 +15,38 @@ import java.util.Hashtable;
 
 public class ClientLogin {
 
+    /**
+     * The task hashtable's key: true to connect without signing in (docs/api-v2-anonymous-access-design.md §4.2), with
+     * no token and no user; false to sign in through the browser.
+     */
+    public static final String NOT_SIGNED_IN = "notSignedIn";
+
     public enum LoginOptions {
         FULL_DIALOG,
-        STANDARD_LOGIN,
-        GUEST_LOGIN
+        STANDARD_LOGIN
     }
 
+    /** The two choices (anonymous-access design §4.4, AA-1): the first is the default. */
+    public static final String SIGN_IN = "Sign in / Sign up", CONTINUE = "Continue without signing in";
 
+    /**
+     * Asks whether to sign in, at a start with a model to open: "Sign in / Sign up" (the default) or "Continue without
+     * signing in", which is not remembered (AA-2); closing the dialog continues without signing in.
+     */
     public static String showFullLoginPanel(){
-        String SKIP = "Skip", GUEST = "Guest", LOGIN = "Login";
-        String[] options = new String[] {SKIP, GUEST, LOGIN};
+        String[] options = new String[] {SIGN_IN, CONTINUE};
         int result = JOptionPane.showOptionDialog(null,
                 """
                         Welcome to The Virtual Cell!
-                        
-                        For non-guest logins, VCell now uses `Auth0`,
-                        a browser based way to securely login to VCell.
 
-                        (Note: If you do not log out, `Auth0` will
-                        automatically log you in when you reopen VCell)
-                        
-                        Please select one of the following login options.""","Login to VCell",
-                JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.INFORMATION_MESSAGE, VCellIcons.makeIcon("/icons/vcell.png"), options, "Login");
-        return result < 0 ? SKIP : options[result];
+                        Sign in to save models to the VCell database and run simulations
+                        on the VCell servers. VCell signs you in through your browser,
+                        and keeps you signed in until you log out.
+
+                        Without signing in, you can browse and open public models
+                        and run them on your computer.""","Sign in to VCell",
+                JOptionPane.YES_NO_OPTION, JOptionPane.INFORMATION_MESSAGE, VCellIcons.makeIcon("/icons/vcell.png"), options, SIGN_IN);
+        return result < 0 ? CONTINUE : options[result];
     }
 
     public static String showAcceptLoginPanel(){
@@ -49,18 +57,17 @@ public class ClientLogin {
         return result < 0 ? CANCEL : options[result];
     }
 
+    /** Whether to connect: signing in, or continuing without (AA-1: continuing connects too; offline only if it can't). */
     public static boolean doesTheUserWantToLogin(String answer){
         return switch (answer) {
-            case "Guest", "Login", "Okay" -> true;
+            case SIGN_IN, CONTINUE, "Okay" -> true;
             default -> false;
         };
     }
 
-    public static boolean doesTheUserWantToBeGuest(String answer){
-        return switch (answer) {
-            case "Guest" -> true;
-            default -> false;
-        };
+    /** Whether the user chose to continue without signing in. */
+    public static boolean continuesWithoutSigningIn(String answer){
+        return CONTINUE.equals(answer);
     }
 
     public static AsynchClientTask popupLogin(){
@@ -73,14 +80,11 @@ public class ClientLogin {
             public void run(Hashtable<String, Object> hashTable) throws Exception {
                 boolean showPopupMenu = Auth0ConnectionUtils.shouldWeShowLoginPopUp();
                 hashTable.put("login", true);
-                hashTable.put("guest", false);
+                hashTable.put(NOT_SIGNED_IN, false);
                 if (!showPopupMenu) return;
-                String result = LoginOptions.FULL_DIALOG.equals(loginOption) ?
-                        ClientLogin.showFullLoginPanel() : LoginOptions.STANDARD_LOGIN.equals(loginOption) ?
-                        "Login" : LoginOptions.GUEST_LOGIN.equals(loginOption) ?
-                        "Guest" : "Skip";
+                String result = LoginOptions.FULL_DIALOG.equals(loginOption) ? ClientLogin.showFullLoginPanel() : SIGN_IN;
                 hashTable.put("login", ClientLogin.doesTheUserWantToLogin(result));
-                hashTable.put("guest", ClientLogin.doesTheUserWantToBeGuest(result));
+                hashTable.put(NOT_SIGNED_IN, ClientLogin.continuesWithoutSigningIn(result));
             }
         };
         return task;
@@ -88,13 +92,25 @@ public class ClientLogin {
 
 
 
+    /** Logs in again, without asking, if the user did not log out last time; otherwise leaves them logged out. */
+    public static AsynchClientTask loginIfStillLoggedIn(){
+        return new AsynchClientTask("Checking Login...", AsynchClientTask.TASKTYPE_SWING_BLOCKING) {
+            @Override
+            public void run(Hashtable<String, Object> hashTable) throws Exception {
+                hashTable.put("login", !Auth0ConnectionUtils.shouldWeShowLoginPopUp());
+                hashTable.put(NOT_SIGNED_IN, false);
+            }
+        };
+    }
+
     public static AsynchClientTask loginWithAuth0(Auth0ConnectionUtils auth0ConnectionUtils){
         AsynchClientTask task = new AsynchClientTask("Login With Auth0...", AsynchClientTask.TASKTYPE_NONSWING_BLOCKING) {
             @Override
             public void run(Hashtable<String, Object> hashTable) throws Exception {
                 if ((boolean)hashTable.get("login")) {
-                    boolean isGuest = (boolean)hashTable.get("guest");
-                    auth0ConnectionUtils.auth0SignIn(isGuest);
+                    boolean notSignedIn = (boolean)hashTable.get(NOT_SIGNED_IN);
+                    // a sign-up (from a session not signed in, say) opens the browser on the sign-up screen, then logs in
+                    auth0ConnectionUtils.auth0SignIn(notSignedIn, Boolean.TRUE.equals(hashTable.get("signUp")));
                 }
             }
         };
@@ -115,27 +131,40 @@ public class ClientLogin {
 //                String hostname = VCellClientMain.injector.getInstance(Key.get(String.class, Names.named(DependencyConstants.VCELL_QUARKUS_API_HOST)));
                 // try server connection
                 boolean login = (boolean)hashTable.get("login");
-                boolean isGuest = (boolean)hashTable.get("guest");
+                boolean notSignedIn = (boolean)hashTable.get(NOT_SIGNED_IN);
                 if (login) {
-                    if (!isGuest){
-                        int numberOfPolls = 0;
-                        while(!auth0ConnectionUtils.isVCellIdentityMapped()){
-                            if (numberOfPolls==100) {
-                                String message = "Please restart the VCell application for we can't find your UserID. " +
-                                        "If you have not created/claimed " +
-                                        "a UserID on the website https://" + hostname + "/profile, please do so.";
-                                JOptionPane.showMessageDialog(null, message,
-                                        "Restart the Application", JOptionPane.ERROR_MESSAGE, null);
-                                return;
+                    if (!notSignedIn){
+                        // the sign-in becomes the session's only once its VCell identity is found; until then, and if
+                        // it never is, the session (not signed in, say) keeps its own client unchanged
+                        boolean mapped = false;
+                        try {
+                            int numberOfPolls = 0;
+                            while(!auth0ConnectionUtils.isVCellIdentityMapped()){
+                                if (numberOfPolls==100) {
+                                    String message = "Please restart the VCell application for we can't find your UserID. " +
+                                            "If you have not created/claimed " +
+                                            "a UserID on the website https://" + hostname + "/profile, please do so.";
+                                    JOptionPane.showMessageDialog(null, message,
+                                            "Restart the Application", JOptionPane.ERROR_MESSAGE, null);
+                                    return;
+                                }
+                                numberOfPolls++;
+                                Thread.sleep(5000); // Poll every 5 seconds
                             }
-                            numberOfPolls++;
-                            Thread.sleep(5000); // Poll every 5 seconds
+                            mapped = true;
+                        } finally {
+                            if (mapped) {
+                                auth0ConnectionUtils.commitSignIn();
+                            } else {
+                                auth0ConnectionUtils.abandonSignIn();
+                            }
                         }
                         Auth0ConnectionUtils.setShowLoginPopUp(false);
                     }
-                    DocumentWindowManager currWindowManager = (DocumentWindowManager)hashTable.get("currWindowManager");
-                    ClientServerInfo newClientServerInfo = isGuest ?
-                            VCellClient.createClientServerInfo(clientServerInfo, User.VCELL_GUEST_NAME)
+                    TopLevelWindowManager currWindowManager = (TopLevelWindowManager)hashTable.get("currWindowManager");
+                    // not signed in: no user name, so the connection asks for no token and has no user (§4.2)
+                    ClientServerInfo newClientServerInfo = notSignedIn ?
+                            VCellClient.createClientServerInfo(clientServerInfo, null)
                             : VCellClient.createClientServerInfo(clientServerInfo, auth0ConnectionUtils.getAuth0MappedUser());
                     VCellClient.getInstance().getRequestManager().connectToServer(currWindowManager, newClientServerInfo);
                 }

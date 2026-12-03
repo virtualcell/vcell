@@ -150,6 +150,32 @@ public cbit.vcell.mapping.MathSymbolMapping getMathSymbolMapping() {
 
 
 /**
+ * True when reference data is present and every column (time and at least one other) is associated with a
+ * model symbol, i.e. when the optimization mapping can be computed from it.
+ */
+public boolean isReferenceDataMappingComplete() {
+	ModelOptimizationSpec spec = getModelOptimizationSpec();
+	return spec != null
+			&& spec.getReferenceData() != null
+			&& spec.getReferenceDataMappingSpecs() != null
+			&& spec.getReferenceDataMappingSpecs().length >= 2
+			&& spec.getUnmappedReferenceDataColumnNames().isEmpty();
+}
+
+
+/**
+ * For display only: the math symbol mapping, or null when the reference data mapping is incomplete
+ * (an incomplete mapping is reported by gatherIssues(), and refused by refreshMappings() before solving).
+ */
+public MathSymbolMapping getMathSymbolMappingIfAvailable() {
+	if (!isReferenceDataMappingComplete()) {
+		return null;
+	}
+	return getMathSymbolMapping();
+}
+
+
+/**
  * Gets the modelOptimizationMapping property (cbit.vcell.modelopt.ModelOptimizationMapping) value.
  * @return The modelOptimizationMapping property value.
  * @see #setModelOptimizationMapping
@@ -269,9 +295,11 @@ public void setSolverMessageText(java.lang.String solverMessageText) {
 }
 
 public Double getCurrentSolution(ParameterMappingSpec parameterMappingSpec) {
-	if (getOptimizationResultSet() != null){
+	if (getOptimizationResultSet() != null && getModelOptimizationMapping() != null
+			&& getModelOptimizationMapping().getParameterMappings() != null){
 		//
 		// find mapping from this parameterMappingSpec to the optimization parameter.  Then lookup the opt parameter in the result set.
+		// (no parameter mappings yet, e.g. reference data not fully mapped: no current solution to show)
 		//
 		for (int i = 0; i < getModelOptimizationMapping().getParameterMappings().length; i++){
 			if (getModelOptimizationMapping().getParameterMappings()[i].getModelParameter() == parameterMappingSpec.getModelParameter()){
@@ -293,10 +321,14 @@ public Double getCurrentSolution(ParameterMappingSpec parameterMappingSpec) {
 
 public Parameter getModelParameterByMathName(String mathParamName)
 {
+	MathSymbolMapping mathSymbolMapping = getMathSymbolMappingIfAvailable();
+	if (mathSymbolMapping == null) {
+		return null; // reference data not fully mapped (see gatherIssues()); nothing to look up
+	}
 	ParameterMappingSpec[] paraMappingSpecs = getModelOptimizationSpec().getParameterMappingSpecs();
 	for(ParameterMappingSpec pms : paraMappingSpecs)
 	{
-		Variable var = getMathSymbolMapping().getVariable(pms.getModelParameter());
+		Variable var = mathSymbolMapping.getVariable(pms.getModelParameter());
 		//if(var.getName().equals(mathParamName))
 		if((var!=null) && (var.getName().equals(mathParamName)))
 			{

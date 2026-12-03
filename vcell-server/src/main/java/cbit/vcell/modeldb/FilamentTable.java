@@ -42,12 +42,13 @@ private FilamentTable() {
  * @param key KeyValue
  * @param modelName java.lang.String
  */
-public String getSQLValueList(KeyValue key,String filamentName,KeyValue geomKey) throws DataAccessException {
+public String getSQLValueList(KeyValue key,String filamentName,KeyValue geomKey, java.util.List<Object> bindValues) throws DataAccessException {
 
 	StringBuffer buffer = new StringBuffer();
 	buffer.append("(");
 	buffer.append(key + ",");
-	buffer.append("'" + filamentName + "',");
+	buffer.append("?,");
+	bindValues.add(String.valueOf(filamentName));
 	buffer.append(geomKey + ")");
 	
 	return buffer.toString();

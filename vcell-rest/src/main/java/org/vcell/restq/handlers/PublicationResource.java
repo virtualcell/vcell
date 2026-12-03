@@ -1,6 +1,7 @@
 package org.vcell.restq.handlers;
 
 import cbit.vcell.modeldb.DatabaseServerImpl;
+import cbit.vcell.modeldb.PublishRefusedException;
 import io.quarkus.logging.Log;
 import io.quarkus.security.identity.SecurityIdentity;
 import jakarta.annotation.security.RolesAllowed;
@@ -14,6 +15,7 @@ import org.vcell.restq.errors.exceptions.*;
 import org.vcell.restq.models.Publication;
 import org.vcell.restq.models.PublishModelsRequest;
 import org.vcell.util.DataAccessException;
+import org.vcell.util.ObjectNotFoundException;
 import org.vcell.util.PermissionException;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
@@ -118,8 +120,16 @@ public class PublicationResource {
     @Path("{id}/publish")
     @Consumes(MediaType.APPLICATION_JSON)
     @RolesAllowed("user")
-    @Operation(operationId = "publishBioModels", summary = "Publish selected BioModels and MathModels associated with a publication")
-    public void publish(@PathParam("id") Long publicationID, PublishModelsRequest request) throws PermissionWebException, NotAuthenticatedWebException, NotFoundWebException, DataAccessWebException {
+    @Operation(operationId = "publishBioModels", summary = "Publish selected BioModels and MathModels associated with a publication",
+            description = "Sets the listed BioModel and MathModel versions of the publication to Published (curators only:"
+                    + " the caller needs the publicationEditors claim, else 403). With no request body, or a null list, every version"
+                    + " of that type linked to the publication is published. Every listed key must be a version linked to"
+                    + " this publication, and every version must already be archived and public: its owner shares it with"
+                    + " everyone and archives it first. Publishing does not change a version's access. If any version is"
+                    + " refused, nothing is published, and the answer is 409 with a message naming each refused version and"
+                    + " what it lacks (also when a version is made private or un-archived while the publish runs)."
+                    + " Publishing a version that is already published is harmless.")
+    public void publish(@PathParam("id") Long publicationID, PublishModelsRequest request) throws PermissionWebException, NotAuthenticatedWebException, NotFoundWebException, ConflictWebException, DataAccessWebException {
         try {
             User vcellUser = userRestService.getUserFromIdentity(securityIdentity);
             Publication publication = publicationService.getPublication(new KeyValue(publicationID.toString()), vcellUser);
@@ -143,7 +153,12 @@ public class PublicationResource {
                 mathmodelKeys = new KeyValue[0];
             }
 
-            publicationService.publishDirectly(biomodelKeys, mathmodelKeys, vcellUser);
+            publicationService.publishDirectly(new KeyValue(publicationID.toString()), biomodelKeys, mathmodelKeys, vcellUser);
+        } catch (ObjectNotFoundException e){
+            throw new NotFoundWebException(e.getMessage(), e);
+        } catch (PublishRefusedException e){
+            // a version not linked, not archived or not public: nothing was published; the message names each one
+            throw new ConflictWebException(e.getMessage(), e);
         } catch (PermissionException e){
             throw new PermissionWebException(e.getMessage(), e);
         } catch (DataAccessException e){

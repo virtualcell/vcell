@@ -62,6 +62,19 @@ jobs:
             echo "run=$1" >> "$GITHUB_OUTPUT"
             echo "reason=$2" >> "$GITHUB_OUTPUT"
             echo "::notice::CI $( [ "$1" = true ] && echo runs || echo skipped ): $2"
+            # A skip is otherwise indistinguishable from a pass on the PR, so say it plainly
+            # somewhere a reader will look (issue #2034).
+            {
+              if [ "$1" = true ]; then
+                echo "### CI lane: **running**"
+              else
+                echo "### CI lane: **SKIPPED** - nothing was compiled or tested"
+              fi
+              echo ""
+              echo "Reason: $2"
+              echo ""
+              echo "Base for the comparison: \`${base:-<none>}\`"
+            } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           }
 
@@ -72,17 +85,44 @@ jobs:
             fi
           fi
 
-          # Documentation-only. Compare against what was there before this push; fall back to
-          # the first parent, which for a merge commit is exactly the PR's contents.
+          # Documentation-only. What matters is picking a base that spans everything this ref
+          # has that the default branch does not - judging a whole branch by its final commit
+          # silently skipped the lane for branches whose last commit happened to be docs
+          # (issue #2034).
+          #
+          # A topic branch is judged against its merge base with the default branch, on EVERY
+          # push - not against the previous push. With the previous push as base, a docs-only
+          # push that lands while a code push's run is still going cancels that run
+          # (cancel-in-progress) and then skips itself, so the code is never tested; and the
+          # merge to master then skips as "identical tree". Judging the whole branch every time
+          # is also what makes that identical-tree shortcut sound.
           base=""
-          if [ -n "${GITHUB_EVENT_BEFORE:-}" ] && git rev-parse -q --verify "${GITHUB_EVENT_BEFORE}^{commit}" >/dev/null 2>&1; then
-            base="${GITHUB_EVENT_BEFORE}"
-          elif git rev-parse -q --verify "HEAD^1" >/dev/null 2>&1; then
+          before="${GITHUB_EVENT_BEFORE:-}"
+          if [ "${GITHUB_REF}" != "refs/heads/${DEFAULT_BRANCH}" ] && [ "${GITHUB_EVENT_NAME}" = "push" ] \
+             && git rev-parse -q --verify "origin/${DEFAULT_BRANCH}^{commit}" >/dev/null 2>&1; then
+            # A topic branch, new or not: everything it has that the default branch does not.
+            base="$(git merge-base "origin/${DEFAULT_BRANCH}" HEAD || true)"
+          elif git rev-parse -q --verify "HEAD^2" >/dev/null 2>&1 && [ "${GITHUB_EVENT_NAME}" != "push" ]; then
+            # A merge commit (merge_group): the first parent IS the base, and the diff against
+            # it is exactly the PR's contents.
             base="HEAD^1"
+          elif [ -n "${before}" ] && [ -n "${before//0/}" ] \
+             && git rev-parse -q --verify "${before}^{commit}" >/dev/null 2>&1; then
+            # A push to the default branch: its previous tip.
+            # An all-zeros "before" means the ref did NOT exist before, so it is not one.
+            base="${before}"
           fi
           if [ -n "${base}" ]; then
             changed="$(git diff --name-only "${base}" HEAD)"
-            if [ -n "${changed}" ] && ! printf '%s\n' "${changed}" | grep -qvE '(^docs/|^release-notes/|\.md$)'; then
+            # The in-app help is Markdown but it is part of the client, not documentation:
+            # the client renders it and HelpBookTest (Fast) checks its links, images and the
+            # page ids code opens, so a change to it must run the lane.
+            help_source='^vcell-client/UserDocumentation/(toc\.md$|pages/)'
+            # Here-strings, not `printf | grep -q`: under pipefail, grep -q exits at its first
+            # match, printf then dies of SIGPIPE on a long list, and the pipeline's 141 reads as
+            # "no match". A 2,400-file update from master was skipped as docs-only that way.
+            if [ -n "${changed}" ] && ! grep -qvE '(^docs/|^release-notes/|\.md$)' <<< "${changed}" \
+               && ! grep -qE "${help_source}" <<< "${changed}"; then
               decide false "only documentation changed ($(printf '%s\n' "${changed}" | tr '\n' ' '))"
             fi
           fi
@@ -90,6 +130,7 @@ jobs:
           decide true "changes may affect the build or the tests"
         env:
           GITHUB_EVENT_BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'master' }}
 
   # ---------------------------------------------------------------------------
   # BUILD: compile the monorepo (no tests), run the Python package tests, and
@@ -221,7 +262,7 @@ jobs:
           - name: core
             modules: vcell-core
           - name: other
-            modules: vcell-util,vcell-math,vcell-server,vcell-cli,vcell-client,vcell-admin,vcell-apiclient
+            modules: vcell-util,vcell-math,vcell-server,vcell-cli,vcell-client,vcell-admin,vcell-apiclient,vcell-restclient,vcell-api-dto,vcell-api-mapping
     steps:
       - uses: actions/checkout@v4
 
@@ -331,6 +372,154 @@ jobs:
           echo "All Fast shards passed."
 
   # ---------------------------------------------------------------------------
+  # API contract checks on tools/openapi.yaml (docs/api-style-guide.md §4.1). Seconds each,
+  # no Java build. Not (yet) a required check: adding it means editing the master ruleset.
+  #
+  #   * Spectral: the style rules. Legacy /api/v1 findings are recorded in
+  #     tools/spectral/baseline.txt and tolerated; any finding not in it fails (§4.2).
+  #   * oasdiff: no breaking change against the base spec (§6.1). A deliberate break passes only
+  #     when the PR carries the `api-breaking-change` label. CI runs on push, so adding the label
+  #     does not re-run anything: re-run this job after labelling.
+  # ---------------------------------------------------------------------------
+  api-contract:
+    name: api-contract
+    runs-on: ubuntu-22.04
+    needs: should-run
+    if: ${{ needs.should-run.outputs.run == 'true' }}
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Needed for the merge base with the default branch.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Spectral (style rules, new findings only)
+        run: tools/spectral/lint.sh
+
+      - name: oasdiff (no breaking change)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'master' }}
+        run: |
+          set -euo pipefail
+          # The same base as should-run: a topic branch against its merge base with the default
+          # branch, a merge-queue commit against its first parent. A push to the default branch
+          # was already checked on its branch or in the queue.
+          pr=""
+          if [ "${GITHUB_EVENT_NAME}" = "merge_group" ]; then
+            base="HEAD^1"
+            # refs/heads/gh-readonly-queue/<base>/pr-<number>-<sha>
+            pr="$(sed -nE 's#.*/pr-([0-9]+)-[0-9a-f]+$#\1#p' <<< "${GITHUB_REF}")"
+          elif [ "${GITHUB_REF}" != "refs/heads/${DEFAULT_BRANCH}" ]; then
+            base="$(git merge-base "origin/${DEFAULT_BRANCH}" HEAD)"
+            pr="$(gh pr list --repo "${GITHUB_REPOSITORY}" --head "${GITHUB_REF_NAME}" --state open \
+                    --json number --jq '.[0].number // empty')"
+          else
+            echo "Push to ${DEFAULT_BRANCH}: checked before it landed."
+            exit 0
+          fi
+          if ! git cat-file -e "${base}:tools/openapi.yaml" 2>/dev/null; then
+            echo "No tools/openapi.yaml at the base ${base}; nothing to compare."
+            exit 0
+          fi
+          git show "${base}:tools/openapi.yaml" > "${RUNNER_TEMP}/base-openapi.yaml"
+          if tools/oasdiff/check-breaking.sh "${RUNNER_TEMP}/base-openapi.yaml" tools/openapi.yaml; then
+            exit 0
+          fi
+          labels=""
+          if [ -n "${pr}" ]; then
+            labels="$(gh pr view "${pr}" --repo "${GITHUB_REPOSITORY}" --json labels --jq '.labels[].name')"
+          fi
+          # A here-string, not a pipe into grep -q (SIGPIPE under pipefail; see should-run).
+          if grep -qx 'api-breaking-change' <<< "${labels}"; then
+            echo "::warning::Breaking API change accepted: PR #${pr} has the api-breaking-change label."
+            exit 0
+          fi
+          echo "::error::Breaking API change (style guide §6.1). Make it additive, or, if the break is" \
+               "deliberate, add the api-breaking-change label to the PR and re-run this job."
+          exit 1
+
+  # ---------------------------------------------------------------------------
+  # The field viewer page (webapp-viewer/), without a browser. Not a required check.
+  #
+  #   * The installer image (docker/build/Dockerfile-clientgen-dev) copies every file the page
+  #     loads: the page is ES modules with no bundler, so a module left out is a 404 on an
+  #     installed client.
+  #   * npm test: the Node unit tests of data.js and grid.js, and the installer check's own tests.
+  #   * The grid parity test: vcell-client's GridGoldenWriter (test sources) writes the finite-volume
+  #     fixtures' mesh tables and today's /grid; grid.js must build the same grids. It needs
+  #     vcell-client's test classes, so this job compiles them (no tests, no Python).
+  #
+  # The browser tests (pytest webapp-viewer/test) are not run here: they need the vtk.wasm
+  # bundle and three Playwright browsers, and stay a by-hand step (webapp-viewer/test/README.md).
+  # ---------------------------------------------------------------------------
+  webapp-viewer:
+    name: webapp-viewer
+    runs-on: ubuntu-22.04
+    needs: should-run
+    if: ${{ needs.should-run.outputs.run == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # node:test and the tests' use of fetch and ES modules need Node 22 or later.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Installer ships every file the page loads
+        run: node webapp-viewer/scripts/check-installer-files.mjs
+
+      - name: Node unit tests (data.js, grid.js, installer check)
+        working-directory: webapp-viewer
+        run: npm test
+
+      - name: setup java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      # Restore only: the build job saves the shared cache for the run. See the note there.
+      - name: maven repository cache (restore only)
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ hashFiles('**/pom.xml') }}-${{ github.run_id }}
+          restore-keys: |
+            maven-${{ hashFiles('**/pom.xml') }}-
+            maven-
+
+      - name: Grid parity - write the Java fixtures' grids
+        shell: bash
+        run: |
+          mvn --batch-mode -q -pl vcell-client -am test-compile dependency:build-classpath \
+            -Dmdep.outputFile=target/fixture-classpath.txt -Dmdep.includeScope=test
+          cp="vcell-client/target/test-classes:vcell-client/target/classes:$(cat vcell-client/target/fixture-classpath.txt)"
+          java -cp "${cp}" org.vcell.client.viz.GridGoldenWriter "${RUNNER_TEMP}/grid-golden"
+
+      - name: Grid parity - grid.js against today's /grid
+        shell: bash
+        working-directory: webapp-viewer
+        env:
+          VCELL_GRID_GOLDEN_DIR: ${{ runner.temp }}/grid-golden
+        run: |
+          # The spec reporter explicitly: on Node 22 a piped run defaults to TAP, whose summary is
+          # "# skipped 0", not "ℹ skipped 0".
+          node --test --test-reporter=spec test/js/grid-parity.test.mjs | tee "${RUNNER_TEMP}/grid-parity.txt"
+          # every fixture's every domain ran: a missing golden directory skips, which must not pass here
+          if ! grep -qx 'ℹ skipped 0' "${RUNNER_TEMP}/grid-parity.txt"; then
+            echo "::error::grid-parity.test.mjs skipped tests: the goldens were not written"
+            exit 1
+          fi
+
+  # ---------------------------------------------------------------------------
   # Quarkus / vcell-rest tests + OpenAPI spec validation (self-compiling).
   # ---------------------------------------------------------------------------
   quarkus-tests:
@@ -369,3 +558,14 @@ jobs:
           ./tools/validate-openapi-spec.sh
           cd vcell-rest
           mvn test
+
+      # The job log is too long for GitHub to keep in full, so a failing test's
+      # name and message are often cut off; the reports carry them.
+      - name: Upload Quarkus surefire reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports-quarkus
+          path: 'vcell-rest/target/surefire-reports/*.xml'
+          retention-days: 14
+          if-no-files-found: warn

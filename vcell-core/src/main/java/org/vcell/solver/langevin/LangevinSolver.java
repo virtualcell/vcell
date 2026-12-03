@@ -31,24 +31,22 @@ import java.util.ArrayList;
  * 
  */
 public class LangevinSolver extends SimpleCompiledSolver {
-	private static final Logger lg = LogManager.getLogger(LangevinSolver.class);
-	/**
-	 * LangevinNoVis01 output file names
-	 */
 
-	private String logFileString = null;	// logfile name as it appears in argument list
-											// it is the value of getLogFilename(), but it's set late
-	
+	private static final Logger lg = LogManager.getLogger(LangevinSolver.class);
+
+	// the estimated total duration of the run in seconds, from the solver's last progress message (solver 1.4.18+); 0 = unknown
+	private int estimatedTotalTimeSec = 0;
+
 	public LangevinSolver(SimulationTask simTask, File directory, boolean bMsging) throws SolverException {
 		super(simTask, directory, bMsging);
 	}
 
-	/**
-	 * Insert the method's description here. Creation date: (7/13/2006 9:00:41
-	 * AM)
-	 */
 	public void cleanup() {
     }
+
+	public int getEstimatedTotalTimeSec() {
+		return estimatedTotalTimeSec;
+	}
 
 
 	/**
@@ -62,13 +60,29 @@ public class LangevinSolver extends SimpleCompiledSolver {
 		String SEPARATOR = ":";
 		String DATA_PREFIX = "data:";
 		String PROGRESS_PREFIX = "progress:";
+		String ESTIMATED_TIME_PREFIX = "estimatedTotalTime:";
 		if (message.startsWith(DATA_PREFIX)) {
 			double timepoint = Double.parseDouble(message.substring(message.lastIndexOf(SEPARATOR) + 1));
 			setCurrentTime(timepoint);
 			return new ApplicationMessage(ApplicationMessage.DATA_MESSAGE, getProgress(), timepoint, null, message);
 		} else if (message.startsWith(PROGRESS_PREFIX)) {
-			String progressString = message.substring(message.lastIndexOf(SEPARATOR) + 1, message.indexOf("%"));
+			// "progress:45.1%" or, since solver 1.4.18, "progress:45.1%,estimatedTotalTime:120s"
+			// the progress is between the prefix and the "%" (lastIndexOf(":") would find the estimate's colon)
+			String progressString = message.substring(PROGRESS_PREFIX.length(), message.indexOf("%"));
 			double progress = Double.parseDouble(progressString) / 100.0;
+			int estimateIndex = message.indexOf(ESTIMATED_TIME_PREFIX);
+			if (estimateIndex >= 0 && message.endsWith("s")) {		// "s" = seconds, the unit the solver prints
+				String estimateString = message.substring(estimateIndex + ESTIMATED_TIME_PREFIX.length(), message.length() - 1);
+				// the estimate is extra information: a value we can't read (e.g. "120.5s") is ignored, it must never fail the run
+				try {
+					double estimate = Double.parseDouble(estimateString.trim());
+					if (estimate > 0 && estimate < Integer.MAX_VALUE) {
+						estimatedTotalTimeSec = (int) Math.round(estimate);
+					}
+				} catch (NumberFormatException e) {
+					lg.debug("ignoring unreadable estimated time in langevin progress message: " + message);
+				}
+			}
 			// double startTime =
 			// getSimulation().getSolverTaskDescription().getTimeBounds().getStartingTime();
 			// double endTime =
@@ -134,8 +148,6 @@ public class LangevinSolver extends SimpleCompiledSolver {
 
 		MathExecutable me = new MathExecutable(mathExecutableCommand, saveDirectoryFile);
 		setMathExecutable(me);
-
-		setLogFileString(getLogFilename());		// variable is set "late"  TODO: may be not needed
 	}
 
 	private void writeLangevinMessagingConfig(PrintWriter pw, SimulationTask simTask){
@@ -189,12 +201,12 @@ public class LangevinSolver extends SimpleCompiledSolver {
 		}catch (IOException e){
 			throw new RuntimeException("failed to get executable for solver "+SolverDescription.Langevin.getDisplayLabel()+": "+e.getMessage(),e);
 		}
+
+		int trialIndex = simTask.getSimulationJob().getTrialIndex().index;	// run index
 		String inputFilename = getInputFilename();
 		String logFileOption = "--output-log=" + getLogFilename();
 		String messagingConfigOption = "--vc-send-status-config=" + getMessagingConfigFilename();
 		String localMessagingOption = "--vc-print-status";
-		
-		int trialIndex = simTask.getSimulationJob().getTrialIndex().index;	// run index
 
 		ArrayList<String> cmds = new ArrayList<>();
 		cmds.add(executableName);	// executable
@@ -248,12 +260,5 @@ public class LangevinSolver extends SimpleCompiledSolver {
 		}
 	}
 
-	public String getLogFileString() {
-		return logFileString;
-	}
-
-	public void setLogFileString(String logFileString) {
-		this.logFileString = logFileString;
-	}
 }
 

@@ -18,6 +18,8 @@ import cbit.vcell.message.server.bootstrap.client.RemoteProxyException;
 import cbit.vcell.message.server.bootstrap.client.RpcDbServerProxy;
 import cbit.vcell.message.server.bootstrap.client.RpcSender;
 import cbit.vcell.model.*;
+import cbit.vcell.server.DocumentAccessSetting;
+import cbit.vcell.server.ReferencingDocuments;
 import cbit.vcell.server.SimulationStatusPersistent;
 import cbit.vcell.server.UserMetaDbServer;
 import cbit.vcell.server.UserRegistrationOP;
@@ -26,7 +28,10 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.vcell.api.client.ExceptionHandler;
 import org.vcell.api.client.VCellApiClient;
+import org.vcell.api.mapping.problem.ProblemMapper;
+import org.vcell.api.mapping.users.PreferenceMapper;
 import org.vcell.restclient.ApiException;
+import org.vcell.restclient.CustomObjectMapper;
 import org.vcell.restclient.api.VcImageResourceApi;
 import org.vcell.restclient.model.*;
 import org.vcell.restclient.utils.DtoModelTransforms;
@@ -52,14 +57,35 @@ public class LocalUserMetaDbServerMessaging implements UserMetaDbServer {
 	private final VCellApiClient vCellApiClient;
 	private final UserLoginInfo userLoginInfo;
 	private static Logger lg = LogManager.getLogger(LocalUserMetaDbServerMessaging.class);
+	/**
+	 * Sharing, curation, references and document geometries over /api/v2, with no RPC fallback
+	 * (docs/api-v2-database-families-design.md §4.1, build step 7; decision of 2026-12-02).
+	 */
+	private final DocumentFamiliesV2Facade documentsV2;
+	/** A guest's preferences: local, never sent (#2387 AA-10). */
+	private final LocalPreferencesStore localPreferences;
+	/** Milliseconds before the one v2 retry of a preference read that failed on the way or with a server error. */
+	private final long preferencesRetryDelayMillis;
+
+	/** The pause before a preference read is asked again once (a transient failure while logging in or reconnecting). */
+	public static final long PREFERENCES_RETRY_DELAY_MILLIS = 2000;
 
 /**
  * This method was created in VisualAge.
  */
 public LocalUserMetaDbServerMessaging(UserLoginInfo userLoginInfo, RpcSender rpcSender, VCellApiClient vCellApiClient) {
+	this(userLoginInfo, rpcSender, vCellApiClient, LocalPreferencesStore.inVCellHome(), PREFERENCES_RETRY_DELAY_MILLIS);
+}
+
+/** Tests: with this store of a guest's preferences and this pause before a preference read is retried. */
+LocalUserMetaDbServerMessaging(UserLoginInfo userLoginInfo, RpcSender rpcSender, VCellApiClient vCellApiClient,
+		LocalPreferencesStore localPreferences, long preferencesRetryDelayMillis) {
 	this.dbServerProxy = new RpcDbServerProxy(userLoginInfo, rpcSender);
 	this.vCellApiClient = vCellApiClient;
 	this.userLoginInfo = userLoginInfo;
+	this.documentsV2 = new DocumentFamiliesV2Facade(new LegacyDocumentCalls(), DocumentsClient.of(vCellApiClient));
+	this.localPreferences = localPreferences;
+	this.preferencesRetryDelayMillis = preferencesRetryDelayMillis;
 }
 
 public TreeMap<SpecialUser.SPECIAL_CLAIM,TreeMap<User,String>> getSpecialUsers() throws DataAccessException{
@@ -75,17 +101,8 @@ public TreeMap<SpecialUser.SPECIAL_CLAIM,TreeMap<User,String>> getSpecialUsers()
 }
 
 public org.vcell.util.document.VCDocumentInfo curate(CurateSpec curateSpec) throws DataAccessException, ObjectNotFoundException {
-
-	try {
-		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.curate(curatespec="+curateSpec.toString()+")");
-		return dbServerProxy.curate(curateSpec);
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage());
-	}
+	// Archive over /api/v2; Publish is never sent (design §4.1)
+	return documentsV2.curate(curateSpec);
 }
 
 /**
@@ -211,6 +228,11 @@ public void deleteVCImage(org.vcell.util.document.KeyValue key) throws DataAcces
 
 
 public cbit.vcell.numericstest.TestSuiteOPResults doTestSuiteOP(cbit.vcell.numericstest.TestSuiteOP tsop) throws DataAccessException {
+	// ModelGeometryOP over /api/v2; the testing framework has no v2 endpoint and stays on RPC
+	return documentsV2.doTestSuiteOP(tsop);
+}
+
+private cbit.vcell.numericstest.TestSuiteOPResults rpcDoTestSuiteOP(cbit.vcell.numericstest.TestSuiteOP tsop) throws DataAccessException {
 
 	try {
 		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.doTestSuiteOP("+tsop+")");
@@ -461,16 +483,43 @@ public BigString getMathModelXML(KeyValue mathModelKey) throws DataAccessExcepti
  */
 public org.vcell.util.Preference[] getPreferences() throws DataAccessException {
 
+	if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.getPreferences()");
+	if (notSignedIn()) {
+		// not signed in: local preferences, no server call of any kind (#2387 AA-10)
+		return localPreferences.read();
+	}
+	// /api/v2 only (decision of 2026-12-02): a failure is reported, never repeated over RPC. A read that failed on the
+	// way or with a server error is asked again once, over v2, after a short pause (a reconnect meeting a server that
+	// is still starting, say); the read is safe to repeat
+	for (int attempt = 1; ; attempt++) {
+		try {
+			return PreferenceMapper.toDomain(vCellApiClient.getUsersAccountsApi().getMyPreferences());
+		} catch (ApiException e) {
+			if (attempt == 1 && isTransient(e)) {
+				lg.info("preferences: GET /api/v2/users/me/preferences failed (" + (e.getCode() == 0 ? "no answer" : "HTTP " + e.getCode())
+						+ "); asking again in " + preferencesRetryDelayMillis + " ms");
+				pause(preferencesRetryDelayMillis);
+				continue;
+			}
+			throw preferencesFailed("Reading your preferences", e);
+		} catch (RuntimeException e) {
+			// an answer this client cannot map, or a sign-in that could not be renewed
+			throw preferencesFailed("Reading your preferences", e);
+		}
+	}
+}
+
+/** A failure a second attempt may not meet: no answer (or a timeout), or a server error. */
+private static boolean isTransient(ApiException e) {
+	return e.getCode() == 0 || e.getCode() >= 500 || e.getCause() instanceof IOException;
+}
+
+private static void pause(long millis) throws DataAccessException {
 	try {
-		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.getPreferences()");
-		org.vcell.util.Preference[] preferences = dbServerProxy.getPreferences();
-		return preferences;
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage());
+		Thread.sleep(millis);
+	} catch (InterruptedException e) {
+		Thread.currentThread().interrupt();
+		throw new DataAccessException("Reading your preferences was interrupted", e);
 	}
 }
 
@@ -696,18 +745,8 @@ public VCInfoContainer getVCInfoContainer() throws DataAccessException {
  * @exception java.rmi.RemoteException The exception description.
  */
 public org.vcell.util.document.VersionInfo groupAddUser(org.vcell.util.document.VersionableType vType, org.vcell.util.document.KeyValue key,String addUserToGroup, boolean isHidden) throws DataAccessException, ObjectNotFoundException {
-
-	try {
-		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.groupAddUser(vType="+vType.getTypeName()+", Key="+key+", userToAdd="+addUserToGroup+", isHidden="+isHidden+")");
-		VersionInfo newVersionInfo = dbServerProxy.groupAddUser(vType,key,addUserToGroup,isHidden);
-		return newVersionInfo;
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage());
-	}
+	// over /api/v2: read, change, replace with If-Match (design §4.1)
+	return documentsV2.groupAddUser(vType, key, addUserToGroup, isHidden);
 }
 
 
@@ -719,18 +758,8 @@ public org.vcell.util.document.VersionInfo groupAddUser(org.vcell.util.document.
  * @exception java.rmi.RemoteException The exception description.
  */
 public org.vcell.util.document.VersionInfo groupRemoveUser(org.vcell.util.document.VersionableType vType, org.vcell.util.document.KeyValue key,String userRemoveFromGroup,boolean isHiddenFromOwner) throws DataAccessException, ObjectNotFoundException {
-
-	try {
-		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.groupRemoveUser(vType="+vType.getTypeName()+", Key="+key+", userRemoveFromGroup="+userRemoveFromGroup+")");
-		VersionInfo newVersionInfo = dbServerProxy.groupRemoveUser(vType,key,userRemoveFromGroup,isHiddenFromOwner);
-		return newVersionInfo;
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage());
-	}
+	// over /api/v2: read, change, replace with If-Match (design §4.1)
+	return documentsV2.groupRemoveUser(vType, key, userRemoveFromGroup, isHiddenFromOwner);
 }
 
 
@@ -742,18 +771,8 @@ public org.vcell.util.document.VersionInfo groupRemoveUser(org.vcell.util.docume
  * @exception java.rmi.RemoteException The exception description.
  */
 public org.vcell.util.document.VersionInfo groupSetPrivate(org.vcell.util.document.VersionableType vType, org.vcell.util.document.KeyValue key) throws DataAccessException, ObjectNotFoundException {
-
-	try {
-		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.groupSetPrivate(vType="+vType.getTypeName()+", Key="+key+")");
-		VersionInfo newVersionInfo = dbServerProxy.groupSetPrivate(vType,key);
-		return newVersionInfo;
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage());
-	}
+	// over /api/v2: read, change, replace with If-Match (design §4.1)
+	return documentsV2.groupSetPrivate(vType, key);
 }
 
 
@@ -765,18 +784,8 @@ public org.vcell.util.document.VersionInfo groupSetPrivate(org.vcell.util.docume
  * @exception java.rmi.RemoteException The exception description.
  */
 public org.vcell.util.document.VersionInfo groupSetPublic(org.vcell.util.document.VersionableType vType, org.vcell.util.document.KeyValue key) throws DataAccessException, ObjectNotFoundException {
-
-	try {
-		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.groupSetPublic(vType="+vType.getTypeName()+", Key="+key+")");
-		VersionInfo newVersionInfo = dbServerProxy.groupSetPublic(vType,key);
-		return newVersionInfo;
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage());
-	}
+	// over /api/v2: read, change, replace with If-Match (design §4.1)
+	return documentsV2.groupSetPublic(vType, key);
 }
 
 
@@ -788,18 +797,24 @@ public org.vcell.util.document.VersionInfo groupSetPublic(org.vcell.util.documen
  */
 public void replacePreferences(org.vcell.util.Preference[] preferences) throws DataAccessException {
 
-	try {
-		if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.replacePreferences()");
-		dbServerProxy.replacePreferences(preferences);
-	} catch (DataAccessException e) {
-		lg.error(e.getMessage(),e);
-		throw e;
-	} catch (Throwable e) {
-		lg.error(e.getMessage(),e);
-		throw new DataAccessException(e.getMessage());
+	if (lg.isTraceEnabled()) lg.trace("LocalUserMetaDbServerMessaging.replacePreferences()");
+	if (notSignedIn()) {
+		// not signed in: kept on this computer, never sent (#2387 AA-10)
+		try {
+			localPreferences.write(preferences);
+			return;
+		} catch (IOException e) {
+			throw new DataAccessException("Saving your preferences on this computer failed: " + e.getMessage(), e);
+		}
 	}
-
-
+	// /api/v2 only (decision of 2026-12-02): a failure is reported, never repeated over RPC (a write is not retried)
+	try {
+		vCellApiClient.getUsersAccountsApi().replaceMyPreferences(PreferenceMapper.toDto(preferences));
+	} catch (ApiException e) {
+		throw preferencesFailed("Saving your preferences", e);
+	} catch (RuntimeException e) {
+		throw preferencesFailed("Saving your preferences", e);
+	}
 }
 
 
@@ -967,4 +982,85 @@ public BigString saveVCImageAs(BigString vcImageXML, String newName) throws Data
 	}
 }
 
+/**
+ * True for a session that is not signed in: connected with no user (docs/api-v2-anonymous-access-design.md §4.1).
+ * Its preferences are local ({@link LocalPreferencesStore}), never read from or sent to a server, over v2 or RPC
+ * (#2387 AA-10, accepted by the lead architect 2026-12-02). This route is chosen by the session before any call,
+ * never after a v2 failure.
+ */
+private boolean notSignedIn() {
+	return userLoginInfo == null || userLoginInfo.getUser() == null;
+}
+
+/**
+ * A failed /api/v2 preferences call, as the desktop reports it: a {@link DataAccessException} (what the login's
+ * preference read and the preference save already handle) with the problem's text, a refused sign-in (401) included,
+ * or the HTTP status, or what went wrong on the way when there was no answer. Never answered over RPC instead.
+ */
+private static DataAccessException preferencesFailed(String what, RuntimeException e) {
+	return new DataAccessException(what + " failed: " + e.getClass().getSimpleName()
+			+ (e.getMessage() == null ? "" : ": " + e.getMessage()), e);
+}
+
+private static DataAccessException preferencesFailed(String what, ApiException e) {
+	org.vcell.api.dto.problem.Problem problem = problemOf(e);
+	if (problem != null && problem.type() != null) {
+		return new DataAccessException(ProblemMapper.toDomainException(problem).getMessage(), e);
+	}
+	return new DataAccessException(what + " failed: " + (e.getCode() == 0
+			? "no answer from the server (" + (e.getCause() == null ? e : e.getCause()).getClass().getSimpleName() + ")"
+			: "HTTP " + e.getCode()), e);
+}
+
+@Override
+public boolean replacesDocumentAccess() {
+	return documentsV2.replacesDocumentAccess();
+}
+
+@Override
+public DocumentAccessSetting getDocumentAccess(VersionableType vType, KeyValue key) throws DataAccessException {
+	return documentsV2.getDocumentAccess(vType, key);
+}
+
+@Override
+public VersionInfo replaceDocumentAccess(VersionableType vType, KeyValue key, DocumentAccessSetting setting) throws DataAccessException {
+	return documentsV2.replaceDocumentAccess(vType, key, setting);
+}
+
+@Override
+public ReferencingDocuments listReferencingDocuments(ReferenceQuerySpec rqs) throws DataAccessException {
+	return documentsV2.listReferencingDocuments(rqs);
+}
+
+/** The test-suite operations without a v2 endpoint (RPC), and the v1 summary reads the facade answers with after a v2 write. */
+private class LegacyDocumentCalls implements DocumentFamiliesV2Facade.Legacy {
+	@Override
+	public cbit.vcell.numericstest.TestSuiteOPResults doTestSuiteOP(cbit.vcell.numericstest.TestSuiteOP op) throws DataAccessException {
+		return rpcDoTestSuiteOP(op);
+	}
+
+	@Override
+	public VersionInfo readSummary(VersionableType type, KeyValue key) throws DataAccessException {
+		if (VersionableType.BioModelMetaData.equals(type)) {
+			return getBioModelInfo(key);
+		} else if (VersionableType.MathModelMetaData.equals(type)) {
+			return getMathModelInfo(key);
+		} else if (VersionableType.Geometry.equals(type)) {
+			return getGeometryInfo(key);
+		} else if (VersionableType.VCImage.equals(type)) {
+			return getVCImageInfo(key);
+		}
+		throw new IllegalArgumentException("no summary for " + type);
+	}
+}
+
+/** The RFC 9457 problem in an /api/v2 error response, or null if the body is not one. */
+private static org.vcell.api.dto.problem.Problem problemOf(ApiException e) {
+	try {
+		return e.getResponseBody() == null ? null
+				: new CustomObjectMapper().readValue(e.getResponseBody(), org.vcell.api.dto.problem.Problem.class);
+	} catch (IOException | RuntimeException parseFailure) {
+		return null;
+	}
+}
 }

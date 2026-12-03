@@ -46,6 +46,7 @@ import cbit.vcell.message.VCMessage;
 import cbit.vcell.message.VCMessageSelector;
 import cbit.vcell.message.VCMessageSession;
 import cbit.vcell.message.VCMessagingException;
+import cbit.vcell.message.VCMessagingInvocationTargetException;
 import cbit.vcell.message.VCQueueConsumer;
 import cbit.vcell.message.VCRpcMessageHandler;
 import cbit.vcell.message.VCRpcRequest;
@@ -256,6 +257,32 @@ public class MessageProducerSessionJmsTest {
 	}
 
 	/** An RPC round trip still works: request out, reply back through the temporary queue. */
+	/**
+	 * The handler invokes only allowlisted methods. A public method of the same service that is not on the
+	 * list must be refused, and the refusal must reach the caller as the RPC's exception.
+	 */
+	@Test
+	public void anRpcForAMethodOutsideTheAllowlistIsRefused() throws Exception {
+		String previous = setBlobProperty();
+		VCellQueue rpcQueue = new VCellQueue("MessageProducerSessionJmsTest.allowlist");
+		VCQueueConsumer responder = startEchoResponder(rpcQueue);
+		VCMessageSession producerSession = service.createProducerSession();
+		try {
+			VCRpcRequest request = new VCRpcRequest(new User("testuser", new KeyValue("1")),
+					VCRpcRequest.RpcServiceType.TESTING_SERVICE, "notRemote", new Object[] { "x" });
+			VCMessagingInvocationTargetException refused = assertThrows(VCMessagingInvocationTargetException.class,
+					() -> producerSession.sendRpcMessage(rpcQueue, request, true, 30000L, null, null, null));
+			assertTrue(refused.getCause() instanceof org.vcell.util.PermissionException,
+					"expected a PermissionException, got " + refused.getCause());
+			assertEquals("hello", producerSession.sendRpcMessage(rpcQueue, echoRequest("hello"), true, 30000L, null, null, null),
+					"an allowlisted method on the same handler still works");
+		} finally {
+			producerSession.close();
+			service.removeMessageConsumer(responder);
+			restoreBlobProperty(previous);
+		}
+	}
+
 	@Test
 	public void rpcRoundTripReturnsTheAnswer() throws Exception {
 		String previous = setBlobProperty();
@@ -323,6 +350,44 @@ public class MessageProducerSessionJmsTest {
 		}
 	}
 
+	/**
+	 * An RPC must take its reply off the shared reply queue for good. Each RPC receives on a
+	 * transacted session of its own; closing that session without a commit rolled the receive back,
+	 * so every reply went back onto the reply queue, where no consumer would ever select it again,
+	 * and stayed there for its whole time to live (the data server's client timeout, 20 minutes).
+	 * Once the broker's page of the queue (maxPageSize, 200) was full of these orphans, a new
+	 * reply was reached only by the 30 s expiry sweep: on the dev site a FEniCSx kymograph's
+	 * 201 sequential bundle reads ran at ~100 ms each for ~170 rows and then one per 30 s.
+	 */
+	@Test
+	public void sequentialRpcsLeaveNoRepliesBehind() throws Exception {
+		String previous = setBlobProperty();
+		VCellQueue rpcQueue = new VCellQueue("MessageProducerSessionJmsTestRpcQueue-sequential");
+		VCQueueConsumer responder = startEchoResponder(rpcQueue);
+		VCMessageSession producerSession = service.createProducerSession();
+		try {
+			long slowest = 0;
+			for (int i = 0; i < 260; i++) {
+				long start = System.nanoTime();
+				assertEquals("r" + i, producerSession.sendRpcMessage(rpcQueue, echoRequest("r" + i),
+						true, 20000L, null, null, null));
+				slowest = Math.max(slowest, (System.nanoTime() - start) / 1_000_000);
+				if (i == 0) {
+					assertEquals(0, service.messagesOnTemporaryQueues(),
+							"the first RPC's reply must not go back onto the reply queue");
+				}
+			}
+			assertEquals(0, service.messagesOnTemporaryQueues(),
+					"every reply an RPC received must be gone from the reply queue");
+			assertTrue(slowest < 5000, "no RPC should wait for the broker's expiry sweep; the slowest took "
+					+ slowest + " ms");
+		} finally {
+			producerSession.close();
+			service.removeMessageConsumer(responder);
+			restoreBlobProperty(previous);
+		}
+	}
+
 	private static VCRpcRequest echoRequest(String payload) {
 		return new VCRpcRequest(new User("testuser", new KeyValue("1")),
 				VCRpcRequest.RpcServiceType.TESTING_SERVICE, "echo", new Object[] { payload });
@@ -330,7 +395,7 @@ public class MessageProducerSessionJmsTest {
 
 	/** Answers RPCs on RPC_QUEUE by echoing the argument back. */
 	private static VCQueueConsumer startEchoResponder(VCellQueue rpcQueue) {
-		VCRpcMessageHandler handler = new VCRpcMessageHandler(new EchoService(), rpcQueue);
+		VCRpcMessageHandler handler = new VCRpcMessageHandler(new EchoService(), rpcQueue, java.util.Set.of("echo"));
 		VCQueueConsumer responder = new VCQueueConsumer(rpcQueue, handler, null, "echo responder", 1);
 		service.addMessageConsumer(responder);
 		return responder;
@@ -339,6 +404,11 @@ public class MessageProducerSessionJmsTest {
 	public static class EchoService {
 		public String echo(String value) {
 			return value;
+		}
+
+		/** Public, but not in the handler's allowlist. */
+		public String notRemote(String value) {
+			throw new AssertionError("a method outside the allowlist was invoked");
 		}
 	}
 
@@ -649,6 +719,17 @@ public class MessageProducerSessionJmsTest {
 			broker.setUseShutdownHook(false);
 			broker.start();
 			broker.waitUntilStarted();
+		}
+
+		/** messages waiting on the broker's temporary queues (the RPC reply queues) */
+		long messagesOnTemporaryQueues() throws Exception {
+			long count = 0;
+			org.apache.activemq.broker.region.RegionBroker region =
+					(org.apache.activemq.broker.region.RegionBroker) broker.getRegionBroker();
+			for (org.apache.activemq.broker.region.Destination d : region.getTempQueueRegion().getDestinationMap().values()) {
+				count += d.getDestinationStatistics().getMessages().getCount();
+			}
+			return count;
 		}
 
 		void stopBroker() throws Exception {

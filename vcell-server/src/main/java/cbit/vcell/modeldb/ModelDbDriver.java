@@ -443,7 +443,7 @@ private SpeciesContext getSpeciesContext(QueryHashtable dbc, Connection con, Res
 	//
 	Structure structure = reactStepDB.getStructure(dbc, con,structKey);
 	Species species = reactStepDB.getSpecies(dbc, con,speciesKey);
-	speciesContext = new SpeciesContext(scKey,speciesContext.getName(),species,structure);
+	speciesContext = SpeciesContext.fromPersistedContent(scKey,speciesContext.getName(),species,structure);
 	speciesContext.setSpeciesPatternString(speciesPatternString);
 	try {
 		speciesContext.setSbmlName(sbmlNameString);
@@ -519,9 +519,10 @@ public Versionable getVersionable(QueryHashtable dbc, Connection con, User user,
 
 private void insertDiagramSQL(Connection con, KeyValue key, Diagram diagram, KeyValue modelKey, KeyValue structKey) throws SQLException,DataAccessException {
 
+	java.util.List<Object> bindValues = new java.util.ArrayList<>();
 	String sql =
 		"INSERT INTO " + diagramTable.getTableName() + " " + diagramTable.getSQLColumnList() + 
-		" VALUES " + diagramTable.getSQLValueList(key, diagram, modelKey, structKey, dbSyntax);
+		" VALUES " + diagramTable.getSQLValueList(key, diagram, modelKey, structKey, dbSyntax, bindValues);
 	if (lg.isDebugEnabled()) lg.debug(sql);
 
 	varchar2_CLOB_update(
@@ -532,7 +533,8 @@ private void insertDiagramSQL(Connection con, KeyValue key, Diagram diagram, Key
 						key,
 						DiagramTable.table.diagramLarge,
 						DiagramTable.table.diagramSmall,
-						dbSyntax);
+						dbSyntax,
+						bindValues.toArray());
 }
 
 
@@ -707,12 +709,13 @@ private void insertModelStructLinkSQL(Connection con, KeyValue key, KeyValue mod
 private void insertSpeciesContextSQL(InsertHashtable hash, Connection con, KeyValue key, SpeciesContext speciesContext, KeyValue modelKey) throws SQLException, DataAccessException {
 
 	String sql;
+	java.util.List<Object> bindValues = new java.util.ArrayList<>();
 	sql = "INSERT INTO " + speciesContextModelTable.getTableName() + " " + 
 			speciesContextModelTable.getSQLColumnList() + " VALUES " + 
-			speciesContextModelTable.getSQLValueList(hash, key, speciesContext, modelKey);
+			speciesContextModelTable.getSQLValueList(hash, key, speciesContext, modelKey, bindValues);
 	if (lg.isDebugEnabled()) lg.debug(sql);
 
-	int changed = updateCleanSQL(con,sql);
+	int changed = updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_EXPECTED, bindValues.toArray());
 	hash.put(speciesContext,key);
 }
 

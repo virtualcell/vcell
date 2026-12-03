@@ -70,6 +70,10 @@ public class ServerExportEventController implements cbit.rmi.event.ExportEventCo
     @Inject
     ObjectMapper objectMapper;
 
+    /** Also writes each event to the v2 event log (docs/api-v2-run-control-design.md §3.2); never fails the export. */
+    @Inject
+    ExportEventLogWriter eventLogWriter;
+
 
     public synchronized Multi<ExportEvent> getSSEUsersExportStatus(User user, long exportJobID) throws ObjectNotFoundException {
         String key = sseEventListenerKey(user, exportJobID);
@@ -114,6 +118,7 @@ public class ServerExportEventController implements cbit.rmi.event.ExportEventCo
         } catch (JsonProcessingException e) {
             logger.error(e);
         }
+        eventLogWriter.submit(event);   // hands over and returns: the database write is not under this lock
     }
 
     private synchronized void fireExportEvent(long jobID, VCDataIdentifier vcdID, String format, Double progress, ExportEnums.ExportProgressType exportProgressType, String message){

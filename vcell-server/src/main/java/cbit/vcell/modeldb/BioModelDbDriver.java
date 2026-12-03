@@ -542,6 +542,15 @@ public KeyValue updateVersionable(InsertHashtable hash, Connection con, User use
 
 public BioModelRep[] getBioModelReps(Connection con, User user, String conditions, OrderBy orderBy, int startRow, int numRows)
 		throws SQLException, DataAccessException, ObjectNotFoundException {
+	return getBioModelReps(con, user, conditions, new Object[0], orderBy, startRow, numRows);
+}
+
+/**
+ * {@code conditions} may have {@code ?} placeholders for caller-supplied values; {@code conditionValues} are bound to
+ * them in order.
+ */
+public BioModelRep[] getBioModelReps(Connection con, User user, String conditions, Object[] conditionValues, OrderBy orderBy, int startRow, int numRows)
+		throws SQLException, DataAccessException, ObjectNotFoundException {
 	if (user == null) {
 		throw new IllegalArgumentException("Improper parameters for getBioModelMetaDatas");
 	}
@@ -551,22 +560,22 @@ public BioModelRep[] getBioModelReps(Connection con, User user, String condition
 	
 	PreparedStatement stmt = con.prepareStatement(sql);
 //	System.out.println(sql);
-	bioModelTable.setPreparedStatement_BioModelReps(stmt, user, startRow, numRows, dbSyntax);
+	bioModelTable.setPreparedStatement_BioModelReps(stmt, user, conditionValues, startRow, numRows, dbSyntax);
 
-	ArrayList<BioModelRep> bioModelReps = new ArrayList<BioModelRep>();
+	// issue #2036: collect the scalar rows first, then attach every row's simulation keys,
+	// simulation-context keys and group members in a few batched queries. They used to be three
+	// correlated LISTAGG subqueries in the statement above, which Oracle caps at 4000 bytes -
+	// one model with enough simulations raised ORA-01489 and failed the whole listing.
+	ArrayList<BioModelTable.BioModelRepRow> rows = new ArrayList<BioModelTable.BioModelRepRow>();
 	try {
 		ResultSet rset = stmt.executeQuery();
-
-		//showMetaData(rset);
-
 		while (rset.next()) {
-			BioModelRep bioModelRep = bioModelTable.getBioModelRep(user,rset,dbSyntax);
-			bioModelReps.add(bioModelRep);
+			rows.add(bioModelTable.getBioModelRepRow(rset,dbSyntax));
 		}
 	} finally {
 		stmt.close(); // Release resources include resultset
 	}
-	return bioModelReps.toArray(new BioModelRep[bioModelReps.size()]);
+	return BioModelTable.attachChildKeys(con, dbSyntax, rows);
 }
 
 	/**

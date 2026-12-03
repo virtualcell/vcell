@@ -14,6 +14,7 @@ import java.util.Hashtable;
 
 import javax.swing.filechooser.FileFilter;
 
+import cbit.vcell.server.ServerInfo;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.*;
 import org.vcell.util.document.VCDocument.VCDocumentType;
@@ -98,6 +99,12 @@ void createBioModelFromApplication(BioModelWindowManager requester, String name,
 void curateDocument(VCDocumentInfo vcDocInfo, int curateType, final TopLevelWindowManager requester);
 
 /**
+ * The Publish menu item: explains how a VCell curator publishes a model with its publication, and opens the website's
+ * publications pages; sends nothing to the server (docs/api-v2-database-families-design.md §4.1).
+ */
+void showPublicationWorkflow(VCDocumentInfo vcDocInfo, TopLevelWindowManager requester);
+
+/**
  * Insert the method's description here.
  * Creation date: (5/21/2004 2:38:26 AM)
  * @param documentInfo cbit.vcell.document.VCDocumentInfo
@@ -118,6 +125,9 @@ void exitApplication();
  * Comment
  */
 void exportDocument(TopLevelWindowManager manager,FileFilter forceFileFilter);
+
+/** Export / Save to File from a model's window, first offering to save unsaved changes to the database. */
+void exportDocumentOfferingSave(DocumentWindowManager manager);
 
 /**
  * Insert the method's description here.
@@ -326,6 +336,8 @@ void accessPermissions(Component requester, VCDocument vcDocument);
 boolean isDifferentFromBlank(VCDocumentType documentType, VCDocument vcDocument);
 
 ClientServerInfo getClientServerInfo();
+
+ServerInfo getServerInfo();
 
 void logOut(TopLevelWindowManager requester);
 }

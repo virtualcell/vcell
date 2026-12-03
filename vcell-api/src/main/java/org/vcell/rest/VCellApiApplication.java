@@ -23,6 +23,7 @@ import org.vcell.rest.admin.AdminStatsRestlet;
 import org.vcell.rest.auth.AuthenticationTokenRestlet;
 import org.vcell.rest.auth.BearerTokenVerifier;
 import org.vcell.rest.auth.CookieVerifier;
+import org.vcell.rest.auth.GuestReadOnlyFilter;
 import org.vcell.rest.events.EventsRestlet;
 import org.vcell.rest.events.RestEventService;
 import org.vcell.rest.health.HealthRestlet;
@@ -32,6 +33,9 @@ import org.vcell.rest.health.HealthService;
 import org.vcell.rest.rpc.RpcRestlet;
 import org.vcell.rest.rpc.RpcService;
 import org.vcell.rest.server.*;
+import org.vcell.rest.telemetry.PollLogAggregator;
+import org.vcell.rest.telemetry.RouteRecordingRouter;
+import org.vcell.rest.telemetry.V0RequestLogFilter;
 import org.vcell.rest.users.*;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.KeyValue;
@@ -39,6 +43,7 @@ import org.vcell.util.document.SpecialUser;
 import org.vcell.util.document.User;
 
 import java.io.File;
+import java.util.Set;
 import java.util.logging.Level;
 
 public class VCellApiApplication extends WadlApplication {
@@ -276,7 +281,7 @@ public class VCellApiApplication extends WadlApplication {
         getLogger().info("using uri="+ROOT_URI+" for scripts directory");
         String SCRIPTS = "scripts";
         
-		Router rootRouter = new Router(getContext());
+		Router rootRouter = new RouteRecordingRouter(getContext()); // records the matched route template for the request log line
 		rootRouter.attach("/"+SWVERSION, new SWVersionRestlet(getContext())); // for backward compatibility
 		rootRouter.attach(PATH_PREFIX+"/", new SWVersionRestlet(getContext()));
 		rootRouter.attach(PATH_PREFIX+"/"+SWVERSION, new SWVersionRestlet(getContext()));
@@ -324,7 +329,9 @@ public class VCellApiApplication extends WadlApplication {
 
 	    rootRouter.attach(PATH_PREFIX+"/"+HEALTH, new HealthRestlet(getContext()));
 
-		rootRouter.attach(PATH_PREFIX+"/"+ N5DATA + "/{" + N5_SIMID + "}/" + N5_EXPORT, new N5ExportRestlet(getContext()));
+		// an export is started by a GET: the guest is refused on this route whatever the method
+		rootRouter.attach(PATH_PREFIX+"/"+ N5DATA + "/{" + N5_SIMID + "}/" + N5_EXPORT, new GuestReadOnlyFilter(getContext(), this,
+				GuestReadOnlyFilter.Mode.REFUSE_GUEST, Set.of(), new N5ExportRestlet(getContext())));
 		rootRouter.attach(PATH_PREFIX+"/" + N5DATA + "/{" + N5_SIMID + "}/" + N5_INFO, new N5GetInfoRestlet(getContext()));
 
 		rootRouter.attach(PATH_PREFIX+"/"+ADMIN+"/"+ADMIN_JOBS, new AdminJobsRestlet(getContext()));
@@ -370,9 +377,16 @@ public class VCellApiApplication extends WadlApplication {
 		cookieAuthenticator.setRedirectQueryName(REDIRECTURL_FORMNAME);
 		cookieAuthenticator.setMaxCookieAge(15*60); // 15 minutes (in units of seconds).
 
-		bearerTokenAuthenticator.setNext(rootRouter);
+		// The guest account is read-only: after authentication, before any route, refuse the guest's writes. The RPC
+		// endpoint is exempt because it authorizes the guest per method itself (RpcRestlet's allowlist).
+		GuestReadOnlyFilter guestReadOnlyFilter = new GuestReadOnlyFilter(getContext(), this,
+				GuestReadOnlyFilter.Mode.REFUSE_GUEST_WRITES, Set.of(PATH_PREFIX+"/"+RPC), rootRouter);
+		bearerTokenAuthenticator.setNext(guestReadOnlyFilter);
 		cookieAuthenticator.setNext(bearerTokenAuthenticator);
-    	return cookieAuthenticator;
+		// One request log line per non-RPC v0 request (the RPC endpoint logs its own "rpc call" line);
+		// the desktop polls /events every 3 s, so those lines are aggregated per client version and window
+		return new V0RequestLogFilter(getContext(), cookieAuthenticator, Set.of(PATH_PREFIX+"/"+RPC),
+				Set.of(PATH_PREFIX+"/"+EVENTS), PollLogAggregator.fromProperties().start());
     }  
 	
    public RestDatabaseService getRestDatabaseService() {
@@ -405,12 +419,21 @@ public class VCellApiApplication extends WadlApplication {
 		}
 	}
 
+	/**
+	 * The stored token the request's credentials name (bearer token first, then cookie), whatever its expiry or status,
+	 * or null when they name none. Unlike {@link #getApiAccessToken}, a failed lookup is thrown, not taken as no token.
+	 */
+	public ApiAccessToken lookupApiAccessToken(ChallengeResponse response) throws java.sql.SQLException, DataAccessException {
+		ApiAccessToken accessToken = bearerTokenVerifier.getApiAccessToken(response);
+		if (accessToken == null){
+			accessToken = cookieVerifier.getApiAccessToken(response);
+		}
+		return accessToken;
+	}
+
 	public ApiAccessToken getApiAccessToken(ChallengeResponse response, AuthenticationPolicy authPolicy) throws ResourceException {
 		try {
-			ApiAccessToken accessToken = bearerTokenVerifier.getApiAccessToken(response);
-			if (accessToken == null){
-				accessToken = cookieVerifier.getApiAccessToken(response);
-			}
+			ApiAccessToken accessToken = lookupApiAccessToken(response);
 			if (accessToken!=null){
 				if (accessToken.isExpired()){
 					if (authPolicy == AuthenticationPolicy.ignoreInvalidCredentials){

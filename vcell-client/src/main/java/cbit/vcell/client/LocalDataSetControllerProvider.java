@@ -96,6 +96,25 @@ public class LocalDataSetControllerProvider implements DataSetControllerProvider
 			return dataServerImpl.getLangevinTrajectory(user, vcdataID);
 		}
 
+		public byte[] getFenicsBundleFile(VCDataIdentifier vcdataID, String relativePath) throws DataAccessException, RemoteProxyException {
+			return dataServerImpl.getFenicsBundleFile(user, vcdataID, relativePath);
+		}
+
+		@Override
+		public org.vcell.solver.fenics.FenicsSamples getFenicsBundleSamples(VCDataIdentifier vcdataID, String[] arrayPaths, int[] indices, int[] rows) throws DataAccessException, RemoteProxyException {
+			return dataServerImpl.getFenicsBundleSamples(user, vcdataID, arrayPaths, indices, rows);
+		}
+
+		@Override
+		public org.vcell.solver.fenics.FenicsLocatedSamples getFenicsBundleLocatedSamples(VCDataIdentifier vcdataID, String meshPath, String coordsPath, String[] arrayPaths, double[] points, boolean snap, int[] rows) throws DataAccessException, RemoteProxyException {
+			return dataServerImpl.getFenicsBundleLocatedSamples(user, vcdataID, meshPath, coordsPath, arrayPaths, points, snap, rows);
+		}
+
+		@Override
+		public byte[][] getFenicsBundleFiles(VCDataIdentifier vcdataID, String[] relativePaths) throws DataAccessException, RemoteProxyException {
+			return dataServerImpl.getFenicsBundleFiles(user, vcdataID, relativePaths);
+		}
+
 		public ParticleDataBlock getParticleDataBlock(VCDataIdentifier vcdataID, double time) throws DataAccessException {
 			return dataServerImpl.getParticleDataBlock(user, vcdataID, time);
 		}
