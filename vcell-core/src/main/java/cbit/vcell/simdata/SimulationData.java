@@ -921,6 +921,16 @@ public synchronized File[] getPDEDataFilesOf(double time) throws DataAccessExcep
 	return new File[] { pdeFile, zipFile };
 }
 
+/**
+ * The particle (Smoldyn output) file of one saved time, found as {@link #getParticleDataBlock} finds it, without
+ * opening it; null when that time has none. For the /api/v2 particles endpoint, which reads it itself and versions it
+ * by its length and modification time (docs/api-v2-field-values-mesh-design.md section 2.1 #9).
+ */
+public synchronized File getParticleDataFileOf(double time) throws DataAccessException {
+	refreshLogFile();
+	return getParticleDataFile(time);
+}
+
 private synchronized File getPDEDataFile(double time) throws DataAccessException {
 	//
 	// take a snapshot in time

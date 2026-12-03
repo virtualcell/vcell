@@ -31,6 +31,8 @@ import { MeshMembraneElements } from '../model/mesh-membrane-elements';
 // @ts-ignore
 import { MeshVolumeElements } from '../model/mesh-volume-elements';
 // @ts-ignore
+import { Particles } from '../model/particles';
+// @ts-ignore
 import { Problem } from '../model/problem';
 
 // @ts-ignore
@@ -522,6 +524,98 @@ export class SimulationDataService implements SimulationDataServiceInterface {
         return this.httpClient.request<MeshVolumeElements>('get', `${this.configuration.basePath}${localVarPath}`,
             {
                 context: localVarHttpContext,
+                responseType: <any>responseType_,
+                withCredentials: this.configuration.withCredentials,
+                headers: localVarHeaders,
+                observe: observe,
+                reportProgress: reportProgress
+            }
+        );
+    }
+
+    /**
+     * Get the particle positions at one saved time
+     * Returns the positions of the particles at one saved time of a job\&#39;s spatial stochastic results (Smoldyn; the dataset\&#39;s info.outputs.particles is true), per species: species sorted by name, each one\&#39;s positions [x, y, z] in micrometres in the order the results store them; or, with species, only that species (no species at all when it has no particles at that time). As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one row per particle in the same order, columns \&#39;species\&#39; (dictionary-encoded string), \&#39;x\&#39;, \&#39;y\&#39;, \&#39;z\&#39; (float64); the schema metadata carries vcell.timeIndex, vcell.time, vcell.species when asked for, and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values, 3 a particle (413 above it). Results without particle positions have none here (400). Readable by whoever can read the dataset\&#39;s info. The ETag depends on that time\&#39;s particle file, the species and the representation; send it back in If-None-Match to get 304 while they have not changed. Saving later times does not change it.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param timeIndex The saved time: an index into the dataset\&#39;s info.times, from 0.
+     * @param species Only the particles of this species, as the results name it; omit it for every species.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the particles have not changed since.
+     * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+     * @param reportProgress flag to report request and response progress.
+     */
+    public getParticles(simulationId: string, jobIndex: string, timeIndex: number, species?: string, ifNoneMatch?: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<Particles>;
+    public getParticles(simulationId: string, jobIndex: string, timeIndex: number, species?: string, ifNoneMatch?: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<HttpResponse<Particles>>;
+    public getParticles(simulationId: string, jobIndex: string, timeIndex: number, species?: string, ifNoneMatch?: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<HttpEvent<Particles>>;
+    public getParticles(simulationId: string, jobIndex: string, timeIndex: number, species?: string, ifNoneMatch?: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json' | 'application/vnd.apache.arrow.stream' | 'application/problem+json', context?: HttpContext}): Observable<any> {
+        if (simulationId === null || simulationId === undefined) {
+            throw new Error('Required parameter simulationId was null or undefined when calling getParticles.');
+        }
+        if (jobIndex === null || jobIndex === undefined) {
+            throw new Error('Required parameter jobIndex was null or undefined when calling getParticles.');
+        }
+        if (timeIndex === null || timeIndex === undefined) {
+            throw new Error('Required parameter timeIndex was null or undefined when calling getParticles.');
+        }
+
+        let localVarQueryParameters = new HttpParams({encoder: this.encoder});
+        if (species !== undefined && species !== null) {
+          localVarQueryParameters = this.addToHttpParams(localVarQueryParameters,
+            <any>species, 'species');
+        }
+        if (timeIndex !== undefined && timeIndex !== null) {
+          localVarQueryParameters = this.addToHttpParams(localVarQueryParameters,
+            <any>timeIndex, 'timeIndex');
+        }
+
+        let localVarHeaders = this.defaultHeaders;
+        if (ifNoneMatch !== undefined && ifNoneMatch !== null) {
+            localVarHeaders = localVarHeaders.set('If-None-Match', String(ifNoneMatch));
+        }
+
+        let localVarCredential: string | undefined;
+        // authentication (openId) required
+        localVarCredential = this.configuration.lookupCredential('openId');
+        if (localVarCredential) {
+            localVarHeaders = localVarHeaders.set('Authorization', 'Bearer ' + localVarCredential);
+        }
+
+        let localVarHttpHeaderAcceptSelected: string | undefined = options && options.httpHeaderAccept;
+        if (localVarHttpHeaderAcceptSelected === undefined) {
+            // to determine the Accept header
+            const httpHeaderAccepts: string[] = [
+                'application/json',
+                'application/vnd.apache.arrow.stream',
+                'application/problem+json'
+            ];
+            localVarHttpHeaderAcceptSelected = this.configuration.selectHeaderAccept(httpHeaderAccepts);
+        }
+        if (localVarHttpHeaderAcceptSelected !== undefined) {
+            localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
+        }
+
+        let localVarHttpContext: HttpContext | undefined = options && options.context;
+        if (localVarHttpContext === undefined) {
+            localVarHttpContext = new HttpContext();
+        }
+
+
+        let responseType_: 'text' | 'json' | 'blob' = 'json';
+        if (localVarHttpHeaderAcceptSelected) {
+            if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+                responseType_ = 'text';
+            } else if (this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)) {
+                responseType_ = 'json';
+            } else {
+                responseType_ = 'blob';
+            }
+        }
+
+        let localVarPath = `/api/v2/data/simulations/${this.configuration.encodeParam({name: "simulationId", value: simulationId, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/jobs/${this.configuration.encodeParam({name: "jobIndex", value: jobIndex, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/particles`;
+        return this.httpClient.request<Particles>('get', `${this.configuration.basePath}${localVarPath}`,
+            {
+                context: localVarHttpContext,
+                params: localVarQueryParameters,
                 responseType: <any>responseType_,
                 withCredentials: this.configuration.withCredentials,
                 headers: localVarHeaders,

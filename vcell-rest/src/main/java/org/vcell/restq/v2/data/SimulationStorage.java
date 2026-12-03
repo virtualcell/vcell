@@ -1,9 +1,13 @@
 package org.vcell.restq.v2.data;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.StringTokenizer;
@@ -13,6 +17,7 @@ import cbit.vcell.simdata.DataIdentifier;
 import cbit.vcell.simdata.DataSetControllerImpl;
 import cbit.vcell.math.MathException;
 import cbit.vcell.simdata.OutputContext;
+import cbit.vcell.simdata.ParticleDataBlock;
 import cbit.vcell.simdata.SimDataBlock;
 import cbit.vcell.simdata.SimDataConstants;
 import cbit.vcell.simdata.SimulationData;
@@ -195,6 +200,41 @@ public final class SimulationStorage implements DatasetStorage {
         } catch (IOException | RuntimeException e) {
             throw new DataAccessException("could not read " + variable + " of " + id.getID() + ": " + e.getMessage(), e);
         }
+    }
+
+    @Override
+    public ParticleFile particleFile(VCSimulationDataIdentifier id, double time) throws DataAccessException {
+        File file = particleFileOf(id, time);
+        return new ParticleFile(stamp(file), file.length());
+    }
+
+    @Override
+    public void readParticles(VCSimulationDataIdentifier id, double time, ParticleDataBlock.ParticleSink sink)
+            throws DataAccessException {
+        File file = particleFileOf(id, time);
+        // decoded as RPC's ParticleDataBlock reads it (FileUtils.readLines: the platform charset, malformed bytes
+        // replaced), one line at a time; nothing goes through the Cachetable, which RPC's getParticleDataBlock fills
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(file), Charset.defaultCharset()))) {
+            ParticleDataBlock.readParticles(reader, sink);
+        } catch (IOException e) {
+            throw new DataAccessException("could not read the particles of " + id.getID() + " at time " + time + ": "
+                    + e.getMessage(), e);
+        }
+    }
+
+    /** The particle file of {@code time}, as RPC's {@code getParticleDataBlock} finds it. */
+    private File particleFileOf(VCSimulationDataIdentifier id, double time) throws DataAccessException {
+        VCData vcData;
+        try {
+            vcData = controllerFor(id).getVCData(id);
+        } catch (IOException e) {
+            throw new DataAccessException("could not read " + id.getID() + ": " + e.getMessage(), e);
+        }
+        File file = vcData instanceof SimulationData sd ? sd.getParticleDataFileOf(time) : null;
+        if (file == null) {
+            throw new DataAccessException("particle data doesn't exist for time = " + time + " in " + id.getID());
+        }
+        return file;
     }
 
     /**

@@ -201,6 +201,27 @@ public class DatasetInfoAnonymousOffTest {
         linked.then().body("errors[0].code", equalTo(FieldValuesMapper.NOT_SPATIAL));
     }
 
+    /** The particles endpoint (field-values design step 8) follows the same switch, before validation or storage. */
+    @Test
+    public void theParticlesEndpointIs401ForAnAnonymousCaller() throws Exception {
+        for (String path : List.of(ParticlesResourceTest.particles(publicSim, 0, "0", null),
+                ParticlesResourceTest.particles(publicSim, 0, null, null),
+                ParticlesResourceTest.particles("abc", 0, "0", null))) {
+            Response response = spec().get(path);
+            DatasetInfoResourceTest.assertProblem(response, 401, ProblemType.NOT_AUTHENTICATED);
+            response.then().header("WWW-Authenticate", equalTo("Bearer"));
+            Response unlinked = spec().auth().oauth2(keycloakClient.getAccessToken(TestOIDCUsers.bob.name())).get(path);
+            DatasetInfoResourceTest.assertProblem(unlinked, 401, ProblemType.NOT_AUTHENTICATED);
+        }
+        assertEquals(0, storage.touched.get(), "refused before storage");
+        // a linked user gets past the switch (this dataset is not spatial)
+        TestEndpointUtils.mapApiClientToNagios(TestEndpointUtils.createAuthenticatedAPIClient(keycloakClient, testPort, TestOIDCUsers.bob));
+        Response linked = spec().auth().oauth2(keycloakClient.getAccessToken(TestOIDCUsers.bob.name()))
+                .get(ParticlesResourceTest.particles(publicSim, 0, "0", null));
+        DatasetInfoResourceTest.assertProblem(linked, 400, ProblemType.VALIDATION_FAILED);
+        linked.then().body("errors[0].code", equalTo(FieldValuesMapper.NOT_SPATIAL));
+    }
+
     /**
      * The query endpoint (field-values design step 7) follows the same switch, before its body is validated or storage
      * read: a POST is held to the same read access as the GET.

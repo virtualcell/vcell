@@ -193,6 +193,7 @@ public class SimulationDataStore {
     private volatile StorageReadiness readiness;
     private volatile FieldReader fieldReader;
     private volatile MeshReader meshReader;
+    private volatile ParticleReader particleReader;
     private volatile boolean metricsRegistered;
     /**
      * {@code vcell.primarySimdatadir.internal}, read when first needed from MicroProfile Config (the environment,
@@ -381,6 +382,25 @@ public class SimulationDataStore {
     }
 
     /**
+     * The particle positions at {@code timeIndex} (all species, or {@code species}) for a response in {@code form}
+     * (field-values design §2.1 #9, step 8), holding the response's memory reservation, which the response releases
+     * ({@link ParticleRead}).
+     *
+     * @throws ProblemException {@code validation-failed}, {@code too-large}, {@code no-results}, or {@code 503} with
+     *                          {@code Retry-After} (storage busy or slow, or no memory reservation free)
+     */
+    public ParticleRead particles(ResolvedDataset dataset, int timeIndex, String species, BulkRepresentations.Form form)
+            throws DataAccessException {
+        return particleReader().read(dataset, timeIndex, species, form);
+    }
+
+    /** The {@code ETag} {@link #particles} would answer, after the checks that they are served, from {@code stat}s. */
+    public String particlesVersion(ResolvedDataset dataset, int timeIndex, String species, BulkRepresentations.Form form)
+            throws DataAccessException {
+        return particleReader().version(dataset, timeIndex, species, form);
+    }
+
+    /**
      * Releases the memory reservations of field responses past {@code vcell.api.data.write-timeout} (a slow or stalled
      * client, or a reservation its endpoint forgot to release) and closes their responses.
      */
@@ -566,6 +586,25 @@ public class SimulationDataStore {
         return r;
     }
 
+    /**
+     * The particle reader: the same storage, workers and {@code DatasetInfo} reads as fields, the field reader's memory
+     * reservations, and {@code field-max-values} and {@code json-max-values} as its limits (§4.3).
+     */
+    private ParticleReader particleReader() {
+        ParticleReader r = particleReader;
+        if (r == null) {
+            synchronized (this) {
+                if (particleReader == null) {
+                    particleReader = new ParticleReader(this::storage, this::workers, () -> fieldReader().reservations(),
+                            dataset -> infoOnWorker(storage(), dataset), fieldMaxValues, jsonMaxValues,
+                            ArrowStream.DEFAULT_BATCH_VALUES);
+                }
+                r = particleReader;
+            }
+        }
+        return r;
+    }
+
     private DataStorageWorkers workers() {
         DataStorageWorkers w = workers;
         if (w == null) {
@@ -743,6 +782,18 @@ public class SimulationDataStore {
         synchronized (this) {
             meshReader = maxRows == null ? null : new MeshReader(this::storage, this::workers,
                     () -> fieldReader().reservations(), dataset -> infoOnWorker(storage(), dataset), maxRows,
+                    jsonMaxValues, batchRows);
+        }
+    }
+
+    /**
+     * Replaces the particle reader with one of these limits (null {@code maxParticles}: the configured ones, built on
+     * next use); it shares the field reader's reservations.
+     */
+    public void setParticleLimitsForTesting(Long maxParticles, Long jsonMaxValues, Integer batchRows) {
+        synchronized (this) {
+            particleReader = maxParticles == null ? null : new ParticleReader(this::storage, this::workers,
+                    () -> fieldReader().reservations(), dataset -> infoOnWorker(storage(), dataset), maxParticles,
                     jsonMaxValues, batchRows);
         }
     }

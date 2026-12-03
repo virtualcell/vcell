@@ -143,6 +143,8 @@ model/opt-result-set.ts
 model/optimization-job-status.ts
 model/origin.ts
 model/parameter-description.ts
+model/particle-species.ts
+model/particles.ts
 model/preference.ts
 model/preferences.ts
 model/preview-rep.ts
