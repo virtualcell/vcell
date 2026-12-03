@@ -14,14 +14,107 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
-### Fixed
-- Help: the Langevin application page showed its geometry expressions literally as `z &lt; 0.09`
-  (double-escaped since #2198). (#2207)
+## [8.3.7.09] - 2026-12-03
+
+**Highlights.** Two desktop fixes: a model whose parameter estimation task has reference data columns never mapped to
+the model now opens (the task reports the unmapped columns as warnings, and plotting, saving the solution and running
+are refused with a message until they are mapped), and clicking a table that does not yet have the focus no longer
+goes through `java.awt.Robot`, which crashed the desktop on macOS 27 with a native SIGSEGV. The `/api/v2` data area
+gains three read endpoints for spatial results: the values of one variable at one saved time, the same with functions
+of the caller's own, and the particle positions of Smoldyn results. `GET /api/v2/capabilities` now reports the areas of
+the whole site, so it stays accurate when the data area is served by a separate deployment, and the data area's
+scheduled jobs no longer run on pods that do not serve it. The rest is documentation and CI.
+
+### Added
+- `GET /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values` (`getFieldValues`, tag Simulation data,
+  feature group `data.field-values`; #2415): the values of one variable, or one function stored with the results, at one
+  saved time (`timeIndex`, an index into the dataset's `info.times`): one value per element of the variable's kind in
+  element index order, or only those of one compartment or membrane with `subdomain`. Arrow IPC stream
+  (`application/vnd.apache.arrow.stream`, one float64 column `value`, schema metadata `vcell.*`) or JSON (`413` above
+  the JSON limit). A missing value is `null` in JSON and a cleared validity bit in Arrow. The `ETag` is the
+  `valuesVersion`; `If-None-Match` answers `304`. Post-processing and contour variables and non-spatial results have no
+  field values (`400`). Readable by whoever can read the dataset's info. `FieldValuesMapper` in vcell-api-mapping reads
+  the Arrow form back, as the desktop will.
+- `POST .../jobs/{jobIndex}/field-values/query` (`queryFieldValues`; #2422): the same, for a variable that may also be
+  one of up to 50 functions the body defines (a body of at most 64 KB): expressions of the dataset's variables, its
+  stored functions, `t`, `x`, `y`, `z` and each other in VCell's infix syntax, evaluated on the server
+  (`ClientFunctions`, `FunctionEvaluationProbe`), each optionally on one compartment or membrane and of a stated kind.
+  An expression may call only the built-in math functions and `vcRegionVolume`, `vcRegionArea`, `normalX`, `normalY` and
+  `vcGrad` (field data functions are refused), and is limited in operations (10,000), depth (250 levels) and evaluation
+  work. Not cached: no `ETag`, conditional headers ignored. New problem codes include `expression-rejected`,
+  `duplicate` and `too-many`; a chunked body is `411`, a non-JSON body `415`. Schemas `FieldValuesQuery` and
+  `FunctionDefinition`.
+- `GET .../jobs/{jobIndex}/particles` (`getParticles`, feature group `data.particles`; #2421): the particle positions
+  `[x, y, z]` in micrometres at one saved time of spatial stochastic (Smoldyn) results, per species, or of one
+  `species`. Arrow (columns `species`, `x`, `y`, `z`) or JSON (`413` above the limit), `ETag` and `304` as above;
+  results without particle positions are `400` (code `no-particles`). Schemas `Particles` and `ParticleSpecies`.
+- vcell-rest, `vcell.api.site-areas` (`VCELL_API_SITE_AREAS`; #2423): the areas the whole site serves through any
+  deployment. `GET /api/v2/capabilities` reports it, and those areas' feature groups. Unset, it equals the pod's own
+  `vcell.api.areas`, so a single deployment behaves as before. It must name known areas and include every area the pod
+  serves, or startup fails. The `VCell-Api-Areas` header and the gate still use the pod's own areas.
+- Parameter estimation, unmapped reference data (#2414): each reference data column with no model association is a
+  warning in the Problems list ("Parameter estimation task 'name': reference data column 'column' has no model
+  association; map it in the 'Experimental Data Mapping' tab."), replacing the single "There is unmapped experimental
+  data column." warning, which did not name the column. Documented in the Appendix, Errors.
 
 ### Changed
-- Help: File → Import, File → Export and Window pages brought up to date: spatial and stochastic
-  applications export to SBML and which applications are refused; SBML models keep their unit system on
-  import (and the two exceptions); SED-ML/OMEX import; the theme, font size and font settings. (#2207)
+- vcell-rest, data-area scheduled jobs (#2423): `data-field-write-deadline` and `data-storage-saturation` are skipped
+  (`DataAreaNotServed`) on a pod that does not serve the data area. They used to build the data store within seconds of
+  startup on such a pod, although a core-only pod is meant never to build the data area's beans.
+- OpenAPI, `Float64` (#2415): a floating-point value in a JSON response that can be NaN, infinite or missing is now
+  described by the reusable schemas `Float64` (a number, or the strings `"NaN"`, `"Infinity"`, `"-Infinity"`) and
+  `Float64OrNull`. This corrects the spec for `FieldValues.values` and the membrane table's metric columns, which were
+  declared `type: number` although the server sends `null` and these strings. `Float64SchemaFilter` (vcell-rest) writes
+  the schemas; the Java client maps them to `Double`, the Python client to `float` (`tools/float64-nullable-fix.py`
+  makes `Float64OrNull` `Optional[float]`), the Angular client to hand-written `float64.ts` and `float64-or-null.ts`.
+- Help: the File → Import, File → Export and Window pages are brought up to date: spatial and stochastic applications
+  export to SBML and which applications are refused; SBML models keep their unit system on import (and the two
+  exceptions); SED-ML/OMEX import; the theme, font size and font settings. (#2207)
+
+### Fixed
+- Parameter estimation: a model whose task has reference data columns never associated with the model could not be
+  opened (#2414). It now opens, and saved estimation results can be viewed. Plot, "Save solution as new Simulation" and
+  running the estimation stay unavailable until every column, including time, is mapped, and each says which columns
+  lack a model association.
+- Desktop, macOS: clicking a table that did not have the focus crashed the client with a native SIGSEGV in
+  `java.awt.Robot.mousePress` (macOS 27.0.1, arm64; #2416, #1848). `ScrollTable` no longer uses `Robot`: when the focus
+  arrives, the click is replayed on the table itself (button 1 only, not with Ctrl or Cmd held, and not if the focus is
+  refused), so one click still both focuses the table and acts on the cell.
+- Help: the Langevin application page showed its geometry expressions literally as `z &lt; 0.09` (double-escaped
+  since #2198). (#2207)
+
+### Changed (build and CI)
+- CI: the weekly Zenodo drift check is on again, with a tolerance of 35 days (`max_lag_days`). Archiving happens at a
+  production deploy, so the newest release is usually not yet archived; drift is reported only when a release newer
+  than the last archived one has waited longer than that (#2176).
+- Tools: `tools/devdb/run-prod-event-volume.sh` and `ProdEventVolumeTest` measure the event-log rows per minute that
+  prod's scheduler would write, from the job rows of the shared `vc_simulationjob` table (read-only, as `vcell_dev`;
+  RELEASING item 4; #2420).
+- Tests: `ParameterEstimationIncompleteMappingTest` (#2414); `ScrollTableFocusClickTest` (#2416); `FieldValuesArrowTest`
+  and `FieldValuesResourceTest` (#2415); `ClientFunctionsTest`, `DatasetInfoMapperTest` and `FieldValuesMapperTest`
+  cases (#2422); `ParticlesArrowTest` and `ArrowStreamTest` cases (#2421); `ApiAreasTest`, `DataAreaNotServedTest` and
+  `CoreAreaOnlyTest`, which runs the production core-pod configuration (#2423).
+- Docs: the field-values and mesh design records steps 6, 7 and 8 and the defaults decided (FM-19; #2415, #2417, #2421,
+  #2422); `RELEASING.md` records the decisions for the first master-line production release (#2418), stage B (#2425)
+  and a Flux operations note, with a corrected CI/CD section in `CLAUDE.md` (#2424); new `docs/SECURITY-FIXES.md`, how
+  to land a security fix (#2239); a design proposal for limits on anonymous callers (D-20; #2419); the geometry-memory
+  incident, measurements and options (#2025); the dataset-metadata design's stage B settings (#2423); and the CHANGELOG
+  backfill for 8.2.1.01 to 8.3.2.01 with the help pages above (#2207).
+
+### Notes for API consumers
+- **Three new endpoints in the `data` area, all additive**: `getFieldValues`, `queryFieldValues` and `getParticles`
+  (tag Simulation data), with the matching `SimulationDataApi` methods and the schemas `FieldValues`,
+  `FieldValuesQuery`, `FunctionDefinition`, `Particles`, `ParticleSpecies`, `Float64` and `Float64OrNull` in the Java,
+  Python and Angular clients. The feature groups `data.field-values` and `data.particles` appear in
+  `/api/v2/capabilities` where the data area is served. No `/api/v1` schema changes. The desktop does not call these
+  endpoints yet.
+- **Spec correction**: `FieldValues.values` and the membrane table's metric columns are now `Float64OrNull` items rather
+  than `type: number`; the wire format is unchanged.
+- **New setting, vcell-rest**: `VCELL_API_SITE_AREAS`. Unset, nothing changes. When the data area is split into its own
+  deployment, set it on every pod to the areas the site serves in all (for example `core,data`), so that
+  `/api/v2/capabilities` describes the site. A value that names an unknown area, or omits an area the pod serves, stops
+  the pod at startup.
+- No database, message or solver changes.
 
 ## [8.3.7.08] - 2026-12-02
 
