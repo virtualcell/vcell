@@ -583,12 +583,132 @@ public class SimulationDataV2FacadeTest {
         assertEquals(List.of("info 123/2"), v2.requests);
     }
 
+    /** A field reply for whatever is asked: the variable's name echoed, time index 1 (t = 0.5). */
+    private void serveAnyFieldAtHalf() {
+        v2.fieldValues = req -> {
+            try {
+                String variable = req.replaceAll("field-values \\S+ (\\S+)@.*", "$1");
+                return Reply.ok(field(variable, VariableKind.VOLUME, 1, 0.5, new double[]{4}, null), "\"f\"");
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        };
+        v2.query = q -> {
+            try {
+                return Reply.ok(field(q.variable(), VariableKind.VOLUME, 1, 0.5, new double[]{5}, null), null);
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        };
+    }
+
+    /**
+     * D15 as RPC answers it with a clashing {@code OutputContext}: {@code SimulationData.getFunction} logs the clash and
+     * looks the name up in the functions added before it, so a stored variable or stored function named like an
+     * {@code OutputContext} function is read as stored (#7); an {@code OutputContext} function after the clash is not
+     * there (refused, as RPC cannot find it), one before it is #8 with only the functions added before the clash.
+     */
     @Test
-    public void anOutputFunctionNamedLikeAStoredOneIsRefusedAsRpcRefusesIt() throws Exception {
-        OutputContext oc = new OutputContext(new AnnotatedFunction[]{outputFunction("C", "2")});
-        assertEquals("Error adding function 'C', identifier exists with same name",
-                assertThrows(DataAccessException.class, () -> facade().getSimDataBlock(oc, ID, "C", 0.5)).getMessage());
+    public void aClashingOutputContextReadsTheStoredValuesAsRpcDoes() throws Exception {
+        serveAnyFieldAtHalf();
+        SimulationDataV2Facade f = facade();
+        OutputContext clashC = new OutputContext(new AnnotatedFunction[]{outputFunction("C", "2")});
+        assertArrayEquals(new double[]{4}, f.getSimDataBlock(clashC, ID, "C", 0.5).getData(), "the stored variable");
+        OutputContext clashFn = new OutputContext(new AnnotatedFunction[]{outputFunction("fStored", "3")});
+        assertArrayEquals(new double[]{4}, f.getSimDataBlock(clashFn, ID, "fStored", 0.5).getData(), "the stored function");
+        assertEquals(List.of("info 123/2", "field-values 123/2 C@1", "field-values 123/2 fStored@1"), v2.requests);
+        assertEquals(List.of(), v2.queries);
+
+        OutputContext before = new OutputContext(new AnnotatedFunction[]{outputFunction("a", "C + 1"), outputFunction("C", "2"),
+                outputFunction("after", "a * 2")});
+        assertArrayEquals(new double[]{5}, f.getSimDataBlock(before, ID, "a", 0.5).getData(), "added before the clash");
+        assertEquals(List.of("a"), v2.queries.get(0).functions().stream().map(FunctionDefinition::name).toList());
+        DataAccessException e = assertThrows(DataAccessException.class, () -> f.getSimDataBlock(before, ID, "after", 0.5));
+        assertTrue(e.getMessage().contains("Error adding function 'C', identifier exists with same name"), e.getMessage());
+        assertEquals(1, v2.queries.size(), "nothing sent for a function RPC cannot find");
         assertEquals(List.of(), rpc.calls);
+    }
+
+    /** RPC keeps the first of two functions of one name (the second is refused): so does #8's body. */
+    @Test
+    public void aDuplicateNameIsItsFirstDefinitionWithItsDependencies() throws Exception {
+        serveAnyFieldAtHalf();
+        OutputContext oc = new OutputContext(new AnnotatedFunction[]{outputFunction("g", "C + 1"), outputFunction("f", "g * 2"),
+                outputFunction("f", "C")});
+        facade().getSimDataBlock(oc, ID, "f", 0.5);
+        FieldValuesQuery q = v2.queries.get(0);
+        assertEquals(List.of("g", "f"), q.functions().stream().map(FunctionDefinition::name).toList());
+        assertTrue(q.functions().get(1).expression().contains("g"), q.functions().get(1).expression());
+    }
+
+    /** RPC appends {@code OutputContext} functions only to spatial results (DataServerAnswers: ODE, NFSim, Langevin). */
+    @Test
+    public void nonSpatialResultsGetNoOutputFunctions() throws Exception {
+        v2.info = req -> Reply.ok(info(ResultsFormat.NONSPATIAL, TIMES, null), INFO_TAG);
+        SimulationDataV2Facade f = facade();
+        OutputContext oc = new OutputContext(new AnnotatedFunction[]{outputFunction("mine", "C + 1"), outputFunction("C", "2")});
+        assertEquals(VARIABLES.size(), f.getDataIdentifiers(oc, ID).length, "no function appended, and no clash refused");
+        assertEquals(List.of("fStored", "ppFn"), Arrays.stream(f.getFunctions(oc, ID)).map(AnnotatedFunction::getName).toList());
+    }
+
+    /** Two concurrent reads of a description: the one sent later is kept, whichever answer arrives last. */
+    @Test
+    public void theLaterDescriptionWinsOverAnEarlierOneThatArrivesLast() throws Exception {
+        java.util.concurrent.CountDownLatch firstSent = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch secondDone = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        v2.info = req -> {
+            if (calls.incrementAndGet() == 1) {
+                firstSent.countDown();
+                try {
+                    secondDone.await();
+                } catch (InterruptedException e) {
+                    throw new RuntimeException(e);
+                }
+                return Reply.ok(info(ResultsFormat.FINITE_VOLUME, List.of(0.0), MeshKind.CARTESIAN), "\"old\"");
+            }
+            return Reply.ok(info(ResultsFormat.FINITE_VOLUME, List.of(0.0, 0.5), MeshKind.CARTESIAN), "\"new\"");
+        };
+        SimulationDataV2Facade f = facade();
+        Thread first = new Thread(() -> {
+            try {
+                f.getDataSetTimes(ID);
+            } catch (DataAccessException e) {
+                throw new RuntimeException(e);
+            }
+        });
+        first.start();
+        firstSent.await();
+        assertArrayEquals(new double[]{0, 0.5}, f.getDataSetTimes(ID));
+        secondDone.countDown();
+        first.join();
+        assertArrayEquals(new double[]{0, 0.5}, f.getDataSetTimes(ID), "the earlier read's late answer is not kept");
+    }
+
+    /** The mesh cache is weighed (estimated from element counts): a mesh over the budget is not kept. */
+    @Test
+    public void aMeshOverTheCachesBudgetIsNotKept() throws Exception {
+        CartesianMesh m = mesh();
+        serveMesh(m, "mv1");
+        SimulationDataV2Facade f = facade();
+        long weight = SimulationDataV2Facade.meshWeight(m.getNumVolumeElements(), m.getNumMembraneElements());
+        f.setMeshCacheBytesForTesting(weight - 1);
+        f.getMesh(ID);
+        f.getMesh(ID);
+        assertEquals(List.of("info 123/2", "mesh 123/2/0", "volume-elements 123/2/0", "membrane-elements 123/2/0 columns="
+                + String.join(",", MeshMapper.MEMBRANE_COLUMNS), "mesh 123/2/0", "volume-elements 123/2/0",
+                "membrane-elements 123/2/0 columns=" + String.join(",", MeshMapper.MEMBRANE_COLUMNS)), v2.requests,
+                "not kept: read whole again, no If-None-Match");
+        // control: at its weight it is kept
+        v2.requests.clear();
+        SimulationDataV2Facade g = facade();
+        g.setMeshCacheBytesForTesting(weight);
+        g.getMesh(ID);
+        v2.mesh = req -> Reply.notModified(MESH_TAG);
+        g.getMesh(ID);
+        assertEquals("mesh 123/2/0 If-None-Match=" + MESH_TAG, v2.requests.get(v2.requests.size() - 1));
+        assertTrue(SimulationDataV2Facade.meshWeight(10_000_000, 0) > SimulationDataV2Facade.MESH_CACHE_BYTES,
+                "a 10^7-voxel mesh is not kept at the default budget");
     }
 
     @Test

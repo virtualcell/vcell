@@ -57,7 +57,8 @@ import cbit.vcell.solvers.CartesianMesh;
  * <ul>
  *   <li>D1 {@link #getDataIdentifiers}, D2 {@link #getDataSetTimes}, D3 {@link #getFunctions}, D14
  *       {@link #getParticleDataExists}, D24 {@link #getVtuTimes}: {@code GET …/info} (#1), the desktop's
- *       {@code OutputContext} functions appended to D1 and D3 as {@code SimulationData} appends them (DM §2.6);</li>
+ *       {@code OutputContext} functions appended to D1 and D3 as {@code SimulationData} appends them (DM §2.6), for
+ *       spatial results only (RPC reads no {@code OutputContext} for ODE, rules or Langevin results);</li>
  *   <li>D5 {@link #getMesh}: #4, and for a finite volume mesh #5 and #6 with every column, rebuilt by
  *       {@link MeshMapper#toCartesianMesh};</li>
  *   <li>D15 {@link #getSimDataBlock}: #7 for a stored variable or stored function, #8 for one of the
@@ -90,7 +91,8 @@ import cbit.vcell.solvers.CartesianMesh;
  *       dataset are one request and each {@code getDataSetTimes} of a live run one revalidation. The bulk reads use the
  *       cached one and revalidate only when it lacks what they need (a time, a mesh) or the answer is of another
  *       time;</li>
- *   <li>meshes per dataset with the mesh's {@code ETag} ({@code meshVersion}): each {@code getMesh} revalidates #4,
+ *   <li>meshes of at most {@link #MESH_ENTRIES} datasets within {@link #MESH_CACHE_BYTES}, weighed by
+ *       {@link #meshWeight} from their element counts, with the mesh's {@code ETag}: each {@code getMesh} revalidates #4,
  *       and a {@code 304} answers with the mesh already rebuilt;</li>
  *   <li>fields of #7, {@link #FIELD_CACHE_BYTES} by weight, least recently used first, keyed by (dataset, variable,
  *       time index) with their {@code ETag}: a read revalidates, and a {@code 304} answers from the cache (the
@@ -123,8 +125,31 @@ public final class SimulationDataV2Facade {
     /** Datasets whose {@code DatasetInfo} is kept. */
     static final int INFO_ENTRIES = 64;
 
-    /** Datasets whose mesh is kept. */
+    /** Datasets whose mesh is kept at most (within {@link #MESH_CACHE_BYTES}). */
     static final int MESH_ENTRIES = 8;
+
+    /**
+     * The mesh cache's budget, by {@link #meshWeight}: 32 MB, as the field cache's. A mesh over it is not kept (a
+     * 10⁷-voxel 3D mesh, about 40 MB, is read again by each {@code getMesh}, as RPC did).
+     */
+    public static final long MESH_CACHE_BYTES = 32L << 20;
+
+    /**
+     * The estimated heap of a rebuilt {@code CartesianMesh}, from its element counts: per volume element the region
+     * map ({@code MeshRegionInfo} keeps a byte or short per voxel, and its compressed copy), 4 bytes; per membrane
+     * element a {@code MembraneElement} (3 ints, 7 floats, a 4-int neighbour array, two object headers) and its
+     * region, 112 bytes; 4 KB for the rest. An estimate from the classes' fields, not a measurement.
+     */
+    static long meshWeight(long volumeElements, long membraneElements) {
+        return 4 * volumeElements + 112 * membraneElements + 4096;
+    }
+
+    private volatile long meshCacheBytes = MESH_CACHE_BYTES;
+
+    /** For tests: another budget for the mesh cache. */
+    void setMeshCacheBytesForTesting(long bytes) {
+        meshCacheBytes = bytes;
+    }
 
     /** The field cache's budget (FM §5.3): 32 MB of float64 values; a field over a quarter of it is not kept. */
     public static final long FIELD_CACHE_BYTES = 32L << 20;
@@ -175,16 +200,21 @@ public final class SimulationDataV2Facade {
     private static final class CachedInfo {
         final DatasetInfo info;
         final String eTag;
+        final long sent;   // the order its request was sent in
         volatile long checkedAt;
 
-        CachedInfo(DatasetInfo info, String eTag, long checkedAt) {
+        CachedInfo(DatasetInfo info, String eTag, long sent, long checkedAt) {
             this.info = info;
             this.eTag = eTag;
+            this.sent = sent;
             this.checkedAt = checkedAt;
         }
     }
 
-    private record CachedMesh(String eTag, CartesianMesh mesh) {
+    /** Orders the {@code info} requests: of two answers, the one to the later request is kept. */
+    private final java.util.concurrent.atomic.AtomicLong infoRequests = new java.util.concurrent.atomic.AtomicLong();
+
+    private record CachedMesh(String eTag, CartesianMesh mesh, long weight) {
     }
 
     private record CachedField(String eTag, double time, double[] values, cbit.vcell.math.VariableType type) {
@@ -194,7 +224,8 @@ public final class SimulationDataV2Facade {
     }
 
     private final Map<DatasetKey, CachedInfo> infos = lru(INFO_ENTRIES);
-    private final Map<DatasetKey, CachedMesh> meshes = lru(MESH_ENTRIES);
+    private final LinkedHashMap<DatasetKey, CachedMesh> meshes = new LinkedHashMap<>(16, 0.75f, true);
+    private long meshBytes;   // guarded by meshes
     private final LinkedHashMap<FieldKey, CachedField> fields = new LinkedHashMap<>(16, 0.75f, true);
     private long fieldBytes;   // guarded by fields
 
@@ -328,6 +359,7 @@ public final class SimulationDataV2Facade {
             return cached.info;
         }
         SimulationDataClient.Answer<DatasetInfo> answer;
+        long sent = infoRequests.incrementAndGet();
         try {
             answer = v2.getDatasetInfo(key.simulationId(), key.jobIndex(), cached == null ? null : cached.eTag);
         } catch (ApiException e) {
@@ -342,8 +374,10 @@ public final class SimulationDataV2Facade {
             cached.checkedAt = now;
             return cached.info;
         }
-        infos.put(key, new CachedInfo(answer.body(), answer.eTag(), now));
-        return answer.body();
+        // a concurrent read sent later may have answered first: keep its answer (and answer with it)
+        CachedInfo kept = infos.compute(key, (k, current) -> current != null && current.sent > sent ? current
+                : new CachedInfo(answer.body(), answer.eTag(), sent, now));
+        return kept.info;
     }
 
     /** The {@code OutputContext} functions D1 and D3 append, and the first refusal, as {@code SimulationData} has them. */
@@ -358,7 +392,9 @@ public final class SimulationDataV2Facade {
      */
     private static Appended appendOutputFunctions(DatasetInfo info, OutputContext outputContext) {
         List<AnnotatedFunction> added = new ArrayList<>();
-        if (outputContext == null || outputContext.getOutputFunctions() == null) {
+        if (outputContext == null || outputContext.getOutputFunctions() == null
+                || !DatasetInfoMapper.MESH_FORMATS.contains(info.format())) {
+            // SimulationData reads the OutputContext only for spatial results (not ODE, rules or COMSOL data)
             return new Appended(added, null);
         }
         Set<String> functionNames = new HashSet<>();
@@ -413,7 +449,10 @@ public final class SimulationDataV2Facade {
         if (summary.kind() == MeshKind.CARTESIAN) {
             requireArrow();
         }
-        CachedMesh cached = meshes.get(key);
+        CachedMesh cached;
+        synchronized (meshes) {
+            cached = meshes.get(key);
+        }
         SimulationDataClient.Answer<Mesh> structure;
         try {
             structure = v2.getMesh(key.simulationId(), key.jobIndex(), summary.meshId(), cached == null ? null : cached.eTag());
@@ -455,9 +494,31 @@ public final class SimulationDataV2Facade {
             // e.g. the mesh changed between the three reads (their meshVersions differ)
             throw new DataAccessException("Reading the mesh of " + describe(key) + " failed: " + e.getMessage(), e);
         }
-        meshes.put(key, new CachedMesh(structure.eTag(), rebuilt));
+        rememberMesh(key, new CachedMesh(structure.eTag(), rebuilt,
+                meshWeight(mesh.volumeElementCount(), mesh.membraneElementCount())));
         trace.done(mesh.volumeElementCount() + " volume and " + mesh.membraneElementCount() + " membrane elements");
         return rebuilt;
+    }
+
+    /** Keeps the mesh within {@link #MESH_ENTRIES} and the budget, least recently used first; one over it is not kept. */
+    private void rememberMesh(DatasetKey key, CachedMesh mesh) {
+        synchronized (meshes) {
+            CachedMesh old = meshes.remove(key);
+            if (old != null) {
+                meshBytes -= old.weight();
+            }
+            if (mesh.weight() > meshCacheBytes) {
+                return;
+            }
+            meshes.put(key, mesh);
+            meshBytes += mesh.weight();
+            var it = meshes.entrySet().iterator();
+            while ((meshBytes > meshCacheBytes || meshes.size() > MESH_ENTRIES) && it.hasNext()) {
+                CachedMesh eldest = it.next().getValue();
+                it.remove();
+                meshBytes -= eldest.weight();
+            }
+        }
     }
 
     private static boolean isUnsupportedMesh(ApiException e) {
@@ -481,6 +542,8 @@ public final class SimulationDataV2Facade {
     /**
      * D15. A variable or function stored with the results, of a kind with field values: #7, revalidating the field
      * cache. One of the {@code OutputContext}'s functions: #8 with it and the {@code OutputContext} functions it uses.
+     * A clashing {@code OutputContext} is read as RPC reads it: {@code SimulationData} logs the clash and keeps the
+     * functions added before it, so a stored name is read as stored, and a function after the clash is not found.
      * The time is matched exactly against {@code info.times}, as {@code SimulationData} does.
      */
     public SimDataBlock getSimDataBlock(OutputContext outputContext, VCDataIdentifier id, String variable, double time)
@@ -496,15 +559,31 @@ public final class SimulationDataV2Facade {
             return rpc.getSimDataBlock(outputContext, id, variable, time);
         }
         DatasetVariable stored = FieldValuesMapper.variableOf(info, variable);
-        AnnotatedFunction own = outputContext == null ? null : outputContext.getOutputFunction(variable);
-        if (stored == null && own == null) {
+        boolean named = outputContext != null && outputContext.getOutputFunction(variable) != null;
+        if (stored == null && !named) {
             // a variable the cached description does not list yet: once more with a fresh one
             info = info(key, Revalidate.ALWAYS, trace);
             stored = FieldValuesMapper.variableOf(info, variable);
         }
-        if (stored != null && own != null) {
-            throw new DataAccessException("Error adding function '" + variable + "', "
-                    + (stored.function() ? "already defined" : "identifier exists with same name"));
+        // as SimulationData.getFunction: the OutputContext functions added before the first refused one (logged, not
+        // thrown); a stored variable or function of the name is read as stored, whatever the OutputContext defines
+        Appended appended = appendOutputFunctions(info, outputContext);
+        AnnotatedFunction own = null;
+        if (stored == null) {
+            for (AnnotatedFunction f : appended.functions()) {
+                if (f.getName().equals(variable)) {
+                    own = f;
+                    break;
+                }
+            }
+            if (own == null && named && appended.failure() != null) {
+                // defined after the refused one: RPC cannot find it either
+                throw new DataAccessException("Reading " + variable + " of " + describe(key) + " failed: "
+                        + appended.failure());
+            }
+        }
+        if (appended.failure() != null) {
+            lg.error(appended.failure());
         }
         if (stored != null && (!FieldValuesMapper.FIELD_KINDS.contains(stored.kind())
                 || stored.functionOrigin() == FunctionOrigin.POST_PROCESSING)) {
@@ -514,7 +593,7 @@ public final class SimulationDataV2Facade {
         requireArrow();
         double fill = FieldValuesMapper.fillFor(info.format());
         FieldValuesQuery query = own == null ? null : FieldValuesMapper.queryOf(variable, 0, null,
-                new OutputContext(dependencies(own, outputContext).toArray(new AnnotatedFunction[0])));
+                new OutputContext(dependencies(own, appended.functions()).toArray(new AnnotatedFunction[0])));
         for (int attempt = 0; ; attempt++) {
             int timeIndex = timeIndex(info, time);
             if (timeIndex < 0 && attempt == 0) {
@@ -600,8 +679,13 @@ public final class SimulationDataV2Facade {
      * elsewhere in the document would otherwise refuse every query).
      */
     static List<AnnotatedFunction> dependencies(AnnotatedFunction function, OutputContext outputContext) {
+        return dependencies(function, List.of(outputContext.getOutputFunctions()));
+    }
+
+    /** {@link #dependencies(AnnotatedFunction, OutputContext)} among {@code functions}; of two of a name, the first. */
+    static List<AnnotatedFunction> dependencies(AnnotatedFunction function, List<AnnotatedFunction> functions) {
         Map<String, AnnotatedFunction> byName = new LinkedHashMap<>();
-        for (AnnotatedFunction f : outputContext.getOutputFunctions()) {
+        for (AnnotatedFunction f : functions) {
             byName.putIfAbsent(f.getName(), f);
         }
         Set<String> needed = new LinkedHashSet<>();
