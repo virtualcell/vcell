@@ -384,6 +384,7 @@ public class DesktopDataFacadeEquivalenceTest {
         Set<Integer> indexes = new LinkedHashSet<>(List.of(0, last / 2, last));
         double fill = FieldValuesMapper.fillFor(info.format());
         int compared = 0;
+        int typeGaps = 0;
         boolean someFieldChanges = false;
         for (DatasetVariable v : info.variables()) {
             if (!FieldValuesMapper.FIELD_KINDS.contains(v.kind()) || v.functionOrigin() == FunctionOrigin.POST_PROCESSING) {
@@ -400,7 +401,15 @@ public class DesktopDataFacadeEquivalenceTest {
                             what + ": RPC fails (" + e.getMessage() + ")");
                     continue;
                 }
-                double[] got = facade.getSimDataBlock(NONE, w.id(), v.name(), times[ti]).getData();
+                SimDataBlock block = facade.getSimDataBlock(NONE, w.id(), v.name(), times[ti]);
+                if (knownTypeGap(info, v, expected, block)) {
+                    typeGaps++;
+                } else {
+                    assertEquals(expected.getVariableType(), block.getVariableType(), what + ": variable type");
+                }
+                assertEquals(expected.getPDEDataInfo().getVarName(), block.getPDEDataInfo().getVarName(), what + ": name");
+                assertEquals(expected.getPDEDataInfo().getSimTime(), block.getPDEDataInfo().getSimTime(), what + ": time");
+                double[] got = block.getData();
                 BitSet outside = v.function() ? FieldValuesMapper.outsideDomain(storedMesh, v.kind(), v.domain()) : new BitSet();
                 assertEquals(null, FieldValuesResourceTest.difference(expected.getData(), got, outside), what);
                 if (first == null) {
@@ -412,6 +421,7 @@ public class DesktopDataFacadeEquivalenceTest {
             }
         }
         assertTrue(compared > 0, name + ": compared some fields");
+        assertEquals(name.equals("CHOMBO") ? 6 : 0, typeGaps, name + ": the known variable-type gap, exactly where expected");
         assertTrue(someFieldChanges, name + ": some field changes over time (negative control: one time for every index fails)");
 
         // the duplicate read of a viewer opening a dataset: one 304
@@ -422,6 +432,17 @@ public class DesktopDataFacadeEquivalenceTest {
         SimDataBlock again = facade.getSimDataBlock(NONE, w.id(), firstStored.name(), times[0]);
         assertEquals(List.of("field-values " + firstStored.name() + "@0 304"), w.v2().requests, name + ": the field cache revalidates");
         assertArrayEquals(rpc.getSimDataBlock(NONE, owner, fixtureId, firstStored.name(), times[0]).getData(), again.getData());
+
+        // an OutputContext defining a stored variable's name: RPC logs the clash and reads the stored values (D15),
+        // while D1 refuses it
+        OutputContext clashing = new OutputContext(new AnnotatedFunction[]{desktop.get(0),
+                FieldValuesQueryResourceTest.outputFunction(firstStored.name(), "2.0", firstStored.domain(), firstStored.kind())});
+        SimDataBlock rpcClash = rpc.getSimDataBlock(clashing, owner, fixtureId, firstStored.name(), times[last]);
+        SimDataBlock v2Clash = facade.getSimDataBlock(clashing, w.id(), firstStored.name(), times[last]);
+        assertEquals(null, FieldValuesResourceTest.difference(rpcClash.getData(), v2Clash.getData(), new BitSet()),
+                name + ": a clashing OutputContext reads the stored values");
+        assertThrows(DataAccessException.class, () -> rpc.getDataIdentifiers(clashing, owner, fixtureId), name + ": RPC D1");
+        assertThrows(DataAccessException.class, () -> facade.getDataIdentifiers(clashing, w.id()), name + ": facade D1");
 
         int functionsCompared = 0;
         for (AnnotatedFunction f : desktop) {
@@ -442,7 +463,10 @@ public class DesktopDataFacadeEquivalenceTest {
                     continue;
                 }
                 w.v2().requests.clear();
-                double[] got = facade.getSimDataBlock(context, w.id(), f.getName(), times[ti]).getData();
+                SimDataBlock block = facade.getSimDataBlock(context, w.id(), f.getName(), times[ti]);
+                assertEquals(expected.getVariableType(), block.getVariableType(), what + ": variable type");
+                assertEquals(expected.getPDEDataInfo().getVarName(), block.getPDEDataInfo().getVarName(), what + ": name");
+                double[] got = block.getData();
                 String domain = f.getDomain() == null ? null : f.getDomain().getName();
                 BitSet outside = FieldValuesMapper.outsideDomain(storedMesh, kind, domain);
                 assertEquals(null, FieldValuesResourceTest.difference(expected.getData(), got, outside), what);
@@ -479,6 +503,20 @@ public class DesktopDataFacadeEquivalenceTest {
                         || v.functionOrigin() == FunctionOrigin.POST_PROCESSING), name + ": " + call + " has a v2 endpoint");
             }
         }
+    }
+
+    /**
+     * The one variable-type difference found (field values step 9's review): a stored function whose expression uses
+     * no field (Chombo's {@code KFlux_nm_cyt = 1.0}, declared {@code Volume_Region}) is evaluated by
+     * {@code DataSetControllerImpl.evaluateFunction} over every volume element and labelled {@code Volume}; v2's #7
+     * labels it with the declared kind, its values the same 512. A server-side labelling gap, left for its own fix;
+     * everything else must match.
+     */
+    static boolean knownTypeGap(DatasetInfo info, DatasetVariable v, SimDataBlock rpc, SimDataBlock v2) {
+        return info.format() == ResultsFormat.CHOMBO && v.function() && v.kind() == VariableKind.VOLUME_REGION
+                && rpc.getVariableType().equals(cbit.vcell.math.VariableType.VOLUME)
+                && v2.getVariableType().equals(cbit.vcell.math.VariableType.VOLUME_REGION)
+                && rpc.getData().length == v2.getData().length;
     }
 
     /** The dataset's info as the facade read it (one more conditional read). */
