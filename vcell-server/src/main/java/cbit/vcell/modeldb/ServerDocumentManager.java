@@ -25,6 +25,7 @@ import org.vcell.util.document.Versionable;
 import org.vcell.util.document.VersionableType;
 
 import cbit.image.VCImage;
+import cbit.image.VCPixelClass;
 import cbit.sql.QueryHashtable;
 import cbit.vcell.biomodel.BioModel;
 import cbit.vcell.biomodel.BioModelMetaData;
@@ -100,11 +101,38 @@ public class ServerDocumentManager {
             this.databaseImage = databaseImage;
         }
 
-        /** same name and description as submitted, and equal content (extent, size, pixel classes, pixels) */
+        /**
+         * same name and description as submitted (no name and an empty name are the same), and equal content: extent,
+         * size, pixels, and pixel classes. Pixel classes must match one for one IN ORDER, by name and pixel value:
+         * VCImage.compareEqual ignores pixel class names and matches the classes as an unordered set, but
+         * GeometrySpec.setImage rebinds subvolumes to pixel classes by position, so a copy that differs in either
+         * would corrupt the geometry if it were merged.
+         */
         private boolean isCopyOf(VCImage other){
-            return org.vcell.util.Compare.isEqual(submittedName, other.getName())
-                    && org.vcell.util.Compare.isEqual(submittedDescription, other.getDescription())
-                    && submittedImage.compareEqual(other, 3, true);
+            if(!org.vcell.util.Compare.isEqual(nullIfEmpty(submittedName), nullIfEmpty(other.getName()))
+                    || !org.vcell.util.Compare.isEqual(submittedDescription, other.getDescription())
+                    || !submittedImage.compareEqual(other, 3, true)){
+                return false;
+            }
+            VCPixelClass[] mine = submittedImage.getPixelClasses();
+            VCPixelClass[] theirs = other.getPixelClasses();
+            if(mine == null || theirs == null){
+                return mine == theirs;
+            }
+            if(mine.length != theirs.length){
+                return false;
+            }
+            for(int i = 0; i < mine.length; i++){
+                if(mine[i].getPixel() != theirs[i].getPixel()
+                        || !org.vcell.util.Compare.isEqual(mine[i].getPixelClassName(), theirs[i].getPixelClassName())){
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static String nullIfEmpty(String s){
+            return (s == null || s.length() == 0) ? null : s;
         }
     }
 
@@ -880,9 +908,10 @@ public class ServerDocumentManager {
                         // insert it with a unique name
                         //
                         int count = 0;
-                        fixNullImageName(memoryImage);
                         // later copies are compared with the name as submitted, so taken before any rename below
+                        // (including the generated name for an image submitted without one)
                         String submittedName = memoryImage.getName();
+                        fixNullImageName(memoryImage);
                         String submittedDescription = memoryImage.getDescription();
                         while (dbServer.getDBTopLevel().isNameUsed(user, VersionableType.VCImage, memoryImage.getName(), true)) {
                             try {

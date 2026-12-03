@@ -342,6 +342,31 @@ Indicates model maturity, **not** access control:
 
 **Operational tables like `vc_optjob` do not use privacy or curation status.** Access control is enforced at the REST layer by checking the `ownerRef` field.
 
+## Images Shared by Geometries (`vc_image`)
+
+One `vc_image` row can be referenced by many `vc_geometry` rows, both within one BioModel version
+(every application has its own geometry) and across versions and models. An image is therefore shared
+data: deleting one is guarded by `failOnExternalRefs`, which refuses while any geometry still points at it.
+
+`ServerDocumentManager.saveBioModel` writes one row per *image*, not per application. VCML inlines a full copy
+of the geometry, image included, into every application, so a never-saved image arrives as N distinct but equal
+`VCImage` objects. Within a single save, a never-saved image is matched to one inserted earlier in the same save
+when all of these hold:
+
+- the name as submitted is equal (a missing name and an empty name are the same; the match is made before
+  `fixNullImageName` or the unique-name rename, so unnamed copies also match);
+- the description is equal;
+- the content is equal: extent, size (x, y, z) and pixel bytes (`VCImage.compareEqual(other, 3, true)`);
+- the pixel classes are equal one for one **in order**, by name and pixel value. `VCImage.compareEqual` ignores
+  pixel class names and matches classes as an unordered set, but `GeometrySpec.setImage` rebinds subvolumes to
+  pixel classes by position, so merging copies that differ in either would corrupt the geometry. This extra
+  check lives in `isCopyOf`, not in `VCImage.compareEqual`.
+
+Anything else keeps its own row. The match only spans one save; an image that already has a key is unchanged.
+
+The roughly 944 duplicate rows already in production stay until the geometry plan's cleanup
+(`docs/geometry-memory.md`). The change adds no DDL; it only stops new duplicates.
+
 ## Summary: Creating a New Operational Table
 
 To add a new table following VCell conventions (e.g., `vc_optjob`):
