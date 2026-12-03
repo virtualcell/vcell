@@ -175,20 +175,18 @@ npm run build_prod # Production build
 
 GitHub Actions, split by concern:
 
-- **`ci.yml`** (fast lane, ~4 min) — every push + merge queue: `build` (compile + Docker image test + Python package tests), `CI-Test-group-Fast` (JUnit class-level parallel, sharded core/other), `CI-Test-group-Quarkus`.
-- **`regression.yml`** (~9 min) — heavy integration suites (MathGen/SBML/SEDML_*/BSTS), sharded, gated by `regression-gate`. Runs on: the **merge queue** (`merge_group`) — the authoritative gate before landing — the **nightly** schedule, and manual **`workflow_dispatch`** (any ref; with an `include-slow` option for the slow cases the merge gate skips). Deliberately **NOT** on `pull_request` events: because no PR trigger produces `regression-gate`, GitHub doesn't expect it on the PR, so a PR enters the queue once the fast lane + review pass and the queue runs regression on the merge commit. For an ad-hoc pre-queue run, `gh workflow run regression.yml --ref <pr-branch>`.
+- **`ci.yml`** (fast lane, ~4 min) — every push to any branch (so it runs on PRs): `build` (compile + Docker image test + Python package tests), `CI-Test-group-Fast` (JUnit class-level parallel, sharded core/other), `CI-Test-group-Quarkus`, and `api-contract`.
+- **`regression.yml`** (~9 min) — heavy integration suites (MathGen/SBML/SEDML_*/BSTS), sharded, aggregated into `regression-gate`. Runs **nightly** on master, on manual **`workflow_dispatch`** (any ref; `include-slow` adds the slow cases), and as the **gate in `tools/release/release-and-deploy.sh`**, which runs it on the exact commit it is about to tag and refuses to tag unless it passes. It does **not** run on pull requests.
 - **`cd.yml`** — Docker push to `ghcr.io` on release.
 - **`codeql-analysis.yml`** — security scan on push/PR to `master`.
 
-**`master` protection** (a ruleset): 1 required review; required checks `build` / `CI-Test-group-Fast` / `CI-Test-group-Quarkus` / `regression-gate`; a merge queue that runs the full suite before landing; force-pushes blocked.
-
-**After an admin-merge to `master`** (`gh pr merge --admin`, used to bypass the 1-review requirement when no reviewer is available): the merge queue is skipped, so `regression.yml` does **not** run automatically (only `CI` + `CodeQL` do). **Manually kick it off:**
+**How changes actually land on `master`.** The `master` ruleset lists a review, the checks `build` / `CI-Test-group-Fast` / `CI-Test-group-Quarkus` / `api-contract` / `regression-gate`, and a merge queue, but the queue has never run. The team merges with an admin merge (`gh pr merge <n> --merge --admin`, always a merge commit) once the PR is mergeable and its required fast-lane checks are green (or skipped, for docs-only changes). Since `regression-gate` does not run on PRs, an admin merge is the only way it is satisfied. Nothing runs regression on the merge, so after a merge that could affect the heavy suites, or whenever you want a result before the nightly:
 
 ```bash
 gh workflow run regression.yml --ref master
 ```
 
-In practice (2026-11) every merge to `master` has been an admin merge, so the queue has not run (see [docs/api-v0-to-v1-migration-plan.md](docs/api-v0-to-v1-migration-plan.md) §5.1 for the release rules); run regression manually after each merge as above.
+Release rules: [docs/RELEASING.md](docs/RELEASING.md) and [tools/release/README.md](tools/release/README.md).
 
 ## Validation Checklist
 
