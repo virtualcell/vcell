@@ -3581,14 +3581,14 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem validation-failed: an id in the path is not valid\
             \ (code invalid-id); variable or timeIndex is missing (code required);\
-            \ timeIndex is not a whole number or subdomain is empty (code invalid-value);\
-            \ timeIndex is not an index into the dataset's times (code out-of-range);\
-            \ the results have no such variable or stored function, or no such subdomain\
-            \ (code unknown-name); the subdomain is a membrane for a volume variable\
-            \ or a compartment for a membrane variable (code wrong-domain); the variable\
-            \ is a post-processing or contour variable, or the results' format has\
-            \ no field values here (code unsupported-variable); the results are not\
-            \ spatial (code not-spatial)."
+            \ timeIndex is not a whole number, subdomain is empty, or a parameter\
+            \ is sent more than once (code invalid-value); timeIndex is not an index\
+            \ into the dataset's times (code out-of-range); the results have no such\
+            \ variable or stored function, or no such subdomain (code unknown-name);\
+            \ the subdomain is a membrane for a volume variable or a compartment for\
+            \ a membrane variable (code wrong-domain); the variable is a post-processing\
+            \ or contour variable, or the results' format has no field values here\
+            \ (code unsupported-variable); the results are not spatial (code not-spatial)."
         "401":
           content:
             application/problem+json:

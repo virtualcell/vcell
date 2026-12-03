@@ -318,6 +318,31 @@ public final class FieldValuesMapper {
     }
 
     /**
+     * {@link #validateQuery(String, String, String)} for the parameters as the request sent them, every occurrence of
+     * each (empty when absent): a parameter sent more than once is {@link FieldError#INVALID_VALUE} (the request is
+     * ambiguous; the mesh endpoints read every occurrence of {@code columns}, which is a list, but these are single
+     * values). Otherwise each parameter's one value is validated.
+     */
+    public static List<FieldError> validateQuery(List<String> variable, List<String> timeIndex, List<String> subdomain) {
+        List<FieldError> errors = new ArrayList<>();
+        for (Map.Entry<String, List<String>> p : List.of(Map.entry(VARIABLE_PARAM, variable),
+                Map.entry(TIME_INDEX_PARAM, timeIndex), Map.entry(SUBDOMAIN_PARAM, subdomain))) {
+            if (p.getValue() != null && p.getValue().size() > 1) {
+                errors.add(new FieldError(p.getKey(), FieldError.INVALID_VALUE,
+                        "Send " + p.getKey() + " once; it was sent " + p.getValue().size() + " times."));
+            }
+        }
+        if (!errors.isEmpty()) {
+            return errors;
+        }
+        return validateQuery(single(variable), single(timeIndex), single(subdomain));
+    }
+
+    private static String single(List<String> values) {
+        return values == null || values.isEmpty() ? null : values.get(0);
+    }
+
+    /**
      * A {@code timeIndex} parameter as an int: an optional minus sign and decimal digits (a negative one is then
      * {@link FieldError#OUT_OF_RANGE} by {@link #validate}); null when it is not such a whole number or does not fit.
      */

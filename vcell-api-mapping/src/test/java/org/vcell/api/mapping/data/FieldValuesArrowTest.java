@@ -235,7 +235,7 @@ public class FieldValuesArrowTest {
         assertEquals(List.of(), FieldValuesMapper.validateQuery("C_cyt", "12", "cyt"));
         // a negative index is a whole number: out of range against the dataset, not malformed
         assertEquals(List.of(), FieldValuesMapper.validateQuery("C_cyt", "-1", null));
-        assertCodes(FieldValuesMapper.validateQuery(null, null, null),
+        assertCodes(FieldValuesMapper.validateQuery((String) null, null, null),
                 FieldValuesMapper.VARIABLE_PARAM + ":" + FieldError.REQUIRED, FieldValuesMapper.TIME_INDEX_PARAM + ":" + FieldError.REQUIRED);
         assertCodes(FieldValuesMapper.validateQuery("", "", null),
                 FieldValuesMapper.VARIABLE_PARAM + ":" + FieldError.REQUIRED, FieldValuesMapper.TIME_INDEX_PARAM + ":" + FieldError.REQUIRED);
@@ -243,6 +243,14 @@ public class FieldValuesArrowTest {
             assertCodes(FieldValuesMapper.validateQuery("C", bad, null), FieldValuesMapper.TIME_INDEX_PARAM + ":" + FieldError.INVALID_VALUE);
         }
         assertCodes(FieldValuesMapper.validateQuery("C", "0", ""), FieldValuesMapper.SUBDOMAIN_PARAM + ":" + FieldError.INVALID_VALUE);
+        // every occurrence of each parameter, as the request sent them: a repeated one is refused, whatever its values
+        assertEquals(List.of(), FieldValuesMapper.validateQuery(List.of("C"), List.of("0"), List.of()));
+        assertCodes(FieldValuesMapper.validateQuery(List.of("C", "C"), List.of("0", "1"), List.of("a", "b")),
+                FieldValuesMapper.VARIABLE_PARAM + ":" + FieldError.INVALID_VALUE,
+                FieldValuesMapper.TIME_INDEX_PARAM + ":" + FieldError.INVALID_VALUE,
+                FieldValuesMapper.SUBDOMAIN_PARAM + ":" + FieldError.INVALID_VALUE);
+        assertCodes(FieldValuesMapper.validateQuery(List.of(), List.of("x"), List.of()),
+                FieldValuesMapper.VARIABLE_PARAM + ":" + FieldError.REQUIRED, FieldValuesMapper.TIME_INDEX_PARAM + ":" + FieldError.INVALID_VALUE);
         assertEquals(Integer.valueOf(7), FieldValuesMapper.timeIndexOf("7"));
         assertEquals(Integer.valueOf(-1), FieldValuesMapper.timeIndexOf("-1"));
         assertNull(FieldValuesMapper.timeIndexOf("2147483648"));

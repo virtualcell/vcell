@@ -140,8 +140,8 @@ public class FieldValuesResource {
                     @Header(name = HttpHeaders.CACHE_CONTROL, description = "private, no-cache: revalidate before reuse.",
                             schema = @Schema(type = SchemaType.STRING))})
     @APIResponse(responseCode = "400", description = "Problem validation-failed: an id in the path is not valid (code "
-            + "invalid-id); variable or timeIndex is missing (code required); timeIndex is not a whole number or "
-            + "subdomain is empty (code invalid-value); timeIndex is not an index into the dataset's times (code "
+            + "invalid-id); variable or timeIndex is missing (code required); timeIndex is not a whole number, "
+            + "subdomain is empty, or a parameter is sent more than once (code invalid-value); timeIndex is not an index into the dataset's times (code "
             + "out-of-range); the results have no such variable or stored function, or no such subdomain (code "
             + "unknown-name); the subdomain is a membrane for a volume variable or a compartment for a membrane "
             + "variable (code wrong-domain); the variable is a post-processing or contour variable, or the results' "
@@ -192,7 +192,10 @@ public class FieldValuesResource {
             @Context HttpHeaders headers) throws DataAccessException, SQLException {
         BulkRepresentations.Form form = representations.negotiate(headers);
         ResolvedDataset dataset = resolve(simulationId, jobIndex,
-                FieldValuesMapper.validateQuery(variable, timeIndex, subdomain));
+                // every occurrence, not only the first the annotated parameters receive: a repeated one is refused
+                FieldValuesMapper.validateQuery(routingContext.queryParam(FieldValuesMapper.VARIABLE_PARAM),
+                        routingContext.queryParam(FieldValuesMapper.TIME_INDEX_PARAM),
+                        routingContext.queryParam(FieldValuesMapper.SUBDOMAIN_PARAM)));
         int index = FieldValuesMapper.timeIndexOf(timeIndex);
         if (MeshResource.hasConditions(headers) && !MeshResource.hasStar(headers)) {
             // after the checks that the field is served (the version path validates the variable and the time against

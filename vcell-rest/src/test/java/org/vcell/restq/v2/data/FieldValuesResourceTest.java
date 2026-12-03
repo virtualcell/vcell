@@ -594,6 +594,11 @@ public class FieldValuesResourceTest {
                 {fieldValues(sim, 0, v, "0", ""), FieldValuesMapper.SUBDOMAIN_PARAM, FieldError.INVALID_VALUE},
                 {fieldValues("abc", 0, v, "0", null), "simulationId", FieldError.INVALID_ID},
                 {fieldValues(sim, "-1", v, "0", null), "jobIndex", FieldError.INVALID_ID},
+                // a single-valued parameter sent twice is ambiguous, even with the same value
+                {fieldValues(sim, 0, v, "0", null) + "&variable=other", FieldValuesMapper.VARIABLE_PARAM, FieldError.INVALID_VALUE},
+                {fieldValues(sim, 0, v, "0", null) + "&variable=" + v, FieldValuesMapper.VARIABLE_PARAM, FieldError.INVALID_VALUE},
+                {fieldValues(sim, 0, v, "0", null) + "&timeIndex=1", FieldValuesMapper.TIME_INDEX_PARAM, FieldError.INVALID_VALUE},
+                {fieldValues(sim, 0, v, "0", "a") + "&subdomain=b", FieldValuesMapper.SUBDOMAIN_PARAM, FieldError.INVALID_VALUE},
         };
         for (Object[] c : cases) {
             Response r = as(Caller.BOB).get((String) c[0]);

@@ -417,7 +417,13 @@ Existing types:
 - _Added in step 6 (defaults taken, for the lead architect to confirm):_ for `field-values`, a missing or empty
   `variable` or `timeIndex` is code `required`, a `timeIndex` that is not a whole number and an empty `subdomain` are
   `invalid-value`, all before the dataset is resolved; a negative `timeIndex` is `out-of-range`. A stored function
-  whose evaluation fails is `500 internal-error`.
+  whose evaluation fails is `500 internal-error`. _#2415 review:_ `variable`, `timeIndex` or `subdomain` sent more
+  than once (even with the same value) is `invalid-value`, before resolution; the mesh endpoints' `columns` is a list
+  and reads every occurrence, these are single values.
+- `If-None-Match: *` takes the read path (it matches only a representation that exists), so it meets every check a
+  read meets: on `field-values` and the element tables, `*` with `Accept: application/json` for a result over the
+  JSON cap is `413 too-large`, not `304`, because the JSON representation does not exist for it. Kept as is (#2415
+  review): it is the mesh endpoints' behaviour and what "only a representation that exists" means.
 - `406` (`about:blank`) for an `Accept` the resource cannot produce.
 - `internal-error` 500: a stored block that fails to read is logged with the dataset and returned as 500, never as a
   partial array.
