@@ -210,13 +210,16 @@ public class WelcomeSignInTest {
 				});
 
 		onEdt(() -> { panel.updateConnectionStatus(status(ConnectionStatus.CONNECTED, null), session); return null; });
-		assertEquals(-1, (int) onEdt(() -> tabs.indexOfTab("Recent Models")), "not signed in: no Recent Models");
+		assertEquals(-1, (int) onEdt(() -> tabs.indexOfTab(WelcomePanel.RECENT_TITLE)), "not signed in: no Recent tab");
+		assertEquals(-1, (int) onEdt(() -> tabs.indexOfTab("Personal")), "nor Personal");
 
 		onEdt(() -> { panel.updateConnectionStatus(status(ConnectionStatus.INITIALIZING, null), session); return null; });
 		signedIn[0] = true;
 		user[0] = new User("me", new KeyValue("1"));
 		onEdt(() -> { panel.updateConnectionStatus(status(ConnectionStatus.CONNECTED, "me"), session); return null; });
-		assertEquals(0, (int) onEdt(() -> tabs.indexOfTab("Recent Models")), "signed in on the same session: Recent Models, first");
+		assertEquals(0, (int) onEdt(() -> tabs.indexOfTab(WelcomePanel.RECENT_TITLE)), "signed in on the same session: Recent, first");
+		assertEquals(1, (int) onEdt(() -> tabs.indexOfTab("Personal")), "and Personal after it");
+		assertEquals(-1, (int) onEdt(() -> tabs.indexOfTab("Tutorials (0)")), "Tutorials has no count");
 	}
 
 	@Test

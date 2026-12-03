@@ -40,22 +40,30 @@ public class WelcomePanel extends JPanel {
 	private final RecentModelsPanel recentModels = new RecentModelsPanel();
 	private final DatabaseModelsPanel databaseModels = new DatabaseModelsPanel(); // the database's models, as its tree's folders sort them
 	private final BioModelsNetPanel bioModelsNetPanel = new BioModelsNetPanel(); // the BioModels Database browser, which model windows no longer carry
-	// recent models, VCell's database, the BioModels Database and tutorials; wide enough for the database's own row of tabs
+	// recent models, the user's own, VCell's database, the BioModels Database and tutorials; wide enough for its own row
+	// of tabs (all five, as when signed in, so the window keeps one width) and for the database's
 	private final JTabbedPane modelTabs = new JTabbedPane() {
 		@Override
 		public Dimension getPreferredSize() {
 			Dimension size = super.getPreferredSize(); // a copy
 			if (null == WelcomePanel.this.databaseModels) return size; // still being made
-			size.width = Math.max(size.width, WelcomePanel.this.databaseModels.getTabRowWidth() + NESTED_TABS_MARGIN);
+			FontMetrics metrics = this.getFontMetrics(this.getFont());
+			int ownRow = NESTED_TABS_MARGIN;
+			for (String title : MODEL_TAB_TITLES) ownRow += metrics.stringWidth(title) + TAB_PADDING;
+			size.width = Math.max(size.width, Math.max(ownRow, WelcomePanel.this.databaseModels.getTabRowWidth() + NESTED_TABS_MARGIN));
 			return size;
 		}
 	};
+	/** The tab of the models the user saved most recently (signed in only). */
+	public static final String RECENT_TITLE = "Recent";
+	private static final java.util.List<String> MODEL_TAB_TITLES = java.util.List.of(RECENT_TITLE, DatabaseModelsPanel.PERSONAL_TITLE, "VCell Database", "BMDB", "Tutorials");
+	private static final int TAB_PADDING = 18; // a tab's width beyond its name's, as Aqua's segmented tabs have it
 	// the outer tabs' border and the database panel's around its tabs, and about 7px to spare with three-digit counts on
 	// every tab (DatabaseModelsPanel.getTabRowWidth); measured on Aqua, whose tabs overflow (an arrow in place of the
 	// last) with any less
 	private static final int NESTED_TABS_MARGIN = 26;
-	private String tutorialsTabTitle = "Tutorials"; // with its count, once logged in
 	private JComponent tutorials = null; // the Tutorials tab: the database panel's list, shown here
+	private JComponent personal = null; // the Personal tab, signed in only: the database panel's own row of tabs, shown here
 	private final BioModelLoader bioModelLoader = new BioModelLoader(() -> this.documentManager); // for the details' reaction diagram
 	private final WelcomeDetailsSide detailsSide; // at the window's right edge: the selected model's details, as the Model Explorer shows them
 	private final JPanel modelsArea = new JPanel(new BorderLayout(0, 8)); // one search, over all the tabs, and the tabs; only when logged in
@@ -160,6 +168,7 @@ public class WelcomePanel extends JPanel {
 		if (tab == this.databaseModels) return this.databaseModels.getSelectedModel();
 		if (tab == this.bioModelsNetPanel) return this.bioModelsNetPanel.getSelectedModel();
 		if (null != tab && tab == this.tutorials) return this.databaseModels.getSelectedTutorial();
+		if (null != tab && tab == this.personal) return this.databaseModels.getSelectedPersonal();
 		return null;
 	}
 
@@ -239,7 +248,12 @@ public class WelcomePanel extends JPanel {
 	private void chooseModelTabs() {
 		int recentIndex = this.modelTabs.indexOfComponent(this.recentModels);
 		if (this.notSignedIn && recentIndex >= 0) this.modelTabs.removeTabAt(recentIndex);
-		if (!this.notSignedIn && recentIndex < 0) this.modelTabs.insertTab("Recent Models", null, this.recentModels, null, 0);
+		if (!this.notSignedIn && recentIndex < 0) this.modelTabs.insertTab(RECENT_TITLE, null, this.recentModels, null, 0);
+		// Personal, after Recent Models: the user's own models and those shared with them, so signed in only
+		int personalIndex = this.modelTabs.indexOfComponent(this.personal);
+		if (this.notSignedIn && personalIndex >= 0) this.modelTabs.removeTabAt(personalIndex);
+		if (!this.notSignedIn && personalIndex < 0) this.modelTabs.insertTab(DatabaseModelsPanel.PERSONAL_TITLE, null, this.personal,
+				"Your own models, private, shared or public, and those shared with you", 1);
 		this.modelTabs.setSelectedComponent(this.notSignedIn || !this.recentModels.hasModels() ? this.databaseModels : this.recentModels);
 		this.searchField.setText(""); // a new login starts with every model
 		this.searchOptions.reset();
@@ -515,15 +529,12 @@ public class WelcomePanel extends JPanel {
 	private JComponent createModelTabs() {
 		this.recentModels.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
 		this.modelTabs.setName("WelcomeModelTabs");
-		this.modelTabs.addTab("Recent Models", this.recentModels);
+		this.modelTabs.addTab(RECENT_TITLE, this.recentModels);
 		this.modelTabs.addTab("VCell Database", this.databaseModels);
 		this.modelTabs.addTab("BMDB", null, this.bioModelsNetPanel, "The BioModels Database: EBI's curated models, to import");
-		this.tutorials = this.databaseModels.detachTutorials(title -> {
-			int index = this.modelTabs.indexOfTab(this.tutorialsTabTitle);
-			this.tutorialsTabTitle = title;
-			if (index >= 0) this.modelTabs.setTitleAt(index, title);
-		});
-		this.modelTabs.addTab(this.tutorialsTabTitle, null, this.tutorials, "Models that VCell's tutorials use");
+		this.tutorials = this.databaseModels.detachTutorials();
+		this.modelTabs.addTab("Tutorials", null, this.tutorials, "Models that VCell's tutorials use");
+		this.personal = this.databaseModels.detachPersonal(); // added once signed in (chooseModelTabs)
 		// the filters as the tab showing takes them: BMDB has only the search text to go by
 		this.searchOptions.setResetBelow(true); // by the Filters button: the options open upward from it
 		this.modelTabs.addChangeListener(e -> this.showFiltersForTab());
