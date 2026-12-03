@@ -14,6 +14,8 @@ public class VCellServerModule extends com.google.inject.AbstractModule {
     protected void configure() {
         // only one implementation, to break compile-time cyclic dependency (vcell-core -> vcell-service)
         bind(ExternalDataIdentifierService.class).toInstance(new LocalExternalDataIdentifierServiceImpl());
+        // DataSetControllerImpl resolves vcField(...) through a static field; Guice fills static fields only on request
+        requestStaticInjection(cbit.vcell.simdata.DataSetControllerImpl.class);
 
         // only one implementation, to break compile-time cyclic dependency (vcell-core -> vcell-service)
         bind(LocalVCellConnectionService.class).toInstance(new LocalVCellConnectionServiceImpl());
