@@ -284,6 +284,54 @@ public final class FieldValuesMapper {
 
     // ------------------------------------------------------------------ request validation (design §2.6)
 
+    /** The query parameters of {@code GET …/field-values} (design §2.1 #7). */
+    public static final String VARIABLE_PARAM = "variable";
+    public static final String TIME_INDEX_PARAM = "timeIndex";
+    public static final String SUBDOMAIN_PARAM = "subdomain";
+
+    /**
+     * The {@code validation-failed} errors of the query parameters of {@code GET …/field-values} as sent, before
+     * anything is resolved or read: {@link FieldError#REQUIRED} for a missing or empty {@code variable} or
+     * {@code timeIndex}, {@link FieldError#INVALID_VALUE} for a {@code timeIndex} that is not a whole number and for an
+     * empty {@code subdomain} (omit it for the whole mesh). A whole number outside the saved times is
+     * {@link FieldError#OUT_OF_RANGE}, which {@link #validate} answers against the dataset. Empty when valid; then
+     * {@link #timeIndexOf} parses {@code timeIndex}.
+     */
+    public static List<FieldError> validateQuery(String variable, String timeIndex, String subdomain) {
+        List<FieldError> errors = new ArrayList<>();
+        if (variable == null || variable.isEmpty()) {
+            errors.add(new FieldError(VARIABLE_PARAM, FieldError.REQUIRED,
+                    "Name the variable or stored function, as the dataset's info lists it."));
+        }
+        if (timeIndex == null || timeIndex.isEmpty()) {
+            errors.add(new FieldError(TIME_INDEX_PARAM, FieldError.REQUIRED,
+                    "Send the saved time's index into the dataset's info.times."));
+        } else if (timeIndexOf(timeIndex) == null) {
+            errors.add(new FieldError(TIME_INDEX_PARAM, FieldError.INVALID_VALUE,
+                    "The time index is a whole number, an index into the dataset's info.times."));
+        }
+        if (subdomain != null && subdomain.isEmpty()) {
+            errors.add(new FieldError(SUBDOMAIN_PARAM, FieldError.INVALID_VALUE,
+                    "Omit the parameter for the whole mesh instead of sending it empty."));
+        }
+        return errors;
+    }
+
+    /**
+     * A {@code timeIndex} parameter as an int: an optional minus sign and decimal digits (a negative one is then
+     * {@link FieldError#OUT_OF_RANGE} by {@link #validate}); null when it is not such a whole number or does not fit.
+     */
+    public static Integer timeIndexOf(String timeIndex) {
+        if (timeIndex == null || !timeIndex.matches("-?[0-9]{1,10}")) {
+            return null;
+        }
+        try {
+            return Integer.parseInt(timeIndex);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     /**
      * The {@code validation-failed} errors of a request for {@code variable} at {@code timeIndex} of a dataset:
      * {@value #NOT_SPATIAL} for non-spatial results, {@value #UNSUPPORTED_VARIABLE} for a format or a kind of
@@ -420,6 +468,47 @@ public final class FieldValuesMapper {
     }
 
     // ------------------------------------------------------------------ wire to domain
+
+    /**
+     * Wire to domain: the values read from their Arrow stream ({@link #toArrow}) through {@link ArrowStream#read},
+     * which checks the declared row count, as the JSON form's record: a cleared validity bit is a null value, and the
+     * {@code vcell.*} schema metadata fills the record's other fields.
+     *
+     * @throws IOException the stream is malformed or short, has no float64 {@value #VALUE_COLUMN} column, or lacks
+     *                     the metadata a field's stream carries
+     */
+    public static FieldValues fromArrow(java.io.InputStream in) throws java.io.IOException {
+        List<Double> values = new ArrayList<>();
+        org.apache.arrow.vector.types.pojo.Schema schema = ArrowStream.read(in, batch -> {
+            org.apache.arrow.vector.FieldVector v = batch.getVector(VALUE_COLUMN);
+            if (!(v instanceof org.apache.arrow.vector.Float8Vector f)) {
+                throw new java.io.IOException("the stream has no float64 " + VALUE_COLUMN + " column: not a field's values");
+            }
+            for (int i = 0; i < batch.getRowCount(); i++) {
+                values.add(f.isNull(i) ? null : f.get(i));
+            }
+        });
+        Map<String, String> md = schema.getCustomMetadata();
+        if (schema.findField(VALUE_COLUMN) == null || md == null) {
+            throw new java.io.IOException("the stream has no " + VALUE_COLUMN + " column: not a field's values");
+        }
+        try {
+            return new FieldValues(required(md, META_VARIABLE), VariableKind.fromValue(required(md, META_KIND)),
+                    md.get(META_DOMAIN), Integer.parseInt(required(md, META_TIME_INDEX)),
+                    Double.parseDouble(required(md, META_TIME)), required(md, META_MESH_ID), md.get(META_SUBDOMAIN),
+                    md.get(META_VALUES_VERSION), Collections.unmodifiableList(values));
+        } catch (IllegalArgumentException e) {
+            throw new java.io.IOException("the stream's metadata is not a field's: " + e.getMessage(), e);
+        }
+    }
+
+    private static String required(Map<String, String> metadata, String key) throws java.io.IOException {
+        String value = metadata.get(key);
+        if (value == null) {
+            throw new java.io.IOException("the stream's metadata has no " + key);
+        }
+        return value;
+    }
 
     /** FM-5 and FM-8: what RPC returns where v2 has a missing value: NaN for Chombo results, 0.0 otherwise. */
     public static double fillFor(ResultsFormat format) {
