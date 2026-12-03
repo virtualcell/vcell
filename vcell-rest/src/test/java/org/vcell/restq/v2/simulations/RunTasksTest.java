@@ -22,7 +22,8 @@ import org.vcell.util.document.VCellServerID;
 
 /**
  * DB-free tests of {@link RunTasks}: which stored tasks make up a run (design P5-1a). Submit dates have their time of
- * day here; on PostgreSQL they lose it (#2310), so this rule is tested here and not through the database.
+ * day here. The rule was tested here, not through the database, because PostgreSQL lost it; {@code vc_simulationjob}
+ * keeps it since #2409 (the other five tables still lose it, #2310).
  */
 @Tag("Fast")
 public class RunTasksTest {

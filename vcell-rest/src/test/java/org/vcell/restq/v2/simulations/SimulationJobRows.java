@@ -32,10 +32,11 @@ import org.vcell.util.document.VCellServerID;
  * Test data for the job queries: three users' simulations and their job rows, written the way sched writes them
  * ({@code AdminDBTopLevel.insertSimulationJobStatus}).
  *
- * <p><b>Submit dates are midnights of different days.</b> On PostgreSQL every date sched writes loses its time of day
- * (issue #2310: {@code TO_DATE} through {@code VersionTable.formatDateToOracle}), so ordering by time within a day
- * cannot be tested there. Jobs submitted on the same day therefore have the same submit date on both databases, and
- * their order is decided by the job row's key, which grows in insert order: exactly the tie the keyset order breaks.
+ * <p><b>Submit dates are midnights of different days.</b> These rows were written when PostgreSQL lost the time of day
+ * of every date sched writes ({@code TO_DATE} through {@code VersionTable.formatDateToOracle}); {@code vc_simulationjob}
+ * keeps it since #2409 (the other five tables still lose it, #2310). Jobs submitted on the same day have the same
+ * submit date on both databases, and their order is decided by the job row's key, which grows in insert order:
+ * exactly the tie the keyset order breaks.
  *
  * <pre>
  *   owner            simulation                  jobs (insert order; newest-first order is the reverse within a day)

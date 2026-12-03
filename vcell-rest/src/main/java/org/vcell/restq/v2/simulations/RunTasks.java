@@ -24,8 +24,9 @@ import cbit.vcell.solver.server.SimulationMessage;
  * the run or later, and before job 0's next start. Dates are compared in whole seconds (Oracle's {@code DATE}).
  *
  * <p>Limits, as for the processor: a clock stepped back during the insert loop, an earlier start's task submitted in
- * the same second, and a DST fall-back can misplace a member. On PostgreSQL submit dates lose their time of day
- * (#2310), so the time rule is tested by the Fast {@code RunTasksTest}, not on PostgreSQL.
+ * the same second, and a DST fall-back can misplace a member. The time rule is tested by the Fast
+ * {@code RunTasksTest}, written when PostgreSQL lost the submit dates' time of day; {@code vc_simulationjob} keeps it
+ * since #2409 (the other five tables still lose it, #2310).
  */
 final class RunTasks {
 

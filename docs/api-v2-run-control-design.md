@@ -441,8 +441,9 @@ than the list above:
   PostgreSQL's `±infinity`) is returned with `nextCursor` null and a WARN naming the job, not a `500`; older rows are
   not reachable by paging (review default after round 7).
 - **Dates.** `submittedFrom`/`submittedTo` are converted to the database's local time. On Oracle (`DATE`, whole
-  seconds) a bound with a fraction of a second is rounded inward, which matches comparing exactly. PostgreSQL stores
-  sched's submit dates at midnight (#2310), so tests use whole days and rely on the key for order within a day.
+  seconds) a bound with a fraction of a second is rounded inward, which matches comparing exactly. Until #2409
+  PostgreSQL stored sched's submit dates at midnight, so the tests use whole days and rely on the key for order within
+  a day; `vc_simulationjob` keeps the time of day since #2409 (the other five tables still lose it, #2310).
 - **Indexes.** Without `simjob_submit_id` and an index on `vc_simulation(ownerRef)`, each page costs what the RPC
   query costs today (a scan and a top-N sort). Applied 2026-12-01 ([`database-design-patterns.md`](database-design-patterns.md),
   "Shared-database DDL log"): `simjob_submit_id` was created; `sim_ownerref` already existed on prod as
@@ -494,8 +495,9 @@ path and its checks. Where it differs from §2.1–§2.5, or settles what they l
   of #2316, findings 1 and 2.)
 - **Stop of an older run** answers `200` with that run and records nothing. Its members are found by P5-1a's rule:
   job 0's task of the run, and for each other job its latest task submitted in the same second as job 0's or later
-  and before job 0's next start (`RunTasks`; the processor's rule, with its limits). PostgreSQL drops the time of
-  day from these dates (#2310), so the rule is tested by the Fast `RunTasksTest`.
+  and before job 0's next start (`RunTasks`; the processor's rule, with its limits). The rule is tested by the Fast
+  `RunTasksTest`, written when PostgreSQL dropped the time of day from these dates; `vc_simulationjob` keeps it since
+  #2409 (the other five tables still lose it, #2310).
 - **Another site's latest run** is `409 wrong-site` at request time, whether or not it has ended, and no stop is
   recorded; the simulation's pending starts are still cancelled first (review of #2316, finding 3).
 - **A never-ran simulation's pending start cannot be cancelled through v2**: there is no run id to name. v1 stop
