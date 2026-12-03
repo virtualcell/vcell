@@ -74,7 +74,9 @@ A selector that doesn't resolve reports `did not resolve` (or `false`) rather th
 | `GET /expandTreeRow?path=&row=N[&expand=false]` | expand (or collapse) row N — row indices only cover *expanded* rows, so this is how a driver walks down a tree; JSON `{"expanded": bool}` |
 | `GET /doubleClickTreeRow?path=&row=N` | synthetic double-click on row N; JSON `{"doubleClicked": bool}`. Needed because VCell's database trees open a document straight from the `MouseEvent` (`MOUSE_PRESSED` + `getClickCount()==2`), which no higher-level API reproduces |
 | `GET /rightClickTreeRow?path=&row=N` | right-click row N (opens its context menu); JSON `{"rightClicked": bool}` |
-| `GET /rightClick?path=` | right-click a component's center; JSON `{"rightClicked": bool}` |
+| `GET /rightClick?path=[&x=&y=]` | right-click a component's center, or a point of it (its own pixels); JSON `{"rightClicked": bool}` |
+| `GET /clickAt?path=&x=&y=` | left-click a point of a component, in its own pixels (a graph pane's shape, say); JSON `{"clicked": bool}` |
+| `GET /moveTo?path=&x=&y=` | a MOUSE_MOVED event at a point of a component, for hover effects; the real cursor stays put; JSON `{"moved": bool}` |
 | `GET /find?type=&name=&text=&textContains=&limit=` | JSON: components matching ALL given criteria (each param optional, at least one required). `type` is a simple class name matched against the class **or any superclass** (`JButton`, `AbstractButton`); `text` is exact, `textContains` case-insensitive. Returns full nodes (path + id + state), no children |
 | `GET /waitFor?{find params}&state=&timeoutMs=&intervalMs=` | Poll the same selector until `state` holds: `showing` (default), `enabled`, or `gone`. JSON `{"satisfied": bool, "elapsedMs": N, "matches": [...]}` — the deterministic-wait primitive for automation (no more sleep-and-hope) |
 | `GET /idle` | Wait for the EDT to drain (two no-op round-trips); JSON `{"idle": true, "waitedMs": N}`. Call between act and observe |
