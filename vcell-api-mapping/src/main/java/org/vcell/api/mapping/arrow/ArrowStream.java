@@ -15,11 +15,15 @@ import org.apache.arrow.memory.BufferAllocator;
 import org.apache.arrow.memory.OutOfMemoryException;
 import org.apache.arrow.memory.RootAllocator;
 import org.apache.arrow.vector.Float8Vector;
+import org.apache.arrow.vector.VarCharVector;
 import org.apache.arrow.vector.VectorSchemaRoot;
+import org.apache.arrow.vector.dictionary.Dictionary;
+import org.apache.arrow.vector.dictionary.DictionaryProvider;
 import org.apache.arrow.vector.ipc.ArrowStreamReader;
 import org.apache.arrow.vector.ipc.ArrowStreamWriter;
 import org.apache.arrow.vector.types.FloatingPointPrecision;
 import org.apache.arrow.vector.types.pojo.ArrowType;
+import org.apache.arrow.vector.types.pojo.DictionaryEncoding;
 import org.apache.arrow.vector.types.pojo.Field;
 import org.apache.arrow.vector.types.pojo.FieldType;
 import org.apache.arrow.vector.types.pojo.Schema;
@@ -116,17 +120,47 @@ public final class ArrowStream {
         void accept(VectorSchemaRoot batch) throws IOException;
     }
 
+    /**
+     * Receives each record batch {@link #readWithDictionaries} reads, with the stream's dictionaries (a
+     * dictionary-encoded column's vector holds indexes into its dictionary, {@link #dictionaryValues}); both are valid
+     * only during the call.
+     */
+    @FunctionalInterface
+    public interface DictionaryBatchConsumer {
+        void accept(VectorSchemaRoot batch, DictionaryProvider dictionaries) throws IOException;
+    }
+
+    /**
+     * The values of a dictionary-encoded string column ({@link #dictionaryField}): written once, before the first
+     * record batch; the column's int32 indexes point into {@code values}.
+     */
+    public record StringDictionary(long id, List<String> values) {
+        public StringDictionary {
+            values = List.copyOf(values);
+        }
+    }
+
     private final Schema schema;
     private final long rowCount;
+    private final List<StringDictionary> dictionaries;
     private final BatchProducer producer;
     private final WriteGuard guard;
 
     /** A stream of {@code rowCount} rows; {@value #ROW_COUNT_KEY} is added to the schema's metadata. */
     public ArrowStream(Schema schema, long rowCount, BatchProducer producer) {
-        this(schema, rowCount, producer, null);
+        this(schema, rowCount, List.of(), producer, null);
     }
 
-    private ArrowStream(Schema schema, long rowCount, BatchProducer producer, WriteGuard guard) {
+    /**
+     * A stream of {@code rowCount} rows whose dictionary-encoded columns ({@link #dictionaryField}) index into
+     * {@code dictionaries}, one per dictionary id the schema uses.
+     */
+    public ArrowStream(Schema schema, long rowCount, List<StringDictionary> dictionaries, BatchProducer producer) {
+        this(schema, rowCount, dictionaries, producer, null);
+    }
+
+    private ArrowStream(Schema schema, long rowCount, List<StringDictionary> dictionaries, BatchProducer producer,
+                        WriteGuard guard) {
         Objects.requireNonNull(schema, "schema");
         if (rowCount < 0) {
             throw new IllegalArgumentException("rowCount must not be negative: " + rowCount);
@@ -138,6 +172,7 @@ public final class ArrowStream {
         metadata.put(ROW_COUNT_KEY, Long.toString(rowCount));
         this.schema = new Schema(schema.getFields(), metadata);
         this.rowCount = rowCount;
+        this.dictionaries = List.copyOf(dictionaries);
         this.producer = Objects.requireNonNull(producer, "producer");
         this.guard = guard;
     }
@@ -148,7 +183,7 @@ public final class ArrowStream {
      * Replaces any guard this stream had.
      */
     public ArrowStream guardedBy(WriteGuard guard) {
-        return new ArrowStream(schema, rowCount, producer, Objects.requireNonNull(guard, "guard"));
+        return new ArrowStream(schema, rowCount, dictionaries, producer, Objects.requireNonNull(guard, "guard"));
     }
 
     public Schema schema() {
@@ -235,10 +270,20 @@ public final class ArrowStream {
      * anything had been flushed to {@code out} yet.
      */
     public void writeTo(OutputStream out) throws IOException {
+        boolean[] discard = {false};
         OutputStream target = new FilterOutputStream(out) {
             @Override
+            public void write(int b) throws IOException {
+                if (!discard[0]) {
+                    out.write(b);
+                }
+            }
+
+            @Override
             public void write(byte[] b, int off, int len) throws IOException {
-                out.write(b, off, len);
+                if (!discard[0]) {
+                    out.write(b, off, len);
+                }
             }
 
             @Override
@@ -253,26 +298,43 @@ public final class ArrowStream {
             guard.started();   // a refused write is not this stream's: the guard is not told it finished
         }
         try (BufferAllocator allocator = root().newChildAllocator("arrow-stream", 0, Long.MAX_VALUE);
-             VectorSchemaRoot root = VectorSchemaRoot.create(schema, allocator)) {
-            // not closed: closing it would close the channel; it holds no buffers of its own beyond the root's
-            ArrowStreamWriter writer = new ArrowStreamWriter(root, null, Channels.newChannel(target));
-            writer.start();
-            producer.produce(root, rows -> {
-                if (guard != null) {
-                    guard.beforeBatch();
+             VectorSchemaRoot root = VectorSchemaRoot.create(schema, allocator);
+             Dictionaries provider = new Dictionaries(dictionaries, allocator)) {
+            ArrowStreamWriter writer = new ArrowStreamWriter(root, dictionaries.isEmpty() ? null : provider.map,
+                    Channels.newChannel(target));
+            try {
+                writer.start();
+                producer.produce(root, rows -> {
+                    if (guard != null) {
+                        guard.beforeBatch();
+                    }
+                    root.setRowCount(rows);
+                    writer.writeBatch();
+                    out.flush();
+                    flushed[0] = true;
+                    rowsWritten[0] += rows;
+                });
+                if (rowsWritten[0] != rowCount) {
+                    throw new IOException("the producer wrote " + rowsWritten[0] + " rows, not the " + rowCount + " declared");
                 }
-                root.setRowCount(rows);
-                writer.writeBatch();
+                writer.end();
                 out.flush();
-                flushed[0] = true;
-                rowsWritten[0] += rows;
-            });
-            if (rowsWritten[0] != rowCount) {
-                throw new IOException("the producer wrote " + rowsWritten[0] + " rows, not the " + rowCount + " declared");
+                complete = true;
+            } finally {
+                // Closed before the allocator: the writer keeps a copy of each dictionary it wrote, in that allocator.
+                // Closing it ends the stream and closes the channel; neither may reach the caller's output: the
+                // channel's close does not close it, and a stream that failed stays without its end-of-stream marker
+                // (the output discards what closing writes).
+                discard[0] = !complete;
+                try {
+                    writer.close();
+                } catch (RuntimeException e) {
+                    if (complete) {
+                        throw e;
+                    }
+                    // the stream already failed; that failure propagates
+                }
             }
-            writer.end();
-            out.flush();
-            complete = true;
         } catch (OutOfMemoryException e) {
             throw new ArrowMemoryExhaustedException(maxBytes, flushed[0], e);
         } finally {
@@ -331,6 +393,74 @@ public final class ArrowStream {
         return new Field(column, FieldType.notNullable(new ArrowType.Int(32, true)), null);
     }
 
+    /** A non-nullable float64 column: values that are never missing (particle positions, design §2.3). */
+    public static Field float64NonNullField(String column) {
+        return new Field(column, FieldType.notNullable(new ArrowType.FloatingPoint(FloatingPointPrecision.DOUBLE)), null);
+    }
+
+    /** The index type of a dictionary-encoded column: int32. */
+    private static final ArrowType.Int INDEX_TYPE = new ArrowType.Int(32, true);
+
+    /**
+     * A non-nullable dictionary-encoded string column: its vector holds int32 indexes into the stream's
+     * {@link StringDictionary} of id {@code dictionaryId} (a particle table's {@code species}, design §2.3).
+     */
+    public static Field dictionaryField(String column, long dictionaryId) {
+        return new Field(column, new FieldType(false, INDEX_TYPE, new DictionaryEncoding(dictionaryId, false, INDEX_TYPE)),
+                null);
+    }
+
+    /**
+     * The values of the dictionary of a dictionary-encoded string column, from the dictionaries
+     * {@link #readWithDictionaries} hands its consumer.
+     *
+     * @throws IOException the column is not dictionary-encoded, or the stream has no such dictionary of strings
+     */
+    public static List<String> dictionaryValues(Field column, DictionaryProvider dictionaries) throws IOException {
+        DictionaryEncoding encoding = column.getDictionary();
+        Dictionary dictionary = encoding == null ? null : dictionaries.lookup(encoding.getId());
+        if (dictionary == null || !(dictionary.getVector() instanceof VarCharVector values)) {
+            throw new IOException("the column " + column.getName() + " is not a dictionary-encoded string column");
+        }
+        List<String> out = new java.util.ArrayList<>(values.getValueCount());
+        for (int i = 0; i < values.getValueCount(); i++) {
+            if (values.isNull(i)) {
+                throw new IOException("the dictionary of " + column.getName() + " has a null value");
+            }
+            out.add(new String(values.get(i), java.nio.charset.StandardCharsets.UTF_8));
+        }
+        return out;
+    }
+
+    /** A stream's dictionaries as vectors of its allocator, closed with the stream. */
+    private static final class Dictionaries implements AutoCloseable {
+        final DictionaryProvider.MapDictionaryProvider map = new DictionaryProvider.MapDictionaryProvider();
+        private final List<VarCharVector> vectors = new java.util.ArrayList<>();
+
+        Dictionaries(List<StringDictionary> dictionaries, BufferAllocator allocator) {
+            try {
+                for (StringDictionary d : dictionaries) {
+                    VarCharVector values = new VarCharVector("dictionary-" + d.id(), allocator);
+                    vectors.add(values);
+                    values.allocateNew(d.values().size());
+                    for (int i = 0; i < d.values().size(); i++) {
+                        values.setSafe(i, d.values().get(i).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                    values.setValueCount(d.values().size());
+                    map.put(new Dictionary(values, new DictionaryEncoding(d.id(), false, INDEX_TYPE)));
+                }
+            } catch (RuntimeException e) {
+                close();
+                throw e;
+            }
+        }
+
+        @Override
+        public void close() {
+            vectors.forEach(VarCharVector::close);
+        }
+    }
+
     // ------------------------------------------------------------------ reading
 
     /**
@@ -343,6 +473,14 @@ public final class ArrowStream {
      * @throws IOException                the stream is malformed, lacks the row count, or could not be read
      */
     public static Schema read(InputStream in, BatchConsumer consumer) throws IOException {
+        return readWithDictionaries(in, (batch, dictionaries) -> consumer.accept(batch));
+    }
+
+    /**
+     * {@link #read}, handing each record batch to {@code consumer} together with the stream's dictionaries, for a
+     * stream with dictionary-encoded columns ({@link #dictionaryValues}). The same checks.
+     */
+    public static Schema readWithDictionaries(InputStream in, DictionaryBatchConsumer consumer) throws IOException {
         try (BufferAllocator allocator = root().newChildAllocator("arrow-read", 0, Long.MAX_VALUE);
              ArrowStreamReader reader = new ArrowStreamReader(new FilterInputStreamNoClose(in), allocator)) {
             VectorSchemaRoot root = reader.getVectorSchemaRoot();
@@ -354,7 +492,7 @@ public final class ArrowStream {
                 if (rows > expected) {
                     throw new ShortArrowStreamException(expected, rows);
                 }
-                consumer.accept(root);
+                consumer.accept(root, reader);
             }
             if (rows != expected) {
                 throw new ShortArrowStreamException(expected, rows);
