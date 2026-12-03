@@ -39,6 +39,7 @@ public class ListedModelActionsTest {
 	private static final User SOMEONE_ELSE = new User("someone", new KeyValue("2"));
 
 	private final List<BioModelInfo> bioModels = new ArrayList<>();
+	private final List<String> requests = new ArrayList<>();
 	private int nextKey = 100;
 
 	@Test
@@ -83,6 +84,16 @@ public class ListedModelActionsTest {
 		assertEquals("Already published", this.find(menu, "Archive").getToolTipText());
 		assertFalse(this.find(menu, "Permissions...").isEnabled());
 		assertTrue(this.find(menu, "Publish").isEnabled(), "as the database browser allowed");
+	}
+
+	@Test
+	public void publishOpensThePublicationWorkflowAndNeverCurates() {
+		// a curator publishes with the publication; the desktop no longer sends B2 PUBLISH
+		// (docs/api-v2-database-families-design.md §4.1)
+		this.find(this.menuFor(this.bioModel("Mine", ListedModelActionsTest.ME, 1, 0, VersionFlag.Archived)), "Publish").doClick();
+		assertEquals(List.of("showPublicationWorkflow Mine"), this.requests);
+		this.find(this.menuFor(this.bioModel("Mine2", ListedModelActionsTest.ME, 2, 0, VersionFlag.Current)), "Archive").doClick();
+		assertEquals(List.of("showPublicationWorkflow Mine", "curateDocument 0"), this.requests, "Archive still curates");
 	}
 
 	@Test
@@ -132,6 +143,7 @@ public class ListedModelActionsTest {
 		DocumentManager documentManager = (DocumentManager) Proxy.newProxyInstance(DocumentManager.class.getClassLoader(), new Class<?>[] { DocumentManager.class },
 				(proxy, method, args) -> switch (method.getName()) {
 					case "getUser" -> ListedModelActionsTest.ME;
+					case "isSignedIn" -> true;
 					case "getBioModelInfos" -> this.bioModels.toArray(new BioModelInfo[0]);
 					case "getMathModelInfos" -> new MathModelInfo[0];
 					case "getGeometryInfos" -> new GeometryInfo[0];
@@ -143,6 +155,16 @@ public class ListedModelActionsTest {
 			@Override
 			public DocumentManager getDocumentManager() {
 				return documentManager;
+			}
+
+			@Override
+			public void curateDocument(VCDocumentInfo vcDocInfo, int curateType, TopLevelWindowManager requester) {
+				ListedModelActionsTest.this.requests.add("curateDocument " + curateType);
+			}
+
+			@Override
+			public void showPublicationWorkflow(VCDocumentInfo vcDocInfo, TopLevelWindowManager requester) {
+				ListedModelActionsTest.this.requests.add("showPublicationWorkflow " + vcDocInfo.getVersion().getName());
 			}
 		};
 		return new TopLevelWindowManager(requestManager) {

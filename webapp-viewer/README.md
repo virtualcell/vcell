@@ -7,9 +7,11 @@ Design record: [`../docs/3d-renderer-design.md`](../docs/3d-renderer-design.md).
 
 ## Deliberately framework-free, and with no build step
 
-The whole app is `index.html` plus `viewer.js`. There is no bundler, no framework and no
+The whole app is `index.html` plus three ES modules: `viewer.js` (the page), `data.js` (every request it makes)
+and `grid.js` (the finite-volume grid, built from the mesh tables). There is no bundler, no framework and no
 `node_modules` — **this directory is the deployable**. The only build-time action is fetching the
-wasm bundle, which is a download, not a compile.
+wasm bundle, which is a download, not a compile. Two small libraries are vendored as files (see
+[Vendored code](#vendored-code)).
 
 It began as a component inside `webapp-ng`, which turned out to be a poor fit:
 
@@ -31,8 +33,16 @@ npm run fetch:vtk-wasm     # downloads the pinned wasm bundle into assets/ (giti
 npm run serve              # fetch + a static server on :4400
 ```
 
-Then open `http://localhost:4400/?sim=<simulationKey>&job=<n>`, or just use **View in 3D** in the
-desktop client, which starts its field server and opens the right URL for you.
+Then use **View in 3D** in the desktop client, which starts its field server and opens the right URL for you.
+When the client serves no page of its own, set `-Dvcell.fieldViewer.url=http://localhost:4400/`; there is no
+default, and without either the client says the viewer page is missing. Opening
+`http://localhost:4400/?sim=<simulationKey>&job=<n>` by hand needs the token as well: the local viewer server
+requires a per-session token, which the desktop hands to the page in the URL fragment, `#token=<token>`, and the
+page sends back as `Authorization: Bearer <token>` on every data request. The token belongs to the API origin of
+the address it came with (`api`, else the page's own) and is sent to no other: the page keeps it in the tab's
+`sessionStorage` under that origin (so a reload works) and removes it from the address bar. A new token is drawn at every start of
+the server; the page's own files need none. The server answers only a loopback `Host`, and allows cross-origin
+reads only from its own origin and, when `vcell.fieldViewer.url` is set, that URL's origin.
 
 Query parameters:
 
@@ -40,7 +50,9 @@ Query parameters:
 |---|---|
 | `sim`, `job` | the dataset to view (required) |
 | `var`, `domain`, `time` | initial selection; the viewer then drives itself from `/info` |
-| `base` | data origin, if not this page's own; **loopback only** |
+| `api` | data origin, if not this page's own: this page's own origin or an `http:` loopback one, nothing else (older name: `base`) |
+| `title` | the run's name, from the launcher (read, not yet shown: the hosted viewer's HV-15) |
+| `#token=` | in the fragment, not the query: the local viewer server's per-session token |
 
 ## Browser support
 
@@ -73,6 +85,32 @@ The client-side smoothing is bit-identical to the pyvcell/VisIt reference.
 Geometry and field values come from separate endpoints, because the geometry does not change as you
 scrub time — a time step costs about 5.7× less than shipping both.
 
+## The data layer and the grid builder
+
+`data.js` owns every request (docs/api-v2-hosted-viewer-design.md §5): the API origin and its guard, the credential
+(the loopback token here; a bearer token from sign-in on the hosted page later, `bearerToken`), Arrow and JSON
+responses, `ETag` revalidation with a small cache of decoded answers, and errors as RFC 9457 problem types
+(`DataProblem.type`), with one retry after `Retry-After` on `503` and `429`. It speaks two route sets: `legacy`,
+today's `/info`, `/grid`, `/field`, … (whose `{"error": …}` bodies it maps onto the same problem types), which
+the viewer uses until the local server serves the v2 routes, and `v2`, the `/api/v2/data/…` resources.
+
+`grid.js` builds a domain's finite-volume grid in the browser from the mesh tables (`Mesh`, `volume-elements`,
+`membrane-elements`), a port of vcell-core's `CartesianMeshMapping` that gives exactly what `/grid` gives: the same
+points, doubles and order, the same cells (HV-4). It is not on the viewer's path yet: the viewer still reads `/grid`
+until it moves to the v2 routes (step V2).
+
+The JS tests run under Node (22 or later):
+
+```bash
+npm test                                   # data.js against a stub server; grid.js on small meshes
+pytest webapp-viewer/test/test_grid_parity.py   # grid.js against today's /grid on every finite-volume fixture
+```
+
+The parity test runs `org.vcell.client.viz.GridGoldenWriter` (vcell-client test sources), which writes each
+fixture's mesh tables and the `/grid` answer for each domain, then `test/js/grid-parity.test.mjs`, which builds
+every grid from the tables and compares it element by element. The browser tests (`pytest webapp-viewer/test`)
+include both.
+
 ## When a request is slow
 
 Every kymograph logs how long each stage took, in the client log (`~/.vcell/logs/vcellrun_<site>.log`):
@@ -88,6 +126,19 @@ logs by default. `timeseries` is the data server's job (or the local reader's): 
 To look at one finite-volume run outside the client, `org.vcell.client.viz.FieldViewerRunServer` (vcell-client
 test sources) serves it from its files, as a local quick run is read; `--latency=<ms>` models the data
 server's round trips. Its Javadoc has the command line.
+
+## Vendored code
+
+Files under `vendor/` are copied unchanged from a pinned release and served as they are, with no build step:
+
+| file | from | why |
+|---|---|---|
+| `vtk.umd.js` | the vtk.wasm loader | the UMD loader, not the ESM entry (see the notes below) |
+| `apache-arrow-21.2.0.esnext.min.js` (182 KB, 48 KB gzipped; SHA-256 `8685269e822aee58e17fabbfd5478206945a452c02355f54b29cff5f3762e067`), with its `LICENSE.txt` and `NOTICE.txt` | npm `apache-arrow@21.2.0`, `Arrow.esnext.min.js` (Apache-2.0) | the Arrow IPC reader for v2 array responses (HV-13, FM-1). A UMD bundle with its dependencies inside, defining `Arrow`. `data.js` adds it as a script only when the first Arrow response arrives, so a viewer reading JSON never loads it |
+
+To update Arrow: `npm pack apache-arrow@<version>`, copy `package/Arrow.esnext.min.js`, `LICENSE.txt` and
+`NOTICE.txt` under the new version's names, change `ARROW_SCRIPT` in `data.js`, and run `npm test` (the data-layer
+tests load the vendored file itself) and `test_data_layer.py` (which loads it in each browser).
 
 ## Notes for anyone editing this
 

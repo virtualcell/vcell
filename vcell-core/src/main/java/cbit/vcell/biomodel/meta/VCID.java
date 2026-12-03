@@ -10,12 +10,23 @@
 
 package cbit.vcell.biomodel.meta;
 
+import java.util.Objects;
 import java.util.StringTokenizer;
 
 import org.vcell.util.TokenMangler;
 
-
-public class VCID {
+/**
+ * Identifies a model entity within a document, e.g. {@code SpeciesContext(s1)}, independent of the object itself.
+ *
+ * <p>A VCID holds its entity's class and the names that locate it ({@link VCIDNames}): each labeled with its role,
+ * owner first, e.g. a kinetics parameter's reaction, then the parameter. See {@link VCIDNames} for why they are kept
+ * apart rather than parsed out of a joined string.
+ *
+ * <p>The string form ({@link #toASCIIString()}), which documents save, is unchanged: the class, then the names joined
+ * with '.', mangled, in parentheses. Documents only save VCIDs of entities located by a single name (species,
+ * reactions, structures, ...), so {@link #fromString(String)} gives a VCID with one {@link VCIDNames.Role#NAME}.
+ */
+public final class VCID {
 	public static final String CLASS_BIOMODEL = "BioModel";
 	public static final String CLASS_REACTION_STEP = "ReactionStep";
 	public static final String CLASS_SPECIES = "Species";
@@ -38,9 +49,8 @@ public class VCID {
 	public static final String CLASS_REACTION_SPEC = "ReactionSpec";
 
 
-	private String id;
-	private String className;
-	private String localName;
+	private final String className;
+	private final VCIDNames names;
 	
 	@SuppressWarnings("serial")
 	public static class InvalidVCIDException extends Exception {
@@ -49,60 +59,73 @@ public class VCID {
 		}
 	};
 	
-	private VCID(String id){
-		this.id = id;
+	private VCID(String className, VCIDNames names){
+		this.className = className;
+		this.names = names;
 	}
-	
+
+	/**
+	 * @param className one of the {@code CLASS_} constants
+	 * @param names     the names locating the entity, by role, owner first
+	 */
+	public static VCID of(String className, VCIDNames names){
+		if (null == className || className.isEmpty()) throw new IllegalArgumentException("VCID needs a class");
+		Objects.requireNonNull(names, "VCID needs names");
+		return new VCID(className, names);
+	}
+
+	/** The VCID of an entity located by a single name. */
+	public static VCID of(String className, String name){
+		return VCID.of(className, VCIDNames.of(name));
+	}
+
+	/** Reads a saved VCID; its whole local name is its one name (see the class comment). */
 	public static VCID fromString(String id) throws InvalidVCIDException {
-		VCID vcid = new VCID(id);
-		vcid.parse(id);
-		return vcid;
-	}
-	
-	public String toASCIIString(){
-		return id;
-	}
-	
-	private void parse(String id) throws InvalidVCIDException {
-		// parse class
 		StringTokenizer token = new StringTokenizer(id,"()",true);
-		String class_Name = token.nextToken();
+		String className = token.nextToken();
 		String beginParentheses = token.nextToken();
-		String name = token.nextToken();
-		name = TokenMangler.unmangleVCId(name);
+		String name = TokenMangler.unmangleVCId(token.nextToken());
 		String endParentheses = token.nextToken();
-		if (!(beginParentheses.equals("(") && endParentheses.equals(")"))){
+		if (!("(".equals(beginParentheses) && ")".equals(endParentheses))){
 			throw new InvalidVCIDException("illegal syntax");
 		}
-		this.localName = name;
-		if (class_Name.length()<1){
+		if (className.isEmpty()){
 			throw new InvalidVCIDException("Invalid VCID: unable to parse class");
 		}
-		this.className = class_Name;
+		return new VCID(className, VCIDNames.of(name));
+	}
+	
+	/**
+	 * The string form documents save: the class, then the names joined with '.' and mangled, in parentheses. Computed
+	 * from the class and names, which are the VCID's only state; it reproduces the text a saved VCID was read from.
+	 */
+	public String toASCIIString(){
+		return this.className + "(" + TokenMangler.mangleVCId(this.names.joined()) + ")";
 	}
 
 	public String getClassName(){
-		return className;
+		return this.className;
 	}
-	
+
+	/** The names locating the entity, by role, owner first. */
+	public VCIDNames getNames(){
+		return this.names;
+	}
+
+	/** The names joined with '.', as in the string form; for display, not for finding the entity. */
 	public String getLocalName(){
-		return localName;
+		return this.names.joined();
 	}
 	
 	@Override
 	public int hashCode(){
-		return id.hashCode();
+		return Objects.hash(this.className, this.names);
 	}
 	
 	@Override
 	public boolean equals(Object obj){
-		if (obj instanceof VCID){
-			VCID vcid = (VCID)obj;
-			if (vcid.id.equals(id)){
-				return true;
-			}
-		}
-		return false;
+		if (!(obj instanceof VCID vcid)) return false;
+		return this.className.equals(vcid.className) && this.names.equals(vcid.names);
 	}
 
 }

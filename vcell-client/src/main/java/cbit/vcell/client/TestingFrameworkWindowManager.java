@@ -2922,7 +2922,7 @@ public class TestingFrameworkWindowManager extends TopLevelWindowManager impleme
                         //Check if there is some status different from "running"
                         if (simInfo != null) {
                             SimulationStatus simStatus = getRequestManager().getServerSimulationStatus(simInfo);
-                            if (simStatus != null) {
+                            if (simStatus != null && !simStatus.isStatusUnavailable()) {
                                 if (simStatus.isFailed()) {
                                     updateTCritStatus(tcn, TestCriteriaNew.TCRIT_STATUS_SIMFAILED, "Sim msg=" + simStatus.getJob0SimulationMessage().getDisplayMessage());
                                 } else if (simStatus.isJob0Completed()) {
@@ -2933,7 +2933,7 @@ public class TestingFrameworkWindowManager extends TopLevelWindowManager impleme
                                 }
                             } else {
                                 updateTCritStatus(tcn, TestCriteriaNew.TCRIT_STATUS_SIMNOTRUNFAILDONE,
-                                        "Can't get sim job status " + (simStatus == null ? "jobStatus is null" : ""));
+                                        "Can't get sim job status " + (simStatus == null ? "jobStatus is null" : simStatus.getDetails()));
                             }
                         }
                     } catch (Throwable e) {

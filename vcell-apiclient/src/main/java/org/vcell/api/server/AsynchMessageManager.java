@@ -9,16 +9,11 @@
  */
 
 package org.vcell.api.server;
-import org.vcell.util.document.User;
-import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.util.List;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.stream.Stream;
 
 import javax.swing.SwingUtilities;
 import javax.swing.event.EventListenerList;
@@ -28,9 +23,8 @@ import cbit.vcell.client.server.SimStatusEvent;
 import cbit.vcell.client.server.SimStatusListener;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.vcell.api.client.ExceptionHandler;
-import org.vcell.restclient.ApiException;
-import org.vcell.restclient.utils.DtoModelTransforms;
+import org.vcell.api.messaging.AnnouncementPoll;
+import org.vcell.api.messaging.SimulationControllerV2Facade;
 import org.vcell.util.DataAccessException;
 
 import cbit.rmi.event.DataJobEvent;
@@ -57,6 +51,14 @@ import edu.uchc.connjur.wb.ExecutionTrace;
  * {@link VCellMessageEvent} : broadcase messages.
  * {@link AsynchMessageManager} also listens to {@link ClientJobManager} if user stops the simulation, then it will notify TopLevelWindowManager
  * to update the status.
+ * <p>
+ * A signed-in session reads the v2 event log, with no capability check (decision of 2026-12-02); it replaces v1
+ * {@code /export/status}, which is no longer read, and carries the job events. v0 {@code /events} keeps running only
+ * for what has no v2 writer yet: the heartbeat, data-job events, legacy JMS export events and the old broadcasts
+ * ({@link V2EventSession}; docs/api-v2-run-control-design.md §4.1 point 4). A session that is not signed in has no
+ * token, so it reads neither v0 {@code /events} nor {@code /users/me}: it polls the current announcement alone
+ * ({@link AnnouncementPoll}), and that poll is its heartbeat, its failures counting toward a reconnect as the v0
+ * poll's do (docs/api-v2-anonymous-access-design.md §4.2).
  */
 public class AsynchMessageManager implements AsyncMessageManagerInterface {
     private static final long BASE_POLL_SECONDS = 3;
@@ -71,7 +73,10 @@ public class AsynchMessageManager implements AsyncMessageManagerInterface {
     private long pollTime = BASE_POLL_SECONDS;
 	private AtomicBoolean bPoll = new AtomicBoolean(false);
 	private ScheduledFuture<?> pollingHandle = null;
-	private long lastPollEpochSecond = Instant.now().getEpochSecond();
+	/** The v2 event log's reader, kept across reconnects of the same user. */
+	private final V2EventSession v2Events = new V2EventSession();
+	/** The announcement poll of a session that is not signed in: its heartbeat. */
+	private final AnnouncementPoll announcements = new AnnouncementPoll();
 	/**
 	 * for {@link #schedule(long)} method
 	 */
@@ -84,12 +89,18 @@ public class AsynchMessageManager implements AsyncMessageManagerInterface {
 public AsynchMessageManager(ClientServerManager csm) {
 	this.clientServerManager = csm;
 }
+
+/** Tests: polls are scheduled on this executor. */
+AsynchMessageManager(ClientServerManager csm, ScheduledExecutorService executorService) {
+	this.clientServerManager = csm;
+	this.executorService = executorService;
+}
 /**
  * start polling for connection. Should be called after connect
  * no-op if already called
  */
 public synchronized void startPolling() {
-	if (!bPoll.get() && !clientServerManager.isVCellClientDevMain()) {
+	if (!bPoll.get() && !clientServerManager.isLocalConnection()) {
 		bPoll.set(true);
 		if (executorService == null) {
 			executorService = VCellExecutorService.get();
@@ -111,7 +122,7 @@ public void created(DataAccessException dae) {
 //	}
 	schedule(0);
 }
-private void poll( )  {
+void poll( )  {
 	if (!bPoll.get()) {
 		if (lg.isDebugEnabled()){
 			lg.debug("polling stopped");
@@ -125,6 +136,8 @@ private void poll( )  {
 	boolean report = counter%50 == 0;
 	long begin = 0;
 	long end = 0;
+	long nextPollSeconds = -1;
+	boolean resyncFirst = false;
 	 //
     // ask remote message listener (really should be "message producer") for any queued events.
     //
@@ -141,24 +154,40 @@ private void poll( )  {
 	    		return;
 	    	}
 		    pollTime = BASE_POLL_SECONDS;
-	    	queuedEvents = clientServerManager.getMessageEvents();
-			// exports are for users logged in: a guest isn't, so asking would fail (401) every poll, and every third
-			// failure drops the connection to reconnect
-			if (User.isGuest(clientServerManager.getClientServerInfo().getUsername())) {
-				lastPollEpochSecond = Instant.now().getEpochSecond();
-			} else try{
-				List<org.vcell.restclient.model.ExportEvent> setOfExports = clientServerManager.getVCellApiClient().getExportApi().exportStatus(lastPollEpochSecond);
-				List<ExportEvent> exportEvents = setOfExports.stream().map(DtoModelTransforms::dtoToExportEvent).toList();
-				queuedEvents = Stream.concat(exportEvents.stream(), Stream.of(queuedEvents)).toArray(MessageEvent[]::new);
-				lastPollEpochSecond = Instant.now().getEpochSecond();
-			} catch (ApiException ex){
-				throw ExceptionHandler.getProperException(ex);
+			SimulationControllerV2Facade v2Session;
+			if (!clientServerManager.isSignedIn()) {
+				// not signed in: no token, so no v0 /events and no /users/me events (nor exports); the announcement
+				// alone, and a failure to read it is a failed heartbeat (thrown, counted below)
+				v2Events.reset();
+				SimulationControllerV2Facade source = v2EventSource();
+				if (source == null) {
+					throw new IllegalStateException("no connection to read the announcement through");
+				}
+				MessageEvent announcement = announcements.poll(source.v2Client());
+				queuedEvents = announcement == null ? null : new MessageEvent[] { announcement };
+			} else if ((v2Session = v2EventSource()) != null) {
+				announcements.reset();
+				queuedEvents = clientServerManager.getMessageEvents();
+				// v2 events, whatever the server's capabilities say; v0's are kept only for what v2 does not carry
+				// (data-job, legacy export and broadcast events), merged without repeats (V2EventSession)
+				V2EventSession.Result v2 = v2Events.poll(v2Session, clientServerManager.getUser());
+				queuedEvents = v2Events.merge(queuedEvents, v2.events());
+				resyncFirst = v2.resync();
+				if (v2.more()) {
+					nextPollSeconds = 0;   // hasMore: ask again at once
+				}
+			} else {
+				queuedEvents = clientServerManager.getMessageEvents();
 			}
 		}
     	if (report) {
 		    end = System.currentTimeMillis();
     	}
 	    failureCount = 0; //this is skipped if the connection has failed:w
+	    if (resyncFirst && clientServerManager.getJobManager() instanceof ClientJobManager clientJobManager) {
+	    	// the v2 event cursor expired: read the followed statuses again before the events after the new cursor
+	    	clientJobManager.resyncSimulationStatuses();
+	    }
 	    // deal with events, if any
 	    if (queuedEvents != null) {
 		    for (MessageEvent messageEvent : queuedEvents){
@@ -190,9 +219,22 @@ private void poll( )  {
     		lg.debug(ExecutionTrace.justClassName(this) + " poll time " + pollTime + " seconds");
     	}
     	if (bPoll.get()){
-    		schedule(pollTime);
+    		schedule(nextPollSeconds >= 0 ? nextPollSeconds : pollTime);
     	}
     }
+}
+
+/**
+ * The run-control facade whose v2 calls this session's events are read through; null without one (no connection
+ * now: the next poll reconnects first).
+ */
+private SimulationControllerV2Facade v2EventSource() {
+	try {
+		return V2EventSession.sourceOf(clientServerManager.getSimulationController());
+	} catch (RuntimeException e) {
+		lg.warn("events: no simulation controller ({}); no v2 events in this poll", e.getMessage());
+		return null;
+	}
 }
 
 /**

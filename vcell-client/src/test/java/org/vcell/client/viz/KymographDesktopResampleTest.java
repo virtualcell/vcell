@@ -34,7 +34,6 @@ import java.io.InputStream;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -259,7 +258,7 @@ public class KymographDesktopResampleTest {
 			String query = "?sim=" + mc[0] + "&job=0&domain=" + mc[2] + "&var=" + mc[1] + (flat ? "" : "&plane=" + mc[3])
 					+ "&path=" + URLEncoder.encode(mc[7].replace(" ", ""), StandardCharsets.UTF_8);
 			HttpResponse<String> r = HttpClient.newHttpClient().send(
-					HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/kymograph" + query)).build(),
+					ViewerRequests.newBuilder(URI.create("http://127.0.0.1:" + port + "/kymograph" + query)).build(),
 					HttpResponse.BodyHandlers.ofString());
 			Assertions.assertEquals(200, r.statusCode(), r.body());
 			JsonObject samples = JsonParser.parseString(r.body()).getAsJsonObject().getAsJsonObject("samples");

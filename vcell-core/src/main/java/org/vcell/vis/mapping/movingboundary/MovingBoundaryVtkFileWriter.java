@@ -121,11 +121,11 @@ public class MovingBoundaryVtkFileWriter {
 	
 	private File getMovingBoundaryIndexDataFileName(MovingBoundarySimFiles movingBoundarySimFiles, String domainName, int timeIndex) {
 		File directory = movingBoundarySimFiles.hdf5OutputFile.getParentFile();
-		return new File(directory,movingBoundarySimFiles.getCannonicalFilePrefix(domainName) + "_" + String.format("%06d", timeIndex) + SimDataConstants.MOVINGBOUNDARYINDEX_FILE_EXTENSION);
+		return new File(directory,movingBoundarySimFiles.getCannonicalFilePrefix(domainName) + "_" + String.format(java.util.Locale.ROOT, "%06d", timeIndex) + SimDataConstants.MOVINGBOUNDARYINDEX_FILE_EXTENSION);
 	}
 
 	private File getVtuMeshFileName(File directory, MovingBoundarySimFiles movingBoundarySimFiles, String domainName, int timeIndex) {
-		return new File(directory,movingBoundarySimFiles.getCannonicalFilePrefix(domainName) + "_" + String.format("%06d" , timeIndex) +".vtu");
+		return new File(directory,movingBoundarySimFiles.getCannonicalFilePrefix(domainName) + "_" + String.format(java.util.Locale.ROOT, "%06d" , timeIndex) +".vtu");
 	}
 	
 	public MovingBoundaryIndexData getMovingBoundaryIndexData(MovingBoundarySimFiles movingBoundarySimFiles, File destinationDirectory, VtuVarInfo var, int timeIndex) throws Exception {

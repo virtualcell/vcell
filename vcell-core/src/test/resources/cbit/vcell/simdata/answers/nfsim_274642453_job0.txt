@@ -1,0 +1,189 @@
+
+### empty OutputContext, fresh cache
+== D2 getDataSetTimes (first call)
+21 times
+0.0
+0.05
+0.1
+0.15
+0.2
+0.25
+0.3
+0.35
+0.4
+0.45
+0.5
+0.55
+0.6
+0.65
+0.7
+0.75
+0.8
+0.85
+0.9
+0.95
+1.0
+== D1 getDataIdentifiers
+23 identifiers (name | displayName | type | domain | function)
+cargo_cyt_Count | cargo_cyt_Count | Nonspatial | null | false
+cargo_ex_Count | cargo_ex_Count | Nonspatial | null | false
+carrier_cyt_Count | carrier_cyt_Count | Nonspatial | null | false
+carrier_ex_Count | carrier_ex_Count | Nonspatial | null | false
+complex_cyt_Count | complex_cyt_Count | Nonspatial | null | false
+complex_ex_Count | complex_ex_Count | Nonspatial | null | false
+O0_Cargo_tot_Count | O0_Cargo_tot_Count | Nonspatial | null | false
+O0_Carrier_tot_Count | O0_Carrier_tot_Count | Nonspatial | null | false
+cargo_cyt | cargo_cyt | Nonspatial | null | false
+cargo_cyt_Count_initCount | cargo_cyt_Count_initCount | Nonspatial | null | false
+cargo_ex | cargo_ex | Nonspatial | null | false
+cargo_ex_Count_initCount | cargo_ex_Count_initCount | Nonspatial | null | false
+carrier_cyt | carrier_cyt | Nonspatial | null | false
+carrier_cyt_Count_initCount | carrier_cyt_Count_initCount | Nonspatial | null | false
+carrier_ex | carrier_ex | Nonspatial | null | false
+carrier_ex_Count_initCount | carrier_ex_Count_initCount | Nonspatial | null | false
+complex_cyt | complex_cyt | Nonspatial | null | false
+complex_cyt_Count_initCount | complex_cyt_Count_initCount | Nonspatial | null | false
+complex_ex | complex_ex | Nonspatial | null | false
+complex_ex_Count_initCount | complex_ex_Count_initCount | Nonspatial | null | false
+O0_Cargo_tot | O0_Cargo_tot | Nonspatial | null | false
+O0_Carrier_tot | O0_Carrier_tot | Nonspatial | null | false
+P_cyt_binding_probabilityRate | P_cyt_binding_probabilityRate | Nonspatial | null | false
+== D2 getDataSetTimes (after D1)
+21 times
+0.0
+0.05
+0.1
+0.15
+0.2
+0.25
+0.3
+0.35
+0.4
+0.45
+0.5
+0.55
+0.6
+0.65
+0.7
+0.75
+0.8
+0.85
+0.9
+0.95
+1.0
+== D3 getFunctions
+0 functions (name | expression | domain | type | category | error)
+== D14 getParticleDataExists
+false
+== D19 getDataSetMetadata
+24 varNames
+t
+cargo_cyt_Count
+cargo_ex_Count
+carrier_cyt_Count
+carrier_ex_Count
+complex_cyt_Count
+complex_ex_Count
+O0_Cargo_tot_Count
+O0_Carrier_tot_Count
+cargo_cyt
+cargo_cyt_Count_initCount
+cargo_ex
+cargo_ex_Count_initCount
+carrier_cyt
+carrier_cyt_Count_initCount
+carrier_ex
+carrier_ex_Count_initCount
+complex_cyt
+complex_cyt_Count_initCount
+complex_ex
+complex_ex_Count_initCount
+O0_Cargo_tot
+O0_Carrier_tot
+P_cyt_binding_probabilityRate
+== D24 getVtuTimes
+21 times
+0.0
+0.05
+0.1
+0.15
+0.2
+0.25
+0.3
+0.35
+0.4
+0.45
+0.5
+0.55
+0.6
+0.65
+0.7
+0.75
+0.8
+0.85
+0.9
+0.95
+1.0
+== D25 getNFSimMolecularConfigurations
+3 configurations (sorted)
+Cargo(AAA~cyt,AAB~0,carrier!1).Carrier(AAA~cyt,AAB~0,cargo!1) = 306
+Cargo(AAA~cyt,AAB~0,carrier) = 296
+Carrier(AAA~cyt,AAB~0,cargo) = 296
+
+### OutputContext with one desktop function, fresh cache
+== D1 getDataIdentifiers
+23 identifiers (name | displayName | type | domain | function)
+cargo_cyt_Count | cargo_cyt_Count | Nonspatial | null | false
+cargo_ex_Count | cargo_ex_Count | Nonspatial | null | false
+carrier_cyt_Count | carrier_cyt_Count | Nonspatial | null | false
+carrier_ex_Count | carrier_ex_Count | Nonspatial | null | false
+complex_cyt_Count | complex_cyt_Count | Nonspatial | null | false
+complex_ex_Count | complex_ex_Count | Nonspatial | null | false
+O0_Cargo_tot_Count | O0_Cargo_tot_Count | Nonspatial | null | false
+O0_Carrier_tot_Count | O0_Carrier_tot_Count | Nonspatial | null | false
+cargo_cyt | cargo_cyt | Nonspatial | null | false
+cargo_cyt_Count_initCount | cargo_cyt_Count_initCount | Nonspatial | null | false
+cargo_ex | cargo_ex | Nonspatial | null | false
+cargo_ex_Count_initCount | cargo_ex_Count_initCount | Nonspatial | null | false
+carrier_cyt | carrier_cyt | Nonspatial | null | false
+carrier_cyt_Count_initCount | carrier_cyt_Count_initCount | Nonspatial | null | false
+carrier_ex | carrier_ex | Nonspatial | null | false
+carrier_ex_Count_initCount | carrier_ex_Count_initCount | Nonspatial | null | false
+complex_cyt | complex_cyt | Nonspatial | null | false
+complex_cyt_Count_initCount | complex_cyt_Count_initCount | Nonspatial | null | false
+complex_ex | complex_ex | Nonspatial | null | false
+complex_ex_Count_initCount | complex_ex_Count_initCount | Nonspatial | null | false
+O0_Cargo_tot | O0_Cargo_tot | Nonspatial | null | false
+O0_Carrier_tot | O0_Carrier_tot | Nonspatial | null | false
+P_cyt_binding_probabilityRate | P_cyt_binding_probabilityRate | Nonspatial | null | false
+== D3 getFunctions
+0 functions (name | expression | domain | type | category | error)
+
+### OutputContext with a desktop function named like a stored one, fresh cache
+== D1 getDataIdentifiers
+23 identifiers (name | displayName | type | domain | function)
+cargo_cyt_Count | cargo_cyt_Count | Nonspatial | null | false
+cargo_ex_Count | cargo_ex_Count | Nonspatial | null | false
+carrier_cyt_Count | carrier_cyt_Count | Nonspatial | null | false
+carrier_ex_Count | carrier_ex_Count | Nonspatial | null | false
+complex_cyt_Count | complex_cyt_Count | Nonspatial | null | false
+complex_ex_Count | complex_ex_Count | Nonspatial | null | false
+O0_Cargo_tot_Count | O0_Cargo_tot_Count | Nonspatial | null | false
+O0_Carrier_tot_Count | O0_Carrier_tot_Count | Nonspatial | null | false
+cargo_cyt | cargo_cyt | Nonspatial | null | false
+cargo_cyt_Count_initCount | cargo_cyt_Count_initCount | Nonspatial | null | false
+cargo_ex | cargo_ex | Nonspatial | null | false
+cargo_ex_Count_initCount | cargo_ex_Count_initCount | Nonspatial | null | false
+carrier_cyt | carrier_cyt | Nonspatial | null | false
+carrier_cyt_Count_initCount | carrier_cyt_Count_initCount | Nonspatial | null | false
+carrier_ex | carrier_ex | Nonspatial | null | false
+carrier_ex_Count_initCount | carrier_ex_Count_initCount | Nonspatial | null | false
+complex_cyt | complex_cyt | Nonspatial | null | false
+complex_cyt_Count_initCount | complex_cyt_Count_initCount | Nonspatial | null | false
+complex_ex | complex_ex | Nonspatial | null | false
+complex_ex_Count_initCount | complex_ex_Count_initCount | Nonspatial | null | false
+O0_Cargo_tot | O0_Cargo_tot | Nonspatial | null | false
+O0_Carrier_tot | O0_Carrier_tot | Nonspatial | null | false
+P_cyt_binding_probabilityRate | P_cyt_binding_probabilityRate | Nonspatial | null | false
+== D3 getFunctions
+0 functions (name | expression | domain | type | category | error)

@@ -112,8 +112,8 @@ public class BiomodelsServerResource extends AbstractServerResource implements B
 		try {
 			bmReps = getBiomodelRepresentations(vcellUser);
 		} catch (ParseException e) {
-			// TODO Auto-generated catch block
 			lg.error(e);
+			throw new ResourceException(Status.CLIENT_ERROR_BAD_REQUEST, e.getMessage());
 		}
         return bmReps;
     }
@@ -128,9 +128,10 @@ public class BiomodelsServerResource extends AbstractServerResource implements B
 		try {
 			biomodels = getBiomodelRepresentations(vcellUser);
 		} catch (ParseException e) {
-			// TODO Auto-generated catch block
 			lg.error(e);
 			bFormatErr = true;
+			// the page still renders, with the date fields marked as errors
+			setStatus(Status.CLIENT_ERROR_BAD_REQUEST);
 		}
 		Map<String,Object> dataModel = new HashMap<String,Object>();
 		String pathPrefix = PropertyLoader.getRequiredProperty(PropertyLoader.vcellServerPrefixV0);

@@ -1,5 +1,6 @@
 package org.vcell.api.client;
 
+import cbit.vcell.resource.ClientIdentification;
 import org.vcell.api.types.rpc.VCellApiRpcBody;
 import org.vcell.api.types.rpc.VCellApiRpcRequest;
 import com.google.gson.Gson;
@@ -68,6 +69,10 @@ public class VCellApiClient implements AutoCloseable {
 	private final static int DATA_ACCESS_EXCEPTION_HTTP_CODE = 500;
 	private final URL quarkusURL;
 	private ApiClient apiClient = null;
+	/** Notices a signed-in session's lost sign-in on /api/v2 (a 401, a failed token refresh), once per sign-in. */
+	private final SignInWatch signInWatch = new SignInWatch();
+	/** Notices the server refusing this desktop as too old ({@code 426 client-too-old}) mid-session, once. */
+	private final ClientTooOldWatch clientTooOldWatch = new ClientTooOldWatch();
 	private final CustomObjectMapper customObjectMapper = new CustomObjectMapper();
 
 	// Create a custom response handler
@@ -177,7 +182,9 @@ public class VCellApiClient implements AutoCloseable {
 		if (!bSkipSSL){
 			httpClientBuilder.setSSLSocketFactory(sslsf);
 		}
-		httpclient = httpClientBuilder.setRedirectStrategy(new DefaultRedirectStrategy()).build();
+		httpclient = httpClientBuilder.setRedirectStrategy(new DefaultRedirectStrategy())
+				.setDefaultHeaders(ClientIdentification.apacheHeaders())
+				.build();
 		httpClientContext = HttpClientContext.create();
 	}
 	
@@ -225,18 +232,150 @@ public class VCellApiClient implements AutoCloseable {
 			setPort(quarkusURL.getPort());
 			setBasePath(quarkusURL.getPath());
 			setScheme(quarkusURL.getProtocol());
+			// the generated default mapper's settings (unknown fields ignored, D-15), but reading text answers such
+			// as vcml_download's XML as text, which the generated mapper fails on: without it a session that is not
+			// signed in could not open a model
+			setObjectMapper(textReadingDefaultMapper());
 		}};
+		identify(apiClient);
+		signInWatch.watch(apiClient, false);
+		clientTooOldWatch.watch(apiClient);
+	}
+
+	/**
+	 * The REST client of a session that is not signed in (docs/api-v2-anonymous-access-design.md §4.2): no credentials,
+	 * and an operation the server answers 401 (or 302) is sign-in-only for the rest of the session, never asked again.
+	 */
+	public void createNotSignedInClient(boolean bIgnoreCertProblems){
+		createDefaultQuarkusClient(bIgnoreCertProblems);
+		signInOnlyOperations = SignInOnlyOperations.watch(apiClient, URI.create(InteractiveLogin.authDomain));
+	}
+
+	/** The marks of the client without credentials, if it is the current client (null otherwise). */
+	private volatile SignInOnlyOperations signInOnlyOperations = null;
+
+	/** A (re)connect asks every operation again: a refusal seen before (an outage, a redirect) does not outlive it. */
+	public void clearSignInOnlyOperations() {
+		SignInOnlyOperations marks = signInOnlyOperations;
+		if (marks != null) {
+			marks.clear();
+		}
+	}
+
+	/**
+	 * A mapper with the generated client's settings ({@code ApiClient.createDefaultObjectMapper}) that reads a
+	 * {@code String} or {@code File} answer as its raw content ({@link CustomObjectMapper}), as text answers such as
+	 * VCML need.
+	 */
+	static com.fasterxml.jackson.databind.ObjectMapper textReadingDefaultMapper() {
+		CustomObjectMapper mapper = new CustomObjectMapper();
+		mapper.setSerializationInclusion(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL);
+		mapper.configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+		mapper.configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_INVALID_SUBTYPE, false);
+		mapper.enable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_ENUMS_USING_TO_STRING);
+		mapper.enable(com.fasterxml.jackson.databind.DeserializationFeature.READ_ENUMS_USING_TO_STRING);
+		mapper.disable(com.fasterxml.jackson.databind.DeserializationFeature.ADJUST_DATES_TO_CONTEXT_TIME_ZONE);
+		return mapper;
+	}
+
+	/** The watch on this client's sign-in: the desktop sets its listener (prompt to sign in again). */
+	public SignInWatch getSignInWatch() {
+		return signInWatch;
+	}
+
+	/** The watch on the server refusing this desktop as too old: the desktop sets its listener (disconnect, update). */
+	public ClientTooOldWatch getClientTooOldWatch() {
+		return clientTooOldWatch;
+	}
+
+	/**
+	 * {@code GET /api/v2/version} (migration plan D-16, decision C): the server's version and the desktop versions its
+	 * site accepts. Asked without a sign-in, on a client of its own (so neither the sign-in watch nor the too-old watch
+	 * hears it), with the identification headers.
+	 */
+	public org.vcell.api.dto.meta.VersionInfo getVersionInfo(java.time.Duration readTimeout) throws ApiException {
+		ApiClient anonymous = new ApiClient();
+		anonymous.setHttpClientBuilder(CustomApiClientCode.createHttpClientBuilder(bIgnoreCertProblems));
+		anonymous.setHost(quarkusURL.getHost());
+		anonymous.setPort(quarkusURL.getPort());
+		anonymous.setBasePath(quarkusURL.getPath());
+		anonymous.setScheme(quarkusURL.getProtocol());
+		anonymous.setConnectTimeout(readTimeout);
+		anonymous.setReadTimeout(readTimeout);
+		identify(anonymous);
+		return new ServerApi(anonymous).getVersion();
+	}
+
+	/** Adds the client identification headers to every /api/v1 request, before any existing interceptor. */
+	private static void identify(ApiClient client) {
+		client.setRequestInterceptor(ClientIdentification.withIdentification(client.getRequestInterceptor()));
 	}
 
 	public void authenticate(boolean ignoreSSLCertProblems) throws URISyntaxException, IOException, ParseException, ApiException {
 		this.authenticate(ignoreSSLCertProblems, false);
 	}
 
-	/** As {@link #authenticate(boolean)}, but opening the browser on the sign-up screen if {@code signUp}. */
+	/**
+	 * As {@link #authenticate(boolean)}, but opening the browser on the sign-up screen if {@code signUp}. The signed-in
+	 * client is kept apart ({@link #beginSignIn}) until its VCell identity is confirmed ({@link #commitSignIn}); the
+	 * session's current client, signed in or not, stays as it is meanwhile, and stays if the sign-in is abandoned.
+	 */
 	public void authenticate(boolean ignoreSSLCertProblems, boolean signUp) throws URISyntaxException, IOException, ParseException, ApiException {
-		apiClient = InteractiveLogin.login(new URI(InteractiveLogin.authDomain + "/authorize"),
+		ApiClient signedIn = InteractiveLogin.login(new URI(InteractiveLogin.authDomain + "/authorize"),
 				this.quarkusURL.toURI(), ignoreSSLCertProblems, signUp);
-		apiClient.setScheme(this.quarkusURL.getProtocol());
+		signedIn.setScheme(this.quarkusURL.getProtocol());
+		beginSignIn(signedIn);
+	}
+
+	/** A sign-in's client, until its identity mapping is confirmed; the identity mapping is read through it. */
+	private volatile ApiClient pendingSignIn = null;
+
+	/**
+	 * Holds {@code signedIn} apart until {@link #commitSignIn} (tests give their own client). A sign-in begun before and
+	 * never committed (its dispatch cancelled, say) is abandoned by this one.
+	 */
+	void beginSignIn(ApiClient signedIn) {
+		identify(signedIn);
+		pendingUserName = null;
+		pendingSignIn = signedIn;
+	}
+
+	/**
+	 * The sign-in's VCell identity is confirmed: its client becomes the session's, watched for a lost sign-in and for
+	 * a refused version. A sign-in from a session that was not signed in replaces that session's client only now.
+	 */
+	public synchronized void commitSignIn() {
+		ApiClient signedIn = pendingSignIn;
+		if (signedIn == null) {
+			return;
+		}
+		pendingSignIn = null;
+		apiClient = signedIn;
+		if (pendingUserName != null) {
+			this.username = pendingUserName;   // the identity the sign-in was committed on
+		}
+		pendingUserName = null;
+		signInOnlyOperations = null;   // a signed-in client marks nothing
+		signInWatch.watch(apiClient, true);
+		signInWatch.signedIn();
+		clientTooOldWatch.watch(apiClient);
+	}
+
+	/**
+	 * The sign-in did not complete (no VCell identity mapped in time, or the mapping failed): its client is dropped, and
+	 * the session's client, with what it has marked sign-in-only, is unchanged.
+	 */
+	public synchronized void abandonSignIn() {
+		pendingSignIn = null;
+		pendingUserName = null;
+	}
+
+	/** The user name a pending sign-in's identity lookup found; the session's only once committed. */
+	private volatile String pendingUserName = null;
+
+	/** The client the session uses now (tests). */
+	ApiClient currentClient() {
+		return apiClient;
 	}
 
 	public void logOut(){
@@ -283,12 +422,65 @@ public class VCellApiClient implements AutoCloseable {
 
 	public OptimizationResourceApi getOptimizationApi(){return new OptimizationResourceApi(apiClient);}
 
+	/** /api/v2 "Users &amp; accounts": the signed-in user's own resources (preferences). */
+	public UsersAccountsApi getUsersAccountsApi(){return new UsersAccountsApi(apiClient);}
+
+	/**
+	 * /api/v2 "Simulations": run control and run status (docs/api-v2-run-control-design.md §2.1), with a read timeout
+	 * for these calls only: every other caller keeps the shared client's settings.
+	 */
+	public SimulationsApi getSimulationsApi(java.time.Duration readTimeout){return new SimulationsApi(withReadTimeout(apiClient, readTimeout));}
+
+	/** /api/v2 "Server": what this server serves ({@code GET /api/v2/capabilities}, migration plan D-16), with a read timeout. */
+	public ServerApi getServerApi(java.time.Duration readTimeout){return new ServerApi(withReadTimeout(apiClient, readTimeout));}
+
+	/** /api/v2 "Users & accounts" (the signed-in user's event log, {@code GET /api/v2/users/me/events}), with a read timeout. */
+	public UsersAccountsApi getUsersAccountsApi(java.time.Duration readTimeout){return new UsersAccountsApi(withReadTimeout(apiClient, readTimeout));}
+
+	/**
+	 * The shared client with its own read timeout ({@link #withReadTimeout}), for building any generated API class:
+	 * the /api/v2 document calls (docs/api-v2-database-families-design.md §4.1) build theirs from it.
+	 */
+	public ApiClient getApiClient(java.time.Duration readTimeout){return withReadTimeout(apiClient, readTimeout);}
+
+	/**
+	 * The shared client as a generated API class sees it (HTTP client, mapper, base URI, interceptors, so the same
+	 * sign-in and identification headers), but with its own read timeout. A generated API copies these when it is
+	 * built, so the shared client itself is never changed.
+	 */
+	static ApiClient withReadTimeout(ApiClient base, java.time.Duration readTimeout) {
+		return new ApiClient() {
+			@Override public java.net.http.HttpClient getHttpClient() { return base.getHttpClient(); }
+			@Override public com.fasterxml.jackson.databind.ObjectMapper getObjectMapper() { return base.getObjectMapper(); }
+			@Override public String getBaseUri() { return base.getBaseUri(); }
+			@Override public java.util.function.Consumer<java.net.http.HttpRequest.Builder> getRequestInterceptor() { return base.getRequestInterceptor(); }
+			@Override public java.util.function.Consumer<java.net.http.HttpResponse<java.io.InputStream>> getResponseInterceptor() { return base.getResponseInterceptor(); }
+			@Override public java.util.function.Consumer<java.net.http.HttpResponse<String>> getAsyncResponseInterceptor() { return base.getAsyncResponseInterceptor(); }
+			@Override public java.time.Duration getReadTimeout() { return readTimeout; }
+		};
+	}
+
 	public String getVCellUserNameFromAuth0Mapping() throws ApiException {
+		// a sign-in in progress asks with its own client, and its answer is its own: the session's client and the
+		// session's cached user name are untouched until the sign-in is committed
+		ApiClient pending = pendingSignIn;
+		if (pending != null) {
+			String mapped = mappedUserName(pending);
+			pendingUserName = mapped;
+			return mapped;
+		}
+		String mapped = mappedUserName(apiClient);
+		if (mapped != null) {
+			this.username = mapped;
+		}
+		return mapped;
+	}
+
+	/** The VCell user name {@code client}'s sign-in is mapped to; null if none (404). */
+	private static String mappedUserName(ApiClient client) throws ApiException {
 		try {
-			UsersResourceApi usersResourceApi = new UsersResourceApi(apiClient);
-			UserIdentityJSONSafe vcellIdentity = usersResourceApi.getMappedUser();
-			this.username = vcellIdentity.getUserName();
-			return this.username;
+			UserIdentityJSONSafe vcellIdentity = new UsersResourceApi(client).getMappedUser();
+			return vcellIdentity.getUserName();
 		}catch (ApiException e){
 			if (e.getCode() == 404){
 				return null;
@@ -317,16 +509,6 @@ public class VCellApiClient implements AutoCloseable {
 		return accesTokenRepresentationRecord;
 	}
 
-	public AccesTokenRepresentationRecord getGuestLegacyToken() throws ApiException {
-		UsersResourceApi usersResourceApi = new UsersResourceApi(apiClient);
-		AccesTokenRepresentationRecord accesTokenRepresentationRecord = usersResourceApi.getGuestLegacyApiToken();
-
-		// Add AuthCache to the execution context
-		httpClientContext = HttpClientContext.create();
-		httpClientContext.setUserToken(accesTokenRepresentationRecord.getToken());
-
-		return accesTokenRepresentationRecord;
-	}
 	
 
 
@@ -436,18 +618,6 @@ public class VCellApiClient implements AutoCloseable {
 		ois.close();
 		bis.close();
 		return cacheClone;
-	}
-
-	public String getServerSoftwareVersion() throws ClientProtocolException, IOException {
-		  
-		HttpGet httpget = new HttpGet(getApiUrlPrefix()+"/swversion");
-
-		if (lg.isInfoEnabled()) {
-			lg.info("Executing request to retrieve server software version " + httpget.getRequestLine());
-		}
-
-		String vcellSoftwareVersion = httpclient.execute(httpget, new VCellStringResponseHandler("getServerSoftwareVersion()", httpget), httpClientContext);
-		return vcellSoftwareVersion;
 	}
 
 	public static Serializable throwExceptionWithCause(HttpEntity entity,String rpcDestinationStr,String rpcRequestMethodName,int status) throws IOException, ClientProtocolException {

@@ -119,6 +119,13 @@
 			<artifactId>vcell-core</artifactId>
 			<version>${project.version}</version>
 		</dependency>
+		<!-- sched writes the simulation-job event body with step 4's mapper and the shared JSON settings
+		     (docs/sched-event-log-proposal.md §3.4, Q7) -->
+		<dependency>
+			<groupId>org.vcell</groupId>
+			<artifactId>vcell-api-mapping</artifactId>
+			<version>${project.version}</version>
+		</dependency>
 		<dependency>
 			<groupId>org.vcell</groupId>
 			<artifactId>vcell-math</artifactId>

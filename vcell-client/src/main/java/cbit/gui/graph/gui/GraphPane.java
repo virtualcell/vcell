@@ -132,11 +132,18 @@ public class GraphPane extends JPanel implements GraphListener, MouseListener, S
 	@Override
 	public Dimension getPreferredSize() {
 		if (graphModel != null) {
+			// before the pane is on screen (e.g. a resize while a model is being opened) there is nothing to measure with yet;
+			// same answer as when the diagram isn't ready, the real size follows once the pane is shown
+			if (!(getGraphics() instanceof Graphics2D g)) {
+				return super.getPreferredSize();
+			}
 			Dimension prefSize;
 			try {
-				prefSize = graphModel.getPreferedCanvasSize((Graphics2D)getGraphics());
+				prefSize = graphModel.getPreferedCanvasSize(g);
 			} catch (NotReadyException e) {
 				return super.getPreferredSize();
+			} finally {
+				g.dispose();	// getGraphics() makes a new one at every call
 			}
 			if (getJScrollPaneParent()!=null){
 				Rectangle viewBorderBounds = getJScrollPaneParent().getViewportBorderBounds();

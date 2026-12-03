@@ -85,6 +85,17 @@ identified by VCell.
   This error occurs in Parameter Estimation, when user has not selected any parameter for
   optimization and starts the optimization process.
 
+- **Parameter estimation task 'taskName': reference data column 'columnName' has no model
+  association; map it in the 'Experimental Data Mapping' tab.**
+
+  This warning appears in the Problems list when a column of the reference (experimental) data has
+  not been associated with a model variable. The model still opens and any saved estimation results
+  can still be viewed, but Plot, "Save solution as new Simulation" and running the estimation are
+  not available until every column, including time, is mapped. Select the column in the
+  'Experimental Data Mapping' tab and click 'Map Experimental Data...'. Running the estimation with
+  an unmapped column stops with the message "In your reference data, 'columnName' has not been
+  assigned a Model Association."
+
 - **missing time data column with name 't'.**
 
   This error occurs in Parameter Estimation, when the reference data provided for parameter

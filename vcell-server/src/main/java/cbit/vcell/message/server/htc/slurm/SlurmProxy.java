@@ -170,7 +170,9 @@ public class SlurmProxy extends HtcProxy {
 		// kill each job individually
 		if (runningJobs != null) {
 			for (HtcJobInfo jobInfo : runningJobs.keySet()) {
-				if (jobInfo.getJobName().contains(jobNameSubstring)) {
+				// only this site's jobs: dev and prod share the Slurm user and partition, so squeue lists both
+				// sites' jobs, and a stop on one site must not kill the other's (sched-stop-robustness-proposal F)
+				if (isMySimulationJob(jobInfo) && jobInfo.getJobName().contains(jobNameSubstring)) {
 					try {
 						this.killJobSafe(jobInfo);
 						if (LG.isTraceEnabled()) LG.trace("requested Slurm to kill job "+jobInfo.getJobName());

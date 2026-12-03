@@ -500,12 +500,13 @@ public class ModelExplorerPanel extends JPanel {
 		this.building = new SwingWorker<>() {
 			@Override
 			protected DefaultMutableTreeNode doInBackground() {
-				User user = null == documentManager ? null : documentManager.getUser();
-				if (null == user) return new DefaultMutableTreeNode("Model Explorer");
+				// not signed in: no user, and the public models are listed all the same
+				if (null == documentManager) return new DefaultMutableTreeNode("Model Explorer");
+				User user = documentManager.getUser();
 				List<VCDocumentInfo> models = new ArrayList<>(List.of(documentManager.getBioModelInfos()));
 				models.addAll(List.of(documentManager.getMathModelInfos()));
 				List<VCDocumentInfo> geometries = new ArrayList<>(List.of(documentManager.getGeometryInfos()));
-				return ModelExplorerTree.build(new ModelExplorerTree.Input(models, geometries, user, searchText, options, bioModelsDatabase, new Date()));
+				return ModelExplorerTree.build(new ModelExplorerTree.Input(models, geometries, user, documentManager.isSignedIn(), searchText, options, bioModelsDatabase, new Date()));
 			}
 
 			@Override

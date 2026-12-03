@@ -359,11 +359,19 @@ public BioModelInfo[] getBioModelInfos(User user, boolean bAll) throws DataAcces
 
 
 public BioModelRep[] getBioModelReps(User user, String conditions, OrderBy orderBy, int startRow, int numRows) throws DataAccessException, SQLException {
-	return dbTop.getBioModelReps(user, conditions, orderBy, startRow, numRows, true);
+	return dbTop.getBioModelReps(user, conditions, new Object[0], orderBy, startRow, numRows, true);
 }
 
-public void publishDirectly(KeyValue[] publishTheseBiomodels,KeyValue[] publishTheseMathmodels, User user) throws SQLException, DataAccessException {
-	dbTop.publishDirectly(publishTheseBiomodels, publishTheseMathmodels, user, true);
+/**
+ * As above, where {@code conditions} has {@code ?} placeholders for caller-supplied values; {@code conditionValues}
+ * are bound to them in order.
+ */
+public BioModelRep[] getBioModelReps(User user, String conditions, Object[] conditionValues, OrderBy orderBy, int startRow, int numRows) throws DataAccessException, SQLException {
+	return dbTop.getBioModelReps(user, conditions, conditionValues, orderBy, startRow, numRows, true);
+}
+
+public void publishDirectly(KeyValue publicationKey, KeyValue[] publishTheseBiomodels,KeyValue[] publishTheseMathmodels, User user) throws SQLException, DataAccessException {
+	dbTop.publishDirectly(publicationKey, publishTheseBiomodels, publishTheseMathmodels, user, true);
 }
 
 public KeyValue savePublicationRep(PublicationRep publicationRep,User vcellUser) throws DataAccessException, SQLException{
@@ -754,6 +762,22 @@ public List<SimulationJobStatusPersistent> getSimulationJobStatus(SimpleJobStatu
 	} catch (Throwable e) {
 		lg.error(e.getMessage(),e);
 		throw new DataAccessException(e.getMessage());
+	}
+}
+
+
+/**
+ * One page of simulation jobs, newest first (the v2 job queries). The caller decides who may see which jobs: for the
+ * own-jobs query, the query's owner filter is the caller.
+ */
+public SimulationJobQuery.Page querySimulationJobs(SimulationJobQuery query) throws DataAccessException {
+	try {
+		return adminDbTop.querySimulationJobs(query, true);
+	} catch (DataAccessException e) {
+		throw e;
+	} catch (Throwable e) {
+		lg.error(e.getMessage(),e);
+		throw new DataAccessException(e.getMessage(), e);
 	}
 }
 

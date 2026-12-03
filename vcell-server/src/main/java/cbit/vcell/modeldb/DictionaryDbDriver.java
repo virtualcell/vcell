@@ -12,6 +12,7 @@ package cbit.vcell.modeldb;
 
 import java.math.BigDecimal;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -203,18 +204,18 @@ public class DictionaryDbDriver {
                         + compoundAliasTable.name
                         + ")"
                         + " LIKE "
-                        + "'"
-                        + TokenMangler.getSQLEscapedString(likeString).toUpperCase()
-                        + "'"
+                        + "?"
                         + " ORDER BY "
                         + "UPPER("
                         + compoundAliasTable.name
                         + ")";
 
-        Statement stmt = con.createStatement();
+        PreparedStatement stmt = con.prepareStatement(sql);
         java.util.Vector<String> nameList = new java.util.Vector<String>();
         try {
-            ResultSet rset = stmt.executeQuery(sql);
+            // aliases are stored escaped (TokenMangler.getSQLEscapedString), so the escaped pattern is bound
+            stmt.setString(1, TokenMangler.getSQLEscapedString(likeString).toUpperCase());
+            ResultSet rset = stmt.executeQuery();
             while (rset.next()) {
 
                 String name =
@@ -286,6 +287,18 @@ public class DictionaryDbDriver {
      * @param bOnlyUser boolean
      * @return cbit.vcell.dictionary.DBSpecies[]
      */
+    /**
+     * An ID search's value as a numeric SQL literal. IDs are database keys; anything that is not a number is refused
+     * rather than placed in the query.
+     */
+    static String numericIdLiteral(String id) {
+        try {
+            return new java.math.BigDecimal(id.trim()).toPlainString();
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException("An ID search needs a numeric ID.");
+        }
+    }
+
     public DBFormalSpecies[] getDatabaseSpecies(Connection con, User user, String likeString, boolean isBound, FormalSpeciesType speciesType, int restrictSearch, int rowLimit, boolean bOnlyUser) throws SQLException{
 
         if(speciesType != null && speciesType.equals(FormalSpeciesType.speciesMatchSearch)){
@@ -423,7 +436,7 @@ public class DictionaryDbDriver {
         if(speciesType.equals(FormalSpeciesType.compound)){
 
             if((restrictSearch & FormalSpeciesType.COMPOUND_ID) != 0){
-                likeConditions.add(" UPPER(" + CompoundTable.table.id.getQualifiedColName() + ") = " + likeString);
+                likeConditions.add(" UPPER(" + CompoundTable.table.id.getQualifiedColName() + ") = " + numericIdLiteral(likeString));
             }
             if((restrictSearch & FormalSpeciesType.COMPOUND_ALIAS) != 0){
                 likeConditions.add(" UPPER(" + CompoundAliasTable.table.name.getQualifiedColName() + ") LIKE " + DbDriver.sqlLiteral(likeString) + " ESCAPE '/'");
@@ -441,7 +454,7 @@ public class DictionaryDbDriver {
         } else if(speciesType.equals(FormalSpeciesType.enzyme)){
 
             if((restrictSearch & FormalSpeciesType.ENZYME_ID) != 0){
-                likeConditions.add(" UPPER(" + EnzymeTable.table.id.getQualifiedColName() + ") = " + likeString);
+                likeConditions.add(" UPPER(" + EnzymeTable.table.id.getQualifiedColName() + ") = " + numericIdLiteral(likeString));
             }
             if((restrictSearch & FormalSpeciesType.ENZYME_ALIAS) != 0){
                 likeConditions.add(" UPPER(" + EnzymeAliasTable.table.name.getQualifiedColName() + ") LIKE " + DbDriver.sqlLiteral(likeString) + " ESCAPE '/'");
@@ -463,7 +476,7 @@ public class DictionaryDbDriver {
         } else if(speciesType.equals(FormalSpeciesType.protein)){
 
             if((restrictSearch & FormalSpeciesType.PROTEIN_ID) != 0){
-                likeConditions.add(" UPPER(" + ProteinTable.table.id.getQualifiedColName() + ") = " + likeString);
+                likeConditions.add(" UPPER(" + ProteinTable.table.id.getQualifiedColName() + ") = " + numericIdLiteral(likeString));
             }
             if((restrictSearch & FormalSpeciesType.PROTEIN_ALIAS) != 0){
                 likeConditions.add(" UPPER(" + ProteinAliasTable.table.name.getQualifiedColName() + ") LIKE " + DbDriver.sqlLiteral(likeString) + " ESCAPE '/'");
@@ -655,18 +668,18 @@ public class DictionaryDbDriver {
                         + enzymeAliasTable.name
                         + ")"
                         + " LIKE "
-                        + "'"
-                        + TokenMangler.getSQLEscapedString(likeString).toUpperCase()
-                        + "'"
+                        + "?"
                         + " ORDER BY "
                         + "UPPER("
                         + enzymeAliasTable.name
                         + ")";
 
-        Statement stmt = con.createStatement();
+        PreparedStatement stmt = con.prepareStatement(sql);
         java.util.Vector<String> nameList = new java.util.Vector<String>();
         try {
-            ResultSet rset = stmt.executeQuery(sql);
+            // aliases are stored escaped (TokenMangler.getSQLEscapedString), so the escaped pattern is bound
+            stmt.setString(1, TokenMangler.getSQLEscapedString(likeString).toUpperCase());
+            ResultSet rset = stmt.executeQuery();
             while (rset.next()) {
 
                 String name =
@@ -733,18 +746,18 @@ public class DictionaryDbDriver {
                         + proteinAliasTable.name
                         + ")"
                         + " LIKE "
-                        + "'"
-                        + TokenMangler.getSQLEscapedString(likeString).toUpperCase()
-                        + "'"
+                        + "?"
                         + " ORDER BY"
                         + " UPPER("
                         + proteinAliasTable.name
                         + ")";
 
-        Statement stmt = con.createStatement();
+        PreparedStatement stmt = con.prepareStatement(sql);
         java.util.Vector<String> nameList = new java.util.Vector<String>();
         try {
-            ResultSet rset = stmt.executeQuery(sql);
+            // aliases are stored escaped (TokenMangler.getSQLEscapedString), so the escaped pattern is bound
+            stmt.setString(1, TokenMangler.getSQLEscapedString(likeString).toUpperCase());
+            ResultSet rset = stmt.executeQuery();
             while (rset.next()) {
 
                 String name =
@@ -1256,13 +1269,9 @@ public class DictionaryDbDriver {
                         + compoundTable.getTableName()
                         + " WHERE "
                         + compoundTable.keggID
-                        + " = '"
-                        + compound.getFormalID()
-                        + "'";
+                        + " = ?";
 
-        //System.out.println(sql);
-
-        DbDriver.updateCleanSQL(con, sql);
+        DbDriver.updateBoundSQL(con, sql, DbDriver.UpdateExpectation.ROW_UPDATE_IS_EXPECTED, compound.getFormalID());
     }
 
 
@@ -1394,13 +1403,9 @@ public class DictionaryDbDriver {
                         + enzymeTable.getTableName()
                         + " WHERE "
                         + enzymeTable.ecNumber
-                        + " = '"
-                        + enzyme.getFormalID()
-                        + "'";
+                        + " = ?";
 
-        //System.out.println(sql);
-
-        DbDriver.updateCleanSQL(con, sql);
+        DbDriver.updateBoundSQL(con, sql, DbDriver.UpdateExpectation.ROW_UPDATE_IS_EXPECTED, enzyme.getFormalID());
     }
 
 
@@ -1550,13 +1555,9 @@ public class DictionaryDbDriver {
                         + proteinTable.getTableName()
                         + " WHERE "
                         + proteinTable.accessionNumber
-                        + " = '"
-                        + protein.getFormalID()
-                        + "'";
+                        + " = ?";
 
-        //System.out.println(sql);
-
-        DbDriver.updateCleanSQL(con, sql);
+        DbDriver.updateBoundSQL(con, sql, DbDriver.UpdateExpectation.ROW_UPDATE_IS_EXPECTED, protein.getFormalID());
     }
 
 

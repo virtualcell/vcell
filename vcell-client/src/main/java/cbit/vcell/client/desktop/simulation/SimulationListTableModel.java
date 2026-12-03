@@ -84,8 +84,8 @@ private void refreshColumns() {
 	columns.add(ColumnType.OUTPUT);
 	columns.add(ColumnType.SOLVER);
 	columns.add(ColumnType.STATUS);
-	// SpringSaLaD applications (all their simulations are langevin) also show the estimated duration of a batch run
-	// while it runs, and the actual duration once completed; other applications have no ETA, so no column
+	// SpringSaLaD applications (all their simulations are langevin) also show the estimated duration of a run (single
+	// or batch) while it runs, and the actual duration once it ended; other applications have no ETA, so no column
 	if (simulationWorkspace != null && simulationWorkspace.getSimulationOwner() instanceof SimulationContext simContext
 			&& simContext.getApplicationType() == SimulationContext.Application.SPRINGSALAD) {
 		columns.add(ColumnType.DURATION);
@@ -179,31 +179,31 @@ public Object getValueAt(int row, int column) {
 }
 
 
-// value of the Duration column (SpringSaLaD applications): the estimated duration while a batch runs,
-// the actual duration once completed; null (blank cell, no tooltip) when failed, stopped, never ran, ...
+// value of the Duration column (SpringSaLaD applications): the estimated duration while it runs, the actual
+// duration once completed, failed or stopped; null (blank cell, no tooltip) when it never ran, ...
 private DurationDisplay getDurationDisplay(Simulation simulation) {
-	// a langevin batch is one VCell job (job 0)
+	// a langevin simulation is one VCell job (job 0), a single run as well as a batch of runs
 	SimulationStatus simStatus = getSimulationWorkspace().getSimulationStatus(simulation);
 	if (simStatus.isRunning()) {
-		if (simulation.getSolverTaskDescription().getLangevinSimulationOptions().getTotalNumberOfJobs() == 1) {
-			// a single run has no watchdog, so it sends no ETA -> blank cell
-			return new DurationDisplay("", "Estimate not available for single runs");
-		}
-		// estimated TOTAL duration of the batch run (not remaining time), from the langevin watchdog;
-		// null = no ETA yet (the first one comes seconds after run #1 starts) -> blank, never "0 min"
+		// estimated TOTAL duration of the run (not remaining time): for a batch from the langevin watchdog,
+		// for a single run from the solver itself (solver 1.4.18+);
+		// null = no ETA yet (the first one comes seconds after the run starts), or an older solver -> blank, never "0 min"
 		Integer seconds = simStatus.getEstimatedTimeAt(0);
 		if (seconds == null) {
 			return new DurationDisplay("", "Estimate not available yet");
 		}
-		return new DurationDisplay(formatRoughDuration(seconds), "Estimate");
+		return new DurationDisplay(formatRoughDuration(seconds) + " (estimated)", "Estimate");
 	}
-	if (simStatus.isCompleted()) {
-		// actual duration, from the hand-off to slurm until completion: it includes the time waiting
-		// in the slurm queue, preprocessing and postprocessing, which the ETA doesn't
+	if (simStatus.isCompleted() || simStatus.isFailed() || simStatus.isStopped()) {
+		// actual duration, from the hand-off to slurm until completion, failure or stop: it includes the time
+		// waiting in the slurm queue, preprocessing and postprocessing, which the ETA doesn't;
+		// the server sets the end date on failure and stop too, but a sim that failed or was stopped before
+		// it started (e.g. too much memory requested) has no start date -> blank;
+		// older servers set no end date on a user stop -> blank
 		SimulationJobStatus jobStatus = simStatus.getJobStatus(0);
 		if (jobStatus != null && jobStatus.getStartDate() != null && jobStatus.getEndDate() != null) {
 			int seconds = (int)((jobStatus.getEndDate().getTime() - jobStatus.getStartDate().getTime()) / 1000);
-			return new DurationDisplay(formatRoughDuration(seconds), "Actual");
+			return new DurationDisplay(formatRoughDuration(seconds) + " (actual)", simStatus.isFailed() ? "Failed after" : simStatus.isStopped() ? "Stopped after" : "Actual");
 		}
 	}
 	return null;
@@ -212,7 +212,7 @@ private DurationDisplay getDurationDisplay(Simulation simulation) {
 
 // deliberately rough, easy to read duration: "3 days", "17 hours", "23 min", "< 1 min"
 // (a candidate for a shared utility later, see the langevin IOHelp.formatNanoseconds)
-private static String formatRoughDuration(int seconds) {
+public static String formatRoughDuration(int seconds) {
 	if (seconds >= 2 * 24 * 3600) {
 		return Math.round(seconds / (24 * 3600.0)) + " days";
 	} else if (seconds >= 2 * 3600) {

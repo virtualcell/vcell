@@ -16,6 +16,1384 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 _(Release-manager scratchpad. Populated at release-cut time.)_
 
+## [8.3.7.08] - 2026-12-02
+
+**Highlights.** A new sign-in experience in the desktop: the welcome window offers **"Sign in / Sign up"** or
+**"Continue without signing in"**, and a session that continues without signing in can browse and open public models,
+then sign in at any time from the "Not signed in — Sign in" control or any "Sign in to …" prompt **without losing its
+open models**. "Login as Guest" is gone from the desktop: a desktop that is not signed in sends no token, makes no RPC
+or `/api/v0` calls, and uses the `/api/v2` announcement as its heartbeat. **Desktops must match the server's version**:
+at connect the desktop reads the new `GET /api/v2/version`; below the site's minimum client version it shows a
+blocking "You must update VCell to continue" dialog with the download page (and the server answers its `/api/v2`
+requests `426 client-too-old`), and it refuses to connect to a server of an older release. SpringSaLaD (Langevin)
+simulations show an estimated duration for local runs and single runs as well as batches, with the solver moved to
+Langevin 1.4.18, and the Duration column says "(estimated)" or "(actual)", including for failed and stopped runs.
+Sched keeps the slurm job id of a newly submitted job, and two desktop exceptions on opening a model are fixed.
+**Before deploying**, see the operator notes under Notes for API consumers: new vcell-rest settings, the desktop's
+refusal of older servers, and the 1.4.18 batch image.
+
+### Added
+- `GET /api/v2/version` (`getVersion`, tag Server, public, `Cache-Control: max-age=60`; #2402): answers `VersionInfo`
+  with `serverVersion` (`vcell.softwareVersion`, as in `/api/v2/capabilities` and `/api/v0/swversion`),
+  `minimumClientVersion` (null for none), `currentClientVersion` and `downloadUrl`. Never refused by the `426` filter
+  below. New vcell-rest settings `VCELL_CLIENT_MINIMUM_VERSION`, `VCELL_CLIENT_CURRENT_VERSION` and
+  `VCELL_CLIENT_DOWNLOAD_URL` (see Notes for API consumers).
+- vcell-rest, forced update (`ClientVersionGate`, #2402): an `/api/v2` request with `VCell-Client: vcell-desktop` and a
+  `VCell-Client-Version` below the site's minimum gets `426` with the new problem type `client-too-old`, whose detail
+  reads "This version of VCell is no longer supported. Please download the current version from <download URL>."
+  `GET /api/v2/version`, other clients (pyvcell, the webapp, scripts), requests without the headers and unreadable
+  versions are never refused, nor is anything while no minimum is set; `/api/v1` and `/api/v0` are not gated. Each
+  refusal is counted (`vcell_api_client_too_old`); the first per client version is logged at INFO. Versions compare
+  by MAJOR.MINOR.PATCH.BUILD (`ClientVersions`, vcell-api-mapping, shared with the desktop); `Rel_Version_8.3.7_build_01`
+  and `8.3.7.01` are both accepted.
+- Desktop client, version check at connect (#2402): the desktop reads `GET /api/v2/version`, without a token, at
+  connect and at each automatic reconnect, instead of `/api/v0/swversion`:
+  - below the minimum client version: no connection, and a blocking "You must update VCell to continue." dialog with
+    the download URL in a selectable field and an "Open Download Page" button; offline work goes on;
+  - a server of an older release (MAJOR.MINOR.PATCH), or one that answers `404` for the endpoint: no connection, and
+    a blocking "The VCell server hasn't been updated to this version yet, so VCell can't connect.";
+  - at or above the minimum but of an older release than the current version: connects with the existing
+    non-blocking "newer version available" notice (a newer BUILD of the same release gives none);
+  - the endpoint failing otherwise (`5xx`, the network): connects, as the `/swversion` check did; logged.
+  A `426` to an `/api/v2` request mid-session (`ClientTooOldWatch`) disconnects the session it came on and shows the
+  must-update dialog once per connection.
+- Desktop client, welcome window (anonymous-access steps 5 and 6, #2404): two choices, **"Sign in / Sign up"** (the
+  default button) and **"Continue without signing in"**, which replaces "Try as Guest" and "Use Offline" (the session
+  is offline only if the server cannot be reached). Continuing is never remembered: the next start offers the two
+  choices again, and a saved login still logs in without them. The start-up dialog shown when VCell starts with a model
+  to open offers the same two choices; closing it continues without signing in.
+- Desktop client, a persistent sign-in control (#2404): the welcome window's account button reads "Not signed in —
+  Sign in" (or "Offline — Sign in", which retries the connection first), and every document window's status bar has
+  the same button until the user signs in. The Account menu's "Login" becomes "Sign in...".
+- Desktop client, signing in keeps open models (AA-11, #2404): signing in mid-session runs the browser sign-in and
+  replaces the session's connection; nothing is logged out or closed, so open models stay open and become savable. The
+  new connection is committed only once the user's identity mapping is found; a sign-in that fails leaves the session
+  as it was, and the automatic reconnector keeps running. An automatic reconnect for the earlier session never
+  overrides a sign-in that lands meanwhile, and the welcome window's lists (Recent Models) are rebuilt on signing in.
+- Desktop client, sign-in prompts (#2401, #2404): every refusal for want of a sign-in (Save, Save As, saving a new
+  model, running on the VCell servers, results reached over RPC, other server features with no anonymous endpoint) says
+  what signing in allows ("Sign in to save models to the VCell database.", "Sign in to run simulations on the VCell
+  servers.", "Sign in to view these results.", "Sign in to use this feature of the VCell server.") and offers a **Sign in** button ("Signing in keeps your open models.").
+- Desktop client, `429` retry (#2404): every REST client sends a request answered `429` once more after its
+  `Retry-After` (1 s without one; a wait over 10 s is not taken), only for replayable requests (no body, or a body held
+  in memory) and never on the Swing event thread. A second `429` reads "The server is busy; try again shortly."
+- Langevin (SpringSaLaD) estimated duration for local and single runs (#2373): with solver 1.4.18 the progress line
+  carries the estimate (`progress:45.1%,estimatedTotalTime:120s`); a local run's progress dialog shows "Estimated
+  duration 3 min" under the bar, and single runs on the server now show the estimate in the Duration column, as batch
+  runs already did. `LangevinSolver` reads both the old and the new progress line (the old parser would have failed a
+  1.4.18 run at its first progress message); an estimate it cannot read is ignored and never fails the run.
+
+### Changed
+- Desktop client, a session that is not signed in (anonymous-access steps 3 and 4, #2401, #2403):
+  - it connects with no token and no user: no legacy token is requested, every RPC is refused locally
+    (`SignInRequiredException`), and no `/api/v0` request is made at all, `/events` and `/swversion` included;
+  - its heartbeat is `GET /api/v2/announcement` on the existing poll loop (a `404` is "no announcement"); failed polls
+    count toward the automatic reconnect as the v0 poll's do;
+  - a request answered `401`, or `302` to the OIDC provider (a site still on the `hybrid` application type), marks that
+    operation sign-in-only for the session, so it is refused locally afterwards; the heartbeat and the version check
+    are never marked, and every (re)connect clears the marks before connecting;
+  - Save, Save As, saving on close, saving a new model and running on the VCell servers are refused before any
+    request; View Jobs, Field Data, Manage User and the testing framework are disabled in document windows;
+  - the database lists, the Model Explorer and the welcome window show public models only, with no Personal tab, no
+    own folders and no Recent Models; preferences stay local (#2390).
+- Desktop client, identity (#2401, #2403): whether the desktop is signed in is one value, "connected with a user"
+  (`isSignedIn()`), read by every login-only gate, list and menu instead of the guest account's name. The desktop no
+  longer names or uses the guest account, and "Login as Guest" is removed.
+- Desktop client, "not found" wording (#2404): when not signed in, a model, math model or geometry that cannot be read
+  is "not found, or not public. If it was shared with you, sign in to open it."; when signed in, "not found, or not
+  shared with you".
+- Desktop client, the Duration column of SpringSaLaD applications (#2373): "3 min (estimated)" while running, "4 min
+  (actual)" once ended; failed and stopped runs now show their actual duration too, with the tooltips "Failed after"
+  and "Stopped after".
+- Langevin solver 1.4.17 → **1.4.18** (cam-center/LangevinNoVis01#48), with the sha256 of the three release assets.
+  (#2373)
+- Sched (`SimulationStateMachine`, #2373): stopping an active simulation records the stop time as its end date, as a
+  failure already did; and an ACCEPTED event that arrives while the job is DISPATCHED is applied (it was ignored), so
+  the slurm job id it carries is kept. The start date is left unset until the job really starts, so the actual
+  duration excludes the slurm queue wait.
+- REST client (`CustomObjectMapper`, #2405): the signed-in client ignores JSON fields it does not know (plan D-15), as
+  the generated client's own mapper always has; this also covers v1 error bodies and v2 problem bodies, and
+  `CopasiOptimizationSolverRemote`'s JSON conversion. A v1 error body with neither `message` nor `exceptionType` shows
+  the problem's `detail`, else its `title`, else the raw body.
+- `tools/debug-bridge/launch-client.sh` defaults the client version to the target server's own (`/api/v2/version`,
+  else `/api/v0/swversion`). (#2402)
+
+### Removed
+- Desktop client: "Login as Guest", "Try as Guest" and "Use Offline" (#2403, #2404); the guest sign-up path, which
+  ended the guest session and closed every window (#2404); the client code for `/api/v0/swversion` and for requesting
+  the guest token (`VCellApiClient.getGuestLegacyToken`) (#2402, #2403). The server keeps both endpoints for 8.1
+  desktops.
+
+### Fixed
+- Desktop client: a public model could not be opened or its reaction diagram drawn without signing in, because the
+  client without credentials read the `text/xml` VCML as JSON. It now reads text answers as text. (#2401)
+- Desktop client: selecting a simulation right after a model was loaded threw a `NullPointerException` in the
+  simulation summary and left the overrides table empty. (#2373)
+- Desktop client: opening a model could throw a `NullPointerException` in the reaction diagram's size before the pane
+  was on screen. (#2373)
+
+### Changed (build and CI)
+- Tests: `ProblemTypeTest`, `ClientVersionsTest`, `VersionInfoMapperTest`, `ClientVersionGateUnitTest`,
+  `VersionResourceTest`, `ClientVersionGateTest`, `ClientVersionCheckTest`, `VersionCheckAtConnectTest` and
+  `ClientTooOldWatchTest` (#2402); `SignedInSessionTest`, `SignInGateTest`, `DefaultClientReadsVcmlTest` and new
+  `DatabaseModelsPanelTest` and `ModelExplorerTreeTest` cases (#2401); `NoTokenSessionHttpTest`,
+  `SignInOnlyOperationsTest`, `AsynchMessageManagerV2PollTest` and `ReconnectAfterSignInOnlyMarkTest` (#2403);
+  `WelcomeSignInTest`, `NotFoundWordingTest`, `RetryAfterHttpClientTest`, `SignInCommitTest`, `ReconnectRaceTest`,
+  `StaleSignInDroppedOnConnectTest` and a `ProblemMapperTest` case (#2404); `SignedInClientIgnoresUnknownFieldsTest`
+  and `ExceptionHandlerTest` cases (#2405); `LangevinSolverTest` and a `SimulationStateMachineTest` case (#2373).
+- Docs: `RELEASING.md` gains "The minimum client version" (the three settings, and when to raise the minimum) and
+  marks prerequisite 10 built, leaving prod's settings; the migration plan's D-16, the style guide (`426`,
+  `client-too-old`) and the anonymous-access design record the version endpoint (#2402). User documentation:
+  `Introduction/Login.md` and `Introduction/Account.md` describe the two choices, the sign-in control and the menu
+  (#2404); the screenshots `VCellLoginPopup.png` and `AccountMenu.png` still show the old dialog and menu.
+
+### Notes for API consumers
+- **New endpoint `GET /api/v2/version`** (#2402): public, the same answer for every caller (a token that is sent but
+  invalid still gets `401`), cached for 60 s. Schema `VersionInfo` (`serverVersion`, `minimumClientVersion`,
+  `currentClientVersion`, `downloadUrl`) and `ServerApi.getVersion` in the Java, Python and Angular clients.
+- **New problem type `client-too-old` (`426`)**: sent only to `VCell-Client: vcell-desktop` requests below the
+  site's minimum; pyvcell and other clients are never refused. **Every `/api/v2` operation but `GET /api/v2/version`
+  now lists `426` in `tools/openapi.yaml`** (added by an OpenAPI build filter, `ClientTooOldResponsesFilter`), so the
+  regenerated clients' docs change for every v2 operation. Additive; no `/api/v1` schema changes.
+- **New settings, vcell-rest** (per site in vcell-fluxcd `kustomize/config/<site>/rest.env`; see `docs/RELEASING.md`,
+  "The minimum client version"):
+  - `VCELL_CLIENT_MINIMUM_VERSION`: the oldest desktop the site accepts. **Unset (the default): no minimum**, nothing
+    is refused. Raise it only in the same change as the server rollout and after the installers are published;
+  - `VCELL_CLIENT_CURRENT_VERSION`: unset means the server's own version (lockstep); leave it unset;
+  - `VCELL_CLIENT_DOWNLOAD_URL`: unset means `https://vcell.org`;
+  - a version setting that is not a VCell version is logged at WARN at startup and ignored. Check
+    `GET /api/v2/version` after a rollout: it shows the values in force.
+- **The desktop refuses an older server**: a desktop from this build does not connect to a server of an older
+  release, and **treats a `404` from `/api/v2/version` as an older server**, so it refuses every server before
+  8.3.7.08. Publish this build's installers only after its server rollout on that site is verified (decision B).
+- **Langevin 1.4.18 needs the matching batch image**: the server-side single-run estimate needs the vcell-batch image
+  built from this release. With the current slurm batch template 1.4.18 behaves as before (`postprocess` gets no
+  messaging option, and the script's curl calls still report completion); the template change that lets `postprocess`
+  report completion comes later, to be deployed only after that image is live. The stop end date has not yet been
+  verified on a deployment.
+- **Guest token endpoint kept**: the desktop no longer requests a guest token or calls `/api/v0` when not signed in,
+  but the server's guest token endpoint and its guest handling are unchanged and stay for 8.1 desktops.
+- **Viewing results without signing in** is not available yet: results are RPC-only, so a session that is not signed
+  in is told "Sign in to view these results." until the v2 dataset and field reads reach the desktop.
+- Desktop error mapping: a v1 or v2 `429` that persists after one retry is shown as "The server is busy; try again
+  shortly." (`ExceptionHandler`, `ProblemMapper`).
+
+## [8.3.7.07] - 2026-12-02
+
+**Highlights.** The desktop now uses `/api/v2` for every feature that has a v2 endpoint, with no RPC fallback and
+no capability check (plan D-25): a failed v2 call is reported, never repeated over RPC. **A desktop from this release
+needs a server from the same release**, so desktops and servers ship in lockstep (`docs/RELEASING.md`). Instead of
+the fallback, the desktop recovers over v2: a run whose status cannot be read shows "status unavailable" (never
+"running" or "never ran") until v2 answers again, and a lost sign-in disconnects the session and asks the user once
+to log in again. A guest's preferences are kept in a local file. The round 9 review fixes follow on: a preferences
+read that fails no longer blocks login, a single `401` is confirmed by one token refresh before the sign-in counts
+as lost, and simulation data file names no longer depend on the default locale. Concurrent reads of one
+simulation's results no longer lose functions or mix up function values. vcell-rest gzips JSON responses when the
+client sends `Accept-Encoding: gzip`. For moving prod to the master line, vcell-api gains the site setting
+`VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` (off by default), which turns 8.1 desktop logins away with one short message,
+and `tools/release/send-broadcast.sh` sends or clears a broadcast message. vcell-api's v0 event queue is now bounded (20,000 events, 24 hours), with the broadcast kept apart. On the server side,
+`/api/v2`'s data store gains its field reads, with memory limits and a field cache; no endpoint uses them yet.
+
+### Added
+- Desktop client, "status unavailable" (#2390, #2394): `SimulationStatus.newStatusUnavailable` keeps the last known
+  status in its details, marked "may be out of date". A followed simulation whose v2 status reads fail 12 times in a
+  row is shown as unavailable and read again every 60 s until v2 answers, for about an hour; a `404` or `403` shows
+  it as unavailable and stops following it. A run left to the event feed that has had no job event of its own for
+  5 minutes gets one v2 status read, even while other runs' events arrive. A failed read in the document windows,
+  the run queue and the testing framework shows "status unavailable" (the run queue as "Status unavailable (last
+  known: …)"), not "never ran" or "running"; an unavailable status is never cached and is read again after 30 s.
+  Stop on an unavailable status sends the v2 stop. Opening a document while vcell-rest does not answer costs about
+  one 15 s timeout, not one per simulation.
+- Desktop client, lost sign-in (`SignInWatch`, #2390, #2394): a refused token refresh, or a `401` to a signed-in
+  `/api/v2` request that one forced token refresh does not cure, ends the session: polling stops, the desktop
+  disconnects without automatic reconnects and asks the user, once per sign-in, to log in again. A `401` to the
+  refreshed token counts only 10 s after the refresh, and at most one forced refresh is made every 30 s. A guest's
+  `401` is not a lost sign-in. The disconnect is serialized with connects and acts only on the connection the loss
+  was reported on, so it never ends a newer login. Every successful connect, Server > Reconnect included, re-arms
+  the watch.
+- Guest preferences are local (#2390; anonymous-access AA-10): a guest session reads and writes its preferences in
+  `local-preferences.properties` in the VCell home directory and makes no preference call to the server. An entry
+  that cannot be read is skipped.
+- vcell-api (`/api/v0`), site setting `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE` (property
+  `vcell.legacy.client.refusal.message`, #2396). Unset or blank (the default) means off. When set, the RPC
+  `getPreferences`, which every 8.1 desktop login (guests included) calls right after connecting, answers `500` with
+  a serialized `RuntimeException` carrying the message (no stack trace), which an 8.1 desktop shows as "Server
+  connection failed:" followed by the message. A request whose `VCell-Client-Version` names 8.3 or later is never
+  refused, and every other RPC is unchanged. The text is trimmed, cut to 500 characters and stripped of control
+  characters other than line breaks. Each refusal logs one INFO line with a running count, and the call's telemetry
+  line gets `error.type=LegacyClientRefused`.
+- `tools/release/send-broadcast.sh <namespace> "<text>"|clear` (#2397): sends one broadcast message to every running
+  desktop on a site, or clears it, through a STOMP frame sent inside the `activemqint` pod. Rehearsed on dev with an
+  8.1.9.03 desktop. Prod needs the lead architect's permission.
+- `/api/v2` data store, field reads (#2386; no endpoint yet): `FieldReader` validates a request and checks the size
+  limits (`413 too-large`) before any block is read; reads the field from its cache or from storage; and marks
+  Chombo's sentinel and the values outside the domain missing. Every read reserves the memory its response will hold
+  from a fixed budget without waiting (`ByteReservations`): a full budget is `503` with `Retry-After: 10`, a read that
+  could never fit is `413`. A field whose size the mesh gives only after the read (Chombo, moving-boundary non-volume
+  kinds) reserves its upper bound first, at most a quarter of the budget, and is resized after the read (#2394).
+  Fields are cached (weighed, 20-minute expiry, single flight); a field over a quarter of the cache is not cached.
+  Each field has a version built from its files' sizes and modification times, so a live run that saves later times
+  keeps earlier fields' versions. New settings and gauges are listed under Notes for API consumers.
+### Changed
+- Desktop client, no RPC fallback and no capability check for `/api/v2` (plan D-25, #2390):
+  - run control, the jobs dialog, simulation status reads, sharing, archive, references, document geometries and
+    preferences use v2 only; a transport error, `5xx` or `401` is reported, never repeated over RPC. Start, stop,
+    sharing and archive no longer have RPC branches;
+  - the desktop no longer reads `GET /api/v2/capabilities` (the endpoint stays on the server; pyvcell keeps its own
+    check);
+  - RPC stays only for features with no v2 endpoint: job queries that v2's jobs list cannot express (another user's
+    jobs, a site, a host, a job or task id, start or end times, a start row other than the first), test-suite
+    operations other than the document geometries, and everything already RPC-only (data reads, the dictionary and
+    the rest of the RPC inventory). The route is chosen from the query, never after a failure;
+  - the event feed reads v2 events for every signed-in session. The v0 `/events` feed keeps running as the heartbeat
+    and the carrier of data-job events, legacy export events and broadcasts, but its job events are dropped. The
+    desktop no longer reads v1 `/export/status`;
+  - a v2 preferences read with no answer or a `5xx` is retried once over v2 after 2 s; a write is never retried.
+- Desktop client, preferences (#2394): a failed preferences read no longer blocks login or Server > Reconnect. The
+  failure is logged, the defaults are used for this session, the session stays connected, and the user is told
+  without the login waiting on the notice. A later preference change then reads the saved preferences first and
+  merges the change onto them, so the defaults never overwrite them; while they still cannot be read, nothing is
+  saved, the change applies to this session only, and the user is told once. A preferences reset also clears the
+  generic preferences, so one user's choices are never saved into the next user's.
+- Desktop client, token refresh (`AuthApiClient`, #2390, #2394): the refresh is single-flight, with 10 s connect and
+  15 s read timeouts. A refusal is any `4xx` except `429` that carries an OAuth refusal code (Auth0 answers a dead
+  refresh token with `403 invalid_grant`), or no refresh token; it is remembered, so later requests fail at once
+  without asking the token endpoint again until a new sign-in. Anything else (no answer, a `5xx`, a `429`, an error
+  page) is transient: that call fails, and calls in the next 5 s fail with the same failure instead of each trying
+  again. A refresh answered without a new refresh token keeps the one held.
+- vcell-rest: JSON responses (`application/json`, `application/problem+json`) are added to
+  `quarkus.http.compress-media-types`, so every v1 and v2 JSON response is gzipped when the client sends
+  `Accept-Encoding: gzip`. Without that header the body is sent as before. On Quarkus 3.5.2 an error response from an
+  exception mapper (`application/problem+json`) is still sent uncompressed. (#2395)
+- vcell-core, simulation data: `DataSetControllerImpl` gains a `blockCaching` constructor flag (the `/api/v2` data
+  store turns it off and caches fields itself); existing callers keep caching blocks. (#2386)
+- vcell-api (`/api/v0/events`): the in-memory event queue (`EventStore`, #2399) holds at most 20,000 job, export and
+  data events, none older than 24 hours (the v2 event log's retention); the oldest go first. Previously every event
+  was kept for the life of the api pod. A WARN, at most once a minute, reports when the cap drops an event less than
+  a minute old. The broadcast has its own slot outside both limits, as before: one at a time, replaced by the next,
+  removed by `clear` or a pod restart.
+### Removed
+- Desktop system properties `-Dvcell.api.v2.runControl=v2|rpc` and `-Dvcell.api.v2.documents=v2|rpc`, with the
+  capability checks they overrode, and the guest's RPC preferences route. (#2390)
+
+### Fixed
+- Concurrent reads of one simulation's results, in the data service and the `/api/v2` data store alike: functions
+  could be lost (`no stored function for the function identifier …`), and two functions evaluated at the same time
+  that use one variable at different argument positions could return wrong values without an error. Function
+  lookups and simplification are now done under the dataset's lock, and each evaluation binds private copies of the
+  dataset's identifiers. (#2386)
+- Simulation data file names and HDF5 paths (post-processing statistics, Smoldyn output, Chombo and VCell
+  simulation files, moving-boundary VTK files) are built with `Locale.ROOT`, so results read correctly under a
+  default locale whose digits are not ASCII. (#2394)
+- `SimulationStatus.isJob0Completed()` is false for a status with no jobs instead of throwing. (#2390)
+
+### Changed (build and CI)
+- CI: the `CI-Test-group-Quarkus` job uploads vcell-rest's surefire XML reports as the artifact
+  `surefire-reports-quarkus` (kept 14 days), including on failure, since the job log is too long for GitHub to keep
+  in full. (#2395)
+- Tests: `CursorTextLocaleTest` is `@Isolated`: it sets the JVM's default locale, which made simulation-fixture
+  tests running beside it fail intermittently with `no simResults` (#2392). `SignInWatchTest`, `SignInLostTest`,
+  `AuthApiClientRefreshTest`, `LocalPreferencesStoreTest`, `FailedStatusReadTest`, `SimulationRunQueueUnavailableTest`,
+  `SimulationStatusUnavailableTest`, `UserPreferencesResetTest` and the rewritten facade, event-session and
+  preferences tests, which assert zero RPC calls and no capabilities request (#2390); `PreferencesDoNotGateLoginTest`,
+  `PreferencesNotOverwrittenTest`, `SignInLostSerializedTest` and `LocaleIndependentFileNamesTest` (#2394);
+  `FieldReaderTest`, `ByteReservationsTest`, `FieldReadSettingsCheckTest`, `FieldRequestsTest`,
+  `ConcurrentFunctionEvaluationTest`, `ConcurrentFunctionEvaluationControlsTest` and
+  `DataSetControllerImplBlockCachingTest` (#2386); `LegacyClientRefusalTest` and `RpcLegacyClientRefusalTest` (#2396);
+  a JSON gzip case in `ArrowStreamResponseTest` (#2395); `EventStoreBoundTest` (#2399).
+- Docs: round 9 corrections (#2393) and the round 9 decisions A–J, closing review round 9 (#2398): a single
+  master-line prod release replaces the proposed R2 and R3; order and rollback; the version endpoint and forced
+  update (plan D-16); vcell-rest availability on prod; "no RPC for guests" is desktop-only; `RELEASING.md`'s
+  "Before the first prod release from the master line" (prerequisites 9 to 12). `RELEASING.md` gains "Moving prod to
+  the master line: retiring 8.1 desktops" (#2396) and its notice plan (#2397). Field values design step 4 (#2386,
+  #2394); run-control design §4.1 (sign-in loss, preferences, export completions) (#2390, #2394). The 8.3.7.06 entry
+  and the 8.2 release notes use neutral wording for #2388 (#2398). Plan Phase 0 item 3: the webapp-ng
+  `/api/v0/mathmodel/{key}` link is left as it is, since nothing serves a math model to an unauthenticated link yet
+  (#2399).
+
+### Notes for API consumers
+- **Lockstep: a desktop needs a server of its own release.** The desktop has no RPC fallback and does not check
+  capabilities (D-25), so a desktop installed against an older server calls v2 endpoints that server lacks, and
+  fails. Publish a release's installers only after its server rollout on that site is verified, and never roll a
+  server back past a release whose desktop is published (`docs/RELEASING.md`, decision B).
+- **JSON is gzipped on request**: every `/api/v1` and `/api/v2` JSON response carries `Content-Encoding: gzip` when
+  the request sends `Accept-Encoding: gzip`.
+  `application/problem+json` error responses are not compressed yet on Quarkus 3.5.2; they are listed, so a later
+  Quarkus will compress them. No change without the header.
+- **Known gap, export completions**: the desktop no longer reads v1 `/export/status`. An export completion reaches it
+  as a v2 `export` event or a v0 event; if the export pod's event writer drops one ("export event(s) lost" in its
+  log), no download prompt appears for that export. A v2 export-status read (Phase 3) closes this.
+- **Guests**: the jobs dialog, references and document geometries answer a guest with v2's `401` (RPC refused these
+  too; only the message differs). Guest status reads stay anonymous over v2.
+- **New settings, vcell-rest** (#2386): `vcell.api.data.field-max-values` (default 16,777,216 values; a larger field
+  is `413 too-large` before it is read), `vcell.api.data.inflight-bytes` (256 MiB), `vcell.api.data.field-cache-bytes`
+  (64 MiB), `vcell.api.data.write-timeout` (5 min: a response still holding its reservation is closed) and
+  `vcell.api.data.unwritten-timeout` (60 s: a reservation whose response has not started writing is released).
+  **vcell-rest refuses to start** unless `unwritten-timeout` ≥ `vcell.api.data.timeout` + 10 s and ≤ `write-timeout`
+  (`FieldReadSettingsCheck`); the defaults pass. New gauges `vcell_api_data_inflight_bytes` and
+  `vcell_api_data_field_cache_bytes`.
+- **New setting, vcell-api** (#2396): `VCELL_LEGACY_CLIENT_REFUSAL_MESSAGE`, off by default. Set it on a site only at
+  the cutover to the master line, in the same change (an 8.1 desktop that gets past login against a master-line
+  server cannot open a model that has simulations). Recommended text: "This version of VCell is no longer supported.
+  Please download the current version from https://vcell.org." See `docs/RELEASING.md`, "Moving prod to the master
+  line". A refused call is logged at INFO and marked `error.type=LegacyClientRefused` in vcell-api's RPC telemetry.
+- `/api/v0/events` (#2399): a client that polls less often than the queue turns over (20,000 events, or 24 hours)
+  can miss events; desktops poll about every 3 s. The broadcast is unaffected.
+- CI: the Quarkus job's surefire reports are a workflow artifact, `surefire-reports-quarkus`.
+- No `/api/v1` or `/api/v2` schema changes and no new endpoints; `tools/openapi.yaml` is unchanged.
+
+## [8.3.7.06] - 2026-12-02
+
+**Highlights.** A desktop client built from this release, connected to a server that lists the matching feature
+groups, uses `/api/v2` for sharing, archiving, the documents that use a geometry or field data, and a model's
+geometries. Its permissions dialog applies the whole setting in one request, or nothing, and does not overwrite a
+change made elsewhere. **Publish** no longer publishes a model on any server: it explains the curator workflow (make
+the version public, archive it, then contact VCell support). DbDriver binds caller-supplied values as parameters in
+its user lookup, the rest of the DbDriver family, the model and geometry save path and the legacy `/api/v0` BioModel
+query, so names containing an apostrophe now save and match correctly. The local viewer server requires a per-session
+token, and the installer ships every module of the viewer page. On the server side, `/api/v2` gains the plumbing for
+Arrow IPC streams and the field-value and mesh DTOs; no data endpoint uses them yet. The desktop now resyncs its event
+feed at most once a minute. Legacy API (`/api/v0`): authorization hardening for the guest account and admin
+endpoints; guest tokens are reused (7-day lifetime) instead of issued per request. Two decisions are
+recorded: the guest account is to be retired in favour of anonymous access, and the desktop has no RPC fallback for
+`/api/v2` (D-25; the code follows later). **Before deploying**, see Notes for API consumers: vcell-rest now refuses to
+start outside the `dev` and `test` profiles without `VCELL_API_CURSOR_KEY`, and the desktop installer carries new jars
+and a new JVM option.
+
+### Added
+- Desktop client, `/api/v2` document families (`DocumentFamiliesV2Facade`, `DocumentsClient`). Each switch is behind
+  its feature group in `GET /api/v2/capabilities`, read once per session; with no answer, no `core` area or no group,
+  the desktop uses RPC as before. `-Dvcell.api.v2.documents=v2|rpc` overrides the check. (#2377)
+  - **`documents.access`**: the permissions dialog reads the access with its `ETag` when it opens and sends one
+    `PUT …/access` with `If-Match`; a v2 `PUT` is never sent without a tag (an untagged setting is read again
+    first). `412` is re-read once: a version already as requested is reported as done, otherwise "changed
+    elsewhere", nothing changed, and the dialog reopens on a fresh read. `409 document-published`, `503` (busy, try
+    again), `400`/`413` (one line per refused name; the dialog reopens) and an unknown outcome (transport failure,
+    timeout, other `5xx`: "may or may not have been made") each get their own message. A failed access read is
+    reported and the dialog does not open. Nothing changed sends nothing, and a shared version becoming private is
+    confirmed first. Users hidden from the owner are kept by a `shared` change, not sent back as members, and not
+    compared when checking whether the setting changed (#2384).
+  - **`documents.curation`**: Archive is `PUT …/curation-status` `archived`.
+  - **`documents.references`**: both reference dialogs (geometry, field data) read every page of
+    `listGeometryReferencingDocuments` / `listFieldDataReferencingDocuments` (500 a page) as one flat list, and say
+    how many versions the owner cannot open. On older servers RPC's graph is flattened the same way
+    (`ReferencingDocuments`).
+  - **`documents.geometries`**: `listBioModelGeometries` / `listMathModelGeometries` replace `ModelGeometryOP`.
+  - Reads fall back to RPC per call only on a transport failure, `5xx` or `401`; `403` and `404` are final. Sharing
+    and archive writes are never repeated over RPC. After a v2 write the v1 summary is read again and replaces the
+    cached one; if that read fails, the user is told the change was made and to reconnect. Reads time out after
+    15 s, writes after 30 s.
+  - `UserMetaDbServer` gains default methods for the whole-setting access and the flat references, so the server's
+    `LocalUserMetaDbServer` is unchanged. vcell-rest gains vcell-apiclient as a test-scoped dependency only.
+- `/api/v2` Arrow plumbing (#2379): Apache Arrow 19.0.0 (`arrow-vector`, `arrow-memory-unsafe`), declared by
+  vcell-api-mapping, which holds the encoder `org.vcell.api.mapping.arrow.ArrowStream` (each record batch flushed as
+  written, no Arrow buffer compression, end-of-stream marker only after success). In vcell-rest:
+  `ArrowStreamBodyWriter`, `BulkRepresentations` (`Accept` negotiation between JSON and Arrow; JSON over
+  `vcell.api.data.json-max-values`, default 100,000, is `413 too-large`) and `ArrowSettings`, which applies the
+  off-heap limit `vcell.api.data.arrow-max-bytes` (default 256 MiB) and logs at startup whether Arrow works in the
+  JVM. Arrow memory exhausted before anything is written answers `503` with `Retry-After: 10`. The Arrow media type
+  is added to `quarkus.http.compress-media-types` (JSON is still not compressed). New problem type `too-large` (413),
+  for a result over a limit, distinct from `request-too-large`. Two Spectral rules, `vcell-arrow-also-offers-json`
+  and `vcell-arrow-is-binary`. Only a test resource streams Arrow so far.
+- `/api/v2` field values and mesh, DTOs and mappers (#2380): records `Mesh`, `MeshSummary`, `MeshKind`,
+  `MeshSubdomain`, `VolumeRegion`, `MembraneRegion`, `ElementCenters`, `MeshVolumeElements`, `MeshMembraneElements`,
+  `FieldValues`, `FieldValuesQuery`, `FunctionDefinition`, `Particles` and `ParticleSpecies`; mappers `MeshMapper`
+  (a Chombo mesh is refused; a moving-boundary mesh maps as its structure), `FieldValuesMapper` (the outside-domain and
+  Chombo masks, subdomain selection), `ParticlesMapper` and `DatasetInfoMapper.withMesh`. `DatasetInfo` gains
+  `dimension`, `origin`, `extent`, `lengthUnit` and `meshes`, absent for non-spatial results. JSON element tables are
+  column-major. In vcell-core: `CartesianMeshFactory` (takes a finite-volume `CartesianMesh` apart and builds it
+  back), getters on `SubdomainInfo`, `CartesianMeshMovingBoundary.create` and a `ParticleDataBlock` constructor. No
+  endpoint and no data store yet.
+- Hosted field viewer, step V1 (#2378): `webapp-viewer/data.js`, the page's one data-access module (data origin,
+  credential providers, Arrow and JSON by `Content-Type`, `ETag` caching, RFC 9457 problems as `DataProblem`, one
+  retry of `503`/`429` after `Retry-After`, a `legacy` route set for today's loopback routes and a `v2` route set for
+  `/api/v2/data/…`). `viewer.js` no longer builds URLs or calls `fetch`. The data origin may now be the page's own
+  origin or an `http:` loopback origin (`&api=`, older name `&base=`). `webapp-viewer/grid.js`, a port of
+  `CartesianMeshMapping.fromMeshData` that builds today's `/grid` answer from the mesh tables, not yet called at
+  run time. Vendored `apache-arrow` 21.2.0 (`esnext` build, Apache-2.0), loaded only when the first Arrow response
+  arrives. The viewer keeps using the `legacy` routes.
+
+### Changed
+- Desktop client, **Publish**: the menu item (database window and listed-model menus) no longer sends RPC's
+  owner-publish (B2 `PUBLISH`), whatever the server. It shows the steps for the selected version: make it public,
+  archive it, then contact VCell support (vcell_support@uchc.edu, or Help > Contact VCell Support) with the
+  publication's reference and the model's ID. A curator publishes it. The help pages `VCellDatabase.md` and
+  `Permissions.md` describe the new behaviour. (#2377)
+- Desktop client, permissions dialog on older servers (no `documents.access`): users added and removed are still
+  changed one at a time. A permission refusal before anything changed says "Who may read this version was not
+  changed." with the server's reason; one after some changes were made says that not all of the changes were made,
+  and the cached summary is read again. (#2384)
+- Desktop client, messages: a refused curation shows the server's message, without a Java class name. The "Make
+  private?" confirmation and the Permissions help page say that others lose access within a minute. (#2384)
+- Desktop client, `/api/v2` event feed: a resync (reading every cached simulation status again after `410
+  cursor-expired` or `400 invalid-cursor`) happens at most once per 60 s (system property
+  `vcell.api.v2.events.minResyncIntervalSeconds`, at most one day). Within the interval the feed still continues from
+  the problem's head cursor (or the head) and owes one resync, done at the first poll after the interval; an owed
+  resync is carried to a new feed after a reconnect. (#2384)
+- Desktop client, paged `/api/v2` lists (referencing documents, `listMyJobs` / `getSimpleJobStatus`): on `400
+  invalid-cursor` the list drops the rows read so far and restarts from the first page once; a second refusal fails
+  as before. (#2384)
+- vcell-rest, sharing: `AccessPolicy.accessChanged`, called after a `PUT …/access` that changed the setting commits,
+  forgets this pod's cached decisions about the version and every decision that can reach through another object's
+  access (results, geometries, images), so a revoked share takes effect at once on that pod. Other pods can serve the
+  old decision for up to 60 s. A decision loaded across such a change is answered but not kept. (#2384)
+- vcell-rest: `CursorKeyCheck` (`@Startup`, in the build with `vcell.exporter=false` only) refuses to start without
+  `VCELL_API_CURSOR_KEY` outside the `dev` and `test` profiles, with a message naming the variable. The exporter build
+  and the `dev` and `test` profiles keep the logged random-key fallback. (#2384)
+- DbDriver binds caller-supplied values as parameters (#2382):
+  - user lookup (`DbDriver.getUserFromUserid`, used by `groupAddUser` / `groupRemoveUser`): `userid = ?`, the same
+    exact, case-sensitive match;
+  - `savePublicationRep` (insert and update) and `deletePublicationRep`: text bound as strings, year, endnote id and
+    wittid as typed numbers, the date as text into the same `TO_DATE`. A non-numeric endnote id is now refused with
+    `DataAccessException`, as a non-numeric wittid already was;
+  - `isNameUsed` and `DictionaryDbDriver`'s alias searches and removes, binding the escaped form that is stored;
+  - `ModelGeometryOP`: the application name is escaped as stored, and bound;
+  - the model and geometry save path's insert value lists (`getSQLValueList(..., bindValues)`, run with
+    `DbDriver.updateBoundSQL`): diagram, species context name and SBML name, membrane voltage name, the SpringSaLaD
+    strings of a species context spec, surface class, pixel class, stimulus, geometric region name and size unit,
+    filament, subvolume, data symbol and its field data variable. These columns store the raw text as before; a
+    missing name is still stored as the text `null`. The diagram goes through a `varchar2_CLOB_update` overload that
+    takes the bind values;
+  - the legacy `/api/v0` BioModel query (`RestDatabaseService`): the owner, the user's own name, the name pattern and
+    the saved-date bounds, through a new `getBioModelReps(user, conditions, conditionValues, …)` overload. Dates are
+    parsed strictly (the whole text must be a `yyyy/MM/dd` date) and a bad one is a `400`; the BioModel id from the
+    request path is parsed into a `KeyValue`.
+  Stored values and matches are unchanged for ordinary input.
+- The local viewer server (`FieldViewerServer`) requires a per-session token (#2375):
+  - each start draws a new 256-bit token (`LoopbackAccess`); the URL the desktop opens carries it in the fragment,
+    `#token=…`, and the page sends it as `Authorization: Bearer` on every data request;
+  - the data routes (`/health`, `/info`, `/grid`, `/field`, `/timeseries`, `/stats`, `/kymograph`, `/particles`)
+    answer `401` without the right token; the page's own files need none;
+  - every request must name the server by a loopback `Host`, or gets `403`;
+  - `Access-Control-Allow-Origin` echoes only the server's own loopback origins and, when `vcell.fieldViewer.url` is
+    set, that viewer's origin (no wildcard; `Vary: Origin`). There is no longer a default developer viewer URL: with
+    no page served and no URL set, the results window says the viewer page is missing from the installation;
+  - the page stores the token for the API origin it arrived with and sends it only there (#2383);
+  - data routes answer only their exact path, so the page's module `/grid.js` is served as a file, not as `/grid`
+    (#2383).
+- The sampling classes (`FvLineSampler`, `FvMembraneCurve`, `BodyFittedKymograph`, `PointSeries`, `MembraneArc`,
+  `FenicsBundleViews`, `FenicsFunctions`, with `KymographLimits` and `SamplingJson`) move from vcell-client's
+  `org.vcell.client.viz` to vcell-core's `org.vcell.vis.sampling`, so vcell-rest can run them later. Behaviour is
+  unchanged. (#2375)
+- Local viewer server: `/field` and `/grid` log the time of each stage (`StageTimer`: source, domain, times, variable,
+  mesh, field, encode for `/field`; source, domain, mesh, encode for `/grid`; source and vtu on the VTU paths) at
+  debug level, or at warn level above 5 s, as `/kymograph` already does. (#2374)
+- Legacy API (`/api/v0`): authorization hardening for the guest account and admin endpoints. Browsing is unchanged
+  for the guest and for anonymous callers. (#2388)
+- Guest tokens (`POST /api/v1/users/guestBearerToken`, `GuestTokenService`): one shared guest token is reused instead
+  of a new 30-day `vc_apiaccesstoken` row per call. New tokens live 7 days and are handed out while more than 3 days
+  remain. On a miss, up to 10 stored guest tokens are read, newest expiry first, and the first whose JWT verifies with
+  this site's key is reused (`UserDbDriver.getReusableApiAccessTokens`); a new row is written only when none fits, at
+  most once a minute per process. The token in hand is checked against its row every minute. Calls that must read the
+  database are limited to `vcell.guest-token.max-lookups-per-minute` (default 60; over it, `429` with
+  `Retry-After`); calls served from memory are never limited. Existing guest rows are kept; no DDL. (#2388)
+- `docker/README.md`'s `/api/v0/admin/jobs` example passes an administrator's token. (#2388)
+
+### Fixed
+- Names containing an apostrophe: sharing with a user whose name contains one now resolves the user; an application
+  name containing one now finds its geometry (`ModelGeometryOP`, whose lookup compared the raw name with the escaped
+  stored one); and model and geometry elements whose names contain one (diagram, SBML name, region, filament,
+  stimulus, data symbol and the others listed above) now save. (#2382)
+- BioModel listing on PostgreSQL (`getBioModelReps`): a page was bound as `LIMIT startRow+numRows-1 OFFSET startRow`.
+  It is now rows `startRow` to `startRow+numRows-1` (1-based, inclusive), as on Oracle. (#2382)
+- Local viewer server: a request path containing a NUL character dropped the connection; it is now a `404`. (#2383)
+
+### Changed (build and CI)
+- Desktop installer: five new jars on the classpath, `arrow-vector-19.0.0`, `arrow-format-19.0.0`,
+  `arrow-memory-core-19.0.0`, `arrow-memory-unsafe-19.0.0` and `flatbuffers-java-25.2.10`, and the JVM option
+  `--add-opens java.base/java.nio=ALL-UNNAMED` in the macOS, Windows64, Linux64 and Linux64-sbmltovcml launchers
+  (`VCell.install4j`), `vcell.sh`, `vcell.bat` (which also gains the two `--add-exports java.desktop/…` options the
+  launchers have) and the debug-bridge launcher. The desktop does not use Arrow yet. (#2379)
+- vcell-rest image: `--add-opens=java.base/java.nio=ALL-UNNAMED` in `Dockerfile.jvm`'s `JAVA_DEFAULT_OPTS` (the
+  deployments replace `JAVA_OPTS`); also in surefire for vcell-api-mapping and vcell-rest and in `quarkus:dev`.
+  Arrow's newer Jackson, commons-codec and slf4j-api are excluded, so `dependencyConvergence` holds. (#2379)
+- Installer image: `docker/build/Dockerfile-clientgen-dev` copies the viewer page's modules `data.js` and `grid.js`
+  into `/vcellclient/webviewer`; tests, scripts and `package.json` stay out. `webapp-viewer/scripts/check-installer-files.mjs`
+  walks the page from `index.html` and fails when the image would leave out a file the page loads, or ship tests or
+  Node files. (#2383)
+- CI: a new `webapp-viewer` job in `ci.yml` (not a required check) runs the installer check, `npm test` (Node 22) and
+  the grid parity test against goldens written by vcell-client's `GridGoldenWriter`, and fails if any test is
+  skipped. The browser tests stay a manual step. (#2383)
+- Tests: `FieldViewerServerAccessTest` and `test_session_token.py` (#2375, #2383); `GridGoldenWriter`,
+  `grid-parity.test.mjs`, `grid.test.mjs`, `data.test.mjs` and `test_data_layer.py` (#2378); `installer-files.test.mjs`
+  (#2383); `ArrowStreamTest`, `ArrowStreamResponseTest`, `BulkRepresentationsTest`, `RestImageJvmOptionsTest` and
+  `ApiV2ArchitectureTest` rule 7 (vcell-rest does not write Arrow streams itself) (#2379); the mapper, JSON and
+  desktop-equivalence tests in vcell-api-mapping and `CartesianMeshFactoryTest` (#2380); `DocumentFamiliesV2FacadeTest`,
+  `DocumentFamiliesV2FacadeHttpTest`, `ReplaceAccessTest`, `AccessPermissionsChangeTest`, `PublicationWorkflowTest`,
+  `ListedModelActionsTest` and `DocumentFamiliesDesktopClientTest` (PostgreSQL) (#2377); `CallerValueBindingSqlTest`,
+  `ModelSaveBindingSqlTest` and `BioModelRepsConditionBindingTest` (`Oracle_IT`, Oracle and PostgreSQL),
+  `RestDatabaseServiceDateTest` and a quoted-names round trip in `BioModelApiTest` (#2382); `CursorCodecTest`
+  startup cases, `AccessPolicySqlTest.accessChangedForgetsTheDecisionsItCanChange`,
+  `DocumentAccessResourceTest.aRevokedShareTakesEffectAtOnceOnThisPod`, and new cases in `V2EventFeedTest`,
+  `V2EventsAndJobsHttpTest`, `DocumentFamiliesV2FacadeTest` and `SimulationControllerV2FacadeTest` (#2384);
+  the legacy API's guest and admin authorization tests, `GuestTokenServiceTest`, a token-reuse case in
+  `UsersApiTest`, and `GuestTokenReuseSqlTest` (`Oracle_IT`, Oracle and PostgreSQL) (#2388).
+- Field values and mesh, step 1, characterization (#2374; tests and fixtures only, no endpoint):
+  - `FieldAnswers` extends `DataServerAnswers` to D5, D13, D14, D15, D21, D22 and D23, recorded per fixture and job
+    under `field-answers/` and compared by `FieldAnswersTest` (Fast; re-record with
+    `-Dvcell.dataServerAnswers.record=true`);
+  - new fixtures under `cbit/vcell/simdata/fields/`: field data (`fielddata_1004`), a spatial parameter scan
+    (`scan_1002`, two jobs) and a 3D finite-volume run with two membranes, 126,025 volume elements and post-processing
+    variables (`fv3d_1003`); two existing fixtures are also installed on secondary storage;
+  - the payload harness `FieldPayloadHarness` (RPC reply against raw float64, gzip, shuffled gzip and JSON, with
+    server and encode times), with `FieldPayloadHarnessTest` (Fast) and `FieldPayloadMeasurementTest` (tag
+    `measurement`, selected by no CI group);
+  - `DevFieldDataMeasurementTest`, gated like `DevDatabaseCountsTest` (tag `live-database`, selected by no CI group):
+    dataset counts by family and element-count distributions on dev, read-only, as `vcell_dev` only. Not yet run
+    against dev. `DevDatabaseCountsTest` also refuses proxy accounts and a URL that carries credentials;
+  - `FieldViewerServerStageTimingTest`.
+- Docs: round 8 corrections: plan status lines, what is on v2 and what is still RPC-only, the database-families
+  design's read-fallback rule and Publish row, the RPC inventory's B2, the hosted viewer and 3D renderer status and
+  packaging, field values §6.2, the style guide's feature-group list, three manifest rows, and two `RELEASING.md`
+  prod items: `VCELL_SWAGGER_UI_AUDIENCE` and the Auth0 callback URLs (#2381). `RELEASING.md` release-cut step 4,
+  check prod's cursor key (#2384). The style guide §2.1, §2.5, §4.1 and §9.3 (`too-large` vs `request-too-large`)
+  (#2379). `database-design-patterns.md` "Caller-supplied values in SQL" and INSERT conventions (#2382),
+  `AccessPolicy`'s cache limits (#2384), and the guest-token lookup and v0's token checks (#2388). The field values
+  and mesh design records step 1's findings (#2374).
+- Decided design (docs only): `docs/api-v2-anonymous-access-design.md`, retiring the desktop's guest account
+  (`vcellguest`) and its server-issued legacy token in favour of anonymous access. A desktop that is not signed in
+  sends no token, uses only endpoints that admit anonymous callers, and makes no `/api/v0` calls. The lead architect
+  accepted every recommended default (AA-1 to AA-12) on 2026-12-02. The `vcellguest` row and its data are kept; the
+  guest token endpoint is to retire with v0's legacy tokens in Phase 8. Plan D-18 is now partly decided. (#2387)
+- Decision recorded (docs only), plan **D-25**, 2026-12-02: the desktop has no RPC fallback for `/api/v2`. It never
+  retries a failed v2 call over RPC (transport errors, `5xx` or `401`, signed in or not), and it does not read
+  `GET /api/v2/capabilities` to choose between v2 and RPC: it uses v2 for every feature that has a v2 endpoint, and
+  RPC only for features with no v2 endpoint yet. pyvcell keeps its own capability check, and the capabilities endpoint
+  stays on the server. Recorded across the plan, the designs, the style guide §6.3, the RPC inventory and the
+  manifest. **The desktop code lands later**: the desktop in this build still checks capabilities and falls back as
+  described above. (#2389)
+
+### Notes for API consumers
+- **Deployment: the cursor key is now mandatory.** vcell-rest (the build with `vcell.exporter=false`; not the
+  exporter) refuses to start without `VCELL_API_CURSOR_KEY` outside the `dev` and `test` profiles. Every site that
+  deploys this release on the `prod` profile needs a sealed key in its `rest-secrets`, the same on every replica
+  (`openssl rand -base64 32`). **dev has one** (vcell-fluxcd #72). **Stage and prod need one first**: stage's is
+  committed but not applied, and prod has none. Prod's rest deployment is `Recreate` with one replica, so a missing
+  key is an outage. The `remote-instances` overlays (`prod` profile) have no key either; island runs the `dev`
+  profile. See `docs/RELEASING.md`, release-cut step 4.
+- **Arrow** (`application/vnd.apache.arrow.stream`): a `/api/v2` bulk-array resource will offer one `200` with both
+  `application/json` and `application/vnd.apache.arrow.stream` (`type: string, format: binary`), chosen by `Accept`.
+  JSON is the default (no `Accept`, a wildcard, or JSON named first, as the generated clients send it); Arrow only
+  when asked for with a higher quality, or named before JSON. Neither acceptable is `406`. The JSON form over
+  100,000 values is **`413 too-large`**, whose `detail` names the Arrow media type to ask for instead. `too-large` is
+  new in the Problem catalogue: a result or computation over a limit, distinct from `request-too-large` (a request
+  body over the limit). The generated clients read the JSON form; read Arrow raw. No endpoint serves Arrow in this
+  build. The desktop maps `too-large` to `DataAccessException`.
+- **Desktop installer**: five new Arrow jars (above) and `--add-opens java.base/java.nio=ALL-UNNAMED` in every
+  launcher. A desktop started by other means (a custom script, an IDE) needs that option once it uses Arrow; the
+  vcell-rest image has it in `JAVA_DEFAULT_OPTS`, and logs at startup when Arrow is not available.
+- **Desktop sharing and curation over `/api/v2`**: against a server that lists `documents.access`,
+  `documents.curation`, `documents.references` or `documents.geometries`, the desktop uses `GET`/`PUT …/access`
+  (with `If-Match`), `PUT …/curation-status`, the referencing-documents listings and the document-geometry listings
+  instead of RPC; against older servers it behaves as before. **Publish now points to VCell support** on every
+  server: the desktop never sends the owner-publish RPC (B2 `PUBLISH`); a curator publishes. Ship this desktop to prod
+  only with the server release that carries #2351, #2353, #2357 and #2366.
+- **Resync rate limit**: the desktop's event feed resyncs at most once per 60 s
+  (`-Dvcell.api.v2.events.minResyncIntervalSeconds`), so a server that keeps answering `410` or `400 invalid-cursor`
+  (replicas with different cursor keys, say) no longer makes every poll re-read every cached status.
+- Spec: `DatasetInfo` gains the optional `dimension`, `origin`, `extent`, `lengthUnit` and `meshes`, with new schemas
+  `MeshSummary` and `MeshKind` (`cartesian`, `moving-boundary`, `chombo`; accept unknown values) in the Java, Python
+  and Angular clients. The served `info` does not fill them yet. The Problem catalogue text lists `too-large`. Both
+  changes are additive; no `/api/v1/` schema changes, and no new endpoint or feature group.
+- Legacy `/api/v0` BioModel query: a saved-date bound that is not a whole `yyyy/MM/dd` date is now a `400`.
+- **Legacy API and the guest account** (#2388): legacy API (`/api/v0`): authorization hardening for the guest account
+  and admin endpoints. Guest tokens are reused (7-day lifetime) instead of issued per request.
+  `POST /api/v1/users/guestBearerToken` can answer `429` with `Retry-After` when calls that must read the database
+  exceed `vcell.guest-token.max-lookups-per-minute` (default 60); this response is not in `tools/openapi.yaml`, and
+  ordinary use never reaches it. Desktop guests see no change, and older desktops keep working.
+- Configuration (#2388): `vcell.guest-token.max-lookups-per-minute` (default 60) and
+  `vcell.guest-token.min-seconds-between-new` (default 60), vcell-rest.
+- Deployment (#2387, #2389, in `docs/RELEASING.md`): desktops must not be deployed against a server older than their
+  own version (D-25), and prod's `rest.env` needs `QUARKUS_OIDC_APPLICATION_TYPE=service` with its first `/api/v2`
+  release, so an anonymous request to an authenticated `/api/v2` endpoint gets `401`, not a `302` (dev switched in
+  vcell-fluxcd #74).
+
+## [8.3.7.05] - 2026-12-01
+
+**Highlights.** On dev, `/api/v2` adds sharing: who may read a BioModel, MathModel, geometry or image version can
+be read and replaced in one request (`GET`/`PUT …/access`, feature group `documents.access`). A desktop client built
+from this release, connected to a server that lists `simulations.runs`, now follows job, export and announcement
+events through the `/api/v2` event log and fills the jobs dialog from the `/api/v2` job query. It also fixes the
+desktop's cache of simulation statuses, which three threads updated without synchronization. Every `/api/v2` paging
+cursor is now opaque and integrity-protected, so a cursor held across the upgrade gets one `400` or `410`, after
+which the client restarts or resyncs. Swagger UI (`/q/swagger-ui/`) signs in the way the webapp does, with one
+OAuth2 authorization-code flow and PKCE. The release also records the decided designs for field values and the
+mesh (Arrow IPC for bulk arrays) and for the hosted 3D field viewer. Before deploying, see Notes for API consumers
+for `VCELL_SWAGGER_UI_AUDIENCE` and the one Auth0 dashboard step.
+
+### Added
+- `/api/v2` sharing: `getBioModelAccess`/`replaceBioModelAccess` (`GET`/`PUT /api/v2/biomodels/{bioModelId}/access`),
+  `getMathModelAccess`/`replaceMathModelAccess` (`/api/v2/mathmodels/{mathModelId}/access`),
+  `getGeometryAccess`/`replaceGeometryAccess` (`/api/v2/geometries/{geometryId}/access`) and
+  `getImageAccess`/`replaceImageAccess` (`/api/v2/images/{imageId}/access`, new tag `Images`), feature group
+  `documents.access` (area `core`). They replace the RPC calls `groupAddUser`, `groupRemoveUser`, `groupSetPrivate`
+  and `groupSetPublic` with one replace of the whole setting (`private`, `public`, or `shared` with up to 100 users
+  by name), in one transaction. The RPC handlers are unchanged.
+  - **Read** (sign-in optional): whoever can read the version, through `AccessPolicy`; geometries and images also
+    through a document version that uses them. The user list goes to the owner and administrators only; other
+    readers get the visibility, with `sharedWith` absent. Anyone else gets `404`.
+  - **Replace**: the owner only. Other readers, administrators included, get `403`; a published version gets `409
+    document-published`. Every user name is resolved before anything is written, so an unknown name, the owner, a
+    duplicate or a mismatched `userId` refuses the whole request (`400`) and nothing changes. The RPC dialog's
+    per-name loop applied part of such an edit.
+  - **The write**: the version's row is locked (bounded wait) and confirmed to be as read; a `vc_group` group is
+    reused only on an exact member match (as RPC since #2356), otherwise a new one is written with RPC's columns and
+    hash; the `UPDATE` compares `privacy` with the value read and excludes published versions; the version's cached
+    VCML row is deleted in the same transaction. Hidden members of the group read are kept by a `shared` replace
+    and dropped by `public` and `private`, as in RPC. A replace that changes nothing writes nothing. No DDL.
+  - **Concurrency**: strong `ETag` (for the owner and administrators from key, `privacy` and `versionFlag`; for other
+    readers from what they are shown) and `If-Match`. A setting changed since it was read gets `412`; without
+    `If-Match` a change found at write time is re-read and retried, at most 3 attempts. (#2366)
+- Desktop client, `/api/v2` events (`V2EventFeed`, `V2EventSession`, run from `AsynchMessageManager`'s existing
+  poll): it starts at the head of `GET /api/v2/users/me/events`, reads the announcement once, follows `nextCursor`
+  (up to 20 pages of 500 per poll while `hasMore`), and maps events to the listeners the v0 feed uses. On `410
+  cursor-expired`, or `400 invalid-cursor`, it reads every cached simulation status again, announces only what
+  changed in the gap, re-reads the announcement and continues from the problem's cursor, or from the head. In a v2
+  session `/api/v1` export status is no longer read; the v0 `/events` poll keeps running as the heartbeat and for
+  data-job and legacy export events, and the two feeds are merged: job events from both apply, a broadcast text is
+  shown once within 2 minutes, and an export completion is delivered once per export job. While `simulation-job`
+  events have arrived in the last 90 s, the facade's polling follows only pending starts. The cursor is kept across
+  reconnects that stay on v2. (#2365)
+- Desktop client, jobs dialog: `SimulationController.getSimpleJobStatus` reads `GET
+  /api/v2/users/me/simulation-jobs` when the session uses v2 and the query can be expressed there (the dialog's own
+  queries always can), following `nextCursor` up to the row limit. Other queries go over RPC as before, and a
+  transport failure, 5xx or `401` falls back to RPC for that call. Both features sit behind 8a's check on
+  `simulations.runs` (#2341); against a server that does not list it the desktop behaves as before. (#2365)
+
+### Changed
+- `/api/v2` cursors: the job-query cursors (`/users/me/simulation-jobs`, `/admin/simulation-jobs`) and the event
+  cursor (`/users/me/events`) are now sealed with `CursorCodec` (key `vcell.api.cursor.key`), as the reference
+  listings' cursors have been since #2357, so every `/api/v2` cursor is opaque and integrity-protected. Each is bound
+  to its listing: a job cursor to the endpoint, the owner and every filter (not `limit`); an event cursor to the
+  caller. The plain text is fixed width (`j2|…`, `v2|…`, with `Locale.ROOT`), so every job cursor has one length and
+  every event cursor another. A job page whose last row has a submit date outside 1970–9999 is returned with
+  `nextCursor` null and a WARN, where it used to answer `500`. (#2367)
+- Swagger UI signs in like the webapp: OAuth2 authorization code with PKCE, the webapp's public Auth0 SPA client, no
+  client secret, scopes `openid profile email`, and the site URL as the Auth0 audience. A new OpenAPI filter,
+  `OAuth2AuthorizationCodeSecurityFilter`, replaces the generated `openIdConnect` scheme with an `oauth2`
+  `authorizationCode` flow under the same name, `openId`, in `tools/openapi.yaml` at build time and in the served
+  `/q/openapi` at start-up. The Authorize dialog now offers that one flow. The unused `oauth2-implicit-*`,
+  `oidc-open-id-connect-url` and `oidc-issuer-url` settings and the `%dev` Swagger UI client are removed. All
+  `quarkus.swagger-ui.*` settings are fixed at build time, so the client id, PKCE and scopes are set once in
+  `application.properties` and only the audience varies per site. (#2368)
+- Sharing over RPC: when a curator publishes a version between the sharing call's read and its update, the refusal
+  is no longer logged at ERROR with a stack trace (`updatePrivacyUnlessPublished` uses `ROW_UPDATE_IS_POSSIBLE`).
+  The other 0-row outcomes of that update are logged at TRACE too; every caller still checks the count and reports
+  them as before. (#2367)
+
+### Fixed
+- Desktop client: the cache of simulation statuses (`ClientDocumentManager`) was a `HashMap` written by the Swing
+  thread, the event poll and the v2 status poll without synchronization. It is now `SimulationStatusCache`, over a
+  `ConcurrentHashMap`: a cache miss reads the server outside any lock and keeps an entry another thread cached
+  meanwhile, and a job event is applied atomically. (#2365)
+- `/api/v2` job queries: the keyset position and the `submittedFrom`/`submittedTo` bounds were bound as
+  `java.sql.Timestamp`, which moved a time inside a daylight-saving gap by an hour under the pods' America/New_York
+  zone, so paging could repeat a row and a bound could miss one. Dates are now read as `LocalDateTime` and bound by
+  `ReferencingDocumentsQuery.bindDate`, and bounds are rounded to the column's precision (seconds on Oracle,
+  microseconds on PostgreSQL). (#2367)
+- `/api/v2` reference listings: a page that ended at a version saved before 1970 came back with a cursor that the
+  next request refused with `400`. The encoder now refuses what the decoder refuses, and such a page is returned
+  with `nextCursor` null and a WARN, as the job query does. (#2370)
+
+### Changed (build and CI)
+- Tests: `GroupReplaceSqlTest` (`Oracle_IT`, Oracle and PostgreSQL), `DocumentAccessResourceTest` (127 cases),
+  `DocumentAccessApiTest`, `DocumentAccessSettingsCheckTest` and `DocumentAccessMapperTest` (#2366);
+  `V2EventFeedTest`, `V2EventSessionTest`, `ClientJobManagerResyncTest`, `AsynchMessageManagerV2PollTest`,
+  `V2EventsAndJobsHttpTest`, `SimulationStatusCacheTest`, `SimulationStatusRaceTest` and `MyEventsDesktopClientTest`,
+  plus 17 cases in `SimulationControllerV2FacadeTest` (#2365); `CursorTextLocaleTest`, a daylight-saving case in
+  `SimulationJobQuerySqlTest`, a log-level case in `PublishDirectlySqlTest`, and D19 (`getDataSetMetadata`'s
+  `varNames` equal `info`'s non-function variable names after `t`) in `DatasetInfoEquivalenceTest` (#2367);
+  `OAuth2AuthorizationCodeSecurityFilterTest` and `SwaggerUiSignInTest` (#2368).
+- vcell-rest tests: `ParestDataDirTestResource` gives each test run its own optimization result folder, so result
+  files left by earlier local runs no longer make `OptimizationE2ETest` see a new job as already complete. (#2370)
+- Docs: round 7 corrections: plan status lines, the manifest, a new `RELEASING.md` section "Before the first prod
+  release that serves `/api/v2`", and a "Cross-database SQL patterns" section in `database-design-patterns.md`
+  (#2362). Round 7 decisions: feature-group names stay as served (style §6.3), the image-through-geometry access rule
+  confirmed, the legacy JMS export path treated as unused by `/api/v2`, the DM-7 sample accepted, and the
+  reference-listing page shape accepted (#2363). Run-control design §4.1 "As built in step 8b" (#2365); the job and
+  event cursors and the wall-clock date binds in the style guide §1.2, run-control §2.6 and §3.3 (#2367); sharing in
+  the database-families design §7.2 and `database-design-patterns.md` (#2366); `docs/swagger-ui-sign-in.md` (#2368).
+- Decided designs (no code): `docs/api-v2-field-values-mesh-design.md`, Phase 3 field values and the mesh, decided
+  2026-12-01 (FM-1 to FM-17): Arrow IPC stream for bulk arrays (D-6) and a VCell mesh record (D-7) (#2371).
+  `docs/api-v2-hosted-viewer-design.md`, the hosted 3D field viewer, decided 2026-12-01 as plan §7 option C, one
+  viewer and one protocol served by vcell-rest and the desktop's loopback server (HV-1 to HV-17; it also decides the
+  dataset-metadata design's Q-2) (#2372).
+
+### Notes for API consumers
+- New `/api/v2` endpoints, in the generated Java, Python and Angular clients (new `ImagesApi`, and new operations in
+  `BioModelsApi`, `MathModelsApi` and `GeometriesApi`):
+  - feature group `documents.access`: `getBioModelAccess`, `replaceBioModelAccess`, `getMathModelAccess`,
+    `replaceMathModelAccess`, `getGeometryAccess`, `replaceGeometryAccess`, `getImageAccess` and `replaceImageAccess`,
+    with schemas `DocumentAccess`, `SharedUser` and `AccessVisibility` (`private`, `public`, `shared`). The same body
+    is read and written. `sharedWith` is null (absent) for readers other than the owner and administrators.
+  - `GET` takes an optional sign-in. Its errors: `400 validation-failed` (`invalid-id`), `401` for an invalid token,
+    `403` for a login linked to several accounts, and `404 not-found` for a version the caller cannot read. A login
+    with no linked account reads as anonymous.
+  - `PUT` requires a linked account and takes an optional `If-Match` with the `ETag` from `GET` (`*` matches; a
+    weak tag never does). Its errors: `400 validation-failed` with the new field-error codes `unknown-user`,
+    `owner-in-list`, `duplicate-user`, `user-id-mismatch`, `members-not-allowed` and `members-required` (listed in
+    `FieldError.code`); `403 forbidden` for a reader who is not the owner; `404`; `409 document-published`; `412
+    precondition-failed`; `413 request-too-large` for more than 100 users; and `503 service-unavailable` with
+    `Retry-After: 2` when another writer held the version's row past the lock wait (or the database chose this
+    request in a deadlock), with nothing changed. Sending the setting the version already has answers `200` and
+    writes nothing.
+- `GET /api/v2/capabilities` now also lists `documents.access`.
+- Cursors: the job-query cursors and the event cursor are now opaque and integrity-protected, like the reference
+  listings'. Pass `nextCursor` back exactly as received, and for the job queries with the same filters. A cursor
+  held across this upgrade gets one refusal:
+  - **job queries** (`listMySimulationJobs`, `listSimulationJobs`): `400 validation-failed` (`invalid-cursor`), also
+    for a cursor sent with other filters; restart the listing at the first page.
+  - **events** (`listMyEvents`): `410 cursor-expired` with a head cursor in the problem's `cursor`, the same signal
+    as for an expired cursor: re-read the resources you follow, then continue from that cursor. `410` now also
+    answers a cursor of the right form that this server can no longer read (issued before a server change or under
+    another key, or issued to another user). `400 invalid-cursor` remains for input not in a cursor's form, or dated
+    in the future.
+  - pyvcell and the desktop client treat cursors as opaque strings; the desktop (#2365) handles both answers.
+- Security scheme (`api-breaking-change` label; nothing changes on the wire): in `components.securitySchemes`,
+  `openId` changes from `openIdConnect` to `oauth2` with one `authorizationCode` flow (Auth0 `/authorize` and
+  `/oauth/token`, scopes `openid`, `profile`, `email`). Tokens are sent and validated as before (`Authorization:
+  Bearer`), and every operation's security requirement still names `openId`. oasdiff reports
+  `api-security-component-type-changed`. In the generated clients: the Java client's sources are unchanged; the
+  Python `Configuration.auth_settings()` now sends `Authorization: Bearer <access_token>` when `access_token` is set
+  (callers that set the header themselves are unaffected); the Angular `Configuration` registers an `openId`
+  credential from `accessToken` and sets the header only when one exists (the webapp sets none, so its Auth0
+  interceptor still adds it).
+- Configuration:
+  - `vcell.swagger-ui.audience` (`VCELL_SWAGGER_UI_AUDIENCE`, vcell-rest, read at start-up): the Auth0 audience,
+    normally the site URL, added to the served spec's authorization URL as `?audience=…`. Without it Auth0 issues a
+    token the API does not accept. vcell-fluxcd #73 (merged) sets it for dev and stage. **Prod's `rest.env` does not
+    have it yet**: add `VCELL_SWAGGER_UI_AUDIENCE=https://vcell.cam.uchc.edu` before a prod release carries #2368.
+    vcell-fluxcd #73 also removes the unused `quarkus.swagger-ui.oauth-client-id`/`-secret` keys from `rest-secrets`.
+  - **Auth0 dashboard, one manual step per site** before anyone uses Swagger UI's Authorize button: add
+    `https://<site>/q/swagger-ui/oauth2-redirect.html` to the SPA client's Allowed Callback URLs
+    (`docs/swagger-ui-sign-in.md`).
+  - `vcell.api.sharing.lock-timeout-seconds` (`VCELL_API_SHARING_LOCK_TIMEOUT_SECONDS`), default 10: how long a
+    replace of a version's access waits for a row lock another writer holds, enforced by the database (`FOR UPDATE
+    WAIT n` on Oracle, `FOR NO KEY UPDATE` with `lock_timeout` on PostgreSQL). Past it the answer is `503` with
+    `Retry-After`. A value below 1 refuses start-up with a message naming the setting.
+- No `/api/v1/` schema changes in this build. The security-scheme change above applies to the whole spec.
+
+## [8.3.7.04] - 2026-12-01
+
+**Highlights.** VCell can now import and run SED-ML archives whose models are VCell's own VCML export. Each such
+model is converted to SBML before import, so the desktop import and the command-line runner handle it as SBML, and the
+reports keep the archive's ids and VCML units. The same work fixes SBML export of simulation overrides in two cases:
+parameters of applications or reactions whose names contain a period, and overrides written with KMOLE. Sharing
+reuses an existing group only when its members match exactly. On dev, `/api/v2` gains its first `data` endpoint
+(a dataset's metadata), the documents that use a geometry or field data, and the geometries of a BioModel or MathModel.
+The scheduler's write of a job-status event now has a 2 s query timeout. Before deploying, note that the paging
+cursors need `VCELL_API_CURSOR_KEY` set per site (see Notes for API consumers).
+
+### Added
+- SED-ML import of VCML sources: a referenced VCML document with no simulations (VCell's own VCML export payload,
+  `*_sedml.vcml`) is converted to SBML before import (`VcmlSourceConversion`, called from `SedMLImporter.initialize`,
+  so the desktop import and the CLI both use it). The application named by the model's `#fragment` (or the only one)
+  is exported as `SEDMLExporter` exports it. Every VCML target (model changes, `computeChange` and functional-range
+  variables, `setValue`s, data generator variables) is rewritten to the SBML target the exporter writes for the same
+  entity, including the XPaths of archives written by earlier exporters. Values are converted to SBML units, and data
+  generators are converted back, so reports keep the archive's VCML units; all ids are unchanged. A referenced VCML
+  document *with* simulations is still read as VCML, as before. VCML MathModel sources, applications that SBML export
+  rejects (rule-based, SpringSaLaD, membrane potential), structural XML changes on VCML and unmatched targets fail with
+  the model and target named. (#2306)
+- `/api/v2` dataset metadata: `GET /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info` (`getDatasetInfo`,
+  new tag `Simulation data`, feature group `data.dataset-info` in area `data`). It returns one job's saved times,
+  variables and stored functions, and which other outputs exist. A never-started child simulation reads its same-owner
+  parent's results, and `dataSimulationId` says which one answered. Readers are the owner, administrators, members of a
+  group a linking document is shared with, and anyone when a public document links it; anyone else gets `404
+  not-found`. A login with no linked account reads as anonymous. `404 no-results` means no job row or no `hasData`,
+  and storage is not read. The strong `ETag` is `resultsVersion`, every answer has `Cache-Control: private, no-cache`,
+  and a matching `If-None-Match` answers `304` without reading the metadata. It reproduces the legacy data server's
+  recorded answers (#2343) for every fixture except the FEniCSx bundle. (#2352)
+- `/api/v2` references: `GET /api/v2/geometries/{geometryId}/referencing-documents`
+  (`listGeometryReferencingDocuments`, new tag `Geometries`) and `GET
+  /api/v2/field-data/{fieldDataId}/referencing-documents` (`listFieldDataReferencingDocuments`, new tag `Field data`),
+  feature group `documents.references`. They list the BioModel applications and MathModels that use the object,
+  newest first, from one SQL query per page that gives the same rows as the RPC `findReferences` walk. Versions the
+  caller cannot read are left out instead of failing the call, and `GET` never deletes anything. Sign-in with a linked
+  account is required. A geometry is listed for whoever can read it; field data for its owner and administrators only,
+  through a new `AccessPolicy.canReadFieldData`. (#2357)
+- `/api/v2` document geometries: `GET /api/v2/biomodels/{bioModelId}/geometries` (`listBioModelGeometries`) and `GET
+  /api/v2/mathmodels/{mathModelId}/geometries` (`listMathModelGeometries`), feature group `documents.geometries`,
+  sign-in optional. They list the spatial geometry of each application, or the MathModel's geometry, for whoever can
+  read the version. (#2357)
+
+### Changed
+- Sharing: sharing reuses an existing group only when its members match exactly. When no group matches, a new group
+  is created, as before. Applies to the RPC `groupAddUser` and `groupRemoveUser`; `groupSetPublic` and
+  `groupSetPrivate` are unchanged. No DDL. (#2356)
+- Scheduler: the insert of a job's `simulation-job` event has a query timeout, `vcell.eventlog.insertTimeoutSeconds`
+  (`VCELL_EVENTLOG_INSERTTIMEOUTSECONDS`), default 2 s; 0 means none, and a negative or unreadable value falls back to
+  2. A timeout is handled like any other event failure: rolled back to the savepoint, counted in the loss log, and the
+  status write commits. On Oracle the timeout interrupts a lock wait only when out-of-band breaks reach the database;
+  otherwise the insert waits as it did before. Sched's path to the shared database has not been measured. The job-row
+  SQL and the state machine are unchanged. (#2358)
+- `/api/v2`: a path that matches no endpoint answers `404` with `type: about:blank`, not `not-found`, which is kept
+  for missing objects (P5-10). `featureGroups` in `GET /api/v2/capabilities` is now sorted. (#2352)
+
+### Fixed
+- SBML export of overrides of application parameters (species, structure mapping and application parameters) and
+  kinetics parameters whose application or reaction name contains a period. `BioModel.getIdentifiableObject` split
+  the names on `.`, so the lookup failed, and a unit-system change then renamed the override without converting it
+  (for example, a membrane density of 270000 molecules/µm² was written as 270000 µmol/dm²). A `VCID` now keeps the
+  names that locate its entity apart, by role. The string form saved in documents is unchanged. (#2306)
+- SBML export of overrides and parameter-scan values that use KMOLE: they are written as the evaluated number.
+  Before, they were written as a `computeChange` over a KMOLE variable, which import dropped. (#2306)
+- SED-ML import (SBML too): a `computeChange` sets its own target, not the last variable its math reads; a task on a
+  doubly derived model (A ← B ← C) keeps B's changes; model-resolution errors name the model and its source. (#2306)
+
+### Changed (build and CI)
+- `SEDMLExporterSBMLTest` compares each override by value, in the round-tripped constant's unit. Before, a renamed
+  override fell back to a math comparison that did not compare values. The known faults of `biomodel_83446023` and
+  `biomodel_18894555` are removed, since both now pass. New `VcmlSourceConversionTest` and `BioModelVCIDTest`, and an
+  opt-in test of the Lee EGFR archive (`-Dvcell.test.leeOmex=...`). `tools/omex-census/` is a census of OMEX archives
+  against the convertible SED-ML/SBML subset. Six vcell-core sources (`BioModel`, `ModelUnitConverter`, `VCID`, and
+  jlibsedml's `Model`, `UniformRange`, `VectorRange`) changed from CRLF to LF line endings. (#2306)
+- Tests: `GroupExactMembersSqlTest` (`Oracle_IT`, Oracle and PostgreSQL) and `SharingGroupReuseTest` (#2356);
+  `ReferencingDocumentsSqlTest` (`Oracle_IT`, equivalence with the RPC walk on both engines), `ReferencingDocumentsResourceTest`
+  and `CursorCodecTest` (#2357); `DatasetInfoResourceTest`, `DatasetInfoAnonymousOffTest`, `DatasetInfoEquivalenceTest`
+  and `NoRouteProblemTest`, plus the count-1 and count-2b breakdowns in `DevDatabaseCountsTest` (#2352); a slow-insert
+  check in `SchedEventLogSqlTest` (#2358).
+- Docs: the 8.3.7.02 CHANGELOG entry completed (#2341, #2344, #2347, #2348), the 8.2 release notes brought up to
+  8.3.7.03, the `VCELL_API_CURSOR_KEY` per-site decision in the manifest, and the Phase 4 dev counts recorded (#2359).
+  The curator workflow decided: the owner archives first, then the curator publishes, and the publish rule stays as
+  built (#2360). Group reuse in `database-design-patterns.md` and the database-families design (#2356); the event
+  insert timeout in the sched event-log proposal (#2358); the dataset-metadata design step 6 and style guide §9.3
+  (#2352); the walk-vs-SQL decision and the RPC `findReferences` finding in the database-families design (#2357).
+
+### Notes for API consumers
+- New `/api/v2` endpoints, all in the generated Java, Python and Angular clients:
+  - feature group `data.dataset-info` (area `data`): `getDatasetInfo`, with schemas `DatasetInfo`, `DatasetVariable`,
+    `DatasetOutputs`, `ResultsFormat`, `VariableKind` and `FunctionOrigin`. Its errors: `400 validation-failed`
+    (`invalid-id`), `401`, `403` for a login linked to several accounts, `404 not-found` or `no-results`, and `503`
+    with `Retry-After: 30`. The generated Java client reports `304` as an `ApiException` with code 304.
+  - feature group `documents.references`: `listGeometryReferencingDocuments` and `listFieldDataReferencingDocuments`,
+    with schemas `ReferencingDocumentPage`, `ReferencingDocument` and `DocumentKind`. Paged by `limit` (1–500, default
+    100) and `cursor`. Cursors are opaque and integrity-protected: pass `nextCursor` back exactly as received, until it
+    is null. A cursor not issued for that listing gets `400 validation-failed` (`invalid-cursor`). Each request
+    examines a bounded number of rows (4 × max(`limit`, 100)), so a page can hold fewer items than `limit`, or none,
+    and still have a `nextCursor`. Anonymous callers get `401`, and a login with no linked account `403
+    account-not-linked`.
+  - feature group `documents.geometries`: `listBioModelGeometries` and `listMathModelGeometries`, with schemas
+    `DocumentGeometries` and `DocumentGeometry`.
+- Nullable fields: in `ReferencingDocumentPage`, `nextCursor` is null on the last page, and `hasUnlinkedReferences`
+  and `unreadableCount` are given only to the object's owner and administrators and are null for anyone else.
+  `unreadableCount` counts the left-out versions on this page. `applicationName` (in `ReferencingDocument` and
+  `DocumentGeometry`) is null for a MathModel, and `DatasetVariable.domain` and `error` may be null. As in every
+  `/api/v2` DTO, a null field is left out of the JSON.
+- `GET /api/v2/capabilities` now also lists `data.dataset-info`, `documents.references` and `documents.geometries`,
+  sorted. An unknown `/api/v2` path is `404` `about:blank`; `not-found` now always means a missing object.
+- Configuration:
+  - `vcell.api.data.anonymous` (`VCELL_API_DATA_ANONYMOUS`), default `true`: anonymous callers may read public
+    datasets; private ones stay `404`. When it is `false`, anonymous callers and logins with no linked account get
+    `401 not-authenticated` with `WWW-Authenticate: Bearer`, before the path is validated. The value is logged at
+    startup. Dev and stage use the default. **Production keeps it off until rate limits exist (D-20): set
+    `VCELL_API_DATA_ANONYMOUS=false` in vcell-fluxcd's prod config before any prod release carries this endpoint.**
+  - `vcell.api.cursor.key` (`VCELL_API_CURSOR_KEY`): base64 of at least 32 random bytes, the same on every rest
+    replica, from a sealed secret per site in `kustomize/config/<site>/rest.env`. Unset, vcell-rest logs an ERROR and
+    uses a per-process key, so a cursor works only on the pod that issued it, until it restarts. A value that is not
+    base64, or is shorter than 32 bytes, makes the cursor endpoints fail. The key is read when the cursor code is
+    first used (an `@ApplicationScoped` bean), so look for the ERROR after the first listing request, not at startup. Dev is set (vcell-fluxcd #72). Stage's key is committed but not
+    applied, because stage's Flux kustomization has been failing since 2026-09-27. Prod needs its own key before a
+    prod release carries #2357.
+  - `vcell.eventlog.insertTimeoutSeconds` (`VCELL_EVENTLOG_INSERTTIMEOUTSECONDS`, sched), default 2 (above).
+- No `/api/v1/` schema changes in this build.
+
+## [8.3.7.03] - 2026-12-01
+
+**Highlights.** Curators: publishing a publication's models through the website or `/api/v1` now requires each
+model version to be archived and shared with everyone by its owner first. Publishing no longer makes a model public,
+and if any selected model is not ready, nothing is published and the message lists what each one lacks. The
+`/api/v2` run control is now complete and switched on for dev: the server lists the `simulations.runs` feature group
+in `GET /api/v2/capabilities`, and adds a per-user event feed, a site announcement, and export progress in that
+feed. On dev this switches pyvcell `main` to the v2 run control, and a desktop client built from 8.3.7.02 on
+(which carries the step 8a facade, #2341) starts, stops and follows simulations through `/api/v2` instead of the RPC
+calls. Owners can also read and archive their BioModels and MathModels through new `/api/v2` curation endpoints.
+
+### Added
+- `/api/v2` events: `GET /api/v2/users/me/events` (`listMyEvents`, tag `Users & accounts`) returns the signed-in
+  user's events after a cursor, oldest first: `simulation-job` and `export-job` events for their own simulations and
+  exports, and `announcement` events sent to every user, of this site only. Start without `after` to get a cursor at
+  the head of the log, then poll with each answer's `nextCursor`; `hasMore` asks for an immediate re-poll. `limit`
+  defaults to 500, at most 1000. Events are held back for a 5 s settle window, so a cursor never passes an event
+  that may still commit. A cursor older than the retention (about a day) answers `410 cursor-expired` with a head
+  cursor in the new `Problem.cursor` member, to re-read and continue from. (#2340)
+- `/api/v2` announcement: `GET /api/v2/announcement` (`getAnnouncement`, tag `Server`, anyone, sign-in optional; 404
+  when there is none) and `PUT`/`DELETE /api/v2/admin/announcement` (`replaceAnnouncement`, `deleteAnnouncement`, tag
+  `Admin`, administrators from the database only). One announcement per site, at most 1,000 characters; every change
+  is also an `announcement` event to every user. Stored in the new `vc_announcement` table. (#2340)
+- Export event writer: each export event is also written to the event log as an `export-job` event for the user who
+  requested the export, with progress limited to one event per job every 10 s. The existing export status channel is
+  unchanged, and a failed write never fails the export. (#2340)
+- `GET /api/v2/capabilities` lists the `simulations.runs` feature group: run control, run status, job lists, events
+  and the announcement, switched to together. Clients that check it, pyvcell `main` (pyvcell #76) and the desktop's
+  v2 `SimulationController` facade from 8.3.7.02 (#2341), now use `/api/v2` against dev. (#2340)
+- `/api/v2` curation: `GET` and `PUT /api/v2/biomodels/{bioModelId}/curation-status` and
+  `/api/v2/mathmodels/{mathModelId}/curation-status` (tags `BioModels`, `MathModels`; feature group
+  `documents.curation`). Anyone who can read the version may `GET` its state (`current`, `archived`, `published`;
+  sign-in optional). Only the owner may `PUT`: the same state is a `200` no-op, `current` → `archived` archives the
+  version, and `published` or any step back is refused with `409 curation-transition`, whose detail points to the
+  publication workflow. A reader who is not the owner gets `403`, administrators included; anyone else `404`.
+  (#2351)
+- vcell-rest: `/api/v2` groundwork with no endpoint yet. The dataset store for the coming data endpoints, with a
+  bounded storage worker pool that answers `503` with `Retry-After: 30` when storage stalls (`vcell.api.data.*`), a
+  `DatasetInfo` cache, and a `simulation-storage` readiness check of primary storage on pods that serve the `data`
+  area (#2345). `AccessPolicy` read rules for geometries and images, reached through a readable BioModel or MathModel
+  version as the legacy server does (#2350).
+
+### Changed
+- **Curator publish, v1 and v0 (breaking for curators).** `PUT /api/v1/publications/{id}/publish` and the legacy v0
+  publication page now publish a model version only if it is linked to the publication, archived (or already
+  published) and public. Publishing never makes a version public; private and shared versions are refused and keep
+  their access. If any version is refused, nothing is published and the answer is `409` (`exceptionType`
+  `PublishRefusedException`) with a message listing every refused version and what it lacks; this also applies when
+  a version is made private or un-archived while the publish runs. A caller without `publicationEditors` gets `403`
+  and an unknown publication `404`, both previously `500`. The webapp's publication editor no longer says publishing
+  makes models public, and keeps a refusal on screen until dismissed. (#2353)
+- RPC sharing calls (`groupSetPrivate`, `groupSetPublic`, `groupAddUser`, `groupRemoveUser`) refuse to change the
+  access of a version that a curator has just published, instead of changing it after the publish. (#2353)
+- `DbDriver.curate`: the archive's update is now conditional on the curation state it read, so a concurrent publish is
+  no longer overwritten back to archived; the losing archive fails and changes nothing. This also applies to the RPC
+  `curate` call. (#2351)
+- vcell-rest v1 error handling: every `409` answer is logged at INFO without a stack trace, as an expected outcome rather than an error. (#2353)
+- Database: `vc_announcement` (one row per site) was created on the shared database on 2026-12-01; `SQLCreateAllTables`
+  and `init.sql` declare it. The indexes the geometry and image read rules use already existed on prod, so no DDL
+  was needed for them. The three of them that were not declared, `vc_bmsimcont_simcontextref`,
+  `vc_simcontext_geometryref` and `vc_mathmodel_mathref`, are now declared in `SQLCreateAllTables` and `init.sql`
+  under prod's names. Nothing is left to apply when this release is deployed. (#2340, #2350, #2354)
+
+### Changed (build and CI)
+- Docs: review round 6 corrections across the API v2 migration plan, Phase 4 and run-control designs, style guide,
+  manifest and RPC inventory (#2349); the `vc_announcement` DDL recorded as applied and the geometry/image index check
+  as done, with no DDL needed (#2354).
+
+### Notes for API consumers
+- **Behaviour change in `/api/v1/publications/{id}/publish`** (`publishBioModels`, label `api-breaking-change`): every
+  version must be linked to the publication, archived and public, or the whole request is refused with `409`; it no
+  longer changes a version's access. Non-curators get `403` instead of `500`, an unknown publication `404`. Only the
+  operation's description and a new `409` response changed in the spec; the generated clients were regenerated.
+  (#2353)
+- `simulations.runs` is now listed in `GET /api/v2/capabilities` on dev. The run-control endpoints introduced in
+  8.3.7.01 (`startSimulationRun`, `stopSimulationRun`, `getSimulationRunRequest`, `getSimulationRun`,
+  `getSimulationRunStatus`, the document run-status views and the job lists) are part of it, together with the new
+  `listMyEvents`, `getAnnouncement`, `replaceAnnouncement` and `deleteAnnouncement`. A client that switches on the
+  group uses all of them.
+- New `/api/v2` endpoints in feature group `documents.curation`: `getBioModelCurationStatus`,
+  `replaceBioModelCurationStatus`, `getMathModelCurationStatus`, `replaceMathModelCurationStatus`, with schemas
+  `CurationStatus` and `CurationState`.
+- New schemas: `Event` (a `oneOf` on `type`: `simulation-job`, `export-job`, `announcement`; ignore types you do not
+  know), `EventPage`, `SimulationJobEvent`, `ExportJobEvent`, `ExportJobState`, `AnnouncementEvent` and
+  `Announcement`. `Problem` gains an optional `cursor` member, set only on `410 cursor-expired`.
+- The generated Java, Python and Angular clients include all of the above. No `/api/v1/` schema changes in this
+  build other than the `publishBioModels` description and its `409` response.
+
+## [8.3.7.02] - 2026-12-01
+
+**Highlights.** vcell-rest now runs in America/New_York, like every other VCell pod. Before this release the vcell-rest
+pods ran in UTC while the scheduler ran in New York time. The database stores dates as wall-clock time with no zone,
+so times that the scheduler wrote and vcell-rest read, such as the submit and start times of simulation jobs, were
+shown and filtered five hours off. A login linked to more than one VCell account now gets a clear `403` from
+`/api/v2` instead of a server error. The event log store for `/api/v2` events is in place. The scheduler now also writes each simulation job's status change into the `/api/v2` event log, in the
+same transaction as the job row, and vcell-rest deletes events older than a day; nothing reads them until a later
+release adds the events endpoint. The desktop client can now start, stop and follow simulations through
+`/api/v2`, but only against a server that lists the `simulations.runs` feature group in `GET /api/v2/capabilities`,
+which no server does in this release, so it keeps using the RPC calls. Desktop users should see no change.
+
+### Fixed
+- vcell-rest: run in America/New_York (`-Duser.timezone` and `TZ` in the image), so job and run times read from the
+  database agree with the scheduler that wrote them. In `/api/v2`, `submittedAt` and the `submittedFrom`/`submittedTo`
+  filters were five hours off. (#2335)
+- `/api/v2`: a login linked to more than one VCell account gets `403 forbidden` with a message asking to unlink all
+  but one, instead of a `500`, on every endpoint including the public status reads. (#2333)
+- `/api/v2` stop: a stop that races another caller's stop now finds and stops the newer run it should stop. (#2333)
+
+### Added
+- Event log store (`vc_eventlog`) for the `/api/v2` events endpoint: table, store methods and the transaction that
+  writes a job-status row and its event together. Nothing writes or reads events yet; the scheduler starts writing
+  them in a later release. The table was created on the shared database on 2026-12-01 (`payload VARCHAR2(4000)`).
+  (#2334)
+- vcell-admin CLI: `showjobs` lists simulation jobs through `/api/v2/admin/simulation-jobs`, with filters, paging and
+  `--json`; it takes an admin bearer token from `VCELL_API_TOKEN`. (#2336)
+- Scheduler: every simulation-job status write also records a `simulation-job` event in `vc_eventlog`, in the same
+  transaction; an event failure is logged and never fails the status write. Progress events are limited to one per
+  job every 30 s; transitions are never dropped. `vcell.eventlog.enabled` turns it off. (#2339)
+- vcell-rest: a cleanup job deletes this site's events older than 24 h every 15 minutes
+  (`vcell.eventlog.cleanup.*`). (#2338)
+- Desktop client: a `/api/v2` run-control path behind `SimulationController` (step 8a). It is used only when
+  `GET /api/v2/capabilities` serves `core` and lists `simulations.runs`, decided once per connection; otherwise,
+  and against older servers, the desktop uses the RPC calls as before. With it on, start records a run request and
+  follows it to its run, stop stops the latest run, status reads use the v2 run status (including a child
+  simulation's `dataSimulationId`), and opening a BioModel or MathModel reads its simulations' run statuses in one
+  call. Updates are polled every 5 s until v2 events reach the desktop. Refusals keep RPC's messages; a start or
+  stop that fails without a clear answer is reported and not repeated. `-Dvcell.api.v2.runControl=v2` or `=rpc`
+  overrides the check, for developers. (#2341)
+- vcell-rest: the API area switch. `vcell.api.areas` (`VCELL_API_AREAS`, default `core,data`) names the `/api/v2`
+  areas a pod serves: `data` is `/api/v2/data/...`, `core` every other `/api/v2` path; `/api/v1` and `/api/v0` are
+  not gated. A request for an area the pod does not serve gets `404` (`about:blank`), a `WARN` line and the counter
+  `vcell_api_area_refused`. Every `/api/v2` response carries a `VCell-Api-Areas` header, for operations. No
+  deployment sets the switch yet, so every pod still serves both areas. (#2344)
+- vcell-rest health checks: `/q/health/ready` checks the application's database, and `/q/health/live` only the
+  process; the built-in data-source and messaging checks are off. (#2344)
+
+### Changed
+- `GET /api/v2/capabilities` lists the areas from `vcell.api.areas`, so it now answers `areas: ["core","data"]`
+  instead of `["core"]`. (#2344)
+
+### Changed (build and CI)
+- API v2 Phase 3 groundwork, not used by any endpoint yet: dataset DTOs and mappers (#2342) and a characterization
+  harness for the data service's answers (#2343). Docs: the Phase 4 database-families design decided (#2314).
+- API v2 Phase 4 groundwork, not used by any endpoint yet: document DTOs and mappers (access, curation state,
+  referencing documents, document geometries) and three problem types, `document-published` (409),
+  `curation-transition` (409) and `precondition-failed` (412) (#2348); characterization tests of today's RPC
+  document behaviour, a read-only count tool for the dev database that runs only when an operator enables it, and
+  the log queries for Phase 4's RPC methods, documented in the design (#2347).
+- Docs: the event log DDL recorded as applied; the time-zone requirement recorded as met. (this release)
+
+### Notes for API consumers
+- Times in `/api/v2` job and run responses, and in the date filters, are now correct on dev; they were five hours off
+  in 8.3.7.01.
+- `403 forbidden` can now be returned by the public `/api/v2` status reads, for a login linked to several accounts.
+- `GET /api/v2/capabilities` now lists `areas: ["core","data"]`; check for the area you need rather than
+  expecting `core` alone. Every `/api/v2` response has a `VCell-Api-Areas` header, which is for operations; clients
+  should use `/api/v2/capabilities`. (#2344)
+- The `Problem` schema's description lists three new problem types, `document-published`, `curation-transition` and
+  `precondition-failed`; no endpoint returns them yet. These descriptions are the only spec changes in this build;
+  the generated Java, Python and Angular clients were regenerated. (#2344, #2348)
+
+## [8.3.7.01] - 2026-12-01
+
+**Highlights.** v1 now treats a child simulation the way the desktop does. A child is a simulation saved as
+mathematically equivalent to an earlier one (its `parentSimRef`) and never started itself. If the parent has the same
+owner, v1 status, stop and export of the child now act on the parent's runs and results. A start always runs under
+the simulation's own key, and it is refused with 409 while the run the simulation's status shows is active or a start
+is pending. The rest of the release is new `/api/v2` endpoints, built and on dev but not yet listed in
+`GET /api/v2/capabilities`: start and stop a run and follow the request; read a run, a simulation's run status and the
+run status of a BioModel's or MathModel's simulations; and list your own simulation jobs, or every user's for
+administrators. `/api/v0` routes now write one log line per request, and python-restclient identifies itself to the
+server. Desktop users should see no change.
+
+### Added
+- `/api/v2` run control (tag `Simulations`): `POST /api/v2/simulations/{simulationId}/runs` (`startSimulationRun`)
+  records a start request and answers 202 with it; `POST …/runs/{runId}/stop` (`stopSimulationRun`) stops a run,
+  answering 202 while it is still active and 200 if it had already ended; `GET …/run-requests/{requestId}`
+  (`getSimulationRunRequest`) reads a request until it is `accepted` (with the new run's `runId`), `rejected` (with
+  the reason) or `cancelled`. Starts and stops go through the same code as v1 `startSimulation` and `stopSimulation`,
+  with the same 409 refusals (`simulation-running`, `too-many-jobs`), and a run on another site is 409 `wrong-site`.
+  Only the owner may start; the owner or an administrator may stop or read a request. A caller who can read the
+  simulation's results but may not act gets 403, anyone else 404. A run's id is job 0's run, and every job of the run
+  carries it. (#2316, #2319, #2324)
+- `/api/v2` status reads, which anyone who can read the results may use, signed in or not:
+  `GET /api/v2/simulations/{simulationId}/runs/{runId}` (`getSimulationRun`),
+  `GET …/run-status` (`getSimulationRunStatus`), and the document views
+  `GET /api/v2/biomodels/{bioModelId}/simulation-run-statuses` and `GET /api/v2/mathmodels/{mathModelId}/simulation-run-statuses`
+  (one entry per simulation the version links, including those that never ran). A caller who may not read gets 404,
+  the same answer as for an id that does not exist. The compute host and batch job id are filled only for the
+  simulation's owner and administrators. (#2326)
+- `/api/v2` job queries: `GET /api/v2/users/me/simulation-jobs` (`listMySimulationJobs`, tag `Simulations`) lists the
+  signed-in user's simulation jobs, and `GET /api/v2/admin/simulation-jobs` (`listSimulationJobs`, tag `Admin`) every
+  user's, for administrators. Both are newest first, paged with `limit` (default 100, at most 500) and an opaque
+  `cursor`, and filter by simulation, state, submit dates and `hasData`; the admin list also filters by user, site,
+  compute host and task id. Each item names the latest document version that links the simulation. (#2317)
+- `AccessPolicy` (vcell-server): one shared check, read from the database, of who may read a simulation's results, a
+  BioModel or a MathModel, and of who is an administrator. All `/api/v2` endpoints above use it. A simulation's
+  results are readable through any document version the caller can read that links it, or links a never-started
+  child of it with the same owner; the simulation's owner can always read them. Decisions are cached for 60 seconds.
+  (#2315)
+- Telemetry: every `/api/v0` request other than the RPC endpoint writes one `http request` log line, with the route
+  template and the same fields as vcell-rest. The desktop polls `/api/v0/events` every 3 seconds, so those polls are
+  written as one line per user, client, client version and status per window, with a count, the longest duration and
+  the total bytes. The window is `vcell.api.v0.events.logWindowSeconds` (default 300; 0 writes one line per poll).
+  (#2313)
+- python-restclient sends `VCell-Client: python-restclient` and `VCell-Client-Version` (its package version) on every
+  request. A client that wraps it, such as pyvcell, can set its own values. `tools/python-fix.sh` adds the hook again
+  after each regeneration. (#2313)
+
+### Changed
+- v1 `simulationStatus`, `stopSimulation` and export, and field data copied from a simulation, follow a never-started
+  child simulation to its parent, as the desktop does. A child is a simulation whose `parentSimRef` names a parent with
+  the same owner, and which has no runs or run requests of its own; it shows the parent's runs and reads the
+  parent's results, and a stop of it stops the parent's latest run. A cross-owner parent is not followed. Once a
+  child has been started it uses its own key. (#2328)
+- v1 `startSimulation` and v2 start always record the start on the named simulation's own key, never on its
+  parent's, so starting a child makes it independent, as the desktop does. (#2328)
+- v1 `startSimulation` and v2 start of a never-started child are refused with 409 `simulation-running` while the
+  parent's latest run is active or a start of the parent is pending, as they already were for the simulation's own
+  runs. A stop pending on the parent does not refuse. (#2330)
+- v1's per-scan administrator exemption uses the same administrator check as `/api/v2`. (#2316)
+- Database: the indexes the new code reads were recorded as applied to the shared database on 2026-12-01. Prod
+  already had equivalents of all but one, and only `SIMJOB_SUBMIT_ID` on `vc_simulationjob(submitDate, id)`, used by
+  the job queries, was created. The index declarations in `SQLCreateAllTables` and `init.sql` use prod's names. No
+  schema change ships in this release. (#2315, #2317, #2332)
+
+### Changed (build and CI)
+- Spectral: `run-requests` and `run-status` are nouns, not verbs, and the named action `…/runs/{runId}/stop` is
+  allowed. (#2316, #2326)
+- Docs: review rounds 4 and 5 of the API v2 migration (corrections, decisions and closing records) across the
+  migration plan, run-control design, style guide, manifest, RPC inventory and `database-design-patterns.md`,
+  including the decisions on `AccessPolicy` as its own step, run identity, cached VCML, immutable saved versions and
+  child simulations, and a repaired DDL runbook. (#2312, #2318, #2320, #2322, #2323, #2325, #2327, #2329, #2332)
+
+### Notes for API consumers
+- No `/api/v1/` schema changes in this build. v1 behaviour changes for child simulations: status, stop and export of a
+  never-started child follow its same-owner parent, starts stay on the simulation's own key, and a start is refused
+  with 409 `simulation-running` while the run its status shows is active or a start is pending (#2328, #2330). Only
+  the descriptions of the start's 409 changed in the spec.
+- New `/api/v2` endpoints: `startSimulationRun`, `stopSimulationRun`, `getSimulationRunRequest`, `getSimulationRun`,
+  `getSimulationRunStatus`, `listBioModelSimulationRunStatuses`, `listMathModelSimulationRunStatuses`,
+  `listMySimulationJobs` and `listSimulationJobs` (tag `Admin`). They are on dev but **not listed in
+  `GET /api/v2/capabilities`** until the run-control work is complete, so they may still change; clients should not
+  depend on them yet. The generated Java, Python and Angular clients include them.
+- The status reads (`getSimulationRun`, `getSimulationRunStatus` and the two document views) take an optional
+  sign-in: the spec declares `security: [{openId: []}, {}]`, so generated clients send a token when they have one.
+  An invalid token is still 401.
+- `SimulationRun`, `SimulationRunStatus` and `SimulationRunRequest` carry `dataSimulationId` (required), the
+  simulation that holds the runs and results. It equals `simulationId` unless the simulation is a never-started child
+  that shows its parent's runs. Read results with it.
+- New `FieldError` codes on `/api/v2` 400 answers: `invalid-id`, `invalid-value`, `out-of-range` and
+  `invalid-cursor`. `FieldError.field` can now also name a path or query parameter.
+
+## [8.3.6.02] - 2026-11-30
+
+**Highlights.** Fixes to the v1 start/stop path introduced in 8.3.6.01. A parameter scan whose jobs had drifted
+apart could no longer be started through v1; it now starts normally. When the scheduler rejects a start, v1
+`simulationStatus` now reports `FAILED` with the reason instead of showing the previous run's status, so a
+client polling for completion no longer takes an old `COMPLETED` as its own result. A simulation that has never
+run now reports `NEVER_RAN` instead of an empty body. Desktop users should see no change.
+
+### Fixed
+- Sched: a v1 start of a parameter scan is accepted when every job of the scan got a new task, judged job by
+  job. The scheduler numbers each job's tasks separately, so after one partial start the jobs of a scan could
+  sit at different run numbers, and every later v1 start of that scan was rejected. (#2309)
+- Sched: a start request cancelled by a v1 stop after the scheduler read it no longer creates a run: the request
+  is read again just before the start is carried out. (#2309)
+- Sched: a run found in the database is matched to its start by submit time compared in whole seconds, so a
+  complete run is not mistaken for a partial one. (#2309)
+- vcell-rest: v1 `simulationStatus` no longer shows the previous run's status after the scheduler rejects a
+  start; it reports `FAILED` with the reason. A start that lost a race to another start shows that running
+  run's status. (#2309)
+
+### Changed
+- vcell-rest: v1 `simulationStatus` for a simulation that has never run answers `NEVER_RAN` instead of an empty
+  body. (#2309)
+
+### Changed (build and CI)
+- vcell-rest's v1 tests now drive the scheduler's real request processor. (#2309)
+- Docs: review round 3 corrections across the API v2 migration plan, design, proposals, style guide (`Server`
+  tag), database rules (dev, stage and prod share one database) and `RELEASING.md`. (#2308)
+
+### Notes for API consumers
+- v1 `GET /api/v1/Simulation/{simID}/simulationStatus`:
+  - answers `FAILED`, with the scheduler's reason in `details`, when the newest start of the simulation was
+    rejected and no newer run exists;
+  - answers `NEVER_RAN` for a simulation that has never run, where it used to return an empty body.
+
+## [8.3.6.01] - 2026-11-30
+
+**Highlights.** v1 simulation start and stop are now asynchronous. `startSimulation` and `stopSimulation`
+record a request that the scheduler (sched) carries out on its next dispatch pass, and both return an empty
+list; until then `simulationStatus` reports `START_REQUESTED` or `STOP_REQUESTED`. A second start while one is
+running or pending is now 409, a parameter scan over the job limit is 409 instead of a `FAILED` status, and an
+unknown simulation is 404 instead of 500. A new public endpoint, `GET /api/v2/capabilities`, reports the
+server's version and the `/api/v2` features it serves, and `/api/v2` preference lengths are now counted in
+UTF-8 bytes. Sched's stop is more reliable: it no longer fails when a job finishes during the stop, a stopped
+job's solver is killed at the ZombieKiller's next pass, and a stop kills only its own site's batch jobs.
+Underneath are the Phase 5 foundations: the `vc_simrunrequest` request table, sched's request processor, and
+the run-control DTOs and mappers. Desktop users should see no change.
+
+### Added
+- `GET /api/v2/capabilities` (`getCapabilities`, tag `Server`, public): the server's VCell version, the API
+  areas it serves (`core`) and the feature groups it offers (`users.preferences`). (#2297)
+- `GET` and `PUT /api/v2/users/me/preferences`, the first `/api/v2` endpoints: read or replace the signed-in
+  user's preferences. Anonymous callers get 401; a login with no linked VCell account gets 403. Every
+  `/api/v2` error is an RFC 9457 `application/problem+json` body (`Problem`, with one `FieldError` per invalid
+  field). The desktop client reads and saves preferences through these endpoints and falls back to the legacy
+  RPC call against a server that does not serve them. (#2275)
+- Sched: a request processor (`RunRequestProcessor`) carries out the start and stop requests recorded in
+  `vc_simrunrequest` for its site, as the first step of each dispatch pass, at most 50 per pass. A start uses
+  sched's existing start code and is accepted only once a complete run exists; a stop does what an RPC stop
+  does. Each request ends `ACCEPTED`, or `REJECTED` with a reason (`not-found`, `simulation-running`,
+  `too-many-jobs`, `wrong-site`, `internal-error`). If the table cannot be read, sched logs it once an hour and
+  dispatches as usual. (#2303)
+- Database: the `vc_simrunrequest` table (start and stop requests; every foreign key cascades and is indexed)
+  and its database layer. Additive; the DDL has been applied to the shared database. (#2298, #2304)
+- vcell-rest: a scheduled job deletes decided (`ACCEPTED`/`REJECTED`) run requests older than
+  `vcell.simrunrequest.cleanup.retention` (default `24h`), every `vcell.simrunrequest.cleanup.every` (default
+  `1h`; `off` disables it). Pending requests are never deleted. (#2302)
+- Run-control and event DTOs in `vcell-api-dto` (simulation jobs, runs, statuses and run requests;
+  simulation-job, export-job and announcement events) and their mappers in `vcell-api-mapping`, with the problem
+  types `simulation-running`, `too-many-jobs`, `wrong-site` (409) and `cursor-expired` (410). No endpoint
+  serves them yet. (#2299)
+- New modules `vcell-api-dto` (the `/api/v2` wire records) and `vcell-api-mapping` (domain-to-DTO mappers),
+  with build rules on what each may depend on. (#2273)
+- Webapp: sends `VCell-Client: vcell-webapp` and `VCell-Client-Version` (the release the image was built for)
+  on every request to the VCell API. (#2274)
+
+### Changed
+- v1 `startSimulation` and `stopSimulation` record a request in `vc_simrunrequest` and return an empty
+  `StatusMessage[]`, instead of starting or stopping the jobs themselves; this site's sched carries the request
+  out within seconds. vcell-rest no longer writes simulation job rows, and its own copy of the simulation state
+  machine is removed. A stop cancels a pending start and records a stop of the simulation's latest run, whether
+  or not that run is still active; for a simulation that has never run it records nothing. Start and stop read
+  the simulation from the database, so a deleted simulation is 404. **vcell-rest from this build needs sched
+  from this build on every site that shares the database:** without sched's request processor, starts stay
+  `START_REQUESTED`. (#2302)
+- v1 `simulationStatus` returns `START_REQUESTED` or `STOP_REQUESTED` while a request for the simulation is
+  pending (the newest pending request decides which), and the stored status otherwise. It now also validates
+  its parameters: the simulation must be one of the given BioModel version's simulations, otherwise 404. (#2302)
+- v1 `startSimulation` refuses a non-admin's parameter scan with more jobs than `vcell.server.maxJobsPerScan`
+  with 409 `too-many-jobs`. vcell-rest now sets that property to 100, the value sched uses on every site.
+  (#2302)
+- `/api/v2` preferences: the length limits on keys (128) and values (4000) are counted in UTF-8 bytes as
+  stored, not in characters, so a key or value with non-ASCII characters that would not fit the database
+  column is refused with 400. (#2292)
+- Telemetry: the `rpc call` and `http request` log lines use Elastic Common Schema field names
+  (`event.action`, `event.outcome`, `event.duration` in nanoseconds, `http.request.id`,
+  `http.request.body.bytes`, `http.response.body.bytes`, `rpc.system`, `rpc.service`, `user.roles`,
+  `user_agent.name`, `user_agent.version`, and the new `user_agent.original`), replacing the names introduced
+  in 8.3.5.02. Absent values are omitted instead of logged as `none`, and caller-supplied values are cleaned and
+  length-capped. The desktop client now also identifies itself on error reports and export downloads. (#2264)
+
+### Removed
+- `VCellClientDevMain` and `VCellStandaloneModule`, the desktop launcher that connected directly to the
+  database. Developers run `VCellClientMain` against the dev site or a local stack (see README). (#2260)
+
+### Fixed
+- Sched: a simulation job that is `COMPLETED`, `STOPPED` or `FAILED` in the database takes no further status
+  updates. A v1 stop was overwritten when sched, holding an older cached copy of the job, applied the solver's
+  next progress report; sched now drops its cached copy instead. (#2283)
+- Sched: when a solver keeps reporting for a job that was stopped outside sched, sched sends the solver a stop
+  message (#2285), and the ZombieKiller kills a `STOPPED` job's batch job at its next pass instead of waiting
+  for the solver to go quiet. `COMPLETED` and `FAILED` jobs keep their 10-minute grace. (#2296)
+- Sched: a stop no longer fails, or skips the simulation's remaining jobs, when a job finishes during the stop;
+  a job that is no longer active is skipped. The batch-job kill runs even when recording the stop fails, and a
+  refused update of an already finished job is no longer logged as an error. (#2294)
+- Sched: a stop kills only its own site's batch jobs of the simulation. (#2295)
+- vcell-rest: v1 start and stop read job statuses from the database instead of a private cache, so a restart
+  soon after a run completed is no longer refused as "running already". (#2287; this code is replaced by #2302)
+
+### Security
+- Server: hardening of several database queries and of an internal administrative operation. Also in 8.1.9.03
+  (production). (#2271)
+
+### Changed (build and CI)
+- CI: a new `api-contract` job checks `tools/openapi.yaml` with Spectral (new style findings only; legacy
+  `/api/v1` findings are in a baseline) and oasdiff (no breaking change unless the PR has the
+  `api-breaking-change` label). (#2273)
+- CI and CodeQL: a branch or pull request is judged by everything it changes, not by its last push, so a
+  docs-only final push no longer skips the tests or the analysis. (#2263)
+- Build: Restlet 2.4.3 (used by `vcell-api`, `/api/v0`) is vendored in `lib/maven-repo`, because its only Maven
+  repository no longer resolves and cold builds failed. (#2261)
+- `tools/release/verify-deploy.sh` reports NOT VERIFIED when it cannot read the cluster, instead of passing on
+  an empty list. (#2270)
+- Fast tests: the twelve vcell-core classes that set `vcell.installDir` share a resource lock, so parallel runs
+  no longer clear it under each other. (#2276)
+- Tests: characterization tests of sched's job-status handling, ahead of the run-control work; no production
+  change. (#2281)
+- Docs: the `/api/v2` run-control design and its review gate (#2277, #2278, #2280); the sched job-status guard
+  and stop-robustness proposals (#2282, #2290); the run-request proposal (#2288); migration-plan decisions,
+  review rounds and corrections (#2265, #2272, #2289, #2291); the DDL rehearsal rule and the applied-DDL record
+  in `docs/database-design-patterns.md` (#2301, #2304).
+
+### Notes for API consumers
+- **v1 start and stop are asynchronous** (#2302). Both return an empty list. Poll `simulationStatus`, which
+  reads `START_REQUESTED` or `STOP_REQUESTED` until sched acts, usually within seconds; neither value is final.
+  New responses: start can return **404** (unknown or deleted simulation) and **409** (`simulation-running` when
+  a run is active or a start is already pending; `too-many-jobs` when a non-admin's scan is over the limit,
+  previously a 200 with a `FAILED` status). Stop and `simulationStatus` can return **404**; `simulationStatus`
+  answers 404 when the simulation is not one of the given BioModel's simulations. The schema is unchanged and
+  oasdiff reports no breaking change, but the behaviour change is a deliberate v1 break (the PR carries the
+  `api-breaking-change` label). pyvcell already polls the status and treats both pending values as not final.
+- New public endpoint `GET /api/v2/capabilities` (`getCapabilities`, tag `Server`): the server's VCell
+  version, the API areas it serves (`core`) and the feature groups it offers (`users.preferences`). Read it
+  once per session to decide whether to use `/api/v2`; both lists only grow, so ignore identifiers you do not
+  know. (#2297)
+- New: `GET` and `PUT /api/v2/users/me/preferences` (tag `Users & accounts`), signed-in users only. Errors are
+  RFC 9457 `application/problem+json`; branch on `type`. The key and value limits (128 and 4000) are UTF-8
+  bytes as stored, where a single quote is stored as 6 characters. (#2275, #2292)
+- The `Problem` schema's description lists the new problem types `simulation-running`, `too-many-jobs`,
+  `wrong-site` and `cursor-expired`. (#2299)
+- The generated Java client maps `/api/v2` schemas onto the `vcell-api-dto` records instead of generating its
+  own models; `UsersAccountsApi` returns `org.vcell.api.dto.users.Preferences`. (#2275)
+- Telemetry field names changed (see Changed); log queries written against the 8.3.5.02 names need updating.
+  (#2264)
+
+## [8.3.5.02] - 2026-11-28
+
+**Highlights.** Usage telemetry for planning the move from the legacy API to REST. The server logs one
+structured line per legacy RPC call and one per `/api/v1` request. The desktop client now names itself
+and its version on every API request, so that usage can be counted by client version. There are no
+changes users can see.
+
+### Added
+- Legacy RPC (`/api/v0/rpc`): one `rpc call` log line per call, with structured fields
+  `rpc.destination`, `rpc.method`, `rpc.outcome` (and `rpc.errorType`), `rpc.durationMs`,
+  `rpc.requestBytes`, `rpc.replyBytes`, `user.class` (anonymous / guest / user), `user.name`,
+  `client.name` and `client.version`. (#2254)
+- Desktop client: sends `VCell-Client` and `VCell-Client-Version` headers on every `/api/v0` and
+  `/api/v1` request. (#2254)
+- vcell-rest (`/api/v1`): one `http request` log line per request, with `http.request.method`,
+  `http.route` (the path template, e.g. `/api/v1/publications/{id}`), `http.response.status_code`,
+  `http.durationMs`, `http.response.bytes`, `user.class` (anonymous / user / admin), `user.id`,
+  `client.name`, `client.version` and `request.id`. The request id is taken from `X-Request-Id` when
+  that header is a safe token, otherwise generated, and is returned in the response's `X-Request-Id`
+  header. (#2255)
+
+### Changed
+- Docs: the REST API style guide for `/api/v2` (`docs/api-style-guide.md`), the inventory of v0 RPC
+  methods, and the v0 migration and time-series plans, with a Spectral ruleset and three client spikes
+  under `tools/`. (#2253)
+
+### Notes for API consumers
+No endpoint changes. Responses from `/api/v1` endpoints now carry an `X-Request-Id` header; send your own
+(8 to 128 characters from `[A-Za-z0-9._-]`) to correlate requests with server logs. Clients may
+identify themselves with the `VCell-Client` and `VCell-Client-Version` headers; both are optional.
+
+## [8.3.5.01] - 2026-11-27
+
+**Highlights.** A security update for the server's legacy RPC interface, plus two server fixes and two
+field-viewer improvements for FEniCSx results. The data service no longer stalls on every request when
+the archive storage stops responding. A service whose message broker is gone for good now restarts
+instead of carrying on with a dead consumer. The field viewer plots moving-mesh FEniCSx results with a
+few kilobytes per time point instead of whole rows, and evaluates membrane functions of the
+neighbouring compartments' values.
+
+### Security
+- The legacy RPC interface (`/api/v0/rpc`) invokes only the methods each service queue lists. See
+  advisory GHSA-x4wv-f67j-f8gg. Fixed in 8.3.5.01 and in 8.1.9.02 (production, released 2026-11-27).
+  (#2251)
+
+### Added
+- Field viewer: kymographs and probes of a **moving (ALE) FEniCSx mesh** are located on the data server,
+  which returns only the located cells' vertices and values: about 0.7 MB instead of 37 MB for a
+  151-row, 9-segment run. The desktop falls back to whole rows against an older data server.
+  `VtuGridParser` moves to vcell-core so both sides run the same code. (#2173)
+- Field viewer: FEniCSx **membrane functions of the adjacent volume variables** (`X_INSIDE`,
+  `X_OUTSIDE`, or a plain name held by one side), using the membrane-to-volume point maps written by
+  vcell-fenics 0.1.2 and newer. Results from older vcell-fenics are refused with a message to re-run.
+  (#2174)
+
+### Fixed
+- Data service: opening a simulation's results no longer checks the archive (secondary) storage when the
+  results are on primary storage. When an archive storage node stopped responding (2026-11-25/26), every
+  request that missed the cache, including the health check, waited on it, and all data-service threads
+  stalled until it recovered. Results that really are on archive storage still wait on it. (#2247)
+- Messaging: a service whose consumer session is lost (the broker went away and failover gave up)
+  escalates to the watchdog instead of quietly ending its consumer thread. submit, sched, data and db
+  exit so Kubernetes restarts them, rather than staying Ready with nothing consuming. (#2033, closes #2031)
+
+### Removed
+- Amplistor, the retired object store: the simulation-data fallback, `AmplistorUtils`, the
+  `vcell.amplistor.*` properties, and the database-backup uploads. The desktop client no longer sends
+  connection and startup error messages to the old Amplistor log namespace over plain HTTP.
+  `SimulationData.AmplistorHelper` is renamed `SimDataFileLocator`. (#2249)
+
+### Changed (build and CI)
+- CI: the `should-run` gate and CodeQL's language filter no longer skip the lane, or a language, on
+  large diffs. `printf | grep -q` under `pipefail` returned SIGPIPE's 141 and read as "no match". (#2250)
+
+### Notes for API consumers
+No `/api/v1` changes. The legacy RPC interface now refuses method names that no VCell client sends.
+A new data-server RPC, `getFenicsBundleLocatedSamples`, is used by the desktop field viewer. (#2173)
+
 ## [8.2.0.16] - 2026-10-07
 
 **Highlights.** The field viewer shows VCell functions of a FEniCSx simulation (expressions of its

@@ -230,6 +230,59 @@ public class BioModelApiTest {
         Assertions.assertEquals(new ArrayList<>(){{add("non-spatial ODE");}}, context.getSummary().getSimulationContextNames());
     }
 
+    /**
+     * Names from the saved VCML are bind parameters in the save path: a diagram name and an SBML name with quotes
+     * and SQL text are stored as given and come back from the relational tables (the cached VCML is removed first,
+     * so the reload reads the rows), and nothing else is affected.
+     */
+    @Test
+    public void testNamesWithQuotesRoundTripThroughTheTables() throws Exception {
+        final String diagramName = "x' || (SELECT 1 FROM dual) || '";
+        final String sbmlName = "O'Brien'); DELETE FROM vc_userinfo; --";
+        ServerDocumentManager serverDocumentManager = new ServerDocumentManager(databaseServer);
+        BioModel bioModel = TestEndpointUtils.getTestBioModel();
+        bioModel.setName("QuotedNames");
+        bioModel.getModel().getDiagrams()[0].setName(diagramName);
+        cbit.vcell.model.SpeciesContext speciesContext = bioModel.getModel().getSpeciesContexts()[0];
+        speciesContext.setSbmlName(sbmlName);
+        String expectedSbmlName = speciesContext.getSbmlName(); // the model's own normalization, stored as is
+        int usersBefore = countRows("vc_userinfo");
+
+        String savedVCML = serverDocumentManager.saveBioModel(new QueryHashtable(), TestEndpointUtils.administratorUser,
+                XmlHelper.bioModelToXML(bioModel), "QuotedNames", new String[]{});
+        KeyValue bioModelKey = XmlHelper.XMLToBioModel(new XMLSource(savedVCML)).getVersion().getVersionKey();
+
+        Object lock = new Object();
+        java.sql.Connection connection = agroalConnectionFactory.getConnection(lock);
+        try (java.sql.PreparedStatement ps = connection.prepareStatement("DELETE FROM vc_biomodelxml WHERE biomodelRef = ?")) {
+            ps.setLong(1, Long.parseLong(bioModelKey.toString()));
+            Assertions.assertEquals(1, ps.executeUpdate());
+        }
+        connection.commit();
+        agroalConnectionFactory.release(connection, lock);
+
+        String reloadedVCML = serverDocumentManager.getBioModelXML(new QueryHashtable(), TestEndpointUtils.administratorUser, bioModelKey, false);
+        BioModel reloaded = XmlHelper.XMLToBioModel(new XMLSource(reloadedVCML));
+        Assertions.assertTrue(java.util.Arrays.stream(reloaded.getModel().getDiagrams()).anyMatch(d -> diagramName.equals(d.getName())),
+                "the diagram name comes back from vc_diagram exactly as saved");
+        Assertions.assertEquals(expectedSbmlName,
+                reloaded.getModel().getSpeciesContext(speciesContext.getName()).getSbmlName(),
+                "the SBML name comes back from vc_modelsc exactly as saved");
+        Assertions.assertEquals(usersBefore, countRows("vc_userinfo"));
+    }
+
+    private int countRows(String table) throws SQLException {
+        Object lock = new Object();
+        java.sql.Connection connection = agroalConnectionFactory.getConnection(lock);
+        try (java.sql.Statement stmt = connection.createStatement();
+             java.sql.ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM " + table)) {
+            rs.next();
+            return rs.getInt(1);
+        } finally {
+            agroalConnectionFactory.release(connection, lock);
+        }
+    }
+
     @Test
     public void testBadXML() throws IOException, ApiException {
         BioModelResourceApi bioModelResourceApi = new BioModelResourceApi(aliceAPIClient);

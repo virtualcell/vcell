@@ -1056,10 +1056,10 @@ public class SimulationContextDbDriver extends DbDriver {
             KeyValue scKey = updatedModel.getSpeciesContext(speciesContextSpec.getSpeciesContext().getName()).getKey();
             KeyValue newSpeciesContextSpecKey = keyFactory.getNewKey(con);
             //
+            java.util.List<Object> bindValues = new java.util.ArrayList<>();
             sql = "INSERT INTO " + speciesContextSpecTable.getTableName() + " " + speciesContextSpecTable.getSQLColumnList() +
-                    " VALUES " + speciesContextSpecTable.getSQLValueList(newSpeciesContextSpecKey, simContextKey, speciesContextSpec, scKey);
-//lg.info(sql);
-            updateCleanSQL(con, sql);
+                    " VALUES " + speciesContextSpecTable.getSQLValueList(newSpeciesContextSpecKey, simContextKey, speciesContextSpec, scKey, bindValues);
+            updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_EXPECTED, bindValues.toArray());
         }
     }
 
@@ -1080,10 +1080,10 @@ public class SimulationContextDbDriver extends DbDriver {
             ElectricalStimulus stimulus = stimuli[i];
             KeyValue newStimuliKey = keyFactory.getNewKey(con);
             //
+            java.util.List<Object> bindValues = new java.util.ArrayList<>();
             String sql = "INSERT INTO " + stimulusTable.getTableName() + " " + stimulusTable.getSQLColumnList() +
-                    " VALUES " + stimulusTable.getSQLValueList(hash, newStimuliKey, simContextKey, stimulus);
-//lg.info(sql);
-            updateCleanSQL(con, sql);
+                    " VALUES " + stimulusTable.getSQLValueList(hash, newStimuliKey, simContextKey, stimulus, bindValues);
+            updateBoundSQL(con, sql, UpdateExpectation.ROW_UPDATE_IS_EXPECTED, bindValues.toArray());
         }
         //
         // store ground electrode

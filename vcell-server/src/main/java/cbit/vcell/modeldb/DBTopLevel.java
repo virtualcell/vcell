@@ -386,12 +386,40 @@ throws java.sql.SQLException, DataAccessException, DependencyException, Permissi
  * @exception java.sql.SQLException The exception description.
  * @exception cbit.sql.RecordChangedException The exception description.
  */
+/**
+ * Whether {@code user} may run test-suite operations other than {@code ModelGeometryOP} (which any user may run: it
+ * finds the geometry of a model application). The testing framework is offered only to the VCell test account; the
+ * administrators are those listed as such in the special-users table, never claims carried by the caller's User.
+ */
+static boolean mayRunTestSuiteOP(User user, TreeMap<SpecialUser.SPECIAL_CLAIM, TreeMap<User, String>> specialUsers) {
+	if (user == null) {
+		return false;
+	}
+	if (user.isTestAccount()) {
+		return true;
+	}
+	TreeMap<User, String> admins = specialUsers == null ? null : specialUsers.get(SpecialUser.SPECIAL_CLAIM.admins);
+	if (admins == null || user.getID() == null) {
+		return false;
+	}
+	for (User admin : admins.keySet()) {
+		if (user.getID().equals(admin.getID())) {
+			return true;
+		}
+	}
+	return false;
+}
+
 TestSuiteOPResults doTestSuiteOP(cbit.vcell.numericstest.TestSuiteOP tsop,User user,boolean bEnableRetry) 
 				throws DataAccessException, java.sql.SQLException, ObjectNotFoundException {
 
 	Object lock = new Object();
 	Connection con = conFactory.getConnection(lock);
 	try {
+		if (!(tsop instanceof cbit.vcell.numericstest.ModelGeometryOP)
+				&& !mayRunTestSuiteOP(user, DbDriver.getSpecialUsers(user, con, conFactory.getDatabaseSyntax()))) {
+			throw new PermissionException("Test suite operations are limited to the VCell test account and administrators.");
+		}
 		TestSuiteOPResults tsor  = DbDriver.testSuiteOP(tsop,con,user,conFactory.getKeyFactory());
 		con.commit();
 		return tsor;
@@ -2048,10 +2076,14 @@ KeyValue updateVersionable(User user, Simulation simulation, KeyValue updatedMat
 
 
 public BioModelRep[] getBioModelReps(User user, String conditions, OrderBy orderBy, int startRow, int numRows, boolean bEnableRetry) throws SQLException, DataAccessException {
+	return getBioModelReps(user, conditions, new Object[0], orderBy, startRow, numRows, bEnableRetry);
+}
+
+public BioModelRep[] getBioModelReps(User user, String conditions, Object[] conditionValues, OrderBy orderBy, int startRow, int numRows, boolean bEnableRetry) throws SQLException, DataAccessException {
 	Object lock = new Object();
 	Connection con = conFactory.getConnection(lock);
 	try {
-		BioModelRep[] biomodelreps = bioModelDB.getBioModelReps(con,user,conditions, orderBy, startRow, numRows);
+		BioModelRep[] biomodelreps = bioModelDB.getBioModelReps(con,user,conditions, conditionValues, orderBy, startRow, numRows);
 		return biomodelreps;
 	} catch (Throwable e) {
 		lg.error(e.getMessage(),e);
@@ -2062,7 +2094,7 @@ public BioModelRep[] getBioModelReps(User user, String conditions, OrderBy order
 		}
 		if (bEnableRetry && isBadConnection(con)) {
 			conFactory.failed(con,lock);
-			return getBioModelReps(user, conditions, orderBy, startRow, numRows, false);
+			return getBioModelReps(user, conditions, conditionValues, orderBy, startRow, numRows, false);
 		}else{
 			handle_DataAccessException_SQLException(e);
 			return null; // never gets here;
@@ -2072,12 +2104,21 @@ public BioModelRep[] getBioModelReps(User user, String conditions, OrderBy order
 	}
 }
 
-public void publishDirectly(KeyValue[] publishTheseBiomodels,KeyValue[] publishTheseMathmodels, User user, boolean bEnableRetry) throws SQLException, DataAccessException {
+public void publishDirectly(KeyValue publicationKey, KeyValue[] publishTheseBiomodels,KeyValue[] publishTheseMathmodels, User user, boolean bEnableRetry) throws SQLException, DataAccessException {
 	Object lock = new Object();
 	Connection con = conFactory.getConnection(lock);
 	try {
-		DbDriver.publishDirectly(con,publishTheseBiomodels,publishTheseMathmodels,user,conFactory.getDatabaseSyntax());
+		DbDriver.publishDirectly(con,publicationKey,publishTheseBiomodels,publishTheseMathmodels,user,conFactory.getDatabaseSyntax());
 		con.commit();
+	}catch (PublishRefusedException e) {
+		// an expected outcome (the precondition refused it), not a fault: roll back everything, no stack trace
+		lg.info("publish refused: " + e.getMessage());
+		try {
+			con.rollback();
+		}catch (Throwable rbe){
+			lg.error("exception during rollback of a refused publish", rbe);
+		}
+		throw e;
 	}catch (Throwable e) {
 		lg.error(e.getMessage(),e);
 		try {
@@ -2087,7 +2128,7 @@ public void publishDirectly(KeyValue[] publishTheseBiomodels,KeyValue[] publishT
 		}
 		if (bEnableRetry && isBadConnection(con)) {
 			conFactory.failed(con,lock);
-			publishDirectly(publishTheseBiomodels,publishTheseMathmodels,user, false);
+			publishDirectly(publicationKey,publishTheseBiomodels,publishTheseMathmodels,user, false);
 		}else{
 			handle_DataAccessException_SQLException(e);
 		}

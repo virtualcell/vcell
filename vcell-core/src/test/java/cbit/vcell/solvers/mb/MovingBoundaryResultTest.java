@@ -2,6 +2,7 @@
 package cbit.vcell.solvers.mb;
 
 import cbit.vcell.resource.PropertyLoader;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import cbit.vcell.solvers.mb.MovingBoundaryTypes.*;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Disabled;
@@ -13,6 +14,7 @@ import java.util.Arrays;
 
 @Disabled
 @Tag("Fast")
+@ResourceLock("vcellGlobalConfig") // sets vcell.installDir, which other Fast tests set and clear
 public class MovingBoundaryResultTest {
     private static String fname  = "nformat2.h5";
 	MovingBoundaryReader mbr;

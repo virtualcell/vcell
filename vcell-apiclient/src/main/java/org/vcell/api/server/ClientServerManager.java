@@ -23,18 +23,26 @@ import cbit.vcell.server.*;
 import cbit.vcell.simdata.VCDataManager;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.vcell.api.client.ClientTooOldWatch;
+import org.vcell.api.client.SignInWatch;
 import org.vcell.api.client.VCellApiClient;
+import org.vcell.api.dto.meta.VersionInfo;
+import org.vcell.api.mapping.meta.ClientVersions;
+import org.vcell.api.mapping.meta.VersionInfoMapper;
 import org.vcell.api.messaging.RemoteProxyVCellConnectionFactory;
+import org.vcell.api.messaging.SimulationControllerV2Facade;
 import org.vcell.api.utils.Auth0ConnectionUtils;
 import org.vcell.util.Compare;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.VCellThreadChecker;
 import org.vcell.util.document.User;
+import org.vcell.restclient.ApiException;
 import org.vcell.util.document.VCellSoftwareVersion;
-import org.vcell.util.document.VCellSoftwareVersion.VCellSite;
 
 import java.io.IOException;
 import java.net.URL;
+import java.time.Duration;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Insert the type's description here.
@@ -46,7 +54,11 @@ public class ClientServerManager implements ClientServerInterface {
 	private final VCellConnectionFactory vcellConnectionFactory;
 	public final Auth0ConnectionUtils auth0ConnectionUtils;
 
-	public boolean isVCellClientDevMain() {
+	/**
+	 * True when the connection runs the server classes in this process instead of going through the API
+	 * (admin tools such as MathGenerationDebugger). Such connections have no server to poll for events.
+	 */
+	public boolean isLocalConnection() {
 		return !(vcellConnectionFactory instanceof RemoteProxyVCellConnectionFactory);
 	}
 
@@ -73,7 +85,7 @@ public class ClientServerManager implements ClientServerInterface {
 				case INITIALIZING:
 				case CONNECTED:
 				case DISCONNECTED: {
-					if (userName == null) throw new RuntimeException("userName should be non-null unless NOT_CONNECTED");
+					// null: connected without signing in (docs/api-v2-anonymous-access-design.md §4.1)
 					setUserName(userName);
 					setApihost(apihost);
 					setApiport(apiport);
@@ -209,7 +221,11 @@ public class ClientServerManager implements ClientServerInterface {
 	/** The property fired as the client's and server's versions stop or start matching; its value is a {@link VersionMismatch}, or null. */
 	public static final String PROPERTY_VERSION_MISMATCH = "versionMismatch";
 
-	/** The client's and server's VCell versions, when they differ in MAJOR, MINOR or PATCH. */
+	/**
+	 * This desktop's VCell version and the current one its site offers ({@code currentClientVersion} of
+	 * {@code GET /api/v2/version}, by default the server's version), when this desktop's release (MAJOR, MINOR, PATCH)
+	 * is older: the non-blocking "newer version available" notice.
+	 */
 	public record VersionMismatch(VCellSoftwareVersion client, VCellSoftwareVersion server) {}
 
 	private VersionMismatch versionMismatch = null;
@@ -228,13 +244,165 @@ public ClientServerManager(VCellConnectionFactory vcellConnectionFactory, Client
 	this.clientServerInfo = clientServerInfo;
 	this.defaultInteractiveContextProvider = defaultInteractiveContextProvider;
 	this.auth0ConnectionUtils = auth0ConnectionUtils;
+	if (vcellConnectionFactory instanceof RemoteProxyVCellConnectionFactory remote) {
+		// a signed-in session whose /api/v2 calls are refused (a refused token refresh, or a 401 that a forced token
+		// refresh does not cure) has lost its sign-in:
+		// the user is told once, on a thread of its own (the failing call may be the status poll, or a dialog's task),
+		// for the connection it was lost on
+		watchSignIn(remote.getVCellApiClient().getSignInWatch(), () -> {
+			long generation = connectionGeneration.get();
+			Thread t = new Thread(() -> signInLost(defaultInteractiveContextProvider == null ? null
+					: defaultInteractiveContextProvider.getInteractiveContext(), generation), "vcell-sign-in-lost");
+			t.setDaemon(true);
+			t.start();
+		});
+		// a 426 client-too-old mid-session (the site raised its minimum client version): disconnect and ask the user,
+		// once, to update; on a thread of its own, for the connection it happened on, like a lost sign-in
+		watchClientTooOld(remote.getVCellApiClient().getClientTooOldWatch(), () -> {
+			long generation = connectionGeneration.get();
+			Thread t = new Thread(() -> clientTooOld(defaultInteractiveContextProvider == null ? null
+					: defaultInteractiveContextProvider.getInteractiveContext(), generation), "vcell-client-too-old");
+			t.setDaemon(true);
+			t.start();
+		});
+	}
+}
+
+/** The watch on the session's sign-in (null for a local connection). */
+private SignInWatch signInWatch = null;
+
+/**
+ * Serializes the connection's changes: a connect or reconnect ({@link #changeConnection}, with the polling it starts)
+ * and a lost sign-in's disconnect ({@link #signInLost}), which runs on a thread of its own. Never taken on the EDT,
+ * and never held while a lost sign-in's dialog is up.
+ */
+private final Object connectionChangeLock = new Object();
+
+/** Counts the connections made and dropped: a sign-in lost on one connection never disconnects a later one. */
+private final AtomicLong connectionGeneration = new AtomicLong();
+
+/** Tests: the current connection's count. */
+long connectionGeneration() {
+	return connectionGeneration.get();
+}
+
+/** Listens to this watch (production: the API client's; tests: their own). */
+void watchSignIn(SignInWatch watch, Runnable onLost) {
+	this.signInWatch = watch;
+	watch.setListener(onLost);
+}
+
+/**
+ * The session connected (a login, or Server > Reconnect, which connects without signing in again): a lost sign-in is
+ * reported again from now on, once.
+ */
+/**
+ * Before a connect or reconnect: what the session's client without credentials marked sign-in-only is asked again.
+ * The connect path's own reads (the model lists) would otherwise be refused locally on every attempt, and the session
+ * could never reconnect.
+ */
+private void clearSignInOnlyMarks() {
+	if (vcellConnectionFactory instanceof RemoteProxyVCellConnectionFactory remote) {
+		remote.getVCellApiClient().clearSignInOnlyOperations();
+	}
+}
+
+void connected() {
+	SignInWatch watch = signInWatch;
+	if (watch != null) {
+		watch.signedIn();
+	}
+	// not signed in: what an earlier connection found sign-in-only is asked again (an outage's 401s do not outlive it)
+	if (vcellConnectionFactory instanceof RemoteProxyVCellConnectionFactory remote) {
+		remote.getVCellApiClient().clearSignInOnlyOperations();
+	}
+	ClientTooOldWatch tooOld = clientTooOldWatch;
+	if (tooOld != null) {
+		tooOld.rearm();
+	}
+}
+
+/** The watch on the server refusing this desktop as too old mid-session (null for a local connection). */
+private ClientTooOldWatch clientTooOldWatch = null;
+
+/** Listens to this watch (production: the API client's; tests: their own). */
+void watchClientTooOld(ClientTooOldWatch watch, Runnable onTooOld) {
+	this.clientTooOldWatch = watch;
+	watch.setListener(onTooOld);
+}
+
+/**
+ * The server answered {@code 426 client-too-old} mid-session: the site's minimum client version was raised above this
+ * desktop's (migration plan D-16, decision C). As for a lost sign-in ({@link #signInLost}), serialized with
+ * {@link #changeConnection} and only for the connection {@code generation} it happened on: polling stops, the
+ * connection is dropped without automatic reconnects, and the user gets the blocking must-update dialog, once (the
+ * watch reports once per connection). Offline work goes on; a later connect is refused by the check at connect.
+ */
+void clientTooOld(InteractiveClientServerContext requester, long generation) {
+	synchronized (connectionChangeLock) {
+		if (generation != connectionGeneration.get()) {
+			lg.info("a 426 client-too-old came on a connection that has since been replaced or dropped; nothing to do");
+			return;
+		}
+		lg.warn("the server refused this VCell version as too old; disconnecting and asking the user to update");
+		getAsynchMessageManager().stopPolling();
+		cleanup();
+	}
+	// outside the lock: the download URL may need the server, and the dialog waits for the user
+	if (requester != null) {
+		requester.showMustUpdateDialog(ClientVersionCheck.MUST_UPDATE_MESSAGE, downloadUrl(readVersionInfoOrNull()));
+	}
+}
+
+/** What the user is told when the session's sign-in is lost ({@link #signInLost}). */
+public static final String SIGN_IN_LOST_MESSAGE = "Your VCell sign-in has expired or was refused by the server, so VCell "
+		+ "can no longer read or change your simulations and models.\n\nVCell has disconnected. Log in again "
+		+ "(Log In / Sign Up on the welcome window) to continue. Open documents stay open; save them after you log in.";
+
+/**
+ * The signed-in session lost its sign-in on /api/v2 (a refused token refresh, or a 401 that one forced refresh does not cure;
+ * {@link org.vcell.api.client.SignInWatch}), while the v0 heartbeat may still succeed on its own token. The session
+ * is not kept "connected" with every v2 feature failing: polling stops, the connection is dropped without automatic
+ * reconnects (which would reuse the lost sign-in), and the user is asked, once, to log in again. The watch reports
+ * once per sign-in, so this neither loops nor repeats.
+ */
+void signInLost(InteractiveClientServerContext requester) {
+	signInLost(requester, connectionGeneration.get());
+}
+
+/**
+ * As {@link #signInLost(InteractiveClientServerContext)}, for the connection {@code generation} counted: serialized
+ * with {@link #changeConnection}, so a connect in progress is not undone half-way, and a sign-in lost on a connection
+ * that has since been replaced (a new login) or dropped changes nothing.
+ */
+void signInLost(InteractiveClientServerContext requester, long generation) {
+	synchronized (connectionChangeLock) {
+		if (generation != connectionGeneration.get()) {
+			lg.info("a sign-in was lost on a connection that has since been replaced or dropped; nothing to do");
+			return;
+		}
+		lg.warn("the session's sign-in was lost; disconnecting and asking the user to log in again");
+		getAsynchMessageManager().stopPolling();
+		cleanup();
+	}
+	// outside the lock: the dialog waits for the user
+	if (requester != null) {
+		requester.showWarningDialog(SIGN_IN_LOST_MESSAGE);
+	}
 }
 
 /**
  * Insert the method's description here.
  * Creation date: (5/12/2004 4:48:13 PM)
  */
-private void changeConnection(InteractiveClientServerContext requester, VCellConnection newVCellConnection) {
+void changeConnection(InteractiveClientServerContext requester, VCellConnection newVCellConnection) {
+	synchronized (connectionChangeLock) {
+		connectionGeneration.incrementAndGet();
+		changeConnectionSerialized(requester, newVCellConnection);
+	}
+}
+
+private void changeConnectionSerialized(InteractiveClientServerContext requester, VCellConnection newVCellConnection) {
 	VCellThreadChecker.checkRemoteInvocation();
 
 	VCellConnection lastVCellConnection = getVcellConnection();
@@ -246,12 +414,14 @@ private void changeConnection(InteractiveClientServerContext requester, VCellCon
 			// preload the document manager cache
 			((ClientDocumentManager)getDocumentManager()).initAllDatabaseInfos();
 
-			// load user preferences
-			getUserPreferences().resetFromSaved(getDocumentManager().getPreferences());
+			// load user preferences: they never gate the connection (a failure keeps the defaults)
+			loadPreferences(requester);
 
 			setConnectionStatus(new ClientConnectionStatus(getClientServerInfo().getUsername(), getClientServerInfo().getApihost(), getClientServerInfo().getApiport(), ConnectionStatus.CONNECTED));
-		} catch (DataAccessException exc) {
-			// unlikely, since we just connected, but it looks like we did loose the connection...
+			connected();
+		} catch (DataAccessException | SignInRequiredException exc) {
+			// unlikely, since we just connected, but it looks like we did loose the connection... (or, not signed in, a
+			// read of the connect path was refused for want of a sign-in: a failed connect, not an error escaping it)
 			lastVCellConnection = getVcellConnection();
 			setVcellConnection(null);
 			setConnectionStatus(new ClientConnectionStatus(getClientServerInfo().getUsername(), getClientServerInfo().getApihost(), getClientServerInfo().getApiport(), ConnectionStatus.DISCONNECTED));
@@ -265,12 +435,44 @@ private void changeConnection(InteractiveClientServerContext requester, VCellCon
 	}
 }
 
+/** What the user is told, without blocking the login, when the saved preferences could not be read ({@link #loadPreferences}). */
+public static final String PREFERENCES_NOT_LOADED_MESSAGE = "VCell could not read your saved preferences, so the "
+		+ "defaults are used for this session. You are logged in, and everything else works as usual.";
+
+/**
+ * Reads the user's saved preferences (a guest's are local; #2387 AA-10). A failure to read them (a v2 preferences
+ * 5xx or 4xx, or an answer that cannot be read) does not gate the connection: it is logged, the defaults are kept,
+ * the session stays connected, and the user is told on a thread of its own, so the login does not wait on the notice.
+ * A later change of a preference never saves the defaults over the saved preferences
+ * ({@link UserPreferences#resetToDefaultsAfterFailedLoad}).
+ */
+void loadPreferences(InteractiveClientServerContext requester) {
+	try {
+		getUserPreferences().resetFromSaved(getDocumentManager().getPreferences());
+	} catch (DataAccessException | RuntimeException e) {
+		lg.warn("could not read the user's saved preferences; using the defaults for this session", e);
+		// a later change is saved only merged onto the saved preferences, once they can be read: never the defaults
+		getUserPreferences().resetToDefaultsAfterFailedLoad(message -> showNotice(requester, message));
+		showNotice(requester, PREFERENCES_NOT_LOADED_MESSAGE);
+	}
+}
+
+/** Shows {@code message} on a thread of its own, so the caller does not wait for the user. */
+private static void showNotice(InteractiveClientServerContext requester, String message) {
+	if (requester != null) {
+		Thread t = new Thread(() -> requester.showWarningDialog(message), "vcell-preferences-notice");
+		t.setDaemon(true);
+		t.start();
+	}
+}
+
 /**
  * Insert the method's description here.
  * Creation date: (5/25/2004 2:03:47 AM)
  * @return int
  */
 public void cleanup() {
+	connectionGeneration.incrementAndGet();
 	// logged out: no reconnecting, which would log the user back in
 	if (reconnector != null) reconnector.stop();
 	setVcellConnection(null);
@@ -296,55 +498,181 @@ private enum VersionCheck {
 	AFTER_SERVER_CHANGED
 }
 
-private void checkClientServerSoftwareVersion(InteractiveClientServerContext requester, ClientServerInfo clientServerInfo, VersionCheck when) {
-	String clientSoftwareVersion = System.getProperty(PropertyLoader.vcellSoftwareVersion);
+/** Reads {@code GET /api/v2/version} (production: the API client; tests: their own). */
+@FunctionalInterface
+interface VersionSource {
+	VersionInfo read() throws Exception;
+}
+
+/** How long the version check waits for {@code GET /api/v2/version}. */
+static final Duration VERSION_TIMEOUT = Duration.ofSeconds(20);
+
+/** Tests: the version source, and this desktop's version (null: the {@code vcell.softwareVersion} property). */
+private volatile VersionSource versionSource = null;
+private volatile String clientVersionForTests = null;
+
+/** The last answer of {@code GET /api/v2/version}, for the download URL of a mid-session 426. */
+private volatile VersionInfo lastVersionInfo = null;
+
+/** Tests: read the server's version from {@code source}, as a desktop of version {@code clientVersion}. */
+void setVersionCheck(String clientVersion, VersionSource source) {
+	this.clientVersionForTests = clientVersion;
+	this.versionSource = source;
+}
+
+/** Why a connect was refused by the version check (null: not refused). */
+enum VersionRefusal { MUST_UPDATE, SERVER_TOO_OLD }
+
+private String clientSoftwareVersion() {
+	String v = clientVersionForTests;
+	return v != null ? v : System.getProperty(PropertyLoader.vcellSoftwareVersion);
+}
+
+/** The version source of this session, or null for a connection with no API client (a local connection). */
+private VersionSource versionSource() {
+	VersionSource source = versionSource;
+	if (source == null && vcellConnectionFactory instanceof RemoteProxyVCellConnectionFactory remote) {
+		source = () -> remote.getVCellApiClient().getVersionInfo(VERSION_TIMEOUT);
+	}
+	return source;
+}
+
+/** {@code GET /api/v2/version}, or null if it could not be read (logged). */
+private VersionInfo readVersionInfoOrNull() {
+	VersionSource source = versionSource();
+	if (source != null) {
+		try {
+			VersionInfo info = source.read();
+			lastVersionInfo = info;
+			return info;
+		} catch (Exception e) {
+			lg.warn("could not read the server's version (GET /api/v2/version): " + e.getMessage());
+		}
+	}
+	return lastVersionInfo;
+}
+
+/** Where to download the current desktop: the server's answer, or vcell.org. */
+static String downloadUrl(VersionInfo info) {
+	return info != null && info.downloadUrl() != null && !info.downloadUrl().isBlank()
+			? info.downloadUrl() : VersionInfoMapper.DEFAULT_DOWNLOAD_URL;
+}
+
+/**
+ * The version check at connect (migration plan D-16, decision C; decision B), from {@code GET /api/v2/version}; a
+ * master-line desktop no longer reads {@code /api/v0/swversion}. Returns why the connect is refused, or null to
+ * connect:
+ * <ul>
+ *   <li>below the site's minimum client version: {@link VersionRefusal#MUST_UPDATE};</li>
+ *   <li>a server of an older release (MAJOR.MINOR.PATCH) than this desktop, or a server without the endpoint
+ *       ({@code 404}: it predates it, so it is older): {@link VersionRefusal#SERVER_TOO_OLD};</li>
+ *   <li>a release below the current one: connect, with the non-blocking notice ({@link #PROPERTY_VERSION_MISMATCH});
+ *       a warning dialog only for a server updated underneath a running client, as before;</li>
+ *   <li>the endpoint failing otherwise ({@code 5xx}, the network, an unreadable answer): connect, as the
+ *       {@code /swversion} check did; the failure is logged.</li>
+ * </ul>
+ * Developer builds and local connections are not checked. The refusal's dialog is the caller's
+ * ({@link #showVersionRefusal}), after it has dropped the connection.
+ */
+private VersionRefusal checkClientServerSoftwareVersion(InteractiveClientServerContext requester, ClientServerInfo clientServerInfo, VersionCheck when) {
+	String clientSoftwareVersion = clientSoftwareVersion();
 	if (clientSoftwareVersion != null &&  clientSoftwareVersion.toLowerCase().contains("devel") ) {
+		return null;
+	}
+	if (clientServerInfo.getServerType() != ServerType.SERVER_REMOTE) {
+		return null;
+	}
+	VersionSource source = versionSource();
+	if (source == null) {
+		return null;
+	}
+	VersionInfo info;
+	try {
+		info = source.read();
+	} catch (ApiException e) {
+		if (e.getCode() == 404) {
+			lg.warn("the server has no GET /api/v2/version: it is older than this VCell (" + clientSoftwareVersion + ")");
+			return VersionRefusal.SERVER_TOO_OLD;
+		}
+		lg.warn("could not read the server's version (GET /api/v2/version, HTTP " + e.getCode() + "); connecting without the version check", e);
+		return null;
+	} catch (Exception e) {
+		lg.warn("could not read the server's version (GET /api/v2/version); connecting without the version check", e);
+		return null;
+	}
+	lastVersionInfo = info;
+	switch (ClientVersionCheck.evaluate(clientSoftwareVersion, info)) {
+		case MUST_UPDATE -> {
+			lg.warn("this VCell (" + clientSoftwareVersion + ") is below the site's minimum client version ("
+					+ info.minimumClientVersion() + "): not connecting");
+			return VersionRefusal.MUST_UPDATE;
+		}
+		case SERVER_TOO_OLD -> {
+			lg.warn("the server (" + info.serverVersion() + ") is older than this VCell (" + clientSoftwareVersion + "): not connecting");
+			return VersionRefusal.SERVER_TOO_OLD;
+		}
+		case UPDATE_AVAILABLE -> {
+			String current = info.currentClientVersion() != null ? info.currentClientVersion() : info.serverVersion();
+			VCellSoftwareVersion clientVersion = VCellSoftwareVersion.fromString(clientSoftwareVersion);
+			VCellSoftwareVersion currentVersion = VCellSoftwareVersion.fromString(ClientVersions.softwareVersionString(current));
+			VersionMismatch previous = this.versionMismatch;
+			setVersionMismatch(new VersionMismatch(clientVersion, currentVersion));
+			//
+			// The welcome window shows the notice (see PROPERTY_VERSION_MISMATCH) rather than a dialog at every login
+			// and reconnect. A dialog is kept for a server updated underneath a running client, which may have unsaved
+			// work: only when the current version is new since the last check, not at each automatic reconnect. It is
+			// shown on a thread of its own, so the reconnect does not wait for the user.
+			//
+			boolean changed = previous == null
+					|| !String.valueOf(previous.server().getSoftwareVersionString()).equals(currentVersion.getSoftwareVersionString());
+			if (when == VersionCheck.AFTER_SERVER_CHANGED && changed) {
+				showNotice(requester, "The VCell server was updated while you were working, and a newer VCell ("
+						+ currentVersion.getDescription() + ") is available.\n\n"
+						+ "Please save your work, then restart VCell to install it.");
+			}
+			return null;
+		}
+		default -> {
+			setVersionMismatch(null);
+			return null;
+		}
+	}
+}
+
+/** The blocking dialog of a refused connect. */
+private void showVersionRefusal(InteractiveClientServerContext requester, VersionRefusal refusal) {
+	if (requester == null) {
 		return;
 	}
-	if (clientServerInfo.getServerType() == ServerType.SERVER_REMOTE) {
-		String apihost = clientServerInfo.getApihost();
-		Integer apiport = clientServerInfo.getApiport();
-		String pathPrefixV0 = clientServerInfo.getPathPrefix_v0();
-		String serverSoftwareVersion = RemoteProxyVCellConnectionFactory.getVCellSoftwareVersion(apihost,apiport,pathPrefixV0);
-		if (serverSoftwareVersion != null && !serverSoftwareVersion.equals(clientSoftwareVersion)) {
-			VCellSoftwareVersion clientVersion = VCellSoftwareVersion.fromString(clientSoftwareVersion);
-			VCellSoftwareVersion serverVersion = VCellSoftwareVersion.fromString(serverSoftwareVersion);
-			if (clientVersion.getSite()==VCellSite.beta) {
-				requester.showWarningDialog("VCell Public Beta program has been discontinued - please use our Release VCell version\n\n"
-					+ "We have adopted a Release Early, Release Often software development approach\n\n"
-					+ "\nPlease exit VCell and download the latest client from VCell Software page (http://vcell.org).");
-			}
-			//
-			// MAJOR, MINOR and PATCH all matter. A VCell PATCH release can carry a breaking
-			// API change, so a client and server differing in any of the three are not known
-			// to be compatible. Only BUILD is ignored. This is what the check has always
-			// meant to do; it could not, because getPatchVersion() returned MINOR (#2011).
-			//
-			if (clientVersion.getMajorVersion()!=serverVersion.getMajorVersion() ||
-				clientVersion.getMinorVersion()!=serverVersion.getMinorVersion() ||
-				clientVersion.getPatchVersion()!=serverVersion.getPatchVersion()) {
-				VersionMismatch previous = this.versionMismatch;
-				setVersionMismatch(new VersionMismatch(clientVersion, serverVersion));
-				//
-				// The welcome window shows the mismatch (see PROPERTY_VERSION_MISMATCH) rather than a dialog at
-				// every login and reconnect. A dialog is kept for a server updated underneath a running client,
-				// which may have unsaved work: only when the server's version is new since the last check, not at
-				// each automatic reconnect to the same mismatched server.
-				//
-				boolean serverChanged = previous == null
-						|| !previous.server().getSoftwareVersionString().equals(serverVersion.getSoftwareVersionString());
-				if (when == VersionCheck.AFTER_SERVER_CHANGED && serverChanged) {
-					requester.showWarningDialog("The VCell server was updated while you were working:\n"
-						+ "client VCell version : " + clientSoftwareVersion + "\n"
-						+ "server VCell version : " + serverSoftwareVersion + "\n"
-						+ "\nThis client no longer matches the server."
-						+ "\nPlease save your work, then exit and restart VCell to install the matching version.");
-				}
-				return;
-			}
-		}
-		setVersionMismatch(null);
+	switch (refusal) {
+		case MUST_UPDATE -> requester.showMustUpdateDialog(ClientVersionCheck.MUST_UPDATE_MESSAGE, downloadUrl(lastVersionInfo));
+		case SERVER_TOO_OLD -> requester.showErrorDialog(ClientVersionCheck.SERVER_TOO_OLD_MESSAGE);
 	}
+}
+
+/**
+ * A connect refused by the version check: whatever connection there was is dropped (no polling, no automatic
+ * reconnects), so the desktop works offline, and the user gets the blocking dialog.
+ */
+private void refuseConnection(InteractiveClientServerContext requester, VersionRefusal refusal) {
+	synchronized (connectionChangeLock) {
+		cleanup();
+	}
+	showVersionRefusal(requester, refusal);
+}
+
+/**
+ * As {@link #refuseConnection}, for an automatic reconnect: that runs on the {@link Reconnector}'s task thread, which
+ * {@link #cleanup()} interrupts when it stops the reconnector ({@code cancel(true)}), so the blocking dialog is shown
+ * on a thread of its own, as {@link #showNotice} does.
+ */
+private void refuseReconnection(InteractiveClientServerContext requester, VersionRefusal refusal) {
+	synchronized (connectionChangeLock) {
+		cleanup();
+	}
+	Thread t = new Thread(() -> showVersionRefusal(requester, refusal), "vcell-version-refusal");
+	t.setDaemon(true);
+	t.start();
 }
 
 /** The client's and server's versions, if the last check found them not matching; otherwise null. */
@@ -374,9 +702,32 @@ public void connectNewServer(InteractiveClientServerContext requester, ClientSer
  * Creation date: (5/17/2004 6:26:14 PM)
  */
 public void connect(InteractiveClientServerContext requester) {
+	connect(requester, true);
+}
+
+/**
+ * Connects ({@link #connect(InteractiveClientServerContext)}). Any automatic reconnect still in flight is made stale
+ * first (the connection generation moves on, so {@link #reconnect()} will not install what it was building: a
+ * sign-in is never followed by a connection built for the session before, with no user). If {@code stopReconnecting}
+ * (a sign-in, a login, a new server: anything but Server > Reconnect, which keeps the reconnector going until it
+ * succeeds), the reconnector is stopped once the new connection is installed; if this connect fails where a connection
+ * had been, the reconnector is started, so a failed sign-in is retried rather than left disconnected.
+ */
+private void connect(InteractiveClientServerContext requester, boolean stopReconnecting) {
+	synchronized (connectionChangeLock) {
+		// an automatic reconnect in flight is stale from now on: it cannot install over this connect
+		connectionGeneration.incrementAndGet();
+	}
+	// a sign-in in progress that was never committed (its dispatch cancelled, say) is dropped
+	abandonPendingSignIn();
+	clearSignInOnlyMarks();
 	asynchMessageManager.stopPolling();
 	reconnectStat = ReconnectStatus.NOT;
-	checkClientServerSoftwareVersion(requester,clientServerInfo,VersionCheck.ON_CONNECT);
+	VersionRefusal refusal = checkClientServerSoftwareVersion(requester,clientServerInfo,VersionCheck.ON_CONNECT);
+	if (refusal != null) {
+		refuseConnection(requester, refusal);
+		return;
+	}
 	//
 	// Tell the error reporter who is logged in. It was told once at startup, from the
 	// command line, where the user name is normally absent because people log in through
@@ -387,11 +738,28 @@ public void connect(InteractiveClientServerContext requester) {
 
 	// get new server connection
 	VCellConnection newVCellConnection = connectToServer(requester,true);
-	// update managers, status, etc.
-	changeConnection(requester, newVCellConnection);
-	if (fieldConnectionStatus.getStatus() == ConnectionStatus.CONNECTED) {
-		//start polling if haven't already
-		asynchMessageManager.startPolling();
+	// update managers, status, etc.; a lost sign-in waits until the polling is started, then stops it
+	synchronized (connectionChangeLock) {
+		changeConnection(requester, newVCellConnection);
+		if (fieldConnectionStatus.getStatus() == ConnectionStatus.CONNECTED) {
+			// connected: only now is the reconnector no longer needed (a sign-in, a login, a new server)
+			if (stopReconnecting && reconnector != null) {
+				reconnector.stop();
+			}
+			//start polling if haven't already
+			asynchMessageManager.startPolling();
+		} else if (stopReconnecting && fieldConnectionStatus.getStatus() == ConnectionStatus.DISCONNECTED) {
+			// the connect failed where a connection had been (a sign-in with v0 down, say): keep trying, as after any
+			// lost connection, rather than leave the session disconnected with nothing retrying
+			getReconnector().start();
+		}
+	}
+}
+
+/** Drops a browser sign-in that was begun but never committed ({@link org.vcell.api.client.VCellApiClient#abandonSignIn}). */
+private void abandonPendingSignIn() {
+	if (vcellConnectionFactory instanceof RemoteProxyVCellConnectionFactory remote) {
+		remote.getVCellApiClient().abandonSignIn();
 	}
 }
 
@@ -404,10 +772,14 @@ public void reconnect(InteractiveClientServerContext requester) {
 	try {
 		rc.start();
 		rc.notificationPause(true);
-		connect(requester);
-		if (fieldConnectionStatus.getStatus() == ConnectionStatus.CONNECTED) {
-			rc.stop( );
-			asynchMessageManager.startPolling();
+		connect(requester, false);
+		// the check and the start together: a lost sign-in either came first (not connected, no polling) or comes after
+		// (and stops the polling)
+		synchronized (connectionChangeLock) {
+			if (fieldConnectionStatus.getStatus() == ConnectionStatus.CONNECTED) {
+				rc.stop( );
+				asynchMessageManager.startPolling();
+			}
 		}
 	}
 	finally {
@@ -457,7 +829,8 @@ private VCellConnection connectToServer(InteractiveClientServerContext requester
 			String apihost = getClientServerInfo().getApihost();
 			Integer apiport = getClientServerInfo().getApiport();
 
-			String username = User.isGuest(getClientServerInfo().getUsername()) ? getClientServerInfo().getUsername() : auth0ConnectionUtils.getAuth0MappedUser();
+			// no user name: a session that is not signed in, which has no Auth0 mapping to ask for
+			String username = getClientServerInfo().getUsername() == null ? null : auth0ConnectionUtils.getAuth0MappedUser();
 			setConnectionStatus(new ClientConnectionStatus(username, apihost, apiport, ConnectionStatus.INITIALIZING));
 			newVCellConnection = vcellConnectionFactory.createVCellConnection(getClientServerInfo().getUserLoginInfo());
 			requester.clearConnectWarning();
@@ -471,14 +844,12 @@ private VCellConnection connectToServer(InteractiveClientServerContext requester
 	} catch (ConnectionException cexc) {
 		String msg = badConnectMessage(badConnStr) + "\n" + cexc.getMessage();
 		lg.error(cexc);
-		ErrorUtils.sendRemoteLogMessage(getClientServerInfo().getUserLoginInfo(),msg);
 		if (reconnectStat != ReconnectStatus.SUBSEQUENT) {
 			requester.showConnectWarning(msg);
 		}
 	} catch (Exception exc) {
 		lg.error(exc.getMessage(), exc);
 		String msg = "Exception: "+exc.getMessage() + "\n\n" + badConnectMessage(badConnStr);
-		ErrorUtils.sendRemoteLogMessage(getClientServerInfo().getUserLoginInfo(),msg);
 		requester.showErrorDialog(msg);
 	}
 
@@ -635,6 +1006,16 @@ protected java.beans.PropertyChangeSupport getPropertyChange() {
 }
 
 /**
+ * The /api/v2 run-control facade follows runs by polling until the desktop reads v2 events (run-control design
+ * §4.1, step 8a); the job manager caches what it reads and tells the windows.
+ */
+private void listenForPolledStatus(SimulationController controller) {
+	if (controller instanceof SimulationControllerV2Facade facade && getJobManager() instanceof ClientJobManager clientJobManager) {
+		facade.setPolledStatusListener(clientJobManager);
+	}
+}
+
+/**
  * Insert the method's description here.
  * Creation date: (5/13/2004 1:54:04 PM)
  * @return UserMetaDbServer
@@ -648,12 +1029,14 @@ public synchronized SimulationController getSimulationController() {
 	}else{
 		try {
 			simulationController = getVcellConnection().getSimulationController();
+			listenForPolledStatus(simulationController);
 			return simulationController;
 		} catch (RemoteProxyException rexc) {
 			lg.error(rexc);
 			try {
 				// one more time before we fail../
 				simulationController = getVcellConnection().getSimulationController();
+				listenForPolledStatus(simulationController);
 				return simulationController;
 			} catch (RemoteProxyException rexc2) {
 				throw new RuntimeException("RemoteProxyException: "+rexc2.getMessage(), rexc2);
@@ -674,7 +1057,8 @@ public synchronized User getUser() {
 	}else if (getVcellConnection()==null){
 		return null;
 	}else{
-		VCellThreadChecker.checkRemoteInvocation();
+		// the connection's own record, no call to a server: asked often (on the event thread too) while not signed in,
+		// when it is null
 		try {
 			user = getVcellConnection().getUserLoginInfo().getUser();
 			return user;
@@ -690,6 +1074,18 @@ public synchronized User getUser() {
  * Creation date: (5/13/2004 1:54:04 PM)
  * @return UserMetaDbServer
  */
+/**
+ * A VCell user is signed in to this session, with its credentials (docs/api-v2-anonymous-access-design.md §4.1):
+ * connected with a user. A session that is not signed in is connected with none (no token, no user), and offline
+ * has no connection. The one place the session's identity is decided; every login-only feature is gated on it,
+ * never on a name.
+ */
+@Override
+public boolean isSignedIn() {
+	return getUser() != null;
+}
+
+
 public synchronized UserMetaDbServer getUserMetaDbServer() throws DataAccessException {
 	VCellThreadChecker.checkRemoteInvocation();
 	if (userMetaDbServer!=null){
@@ -776,6 +1172,9 @@ void attemptReconnect( ) {
 void reconnect() {
 	Reconnector rc = getReconnector();
 	rc.notificationPause(true);
+	clearSignInOnlyMarks();
+	// a connect made meanwhile (a sign-in, a logout) moves the generation on: this attempt then installs nothing
+	long generation = connectionGeneration.get();
 	try {
 		switch (reconnectStat) {
 		case NOT:
@@ -789,18 +1188,36 @@ void reconnect() {
 		InteractiveClientServerContext requester = defaultInteractiveContextProvider.getInteractiveContext();
 		VCellConnection connection = connectToServer(requester,false);
 		if (connection != null) { //success
-			changeConnection(requester,connection);
-			rc.stop();
-			asynchMessageManager.startPolling();
 			//
-			// Only once the reconnect has succeeded -- a failed attempt says nothing about
-			// the server's version, and this check makes an HTTP call of its own that the
-			// retry loop should not repeat.
+			// Only once the server answers -- a failed attempt says nothing about the server's
+			// version, and this check makes an HTTP call of its own that the retry loop should
+			// not repeat. Before the new connection is used: a refused one is never started.
 			//
-			checkClientServerSoftwareVersion(requester,clientServerInfo,VersionCheck.AFTER_SERVER_CHANGED);
+			VersionRefusal refusal = checkClientServerSoftwareVersion(requester,clientServerInfo,VersionCheck.AFTER_SERVER_CHANGED);
+			if (refusal != null) {
+				refuseReconnection(requester, refusal);
+				return;
+			}
+			synchronized (connectionChangeLock) {
+				if (generation != connectionGeneration.get()) {
+					lg.info("an automatic reconnect finished after a newer connect or a logout; its connection is dropped");
+					return;
+				}
+				changeConnection(requester,connection);
+				if (fieldConnectionStatus.getStatus() == ConnectionStatus.CONNECTED) {
+					rc.stop();
+					asynchMessageManager.startPolling();
+				}
+				// otherwise the connection failed as it started (DISCONNECTED): the reconnector keeps trying
+			}
 			return;
 		}
-		setConnectionStatus(new ClientConnectionStatus(getClientServerInfo().getUsername(), getClientServerInfo().getApihost(), getClientServerInfo().getApiport(), ConnectionStatus.DISCONNECTED));
+		synchronized (connectionChangeLock) {
+			if (generation != connectionGeneration.get()) {
+				return; // a newer connect owns the status now
+			}
+			setConnectionStatus(new ClientConnectionStatus(getClientServerInfo().getUsername(), getClientServerInfo().getApihost(), getClientServerInfo().getApiport(), ConnectionStatus.DISCONNECTED));
+		}
 	} finally {
 		rc.notificationPause(false);
 	}
@@ -851,6 +1268,10 @@ private void setConnectionStatus(ClientConnectionStatus connectionStatus) {
  * @throws DataAccessException
  */
 private void setVcellConnection(VCellConnection newVcellConnection) {
+	if (newVcellConnection != vcellConnection && simulationController instanceof SimulationControllerV2Facade oldFacade) {
+		// the old connection's run-status poll stops with it (reconnect, logout, another user's login)
+		oldFacade.close();
+	}
 	vcellConnection = newVcellConnection;
 	user = null;
 	simulationController = null;

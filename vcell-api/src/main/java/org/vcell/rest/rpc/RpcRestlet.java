@@ -37,12 +37,19 @@ import java.util.List;
 import java.util.Objects;
 
 public final class RpcRestlet extends Restlet {
+	/** Client identification headers sent by the desktop (cbit.vcell.resource.ClientIdentification). */
+	static final String CLIENT_HEADER = "VCell-Client";
+	static final String CLIENT_VERSION_HEADER = "VCell-Client-Version";
 	private static Logger lg = LogManager.getLogger(RpcRestlet.class);
 	RestDatabaseService restDatabaseService;
-	private static final List<String> vcellguestAllowed;
+	static final List<String> vcellguestAllowed;
 	//MUST keep sycnhronized with org.vcell.api.messaging.RemoteProxyVCellConnectionFactory
+	// Every entry is a read. The guest account is read-only: no method that saves, deletes, shares, starts, stops or
+	// exports may be added here. This list is applied to every RPC method below, before the body is read.
 	static {
 		String[] temp =  new String[] {
+				// The current desktop reads this through REST GET /api/v1/vcInfoContainer and no longer lists it; it
+				// stays here (a read) for older desktops, whose guest model browsing still calls it over RPC.
 				"getVCInfoContainer",
 				"getBioModelXML",
 				"getMathModelXML",
@@ -117,6 +124,17 @@ public final class RpcRestlet extends Restlet {
 		return boundArgs;
 	}
 
+	/**
+	 * Why the call is refused before its body is read, or null if it may go on: a call must name its method, and the
+	 * guest account (read-only) may call only the methods of {@link #vcellguestAllowed}. Applied to every RPC method.
+	 */
+	static IllegalArgumentException refusal(String username, String method) {
+		if (method == null || (User.isGuest(username) && !vcellguestAllowed.contains(method))) {
+			return new IllegalArgumentException(User.createGuestErrorMessage(method));
+		}
+		return null;
+	}
+
 	@Override
 	public void handle(Request req, Response response) {
 		if (req.getMethod().equals(Method.GET)){
@@ -152,14 +170,20 @@ public final class RpcRestlet extends Restlet {
 		}else if (req.getMethod().equals(Method.POST)){
 			String destination = null;
 			String method = null;
+			RpcCallTelemetry telemetry = new RpcCallTelemetry();
 			try {
 				VCellApiApplication application = ((VCellApiApplication)getApplication());
 				User vcellUser = application.getVCellUser(req.getChallengeResponse(),AuthenticationPolicy.prohibitInvalidCredentials);
-				HttpRequest request = (HttpRequest)req;
+				// the headers and client info of the request itself (the HTTP connector's HttpRequest overrides both)
+				Request request = req;
 				String username = vcellUser.getName();
 				String userkey = vcellUser.getID().toString();
 				destination = request.getHeaders().getFirstValue("Destination");
 				method = request.getHeaders().getFirstValue("Method");
+				telemetry.destination(destination).method(method).user(username, User.isGuest(username))
+						.client(request.getHeaders().getFirstValue(CLIENT_HEADER, true),
+								request.getHeaders().getFirstValue(CLIENT_VERSION_HEADER, true),
+								request.getClientInfo() == null ? null : request.getClientInfo().getAgent());
 				String returnRequired = request.getHeaders().getFirstValue("ReturnRequired");
 				String timeoutMS = request.getHeaders().getFirstValue("TimeoutMS");
 				String compressed = request.getHeaders().getFirstValue("Compressed");
@@ -171,12 +195,28 @@ public final class RpcRestlet extends Restlet {
 				}
 				
 				// The Method header names the method that is invoked; authorize it before touching the body.
-				if (method == null || (User.isGuest(username) && !vcellguestAllowed.contains(method))) {
-					throw new IllegalArgumentException(User.createGuestErrorMessage(method));
+				IllegalArgumentException refused = refusal(username, method);
+				if (refused != null) {
+					telemetry.rejected(refused);
+					throw refused;
+				}
+
+				// A site may turn legacy desktops away with a message they show cleanly (LegacyClientRefusal).
+				String clientVersion = request.getHeaders().getFirstValue(CLIENT_VERSION_HEADER, true);
+				String legacyRefusal = LegacyClientRefusal.refusalFor(LegacyClientRefusal.configuredMessage(), method, clientVersion);
+				if (legacyRefusal != null) {
+					LegacyClientRefusal.logRefusal(username, clientVersion);
+					telemetry.refused(LegacyClientRefusal.TELEMETRY_ERROR_TYPE);
+					byte[] serializedException = DTOModelTransformerV0.toCompressedSerialized(LegacyClientRefusal.exceptionFor(legacyRefusal));
+					response.setStatus(Status.SERVER_ERROR_INTERNAL);
+					response.setEntity(new ByteArrayRepresentation(serializedException));
+					return;
 				}
 
 				req.bufferEntity();
-				Serializable rpcRequestBodyObject = CompressionUtils.fromCompressedSerialized(req.getEntity().getStream().readAllBytes(), RpcRestlet.RPC_BODY_FILTER);
+				byte[] rpcRequestBytes = req.getEntity().getStream().readAllBytes();
+				telemetry.requestBytes(rpcRequestBytes.length);
+				Serializable rpcRequestBodyObject = CompressionUtils.fromCompressedSerialized(rpcRequestBytes, RpcRestlet.RPC_BODY_FILTER);
 
 				if (!(rpcRequestBodyObject instanceof VCellApiRpcBody)) {
 					throw new RuntimeException("expecting post content of type VCellApiRpcBody");
@@ -234,9 +274,13 @@ public final class RpcRestlet extends Restlet {
 							queue, vcRpcRequest, rpcBody.returnedRequired, specialProperties, specialValues, new UserLoginInfo(username));
 				}
 				byte[] serializedResultObject = DTOModelTransformerV0.toCompressedSerialized(serializableResultObject);
+				telemetry.replyBytes(serializedResultObject.length).succeeded();
 				response.setStatus(Status.SUCCESS_OK, "rpc method="+method+" succeeded");
 				response.setEntity(new ByteArrayRepresentation(serializedResultObject));
 			} catch (Exception e) {
+				if (telemetry.isUnset()) {
+					telemetry.failed(e.getCause() != null ? e.getCause() : e);
+				}
 				lg.error("internal error invoking "+destination+":"+method+"(): "+e.getMessage(), e);
 				response.setStatus(Status.SERVER_ERROR_INTERNAL);
 				if(e.getCause() instanceof ServerRejectedSaveException) {//send back actual exception, client needs specific cause
@@ -250,6 +294,8 @@ public final class RpcRestlet extends Restlet {
 					}
 				}
 				response.setEntity("internal error invoking "+destination+":"+method+"(): "+e.getMessage(), MediaType.TEXT_PLAIN);
+			} finally {
+				telemetry.log();
 			}
 		}
 	}

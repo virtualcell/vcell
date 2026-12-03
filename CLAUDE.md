@@ -6,10 +6,20 @@ Computational cell biology simulation platform (since 1997). Java monorepo with 
 **License:** MIT
 **Main branch:** `master`
 
+**Active refactor:** the `/api/v0` → `/api/v2` REST migration, [docs/api-v0-to-v1-migration-plan.md](docs/api-v0-to-v1-migration-plan.md). Its documents are listed in [docs/api-v2-migration-manifest.md](docs/api-v2-migration-manifest.md). Review rounds follow the `refactor-review` skill (plan §5.2).
+
 ## Build & Test
 
 **Full instructions: [docs/BUILDING.md](docs/BUILDING.md).** Read it before debugging a
-build or test failure in a fresh checkout or worktree.
+build or test failure in a fresh checkout or worktree. Building or checking a **Docker image**
+(including the `vcell-rest`/`vcell-exporter` two-build trap) or dry-running the installers:
+the `build` skill, [.claude/skills/build/SKILL.md](.claude/skills/build/SKILL.md).
+
+**Cutting a release or deploying to a site** (alpha/dev, test/stage, rel/prod): the `deploy`
+skill, [.claude/skills/deploy/SKILL.md](.claude/skills/deploy/SKILL.md), which runs the gated
+scripts in [tools/release/](tools/release/). Version and CHANGELOG conventions:
+[docs/RELEASING.md](docs/RELEASING.md). "A release" is a PATCH bump, and the `CHANGELOG.md`
+section lands on master before the tag.
 
 Two steps, in this order — the Python packages **first**, then Maven:
 
@@ -178,7 +188,7 @@ GitHub Actions, split by concern:
 gh workflow run regression.yml --ref master
 ```
 
-Normal team merges go through the queue and gate on regression automatically — this manual step is only needed after an admin (queue-bypassing) merge.
+In practice (2026-11) every merge to `master` has been an admin merge, so the queue has not run (see [docs/api-v0-to-v1-migration-plan.md](docs/api-v0-to-v1-migration-plan.md) §5.1 for the release rules); run regression manually after each merge as above.
 
 ## Validation Checklist
 

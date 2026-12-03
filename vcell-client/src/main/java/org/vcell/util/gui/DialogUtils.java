@@ -743,7 +743,9 @@ public class DialogUtils {
      * (including sending an error report, where offered) are unchanged.
      */
     public static void showErrorDialog(final Component requester, final String message, final Throwable exception, final ErrorContext errorContext, final ErrorAction errorAction){
-        DialogUtils.showErrorDialog(requester, message, exception, errorContext, errorAction, false);
+        // an action refused for want of a sign-in offers to sign in (docs/api-v2-anonymous-access-design.md §4.3)
+        ErrorAction action = errorAction != null ? errorAction : cbit.vcell.client.SignInGate.signInActionFor(exception);
+        DialogUtils.showErrorDialog(requester, message, exception, errorContext, action, false);
     }
 
     /**
