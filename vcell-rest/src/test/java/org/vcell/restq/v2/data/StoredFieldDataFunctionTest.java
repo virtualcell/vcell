@@ -50,8 +50,11 @@ import org.vcell.api.dto.data.DatasetInfo;
 import org.vcell.api.dto.data.DatasetVariable;
 import org.vcell.api.dto.data.FieldValues;
 import org.vcell.api.dto.data.FieldValuesQuery;
+import org.vcell.api.dto.data.FunctionDefinition;
+import org.vcell.api.dto.data.VariableKind;
 import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.api.mapping.arrow.ArrowStream;
+import org.vcell.api.mapping.data.ClientFunctions;
 import org.vcell.api.mapping.data.FieldValuesMapper;
 import org.vcell.restq.TestEndpointUtils;
 import org.vcell.restq.TestEndpointUtils.TestOIDCUsers;
@@ -346,6 +349,203 @@ public class StoredFieldDataFunctionTest {
                     + reservations.peakBytes());
         }
         assertReservationsReleased();
+    }
+
+    // ------------------------------------------------------------------ a query's functions (decision A, 2026-12-03)
+
+    /** The desktop's output functions using {@value #FUNCTION}: directly, through another, and twice. */
+    static OutputContext clientContext(String factor) throws Exception {
+        return new OutputContext(new AnnotatedFunction[]{
+                FieldValuesQueryResourceTest.outputFunction("h", FUNCTION + " * " + factor, null, VariableKind.VOLUME),
+                FieldValuesQueryResourceTest.outputFunction("k", "h + " + VARIABLE, null, VariableKind.VOLUME),
+                FieldValuesQueryResourceTest.outputFunction("twice", "(" + FUNCTION + " + h) / 3", null, VariableKind.VOLUME)});
+    }
+
+    private Response postQuery(KeyValue sim, FieldValuesQuery q, String accept) throws Exception {
+        return bob(!ARROW.equals(accept)).contentType("application/json").accept(accept)
+                .body(objectMapper.writeValueAsString(q)).post(FieldValuesQueryResourceTest.query(sim, 0));
+    }
+
+    /**
+     * Decision A: a query's function using the stored function that reads field data ({@code h = fieldFn * 2}), one
+     * using that function ({@code k = h + RanC_cyt}) and one using the stored function twice, at every saved time,
+     * JSON and Arrow, are what RPC {@code getSimDataBlock} answers with the same {@code OutputContext}, and {@code h} is
+     * 2 (2 RanC_cyt(0) + RanC_cyt(1) + RanC_cyt(t)). Another body defining {@code h} differently is not served from the
+     * cache entry of the first (the cache key hashes the expansion).
+     */
+    @Test
+    public void aQueryFunctionUsingTheStoredFieldDataFunctionIsWhatRpcAnswers() throws Exception {
+        KeyValue sim = bobsSimulation();
+        DatasetInfo info = info(sim);
+        CartesianMesh mesh = storage.real.mesh(storage.fixtureId);
+        OutputContext context = clientContext("2");
+        DataServerImpl rpc = rpc();
+        double fill = FieldValuesMapper.fillFor(info.format());
+        int compared = 0;
+        for (int ti = 0; ti < info.times().size(); ti++) {
+            double time = info.times().get(ti);
+            store.clearCachesForTesting();
+            for (AnnotatedFunction f : context.getOutputFunctions()) {
+                FieldValuesQuery q = FieldValuesMapper.queryOf(f.getName(), ti, null, context);
+                double[] expected = rpc.getSimDataBlock(context, OWNER, storage.fixtureId, f.getName(), time).getData();
+                BitSet outside = FieldValuesMapper.outsideDomain(mesh, VariableKind.VOLUME, null);
+                for (String accept : new String[]{"application/json", ARROW}) {
+                    String what = f.getName() + " = " + f.getExpression().infix() + ", " + accept + " at time index " + ti;
+                    Response r = postQuery(sim, q, accept);
+                    assertEquals(200, r.statusCode(), what + ": " + r.asString());
+                    FieldValues v = values(r, accept);
+                    assertEquals(f.getName(), v.variable(), what);
+                    double[] answer = FieldValuesMapper.toSimDataBlock(v, OWNER, storage.fixtureId.getID(), 1L, fill).getData();
+                    assertEquals(null, FieldValuesResourceTest.difference(expected, answer, outside), what);
+                    compared++;
+                }
+            }
+            // not vacuous: h is twice the stored function, whose values are known without RPC
+            double[] h = rpc.getSimDataBlock(context, OWNER, storage.fixtureId, "h", time).getData();
+            double[] at0 = rpc.getSimDataBlock(NONE, OWNER, storage.fixtureId, VARIABLE, info.times().get(0)).getData();
+            double[] at1 = rpc.getSimDataBlock(NONE, OWNER, storage.fixtureId, VARIABLE, 1.0).getData();
+            double[] atT = rpc.getSimDataBlock(NONE, OWNER, storage.fixtureId, VARIABLE, time).getData();
+            for (int i = 0; i < h.length; i++) {
+                double known = 2 * (2.0 * at0[i] + at1[i] + atT[i]);
+                assertEquals(known, h[i], 1e-12 * Math.max(1, Math.abs(known)), "h at element " + i);
+            }
+            // the same name, another body: its own values, never the cache entry of the first
+            OutputContext thrice = clientContext("3");
+            double[] expected3 = rpc.getSimDataBlock(thrice, OWNER, storage.fixtureId, "h", time).getData();
+            FieldValues v3 = values(postQuery(sim, FieldValuesMapper.queryOf("h", ti, null, thrice), ARROW), ARROW);
+            assertEquals(null, FieldValuesResourceTest.difference(expected3,
+                    FieldValuesMapper.toSimDataBlock(v3, OWNER, storage.fixtureId.getID(), 1L, fill).getData(), new BitSet()),
+                    "h = fieldFn * 3 at time index " + ti);
+        }
+        assertEquals(3 * 2 * info.times().size(), compared);
+        assertEquals(2, resampledFiles(), "one resampled file per distinct vcField call");
+        assertReservationsReleased();
+    }
+
+    /**
+     * Decision A keeps the step 7 rule for the body: {@code vcField} (or {@code field}) written in a function of the
+     * request is {@code 400 expression-rejected} on that function, directly, through another of the body's functions,
+     * and beside the stored function. The field data named is the owner's own, so the refusal is the rule, not a
+     * missing field. Negative controls: RPC evaluates the same function (so v2 refuses what it could answer), and the
+     * same bodies with the call replaced by the stored function are {@code 200}.
+     */
+    @Test
+    public void vcFieldWrittenInTheBodyIsStill400() throws Exception {
+        KeyValue sim = bobsSimulation();
+        String call = "vcField('" + FIELD_NAME + "','" + VARIABLE + "',0.0,'Volume')";
+        List<Object[]> cases = List.of(
+                new Object[]{new FieldValuesQuery("g", 1, null, List.of(new FunctionDefinition("g", call + " * 2"))),
+                        "functions[0].expression"},
+                new Object[]{new FieldValuesQuery("h", 1, null, List.of(new FunctionDefinition("h", "g * 2"),
+                        new FunctionDefinition("g", call))), "functions[1].expression"},
+                new Object[]{new FieldValuesQuery("g", 1, null, List.of(new FunctionDefinition("g", FUNCTION + " + " + call))),
+                        "functions[0].expression"},
+                new Object[]{new FieldValuesQuery("g", 1, null, List.of(new FunctionDefinition("g",
+                        "field(" + FIELD_NAME + ", " + VARIABLE + ", 0.0) * 2"))), "functions[0].expression"});
+        for (Object[] c : cases) {
+            FieldValuesQuery q = (FieldValuesQuery) c[0];
+            Response r = postQuery(sim, q, "application/json");
+            FieldValuesResourceTest.assertProblem(r, 400, ProblemType.VALIDATION_FAILED);
+            FieldValuesResourceTest.assertFieldError(r, (String) c[1], ClientFunctions.EXPRESSION_REJECTED);
+            // control: the stored function in place of the call
+            List<FunctionDefinition> replaced = q.functions().stream().map(d -> new FunctionDefinition(d.name(),
+                    d.expression().replace(call, FUNCTION).replace("field(" + FIELD_NAME + ", " + VARIABLE + ", 0.0)", FUNCTION)))
+                    .toList();
+            Response control = postQuery(sim, new FieldValuesQuery(q.variable(), 1, null, replaced), "application/json");
+            assertEquals(200, control.statusCode(), replaced + ": " + control.asString());
+        }
+        // control: RPC evaluates vcField written in an output function (the owner's field data, as it reads for anyone)
+        OutputContext direct = new OutputContext(new AnnotatedFunction[]{
+                FieldValuesQueryResourceTest.outputFunction("g", call + " * 2", null, VariableKind.VOLUME)});
+        double[] g = rpc().getSimDataBlock(direct, OWNER, storage.fixtureId, "g", 1.0).getData();
+        double[] at0 = rpc().getSimDataBlock(NONE, OWNER, storage.fixtureId, VARIABLE, 0.0).getData();
+        assertEquals(at0.length, g.length);
+        for (int i = 0; i < g.length; i++) {
+            assertEquals(2 * at0[i], g[i], 1e-12 * Math.max(1, Math.abs(at0[i])), "RPC's g at element " + i);
+        }
+        assertReservationsReleased();
+    }
+
+    /**
+     * §4.3 on the query path: a query's function using the stored field data function reserves the field data arrays
+     * its evaluation holds (the probe), resampling and reading the resampled files, for {@code h} and for {@code k},
+     * which reaches them through {@code h}.
+     */
+    @Test
+    public void theReservationCoversAQueryFunctionsFieldDataArrays() throws Exception {
+        KeyValue sim = bobsSimulation();
+        long elements = storage.real.mesh(storage.fixtureId).getNumVolumeElements();
+        OutputContext context = clientContext("2");
+        for (String variable : new String[]{"h", "k"}) {
+            for (String pass : new String[]{"resampling", "reading the resampled files"}) {
+                if (pass.equals("resampling")) {
+                    deleteResampledFiles();
+                }
+                store.clearCachesForTesting();
+                assertReservationsReleased();
+                reservations.resetPeak();
+                FunctionEvaluationProbe.start();
+                long peak;
+                try {
+                    values(postQuery(sim, FieldValuesMapper.queryOf(variable, 1, null, context), ARROW), ARROW);
+                } finally {
+                    peak = FunctionEvaluationProbe.stop();
+                }
+                assertReservationsReleased();
+                String what = variable + ", " + pass;
+                // the result, RanC_cyt and the two field data arrays, each of the volume's size
+                assertTrue(peak >= 3 * 8 * elements, what + ": the probe saw the field data arrays (" + peak + " bytes)");
+                assertTrue(peak <= reservations.peakBytes(), what + ": evaluation held " + peak
+                        + " bytes; the read reserved " + reservations.peakBytes());
+            }
+        }
+    }
+
+    /**
+     * {@code function-max-work} on the query path counts the field data reads: the expanded {@code h} has three
+     * argument arrays (RanC_cyt and the two distinct {@code vcField} calls), each read counted at the volume's size; the
+     * query fits a limit of exactly its work, is {@code too-many} one below it, and is refused at the work less the
+     * field data reads (negative control: an estimate that ignored them would let it through).
+     */
+    @Test
+    public void theWorkLimitCountsTheFieldDataReads() throws Exception {
+        KeyValue sim = bobsSimulation();
+        DatasetInfo info = info(sim);
+        CartesianMesh mesh = storage.real.mesh(storage.fixtureId);
+        int elements = mesh.getNumVolumeElements();
+        FieldValuesQuery q = FieldValuesMapper.queryOf("h", 1, null, clientContext("2"));
+        ClientFunctions.Resolved resolved = ClientFunctions.resolve(info, q);
+        assertEquals(List.of(), resolved.errors());
+        DatasetVariable h = resolved.info().variables().stream().filter(x -> x.name().equals("h")).findFirst().orElseThrow();
+        long[] arguments = FieldReader.argumentSizes(resolved.info(), h, mesh, elements);
+        assertEquals(3, arguments.length, "RanC_cyt and two field data arrays: " + java.util.Arrays.toString(arguments));
+        long work = FieldReader.evaluationWork(resolved, "h", VariableKind.VOLUME, elements, arguments, mesh);
+        long withoutFieldData = FieldReader.evaluationWork(resolved, "h", VariableKind.VOLUME, elements,
+                new long[]{elements}, mesh);
+        assertTrue(work >= withoutFieldData + 2L * elements, work + " counts both field data reads beyond " + withoutFieldData);
+        for (long limit : new long[]{withoutFieldData, work - 1}) {
+            reservations = store.setFieldLimitsForTesting(256L << 20, 64L << 20, 1L << 24, 100_000L,
+                    ArrowStream.DEFAULT_BATCH_VALUES, limit).reservations();
+            store.clearCachesForTesting();
+            Response refused = postQuery(sim, q, "application/json");
+            FieldValuesResourceTest.assertProblem(refused, 400, ProblemType.VALIDATION_FAILED);
+            FieldValuesResourceTest.assertFieldError(refused, "functions", ClientFunctions.TOO_MANY);
+        }
+        reservations = store.setFieldLimitsForTesting(256L << 20, 64L << 20, 1L << 24, 100_000L,
+                ArrowStream.DEFAULT_BATCH_VALUES, work).reservations();
+        store.clearCachesForTesting();
+        assertEquals(200, postQuery(sim, q, "application/json").statusCode(), "at exactly its work");
+        assertReservationsReleased();
+    }
+
+    private void deleteResampledFiles() throws Exception {
+        try (Stream<Path> files = Files.list(root.resolve("primary").resolve(OWNER.getName()))) {
+            for (Path p : (Iterable<Path>) files::iterator) {
+                if (p.getFileName().toString().endsWith(".fdat")) {
+                    Files.delete(p);
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------------ negative control

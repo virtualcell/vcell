@@ -155,6 +155,68 @@ public class ClientFunctionsTest {
                 "a nested function changed: h's text is the same, its values are not");
     }
 
+    /** {@link #INFO} with a stored function that reads field data, as the desktop saves one ({@code vcField}). */
+    static final String FIELD_CALL = "vcField('img', 'C', 0.0, 'Volume')";
+    static final DatasetInfo WITH_FIELD_DATA = withStoredFunction(new DatasetVariable("fieldFn", "fieldFn",
+            VariableKind.VOLUME, "cyt", true, false, "(" + FIELD_CALL + " * C_cyt)", FunctionOrigin.PREDEFINED, null));
+
+    static DatasetInfo withStoredFunction(DatasetVariable function) {
+        List<DatasetVariable> variables = new ArrayList<>(INFO.variables());
+        variables.add(function);
+        return new DatasetInfo(INFO.simulationId(), INFO.jobIndex(), INFO.dataSimulationId(), INFO.resultsVersion(),
+                INFO.resultsFinal(), INFO.format(), INFO.times(), variables, INFO.outputs(), INFO.dimension(),
+                INFO.origin(), INFO.extent(), INFO.lengthUnit(), INFO.meshes());
+    }
+
+    private static List<FieldError> errorsWithFieldData(FieldValuesQuery q) {
+        List<FieldError> errors = ClientFunctions.validateQuery(q);
+        return errors.isEmpty() ? ClientFunctions.resolve(WITH_FIELD_DATA, q).errors() : errors;
+    }
+
+    /**
+     * Decision A (2026-12-03): field data a function stored with the results reads ({@code vcField}) may enter a query's
+     * function through that stored function's expansion, directly or through another of the query's functions; the
+     * expansion then calls {@code vcField}, which storage resolves as it does for the stored function (#7).
+     */
+    @Test
+    public void storedFieldDataFunctionsMayBeUsed() {
+        FieldValuesQuery q = query("k", f("h", "fieldFn * 2"), f("k", "h + C_cyt"), f("twice", "fieldFn + h"));
+        assertEquals(List.of(), errorsWithFieldData(q));
+        ClientFunctions.Resolved r = ClientFunctions.resolve(WITH_FIELD_DATA, q);
+        for (String name : List.of("h", "k", "twice")) {
+            String expanded = r.evaluated(name).getExpression().infix();
+            assertTrue(expanded.contains("vcField('img', 'C', 0.0, 'Volume')"), name + " = " + expanded);
+            assertTrue(!expanded.contains("fieldFn"), name + " is expanded to stored variables: " + expanded);
+        }
+        assertNotEquals(r.version("h"), r.version("twice"));
+    }
+
+    /**
+     * Decision A: a field data function written in any function of the body is still refused, on that function, also
+     * when it is used only through another of the body's functions, and also beside the stored function that reads
+     * field data. Negative control: the same queries with the call replaced by the stored function are accepted.
+     */
+    @Test
+    public void fieldDataFunctionsWrittenInTheBodyAreStillRefused() {
+        Object[][] cases = {
+                {query("g", f("g", FIELD_CALL + " * 2")), "functions[0].expression"},
+                {query("h", f("h", "g * 2"), f("g", FIELD_CALL)), "functions[1].expression"},
+                {query("k", f("k", "h + 1"), f("h", "g * 2"), f("g", "field(img, C, 0.0)")), "functions[2].expression"},
+                {query("g", f("g", "fieldFn + " + FIELD_CALL)), "functions[0].expression"},
+        };
+        for (Object[] c : cases) {
+            FieldValuesQuery q = (FieldValuesQuery) c[0];
+            List<FieldError> errors = errorsWithFieldData(q);
+            assertEquals(1, errors.size(), q + ": " + ClientFunctions.describe(errors));
+            assertEquals(c[1] + ":" + ClientFunctions.EXPRESSION_REJECTED, errors.get(0).field() + ":" + errors.get(0).code());
+            assertTrue(errors.get(0).message().contains("Field data functions"), errors.get(0).message());
+            String control = q.functions().toString().replace(FIELD_CALL, "fieldFn").replace("field(img, C, 0.0)", "fieldFn");
+            List<FunctionDefinition> replaced = q.functions().stream().map(d -> f(d.name(),
+                    d.expression().replace(FIELD_CALL, "fieldFn").replace("field(img, C, 0.0)", "fieldFn"))).toList();
+            assertEquals(List.of(), errorsWithFieldData(new FieldValuesQuery(q.variable(), 0, null, replaced)), control);
+        }
+    }
+
     /** {@code _INSIDE}/{@code _OUTSIDE} only of a stored volume variable (RPC cannot substitute them of a function). */
     @Test
     public void besideMembraneNamesAreOnlyOfStoredVolumeVariables() {
