@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -64,5 +65,30 @@ public class ApiAreasTest {
         String logged = ApiAreaGate.printable(longPath);
         assertEquals(ApiAreaGate.MAX_LOGGED_PATH + 3, logged.length());
         assertTrue(logged.endsWith("..."));
+    }
+
+    @Test
+    public void theSiteAreasDefaultToThePodsOwn() {
+        assertEquals(List.of("core"), new ApiAreas(List.of("core")).siteAreas());
+        assertEquals(List.of("core", "data"), new ApiAreas(List.of("data", "core")).siteAreas());
+        assertEquals(List.of("core"), new ApiAreas(List.of("core"), Optional.of(List.of(" "))).siteAreas());
+    }
+
+    @Test
+    public void aCorePodOfASplitSiteReportsBothAreasButServesOnlyCore() {
+        ApiAreas areas = new ApiAreas(List.of("core"), Optional.of(List.of("data", " CORE")));
+        assertEquals(List.of("core", "data"), areas.siteAreas());
+        assertEquals(List.of("core"), areas.served());
+        assertEquals("core", areas.headerValue());
+    }
+
+    @Test
+    public void theSiteAreasMustIncludeThePodsAndBeKnown() {
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> new ApiAreas(List.of("core", "data"), Optional.of(List.of("core"))));
+        assertTrue(e.getMessage().contains(ApiAreas.SITE_SETTING), e.getMessage());
+        e = assertThrows(IllegalStateException.class,
+                () -> new ApiAreas(List.of("core"), Optional.of(List.of("core", "dataserver"))));
+        assertTrue(e.getMessage().contains(ApiAreas.SITE_SETTING) && e.getMessage().contains("dataserver"), e.getMessage());
     }
 }
