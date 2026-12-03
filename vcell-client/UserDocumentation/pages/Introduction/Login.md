@@ -22,7 +22,7 @@ every model window shows a **Not signed in — Sign in** button too.
 
 ## Working offline
 
-**Work offline**, at the bottom of the welcome window, stops VCell from connecting to the VCell
+**Work Offline**, at the bottom of the welcome window, stops VCell from connecting to the VCell
 server: you can still build models and run them on your computer, but models you create need to be
 exported (for example to VCML or SBML) to be kept. VCell remembers the choice, so it starts offline
 next time too. Clearing the box connects again, signed in if you were; **Sign in** and **Sign up**
