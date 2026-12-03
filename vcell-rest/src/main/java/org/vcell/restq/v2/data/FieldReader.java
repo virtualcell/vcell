@@ -53,10 +53,15 @@ import org.vcell.util.DataAccessException;
  *   <li>the field's version from {@code stat}s of that time's data files (§5.2, FM-14);</li>
  *   <li>the memory reservation ({@link ByteReservations}, §4.3): {@code 503} with {@code Retry-After} at once when the
  *       budget is spent; a field whose size the mesh does not give before the read (Chombo and moving boundary
- *       non-volume kinds) is reserved at its upper bound ({@code field-max-values}) but at most a quarter of the
- *       budget, and the reservation resized to the size read;</li>
+ *       non-volume kinds, and a function of a kind the mesh has no elements of) is reserved at its upper bound
+ *       ({@code field-max-values}) but at most a quarter of the budget, and the reservation resized to the size read;</li>
  *   <li>the field cache, or storage: a stored variable's block as stored, a stored function evaluated; Chombo's
  *       sentinel and FM-5's outside-the-domain values become missing; the result cached for the next request.</li>
+ *   <li>the response is labelled with the kind of the block storage produced, which for a function is the kind its
+ *       evaluation produced: where the mesh has no elements of the declared kind (Chombo's regions, a mesh without
+ *       membranes) {@code DataSetControllerImpl.evaluateFunction} evaluates it over its arguments' kind or every volume
+ *       element, and RPC labels the block so. The size check, FM-5's masking, a subdomain's elements and the
+ *       response's {@code kind} all use that kind. {@code info} still lists the declared kind, as RPC D1 does.</li>
  * </ol>
  *
  * <p><b>The field cache</b> (§5.1, FM-13): (data simulation, job, variable, time index, block version) to the masked
@@ -84,8 +89,12 @@ public final class FieldReader {
     /** Changes whenever the values read from the same files change (masking rules): every block version changes. */
     static final String BLOCK_VERSION = "field-block/1";
 
-    /** Changes whenever the representation of the same values changes: every {@code valuesVersion} changes. */
-    static final String VALUES_REPRESENTATION_VERSION = "field-values/1";
+    /**
+     * Changes whenever the representation of the same values changes: every {@code valuesVersion} changes. 2: a
+     * function's {@code kind} is the kind its evaluation produced, not always the declared one (a client holding a
+     * Chombo constant function labelled {@code volume-region} under version 1 must not revalidate it with a 304).
+     */
+    static final String VALUES_REPRESENTATION_VERSION = "field-values/2";
 
     /** Heap bytes a value of the JSON form holds: a boxed {@code Double} and its list slot. */
     static final long JSON_BYTES_PER_VALUE = 24;
@@ -113,14 +122,19 @@ public final class FieldReader {
         DatasetInfo info(ResolvedDataset dataset) throws DataAccessException;
     }
 
-    /** A cache entry: a whole field's values, masked. Never changed once cached. */
+    /**
+     * A cache entry: a whole field's values, masked, and their kind as storage produced them
+     * ({@link DatasetStorage.StoredField#kind}). Never changed once cached.
+     */
     static final class CachedField {
         final double[] values;
         final BitSet missing;
+        final VariableKind kind;
 
-        CachedField(double[] values, BitSet missing) {
+        CachedField(double[] values, BitSet missing, VariableKind kind) {
             this.values = values;
             this.missing = missing;
+            this.kind = kind;
         }
 
         int weight() {
@@ -278,7 +292,11 @@ public final class FieldReader {
         }
         // a client function is evaluated with the query's functions; anything else is read exactly as GET reads it
         ClientFunctions.Resolved client = functions != null && functions.defines(variable) ? functions : null;
-        int whole = expectedValues(mesh, v.kind());
+        int declared = expectedValues(mesh, v.kind());
+        // a function of a kind the mesh has no elements of is evaluated over its arguments' kind instead, or over every
+        // volume element (DataSetControllerImpl.evaluateFunction, as RPC): its size is known only after the read, and
+        // sizing it by the declared kind would reserve nothing for the array evaluation produces
+        int whole = v.function() && declared == 0 ? -1 : declared;
         requireWithinFieldMax(whole);
         boolean sub = subdomain != null;
         // counted, not listed: the element list is allocated only once it is reserved
@@ -289,7 +307,7 @@ public final class FieldReader {
         for (long a : arguments) {
             requireWithinFieldMax(a);
         }
-        if (client != null && whole == 0) {
+        if (client != null && declared == 0) {
             // RPC sizes the result by the arguments instead and labels it with their kind; that is not this function
             throw invalid(List.of(ClientFunctions.noValues(query, variable, v.kind())));
         }
@@ -346,19 +364,30 @@ public final class FieldReader {
                 }
             }
         }
+        // the kind the values are of: a function's is the kind its evaluation produced, served as RPC labels its block
+        VariableKind kind = field.kind;
+        if (sub && kind != v.kind()) {
+            // the subdomain was checked against the declared kind; the values are indexed by another
+            List<FieldError> errors = FieldValuesMapper.validateSubdomain(mesh, kind, subdomain);
+            if (!errors.isEmpty()) {
+                throw invalid(errors);
+            }
+            selected = FieldValuesMapper.countOf(mesh, kind, subdomain);
+            requireWithinJsonCap(form, selected);
+        }
         if (!sizeKnown) {
-            // a mesh that does not give the size up front (Chombo, moving boundary): the checks after the read, which
-            // was reserved at its upper bound
+            // a mesh that does not give the size up front (Chombo, moving boundary), or a function of a kind the mesh
+            // has no elements of: the checks after the read, which was reserved at its upper bound
             requireWithinFieldMax(field.values.length);
             selected = sub ? selected : field.values.length;
             requireWithinJsonCap(form, selected);
         }
         // the function's arguments are gone: the response holds the field, a subdomain's copy and its stream
         reservation.resize(reservedBytes(field.values.length, selected, sub, form));
-        int[] elements = sub ? FieldValuesMapper.elementsOf(mesh, v.kind(), subdomain) : null;
+        int[] elements = sub ? FieldValuesMapper.elementsOf(mesh, kind, subdomain) : null;
         double[] values = elements == null ? field.values : FieldValuesMapper.select(field.values, elements);
         BitSet missing = elements == null ? field.missing : FieldValuesMapper.select(field.missing, elements);
-        return new FieldRead(variable, v.kind(), v.domain(), timeIndex, time, MeshMapper.MESH_ID, subdomain,
+        return new FieldRead(variable, kind, v.domain(), timeIndex, time, MeshMapper.MESH_ID, subdomain,
                 valuesVersion, info.format(), values, missing, fromCache, reservation, batchValues);
     }
 
@@ -367,20 +396,24 @@ public final class FieldReader {
                              CartesianMesh mesh, ResultsFormat format, int whole, AnnotatedFunction[] clientFunctions)
             throws DataAccessException {
         storageReads.incrementAndGet();
-        double[] values;
+        DatasetStorage.StoredField stored;
         if (clientFunctions == null) {
-            values = store.readField(id, v.name(), time, v.function());
+            stored = store.readField(id, v.name(), time, v.function());
         } else {
             try {
-                values = store.readField(id, v.name(), time, clientFunctions);
+                stored = store.readField(id, v.name(), time, clientFunctions);
             } catch (DatasetStorage.ClientFunctionException e) {
                 // the client's expression, not storage: 400 (a region size or normal the results do not store)
                 throw invalid(List.of(ClientFunctions.notEvaluable(v.name(), e.getMessage())));
             }
         }
-        if (whole >= 0 && values.length != whole) {
+        double[] values = stored.values();
+        VariableKind kind = stored.kind();
+        // the size of the kind the values are of: the declared kind's, known before the read, or the evaluated kind's
+        int expected = kind == v.kind() && whole >= 0 ? whole : expectedValues(mesh, kind);
+        if (expected >= 0 && values.length != expected) {
             throw new DataAccessException("the stored values of " + v.name() + " at time " + time + " are " + values.length
-                    + ", the mesh has " + whole);
+                    + " of kind " + kind.value() + ", the mesh has " + expected);
         }
         BitSet missing = new BitSet(values.length);
         if (format == ResultsFormat.CHOMBO && !v.function()) {
@@ -393,12 +426,18 @@ public final class FieldReader {
             missing.or(sentinel);
         }
         try {
-            // FM-5; nothing for a mesh that cannot tell (Chombo, moving boundary, results without subdomain names)
-            missing.or(FieldValuesMapper.outsideDomain(mesh, v.kind(), v.domain()));
+            // FM-5, by the kind the values are indexed by; nothing for a mesh that cannot tell (Chombo, moving boundary,
+            // results without subdomain names)
+            missing.or(FieldValuesMapper.outsideDomain(mesh, kind, v.domain()));
         } catch (IllegalArgumentException e) {
-            throw new DataAccessException("could not mask " + v.name() + " to its domain " + v.domain() + ": " + e.getMessage(), e);
+            if (kind == v.kind()) {
+                throw new DataAccessException("could not mask " + v.name() + " to its domain " + v.domain() + ": "
+                        + e.getMessage(), e);
+            }
+            // evaluated as another kind, whose elements are not in the declared domain's sort (a membrane function of
+            // a mesh without membranes, evaluated over the volume): its domain does not apply, nothing is masked, as RPC
         }
-        return new CachedField(values, missing);
+        return new CachedField(values, missing, kind);
     }
 
     // ------------------------------------------------------------------ sizes and limits

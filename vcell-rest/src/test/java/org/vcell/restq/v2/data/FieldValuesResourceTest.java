@@ -65,6 +65,7 @@ import org.vcell.api.dto.data.VariableKind;
 import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.api.mapping.arrow.ArrowStream;
+import org.vcell.api.mapping.data.DatasetVariableMapper;
 import org.vcell.api.mapping.data.FieldValuesMapper;
 import org.vcell.restq.TestEndpointUtils;
 import org.vcell.restq.TestEndpointUtils.TestOIDCUsers;
@@ -502,6 +503,7 @@ public class FieldValuesResourceTest {
         double fill = FieldValuesMapper.fillFor(info.format());
         int compared = 0;
         int rpcFailures = 0;
+        int evaluatedAsAnotherKind = 0;
         boolean someFieldChanges = false;
         for (DatasetVariable v : info.variables()) {
             if (!FieldValuesMapper.FIELD_KINDS.contains(v.kind())) {
@@ -526,9 +528,17 @@ public class FieldValuesResourceTest {
                 FieldValues fromArrow = arrow(Caller.BOB, path);
                 assertEquals(withoutVersion(fromJson), withoutVersion(fromArrow), what + ": JSON and Arrow");
                 assertEquals(time, fromJson.time(), what);
-                double[] desktop = FieldValuesMapper.toSimDataBlock(fromArrow, MeshResourceTest.FIXTURE_OWNER,
-                        storage.fixtureId.getID(), 1L, fill).getData();
-                BitSet outside = v.function() ? FieldValuesMapper.outsideDomain(mesh, v.kind(), v.domain()) : new BitSet();
+                SimDataBlock desktopBlock = FieldValuesMapper.toSimDataBlock(fromArrow, MeshResourceTest.FIXTURE_OWNER,
+                        storage.fixtureId.getID(), 1L, fill);
+                // the kind evaluation produced, as RPC labels the block: Chombo's constant volume-region functions
+                // (KFlux_nm_cyt = 1.0) are evaluated over every volume element, so they are volume fields
+                assertEquals(expected.getVariableType(), desktopBlock.getVariableType(), what + ": the block's type");
+                assertEquals(DatasetVariableMapper.kindOf(expected.getVariableType()), fromJson.kind(), what + ": kind");
+                if (fromJson.kind() != v.kind()) {
+                    evaluatedAsAnotherKind++;
+                }
+                double[] desktop = desktopBlock.getData();
+                BitSet outside = v.function() ? FieldValuesMapper.outsideDomain(mesh, fromJson.kind(), v.domain()) : new BitSet();
                 String difference = difference(expected.getData(), desktop, outside);
                 assertEquals(null, difference, what);
                 if (first == null) {
@@ -543,6 +553,10 @@ public class FieldValuesResourceTest {
         assertTrue(someFieldChanges, name + ": some field changes over time, so a wrong time index would be caught");
         if (name.equals("MOVING_BOUNDARY")) {
             assertTrue(rpcFailures > 0, "the moving boundary fixture's region-size functions fail on RPC (§1.4)");
+        }
+        if (name.equals("CHOMBO")) {
+            // not vacuous: KFlux_nm_cyt and KFlux_nm_nuc, declared volume-region, at three times
+            assertEquals(6, evaluatedAsAnotherKind, "Chombo's constant volume-region functions are served as volume fields");
         }
         assertReservationsReleased();
     }
