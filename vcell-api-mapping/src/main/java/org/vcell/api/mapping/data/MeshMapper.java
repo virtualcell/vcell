@@ -413,6 +413,7 @@ public final class MeshMapper {
                         Float8Vector v = (Float8Vector) root.getVector(k);
                         for (int i = 0; i < n; i++) {
                             if (nulls != null && nulls.get(offset + i)) {
+                                v.set(i, 0.0);   // not the previous batch's value (see ArrowStream.float64Column)
                                 v.setNull(i);
                             } else {
                                 v.set(i, doubles[offset + i]);

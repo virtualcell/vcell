@@ -138,6 +138,32 @@ public class ArrowStreamTest {
         assertArrayEquals(EOS, Arrays.copyOfRange(bytes, bytes.length - EOS.length, bytes.length), "ends with EOS");
     }
 
+    /**
+     * A missing value's slot holds 0.0, not the previous batch's value there (one buffer serves every batch): readers
+     * never see it, but gzip carries it, and stale values doubled a sparse field's compressed size (FM §7.4).
+     */
+    @Test
+    public void aMissingValuesSlotIsZeroNotThePreviousBatchsValue() throws IOException {
+        double[] values = new double[20];
+        Arrays.fill(values, 0, 10, 7.25);
+        BitSet missing = new BitSet();
+        missing.set(10, 20);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ArrowStream.float64Column("value", values, missing, null, 10).writeTo(out);
+        List<Double> secondBatchSlots = new ArrayList<>();
+        int[] batch = {0};
+        ArrowStream.read(new ByteArrayInputStream(out.toByteArray()), root -> {
+            Float8Vector v = (Float8Vector) root.getVector("value");
+            if (batch[0]++ == 1) {
+                for (int i = 0; i < root.getRowCount(); i++) {
+                    assertTrue(v.isNull(i));
+                    secondBatchSlots.add(v.getDataBuffer().getDouble((long) i * Float8Vector.TYPE_WIDTH));
+                }
+            }
+        });
+        assertEquals(java.util.Collections.nCopies(10, 0.0), secondBatchSlots);
+    }
+
     @Test
     public void noValuesIsOneEmptyBatch() throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
