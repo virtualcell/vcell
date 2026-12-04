@@ -33,7 +33,7 @@ v2 event log (#2451).
   `vcell_api_data_anonymous_secondary_waiting`.
 
 ### Fixed
-- Langevin estimated duration in v2 job events (#2451, by @danv61): since the desktop takes job status from the v2 event
+- Langevin estimated duration in v2 job events (#2451): since the desktop takes job status from the v2 event
   log, the solver's estimate (sent on the v0 `StatusMessage` only) no longer reached the desktop's "Duration" column.
   `SimulationStateMachine` now carries `workerEvent.getEstimatedTime()` into `RunningStateInfo` (new
   `estimatedDurationSec`, total duration in seconds; data only, no transition or dispatch change), and `JobEventWriter`
