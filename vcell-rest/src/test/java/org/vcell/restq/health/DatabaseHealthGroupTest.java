@@ -73,7 +73,7 @@ public class DatabaseHealthGroupTest {
         }
 
         @Override
-        public Connection openUnpooledConnection() throws SQLException {
+        public Connection openUnpooledConnection(java.time.Duration timeout) throws SQLException {
             throw new SQLException("the database is unreachable (test)");
         }
 
