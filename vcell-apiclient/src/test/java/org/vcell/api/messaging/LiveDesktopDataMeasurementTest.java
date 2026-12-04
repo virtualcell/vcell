@@ -55,9 +55,10 @@ import cbit.vcell.solvers.CartesianMeshFactory;
  * per read the bytes on the wire (RPC: the response body; v2: the bodies of the requests that read, compressed if they
  * were) and the wall time to a usable {@code CartesianMesh} / {@code double[]} (deserialization included). Each v2 read
  * uses a fresh facade (no client cache; its {@code info} read first and not timed), so the numbers are transfer and
- * decoding, not cache hits. It also asserts equivalence on the live data: the rebuilt mesh {@code describe}s as RPC's,
- * the fields are bit-identical, {@code info} gives RPC's D1, D2, D3 (as a set) and D14; and it prints the largest
- * {@code times} and {@code variables} counts seen (DM-21).
+ * decoding, not cache hits; over the desktop's session client, one {@code HttpClient} whose connections stay open
+ * between reads (as RPC's do), so they are not new TCP and TLS handshakes either. It also asserts equivalence on the
+ * live data: the rebuilt mesh {@code describe}s as RPC's, the fields are bit-identical, {@code info} gives RPC's D1,
+ * D2, D3 (as a set) and D14; and it prints the largest {@code times} and {@code variables} counts seen (DM-21).
  *
  * <p>"first" is each item's first read in the run (the server's caches may be warm from earlier runs); p50/p95 are over
  * the other reads. Server time is not measured here: read it from the data service's and vcell-rest's log lines
@@ -231,7 +232,10 @@ public class LiveDesktopDataMeasurementTest {
         }
         assertTrue(ArrowStream.available(), "this JVM lacks --add-opens=java.base/java.nio=ALL-UNNAMED");
 
-        ApiClient client = new ApiClient();
+        // the desktop's session client (VCellApiClient.createDefaultQuarkusClient): its builder, one HttpClient for
+        // every call, so connections are kept alive between reads as the desktop keeps them
+        ApiClient client = new org.vcell.restclient.SharedHttpClientApiClient();
+        client.setHttpClientBuilder(org.vcell.restclient.CustomApiClientCode.createHttpClientBuilder(false));
         client.updateBaseUri(baseUrl);
         client.setRequestInterceptor(request -> request.header("Authorization", "Bearer " + token));
         client.setObjectMapper(new org.vcell.restclient.CustomObjectMapper());
@@ -358,13 +362,15 @@ public class LiveDesktopDataMeasurementTest {
         }
     }
 
+    /** As the desktop's {@code VCellApiClient.withReadTimeout}: the shared client, with its own read timeout. */
     private static ApiClient withTimeout(ApiClient base, Duration timeout) {
-        ApiClient c = new ApiClient();
-        c.updateBaseUri(base.getBaseUri());
-        c.setRequestInterceptor(base.getRequestInterceptor());
-        c.setObjectMapper(base.getObjectMapper());
-        c.setReadTimeout(timeout);
-        return c;
+        return new ApiClient() {
+            @Override public HttpClient getHttpClient() { return base.getHttpClient(); }
+            @Override public com.fasterxml.jackson.databind.ObjectMapper getObjectMapper() { return base.getObjectMapper(); }
+            @Override public String getBaseUri() { return base.getBaseUri(); }
+            @Override public java.util.function.Consumer<HttpRequest.Builder> getRequestInterceptor() { return base.getRequestInterceptor(); }
+            @Override public Duration getReadTimeout() { return timeout; }
+        };
     }
 
     static List<String> describe(DataIdentifier[] ids) {
