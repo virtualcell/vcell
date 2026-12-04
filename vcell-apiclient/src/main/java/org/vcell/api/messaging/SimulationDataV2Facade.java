@@ -800,6 +800,12 @@ public final class SimulationDataV2Facade {
     /** #8; null when the answer is of another time than {@code time}. */
     private SimDataBlock clientFunction(DatasetKey key, VCDataIdentifier id, FieldValuesQuery query, double time,
                                         double fill, Trace trace) throws DataAccessException {
+        if (key.fieldData()) {
+            // unreachable: getSimDataBlock sends field data's OutputContext functions to RPC before this (no #8 under
+            // {fd}, FM §2.1); a field data key must never reach the simulations' query path
+            throw new IllegalStateException("field data " + key.id() + " reached the simulations' query path for "
+                    + query.variable());
+        }
         SimulationDataClient.Answer<FieldValuesMapper.ArrowBlock> answer;
         try {
             answer = v2.queryFieldValues(key.id(), key.jobIndex(), query,

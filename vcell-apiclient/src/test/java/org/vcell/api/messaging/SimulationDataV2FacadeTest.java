@@ -1,6 +1,7 @@
 package org.vcell.api.messaging;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -1223,6 +1224,29 @@ public class SimulationDataV2FacadeTest {
         assertArrayEquals(new double[]{4}, f.getSimDataBlock(clashing, FD, "C", 0.5).getData(), "the stored variable, over v2");
         assertEquals(List.of("fd-info 77", "fd-field-values 77 C@1"), v2.requests);
         assertEquals(List.of(), v2.queries, "never a query, under {fd} or a simulation's");
+    }
+
+    /**
+     * The guard in {@code clientFunction}: a field data key never reaches the simulations' query path. Every way an
+     * {@code OutputContext} function of field data can be asked for (alone, using another one, after a clash, with a
+     * stale description) ends on RPC, with no query and no {@code IllegalStateException}. Removing the field data branch
+     * of {@code getSimDataBlock} sends these to {@code clientFunction}, whose guard then throws, and this test fails.
+     */
+    @Test
+    public void anOutputFunctionOfFieldDataNeverReachesTheQueryPath() throws Exception {
+        serveAnyFieldDataFieldAtHalf();
+        SimulationDataV2Facade f = facade();
+        OutputContext chain = new OutputContext(new AnnotatedFunction[]{outputFunction("a", "C + 1"),
+                outputFunction("b", "a * fStored"), outputFunction("C", "2"), outputFunction("late", "b")});
+        for (String name : List.of("a", "b", "late")) {
+            assertSame(rpc.block, assertDoesNotThrow(() -> f.getSimDataBlock(chain, FD, name, 0.5)), name);
+        }
+        now.addAndGet(SimulationDataV2Facade.INFO_FRESH_MILLIS);
+        v2.fdInfo = req -> Reply.notModified(FD_INFO_TAG);
+        assertSame(rpc.block, assertDoesNotThrow(() -> f.getSimDataBlock(chain, FD, "a", 0.25)), "a time not listed");
+        assertEquals(List.of("getSimDataBlock a", "getSimDataBlock b", "getSimDataBlock late", "getSimDataBlock a"), rpc.calls);
+        assertEquals(List.of(), v2.queries, "no query, under {fd} or a simulation's");
+        assertTrue(v2.requests.stream().noneMatch(r -> r.startsWith("query")), v2.requests.toString());
     }
 
     private void serveAnyFieldDataFieldAtHalf() {

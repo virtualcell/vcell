@@ -385,7 +385,11 @@ public class DesktopFieldDataFacadeEquivalenceTest {
     public void roiPaintingsReadIsRpcsBlockOverV2() throws Exception {
         ExternalDataIdentifier edi = fixtures.image(NAGIOS);
         Wired w = wire();
-        String variable = FieldDataFixtures.CHANNELS.get(0);
+        // the variable as ROIMultiPaintManager takes it: getFieldDataShape(key).variableInformation[0], which the v1
+        // endpoint (getShapeFromID, FieldDataService) answers from DataSetControllerImpl.fieldDataInfo
+        String variable = new cbit.vcell.simdata.DataSetControllerImpl(null, fixtures.primary, fixtures.primary)
+                .fieldDataInfo(edi.getKey(), NAGIOS, 0).variableInformation[0].getName();
+        assertEquals(FieldDataFixtures.CHANNELS.get(0), variable, "not vacuous: the image's first channel");
         SimDataBlock expected = fixtures.rpc().getSimDataBlock(null, NAGIOS, edi, variable, 0.0);
         SimDataBlock block = w.facade().getSimDataBlock(null, edi, variable, 0.0);
         assertEquals(null, FieldValuesResourceTest.difference(expected.getData(), block.getData(), new BitSet()));
