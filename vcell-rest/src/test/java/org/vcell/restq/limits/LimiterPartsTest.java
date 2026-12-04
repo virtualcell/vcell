@@ -96,7 +96,7 @@ public class LimiterPartsTest {
 
     @Test
     public void theDefaultsAreTheDesignsAndOutOfRangeValuesStopStartup() {
-        AnonymousLimitSettings s = new AnonymousLimitSettings("enforce", 120, 3, 3000, 4, 10, 50_000, 8_388_608, "X-Real-IP");
+        AnonymousLimitSettings s = new AnonymousLimitSettings("enforce", 120, 3, 3000, 16, 10, 50_000, 8_388_608, "X-Real-IP");
         assertEquals(LimitMode.ENFORCE, s.mode());
         assertEquals("X-Real-IP", s.clientAddressHeader());
         assertTrue(s.describe().contains("vcell.api.anonymous.limits=enforce"), s.describe());
@@ -107,6 +107,22 @@ public class LimiterPartsTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new AnonymousLimitSettings("maybe", 120, 3, 3000, 4, 10, 50_000, 8_388_608, "X-Real-IP"));
         assertNull(new AnonymousLimitSettings("off", 120, 3, 3000, 4, 10, 50_000, 8_388_608, " ").clientAddressHeader());
+    }
+
+    @Test
+    public void theCodeDefaultPerAddressConcurrencyIsSixteen() throws Exception {
+        // amended 2026-12-04 from 4: one desktop opening a mesh has 4 in flight, and a classroom shares one address
+        java.lang.reflect.Constructor<?> c = AnonymousLimitSettings.class.getConstructor(String.class, double.class,
+                double.class, double.class, int.class, int.class, int.class, long.class, String.class);
+        for (java.lang.reflect.Parameter p : c.getParameters()) {
+            org.eclipse.microprofile.config.inject.ConfigProperty cp =
+                    p.getAnnotation(org.eclipse.microprofile.config.inject.ConfigProperty.class);
+            if (AnonymousLimitSettings.CONCURRENT_PER_CLIENT.equals(cp.name())) {
+                assertEquals("16", cp.defaultValue());
+                return;
+            }
+        }
+        throw new AssertionError("no " + AnonymousLimitSettings.CONCURRENT_PER_CLIENT + " parameter");
     }
 
     @Test
