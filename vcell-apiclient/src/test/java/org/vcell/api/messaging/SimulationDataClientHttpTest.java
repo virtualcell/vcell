@@ -385,7 +385,9 @@ public class SimulationDataClientHttpTest {
         assertEquals(List.of(0.0, 0.5), c.getDatasetInfo("123", 2, null).body().times());
         assertEquals(2, at.size(), "the 429, then once more");
         assertTrue(at.get(1) - at.get(0) >= 900_000_000L, "after its Retry-After: " + (at.get(1) - at.get(0)) / 1_000_000 + " ms");
-        assertEquals(1, new java.util.HashSet<>(connections).size(), "on the kept connection: " + connections);
+        // Not asserted: that the retry reuses the 429's connection. Whether a pooled connection survives the
+        // Retry-After wait is up to the JDK client and the server (it was a new connection on a CI runner,
+        // 2026-12-04); reuse across ordinary calls is callsShareOneConnection's job.
 
         // still refused after the one retry: the facade's "server is busy", not RPC
         at.clear();
