@@ -153,6 +153,120 @@ public class AnonymousDataSharesTest {
         }
     }
 
+    /**
+     * Secondary storage (pre-merge review of #2435, item 1): anonymous reads stalled on a slow secondary server hold at
+     * most {@code min(anonymous-workers, secondary-workers - 1)} secondary permits; the next anonymous secondary read is
+     * {@code 503} with {@code Retry-After: 5}, and a signed-in secondary read still gets a permit.
+     */
+    @Test
+    public void anonymousSecondaryReadsLeaveSignedInReadsASecondaryPermit() {
+        DataStorageWorkers w = new DataStorageWorkers(8, 4, 4, TIMEOUT, SimulationDataStore.RETRY_AFTER_SECONDS);
+        closeables.add(w);
+        assertEquals(3, w.anonymousSecondarySize(), "min(anonymous-workers 4, secondary-workers 4 - 1)");
+        assertTimeoutPreemptively(GUARD, () -> {
+            for (int i = 0; i < 3; i++) {
+                assertThrows(ServiceUnavailableException.class,
+                        () -> w.call(ANONYMOUS, "anonymous secondary stall", () -> w.onSecondary("s", this::stalledRead)));
+            }
+            assertEquals(3, w.busyOnSecondary());
+            ServiceUnavailableException refused = assertThrows(ServiceUnavailableException.class,
+                    () -> w.call(ANONYMOUS, "anonymous secondary", () -> w.onSecondary("s", () -> "never")));
+            assertEquals(5, refused.retryAfterSeconds());
+            assertEquals(DataShare.ANONYMOUS_BUSY_DETAIL, refused.detail());
+            assertEquals("signed in", w.call(DataShare.SIGNED_IN, "signed-in secondary",
+                    () -> w.onSecondary("s", () -> "signed in")), "a signed-in secondary read still gets a permit");
+        });
+    }
+
+    /** Control: without an anonymous share, anonymous stalls on secondary storage take every secondary permit. */
+    @Test
+    public void controlWithoutAShareAnonymousSecondaryStallsLeaveSignedInReadsNone() {
+        DataStorageWorkers w = new DataStorageWorkers(8, 4, TIMEOUT, SimulationDataStore.RETRY_AFTER_SECONDS);
+        closeables.add(w);
+        assertTimeoutPreemptively(GUARD, () -> {
+            for (int i = 0; i < 4; i++) {
+                assertThrows(ServiceUnavailableException.class,
+                        () -> w.call(ANONYMOUS, "anonymous secondary stall", () -> w.onSecondary("s", this::stalledRead)));
+            }
+            ServiceUnavailableException refused = assertThrows(ServiceUnavailableException.class,
+                    () -> w.call(DataShare.SIGNED_IN, "signed-in secondary", () -> w.onSecondary("s", () -> "never")));
+            assertEquals(30, refused.retryAfterSeconds(), "the secondary pool's 503");
+        });
+    }
+
+    // ------------------------------------------------------------------ particles within the anonymous share
+
+    /** Particles of species "A", one 40-byte line each. */
+    static final class ParticleStorage implements DatasetStorage {
+        final long particles;
+
+        ParticleStorage(long particles) {
+            this.particles = particles;
+        }
+
+        @Override
+        public boolean onPrimary(cbit.vcell.solver.VCSimulationDataIdentifier id) {
+            return true;
+        }
+
+        @Override
+        public String fingerprint(cbit.vcell.solver.VCSimulationDataIdentifier id) {
+            return "f";
+        }
+
+        @Override
+        public StoredMetadata read(cbit.vcell.solver.VCSimulationDataIdentifier id) {
+            throw new AssertionError("info comes from the test");
+        }
+
+        @Override
+        public ParticleFile particleFile(cbit.vcell.solver.VCSimulationDataIdentifier id, double time) {
+            return new ParticleFile("p:" + particles, 40 * particles);
+        }
+
+        @Override
+        public void readParticles(cbit.vcell.solver.VCSimulationDataIdentifier id, double time,
+                                  cbit.vcell.simdata.ParticleDataBlock.ParticleSink sink) throws org.vcell.util.DataAccessException {
+            for (long i = 0; i < particles; i++) {
+                sink.accept("A", i, i, i);
+            }
+        }
+    }
+
+    /**
+     * Pre-merge review of #2435, item 2: an anonymous particle read grows its reservation within the anonymous share, not
+     * the pod's budget. A set of 131,073 particles fits a share sized for 140,000; growing it by doubling toward the
+     * pod's limit would ask for 262,144 particles' worth, over the share, and refuse it {@code 413}.
+     * <b>Control:</b> a set over the share is still {@code 413}, with "sign in".
+     */
+    @Test
+    public void anAnonymousParticleSetThatFitsItsShareIsRead() throws Exception {
+        org.vcell.restq.v2.arrow.BulkRepresentations.Form arrow = org.vcell.restq.v2.arrow.BulkRepresentations.Form.ARROW;
+        DataStorageWorkers w = workers(2, 2);
+        ByteReservations pod = budget(256L << 20, 256L << 20);   // only to size the share below
+        ParticleReader sizer = new ParticleReader(() -> null, () -> w, () -> pod, d -> ParticleReaderTest.INFO,
+                1L << 24, 100_000, 1 << 20);
+        long share = sizer.heldWhileReading(140_000, arrow) + (1 << 16);
+        ByteReservations b = budget(256L << 20, share);
+        ResolvedDataset anonymousDataset = new ResolvedDataset(new org.vcell.util.document.KeyValue("1000"), 0,
+                new org.vcell.util.document.KeyValue("1000"), ParticleReaderTest.OWNER, 1, true, ANONYMOUS);
+        for (long particles : new long[]{131_073, 300_000}) {
+            ParticleStorage storage = new ParticleStorage(particles);
+            ParticleReader reader = new ParticleReader(() -> storage, () -> w, () -> b, d -> ParticleReaderTest.INFO,
+                    1L << 24, 100_000, 1 << 20);
+            if (particles < 140_000) {
+                try (ParticleRead read = reader.read(anonymousDataset, 0, null, arrow)) {
+                    assertEquals(particles, read.count());
+                }
+            } else {
+                ProblemException e = assertThrows(ProblemException.class, () -> reader.read(anonymousDataset, 0, null, arrow));
+                assertEquals(ProblemType.TOO_LARGE, e.type());
+                assertTrue(e.detail().contains("Sign in"), e.detail());
+            }
+            assertEquals(0, b.reservedBytes());
+        }
+    }
+
     // ------------------------------------------------------------------ in-flight bytes
 
     @Test
@@ -314,19 +428,24 @@ public class AnonymousDataSharesTest {
 
     @Test
     public void theDefaultSharesPassTheStartupCheck() {
-        assertDoesNotThrow(() -> AnonymousDataSharesCheck.check(16, 4, 268_435_456L, 100_663_296L));
+        assertDoesNotThrow(() -> AnonymousDataSharesCheck.check(16, 4, 4, 268_435_456L, 100_663_296L));
         assertEquals(100_663_296L, AnonymousDataSharesCheck.DEFAULT_ANONYMOUS_INFLIGHT_BYTES);
-        assertDoesNotThrow(() -> AnonymousDataSharesCheck.check(16, 15, 268_435_456L, 268_435_456L - (64L << 20)),
+        assertDoesNotThrow(() -> AnonymousDataSharesCheck.check(16, 4, 15, 268_435_456L, 268_435_456L - (64L << 20)),
                 "exactly one worker and 64 MB left");
     }
 
     @Test
     public void sharesThatLeaveSignedInReadsTooLittleAreRefused() {
-        assertThrows(IllegalStateException.class, () -> AnonymousDataSharesCheck.check(16, 16, 268_435_456L, 100_663_296L));
-        assertThrows(IllegalStateException.class, () -> AnonymousDataSharesCheck.check(16, 0, 268_435_456L, 100_663_296L));
+        assertThrows(IllegalStateException.class, () -> AnonymousDataSharesCheck.check(16, 4, 16, 268_435_456L, 100_663_296L));
+        assertThrows(IllegalStateException.class, () -> AnonymousDataSharesCheck.check(16, 4, 0, 268_435_456L, 100_663_296L));
         IllegalStateException bytes = assertThrows(IllegalStateException.class,
-                () -> AnonymousDataSharesCheck.check(16, 4, 268_435_456L, 268_435_456L - (64L << 20) + 1));
+                () -> AnonymousDataSharesCheck.check(16, 4, 4, 268_435_456L, 268_435_456L - (64L << 20) + 1));
         assertTrue(bytes.getMessage().contains("vcell.api.data.anonymous-inflight-bytes"));
-        assertThrows(IllegalStateException.class, () -> AnonymousDataSharesCheck.check(16, 4, 268_435_456L, 0));
+        assertThrows(IllegalStateException.class, () -> AnonymousDataSharesCheck.check(16, 4, 4, 268_435_456L, 0));
+        IllegalStateException secondary = assertThrows(IllegalStateException.class,
+                () -> AnonymousDataSharesCheck.check(16, 1, 4, 268_435_456L, 100_663_296L));
+        assertTrue(secondary.getMessage().contains("vcell.api.data.secondary-workers"));
+        assertDoesNotThrow(() -> AnonymousDataSharesCheck.check(16, 2, 4, 268_435_456L, 100_663_296L),
+                "2 secondary permits: one for anonymous reads, one kept for signed-in reads");
     }
 }

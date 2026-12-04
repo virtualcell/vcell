@@ -325,7 +325,7 @@ public class DatasetInfoResourceTest {
     public void anonymousWorkerShareMatrix(String row, Caller caller, Reach reach, boolean anonymousShare) throws Exception {
         KeyValue sim = simulation(reach);
         CountDownLatch held = new CountDownLatch(1);
-        DataStorageWorkers workers = new DataStorageWorkers(4, 1, 1, Duration.ofMillis(300), SimulationDataStore.RETRY_AFTER_SECONDS);
+        DataStorageWorkers workers = new DataStorageWorkers(4, 2, 1, Duration.ofSeconds(10), SimulationDataStore.RETRY_AFTER_SECONDS);
         DataStorageWorkers previousWorkers = store.setWorkersForTesting(workers);
         try {
             holdAnonymousWorkers(workers, held);
@@ -354,15 +354,27 @@ public class DatasetInfoResourceTest {
 
     /** Holds every permit of {@code workers}' anonymous share with reads of {@code anonymous} that wait for {@code held}. */
     static void holdAnonymousWorkers(DataStorageWorkers workers, DataShare anonymous, CountDownLatch held) {
+        // each held read waits on its own thread (not the common pool), so the test does not wait out the worker timeout
+        for (int i = workers.anonymousBusy(); i < workers.anonymousSize(); i++) {
+            Thread t = new Thread(() -> {
+                try {
+                    workers.call(anonymous, "held anonymous read", () -> {
+                        held.await();
+                        return null;
+                    });
+                } catch (Exception e) {
+                    // released, or 503 after the timeout: the read held its permit until the latch
+                }
+            }, "held-anonymous-read");
+            t.setDaemon(true);
+            t.start();
+        }
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
         while (workers.anonymousBusy() < workers.anonymousSize()) {
-            try {
-                workers.call(anonymous, "held anonymous read", () -> {
-                    held.await();
-                    return null;
-                });
-            } catch (Exception e) {
-                // 503 after the timeout: the read goes on holding its permit
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("the anonymous share was not held: " + workers.anonymousBusy());
             }
+            Thread.onSpinWait();
         }
     }
 

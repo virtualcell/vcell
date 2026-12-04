@@ -458,7 +458,8 @@ public class FieldValuesResourceTest {
         for (boolean control : new boolean[]{false, true}) {
             CountDownLatch held = new CountDownLatch(1);
             // 2 workers: a share of 1, or (control) a share of both
-            DataStorageWorkers workers = new DataStorageWorkers(2, 1, control ? 2 : 1, Duration.ofMillis(300),
+            // a timeout a real, uncached field read meets on a slow CI runner (the held reads wait on the latch, not it)
+            DataStorageWorkers workers = new DataStorageWorkers(2, 1, control ? 2 : 1, Duration.ofSeconds(10),
                     SimulationDataStore.RETRY_AFTER_SECONDS);
             DataStorageWorkers previousWorkers = store.setWorkersForTesting(workers);
             try {
@@ -549,13 +550,20 @@ public class FieldValuesResourceTest {
                 assertTrue(charged <= 1 + debited + 1e-6 && charged >= 1 + debited - refilled - 1e-6,
                         caller + ": charged " + charged + ", expected 1 + " + debited + " less up to " + refilled + " refilled");
             }
+            // control: an address the limiter tracks (an anonymous request spent a token from it), so a debit to it would
+            // show; a linked user's reads from the same address leave its balance where it was (refill only adds)
             String address = newAddress();
+            as(Caller.ANONYMOUS).header("X-Real-IP", address).get(info).then().statusCode(200);
             RequestSpecification bob = as(Caller.BOB);   // links bob's login (its own requests are cached as unlinked)
             callerKinds.forgetCachedLinksForTesting();
+            double before = anonymousLimits.burstBalanceForTesting(address);
+            assertFalse(Double.isNaN(before), "the address is tracked");
             bob.header("X-Real-IP", address).get(info).then().statusCode(200);
             as(Caller.BOB, false).header("X-Real-IP", address).accept(ARROW).get(path).then().statusCode(200);
-            assertTrue(Double.isNaN(anonymousLimits.burstBalanceForTesting(address)),
-                    "control: a linked user's address is never charged, by request or by size");
+            assertReservationsReleased();
+            assertTrue(anonymousLimits.burstBalanceForTesting(address) >= before - 1e-9,
+                    "control: a linked user is never charged, by request or by size (an anonymous read would lose "
+                            + "at least 2 tokens here)");
         } finally {
             anonymousLimits.setBytesPerTokenForTesting(null);
         }
