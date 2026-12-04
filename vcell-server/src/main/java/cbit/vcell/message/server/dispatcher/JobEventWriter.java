@@ -45,6 +45,7 @@ import java.util.function.LongSupplier;
  *   <li>no entry: the first write this process sees for the task (after a restart, say);</li>
  *   <li>the scheduler status differs: a transition is never coalesced;</li>
  *   <li>{@code hasData} changed (first data), or the batch job id changed (the "accepted" event);</li>
+ *   <li>the first progress after an event without progress (the start's "running", say);</li>
  *   <li>the estimated duration (langevin only) first appeared, or moved by more than
  *   {@value #ESTIMATE_CHANGE_PERCENT}% from the estimate of that event;</li>
  *   <li>otherwise only when at least the progress interval (default 30 s) has passed since that event.</li>
@@ -127,9 +128,12 @@ final class JobEventWriter {
 		String payload(SimulationJob job) throws Exception;
 	}
 
-	/** The last event committed for a task; {@code estimatedDurationSec} is the estimate it carried, null for none. */
-	private record Committed(SchedulerStatus status, boolean hasData, String batchJobId, Integer estimatedDurationSec,
-							 long timeMillis) {
+	/**
+	 * The last event committed for a task; {@code hadProgress}: it carried progress (a {@link RunningStateInfo});
+	 * {@code estimatedDurationSec}: the estimate it carried, null for none.
+	 */
+	private record Committed(SchedulerStatus status, boolean hasData, String batchJobId, boolean hadProgress,
+							 Integer estimatedDurationSec, long timeMillis) {
 	}
 
 	private final Settings settings;
@@ -175,6 +179,10 @@ final class JobEventWriter {
 			return null;
 		}
 		Committed last = committed.getIfPresent(key(status));
+		// the first progress after an event without progress (typically the STARTING -> RUNNING transition, a few
+		// seconds before the solver's first progress) is never coalesced: otherwise the client shows "running" without
+		// a progress bar for a whole progress interval, and a run shorter than that never shows one at all
+		boolean progressAppeared = last != null && !last.hadProgress() && stateInfo instanceof RunningStateInfo;
 		// the estimate (langevin only) first appeared, or moved by more than ESTIMATE_CHANGE_PERCENT from the last
 		// event's estimate: compared with the last EMITTED estimate, so a slow drift gets an event once it adds up
 		// integer math: |new - old| * 100 > old * ESTIMATE_CHANGE_PERCENT
@@ -187,6 +195,7 @@ final class JobEventWriter {
 				&& last.status() == status.getSchedulerStatus()
 				&& last.hasData() == status.hasData()
 				&& Objects.equals(last.batchJobId(), batchJobId(status))
+				&& !progressAppeared
 				&& !estimateChanged
 				&& clockMillis.getAsLong() - last.timeMillis() < settings.progressIntervalMillis()) {
 			return null; // progress within the interval: the row is written, the event skipped
@@ -194,14 +203,14 @@ final class JobEventWriter {
 		return build(status, stateInfo, false);
 	}
 
-	/** {@link #written(SimulationJobStatus, StateInfo, JobEvent)} without a state info: the event carried no estimate. */
+	/** {@link #written(SimulationJobStatus, StateInfo, JobEvent)} without a state info: no progress, no estimate. */
 	void written(SimulationJobStatus status, JobEvent event) {
 		written(status, null, event);
 	}
 
 	/**
-	 * After a committed write of {@code status}: records its event (if one was passed) for coalescing, with the
-	 * estimate from {@code stateInfo} that the event carried; a done status drops the task's entries.
+	 * After a committed write of {@code status}: records its event (if one was passed) for coalescing, with whether it
+	 * carried progress and the estimate it carried (both from {@code stateInfo}); a done status drops the task's entries.
 	 */
 	void written(SimulationJobStatus status, StateInfo stateInfo, JobEvent event) {
 		if (!settings.enabled()) {
@@ -213,7 +222,7 @@ final class JobEventWriter {
 			runs.invalidate(key);
 		} else if (event != null) {
 			committed.put(key, new Committed(status.getSchedulerStatus(), status.hasData(), batchJobId(status),
-					estimateOf(stateInfo), clockMillis.getAsLong()));
+					stateInfo instanceof RunningStateInfo, estimateOf(stateInfo), clockMillis.getAsLong()));
 		}
 	}
 

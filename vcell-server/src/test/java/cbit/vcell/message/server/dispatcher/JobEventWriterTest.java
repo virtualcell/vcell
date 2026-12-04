@@ -85,18 +85,20 @@ public class JobEventWriterTest {
 		JobEventWriter w = writer(true);
 		SimulationJobStatus running = status(SchedulerStatus.RUNNING, false, null);
 
-		JobEvent first = w.eventForUpdate(running, new RunningStateInfo(0.1, 1));
+		RunningStateInfo firstProgress = new RunningStateInfo(0.1, 1);
+		JobEvent first = w.eventForUpdate(running, firstProgress);
 		assertNotNull(first, "no entry yet: the first write this process sees gets an event");
-		w.written(running, first);
+		w.written(running, firstProgress, first);
 
 		clock.addAndGet(5_000);
 		assertNull(w.eventForUpdate(running, new RunningStateInfo(0.2, 2)), "progress 5 s later is coalesced");
 		clock.addAndGet(24_999);
 		assertNull(w.eventForUpdate(running, new RunningStateInfo(0.3, 3)), "29.999 s: still coalesced");
 		clock.addAndGet(1);
-		JobEvent after30 = w.eventForUpdate(running, new RunningStateInfo(0.4, 4));
+		RunningStateInfo progressAfter30 = new RunningStateInfo(0.4, 4);
+		JobEvent after30 = w.eventForUpdate(running, progressAfter30);
 		assertNotNull(after30, "30 s after the last event: progress gets an event");
-		w.written(running, after30);
+		w.written(running, progressAfter30, after30);
 
 		clock.addAndGet(1_000);
 		JobEvent completed = w.eventForUpdate(status(SchedulerStatus.COMPLETED, false, null), null); // only the status differs
@@ -123,6 +125,23 @@ public class JobEventWriterTest {
 
 		clock.addAndGet(1_000);
 		assertNull(w.eventForUpdate(withData, null), "nothing changed, within the interval");
+	}
+
+	@Test
+	public void theFirstProgressAfterTheRunningTransitionIsNotCoalesced() {
+		JobEventWriter w = writer(true);
+		SimulationJobStatus running = status(SchedulerStatus.RUNNING, false, null);
+		// the STARTING worker event: RUNNING without progress
+		w.written(running, null, w.eventForUpdate(running, null));
+
+		clock.addAndGet(12_000);
+		RunningStateInfo firstProgress = new RunningStateInfo(0.087, 1);
+		JobEvent first = w.eventForUpdate(running, firstProgress);
+		assertNotNull(first, "the first progress 12 s after 'running' gets an event inside the interval");
+		w.written(running, firstProgress, first);
+
+		clock.addAndGet(10_000);
+		assertNull(w.eventForUpdate(running, new RunningStateInfo(0.232, 2)), "after that, progress is coalesced as before");
 	}
 
 	// ------------------------------------------------------------------ estimated duration (langevin only)
