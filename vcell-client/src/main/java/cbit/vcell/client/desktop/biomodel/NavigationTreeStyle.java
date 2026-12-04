@@ -30,6 +30,7 @@ import javax.swing.tree.AbstractLayoutCache;
 import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.TreeCellRenderer;
 import javax.swing.tree.TreePath;
+import cbit.vcell.client.laf.VCellColors;
 import cbit.vcell.client.laf.VCellFonts;
 import cbit.vcell.resource.VCellConfiguration;
 import java.awt.Window;
@@ -274,7 +275,7 @@ public final class NavigationTreeStyle {
 			this.focused = tree.hasFocus();
 			this.rowBackground = tree.getBackground() != null ? tree.getBackground() : Color.WHITE;
 			this.hovered = Integer.valueOf(row).equals(tree.getClientProperty(NavigationTreeStyle.HOVER_ROW));
-			Color text = selected ? NavigationTreeStyle.chosenText(tree) : tree.getForeground();
+			Color text = selected ? NavigationTreeStyle.chosenText(tree, this.focused) : tree.getForeground();
 			content.setForeground(text);
 			TreePath path = tree.getPathForRow(row);
 			int level = NavigationTreeStyle.level(tree, value, path);
@@ -393,9 +394,16 @@ public final class NavigationTreeStyle {
 		return inactive != null ? inactive : active.darker();
 	}
 
-	static Color chosenText(JTree tree) {
-		Color text = UIManager.getColor("Tree.selectionForeground");
-		return text != null ? text : tree.getForeground();
+	// the theme's selected text, unless it's hard to read on the fill (Aqua's white on its grey, out of focus):
+	// then the tree's own text
+	static Color chosenText(JTree tree, boolean focused) {
+		Color text = UIManager.getColor(focused ? "Tree.selectionForeground" : "Tree.selectionInactiveForeground");
+		if (null == text) text = UIManager.getColor("Tree.selectionForeground");
+		if (null == text) return tree.getForeground();
+		Color fill = NavigationTreeStyle.chosenFill(focused);
+		Color plain = tree.getForeground();
+		if (null == plain || VCellColors.getContrastRatio(text, fill) >= 4.5) return text;
+		return VCellColors.getContrastRatio(plain, fill) > VCellColors.getContrastRatio(text, fill) ? plain : text;
 	}
 
 	/** The background, moved towards its contrast (lighter on dark, darker on light) by <code>amount</code>, 0 to 1. */
