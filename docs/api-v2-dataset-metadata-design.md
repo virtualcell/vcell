@@ -567,7 +567,7 @@ calls for 1 s; after that each call revalidates it, so a viewer opening a datase
 and D25 and merged datasets stay on RPC. A session not signed in reads public
 datasets' info anonymously.
 
-_As built in step 8's desktop part (#PRNUM, with field-values step 10; FM §6.1 and §9 row 10):_ D1, D2, D3, D14 and D24
+_As built in step 8's desktop part (#2439, with field-values step 10; FM §6.1 and §9 row 10):_ D1, D2, D3, D14 and D24
 of an `ExternalDataIdentifier` (exact class) come from #2 `GET /api/v2/data/field-data/{id}/info`, with the same rules:
 no RPC fallback and no capability check (D-25), the `OutputContext` functions appended to D1 and D3 as for spatial
 results (RPC appends them to field data too), the description cached and revalidated as a simulation's (1 s, its own
