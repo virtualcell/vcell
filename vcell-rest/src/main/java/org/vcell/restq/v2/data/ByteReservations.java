@@ -59,6 +59,7 @@ public final class ByteReservations {
     private final Duration writeTimeout;
     private final Duration unwrittenTimeout;
     private final int retryAfterSeconds;
+    private final int anonymousRetryAfterSeconds;
     private final long anonymousCapacity;
     private final AtomicLong reserved = new AtomicLong();
     /** Bytes reserved by anonymous reservations, also counted in {@link #reserved}. */
@@ -88,6 +89,17 @@ public final class ByteReservations {
      */
     public ByteReservations(long capacity, long anonymousCapacity, Duration writeTimeout, Duration unwrittenTimeout,
                             int retryAfterSeconds) {
+        this(capacity, anonymousCapacity, writeTimeout, unwrittenTimeout, retryAfterSeconds,
+                DataShare.ANONYMOUS_RETRY_AFTER_SECONDS);
+    }
+
+    /**
+     * @param anonymousRetryAfterSeconds {@code vcell.api.data.anonymous-retry-after}: the {@code Retry-After} of the
+     *                                   anonymous share's {@code 503} (5 s; amended 2026-12-04: a setting)
+     */
+    public ByteReservations(long capacity, long anonymousCapacity, Duration writeTimeout, Duration unwrittenTimeout,
+                            int retryAfterSeconds, int anonymousRetryAfterSeconds) {
+        this.anonymousRetryAfterSeconds = anonymousRetryAfterSeconds;
         if (capacity < 1) {
             throw new IllegalArgumentException("vcell.api.data.inflight-bytes must be positive: " + capacity);
         }
@@ -263,7 +275,7 @@ public final class ByteReservations {
                     lg.debug("field reads: {} anonymous bytes reserved of {}, refusing {} more for {}", anonymousReserved.get(),
                             anonymousCapacity, delta, what);
                     throw new ServiceUnavailableException(DataShare.ANONYMOUS_BUSY_DETAIL,
-                            DataShare.ANONYMOUS_RETRY_AFTER_SECONDS, null);
+                            anonymousRetryAfterSeconds, null);
                 }
                 if (!take(delta)) {
                     if (anonymous) {

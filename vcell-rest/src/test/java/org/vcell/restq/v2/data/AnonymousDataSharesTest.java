@@ -448,4 +448,323 @@ public class AnonymousDataSharesTest {
         assertDoesNotThrow(() -> AnonymousDataSharesCheck.check(16, 2, 4, 268_435_456L, 100_663_296L),
                 "2 secondary permits: one for anonymous reads, one kept for signed-in reads");
     }
+
+    // ------------------------------------------------------------------ waiting for the worker share (2026-12-04)
+
+    /** {@code n} workers, an anonymous share of {@code anonymous}, its queue: wait and size; the read timeout 10 s. */
+    private DataStorageWorkers queued(int n, int anonymous, Duration wait, int queueMax) {
+        DataStorageWorkers w = new DataStorageWorkers(n, 2, anonymous, wait, queueMax, Duration.ofSeconds(10),
+                SimulationDataStore.RETRY_AFTER_SECONDS);
+        closeables.add(w);
+        return w;
+    }
+
+    /** Holds one anonymous permit of {@code w} with a read that waits for {@code until}, on its own thread. */
+    private static Thread holdOne(DataStorageWorkers w, DataShare share, CountDownLatch until) {
+        int before = w.anonymousBusy();
+        Thread t = new Thread(() -> {
+            try {
+                w.call(share, "held", () -> {
+                    until.await();
+                    return null;
+                });
+            } catch (Exception ignored) {
+                // released
+            }
+        }, "held-anonymous-read");
+        t.setDaemon(true);
+        t.start();
+        while (w.anonymousBusy() <= before) {
+            Thread.onSpinWait();
+        }
+        return t;
+    }
+
+    /** Runs an anonymous read of {@code share} on its own thread; its answer, or the exception it threw. */
+    private static java.util.concurrent.CompletableFuture<Object> readOnItsOwnThread(DataStorageWorkers w, DataShare share) {
+        java.util.concurrent.CompletableFuture<Object> answer = new java.util.concurrent.CompletableFuture<>();
+        Thread t = new Thread(() -> {
+            try {
+                answer.complete(w.call(share, "queued anonymous read", () -> "read"));
+            } catch (Exception e) {
+                answer.complete(e);
+            }
+        }, "queued-anonymous-read");
+        t.setDaemon(true);
+        t.start();
+        return answer;
+    }
+
+    private static void awaitWaiting(DataStorageWorkers w, int n) {
+        while (w.anonymousWaiting() != n) {
+            Thread.onSpinWait();
+        }
+    }
+
+    @Test
+    public void aReadThatFindsTheShareFullWaitsAndIsServedWhenAPermitFrees() {
+        DataStorageWorkers w = queued(8, 4, Duration.ofSeconds(5), 50);
+        List<CountDownLatch> holds = new ArrayList<>();
+        assertTimeoutPreemptively(GUARD, () -> {
+            for (int i = 0; i < 4; i++) {
+                CountDownLatch l = new CountDownLatch(1);
+                holds.add(l);
+                holdOne(w, ANONYMOUS, l);
+            }
+            java.util.concurrent.CompletableFuture<Object> fifth = readOnItsOwnThread(w, ANONYMOUS);
+            awaitWaiting(w, 1);
+            assertFalse(fifth.isDone(), "it waits");
+            assertEquals(4, w.busy(), "waiting takes no storage worker");
+            holds.get(0).countDown();
+            assertEquals("read", fifth.get());
+            assertEquals(0, w.anonymousWaiting());
+        });
+        holds.forEach(CountDownLatch::countDown);
+    }
+
+    /** Control: with the wait at 0, the same fifth read is the share's 503 at once. */
+    @Test
+    public void controlWithNoWaitTheFifthReadIs503AtOnce() {
+        DataStorageWorkers w = queued(8, 4, Duration.ZERO, 50);
+        CountDownLatch held = new CountDownLatch(1);
+        assertTimeoutPreemptively(GUARD, () -> {
+            for (int i = 0; i < 4; i++) {
+                holdOne(w, ANONYMOUS, held);
+            }
+            ServiceUnavailableException refused = assertThrows(ServiceUnavailableException.class,
+                    () -> w.call(ANONYMOUS, "fifth", () -> "never"));
+            assertEquals(5, refused.retryAfterSeconds());
+            assertEquals(0, w.anonymousWaiting());
+        });
+        held.countDown();
+    }
+
+    @Test
+    public void aFullQueueIs503AtOnceAndAWaitThatTimesOutIs503WithRetryAfter() {
+        DataStorageWorkers w = queued(4, 1, Duration.ofMillis(600), 1);
+        CountDownLatch held = new CountDownLatch(1);
+        assertTimeoutPreemptively(GUARD, () -> {
+            holdOne(w, ANONYMOUS, held);
+            java.util.concurrent.CompletableFuture<Object> waiting = readOnItsOwnThread(w, ANONYMOUS);
+            awaitWaiting(w, 1);
+            long start = System.nanoTime();
+            ServiceUnavailableException full = assertThrows(ServiceUnavailableException.class,
+                    () -> w.call(ANONYMOUS, "the queue is full", () -> "never"));
+            assertTrue(System.nanoTime() - start < java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(300), "at once");
+            assertEquals(5, full.retryAfterSeconds());
+            Object timedOut = waiting.get();
+            assertTrue(timedOut instanceof ServiceUnavailableException, String.valueOf(timedOut));
+            assertEquals(5, ((ServiceUnavailableException) timedOut).retryAfterSeconds());
+            assertEquals(DataShare.ANONYMOUS_BUSY_DETAIL, ((ServiceUnavailableException) timedOut).detail());
+            assertEquals(0, w.anonymousWaiting());
+            assertEquals(1, w.anonymousBusy(), "the timed-out read never took a permit");
+        });
+        held.countDown();
+    }
+
+    @Test
+    public void aReadWhoseClientLeftGivesUpItsPlaceWithoutAPermit() {
+        DataStorageWorkers w = queued(4, 1, Duration.ofSeconds(8), 50);
+        CountDownLatch held = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicBoolean gone = new java.util.concurrent.atomic.AtomicBoolean();
+        DataShare leaving = new DataShare() {
+            @Override
+            public boolean anonymous() {
+                return true;
+            }
+
+            @Override
+            public void debitReservedBytes(long bytes) {
+            }
+
+            @Override
+            public boolean clientGone() {
+                return gone.get();
+            }
+        };
+        assertTimeoutPreemptively(GUARD, () -> {
+            holdOne(w, ANONYMOUS, held);
+            java.util.concurrent.CompletableFuture<Object> waiting = readOnItsOwnThread(w, leaving);
+            awaitWaiting(w, 1);
+            long start = System.nanoTime();
+            gone.set(true);
+            Object answer = waiting.get();
+            assertTrue(answer instanceof ServiceUnavailableException, String.valueOf(answer));
+            assertTrue(System.nanoTime() - start < java.util.concurrent.TimeUnit.SECONDS.toNanos(2), "well before the wait ends");
+            assertEquals(0, w.anonymousWaiting(), "the gauge is back to 0");
+            assertEquals(1, w.anonymousBusy(), "no permit was taken or leaked");
+        });
+        held.countDown();
+        assertTimeoutPreemptively(GUARD, () -> {
+            while (w.anonymousBusy() > 0) {
+                Thread.onSpinWait();
+            }
+            assertEquals("ok", w.call(ANONYMOUS, "after", () -> "ok"));
+        });
+    }
+
+    @Test
+    public void signedInReadsNeverQueueBehindAnonymousOnes() {
+        DataStorageWorkers w = queued(3, 1, Duration.ofSeconds(5), 50);
+        CountDownLatch held = new CountDownLatch(1);
+        assertTimeoutPreemptively(GUARD, () -> {
+            holdOne(w, ANONYMOUS, held);
+            java.util.concurrent.CompletableFuture<Object> waiting = readOnItsOwnThread(w, ANONYMOUS);
+            awaitWaiting(w, 1);
+            assertEquals("signed in", w.call(DataShare.SIGNED_IN, "signed in", () -> "signed in"), "served at once");
+            held.countDown();
+            assertEquals("read", waiting.get());
+        });
+    }
+
+    @Test
+    public void aReadOnAStorageWorkerNeverWaitsForTheShare() {
+        // a read already on a storage worker holds a worker: it must not wait (it is refused at once, as before)
+        DataStorageWorkers w = queued(4, 1, Duration.ofSeconds(5), 50);
+        assertTimeoutPreemptively(GUARD, () -> {
+            Object nested = w.call(ANONYMOUS, "outer", () -> {
+                try {
+                    return w.call(ANONYMOUS, "nested", () -> "never");
+                } catch (ServiceUnavailableException e) {
+                    return e;
+                }
+            });
+            assertTrue(nested instanceof ServiceUnavailableException, String.valueOf(nested));
+        });
+    }
+
+    @Test
+    public void queueSettingsAreChecked() {
+        assertDoesNotThrow(() -> AnonymousDataSharesCheck.checkQueue(Duration.ofSeconds(10), 50));
+        assertDoesNotThrow(() -> AnonymousDataSharesCheck.checkQueue(Duration.ZERO, 0));
+        assertThrows(IllegalStateException.class, () -> AnonymousDataSharesCheck.checkQueue(Duration.ofSeconds(21), 50));
+        assertThrows(IllegalStateException.class, () -> AnonymousDataSharesCheck.checkQueue(Duration.ofSeconds(-1), 50));
+        assertThrows(IllegalStateException.class, () -> AnonymousDataSharesCheck.checkQueue(Duration.ofSeconds(10), -1));
+    }
+
+    // ------------------------------------------------------------------ arrival order (lead architect, 2026-12-04)
+
+    /**
+     * Waiting reads are served in arrival order: with the share full, 6 readers queue one after another (each joins
+     * only once the one before it waits), the held read ends, and each queued read, when served, ends at once and so
+     * frees the permit for the next. They run in the order they arrived. And a newcomer that does not wait never takes
+     * a permit freed while others wait: it is handed to the first waiter.
+     */
+    @Test
+    public void waitingReadsAreServedInArrivalOrderAndANewcomerNeverJumpsTheQueue() {
+        DataStorageWorkers w = queued(8, 1, Duration.ofSeconds(8), 50);
+        CountDownLatch held = new CountDownLatch(1);
+        List<Integer> served = java.util.Collections.synchronizedList(new ArrayList<>());
+        assertTimeoutPreemptively(GUARD, () -> {
+            holdOne(w, ANONYMOUS, held);
+            List<Thread> readers = new ArrayList<>();
+            for (int i = 0; i < 6; i++) {
+                int n = i;
+                Thread t = new Thread(() -> {
+                    try {
+                        w.call(ANONYMOUS, "reader " + n, () -> served.add(n));
+                    } catch (Exception e) {
+                        served.add(-1 - n);
+                    }
+                }, "ordered-reader-" + n);
+                t.setDaemon(true);
+                t.start();
+                readers.add(t);
+                awaitWaiting(w, i + 1);   // the next reader joins only once this one waits: a known order
+            }
+            held.countDown();
+            for (Thread t : readers) {
+                t.join();
+            }
+            assertEquals(List.of(0, 1, 2, 3, 4, 5), served, "first come, first served");
+        });
+        // a newcomer that may not wait, at the moment a permit is freed while someone waits, gets nothing
+        org.vcell.restq.limits.QueuedPermits permits = new org.vcell.restq.limits.QueuedPermits(1, 10);
+        for (int round = 0; round < 1000; round++) {
+            org.vcell.restq.limits.QueuedPermits.Ticket holder = permits.acquire(true);
+            org.vcell.restq.limits.QueuedPermits.Ticket waiter = permits.acquire(true);
+            assertTrue(waiter.queued());
+            permits.release();   // the holder's permit, freed with a waiter queued
+            assertEquals(org.vcell.restq.limits.QueuedPermits.State.REFUSED, permits.acquire(false).state(),
+                    "round " + round + ": the newcomer barged");
+            assertEquals(org.vcell.restq.limits.QueuedPermits.State.GRANTED, waiter.state(), "handed to the waiter");
+            permits.release();
+            assertEquals(0, permits.inUse());
+            assertFalse(holder.queued());
+        }
+    }
+
+    /**
+     * The negative control: a {@link java.util.concurrent.Semaphore} with a waiter queued lets a newcomer's plain
+     * {@code tryAcquire()} take a permit the moment it is released, ahead of the waiter: unfair, and even fair (the
+     * barging {@code tryAcquire()} ignores fairness). The releasing thread asks at once; the waiter must first be woken.
+     * Repeated until it happens (it does on the first round in practice), so the test that the queue above prevents it
+     * is one that could fail.
+     */
+    @Test
+    public void controlASemaphoreLetsANewcomerTakeAPermitAheadOfAWaiter() throws Exception {
+        for (boolean fair : new boolean[]{false, true}) {
+            boolean barged = false;
+            for (int round = 0; round < 200 && !barged; round++) {
+                java.util.concurrent.Semaphore s = new java.util.concurrent.Semaphore(1, fair);
+                s.acquire();
+                java.util.concurrent.CountDownLatch waiting = new java.util.concurrent.CountDownLatch(1);
+                Thread waiter = new Thread(() -> {
+                    try {
+                        waiting.countDown();
+                        if (s.tryAcquire(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                            s.release();
+                        }
+                    } catch (InterruptedException ignored) {
+                        // done
+                    }
+                });
+                waiter.setDaemon(true);
+                waiter.start();
+                waiting.await();
+                while (!s.hasQueuedThreads()) {
+                    Thread.onSpinWait();
+                }
+                s.release();
+                if (s.tryAcquire()) {   // the newcomer, at the moment the permit is freed
+                    barged = true;
+                    s.release();
+                }
+                waiter.join();
+            }
+            assertTrue(barged, "a newcomer took the permit ahead of the waiter (fair=" + fair + ")");
+        }
+    }
+
+    @Test
+    public void theSharesRetryAfterAndSecondaryCapAreSettings() {
+        // amended 2026-12-04: tunable per site; a timed-out or full share answers the configured Retry-After
+        DataStorageWorkers w = new DataStorageWorkers(4, 3, 1, 1, Duration.ZERO, 0, 7, Duration.ofSeconds(10),
+                SimulationDataStore.RETRY_AFTER_SECONDS);
+        closeables.add(w);
+        CountDownLatch held = new CountDownLatch(1);
+        assertTimeoutPreemptively(GUARD, () -> {
+            holdOne(w, ANONYMOUS, held);
+            ServiceUnavailableException refused = assertThrows(ServiceUnavailableException.class,
+                    () -> w.call(ANONYMOUS, "full", () -> "never"));
+            assertEquals(7, refused.retryAfterSeconds());
+        });
+        held.countDown();
+        assertEquals(1, w.anonymousSecondarySize(), "set, not min(1, 3 - 1)");
+        // the control: the defaults
+        assertEquals(2, new DataStorageWorkers(4, 3, 2, 0, Duration.ZERO, 0, 5, Duration.ofSeconds(10), 30).anonymousSecondarySize(),
+                "0 is the default: min(anonymous-workers 2, secondary-workers 3 - 1)");
+        ByteReservations bytes = new ByteReservations(1000, 100, Duration.ofMinutes(5), ByteReservations.DEFAULT_UNWRITTEN_TIMEOUT, 10, 6);
+        ByteReservations.Reservation first = bytes.open("first", ANONYMOUS);
+        first.resize(90);
+        ServiceUnavailableException full = assertThrows(ServiceUnavailableException.class,
+                () -> bytes.open("second", ANONYMOUS).resize(20));
+        assertEquals(6, full.retryAfterSeconds());
+        first.close();
+        assertDoesNotThrow(() -> AnonymousDataSharesCheck.checkTunables(4, 0, 5));
+        assertDoesNotThrow(() -> AnonymousDataSharesCheck.checkTunables(4, 3, 10));
+        assertThrows(IllegalStateException.class, () -> AnonymousDataSharesCheck.checkTunables(4, 4, 5));
+        assertThrows(IllegalStateException.class, () -> AnonymousDataSharesCheck.checkTunables(4, 0, 11));
+        assertThrows(IllegalStateException.class, () -> AnonymousDataSharesCheck.checkTunables(4, 0, 0));
+    }
 }

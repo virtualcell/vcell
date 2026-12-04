@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.vcell.restq.limits.QueuedPermits;
 import org.vcell.restq.v2.problems.ServiceUnavailableException;
 import org.vcell.util.DataAccessException;
 
@@ -50,11 +51,23 @@ import org.vcell.util.DataAccessException;
  * <p><b>The anonymous share</b> (docs/api-v2-anonymous-limits-design.md §3.3, D20-6): a read for a caller with no
  * token or an unlinked login ({@link DataShare#anonymous()}) first takes one of {@code anonymous-workers} permits, then
  * the pod-wide one, and returns both. When the share is full it answers {@code 503} at once with
- * {@link DataShare#ANONYMOUS_RETRY_AFTER_SECONDS}, so anonymous reads, from however many addresses, never hold more than
+ * {@code anonymous-retry-after} (5 s, {@link DataShare#ANONYMOUS_RETRY_AFTER_SECONDS}), so anonymous reads, from however many addresses, never hold more than
  * the share, and signed-in reads always keep {@code workers - anonymous-workers}. Its secondary-storage reads are taken
  * within the share, and take besides one of {@code min(anonymous-workers, secondary-workers - 1)} anonymous secondary
  * permits, so anonymous reads stalled on a slow secondary server always leave signed-in reads a secondary permit
  * (pre-merge review of #2435); none free is the same {@code 503}, {@code Retry-After: 5}.
+ *
+ * <p><b>Waiting for the anonymous share</b> (amended 2026-12-04, docs/api-v2-anonymous-limits-design.md §3.3, §4.2): a
+ * classroom opening a result together sent 20 reads at once from one address, and the share of 4 refused 18 of them
+ * at once, though each read takes about a second. So an anonymous read that finds the share full now <b>waits</b> for
+ * one of its permits, first come first served, at most {@code anonymous-queue-wait} (10 s), if fewer than
+ * {@code anonymous-queue-max} (50) wait already; it answers the share's {@code 503} only when the queue is full, the
+ * wait passes, or its client has gone. It waits on its own request thread (a worker thread of the blocking route, never
+ * the event loop: there, and on a storage worker, it never waits), before it takes a storage worker, and after the
+ * endpoint's resolution has returned its database connections, so a waiting read holds neither. A permit freed by an
+ * anonymous read goes straight to the first waiter. The pod-wide pool is unchanged: none free is still {@code 503} at
+ * once, so signed-in reads never queue behind anonymous ones, and a read that waited and then finds the pod-wide pool
+ * full gives its anonymous permit back at once (to the next waiter).
  *
  * <p>Threads are daemons, created on first use, and live for the process.
  */
@@ -70,7 +83,13 @@ public final class DataStorageWorkers implements AutoCloseable {
     private final Duration timeout;
     private final int retryAfterSeconds;
     private final int anonymousSize;
-    private final Semaphore anonymous;
+    private final QueuedPermits anonymous;
+    private final Duration anonymousWait;
+    private final int anonymousRetryAfterSeconds;
+    /** Marks this pool's threads: a read already on a storage worker never waits for the share (it holds a worker). */
+    private static final ThreadLocal<Boolean> ON_WORKER = ThreadLocal.withInitial(() -> Boolean.FALSE);
+    /** How often a waiting read checks that its client is still there. */
+    private static final long CLIENT_CHECK_MILLIS = 100;
     private final int anonymousSecondarySize;
     private final Semaphore anonymousSecondary;
     /** On a worker thread: whether the read it runs now is anonymous (for {@link #onSecondary}). */
@@ -93,6 +112,32 @@ public final class DataStorageWorkers implements AutoCloseable {
      *                         its own), {@code vcell.api.data.anonymous-workers}
      */
     public DataStorageWorkers(int workers, int secondaryWorkers, int anonymousWorkers, Duration timeout, int retryAfterSeconds) {
+        this(workers, secondaryWorkers, anonymousWorkers, Duration.ZERO, 0, timeout, retryAfterSeconds);
+    }
+
+    /**
+     * @param anonymousWait     the longest an anonymous read waits for the anonymous share,
+     *                          {@code vcell.api.data.anonymous-queue-wait} (zero: refused at once when it is full)
+     * @param anonymousQueueMax the most anonymous reads that wait at once, {@code vcell.api.data.anonymous-queue-max}
+     */
+    public DataStorageWorkers(int workers, int secondaryWorkers, int anonymousWorkers, Duration anonymousWait,
+                              int anonymousQueueMax, Duration timeout, int retryAfterSeconds) {
+        this(workers, secondaryWorkers, anonymousWorkers, 0, anonymousWait, anonymousQueueMax,
+                DataShare.ANONYMOUS_RETRY_AFTER_SECONDS, timeout, retryAfterSeconds);
+    }
+
+    /**
+     * Every number a setting (amended 2026-12-04: each is tunable per site, design section 4.2).
+     *
+     * @param anonymousSecondaryWorkers  {@code vcell.api.data.anonymous-secondary-workers}: the secondary permits anonymous
+     *                                   reads may hold together; 0 for the default {@code min(anonymous-workers,
+     *                                   secondary-workers - 1)}
+     * @param anonymousRetryAfterSeconds {@code vcell.api.data.anonymous-retry-after}: the {@code Retry-After} of the
+     *                                   anonymous share's {@code 503} (5 s)
+     */
+    public DataStorageWorkers(int workers, int secondaryWorkers, int anonymousWorkers, int anonymousSecondaryWorkers,
+                              Duration anonymousWait, int anonymousQueueMax, int anonymousRetryAfterSeconds,
+                              Duration timeout, int retryAfterSeconds) {
         if (workers < 1) {
             throw new IllegalArgumentException("vcell.api.data.workers must be at least 1: " + workers);
         }
@@ -109,9 +154,22 @@ public final class DataStorageWorkers implements AutoCloseable {
         }
         this.size = workers;
         this.anonymousSize = anonymousWorkers;
-        this.anonymous = new Semaphore(anonymousWorkers);
-        this.anonymousSecondarySize = anonymousWorkers >= workers ? secondaryWorkers
+        if (anonymousWait == null || anonymousWait.isNegative()) {
+            throw new IllegalArgumentException("vcell.api.data.anonymous-queue-wait cannot be negative: " + anonymousWait);
+        }
+        if (anonymousQueueMax < 0) {
+            throw new IllegalArgumentException("vcell.api.data.anonymous-queue-max cannot be negative: " + anonymousQueueMax);
+        }
+        this.anonymous = new QueuedPermits(anonymousWorkers, anonymousQueueMax);
+        this.anonymousWait = anonymousWait;
+        if (anonymousSecondaryWorkers < 0 || anonymousSecondaryWorkers > secondaryWorkers) {
+            throw new IllegalArgumentException("vcell.api.data.anonymous-secondary-workers must be 0 (the default) to "
+                    + "vcell.api.data.secondary-workers (" + secondaryWorkers + "): " + anonymousSecondaryWorkers);
+        }
+        this.anonymousSecondarySize = anonymousSecondaryWorkers > 0 ? anonymousSecondaryWorkers
+                : anonymousWorkers >= workers ? secondaryWorkers
                 : Math.max(1, Math.min(anonymousWorkers, secondaryWorkers - 1));
+        this.anonymousRetryAfterSeconds = anonymousRetryAfterSeconds;
         this.anonymousSecondary = new Semaphore(anonymousSecondarySize);
         this.permits = new Semaphore(workers);
         this.secondarySize = secondaryWorkers;
@@ -120,7 +178,10 @@ public final class DataStorageWorkers implements AutoCloseable {
         this.retryAfterSeconds = retryAfterSeconds;
         AtomicInteger n = new AtomicInteger();
         ThreadFactory threads = r -> {
-            Thread t = new Thread(r, "vcell-data-storage-" + n.incrementAndGet());
+            Thread t = new Thread(() -> {
+                ON_WORKER.set(Boolean.TRUE);
+                r.run();
+            }, "vcell-data-storage-" + n.incrementAndGet());
             t.setDaemon(true);
             return t;
         };
@@ -146,14 +207,66 @@ public final class DataStorageWorkers implements AutoCloseable {
      * @throws ServiceUnavailableException also when the anonymous share is full ({@code Retry-After} 5 s)
      */
     public <T> T call(DataShare share, String what, Callable<T> read) throws DataAccessException {
+        if (share.anonymous()) {
+            acquireAnonymous(share, what);
+        }
         return call(share.anonymous(), what, read);
     }
 
-    private <T> T call(boolean anonymousRead, String what, Callable<T> read) throws DataAccessException {
-        if (anonymousRead && !anonymous.tryAcquire()) {
-            lg.debug("simulation storage: all {} anonymous workers busy, refusing {}", anonymousSize, what);
-            throw new ServiceUnavailableException(DataShare.ANONYMOUS_BUSY_DETAIL, DataShare.ANONYMOUS_RETRY_AFTER_SECONDS, null);
+    /**
+     * Takes a permit of the anonymous share, waiting for one if it is full (class comment), or answers the share's
+     * {@code 503}. Waits only on a thread that may block and holds no worker: never on the event loop, never on a
+     * storage worker.
+     */
+    private void acquireAnonymous(DataShare share, String what) {
+        boolean mayWait = !anonymousWait.isZero() && !ON_WORKER.get() && !io.vertx.core.Context.isOnEventLoopThread();
+        QueuedPermits.Ticket ticket = anonymous.acquire(mayWait);
+        if (ticket.state() == QueuedPermits.State.REFUSED) {
+            lg.debug("simulation storage: all {} anonymous workers busy and {} reads waiting, refusing {}", anonymousSize,
+                    anonymous.waiting(), what);
+            throw anonymousShareFull();
         }
+        if (!ticket.queued()) {
+            return;
+        }
+        long deadline = System.nanoTime() + anonymousWait.toNanos();
+        try {
+            while (true) {
+                long left = deadline - System.nanoTime();
+                if (left <= 0) {
+                    break;
+                }
+                try {
+                    if (Boolean.TRUE.equals(ticket.outcome().get(Math.min(left, TimeUnit.MILLISECONDS.toNanos(CLIENT_CHECK_MILLIS)),
+                            TimeUnit.NANOSECONDS))) {
+                        return;
+                    }
+                    break;   // cancelled: cannot happen but by us
+                } catch (TimeoutException e) {
+                    if (share.clientGone()) {
+                        lg.debug("simulation storage: the client of {} left while it waited for an anonymous worker", what);
+                        break;
+                    }
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException e) {
+            throw new IllegalStateException(e.getCause());   // the outcome is only ever completed normally
+        }
+        if (!ticket.cancel()) {
+            return;   // granted just now: it holds the permit
+        }
+        lg.debug("simulation storage: no anonymous worker within {} ms, refusing {}", anonymousWait.toMillis(), what);
+        throw anonymousShareFull();
+    }
+
+    private ServiceUnavailableException anonymousShareFull() {
+        return new ServiceUnavailableException(DataShare.ANONYMOUS_BUSY_DETAIL, anonymousRetryAfterSeconds, null);
+    }
+
+    /** The anonymous permit has been taken already ({@link #acquireAnonymous}) when {@code anonymousRead}. */
+    private <T> T call(boolean anonymousRead, String what, Callable<T> read) throws DataAccessException {
         if (!permits.tryAcquire()) {
             if (anonymousRead) {
                 anonymous.release();
@@ -225,7 +338,7 @@ public final class DataStorageWorkers implements AutoCloseable {
         boolean anonymousRead = ANONYMOUS_READ.get();
         if (anonymousRead && !anonymousSecondary.tryAcquire()) {
             lg.debug("secondary simulation storage: {} anonymous reads in progress, refusing {}", anonymousSecondarySize, what);
-            throw new ServiceUnavailableException(DataShare.ANONYMOUS_BUSY_DETAIL, DataShare.ANONYMOUS_RETRY_AFTER_SECONDS, null);
+            throw anonymousShareFull();
         }
         try {
             if (!secondary.tryAcquire()) {
@@ -269,7 +382,17 @@ public final class DataStorageWorkers implements AutoCloseable {
 
     /** The number of anonymous reads in progress, stalled ones included. */
     public int anonymousBusy() {
-        return anonymousSize - anonymous.availablePermits();
+        return anonymous.inUse();
+    }
+
+    /** The number of anonymous reads waiting for the anonymous share now. */
+    public int anonymousWaiting() {
+        return anonymous.waiting();
+    }
+
+    /** {@code vcell.api.data.anonymous-queue-wait}. */
+    public Duration anonymousWait() {
+        return anonymousWait;
     }
 
     /** The number of reads in progress on secondary storage, stalled ones included. */

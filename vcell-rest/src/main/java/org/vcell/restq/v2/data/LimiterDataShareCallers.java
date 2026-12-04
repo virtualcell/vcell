@@ -1,5 +1,7 @@
 package org.vcell.restq.v2.data;
 
+import io.vertx.core.http.HttpServerResponse;
+import io.vertx.ext.web.RoutingContext;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.apache.logging.log4j.LogManager;
@@ -31,17 +33,46 @@ public class LimiterDataShareCallers implements DataShareCallers {
     @Inject
     AnonymousLimits limits;
 
+    @Inject
+    RoutingContext routingContext;
+
     @Override
     public DataShare forCaller(User linkedCaller) {
         if (linkedCaller != null) {
             return DataShare.SIGNED_IN;
         }
-        return anonymous(limits.sizeDebitOfCurrentRequest());
+        return anonymous(limits.sizeDebitOfCurrentRequest(), currentResponse());
     }
 
-    /** An anonymous share whose size debit is {@code debit}. */
+    /** The current request's response (the object itself, not the request-scoped proxy); null outside a request. */
+    private HttpServerResponse currentResponse() {
+        try {
+            return routingContext.response();
+        } catch (RuntimeException e) {
+            return null;   // no active request
+        }
+    }
+
+    /** An anonymous share whose size debit is {@code debit}, with no client to watch. */
     static DataShare anonymous(AnonymousLimits.SizeDebit debit) {
+        return anonymous(debit, null);
+    }
+
+    /**
+     * An anonymous share whose size debit is {@code debit}; its client is gone once {@code response} is closed (a read
+     * waiting for the share then gives up its place).
+     */
+    static DataShare anonymous(AnonymousLimits.SizeDebit debit, HttpServerResponse response) {
         return new DataShare() {
+            @Override
+            public boolean clientGone() {
+                try {
+                    return response != null && response.closed();
+                } catch (RuntimeException e) {
+                    return false;
+                }
+            }
+
             @Override
             public boolean anonymous() {
                 return true;

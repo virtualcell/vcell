@@ -182,6 +182,28 @@ public class SimulationDataStore {
     @ConfigProperty(name = "vcell.api.data.anonymous-workers", defaultValue = "4")
     int anonymousWorkerCount;
 
+    /**
+     * How long an anonymous read waits for the anonymous share of the workers when it is full, before it answers
+     * {@code 503} (docs/api-v2-anonymous-limits-design.md §4.2, amended 2026-12-04): 10 s. Zero: refused at once.
+     */
+    @ConfigProperty(name = "vcell.api.data.anonymous-queue-wait", defaultValue = "10s")
+    Duration anonymousQueueWait;
+
+    /** The most anonymous reads that wait for the anonymous share at once (§4.2, amended 2026-12-04): 50. */
+    @ConfigProperty(name = "vcell.api.data.anonymous-queue-max", defaultValue = "50")
+    int anonymousQueueMax;
+
+    /** The {@code Retry-After} of the anonymous shares' {@code 503} (D20-6; a setting since 2026-12-04): 5 s. */
+    @ConfigProperty(name = "vcell.api.data.anonymous-retry-after", defaultValue = "5")
+    int anonymousRetryAfter;
+
+    /**
+     * The secondary-storage permits anonymous reads may hold together (§6.1.2); 0, the default, is
+     * {@code min(anonymous-workers, secondary-workers - 1)}.
+     */
+    @ConfigProperty(name = "vcell.api.data.anonymous-secondary-workers", defaultValue = "0")
+    int anonymousSecondaryWorkerCount;
+
     /** The anonymous share of {@code inflight-bytes} (§3.3, D20-6): 96 MB of 256 MB. */
     @ConfigProperty(name = "vcell.api.data.anonymous-inflight-bytes", defaultValue = "100663296")
     long anonymousInflightBytes;
@@ -632,7 +654,7 @@ public class SimulationDataStore {
         // the anonymous share is at most the budget: a test's smaller budget leaves anonymous reads no share of their own
         return new FieldReader(this::storage, this::workers,
                 new ByteReservations(inflight, Math.min(anonymousInflightBytes, inflight), writeTimeout, unwrittenTimeout,
-                        FIELD_RETRY_AFTER_SECONDS),
+                        FIELD_RETRY_AFTER_SECONDS, anonymousRetryAfter),
                 dataset -> infoOnWorker(storage(), dataset), maxValues, jsonMax, cacheBytes, batchValues, maxWork);
     }
 
@@ -679,11 +701,14 @@ public class SimulationDataStore {
         if (w == null) {
             synchronized (this) {
                 if (workers == null) {
-                    workers = new DataStorageWorkers(workerCount, secondaryWorkerCount, anonymousWorkerCount, timeout,
-                            RETRY_AFTER_SECONDS);
-                    lg.info("data area: {} storage workers ({} for secondary storage, {} for anonymous reads), {} ms timeout; "
-                                    + "anonymous reads hold at most {} of the {} bytes in flight", workerCount,
-                            secondaryWorkerCount, anonymousWorkerCount, timeout.toMillis(), anonymousInflightBytes, inflightBytes);
+                    workers = new DataStorageWorkers(workerCount, secondaryWorkerCount, anonymousWorkerCount,
+                            anonymousSecondaryWorkerCount, anonymousQueueWait, anonymousQueueMax, anonymousRetryAfter,
+                            timeout, RETRY_AFTER_SECONDS);
+                    lg.info("data area: {} storage workers ({} for secondary storage, {} for anonymous reads, which wait up "
+                                    + "to {} ms for one, at most {} at once), {} ms timeout; anonymous reads hold at most {} of "
+                                    + "the {} bytes in flight", workerCount, secondaryWorkerCount, anonymousWorkerCount,
+                            anonymousQueueWait.toMillis(), anonymousQueueMax, timeout.toMillis(), anonymousInflightBytes,
+                            inflightBytes);
                     registerMetrics();
                 }
                 w = workers;
@@ -713,6 +738,10 @@ public class SimulationDataStore {
         metrics.gauge(Metadata.builder().withName("vcell_api_data_anonymous_workers_busy")
                         .withDescription("Anonymous simulation storage reads in progress (vcell.api.data.anonymous-workers).").build(),
                 () -> workers == null ? 0 : workers.anonymousBusy());
+        metrics.gauge(Metadata.builder().withName("vcell_api_data_anonymous_waiting")
+                        .withDescription("Anonymous simulation storage reads waiting for the anonymous share now "
+                                + "(vcell.api.data.anonymous-queue-max).").build(),
+                () -> workers == null ? 0 : workers.anonymousWaiting());
         metrics.gauge(Metadata.builder().withName("vcell_api_data_anonymous_inflight_bytes")
                         .withDescription("Bytes reserved by anonymous field reads in flight "
                                 + "(vcell.api.data.anonymous-inflight-bytes).").build(),
