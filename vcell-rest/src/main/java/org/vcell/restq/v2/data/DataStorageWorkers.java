@@ -92,9 +92,22 @@ public final class DataStorageWorkers implements AutoCloseable {
     /** How often a waiting read checks that its client is still there. */
     private static final long CLIENT_CHECK_MILLIS = 100;
     private final int anonymousSecondarySize;
-    private final Semaphore anonymousSecondary;
+    private final QueuedPermits anonymousSecondary;
     /** On a worker thread: whether the read it runs now is anonymous (for {@link #onSecondary}). */
     private static final ThreadLocal<Boolean> ANONYMOUS_READ = ThreadLocal.withInitial(() -> Boolean.FALSE);
+    /** On a worker thread: the lease of the anonymous read it runs now (for {@link #onSecondary}). */
+    private static final ThreadLocal<AnonymousLease> CURRENT_LEASE = new ThreadLocal<>();
+
+    /**
+     * Thrown on a worker by an anonymous read that has found its dataset on secondary storage while the anonymous
+     * secondary permits are taken: the worker gives up the read before touching secondary storage, and the request's
+     * thread waits for a secondary permit (never on the worker), then sends the read again.
+     */
+    private static final class NeedsSecondaryPermit extends RuntimeException {
+        NeedsSecondaryPermit() {
+            super(null, null, false, false);
+        }
+    }
     /** {@code System.nanoTime()} when the last permit was taken, while none is free; 0 otherwise. */
     private final AtomicLong saturatedSince = new AtomicLong();
 
@@ -171,7 +184,7 @@ public final class DataStorageWorkers implements AutoCloseable {
                 : anonymousWorkers >= workers ? secondaryWorkers
                 : Math.max(1, Math.min(anonymousWorkers, secondaryWorkers - 1));
         this.anonymousRetryAfterSeconds = anonymousRetryAfterSeconds;
-        this.anonymousSecondary = new Semaphore(anonymousSecondarySize);
+        this.anonymousSecondary = new QueuedPermits(anonymousSecondarySize, anonymousQueueMax);
         this.permits = new Semaphore(workers);
         this.secondarySize = secondaryWorkers;
         this.secondary = new Semaphore(secondaryWorkers);
@@ -211,16 +224,80 @@ public final class DataStorageWorkers implements AutoCloseable {
         if (!share.anonymous()) {
             return call(false, null, what, read);
         }
-        // one wait per request (review of #2450, item 1): a later read of the same request reuses its permit
+        // one wait budget per request (review of #2450, item 1): a later read of the same request reuses its permits
         AnonymousLease lease = share.lease();
-        if (lease != null && lease.reuse(this)) {
+        boolean ownLease = lease == null;
+        if (ownLease) {
+            lease = new AnonymousLease();   // a read not tied to a request: the same rules, for this call
+        }
+        try {
+            if (!lease.reuse(this)) {
+                acquire(anonymous, lease, share, what, "an anonymous worker");
+                if (!lease.adopt(this)) {
+                    // it holds another pool's permit (a test that swapped pools): this call gets a lease of its own
+                    lease = new AnonymousLease();
+                    ownLease = true;
+                    lease.adopt(this);
+                }
+            }
+            try {
+                return call(true, lease, what, read);
+            } catch (NeedsSecondaryPermit e) {
+                return retryOnSecondary(lease, share, what, read);
+            }
+        } finally {
+            if (ownLease) {
+                lease.end();
+            } else {
+                lease.releaseIfEndedAndIdle();   // permits taken after the request ended, by a call that then failed
+            }
+        }
+    }
+
+    /**
+     * The read found its dataset on secondary storage while no anonymous secondary permit was free, and gave its worker
+     * back before touching secondary storage. Never holding one share while waiting for another (review of #2454, item
+     * 2): the request gives its worker-share permit back, waits for a secondary permit, then takes a worker-share permit
+     * again (waiting if need be), both waits within its one budget, and sends the read again. A request whose client has
+     * gone is refused before it waits or takes anything. {@link NeedsSecondaryPermit} never leaves this method.
+     *
+     * <p>No deadlock: a request waits for a worker-share permit here only while it holds none; a request that holds one
+     * never waits for a secondary permit (it gives the worker-share permit back first), and between its reads it waits
+     * for nothing. So no request holding a worker-share permit waits for one held by a request that waits for it.
+     */
+    private <T> T retryOnSecondary(AnonymousLease lease, DataShare share, String what, Callable<T> read)
+            throws DataAccessException {
+        lease.releaseWorkerPermit(this);
+        if (share.clientGone()) {
+            throw anonymousShareFull();
+        }
+        if (!lease.holdsSecondary(this)) {
+            acquire(anonymousSecondary, lease, share, what, "an anonymous secondary-storage permit");
+            if (!lease.adoptSecondary(this)) {
+                anonymousSecondary.release();
+                throw anonymousShareFull();
+            }
+        }
+        if (share.clientGone()) {
+            throw anonymousShareFull();   // the secondary permit stays with the lease, given back at the request's end
+        }
+        if (!lease.reuse(this)) {
+            acquire(anonymous, lease, share, what, "an anonymous worker");
+            if (!lease.adopt(this)) {
+                anonymous.release();   // the lease holds another pool's permit (a test that swapped pools)
+                throw anonymousShareFull();
+            }
+        }
+        try {
             return call(true, lease, what, read);
+        } catch (NeedsSecondaryPermit again) {
+            throw anonymousShareFull();   // it lost its secondary permit (cannot happen while it reads): never a 500
         }
-        acquireAnonymous(share, what);
-        if (lease != null && !lease.adopt(this)) {
-            lease = null;   // it holds another pool's permit: this read gives its own back
-        }
-        return call(true, lease, what, read);
+    }
+
+    /** Gives an anonymous secondary permit back (the next waiter gets it); called by an {@link AnonymousLease}. */
+    void releaseAnonymousSecondaryPermit() {
+        anonymousSecondary.release();
     }
 
     /** Gives an anonymous permit back to the share (the next waiter gets it); called by an {@link AnonymousLease}. */
@@ -230,31 +307,29 @@ public final class DataStorageWorkers implements AutoCloseable {
 
     /** A read's anonymous permit is done with: its lease's, or its own. */
     private void anonymousReadDone(AnonymousLease lease) {
-        if (lease != null) {
-            lease.readDone();
-        } else {
-            anonymous.release();
-        }
+        lease.readDone();
     }
 
     /**
-     * Takes a permit of the anonymous share, waiting for one if it is full (class comment), or answers the share's
-     * {@code 503}. Waits only on a thread that may block and holds no worker: never on the event loop, never on a
-     * storage worker.
+     * Takes a permit of {@code permits} (the anonymous worker share, or its secondary-storage share), waiting for one,
+     * first come first served, within the request's one wait budget ({@link AnonymousLease#remainingWait}), or answers
+     * the share's {@code 503}. Waits only on a thread that may block and holds no worker: never on the event loop, never
+     * on a storage worker.
      */
-    private void acquireAnonymous(DataShare share, String what) {
+    private void acquire(QueuedPermits permits, AnonymousLease lease, DataShare share, String what, String permit) {
         boolean mayWait = !anonymousWait.isZero() && !ON_WORKER.get() && !io.vertx.core.Context.isOnEventLoopThread();
-        QueuedPermits.Ticket ticket = anonymous.acquire(mayWait);
+        QueuedPermits.Ticket ticket = permits.acquire(mayWait);
         if (ticket.state() == QueuedPermits.State.REFUSED) {
-            lg.debug("simulation storage: all {} anonymous workers busy and {} reads waiting, refusing {}", anonymousSize,
-                    anonymous.waiting(), what);
+            lg.debug("simulation storage: no {} free ({} held, {} waiting), refusing {}", permit, permits.inUse(),
+                    permits.waiting(), what);
             throw anonymousShareFull();
         }
         if (!ticket.queued()) {
             return;
         }
         anonymousWaits.incrementAndGet();
-        long deadline = System.nanoTime() + anonymousWait.toNanos();
+        // every wait of a request draws on one budget of anonymous-queue-wait, from its first wait
+        long deadline = System.nanoTime() + lease.remainingWait(anonymousWait);
         try {
             while (true) {
                 long left = deadline - System.nanoTime();
@@ -269,7 +344,7 @@ public final class DataStorageWorkers implements AutoCloseable {
                     break;   // left the queue: leaveOrHold below says it holds nothing
                 } catch (TimeoutException e) {
                     if (share.clientGone()) {
-                        lg.debug("simulation storage: the client of {} left while it waited for an anonymous worker", what);
+                        lg.debug("simulation storage: the client of {} left while it waited for {}", what, permit);
                         break;
                     }
                 }
@@ -282,7 +357,7 @@ public final class DataStorageWorkers implements AutoCloseable {
         if (ticket.leaveOrHold()) {
             return;   // granted, at the last moment: it holds the permit
         }
-        lg.debug("simulation storage: no anonymous worker within {} ms, refusing {}", anonymousWait.toMillis(), what);
+        lg.debug("simulation storage: no {} within the request's {} ms, refusing {}", permit, anonymousWait.toMillis(), what);
         throw anonymousShareFull();
     }
 
@@ -291,7 +366,7 @@ public final class DataStorageWorkers implements AutoCloseable {
     }
 
     /**
-     * The anonymous permit has been taken already ({@link #acquireAnonymous}, or held by {@code lease}) when
+     * The anonymous permit has been taken already ({@link #acquire}, or held by {@code lease}) when
      * {@code anonymousRead}; it is given back through {@code lease} when there is one.
      */
     private <T> T call(boolean anonymousRead, AnonymousLease lease, String what, Callable<T> read) throws DataAccessException {
@@ -312,10 +387,12 @@ public final class DataStorageWorkers implements AutoCloseable {
         try {
             future = pool.submit(() -> {
                 ANONYMOUS_READ.set(anonymousRead);
+                CURRENT_LEASE.set(lease);
                 try {
                     return read.call();
                 } finally {
                     ANONYMOUS_READ.set(Boolean.FALSE);
+                    CURRENT_LEASE.remove();
                     permits.release();
                     if (anonymousRead) {
                         anonymousReadDone(lease);
@@ -364,9 +441,22 @@ public final class DataStorageWorkers implements AutoCloseable {
      */
     public <T> T onSecondary(String what, Callable<T> read) throws Exception {
         boolean anonymousRead = ANONYMOUS_READ.get();
-        if (anonymousRead && !anonymousSecondary.tryAcquire()) {
-            lg.debug("secondary simulation storage: {} anonymous reads in progress, refusing {}", anonymousSecondarySize, what);
-            throw anonymousShareFull();
+        AnonymousLease lease = CURRENT_LEASE.get();
+        boolean ownPermit = false;
+        if (anonymousRead && (lease == null || !lease.holdsSecondary(this))) {
+            // never waits here, on a worker: a free permit (with nobody waiting) is taken at once, else the request's
+            // thread waits for one (NeedsSecondaryPermit), or, with no wait configured, it is refused as before
+            QueuedPermits.Ticket ticket = anonymousSecondary.acquire(false);
+            if (ticket.state() == QueuedPermits.State.GRANTED) {
+                if (lease == null || !lease.adoptSecondary(this)) {
+                    ownPermit = true;   // given back below, when this read ends
+                }
+            } else if (lease != null && !anonymousWait.isZero()) {
+                throw new NeedsSecondaryPermit();
+            } else {
+                lg.debug("secondary simulation storage: {} anonymous reads in progress, refusing {}", anonymousSecondarySize, what);
+                throw anonymousShareFull();
+            }
         }
         try {
             if (!secondary.tryAcquire()) {
@@ -379,7 +469,7 @@ public final class DataStorageWorkers implements AutoCloseable {
                 secondary.release();
             }
         } finally {
-            if (anonymousRead) {
+            if (ownPermit) {
                 anonymousSecondary.release();
             }
         }
@@ -416,6 +506,16 @@ public final class DataStorageWorkers implements AutoCloseable {
     /** How many anonymous reads have had to wait for the anonymous share, since the pool was made. */
     public long anonymousWaits() {
         return anonymousWaits.get();
+    }
+
+    /** The number of anonymous reads waiting for the anonymous secondary-storage share now. */
+    public int anonymousSecondaryWaiting() {
+        return anonymousSecondary.waiting();
+    }
+
+    /** The anonymous secondary-storage permits held now. */
+    public int anonymousSecondaryBusy() {
+        return anonymousSecondary.inUse();
     }
 
     /** The number of anonymous reads waiting for the anonymous share now. */
