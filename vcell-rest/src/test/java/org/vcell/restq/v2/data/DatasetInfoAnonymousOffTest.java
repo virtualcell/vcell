@@ -269,6 +269,30 @@ public class DatasetInfoAnonymousOffTest {
         assertEquals(0, storage.touched.get(), "refused before storage");
     }
 
+    /**
+     * The field data endpoints (field-values design step 10) follow the same switch, before validation or the access
+     * check: field data is never readable anonymously, and with the switch off the answer is the data area's 401, not
+     * the 404 it is with the switch on (FieldDataDatasetResourceTest's access matrix).
+     */
+    @Test
+    public void theFieldDataEndpointsAre401ForAnAnonymousCaller() throws Exception {
+        List<String> paths = new java.util.ArrayList<>(FieldDataDatasetResourceTest.allEndpoints("301234568", "chan0"));
+        paths.add(FieldDataDatasetResourceTest.info("abc"));
+        paths.add(FieldDataDatasetResourceTest.values("301234568", null, null, null));
+        for (String path : paths) {
+            Response response = spec().get(path);
+            DatasetInfoResourceTest.assertProblem(response, 401, ProblemType.NOT_AUTHENTICATED);
+            response.then().header("WWW-Authenticate", equalTo("Bearer"));
+            Response unlinked = spec().auth().oauth2(keycloakClient.getAccessToken(TestOIDCUsers.bob.name())).get(path);
+            DatasetInfoResourceTest.assertProblem(unlinked, 401, ProblemType.NOT_AUTHENTICATED);
+        }
+        assertEquals(0, storage.touched.get(), "refused before storage");
+        // a linked user gets past the switch (to the access check: no such field data)
+        TestEndpointUtils.mapApiClientToNagios(TestEndpointUtils.createAuthenticatedAPIClient(keycloakClient, testPort, TestOIDCUsers.bob));
+        DatasetInfoResourceTest.assertProblem(spec().auth().oauth2(keycloakClient.getAccessToken(TestOIDCUsers.bob.name()))
+                .get(FieldDataDatasetResourceTest.info("301234568")), 404, ProblemType.NOT_FOUND);
+    }
+
     @Test
     public void aLinkedUserStillReadsAPublicDataset() throws Exception {
         TestEndpointUtils.mapApiClientToNagios(TestEndpointUtils.createAuthenticatedAPIClient(keycloakClient, testPort, TestOIDCUsers.bob));
