@@ -704,8 +704,9 @@ private void construcutPopupMenu() {
 			folderClass = ((DocumentEditorTreeFolderNode) userObject).getFolderClass();
 			if (folderClass == DocumentEditorTreeFolderClass.APPLICATIONS_NODE) {
 				bAddNewApp = true;
-				if(selectedNode.getChildCount() > 0){
-					bRemoveApps = true;
+				// any application among its rows (its last row is New Application, not one)
+				for (int index = 0; index < selectedNode.getChildCount(); index++) {
+					if (((BioModelNode) selectedNode.getChildAt(index)).getUserObject() instanceof SimulationContext) bRemoveApps = true;
 				}
 			} else if (folderClass == DocumentEditorTreeFolderClass.REACTIONS_NODE
 					|| folderClass == DocumentEditorTreeFolderClass.STRUCTURES_NODE
