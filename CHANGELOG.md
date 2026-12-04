@@ -14,6 +14,27 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.7.14] - 2026-12-04
+
+**Highlights.** Anonymous reads of results on secondary storage now wait briefly for a permit instead of being refused at
+once (#2454). The dev trial of 8.3.7.13 had still refused 18 of 20 anonymous desktops opening results together, because
+their results were on secondary storage, whose anonymous permits were not covered by the waiting added in 8.3.7.13. A
+request never holds one share's permit while waiting for another's, so a stalled secondary storage cannot hold up
+anonymous reads of primary storage.
+
+### Changed
+- vcell-rest, anonymous secondary-storage waits (#2454): when the anonymous secondary-storage permits (3 by default) are
+  busy, an anonymous read of a dataset on secondary storage gives up its storage worker before touching secondary
+  storage, waits on the request thread for a permit (first come first served; `vcell.api.data.anonymous-queue-wait`,
+  `vcell.api.data.anonymous-queue-max`), then reads. It gives back its worker-share permit while it waits for the
+  secondary one; all of a request's waits draw on one `anonymous-queue-wait` budget, so the combined startup check
+  (`capacity-wait` + `anonymous-queue-wait` at most 20 s) still bounds it. Signed-in reads never wait. New gauge
+  `vcell_api_data_anonymous_secondary_waiting`.
+
+### Notes for API consumers
+- Anonymous data requests for results on secondary storage may now wait up to the queue wait (10 s by default) where they
+  were refused with `503` at once. No endpoint, schema, database, message or solver changes.
+
 ## [8.3.7.13] - 2026-12-04
 
 **Highlights.** Anonymous callers are no longer refused the moment a per-pod capacity is full: they wait briefly, in
