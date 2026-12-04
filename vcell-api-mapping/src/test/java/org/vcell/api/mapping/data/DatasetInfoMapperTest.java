@@ -18,9 +18,6 @@ import org.vcell.api.dto.data.DatasetVariable;
 import org.vcell.api.dto.data.FunctionOrigin;
 import org.vcell.api.dto.data.ResultsFormat;
 import org.vcell.api.dto.data.VariableKind;
-import org.vcell.util.document.ExternalDataIdentifier;
-import org.vcell.util.document.KeyValue;
-import org.vcell.util.document.User;
 
 import cbit.vcell.math.Variable.Domain;
 import cbit.vcell.math.VariableType;
@@ -272,19 +269,6 @@ public class DatasetInfoMapperTest {
         assertEquals(ResultsFormat.CHOMBO, DatasetInfoMapper.formatOf(false, true, false, false));
         assertEquals(ResultsFormat.MOVING_BOUNDARY, DatasetInfoMapper.formatOf(false, false, true, false));
         assertEquals(ResultsFormat.COMSOL, DatasetInfoMapper.formatOf(false, false, false, true));
-    }
-
-    @Test
-    public void fieldDataIsFinalFiniteVolumeJobZeroWithoutFunctions() {
-        ExternalDataIdentifier fd = new ExternalDataIdentifier(new KeyValue("8123"), new User("jdoe", new KeyValue("4567")), "cellImage");
-        DataIdentifier[] ids = {new DataIdentifier("channel0", VariableType.VOLUME, new Domain("cell"), false, "channel0")};
-        DatasetInfo info = DatasetInfoMapper.toFieldDataDto(fd, "fv1", new double[]{0.0}, ids);
-        assertEquals(new DatasetInfo("8123", 0, "8123", "fv1", true, ResultsFormat.FINITE_VOLUME, List.of(0.0),
-                List.of(new DatasetVariable("channel0", "channel0", VariableKind.VOLUME, "cell", false, false, null, null, null)),
-                new DatasetOutputs(false, false), null, null, null, null, null), info);
-        assertIdentifiersEqual(ids, DatasetInfoMapper.toDataIdentifiers(info));
-        DataIdentifier[] withFunction = {new DataIdentifier("f", VariableType.VOLUME, null, true, "f")};
-        assertThrows(IllegalArgumentException.class, () -> DatasetInfoMapper.toFieldDataDto(fd, "fv1", null, withFunction));
     }
 
     // ------------------------------------------------------------------ helpers

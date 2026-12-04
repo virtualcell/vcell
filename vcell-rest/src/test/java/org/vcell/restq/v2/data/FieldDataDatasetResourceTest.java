@@ -548,9 +548,10 @@ public class FieldDataDatasetResourceTest {
 
     /**
      * {@code info} is the field data's: its id as {@code simulationId} and {@code dataSimulationId}, job 0, final,
-     * finite volume, RPC's times ({@code getDataSetTimes}) and RPC's stored variables ({@code getDataIdentifiers}, its
-     * functions left out), one mesh; the {@code ETag} is its {@code resultsVersion}. Not vacuous: the copies' RPC D1
-     * lists functions (the source simulation's {@code .functions}), which {@code info} does not.
+     * finite volume, RPC's times ({@code getDataSetTimes}) and RPC's variables and functions ({@code getDataIdentifiers}
+     * with {@code getFunctions}, in D1's order), one mesh; the {@code ETag} is its {@code resultsVersion}. Decided
+     * 2026-12-04 (option a): field data copied from a simulation's results lists the copied functions, as RPC does; field
+     * data made from an image lists none.
      */
     @ParameterizedTest
     @MethodSource("fixtures")
@@ -570,13 +571,18 @@ public class FieldDataDatasetResourceTest {
         double[] times = rpc.getDataSetTimes(NAGIOS, edi);
         assertEquals(Arrays.stream(times).boxed().toList(), info.times(), name + ": times");
         DataIdentifier[] d1 = rpc.getDataIdentifiers(NONE, NAGIOS, edi);
-        List<DatasetVariable> expected = Arrays.stream(d1).filter(d -> !d.isFunction())
-                .map(d -> DatasetVariableMapper.toDto(d, null)).toList();
-        assertEquals(expected, info.variables(), name + ": RPC D1's stored variables, in its order");
-        assertTrue(info.variables().stream().noneMatch(DatasetVariable::function), name + ": no functions");
+        java.util.Map<String, AnnotatedFunction> d3 = Arrays.stream(rpc.getFunctions(NONE, NAGIOS, edi))
+                .collect(Collectors.toMap(AnnotatedFunction::getName, f -> f));
+        List<DatasetVariable> expected = Arrays.stream(d1)
+                .map(d -> DatasetVariableMapper.toDto(d, d.isFunction() ? d3.get(d.getName()) : null)).toList();
+        assertEquals(expected, info.variables(), name + ": RPC D1 (with D3's functions), in its order");
+        long functions = info.variables().stream().filter(DatasetVariable::function).count();
         if (name.startsWith("COPY")) {
-            assertTrue(Arrays.stream(d1).anyMatch(DataIdentifier::isFunction), name + ": RPC lists the copied functions");
+            assertTrue(functions > 0, name + ": the copied functions are listed");
+            assertEquals(Arrays.stream(d1).filter(DataIdentifier::isFunction).count(), functions, name);
         } else {
+            assertEquals(0, functions, name + ": image field data has no functions");
+            assertEquals(0, rpc.getFunctions(NONE, NAGIOS, edi).length, name + ": nor does RPC list any");
             assertEquals(CHANNELS, info.variables().stream().map(DatasetVariable::name).toList());
         }
         assertEquals(1, info.meshes().size(), name);
@@ -653,6 +659,144 @@ public class FieldDataDatasetResourceTest {
             }
         }
         assertTrue(compared >= 2 * info.variables().size(), name + ": " + compared + " comparisons");
+        assertReservationsReleased();
+    }
+
+    /**
+     * Decided 2026-12-04 (option a): field data copied from a simulation's results serves the copied functions as a
+     * simulation serves its stored functions. On the FV_2D_101 copy, every copied function at the first, a middle and
+     * the last time, JSON and Arrow, mapped back by the desktop, equals RPC {@code getSimDataBlock} on the
+     * {@code ExternalDataIdentifier} inside its domain, with RPC's block type; where RPC fails to evaluate one, v2 does
+     * not answer {@code 200} either.
+     */
+    @Test
+    public void everyCopiedFunctionIsTheBlockRpcAnswersInsideItsDomain() throws Exception {
+        ExternalDataIdentifier edi = copied(NAGIOS, MeshResourceTest.FV_2D_101);
+        DatasetInfo info = infoOf(Caller.BOB, edi);
+        DataServerImpl rpc = rpc();
+        CartesianMesh mesh = rpcMesh(edi);
+        double fill = FieldValuesMapper.fillFor(info.format());
+        int last = info.times().size() - 1;
+        Set<Integer> indexes = new TreeSet<>(List.of(0, last / 2, last));
+        List<DatasetVariable> functions = info.variables().stream()
+                .filter(v -> v.function() && FieldValuesMapper.FIELD_KINDS.contains(v.kind())).toList();
+        assertFalse(functions.isEmpty(), "the copy has field functions");
+        int compared = 0;
+        int rpcFailures = 0;
+        for (DatasetVariable v : functions) {
+            for (int ti : indexes) {
+                double time = info.times().get(ti);
+                String what = v.name() + " = " + v.expression() + " at " + ti;
+                SimDataBlock block;
+                try {
+                    block = rpc.getSimDataBlock(NONE, NAGIOS, edi, v.name(), time);
+                } catch (DataAccessException e) {
+                    rpcFailures++;
+                    int status = as(Caller.BOB, false).get(values(edi.getKey(), v.name(), Integer.toString(ti), null)).statusCode();
+                    assertNotEquals(200, status, what + ": RPC fails (" + e.getMessage() + "), v2 answered 200");
+                    continue;
+                }
+                for (String accept : new String[]{"application/json", ARROW}) {
+                    FieldValues values = valuesOf(edi, v.name(), ti, null, accept);
+                    assertEquals(DatasetVariableMapper.kindOf(block.getVariableType()), values.kind(), what + " " + accept);
+                    double[] desktop = FieldValuesMapper.toSimDataBlock(values, NAGIOS, edi.getID(), 1L, fill).getData();
+                    BitSet outside = FieldValuesMapper.outsideDomain(mesh, values.kind(), v.domain());
+                    assertNull(FieldValuesResourceTest.difference(block.getData(), desktop, outside), what + " " + accept);
+                    compared++;
+                }
+            }
+        }
+        assertTrue(compared > 0, compared + " comparisons, " + rpcFailures + " functions RPC could not evaluate");
+        assertReservationsReleased();
+    }
+
+    /**
+     * A function stored with field data that reads field data ({@code vcField}, through the lookup #2427 wired): served
+     * as RPC evaluates it. The FV_2D_101 copy gets one more stored function reading its own {@code RanC_cyt} at times 0
+     * and 1 as field data (the copy's own row and files, as {@code StoredFieldDataFunctionTest} does for a simulation):
+     * at every saved time, JSON and Arrow, RPC's block inside its domain, and 2 RanC_cyt(0) + RanC_cyt(1) + RanC_cyt(t)
+     * there, known without RPC.
+     */
+    @Test
+    public void aCopiedFunctionReadingFieldDataIsWhatRpcAnswers() throws Exception {
+        ExternalDataIdentifier edi = copied(NAGIOS, MeshResourceTest.FV_2D_101);
+        String call = "vcField('" + edi.getName() + "','RanC_cyt',%s,'Volume')";
+        Files.writeString(file(edi, ".functions").toPath(), "subdomain1::fieldFn; (((2.0 * " + String.format(call, "0.0")
+                + ") + " + String.format(call, "1.0") + ") + RanC_cyt); ; Volume_VariableType; false\n",
+                StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.APPEND);
+        store.clearCachesForTesting();
+        DatasetInfo info = infoOf(Caller.BOB, edi);
+        DatasetVariable fn = info.variables().stream().filter(v -> v.name().equals("fieldFn")).findFirst()
+                .orElseThrow(() -> new AssertionError("fieldFn is listed"));
+        assertTrue(fn.function());
+        DataServerImpl rpc = rpc();
+        CartesianMesh mesh = rpcMesh(edi);
+        BitSet outside = FieldValuesMapper.outsideDomain(mesh, fn.kind(), fn.domain());
+        double fill = FieldValuesMapper.fillFor(info.format());
+        double[] at0 = rpc.getSimDataBlock(NONE, NAGIOS, edi, "RanC_cyt", info.times().get(0)).getData();
+        double[] at1 = rpc.getSimDataBlock(NONE, NAGIOS, edi, "RanC_cyt", 1.0).getData();
+        int compared = 0;
+        for (int ti = 0; ti < info.times().size(); ti++) {
+            double time = info.times().get(ti);
+            double[] expected = rpc.getSimDataBlock(NONE, NAGIOS, edi, "fieldFn", time).getData();
+            double[] atT = rpc.getSimDataBlock(NONE, NAGIOS, edi, "RanC_cyt", time).getData();
+            for (int i = outside.nextClearBit(0); i < expected.length; i = outside.nextClearBit(i + 1)) {
+                double known = 2.0 * at0[i] + at1[i] + atT[i];
+                assertEquals(known, expected[i], 1e-12 * Math.max(1, Math.abs(known)), "RPC at " + i + ", time " + time);
+            }
+            for (String accept : new String[]{"application/json", ARROW}) {
+                FieldValues values = valuesOf(edi, "fieldFn", ti, null, accept);
+                double[] desktop = FieldValuesMapper.toSimDataBlock(values, NAGIOS, edi.getID(), 1L, fill).getData();
+                assertNull(FieldValuesResourceTest.difference(expected, desktop, outside), "fieldFn at " + ti + " " + accept);
+                compared++;
+            }
+        }
+        assertEquals(2 * info.times().size(), compared);
+        assertReservationsReleased();
+    }
+
+    /**
+     * Negative control of the function comparison: one copied function's values served for another's, and a function's
+     * values at the last time served for the first, both differ from RPC's block inside the domain.
+     */
+    @Test
+    public void theFunctionComparisonCatchesAnotherFunctionAndTheWrongTime() throws Exception {
+        ExternalDataIdentifier edi = copied(NAGIOS, MeshResourceTest.FV_2D_101);
+        DatasetInfo info = infoOf(Caller.BOB, edi);
+        DataServerImpl rpc = rpc();
+        CartesianMesh mesh = rpcMesh(edi);
+        double fill = FieldValuesMapper.fillFor(info.format());
+        int last = info.times().size() - 1;
+        List<DatasetVariable> volumeFunctions = info.variables().stream()
+                .filter(v -> v.function() && v.kind() == VariableKind.VOLUME).toList();
+        DatasetVariable changing = null;
+        double[] atFirst = null;
+        for (DatasetVariable v : volumeFunctions) {
+            double[] first = rpc.getSimDataBlock(NONE, NAGIOS, edi, v.name(), info.times().get(0)).getData();
+            double[] lastServed = FieldValuesMapper.toSimDataBlock(valuesOf(edi, v.name(), last, null, ARROW), NAGIOS,
+                    edi.getID(), 1L, fill).getData();
+            if (FieldValuesResourceTest.difference(first, lastServed, FieldValuesMapper.outsideDomain(mesh, VariableKind.VOLUME,
+                    v.domain())) != null) {
+                changing = v;
+                atFirst = first;
+                break;
+            }
+        }
+        assertNotNull(changing, "some copied volume function changes over time, so a wrong time would be caught");
+        BitSet outside = FieldValuesMapper.outsideDomain(mesh, VariableKind.VOLUME, changing.domain());
+        boolean otherDiffers = false;
+        for (DatasetVariable other : volumeFunctions) {
+            if (other == changing) {
+                continue;
+            }
+            double[] served = FieldValuesMapper.toSimDataBlock(valuesOf(edi, other.name(), 0, null, ARROW), NAGIOS,
+                    edi.getID(), 1L, fill).getData();
+            if (FieldValuesResourceTest.difference(atFirst, served, outside) != null) {
+                otherDiffers = true;
+                break;
+            }
+        }
+        assertTrue(otherDiffers || volumeFunctions.size() == 1, "another function's values differ from " + changing.name() + "'s");
         assertReservationsReleased();
     }
 
@@ -774,14 +918,10 @@ public class FieldDataDatasetResourceTest {
         assertEquals(before, storage.touched.get(), "a malformed request never touches storage");
         // against the field data
         int last = info.times().size() - 1;
-        String copiedFunction = Arrays.stream(rpc().getDataIdentifiers(NONE, NAGIOS, edi)).filter(DataIdentifier::isFunction)
-                .findFirst().orElseThrow().getName();
         String[][] semantic = {
                 {values(id, variable, Integer.toString(last + 1), null), FieldValuesMapper.TIME_INDEX_PARAM, FieldError.OUT_OF_RANGE},
                 {values(id, variable, "-1", null), FieldValuesMapper.TIME_INDEX_PARAM, FieldError.OUT_OF_RANGE},
                 {values(id, "noSuchVariable", "0", null), FieldValuesMapper.VARIABLE_PARAM, FieldValuesMapper.UNKNOWN_NAME},
-                // field data serves no functions, though RPC lists the copied ones
-                {values(id, copiedFunction, "0", null), FieldValuesMapper.VARIABLE_PARAM, FieldValuesMapper.UNKNOWN_NAME},
                 {values(id, variable, "0", "noSuchSubdomain"), FieldValuesMapper.SUBDOMAIN_PARAM, FieldValuesMapper.UNKNOWN_NAME},
                 {values(id, variable, "0", compartment), FieldValuesMapper.SUBDOMAIN_PARAM, FieldValuesMapper.WRONG_DOMAIN}};
         storage.refuseFieldReads = true;

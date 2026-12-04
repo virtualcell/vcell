@@ -10,7 +10,6 @@ import org.vcell.api.dto.data.DatasetOutputs;
 import org.vcell.api.dto.data.DatasetVariable;
 import org.vcell.api.dto.data.MeshSummary;
 import org.vcell.api.dto.data.ResultsFormat;
-import org.vcell.util.document.ExternalDataIdentifier;
 
 import cbit.vcell.parser.ExpressionException;
 import cbit.vcell.simdata.DataIdentifier;
@@ -87,30 +86,6 @@ public final class DatasetInfoMapper {
         return new DatasetInfo(simulationId, jobIndex, dataSimulationId, resultsVersion, resultsFinal, format,
                 timesToDto(times), variablesToDto(identifiers, functions),
                 new DatasetOutputs(particles, nfsimMolecularConfigurations), null, null, null, null, null);
-    }
-
-    /**
-     * Domain to wire: the metadata of a field data set (design §2.2): finite volume, final, job 0, no functions;
-     * {@code simulationId} and {@code dataSimulationId} are the field data's id.
-     *
-     * @param fieldData      the field data
-     * @param resultsVersion the field data's version
-     * @param times          D2's answer for the field data
-     * @param identifiers    D1's answer for the field data (variables only)
-     * @throws IllegalArgumentException if a time is not finite, or an identifier is a function
-     */
-    public static DatasetInfo toFieldDataDto(ExternalDataIdentifier fieldData, String resultsVersion, double[] times,
-                                             DataIdentifier[] identifiers) {
-        String id = fieldData.getKey().toString();
-        if (identifiers != null) {
-            for (DataIdentifier di : identifiers) {
-                if (di.isFunction()) {
-                    throw new IllegalArgumentException("field data has no functions: " + di.getName());
-                }
-            }
-        }
-        return new DatasetInfo(id, 0, id, resultsVersion, true, ResultsFormat.FINITE_VOLUME, timesToDto(times),
-                variablesToDto(identifiers, null), new DatasetOutputs(false, false), null, null, null, null, null);
     }
 
     /**

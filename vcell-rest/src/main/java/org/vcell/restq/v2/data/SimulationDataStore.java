@@ -326,19 +326,13 @@ public class SimulationDataStore {
      */
     static DatasetInfo readInfo(DatasetStorage store, ResolvedDataset dataset, String version) throws DataAccessException {
         DatasetStorage.StoredMetadata stored = store.read(dataset.dataIdentifier());
-        cbit.vcell.simdata.DataIdentifier[] identifiers = stored.identifiers;
-        cbit.vcell.solver.AnnotatedFunction[] functions = stored.functions;
-        if (dataset.isFieldData()) {
-            // a field data set's info lists no functions (dataset-metadata design §2.2): its stored variables only. A
-            // set copied from a simulation's results (fieldDataCopySim) has that simulation's .functions file, which
-            // RPC D1/D3 list; v2 neither lists nor evaluates them, so field-values answers a function name unknown-name
-            identifiers = java.util.Arrays.stream(identifiers).filter(d -> !d.isFunction())
-                    .toArray(cbit.vcell.simdata.DataIdentifier[]::new);
-            functions = new cbit.vcell.solver.AnnotatedFunction[0];
-        }
+        // A field data set lists the functions stored with it, as a simulation's results do and as RPC D1/D3 list them on
+        // an ExternalDataIdentifier (decided 2026-12-04, dataset-metadata design §2.2): a set copied from a simulation's
+        // results (fieldDataCopySim) has that simulation's .functions file; one made from an image (fieldDataAdd) has a
+        // .functions file with no function in it, so it lists none.
         DatasetInfo info = DatasetInfoMapper.toDto(dataset.simulationKey().toString(), dataset.jobIndex(),
                 dataset.dataSimulationKey().toString(), version, dataset.resultsFinal(), stored.format,
-                stored.times, identifiers, functions, stored.particles,
+                stored.times, stored.identifiers, stored.functions, stored.particles,
                 stored.nfsimMolecularConfigurations);
         if (DatasetInfoMapper.MESH_FORMATS.contains(stored.format)) {
             // non-spatial results (NFSim's included, since 2026-12-03) never get here: they have no spatial fields, so

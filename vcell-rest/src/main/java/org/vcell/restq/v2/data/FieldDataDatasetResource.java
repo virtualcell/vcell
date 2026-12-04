@@ -69,8 +69,9 @@ import org.vcell.util.document.User;
  *       ({@code vcell.api.data.anonymous}, DM-22) applies as on every data endpoint: switched off, an anonymous caller
  *       gets {@code 401} before the path is validated.</li>
  *   <li><b>{@code info}</b> (dataset-metadata design §2.2): {@code simulationId} and {@code dataSimulationId} are the
- *       field data id, {@code jobIndex} 0, {@code resultsFinal} true, and no functions: only stored variables are listed
- *       and served (a function name is {@code 400 unknown-name}).</li>
+ *       field data id, {@code jobIndex} 0, {@code resultsFinal} true; the functions stored with the field data are listed
+ *       and served as a simulation's stored functions are (decided 2026-12-04): field data copied from a simulation's
+ *       results has that simulation's functions, as RPC lists them; field data made from an image has none.</li>
  *   <li><b>No {@code no-results} before storage:</b> field data has no job rows; a field data row whose files storage
  *       does not have is {@code 404 no-results}.</li>
  *   <li><b>No {@code POST …/field-values/query}</b> (#8) and <b>no particles</b> (#9): field data has neither client
@@ -119,7 +120,8 @@ public class FieldDataDatasetResource {
     @Operation(operationId = "getFieldDataInfo", summary = "Get the metadata of one field data set",
             description = "Returns the metadata of a field data set, as getDatasetInfo returns a job's: its saved times, "
                     + "its variables and its mesh. simulationId and dataSimulationId are the field data id, jobIndex is 0, "
-                    + "resultsFinal is true, and no functions are listed. " + ACCESS + " The response's ETag is its "
+                    + "resultsFinal is true. The functions stored with the field data are listed (field data copied from a "
+                    + "simulation's results has that simulation's; field data made from an image has none). " + ACCESS + " The response's ETag is its "
                     + "resultsVersion; send it back in If-None-Match to get 304 while the field data has not changed.")
     @Parameter(name = FIELD_DATA_ID, description = "The field data set.",
             schema = @Schema(type = SchemaType.STRING, example = "301234568"))
@@ -384,7 +386,9 @@ public class FieldDataDatasetResource {
                     + "Arrow IPC stream (one float64 column 'value'; the schema metadata carries vcell.variable, "
                     + "vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, "
                     + "vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON "
-                    + "limit of values (413 above it). Field data has no functions. " + ACCESS + " The ETag is the "
+                    + "limit of values (413 above it). The variable may be a function stored with the field data, evaluated "
+                    + "as getFieldValues evaluates a stored function; there is no query form with the caller's own "
+                    + "functions here. " + ACCESS + " The ETag is the "
                     + "valuesVersion, which also depends on the subdomain and the representation; send it back in "
                     + "If-None-Match to get 304 while the values have not changed.")
     @Parameter(name = FIELD_DATA_ID, description = "The field data set.",
@@ -407,9 +411,10 @@ public class FieldDataDatasetResource {
     @APIResponse(responseCode = "400", description = "Problem validation-failed: the field data id is not a number (code "
             + "invalid-id); variable or timeIndex is missing (code required); timeIndex is not a whole number, "
             + "subdomain is empty, or a parameter is sent more than once (code invalid-value); timeIndex is not an "
-            + "index into the field data's times (code out-of-range); the field data has no such variable, or no such "
-            + "subdomain (code unknown-name); the subdomain is a membrane for a volume variable or a compartment for a "
-            + "membrane variable (code wrong-domain).",
+            + "index into the field data's times (code out-of-range); the field data has no such variable or stored "
+            + "function, or no such subdomain (code unknown-name); the subdomain is a membrane for a volume variable or a "
+            + "compartment for a membrane variable (code wrong-domain); a post-processing or contour variable (code "
+            + "unsupported-variable).",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "401", description = "Problem not-authenticated: as for the field data's info.",
             headers = @Header(name = "WWW-Authenticate", description = "Bearer", schema = @Schema(type = SchemaType.STRING)),
@@ -426,7 +431,7 @@ public class FieldDataDatasetResource {
             + "than one response may carry.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error, such as stored "
-            + "values that cannot be read.",
+            + "values that cannot be read or a stored function that cannot be evaluated.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "503", description = "Problem service-unavailable: simulation storage did not answer "
             + "in time or is busy, or the server is reading too much data now. Retry after the Retry-After header's "
