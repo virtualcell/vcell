@@ -57,6 +57,8 @@ import javax.swing.event.MenuEvent;
 import javax.swing.event.MenuListener;
 import java.awt.*;
 import java.awt.event.ActionEvent;
+import java.awt.image.BaseMultiResolutionImage;
+import java.awt.image.BufferedImage;
 import java.awt.event.ActionListener;
 import java.awt.event.MouseEvent;
 import java.io.BufferedReader;
@@ -142,6 +144,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
     private JMenu toolMenu = null;
     private JMenuItem viewJobsMenuItem = null;
     private JButton modelExplorerButton = null;
+    private JPanel windowButtons = null; // the welcome window's and the Model Explorer's
     private JMenuItem jMenuItemPermissions = null;
     private JLabel warningText = null;
     private JLabel iconText = null;
@@ -575,10 +578,45 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
     private JMenuItem getWelcomeWindowMenuItem() {
         JMenuItem item = new JMenuItem("Welcome Window");
         item.setName("WelcomeWindowMenuItem");
-        item.addActionListener(e -> {
-            if (this.getWindowManager().getRequestManager() instanceof ClientRequestManager requestManager) requestManager.showWelcomeWindow();
-        });
+        item.addActionListener(e -> this.showWelcomeWindow());
         return item;
+    }
+
+    private void showWelcomeWindow() {
+        if (this.getWindowManager().getRequestManager() instanceof ClientRequestManager requestManager) requestManager.showWelcomeWindow();
+    }
+
+    // Welcome Window and Database Explorer, side by side: under the navigation tree (see setWorkArea), or at the status
+    // bar's left in a window without one
+    private JPanel getWindowButtons() {
+        if (null != this.windowButtons) return this.windowButtons;
+        JButton welcome = new JButton("Welcome Window", DocumentWindow.welcomeIcon());
+        welcome.setName("WelcomeWindowButton");
+        welcome.setToolTipText("Shows the Welcome window, opening it again if it was closed");
+        welcome.putClientProperty("JButton.buttonType", "text"); // Aqua: a plain button, not a toggle-styled one
+        welcome.addActionListener(e -> this.showWelcomeWindow());
+        this.windowButtons = new JPanel(new GridLayout(1, 2, 6, 0));
+        this.windowButtons.setName("WindowButtons");
+        this.windowButtons.setOpaque(false);
+        this.windowButtons.add(welcome);
+        this.windowButtons.add(this.getModelExplorerButton());
+        return this.windowButtons;
+    }
+
+    // VCell's logo, at an icon's size (16 points), from its 64-pixel original: sharp on Retina screens too
+    private static Icon welcomeIcon() {
+        BufferedImage logo = VCellIcons.getJFrameImageIcon();
+        if (null == logo) return null;
+        return new ImageIcon(new BaseMultiResolutionImage(DocumentWindow.scaled(logo, 16), DocumentWindow.scaled(logo, 32)));
+    }
+
+    private static BufferedImage scaled(Image image, int size) {
+        BufferedImage scaled = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = scaled.createGraphics();
+        graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        graphics.drawImage(image, 0, 0, size, size, null);
+        graphics.dispose();
+        return scaled;
     }
 
     // The Model Explorer, with this window's model selected in it (if it's saved)
@@ -590,11 +628,10 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
         return item;
     }
 
-    // The Model Explorer, opened to this window's model: under the navigation tree (see setWorkArea), or at the status
-    // bar's left in a window without one
+    // The Model Explorer, opened to this window's model; beside Welcome Window (see getWindowButtons)
     private JButton getModelExplorerButton() {
         if (this.modelExplorerButton == null) {
-            this.modelExplorerButton = new JButton("Open Model Database Explorer", VCellIcons.makeIcon("/icons/database.png"));
+            this.modelExplorerButton = new JButton("Database Explorer", VCellIcons.makeIcon("/icons/database.png"));
             this.modelExplorerButton.setName("ModelExplorerButton");
             this.modelExplorerButton.setToolTipText("Shows this model in the Model Explorer, among the VCell database's models");
             this.modelExplorerButton.putClientProperty("JButton.buttonType", "text"); // Aqua: a plain button, not a toggle-styled one
@@ -1235,7 +1272,7 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
                 gbc.gridx = gridx;
                 gbc.gridy = 0;
                 gbc.insets = new Insets(2, 4, 2, 2);
-                this.ivjStatusBarPane.add(this.getModelExplorerButton(), gbc);
+                this.ivjStatusBarPane.add(this.getWindowButtons(), gbc);
 
                 gridx++;
                 gbc = new GridBagConstraints();
@@ -1841,10 +1878,10 @@ public class DocumentWindow extends LWTopFrame implements TopLevelWindow, Reconn
 
     public void setWorkArea(Component c) {
         this.getContentPane().add(c, BorderLayout.CENTER);
-        // the Model Explorer button, under the model's navigation tree (out of the status bar), if it has one
+        // the Welcome Window and Database Explorer buttons, under the model's navigation tree (out of the status bar), if it has one
         cbit.vcell.client.desktop.biomodel.DocumentEditor editor = DocumentWindow.findDocumentEditor(c);
         if (editor == null) return;
-        editor.setTreeFooter(this.getModelExplorerButton());
+        editor.setTreeFooter(this.getWindowButtons());
         this.getStatusBarPane().revalidate();
         this.getStatusBarPane().repaint();
     }
