@@ -55,6 +55,10 @@ public class LimiterPartsTest {
         assertEquals(10, RouteWeights.weight("GET", "/api/v1/vcInfoContainer"));
         assertEquals(10, RouteWeights.weight("POST", "/api/v1/solver/getFVSolverInput"));
         assertEquals(10, RouteWeights.weight("POST", "/api/v1/solver/getFVSolverInputFromVCML"));
+        // HEAD runs the GET method in full (review of #2436, item 1)
+        assertEquals(10, RouteWeights.weight("HEAD", "/api/v1/vcInfoContainer"));
+        assertEquals(10, RouteWeights.weight("HEAD", "/api/v1/bioModel/{bioModelID}/vcml_download"));
+        assertEquals(1, RouteWeights.weight("HEAD", "/api/v1/bioModel/summaries"));
         assertEquals(1, RouteWeights.weight("GET", "/api/v1/bioModel/{bioModelID}/summary"));
         assertEquals(1, RouteWeights.weight("GET", "/api/v1/bioModel/summaries"));
         assertEquals(1, RouteWeights.weight("DELETE", "/api/v1/bioModel/{bioModelID}"));

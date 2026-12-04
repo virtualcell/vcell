@@ -118,26 +118,27 @@ final class AnonymousLimiter {
     }
 
     /**
-     * Admits a request of {@code tokens} from the address {@code key}, or refuses it: first the pod's anonymous capacity,
-     * then the address's concurrency, then its buckets. Only an admitted request takes tokens and slots.
+     * Admits a request of {@code tokens} from the address {@code key}, or refuses it: first the address's concurrency and
+     * buckets, then the pod's anonymous capacity, so an address over its own share never counts against the pod (not
+     * even for a moment) and is always told {@code 429}, not {@code 503}. Only an admitted request takes tokens and slots.
      */
     Admission admit(String key, double tokens) {
-        if (inProgress.incrementAndGet() > numbers.concurrent()) {
-            inProgress.decrementAndGet();
-            return new Admission(Reason.CAPACITY, CAPACITY_RETRY_AFTER, null, inProgress);
-        }
         Client client = client(key);
         synchronized (client) {
             if (client.inProgress >= numbers.concurrentPerClient()) {
-                inProgress.decrementAndGet();
                 return new Admission(Reason.CONCURRENCY, CONCURRENCY_RETRY_AFTER, null, inProgress);
             }
-            TokenBuckets.Refused refused = client.buckets.take(tokens, clockNanos.getAsLong());
+            long now = clockNanos.getAsLong();
+            TokenBuckets.Refused refused = client.buckets.check(tokens, now);
             if (refused != null) {
-                inProgress.decrementAndGet();
                 return new Admission(refused.reason() == TokenBuckets.Refusal.HOURLY ? Reason.HOURLY : Reason.RATE,
                         refused.retryAfterSeconds(), null, inProgress);
             }
+            if (inProgress.incrementAndGet() > numbers.concurrent()) {
+                inProgress.decrementAndGet();
+                return new Admission(Reason.CAPACITY, CAPACITY_RETRY_AFTER, null, inProgress);
+            }
+            client.buckets.take(tokens, now);   // checked above, under the same lock: cannot be refused
             client.inProgress++;
         }
         return new Admission(null, 0, client, inProgress);

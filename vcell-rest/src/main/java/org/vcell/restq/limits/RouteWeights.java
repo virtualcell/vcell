@@ -32,10 +32,12 @@ final class RouteWeights {
     }
 
     /** The up-front tokens of a request whose matched route template is {@code route} (null if unknown). */
-    static int weight(String method, String route) {
+    static int weight(String requestMethod, String route) {
         if (route == null) {
             return 1;
         }
+        // JAX-RS answers HEAD by running the GET method in full: it costs what GET costs
+        String method = "HEAD".equals(requestMethod) ? "GET" : requestMethod;
         if (HEAVY_ROUTES.contains(method + " " + route)) {
             return HEAVY;
         }

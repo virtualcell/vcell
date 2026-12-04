@@ -121,4 +121,22 @@ public class AnonymousLimiterTest {
         l.debit("unknown", 5);   // nothing tracked: nothing to charge
         assertFalse(l.admit("b", 1).refused() != null);
     }
+
+    @Test
+    public void anAddressOverItsShareGets429EvenWhenThePodIsFull() {
+        // the address is checked before the pod, so a flooding address never counts against the pod's capacity
+        // (review of #2436, item 4)
+        AnonymousLimiter l = limiter(1, 1, 2, 100);
+        admitted(l, "flood").release();                          // its burst is spent
+        AnonymousLimiter.Admission held = admitted(l, "busy");   // at its own concurrency
+        AnonymousLimiter.Admission other = admitted(l, "other"); // the pod is now full
+        assertEquals(AnonymousLimiter.Reason.RATE, l.admit("flood", 1).refused());
+        assertEquals(AnonymousLimiter.Reason.CONCURRENCY, l.admit("busy", 1).refused());
+        // the control: an address within its share is refused for the pod's capacity, and takes no tokens
+        assertEquals(AnonymousLimiter.Reason.CAPACITY, l.admit("fresh", 1).refused());
+        assertEquals(1.0, l.burstBalance("fresh"), 1e-9);
+        held.release();
+        other.release();
+        admitted(l, "fresh").release();
+    }
 }

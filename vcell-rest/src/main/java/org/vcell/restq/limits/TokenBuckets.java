@@ -54,14 +54,22 @@ final class TokenBuckets {
      * @return null if taken
      */
     Refused take(double tokens, long nowNanos) {
+        Refused refused = check(tokens, nowNanos);
+        if (refused == null) {
+            burst -= tokens;
+            hourly -= tokens;
+        }
+        return refused;
+    }
+
+    /** What {@link #take} would answer now, taking nothing. */
+    Refused check(double tokens, long nowNanos) {
         refill(nowNanos);
         double needBurst = Math.min(tokens, burstCapacity);
         double needHourly = Math.min(tokens, hourlyCapacity);
         double burstWait = waitSeconds(needBurst - burst, burstPerNano);
         double hourlyWait = waitSeconds(needHourly - hourly, hourlyPerNano);
         if (burstWait == 0 && hourlyWait == 0) {
-            burst -= tokens;
-            hourly -= tokens;
             return null;
         }
         Refusal reason = hourlyWait > burstWait ? Refusal.HOURLY : Refusal.RATE;
