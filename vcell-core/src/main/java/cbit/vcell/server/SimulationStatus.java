@@ -605,14 +605,10 @@ public class SimulationStatus implements java.io.Serializable {
         return true;
     }
 
-    /**
-     * Insert the method's description here.
-     * Creation date: (8/3/2001 9:58:46 PM)
-     *
-     * @return java.lang.String
-     */
     public String toString(){
-        return "SimulationStatus[" + getStatusString() + ", hasData=" + getHasData() + ", progress=" + getProgress() + ", details=" + getDetails() + "]";
+        // estimatedDuration: estimatedTimeHash as is, jobIndex=seconds (total duration, not remaining); {} = no estimate yet
+        return "SimulationStatus[" + getStatusString() + ", hasData=" + getHasData() + ", progress=" + getProgress()
+                + ", estimatedDuration=" + estimatedTimeHash + ", details=" + getDetails() + "]";
     }
 
 

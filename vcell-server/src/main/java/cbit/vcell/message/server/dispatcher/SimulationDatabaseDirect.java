@@ -270,7 +270,7 @@ public class SimulationDatabaseDirect implements SimulationDatabase {
 			cache.invalidate(key);
 			throw e;
 		}
-		eventWriter.written(newSimulationJobStatus, event);
+		eventWriter.written(newSimulationJobStatus, stateInfo, event);
 		cache.put(key, new SimStatusCacheEntry(newSimulationJobStatus,stateInfo));
 	}
 

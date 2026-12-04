@@ -45,14 +45,17 @@ import java.util.function.LongSupplier;
  *   <li>no entry: the first write this process sees for the task (after a restart, say);</li>
  *   <li>the scheduler status differs: a transition is never coalesced;</li>
  *   <li>{@code hasData} changed (first data), or the batch job id changed (the "accepted" event);</li>
+ *   <li>the first progress after an event without progress (the start's "running", say);</li>
+ *   <li>the estimated duration (langevin only) first appeared, or moved by more than
+ *   {@value #ESTIMATE_CHANGE_PERCENT}% from the estimate of that event;</li>
  *   <li>otherwise only when at least the progress interval (default 30 s) has passed since that event.</li>
  * </ul>
  * The entry is recorded only after the commit ({@link #written}), so a failed write never suppresses the next event; a
  * done status drops it. There is no trailing flush. With the kill switch off nothing is built and nothing is recorded.
  *
  * <p><b>The event</b> (§3.4): the {@link SimulationJob} record of {@link SimulationJobMapper#toDto}, with internal
- * details (events go only to the owner), progress from the worker event's {@link RunningStateInfo} when there is one,
- * no estimated duration (Q4), and the run of job 0's start (P5-1a): a job's own run for job 0, otherwise the rule of
+ * details (events go only to the owner), progress and estimated duration from the {@link RunningStateInfo} of the
+ * worker events when there is one, and the run of job 0's start (P5-1a): a job's own run for job 0, otherwise the rule of
  * {@link SimulationJobMapper#runOfTask} over job 0's stored tasks, read once per task and cached. Serialized with
  * {@link WireJson#MAPPER}. The payload column holds at most 4,000 bytes of UTF-8, so the message (and the solver's
  * phase, which is the same text) is cut to {@value #MESSAGE_MAX_CHARS} characters, and then shorter, or dropped, until
@@ -69,6 +72,11 @@ final class JobEventWriter {
 
 	static final boolean DEFAULT_ENABLED = true;
 	static final int DEFAULT_PROGRESS_INTERVAL_SECONDS = 30;
+	/**
+	 * An estimated duration that moves by more than this percent from the last event's estimate gets an event even
+	 * inside the progress interval (decided 2026-12-04), so the desktop's duration follows a real change at once.
+	 */
+	static final int ESTIMATE_CHANGE_PERCENT = 5;
 
 	/** The two runtime settings (§3.8, Q6). */
 	record Settings(boolean enabled, long progressIntervalMillis) {
@@ -120,8 +128,12 @@ final class JobEventWriter {
 		String payload(SimulationJob job) throws Exception;
 	}
 
-	/** The last event committed for a task. */
-	private record Committed(SchedulerStatus status, boolean hasData, String batchJobId, long timeMillis) {
+	/**
+	 * The last event committed for a task; {@code hadProgress}: it carried progress (a {@link RunningStateInfo});
+	 * {@code estimatedDurationSec}: the estimate it carried, null for none.
+	 */
+	private record Committed(SchedulerStatus status, boolean hasData, String batchJobId, boolean hadProgress,
+							 Integer estimatedDurationSec, long timeMillis) {
 	}
 
 	private final Settings settings;
@@ -167,21 +179,40 @@ final class JobEventWriter {
 			return null;
 		}
 		Committed last = committed.getIfPresent(key(status));
+		// the first progress after an event without progress (typically the STARTING -> RUNNING transition, a few
+		// seconds before the solver's first progress) is never coalesced: otherwise the client shows "running" without
+		// a progress bar for a whole progress interval, and a run shorter than that never shows one at all
+		boolean progressAppeared = last != null && !last.hadProgress() && stateInfo instanceof RunningStateInfo;
+		// the estimate (langevin only) first appeared, or moved by more than ESTIMATE_CHANGE_PERCENT from the last
+		// event's estimate: compared with the last EMITTED estimate, so a slow drift gets an event once it adds up
+		// integer math: |new - old| * 100 > old * ESTIMATE_CHANGE_PERCENT
+		// (e.g. with ESTIMATE_CHANGE_PERCENT = 5 and old 600 s: 631 s or 569 s gets an event, 630 s does not)
+		Integer estimate = estimateOf(stateInfo);
+		Integer lastEstimate = last == null ? null : last.estimatedDurationSec();
+		boolean estimateChanged = estimate != null
+				&& (lastEstimate == null || Math.abs(estimate - lastEstimate) * 100L > lastEstimate * (long) ESTIMATE_CHANGE_PERCENT);
 		if (last != null
 				&& last.status() == status.getSchedulerStatus()
 				&& last.hasData() == status.hasData()
 				&& Objects.equals(last.batchJobId(), batchJobId(status))
+				&& !progressAppeared
+				&& !estimateChanged
 				&& clockMillis.getAsLong() - last.timeMillis() < settings.progressIntervalMillis()) {
 			return null; // progress within the interval: the row is written, the event skipped
 		}
 		return build(status, stateInfo, false);
 	}
 
-	/**
-	 * After a committed write of {@code status}: records its event (if one was passed) for coalescing; a done status
-	 * drops the task's entries.
-	 */
+	/** {@link #written(SimulationJobStatus, StateInfo, JobEvent)} without a state info: no progress, no estimate. */
 	void written(SimulationJobStatus status, JobEvent event) {
+		written(status, null, event);
+	}
+
+	/**
+	 * After a committed write of {@code status}: records its event (if one was passed) for coalescing, with whether it
+	 * carried progress and the estimate it carried (both from {@code stateInfo}); a done status drops the task's entries.
+	 */
+	void written(SimulationJobStatus status, StateInfo stateInfo, JobEvent event) {
 		if (!settings.enabled()) {
 			return;
 		}
@@ -190,8 +221,18 @@ final class JobEventWriter {
 			committed.invalidate(key);
 			runs.invalidate(key);
 		} else if (event != null) {
-			committed.put(key, new Committed(status.getSchedulerStatus(), status.hasData(), batchJobId(status), clockMillis.getAsLong()));
+			committed.put(key, new Committed(status.getSchedulerStatus(), status.hasData(), batchJobId(status),
+					stateInfo instanceof RunningStateInfo, estimateOf(stateInfo), clockMillis.getAsLong()));
 		}
+	}
+
+	/**
+	 * The estimated total duration in seconds (not remaining time) of a {@link RunningStateInfo}; null when there is
+	 * none or it is not positive (unknown), as {@link SimulationJobMapper#toDto} drops it then too.
+	 */
+	static Integer estimateOf(StateInfo stateInfo) {
+		Integer estimate = stateInfo instanceof RunningStateInfo r ? r.estimatedDurationSec : null;
+		return estimate != null && estimate > 0 ? estimate : null;
 	}
 
 	/**
@@ -204,7 +245,7 @@ final class JobEventWriter {
 		String subject = JobEvent.subjectOf(simKey, status.getJobIndex());
 		try {
 			Double progress = stateInfo instanceof RunningStateInfo r ? r.progress : null;
-			SimulationJob job = SimulationJobMapper.toDto(status, runOf(status), progress, null, true);
+			SimulationJob job = SimulationJobMapper.toDto(status, runOf(status), progress, estimateOf(stateInfo), true);
 			return new JobEvent(subject, payloadBuilder.payload(asStored(job, status, insert, clockMillis.getAsLong())));
 		} catch (Exception | LinkageError e) {
 			lossReporter.lost(subject, e);

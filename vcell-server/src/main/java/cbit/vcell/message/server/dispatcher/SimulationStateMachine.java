@@ -370,7 +370,8 @@ public class SimulationStateMachine {
                 Double timepoint = workerEvent.getTimePoint();
                 RunningStateInfo runningStateInfo = null;
                 if (progress != null && timepoint != null){
-                    runningStateInfo = new RunningStateInfo(progress,timepoint);
+                    // the estimate (langevin only, else null) goes into the v2 job event (JobEventWriter)
+                    runningStateInfo = new RunningStateInfo(progress,timepoint,workerEvent.getEstimatedTime());
                 }
                 simulationDatabase.updateSimulationJobStatus(newJobStatus,runningStateInfo);
                 // estimated time (total job duration) is only sent by langevin (the watchdog for a batch, the run itself for a single run), null for all other solvers
@@ -389,7 +390,8 @@ public class SimulationStateMachine {
             Double timepoint = workerEvent.getTimePoint();
             RunningStateInfo runningStateInfo = null;
             if (progress!=null && timepoint!=null){
-                runningStateInfo = new RunningStateInfo(progress,timepoint);
+                // the estimate (langevin only, else null) goes into the v2 job event (JobEventWriter)
+                runningStateInfo = new RunningStateInfo(progress,timepoint,workerEvent.getEstimatedTime());
             }
             simulationDatabase.updateSimulationJobStatus(oldSimulationJobStatus,runningStateInfo);
             // estimated time (total job duration) is only sent by langevin (the watchdog for a batch, the run itself for a single run), null for all other solvers
