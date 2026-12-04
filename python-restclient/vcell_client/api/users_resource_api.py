@@ -360,7 +360,9 @@ class UsersResourceApi:
 
         _response_types_map: Dict[str, Optional[str]] = {
             '200': "AccesTokenRepresentationRecord",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -424,7 +426,9 @@ class UsersResourceApi:
 
         _response_types_map: Dict[str, Optional[str]] = {
             '200': "AccesTokenRepresentationRecord",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -488,7 +492,9 @@ class UsersResourceApi:
 
         _response_types_map: Dict[str, Optional[str]] = {
             '200': "AccesTokenRepresentationRecord",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -529,7 +535,8 @@ class UsersResourceApi:
         # set the HTTP header `Accept`
         _header_params['Accept'] = self.api_client.select_header_accept(
             [
-                'application/json'
+                'application/json', 
+                'application/problem+json'
             ]
         )
 
@@ -1114,7 +1121,9 @@ class UsersResourceApi:
         )
 
         _response_types_map: Dict[str, Optional[str]] = {
-            '200': "Identity"
+            '200': "Identity",
+            '429': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -1177,7 +1186,9 @@ class UsersResourceApi:
         )
 
         _response_types_map: Dict[str, Optional[str]] = {
-            '200': "Identity"
+            '200': "Identity",
+            '429': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -1240,7 +1251,9 @@ class UsersResourceApi:
         )
 
         _response_types_map: Dict[str, Optional[str]] = {
-            '200': "Identity"
+            '200': "Identity",
+            '429': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -1281,7 +1294,8 @@ class UsersResourceApi:
         # set the HTTP header `Accept`
         _header_params['Accept'] = self.api_client.select_header_accept(
             [
-                'application/json'
+                'application/json', 
+                'application/problem+json'
             ]
         )
 
@@ -2088,7 +2102,8 @@ class UsersResourceApi:
         # set the HTTP header `Accept`
         _header_params['Accept'] = self.api_client.select_header_accept(
             [
-                'application/json'
+                'application/json', 
+                'application/problem+json'
             ]
         )
 

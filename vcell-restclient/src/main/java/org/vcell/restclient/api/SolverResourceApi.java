@@ -148,7 +148,7 @@ public class SolverResourceApi {
 
     localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
 
-    localVarRequestBuilder.header("Accept", "application/octet-stream, application/json");
+    localVarRequestBuilder.header("Accept", "application/octet-stream, application/json, application/problem+json");
 
     MultipartEntityBuilder multiPartBuilder = MultipartEntityBuilder.create();
     boolean hasFiles = false;
@@ -252,7 +252,7 @@ public class SolverResourceApi {
 
     localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
 
-    localVarRequestBuilder.header("Accept", "application/octet-stream, application/json");
+    localVarRequestBuilder.header("Accept", "application/octet-stream, application/json, application/problem+json");
 
     MultipartEntityBuilder multiPartBuilder = MultipartEntityBuilder.create();
     boolean hasFiles = false;

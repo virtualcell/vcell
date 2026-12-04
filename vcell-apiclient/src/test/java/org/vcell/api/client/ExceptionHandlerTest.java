@@ -72,6 +72,20 @@ public class ExceptionHandlerTest {
         apiException = new ApiException(504, "HTTP 504", null, otherJson);
         Assertions.assertEquals(otherJson, ExceptionHandler.getProperException(apiException).getMessage());
 
+        // too-many-requests (anonymous limits design §3.5): after the client's one retry, the user is told the server
+        // is busy, whatever the reason member; the body's detail is not what is shown
+        apiException = new ApiException(429, "HTTP 429", null, "{\"type\":\"/api/problems/too-many-requests\","
+                + "\"title\":\"Too many requests\",\"status\":429,\"detail\":\"Too many requests from your address without "
+                + "sign-in. Wait and retry, or sign in.\",\"reason\":\"rate\"}");
+        exception = ExceptionHandler.getProperException(apiException);
+        Assertions.assertEquals(DataAccessException.class, exception.getClass());
+        Assertions.assertEquals(org.vcell.api.mapping.problem.ProblemMapper.SERVER_BUSY, exception.getMessage());
+        // the control: the pod's anonymous capacity (503 service-unavailable) is not "busy"; its detail is shown
+        apiException = new ApiException(503, "HTTP 503", null, "{\"type\":\"/api/problems/service-unavailable\","
+                + "\"title\":\"A service the server depends on is unavailable\",\"status\":503,\"detail\":\"Try again shortly, or sign in.\"}");
+        exception = ExceptionHandler.getProperException(apiException);
+        Assertions.assertEquals("Try again shortly, or sign in.", exception.getMessage());
+
         // Client Side Error
         String clientError = "Client error";
         apiException = new ApiException(400, clientError, null, null);

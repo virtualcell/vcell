@@ -125,6 +125,7 @@ class SimulationDataApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -209,6 +210,7 @@ class SimulationDataApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -293,6 +295,7 @@ class SimulationDataApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -456,6 +459,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -554,6 +558,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -652,6 +657,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -821,6 +827,7 @@ class SimulationDataApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -909,6 +916,7 @@ class SimulationDataApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -997,6 +1005,7 @@ class SimulationDataApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -1159,6 +1168,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -1253,6 +1263,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -1347,6 +1358,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -1511,6 +1523,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -1601,6 +1614,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -1691,6 +1705,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -1854,6 +1869,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -1948,6 +1964,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -2042,6 +2059,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -2205,6 +2223,7 @@ class SimulationDataApi:
             '413': "Problem",
             '415': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -2292,6 +2311,7 @@ class SimulationDataApi:
             '413': "Problem",
             '415': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -2379,6 +2399,7 @@ class SimulationDataApi:
             '413': "Problem",
             '415': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             

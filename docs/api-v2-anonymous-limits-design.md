@@ -2,7 +2,8 @@
 
 **Status: decided 2026-12-03 (lead architect).** D20-1 to D20-16 are decided (§8): D20-2, D20-12, D20-13 and D20-14 as
 ruled after the plan-conformance review of #2419, D20-16 (stage B, dedicated data pods) added by the lead architect,
-and the rest as their recommended defaults. Nothing here is built yet (§6). It is the Phase 3 build step that decision
+and the rest as their recommended defaults. **Step 1, the anonymous limiter, is built** (§6.1.1); steps 2 and 3
+are not. It is the Phase 3 build step that decision
 F of 2026-12-03 asks for ("limits and quotas for anonymous reads"; plan
 [`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §3.0 D-20 and Phase 3). It is a prerequisite for
 turning anonymous data reads on in prod (`VCELL_API_DATA_ANONYMOUS`, DM-22 in
@@ -433,12 +434,113 @@ may be a distributed crawl); anonymous workers busy at their share for 10 min.
 
 | # | PR | Contents | Tests | Size |
 |---|---|---|---|---|
-| 1 | Anonymous limiter | `org.vcell.restq.limits`: `ClientAddress` (`X-Real-IP` or the peer; IPv6 by /64), `TokenBuckets` (two buckets, an injectable clock), `AnonymousLimiter` (the bounded map, the concurrency counts, the modes), the `@ServerRequestFilter` for `/api/v1/**` and `/api/v2/**` (no token, or a token with no linked VCell account → charge or refuse; release on the response's end), the linked-account cache of §3.2 (60 s, 10,000 entries), the route weights; `too-many-requests` in `ProblemType`, `ProblemMapper` and the desktop's mapping; the OpenAPI filter that documents `429` on anonymous-capable operations; the settings of §4.1; the metrics; the windowed refusal log; `client.ip` and `url.path` on anonymous request lines; spec and clients regenerated | unit tests of the bucket arithmetic on a fake clock (refill, the two-bucket "both or neither", negative balance, `Retry-After` rounding); `@QuarkusTest`: an anonymous caller over the burst gets `429` with the problem body and `Retry-After`, and a signed-in caller at the same rate does not (control); two `X-Real-IP` values are limited separately; a token with no linked VCell account is limited like no token, a linked user's is not (control), a second request with the same token makes no identity-mapping query (cache), and a failing lookup treats the caller as signed in; per-address and pod-wide concurrency (`429` and `503`); `/api/v2/version` never refused; `observe` counts and never refuses; `off` charges nothing; **a refusal flood of 1,000 requests writes one line in total, counting every log line the pod writes** (request lines included; negative control: with the `RequestLogFilter` skip removed, 1,000 request lines appear); the `429` and `503` bodies and headers validated against `tools/openapi.yaml`; in a vcell-rest `@QuarkusTest`, **the generated Java client** (`RetryAfterHttpClient` inside it) against the real filter succeeds after the wait (negative control: with `Retry-After` above 10 s it does not retry). vcell-api-mapping: a round-trip test of the `too-many-requests` problem type (server mapping → body → `ProblemMapper` → the desktop's exception) | ~600 |
+| 1 | Anonymous limiter (**built**, §6.1.1) | `org.vcell.restq.limits`: `ClientAddress` (`X-Real-IP` or the peer; IPv6 by /64), `TokenBuckets` (two buckets, an injectable clock), `AnonymousLimiter` (the bounded map, the concurrency counts, the modes), the `@ServerRequestFilter` for `/api/v1/**` and `/api/v2/**` (no token, or a token with no linked VCell account → charge or refuse; release on the response's end), the linked-account cache of §3.2 (60 s, 10,000 entries), the route weights; `too-many-requests` in `ProblemType`, `ProblemMapper` and the desktop's mapping; the OpenAPI filter that documents `429` on anonymous-capable operations; the settings of §4.1; the metrics; the windowed refusal log; `client.ip` and `url.path` on anonymous request lines; spec and clients regenerated | unit tests of the bucket arithmetic on a fake clock (refill, the two-bucket "both or neither", negative balance, `Retry-After` rounding); `@QuarkusTest`: an anonymous caller over the burst gets `429` with the problem body and `Retry-After`, and a signed-in caller at the same rate does not (control); two `X-Real-IP` values are limited separately; a token with no linked VCell account is limited like no token, a linked user's is not (control), a second request with the same token makes no identity-mapping query (cache), and a failing lookup treats the caller as signed in; per-address and pod-wide concurrency (`429` and `503`); `/api/v2/version` never refused; `observe` counts and never refuses; `off` charges nothing; **a refusal flood of 1,000 requests writes one line in total, counting every log line the pod writes** (request lines included; negative control: with the `RequestLogFilter` skip removed, 1,000 request lines appear); the `429` and `503` bodies and headers validated against `tools/openapi.yaml`; in a vcell-rest `@QuarkusTest`, **the generated Java client** (`RetryAfterHttpClient` inside it) against the real filter succeeds after the wait (negative control: with `Retry-After` above 10 s it does not retry). vcell-api-mapping: a round-trip test of the `too-many-requests` problem type (server mapping → body → `ProblemMapper` → the desktop's exception) | ~600 |
 | 2 | Data-area shares and cost | `anonymous-workers` in `DataStorageWorkers`, `anonymous-inflight-bytes` in `ByteReservations` (taken from the resolved caller, so unlinked logins count); the size debit (§3.2) from the reservation to the request's bucket; `413` for an anonymous read over its byte share; the startup check; gauges | the fairness test: anonymous share saturated, a signed-in field read succeeds; **control:** share = whole budget, the same read gets `503`; an anonymous read over 96 MB is `413` with the sign-in detail, signed-in is not, **added as a row of the data endpoints' access matrices** (`DatasetInfoResourceTest`, `MeshResourceTest`, `FieldValuesResourceTest`); the anonymous share's `503` carries `Retry-After: 5`; the debit makes the next request wait; an unlinked login takes the anonymous share; all existing data tests unchanged | ~350 |
 | 3 | Stage B configuration and the dev trial | **First, the client-address check (§3.1):** a request from a known address to dev, its ingress log line and the `X-Real-IP` that vcell-rest logs; then the same request with a forged `X-Real-IP: 192.0.2.1` and `X-Forwarded-For`, which must **not** appear (the negative control). vcell-fluxcd: stage B on dev (`rest-data`, its Service, `vcell-api-v2-data-ingress` → `rest-data`, §3.6 and §4.3; in progress); dev's `rest.env` `VCELL_API_ANONYMOUS_LIMITS=observe`. **Trial (D20-12):** a few days in `observe` on dev **with field-values step 9 deployed**, so the anonymous desktop's real request pattern is measured, plus the hosted viewer, a scripted crawl from one address and a scripted classroom (30 anonymous desktops' request patterns from one address); the numbers measured and **recorded here** (§4, revised if needed); then dev switched to `enforce` to confirm. **The release is cut only after this** | the queries of §5.3; the trial's results recorded in this document | docs + fluxcd |
 
 Steps 1 and 2 are independent and can be built in parallel. Step 3 needs both on dev. The whole plan is about
 1.5 weeks.
+
+#### 6.1.1 Step 1 as built
+
+_Built 2026-12-03 on branch `api-v2/d20-step1-anonymous-limiter` (PR #2436). Defaults taken where the design was
+silent are listed below, for the lead architect to confirm or overrule._
+
+**Code** (vcell-rest, `org.vcell.restq.limits`):
+
+- `AnonymousLimitFilter`: the post-matching `@ServerRequestFilter(priority = Priorities.AUTHENTICATION + 100)` for
+  `/api/v1/**` and `/api/v2/**` (area `v1`, `core` or `data`); `/api/v2/version` exempt (any method, with or without a
+  final slash, as the `426` gate exempts it). An admitted request's slots are released once **both** its processing has
+  finished (RESTEasy Reactive's completion callback: the method has returned or thrown and its response, streamed or
+  not, has been produced) **and** its response has ended or its connection closed (Vert.x's end handler), whichever is
+  later. So a client that drops its connection, or an ingress that times out a hung request, does not get the slots back
+  while the server still works (pre-merge review, item 2). Both are registered before any work, and both always fire.
+  On a non-blocking route (`Multi`/`Uni`, today only v1's export status stream), where filters run on the event loop, a
+  second filter (priority `AUTHENTICATION + 50`) resolves an uncached login on a worker thread first and keeps the answer
+  in the request, so the identity-mapping query never runs on the event loop (review, item 5).
+- `CallerKinds` / `CallerKind` (`ANONYMOUS`, `UNLINKED_LOGIN`, `LINKED_USER`; `isAnonymous()`): the D20-2
+  classification with the (issuer, subject) cache of 60 s and 10,000 entries. `CallerKinds.current()` resolves the
+  current request once and keeps the answer in its `RoutingContext`. **This is the API step 2 uses** for the data
+  shares. A failed lookup is `LINKED_USER` and not cached (§3.2). **Defaults:** a login linked to several VCell users is
+  `LINKED_USER` (its endpoint refuses it, `Callers`); a token with no issuer or subject is `UNLINKED_LOGIN`, with no
+  query (as `Callers` reads it).
+- `ClientAddress` (`X-Real-IP`, else the peer; IPv6 keyed by /64; an IPv4-mapped address by its IPv4 address).
+  **Default:** a header value that is not an IP literal falls back to the peer, and is never looked up as a host name.
+- `TokenBuckets` (an injectable clock), `AnonymousLimiter` (the Guava map of addresses, the concurrency counts; the
+  address's concurrency and buckets are checked **before** the pod's cap, so an address over its share is always told
+  `429` and never counts against the pod, review item 4),
+  `AnonymousLimits` (wiring, metrics, the windowed refusal log, and `debitReservedBytes(long)`: **the size debit step 2
+  calls** once a read has sized its reservation), `RouteWeights` (the four heavy v1 routes at 10, as written; `HEAD` costs what `GET` costs, since JAX-RS runs the
+  `GET` method for it, review item 1),
+  `AnonymousLimitSettings` (the settings of §4.1, checked at startup, one startup line), `LimitMode`, `RefusalLog`.
+- `too-many-requests` (429) in `ProblemType`; `Problem` gains the extension member `reason`;
+  `ProblemMapper.tooManyRequests`, `forStatus(429)` and `toDomainException` ("The server is busy; try again
+  shortly."). The desktop's v1 mapping (`ExceptionHandler`) already mapped `429`; a test now pins it with a problem body.
+- `AnonymousLimitResponsesFilter` (an OpenAPI build filter): `429` and `503`, each with `Retry-After`, on every
+  `/api/v1` and `/api/v2` operation with no security requirement or an optional one (48 operations). An operation that
+  already documents a `503` keeps its text, extended. The spec and the three clients are regenerated.
+- `RequestLogFilter` / `RequestLogLine`: `client.ip` and `url.path` on anonymous lines. No line for a request the
+  limiter marked refused (`vcell.limits.refused`), read when the response ends, so the rule holds whatever the order.
+
+**Defaults and deviations to confirm:**
+
+1. **The numbers are published in each `429`'s response text only, not in `info.description`** (D20-8 names both).
+   The generators copy `info.description` into the header of every generated file (about 480 Java files alone), so a
+   change there churns all three clients. A deviation; reversible.
+2. **Which operations document `429` and `503`:** those with no security requirement, or an optional one. A login with
+   no linked account is limited as anonymous (D20-2) on **every** route, secured ones included (for example
+   `/api/v1/users/mapUser`), where its `429` is then not documented. Documenting it on every operation is the
+   alternative.
+3. **`observe` keeps `enforce`'s state exactly:** a would-be refusal takes no tokens and no concurrency slot, so the
+   counts are what `enforce` would see. **`off` does nothing at all**, so anonymous request lines then carry no
+   `client.ip` or `url.path`.
+4. **The per-pod concurrency default is 10** (§4.1). `rest-data`'s 5 (D20-4) is set by its deployment
+   (`VCELL_API_ANONYMOUS_CONCURRENT=5`) in step 3's vcell-fluxcd change; the code does not derive it from
+   `vcell.api.areas`.
+5. **The refusal log line** carries `event.reason` (the window's key) and `url.path` (the window's first path) besides
+   the fields of §5.2; `client.ip` is the window's first address (an IPv6 window stands for its /64). A window is
+   written when it closes: by a sweep every 60 s, by the next refusal of its key, or at shutdown.
+6. **The `503` of the pod's anonymous capacity carries no `reason` member** (§3.5 lists `reason` for `429` only). It
+   is not logged at `ERROR` as other `5xx` are: it is capacity by design, logged per window.
+7. **v1 paths get the same `application/problem+json` bodies for `429` and `503`** (v1 had no `429`). Documenting
+   problem responses on v1 operations also makes the generated clients send `Accept: application/json,
+   application/problem+json` on them.
+8. **Tests run in `observe`** (`%test.vcell.api.anonymous.limits=observe`): every test request is classified and
+   counted, none refused. The limiter's own tests set `enforce` (and `observe`, `off`) with small numbers (burst 10 at
+   0.01/s, hourly 15, 2 per address, 4 per pod).
+9. **The flood test counts lines at `INFO` and above** (prod's level). Its negative control exercises rule 2 of §5.2:
+   refusals marked after the request log filter ran (a test-only endpoint, as if the filters' order had changed) write
+   1,000 request lines once the skip is removed. With rule 1 in place a real refusal never reaches that filter, so
+   removing the skip alone would show nothing.
+
+10. **Requests that match no route are not charged** (a `404` for an unknown path, a `405`). The filter runs after
+    routing, so they never reach it. §3.2 charges "every `4xx`"; these cost no database work (routing answers them), so
+    the deviation is harmless. Requests that match a route and then answer `4xx` (`404` for an unknown id, `304`,
+    `401` from the endpoint) are charged, as §3.2 says.
+11. **The flood test counts the limiter's, the request log's and the problem responses' categories** at `INFO` and
+    above, not every category: an unrelated `INFO` line (a scheduler, the broker) written during the flood would
+    otherwise fail it.
+
+**Pre-merge review (2026-12-03), items 1 to 7:** each code item was first shown by a test that failed on the code as
+first pushed (`HEAD` charged 1 token; an aborted request's slots released at once; the lookup on the event loop for the
+export status stream; an address over its share refused `503` while the pod was full), then fixed. The tests no longer
+depend on timing: the test rate is 0.01 tokens/s, so a spent burst stays spent, and the generated-client test waits on a
+concurrency refusal (`Retry-After: 1`) whose slots come back during the wait. Test addresses are unique
+(100.64.0.0/10). A streamed (Arrow) response whose client leaves mid-stream keeps its slot until the stream has ended
+(a guard for the completion callback; it passes on the first code too, whose end handler did not fire there).
+
+**Tests** (row 1's list and the review's): `TokenBucketsTest` (8), `AnonymousLimiterTest` (7), `LimiterPartsTest` (8: the address, the
+weights with `HEAD`, the areas, the mode, the settings, the windowed log and its 1,000-window cap);
+`AnonymousLimitFilterTest` (15,
+`@QuarkusTest`, `enforce`): over the burst `429` with the problem and `Retry-After`, validated against the spec, and its
+control, a linked user at the same rate; two addresses; an unlinked login like no token; the lookup cache; a failing
+lookup as signed in, and its control; per-address concurrency `429` and pod capacity `503` (validated against the spec),
+with a linked user served; `/api/v2/version` never refused; the generated Java client succeeding after the wait, and its
+negative control (`Retry-After` over 10 s: sent once, not retried); `HEAD` on a heavy route; an aborted request and
+an aborted stream keep their slots until the work ends; the lookup off the event loop. `AnonymousLimitObserveTest` (2),
+`AnonymousLimitOffTest` (1). `AnonymousRefusalLogTest` (3): the 1,000-request flood writes one line in total, its
+negative control, and `client.ip` and `url.path` on anonymous lines only. vcell-api-mapping
+`TooManyRequestsRoundTripTest` (4), `ProblemTypeTest` (+1), vcell-apiclient `ExceptionHandlerTest` (+2 cases).
 
 ### 6.2 Order relative to the master-line release, and prod's switch
 

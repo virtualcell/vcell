@@ -51,6 +51,14 @@ public class ProblemTypeTest {
     }
 
     @Test
+    public void tooManyRequestsIsA429() {
+        // docs/api-v2-anonymous-limits-design.md §3.5, D20-7 (the hosted viewer's HV-17)
+        assertEquals(429, ProblemType.TOO_MANY_REQUESTS.status());
+        assertEquals("/api/problems/too-many-requests", ProblemType.TOO_MANY_REQUESTS.type());
+        assertEquals(ProblemType.TOO_MANY_REQUESTS, ProblemType.fromType("/api/problems/too-many-requests"));
+    }
+
+    @Test
     public void noResultsIsA404DistinctFromNotFound() {
         assertEquals(404, ProblemType.NO_RESULTS.status());
         assertEquals("/api/problems/no-results", ProblemType.NO_RESULTS.type());
