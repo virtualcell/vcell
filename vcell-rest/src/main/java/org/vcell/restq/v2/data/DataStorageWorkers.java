@@ -243,19 +243,55 @@ public final class DataStorageWorkers implements AutoCloseable {
             try {
                 return call(true, lease, what, read);
             } catch (NeedsSecondaryPermit e) {
-                // the dataset is on secondary storage and the anonymous secondary permits are taken: wait here, on the
-                // request's thread, holding no worker (the read gave its worker back), then send the read again
-                acquire(anonymousSecondary, lease, share, what, "an anonymous secondary-storage permit");
-                if (!lease.adoptSecondary(this)) {
-                    anonymousSecondary.release();
-                }
-                lease.reuse(this);
-                return call(true, lease, what, read);
+                return retryOnSecondary(lease, share, what, read);
             }
         } finally {
             if (ownLease) {
                 lease.end();
+            } else {
+                lease.releaseIfEndedAndIdle();   // permits taken after the request ended, by a call that then failed
             }
+        }
+    }
+
+    /**
+     * The read found its dataset on secondary storage while no anonymous secondary permit was free, and gave its worker
+     * back before touching secondary storage. Never holding one share while waiting for another (review of #2454, item
+     * 2): the request gives its worker-share permit back, waits for a secondary permit, then takes a worker-share permit
+     * again (waiting if need be), both waits within its one budget, and sends the read again. A request whose client has
+     * gone is refused before it waits or takes anything. {@link NeedsSecondaryPermit} never leaves this method.
+     *
+     * <p>No deadlock: a request waits for a worker-share permit here only while it holds none; a request that holds one
+     * never waits for a secondary permit (it gives the worker-share permit back first), and between its reads it waits
+     * for nothing. So no request holding a worker-share permit waits for one held by a request that waits for it.
+     */
+    private <T> T retryOnSecondary(AnonymousLease lease, DataShare share, String what, Callable<T> read)
+            throws DataAccessException {
+        lease.releaseWorkerPermit(this);
+        if (share.clientGone()) {
+            throw anonymousShareFull();
+        }
+        if (!lease.holdsSecondary(this)) {
+            acquire(anonymousSecondary, lease, share, what, "an anonymous secondary-storage permit");
+            if (!lease.adoptSecondary(this)) {
+                anonymousSecondary.release();
+                throw anonymousShareFull();
+            }
+        }
+        if (share.clientGone()) {
+            throw anonymousShareFull();   // the secondary permit stays with the lease, given back at the request's end
+        }
+        if (!lease.reuse(this)) {
+            acquire(anonymous, lease, share, what, "an anonymous worker");
+            if (!lease.adopt(this)) {
+                anonymous.release();   // the lease holds another pool's permit (a test that swapped pools)
+                throw anonymousShareFull();
+            }
+        }
+        try {
+            return call(true, lease, what, read);
+        } catch (NeedsSecondaryPermit again) {
+            throw anonymousShareFull();   // it lost its secondary permit (cannot happen while it reads): never a 500
         }
     }
 

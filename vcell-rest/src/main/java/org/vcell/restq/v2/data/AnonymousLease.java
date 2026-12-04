@@ -85,6 +85,44 @@ public final class AnonymousLease {
         return Math.max(0, waitDeadline - now);
     }
 
+    /**
+     * Gives back the worker-share permit held on {@code workers} before the request waits for a secondary permit (review
+     * of #2454, item 2: never hold one share while waiting for another). Only when no read of the request is on a
+     * worker; the data endpoints read one at a time, so there is none.
+     *
+     * @return true if it held one and gave it back
+     */
+    boolean releaseWorkerPermit(DataStorageWorkers workers) {
+        synchronized (this) {
+            if (holder != workers || reads > 0) {
+                return false;
+            }
+            holder = null;
+        }
+        workers.releaseAnonymousPermit();
+        return true;
+    }
+
+    /**
+     * Gives back what the lease holds if the request has ended and no read of it is on a worker: a call that took a
+     * permit after the request's end and then failed before its read ran must not leave it held (nothing else would
+     * give it back).
+     */
+    void releaseIfEndedAndIdle() {
+        DataStorageWorkers release;
+        DataStorageWorkers releaseSecondary;
+        synchronized (this) {
+            if (!ended || reads > 0) {
+                return;
+            }
+            release = holder;
+            releaseSecondary = secondaryHolder;
+            holder = null;
+            secondaryHolder = null;
+        }
+        giveBack(release, releaseSecondary);
+    }
+
     /** A read of this request has finished (or was refused before it ran). */
     void readDone() {
         DataStorageWorkers release;
