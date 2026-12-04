@@ -13,7 +13,7 @@ import { FieldError } from './field-error';
 
 
 /**
- * RFC 9457 problem details: the body of every /api/v2 error, sent as application/problem+json. Clients branch on \'type\'. Problem types (under /api/problems/): bad-request (400), validation-failed (400), not-authenticated (401), account-not-linked (403), forbidden (403), not-found (404), no-results (404), simulation-running (409), too-many-jobs (409), wrong-site (409), document-published (409), curation-transition (409), cursor-expired (410), precondition-failed (412), request-too-large (413), too-large (413), client-too-old (426), internal-error (500), service-unavailable (503).
+ * RFC 9457 problem details: the body of every /api/v2 error, sent as application/problem+json. Clients branch on \'type\'. Problem types (under /api/problems/): bad-request (400), validation-failed (400), not-authenticated (401), account-not-linked (403), forbidden (403), not-found (404), no-results (404), simulation-running (409), too-many-jobs (409), wrong-site (409), document-published (409), curation-transition (409), cursor-expired (410), precondition-failed (412), request-too-large (413), too-large (413), client-too-old (426), too-many-requests (429), internal-error (500), service-unavailable (503).
  */
 export interface Problem { 
     /**
@@ -48,5 +48,9 @@ export interface Problem {
      * For cursor-expired (410) only: a cursor at the head of the event log. Re-read the resources you follow, then poll again with this cursor as \'after\'.
      */
     cursor?: string;
+    /**
+     * For too-many-requests (429) only: which of the caller\'s anonymous limits was reached: \'rate\' (the short-term rate), \'hourly\' (the hourly allowance) or \'concurrency\' (too many requests in progress at once). Wait Retry-After seconds and retry, or sign in.
+     */
+    reason?: string;
 }
 

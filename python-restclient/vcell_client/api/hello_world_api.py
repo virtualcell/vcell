@@ -94,7 +94,9 @@ class HelloWorldApi:
 
         _response_types_map: Dict[str, Optional[str]] = {
             '200': "HelloWorldMessage",
-            '403': "VCellHTTPError"
+            '403': "VCellHTTPError",
+            '429': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -158,7 +160,9 @@ class HelloWorldApi:
 
         _response_types_map: Dict[str, Optional[str]] = {
             '200': "HelloWorldMessage",
-            '403': "VCellHTTPError"
+            '403': "VCellHTTPError",
+            '429': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -222,7 +226,9 @@ class HelloWorldApi:
 
         _response_types_map: Dict[str, Optional[str]] = {
             '200': "HelloWorldMessage",
-            '403': "VCellHTTPError"
+            '403': "VCellHTTPError",
+            '429': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -263,7 +269,8 @@ class HelloWorldApi:
         # set the HTTP header `Accept`
         _header_params['Accept'] = self.api_client.select_header_accept(
             [
-                'application/json'
+                'application/json', 
+                'application/problem+json'
             ]
         )
 

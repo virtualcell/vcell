@@ -15,6 +15,7 @@ import { Observable }                                        from 'rxjs';
 
 import { AccesTokenRepresentationRecord } from '../model/models';
 import { Identity } from '../model/models';
+import { Problem } from '../model/models';
 import { UserIdentityJSONSafe } from '../model/models';
 import { UserLoginInfoForMapping } from '../model/models';
 import { UserRegistrationInfo } from '../model/models';

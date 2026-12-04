@@ -14,6 +14,7 @@ import { HttpHeaders }                                       from '@angular/comm
 import { Observable }                                        from 'rxjs';
 
 import { GeometrySummary } from '../model/models';
+import { Problem } from '../model/models';
 import { VCellHTTPError } from '../model/models';
 
 

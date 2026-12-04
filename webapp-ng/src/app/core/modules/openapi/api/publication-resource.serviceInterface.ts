@@ -13,6 +13,7 @@ import { HttpHeaders }                                       from '@angular/comm
 
 import { Observable }                                        from 'rxjs';
 
+import { Problem } from '../model/models';
 import { Publication } from '../model/models';
 import { PublishModelsRequest } from '../model/models';
 import { VCellHTTPError } from '../model/models';
