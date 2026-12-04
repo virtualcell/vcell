@@ -1,6 +1,9 @@
 # API v2: limits for anonymous callers (D-20 design)
 
-**Status: decided 2026-12-03 (lead architect); D20-12 amended 2026-12-04 (the trial is scripted traffic plus a prod-log check, not a few days on dev, §6.2); D20-4 and D20-5 amended 2026-12-04 (16 requests in progress per address, not 4; `GET /api/v2/announcement` costs 0 tokens; the classroom finding of §4.1.1).** D20-1 to D20-16 are decided (§8): D20-2, D20-12, D20-13 and D20-14 as
+**Status: decided 2026-12-03 (lead architect); D20-12 amended 2026-12-04 (the trial is scripted traffic plus a prod-log check, not a few days on dev, §6.2); D20-4 and D20-5 amended 2026-12-04 (16 requests in progress per address, not 4; `GET /api/v2/announcement` costs 0 tokens; the classroom finding of §4.1.1); D20-6 and D20-7 amended 2026-12-04 (a
+full anonymous capacity or worker share makes a request wait briefly instead of refusing it, and the desktop retries a
+`503` with `Retry-After`; the trial's burst finding of §4.1.2); every limit, the `Retry-After`s and route weights included, a runtime setting
+tunable per site in vcell-fluxcd (§4.5, amended 2026-12-04).** D20-1 to D20-16 are decided (§8): D20-2, D20-12, D20-13 and D20-14 as
 ruled after the plan-conformance review of #2419, D20-16 (stage B, dedicated data pods) added by the lead architect,
 and the rest as their recommended defaults. **Step 1, the anonymous limiter, is built** (§6.1.1); steps 2 and 3
 are not. It is the Phase 3 build step that decision
@@ -50,7 +53,10 @@ not run, the text says so. §9 lists what could not be verified.
   sends. The ingress logs show the real public addresses of crawlers. One check on the live cluster remains (§3.1).
 - **Over a caller's share:** `429 too-many-requests` (the catalogue type HV-17 decided) with `Retry-After`, which is
   usually 1–3 s. The desktop already waits for it and retries once (#2404). **Over the pod's anonymous capacity:**
-  `503 service-unavailable` with `Retry-After`, as a full worker pool answers today (DM-9).
+  `503 service-unavailable` with `Retry-After`, as a full worker pool answers today (DM-9). _Amended 2026-12-04 (lead
+  architect), §4.1.2:_ a request within its address's share that finds the pod's anonymous capacity, or the anonymous
+  worker share, full **waits** up to 10 s for a slot (at most 50 waiting per pod) and gets that `503` only after; the
+  desktop retries such a `503` up to twice.
 - **Response caching is unchanged.** `ETag` and `Cache-Control: private, no-cache` (DM-13) already make revalidation
   cheap. No shared HTTP cache in front of results.
 - **Build plan: 3 steps, about 1.5 weeks.** Step 1 is the limiter and the `429` type. Step 2 is the data-area
@@ -248,13 +254,19 @@ pod-wide permit:
 - **Mechanism:** the same non-blocking `tryAcquire` that `DataStorageWorkers` and `ByteReservations` already use. An
   anonymous read takes the anonymous permit first and then the pod-wide permit, and returns both. When none is free:
   `503` + `Retry-After` at once, as for a full pool. The shares are capacity, not a caller's share, so they answer
-  `503`, not `429` (the hosted viewer's rule, §4.2).
+  `503`, not `429` (the hosted viewer's rule, §4.2). _Amended 2026-12-04 (lead architect), §4.1.2:_ the **worker
+  share** no longer refuses at once: an anonymous read that finds it full waits for one of its permits, first come
+  first served, up to `anonymous-queue-wait` (10 s), if fewer than `anonymous-queue-max` (50) wait already, and answers
+  the `503` only when the wait passes, the queue is full or its client has gone. The pod-wide pool and the **byte
+  share** still answer at once (§4.2 says why the byte share does not wait).
 - **`Retry-After` of these `503`s: 5 s** for both the anonymous worker share and the anonymous byte share, kept at or
   below 10 s. (The pod-wide pool's `503` keeps DM-9's 30 s and the byte budget's keeps 10 s; they are unchanged.)
-  The desktop does **not** retry a `503` automatically: `RetryAfterHttpClient` retries only `429`. A `503` reaches the
-  facade as a `service-unavailable` problem, which `ProblemMapper` turns into a `DataAccessException` carrying the
-  problem's detail (which step 2 words for the anonymous share: the server is busy reading data for visitors who are
-  not signed in; try again shortly, or sign in), shown to the user at once. The
+  ~~The desktop does **not** retry a `503` automatically: `RetryAfterHttpClient` retries only `429`.~~ _Amended
+  2026-12-04 (lead architect), §4.1.2:_ the desktop retries a `503` that carries a `Retry-After` of at most 10 s, up
+  to 3 attempts in all, each wait varied by ±20%, at most 20 s of waits in all (`RetryAfterHttpClient`); a `503`
+  without `Retry-After`, or with a longer one (the pod-wide pool's 30 s), is not retried. A `503` that outlasts the
+  retries reaches the facade, which reports it as "The server is busy; try again shortly"
+  (`ProblemMapper.SERVER_BUSY`), as for a `429`; any other `503` keeps the problem's detail. The
   hosted viewer waits `Retry-After` and retries once (HV §5).
 - **The compute pool** that the hosted viewer's R2 adds (`compute-workers` 4) gets the same treatment when it is built:
   `anonymous-compute-workers` 1. This is recorded here so that R2 does not need a new decision.
@@ -287,7 +299,7 @@ the 64 MB field cache) already serve the reads that clients repeat.
 
 | Client | `429` | Read from |
 |---|---|---|
-| VCell desktop (all generated-client calls, `CustomApiClientCode` → `RetryAfterHttpClient`, #2404) | waits `Retry-After` and retries **once**, if the wait is at most 10 s (`MAX_WAIT`), the request can be replayed, and the call is not on the Swing event thread. Otherwise, and after a second `429`: "The server is busy; try again shortly" (`ExceptionHandler`, `ProblemMapper`) | code |
+| VCell desktop (all generated-client calls, `CustomApiClientCode` → `RetryAfterHttpClient`, #2404) | waits `Retry-After` and retries **once**, if the wait is at most 10 s (`MAX_WAIT`), the request can be replayed, and the call is not on the Swing event thread. Otherwise, and after a second `429`: "The server is busy; try again shortly" (`ExceptionHandler`, `ProblemMapper`). _Amended 2026-12-04 (lead architect), §4.1.2:_ a **`503` with `Retry-After`** (at most 10 s) is retried under the same rules, up to **3 attempts** in all, each wait ±20%, at most 20 s of waits; then "server busy" (`SimulationDataV2Facade.failure`, `ExceptionHandler`). A `503` without `Retry-After` is not retried | code |
 | Hosted viewer | waits `Retry-After`, retries once, then says so (HV design §5, "Errors") | design, not built |
 | webapp-ng (anonymous v1 browsing) | no retry; shows an error. The burst (120) is far above a page load | read, not tested |
 | pyvcell | not verified (§9) | — |
@@ -339,12 +351,14 @@ vcell-fluxcd's `config/<site>/rest.env` by its UPPER_SNAKE name.
 | `vcell.api.anonymous.hourly` | `VCELL_API_ANONYMOUS_HOURLY` | 3,000 tokens/h | caps a sustained crawl at about 6,000 requests an hour per address over 2 pods (144,000 a day, against #1967's 907 simulations in 30 days); a class of 30 reading 100 fields each fits |
 | `vcell.api.anonymous.concurrent-per-client` | `VCELL_API_ANONYMOUS_CONCURRENT_PER_CLIENT` | 16 (_amended 2026-12-04 from 4_, §4.1.1) | one desktop opening a mesh has 3 requests in flight plus its heartbeat, so 4 was reached by a **single** desktop; a classroom behind one NAT address shares the cap. The per-pod caps (10 on `rest`, 5 on `rest-data`) stay, so on `rest-data` one address is in effect bounded by the pod's 5 |
 | `vcell.api.anonymous.concurrent` | `VCELL_API_ANONYMOUS_CONCURRENT` | 10 | half of a pod's database pool (20) |
+| `vcell.api.anonymous.capacity-wait` | `VCELL_API_ANONYMOUS_CAPACITY_WAIT` | 10 s (0 to 20 s; 0 refuses at once) (_amended 2026-12-04 (lead architect)_, §4.1.2) | the longest a request within its address's share waits for the pod's anonymous capacity before its `503`; a classroom's opens take about 1 s each, so a slot frees well within it |
+| `vcell.api.anonymous.capacity-queue-max` | `VCELL_API_ANONYMOUS_CAPACITY_QUEUE_MAX` | 50 (_amended 2026-12-04 (lead architect)_, §4.1.2) | the most requests waiting for it at once, per pod; beyond it `503` at once. A waiting request holds its address's concurrency slot, so one address can hold at most 16 places |
 | `vcell.api.anonymous.tracked-clients` | `VCELL_API_ANONYMOUS_TRACKED_CLIENTS` | 50,000 | bounded memory (about 7 MB) |
 | `vcell.api.anonymous.bytes-per-token` | `VCELL_API_ANONYMOUS_BYTES_PER_TOKEN` | 8,388,608 (8 MB) | 10⁶ float64 values; the hosted viewer's unit |
 | `vcell.api.client-address-header` | `VCELL_API_CLIENT_ADDRESS_HEADER` | `X-Real-IP` | §3.1. Without the header the peer address is used (tests, local runs) |
 
 Route weights (10 for the four heavy v1 routes; 0 for `GET`/`HEAD /api/v2/announcement`, amended 2026-12-04;
-`/api/v2/version` exempt) are a small table in code, not settings.
+`/api/v2/version` exempt) ~~are a small table in code, not settings~~ _are settings since 2026-12-04 (lead architect: every limit tunable per site), with these values as defaults; `/api/v2/version`'s exemption stays in code (§4.5)_.
 
 #### 4.1.1 The classroom amendment (2026-12-04)
 
@@ -375,15 +389,112 @@ cost a crawler one line to forge, so a stricter tier for their absence would sto
 stopped by the user-agent refusal, and would add a second set of numbers to tune. The headers are logged
 (`user_agent.name`, `user_agent.version`), so the dev trial can show whether a second tier is worth having.
 
+#### 4.1.2 The burst amendment (2026-12-04)
+
+_Amended 2026-12-04 (lead architect), from the D-20 trial's scenario A (§6.2 item 3; dev on 8.3.7.12, `rest-data`
+at 1 replica, the limiter in `observe`): a class opening a result together would mostly have been refused, though
+each open is fast._ The findings:
+
+- 20 signed-out desktops from one address opened a result together. **18 of the 20 `GET …/info` got an immediate,
+  real `503`** from the anonymous worker share (4 of 16 storage workers, §3.3), which is enforced in every limiter
+  mode and refused at once (`Retry-After: 5`, "busy reading data for visitors who are not signed in").
+- The limiter counted **14 would-be refusals for `capacity`**: `rest-data`'s per-pod anonymous cap of 5 (10 by
+  default).
+- The desktop did not retry a `503` (`RetryAfterHttpClient` retried only `429`, once), and the data facade showed it
+  as an error at once. So almost every student would have seen one.
+- Each open is fast: `info` p50 0.8 s, p95 3.2 s cold. **A burst, not sustained load**: a slot frees within about a
+  second.
+
+Decided: **(a) brief, bounded server-side queueing** and **(b) a desktop retry of a `503` with `Retry-After`**.
+
+1. **The pod's anonymous capacity (layer 2, `AnonymousLimiter`).** A request within its address's share (per-address
+   concurrency and both buckets pass) that finds the pod's capacity full **waits for a slot**, first come first served,
+   up to `capacity-wait` (10 s), if fewer than `capacity-queue-max` (50) wait already. A slot that frees is handed
+   straight to the first waiter, so a newcomer never overtakes one. The `503` (`Retry-After: 2`, unchanged) is
+   answered only when the queue is full (at once) or the wait passes. While it waits a request holds its address's
+   concurrency slot and its tokens, so one address holds at most 16 places in the queue; a wait that ends without a
+   slot (timeout, or the client left) gives both back, as any refusal takes nothing. Tokens are rate limits, so `429`
+   (rate, hourly, per-address concurrency) stays immediate.
+   - **Modes.** `enforce`: wait, then `503` on timeout or a full queue. `observe`: **nothing waits** and nothing is
+     refused, but the would-be wait is simulated beside the served request (it takes a place in the queue, and once
+     granted holds the slot for as long as its request still runs, so the pod's count stays what `enforce` would
+     have). A would-be `capacity` refusal is counted and logged **only when `enforce` would still have refused**:
+     when the queue was full, or when no slot would have freed within the wait. `off`: unchanged.
+   - **No thread is held while waiting.** The filter returns a `Uni` that completes when the slot is handed over or
+     the wait ends, so the request is suspended, not parked on a thread: neither the event loop (where the filters of
+     a non-blocking route, the export status stream, run, #2436) nor a worker thread. RESTEasy Reactive resumes it
+     where it would have run. The timeout is a single timer thread's task.
+   - **No database connection is held while waiting**: the filter runs before the resource method, and every query
+     (the endpoint's resolution, its access check) runs only after the slot is granted. The linked-account lookup of
+     an uncached login runs before the wait, and returns its connection at once (§3.2).
+   - **Fairness.** Linked VCell users are never charged, so never queued (D20-14). A client that disconnects while it
+     waits gives up its place at once (the response's end handler) and never takes the slot.
+2. **The anonymous worker share (layer 3, `DataStorageWorkers`).** An anonymous read that finds the share full
+   **waits for one of its permits**, first come first served, up to `anonymous-queue-wait` (10 s), if fewer than
+   `anonymous-queue-max` (50) wait already; the share's `503` (`Retry-After: 5`, unchanged) only when the queue is full,
+   the wait passes, or the client has gone (checked every 100 ms). The pod-wide pool is unchanged: none free is still
+   `503` at once, so signed-in reads never queue behind anonymous ones.
+   - **Order.** The endpoint resolves the dataset first (`SimulationDataStore.resolve`: the simulation row, the access
+     check `AccessPolicy.canReadResults`, the job rows), on the request's thread; every query there takes a connection
+     and returns it (no request-wide transaction). Only then does the read ask for a worker: the anonymous permit
+     first (the wait), then the pod-wide one. So **a waiting read holds no database connection and no storage
+     worker**. It does hold its request thread (a Quarkus worker thread of the blocking data routes), bounded by the
+     queue (50 per pod) and the wait (10 s). It never waits on the event loop, nor on a storage worker (a read already
+     on a worker would hold it): there the share answers at once, as before.
+   - The anonymous secondary-storage permits (§6.1.2) are taken on a storage worker, so they still answer at once.
+3. **The anonymous byte share is not queued.** It does not refuse bursts the way the worker share did: a reservation
+   is sized on the storage worker, after the read has started, so a wait there would hold the worker, which (2) rules
+   out; and anonymous reservations live only while their responses are in flight, so their number is bounded by the
+   limiter's capacity in `enforce` (5 on `rest-data`). Five fields of up to 10⁶ values (8 MB plus a batch buffer sized to the field,
+   about 16 MB each) fit the 96 MB share. A field big enough to fill it is a sustained-load case, not a burst, and its
+   `503` (`Retry-After: 5`) is retried by the desktop (4).
+4. **The desktop** (`RetryAfterHttpClient`, every generated-client call and the data facade's reads): a `503` that
+   carries a `Retry-After` of at most 10 s is retried under the `429` rules (only a request that can be replayed; never
+   on the Swing event thread), up to **3 attempts in all**, each wait varied by ±20% (so a class told the same
+   `Retry-After` does not come back at once), at most **20 s of waits** in all. A `503` without `Retry-After` (a fault,
+   a proxy's) is not retried; nor is the pod-wide pool's (30 s). After the retries, the facade and the v1 mapping report
+   "The server is busy; try again shortly" (`ProblemMapper.SERVER_BUSY`), as for a `429`. **A `429` keeps its one
+   retry**: the code is shared, but a `429` is the caller's own share and its `Retry-After` is the refill time, so a
+   second retry would mostly meet a second `429`.
+5. **Metrics.** Gauges `vcell_api_anonymous_waiting` (the pod's queue; in `observe`, the simulated waits) and
+   `vcell_api_data_anonymous_waiting` (the worker share's queue); counters `vcell_api_anonymous_waits_total{mode,
+   outcome=admitted|refused|abandoned}` and `vcell_api_anonymous_wait_milliseconds_total{mode}` (the waits that were
+   served; their mean is the second over the first). A timed-out or full-queue wait is still counted in
+   `vcell_api_anonymous_limited_total{reason="capacity"}` and logged per window (§5.2); a wait whose client left is not.
+6. **Worst case for a desktop.** A request may wait at the limiter (10 s), then at the worker share (10 s), then read
+   (`timeout` 30 s at most, rarely more than a few seconds). The desktop's metadata calls give up after 30 s
+   (`SimulationDataClient.METADATA_TIMEOUT`), so the two waits together stay under it with the defaults. Each is
+   capped at 20 s at startup, but raising both above 10 s would let the client time out first.
+7. **Arrival order** (_decided 2026-12-04 (lead architect): waiting requests are served first in, first out_). Both
+   queues (the pod's capacity and the worker share) are one `QueuedPermits`: a FIFO of waiting tickets, with each freed
+   permit handed straight to the first waiter, and a newcomer granted a permit only when nobody waits. This is the
+   "FIFO of pending waiters completed in arrival order" form of a fair semaphore, and it has no barging fast path: a
+   request that may not wait (the event loop, a storage worker, `wait` 0) is refused while others wait, never served
+   ahead of them. A `java.util.concurrent.Semaphore(n, true)` was not used: the limiter must not block a thread at
+   all, and a storage read must check every 100 ms whether its client has gone, which a fair semaphore's timed
+   `tryAcquire` can do only by leaving and re-joining the queue at its tail. The pod-wide worker pool, the secondary
+   permits and the byte budget stay unfair and non-waiting, as before: none of them queues. Tested by
+   `AnonymousDataSharesTest` (6 readers queued in a known order are served in that order; a newcomer never takes a
+   permit freed while someone waits, over 1,000 rounds) and `AnonymousLimiterTest` (first come, first served), with
+   the negative control that a `Semaphore`, unfair **and** fair, lets a newcomer's plain `tryAcquire()` take a released
+   permit ahead of a queued waiter.
+
 ### 4.2 Layer 3: data-area shares (step 2)
 
 | Property | Environment variable | Default (per pod) |
 |---|---|---|
 | `vcell.api.data.anonymous-workers` | `VCELL_API_DATA_ANONYMOUS_WORKERS` | 4 (of `workers` 16) |
 | `vcell.api.data.anonymous-inflight-bytes` | `VCELL_API_DATA_ANONYMOUS_INFLIGHT_BYTES` | 100,663,296 (96 MB, of `inflight-bytes` 256 MB) |
+| `vcell.api.data.anonymous-queue-wait` | `VCELL_API_DATA_ANONYMOUS_QUEUE_WAIT` | 10 s (0 to 20 s; 0 refuses at once) (_amended 2026-12-04 (lead architect)_, §4.1.2) |
+| `vcell.api.data.anonymous-queue-max` | `VCELL_API_DATA_ANONYMOUS_QUEUE_MAX` | 50 (_amended 2026-12-04 (lead architect)_, §4.1.2) |
 
 Startup check (as `FieldReadSettingsCheck` does): each share is at least 1 and at most its pod-wide budget. At least
-one worker and 64 MB must be left to signed-in reads, or vcell-rest refuses to start.
+one worker and 64 MB must be left to signed-in reads, or vcell-rest refuses to start. The queue's wait is 0 to 20 s and
+its size at least 0 (`AnonymousDataSharesCheck`, amended 2026-12-04). _Amended 2026-12-04 (lead architect), from the
+trial's burst (§4.1.2):_ an anonymous read that finds the **worker** share full waits for a permit (up to
+`anonymous-queue-wait`, at most `anonymous-queue-max` waiting) instead of being refused at once. The **byte** share does
+not wait: it is sized on a storage worker, so a wait would hold the worker, and in `enforce` the limiter's capacity
+already bounds how many anonymous reservations exist at once (§4.1.2 item 3).
 
 ### 4.3 Layer 1: the ingress guard (step 3, vcell-fluxcd)
 
@@ -405,6 +516,58 @@ is raised. It is not lowered without data.
 **Decided (D20-13):** `VCELL_API_DATA_ANONYMOUS=true` is set **in the master-line cutover change itself** (vcell-fluxcd
 #75, updated), with `VCELL_API_ANONYMOUS_LIMITS=enforce` (the code default). RELEASING items 3 and 13 record it.
 
+### 4.5 Every setting, per site (amended 2026-12-04)
+
+_Amended 2026-12-04 (lead architect): every D-20 limit is tunable per site through vcell-fluxcd, never fixed at build
+time, so it changes with a config roll and no new software version._ Each is a MicroProfile Config property read when
+vcell-rest starts (an `@ConfigProperty` of an application-scoped bean, never a build-time Quarkus property), so the
+environment variable in `config/<site>/rest.env` (the `rest` deployment) or `rest-data.env` (`rest-data`) overrides the
+default in `application.properties`, and rolling the deployment applies it. Out-of-range values stop vcell-rest from
+starting (`AnonymousLimitSettings`, `AnonymousDataSharesCheck`). Each pod logs the values it runs on two startup lines,
+`anonymous limits: …` and `anonymous data shares: …`. The `Retry-After` values and the route weights were constants in
+code until this amendment; they are settings now, with the same defaults.
+
+| Setting | Environment variable | Default | Meaning | Matters on |
+|---|---|---|---|---|
+| `vcell.api.anonymous.limits` | `VCELL_API_ANONYMOUS_LIMITS` | `enforce` | `enforce`, `observe` (count and log, refuse nothing, wait for nothing) or `off` | both |
+| `vcell.api.anonymous.burst` | `VCELL_API_ANONYMOUS_BURST` | 120 tokens | the burst bucket's size, per address | both |
+| `vcell.api.anonymous.rate` | `VCELL_API_ANONYMOUS_RATE` | 3 tokens/s | the burst bucket's refill | both |
+| `vcell.api.anonymous.hourly` | `VCELL_API_ANONYMOUS_HOURLY` | 3,000 tokens/h | the hourly bucket, per address | both |
+| `vcell.api.anonymous.concurrent-per-client` | `VCELL_API_ANONYMOUS_CONCURRENT_PER_CLIENT` | 16 | anonymous requests in progress (or waiting) per address | both |
+| `vcell.api.anonymous.concurrent` | `VCELL_API_ANONYMOUS_CONCURRENT` | 10 | anonymous requests in progress per pod; **5 on `rest-data`** (set in fluxcd) | both |
+| `vcell.api.anonymous.capacity-wait` | `VCELL_API_ANONYMOUS_CAPACITY_WAIT` | 10 s (0–20 s; 0 refuses at once) | how long a request waits for the pod's capacity (§4.1.2) | both, mostly `rest-data` |
+| `vcell.api.anonymous.capacity-queue-max` | `VCELL_API_ANONYMOUS_CAPACITY_QUEUE_MAX` | 50 | requests waiting for it at once, per pod | both |
+| `vcell.api.anonymous.capacity-retry-after` | `VCELL_API_ANONYMOUS_CAPACITY_RETRY_AFTER` | 2 s (1–10) | `Retry-After` of the capacity `503` | both |
+| `vcell.api.anonymous.concurrency-retry-after` | `VCELL_API_ANONYMOUS_CONCURRENCY_RETRY_AFTER` | 1 s (1–10) | `Retry-After` of a per-address concurrency `429` | both |
+| `vcell.api.anonymous.tracked-clients` | `VCELL_API_ANONYMOUS_TRACKED_CLIENTS` | 50,000 | addresses remembered (about 7 MB) | both |
+| `vcell.api.anonymous.bytes-per-token` | `VCELL_API_ANONYMOUS_BYTES_PER_TOKEN` | 8,388,608 (8 MB) | the size debit: 1 token per this many bytes reserved | `rest-data` |
+| `vcell.api.anonymous.heavy-weight` | `VCELL_API_ANONYMOUS_HEAVY_WEIGHT` | 10 | tokens for each heavy route | `rest` |
+| `vcell.api.anonymous.heavy-routes` | `VCELL_API_ANONYMOUS_HEAVY_ROUTES` | `GET /api/v1/bioModel/{bioModelID}`, `GET /api/v1/bioModel/{bioModelID}/vcml_download`, `GET /api/v1/vcInfoContainer`, `POST /api/v1/solver/*` | comma-separated `METHOD route-template`; a trailing `*` matches by prefix | `rest` |
+| `vcell.api.anonymous.free-routes` | `VCELL_API_ANONYMOUS_FREE_ROUTES` | `GET /api/v2/announcement` | routes charged 0 tokens (still admitted and counted); `none` for none | `rest` |
+| `vcell.api.client-address-header` | `VCELL_API_CLIENT_ADDRESS_HEADER` | `X-Real-IP` | the header with the client's address; blank: the peer | both |
+| `vcell.api.data.anonymous-workers` | `VCELL_API_DATA_ANONYMOUS_WORKERS` | 4 (of `workers` 16) | the anonymous share of storage workers | `rest-data` |
+| `vcell.api.data.anonymous-secondary-workers` | `VCELL_API_DATA_ANONYMOUS_SECONDARY_WORKERS` | 0 = `min(anonymous-workers, secondary-workers − 1)` (3) | secondary-storage permits anonymous reads hold together; must leave signed-in reads one | `rest-data` |
+| `vcell.api.data.anonymous-inflight-bytes` | `VCELL_API_DATA_ANONYMOUS_INFLIGHT_BYTES` | 100,663,296 (96 MB) | the anonymous share of `inflight-bytes` | `rest-data` |
+| `vcell.api.data.anonymous-queue-wait` | `VCELL_API_DATA_ANONYMOUS_QUEUE_WAIT` | 10 s (0–20 s; 0 refuses at once) | how long an anonymous read waits for the worker share (§4.1.2) | `rest-data` |
+| `vcell.api.data.anonymous-queue-max` | `VCELL_API_DATA_ANONYMOUS_QUEUE_MAX` | 50 | anonymous reads waiting for it at once, per pod | `rest-data` |
+| `vcell.api.data.anonymous-retry-after` | `VCELL_API_DATA_ANONYMOUS_RETRY_AFTER` | 5 s (1–10) | `Retry-After` of the anonymous shares' `503` (workers and bytes) | `rest-data` |
+
+"Both" means `rest` and `rest-data`: each runs its own limiter for the routes it serves. The pod-wide data budgets
+(`vcell.api.data.workers`, `.secondary-workers`, `.inflight-bytes`, `.timeout`) are the data area's own settings
+(dataset-metadata design §3.5), also runtime. Not settings, deliberately: the exemption of `/api/v2/version` (so a
+refused client can always read why) and the pod-wide pool's `Retry-After` (30 s, DM-9, unchanged by D-20).
+
+**Tested:** `AnonymousLimitQueueTest` runs a profile that overrides the capacity, its wait, queue and `Retry-After`
+and the data share's queue and `Retry-After`; the pod reads them and the behaviour follows (a 4 s wait, a queue of 2,
+`Retry-After: 3`). Its control, `AnonymousLimitSettingsDefaultsTest`, finds the defaults above without overrides, and
+checks that each environment variable in this table sets its property (and that a misspelt one sets nothing).
+
+**The desktop's side is not tunable from vcell-fluxcd:** the retry lives in the installed desktop
+(`RetryAfterHttpClient`). Its numbers are Java system properties with these defaults, adjustable per install (`-D…` in
+the launcher's vmoptions): `vcell.api.retry.503-attempts` (3), `vcell.api.retry.max-total-wait-seconds` (20),
+`vcell.api.retry.jitter` (0.2), `vcell.api.retry.max-wait-seconds` (10, also for `429`). The signed-out heartbeat
+interval (60 s, `AsynchMessageManager`, §4.1.1) is likewise desktop-side.
+
 ---
 
 ## 5. Observability
@@ -423,6 +586,10 @@ never an address or an id).
 | `vcell_api_anonymous_tracked_clients` | gauge | — |
 | `vcell_api_data_anonymous_workers_busy` | gauge (step 2) | — |
 | `vcell_api_data_anonymous_inflight_bytes` | gauge (step 2) | — |
+| `vcell_api_anonymous_waiting` | gauge (_amended 2026-12-04_, §4.1.2): requests waiting for the pod's capacity (in `observe`, simulated) | — |
+| `vcell_api_anonymous_waits_total` | counter (_amended 2026-12-04_) | `mode`, `outcome` (`admitted`, `refused`, `abandoned`) |
+| `vcell_api_anonymous_wait_milliseconds_total` | counter (_amended 2026-12-04_): ms waited by the waits that were admitted | `mode` |
+| `vcell_api_data_anonymous_waiting` | gauge (_amended 2026-12-04_): reads waiting for the anonymous worker share | — |
 
 Suggested alerts: `limited_total{reason="capacity"}` above 0 for 10 min (the anonymous share is saturated, which
 may be a distributed crawl); anonymous workers busy at their share for 10 min.
@@ -573,6 +740,51 @@ an aborted stream keep their slots until the work ends; the lookup off the event
 negative control, and `client.ip` and `url.path` on anonymous lines only. vcell-api-mapping
 `TooManyRequestsRoundTripTest` (4), `ProblemTypeTest` (+1), vcell-apiclient `ExceptionHandlerTest` (+2 cases).
 
+**Amended 2026-12-04 (lead architect): the wait for the pod's capacity** (§4.1.2; branch `api-v2/d20-brief-queueing`).
+The trial's burst (§4.1.2) replaced the capacity's immediate `503` with a short queue:
+
+- `QueuedPermits` (new): permits with a bounded first-come-first-served queue, nothing blocking; a released permit
+  goes straight to the first waiter, a cancelled ticket never held one. The pod's capacity in `AnonymousLimiter` is
+  one (it replaces the `AtomicInteger`), and so is the data area's anonymous worker share (§6.1.2).
+- `AnonymousLimiter.admit(key, tokens, mayWait)`: an `Admission` is admitted, **waiting** (holding the address's slot
+  and the tokens, `whenGranted()`), or refused; `abandon()` ends a wait and gives both back (`TokenBuckets.credit`);
+  `release()` of a wait not granted yet gives the slots back as soon as it is granted (the `observe` simulation).
+- `AnonymousLimits.admit` lets a request wait when `capacity-wait` is above 0 and the mode is not `off`, times the
+  wait on one daemon timer thread (`vcell-anonymous-wait-timer`), and counts a `capacity` refusal only when the wait
+  ends without a slot. `AnonymousLimitFilter.limit` now returns `Uni<Response>`: in `enforce` a waiting request is
+  suspended until its `whenGranted()` completes (the `503` is built beforehand, on the request's thread); in `observe`
+  it is served at once. The response's end handler abandons a wait whose client left.
+- Settings `capacity-wait` (10 s, 0 to 20 s) and `capacity-queue-max` (50), checked at startup and on the startup line.
+- **Every number a setting** (§4.5, lead architect 2026-12-04): besides the two above, `capacity-retry-after` (2) and
+  `concurrency-retry-after` (1), until then constants of `AnonymousLimiter`, and the route weights (`heavy-weight`
+  10, `heavy-routes`, `free-routes`), until then a table in `RouteWeights`; in the data area
+  `vcell.api.data.anonymous-retry-after` (5, until then `DataShare.ANONYMOUS_RETRY_AFTER_SECONDS`) and
+  `anonymous-secondary-workers` (0, the computed default). All on the startup lines; `AnonymousLimitSettingsDefaultsTest`
+  (2) and `AnonymousLimitQueueTest.theOverriddenSettingsAreTheOnesThePodRuns` test them, `LimiterPartsTest` and
+  `AnonymousDataSharesTest` their ranges and effect.
+- Metrics: `vcell_api_anonymous_waiting` (gauge), `vcell_api_anonymous_waits_total{mode,outcome}`,
+  `vcell_api_anonymous_wait_milliseconds_total{mode}`.
+- **Defaults taken in the build**: the `Retry-After` of the capacity's `503` stays 2 s after a wait (the queue may
+  have freed by then; the desktop's retries are spread by ±20%). A waiting request takes its tokens when it joins the
+  queue (so they bound it as they bound an admitted one) and gets them back if it never gets a slot. `observe`
+  computes "would `enforce` still have refused" exactly, by simulating the wait, rather than counting "would have
+  waited" and "would have refused" apart; `waits_total{mode="observe"}` counts the would-be waits besides.
+- **Tests:** `AnonymousLimiterTest` (+8, Fast: a wait gets the freed slot, handed over; the control without waiting;
+  a full queue takes nothing; an abandoned wait never takes the slot and gives back its tokens and address slot; a
+  grant that wins the race with a timeout; first come first served; the `observe` release before the grant;
+  `QueuedPermits`' order and its control, a queue of 0). `LimiterPartsTest` (the settings' defaults and ranges).
+  `AnonymousLimitQueueTest` (6, `@QuarkusTest`, `enforce`, wait 4 s, queue 2, **one event loop**): a request that
+  finds the pod full waits and is served when a slot frees (its control: the same request with the wait at 0 is
+  `503` at once, `AnonymousLimitFilterTest` in profile `Enforce`, now with `capacity-wait=0`); a full queue is `503`
+  at once and takes no tokens; a wait that times out is `503` with `Retry-After: 2`, counted once, its token given
+  back, no slot taken; a client that leaves while it waits leaks no slot and the gauge returns to 0; the generated
+  Java client retries the `503` and succeeds; **the export status stream (a non-blocking route) waiting with the
+  capacity full leaves the only event loop free** (`GET /api/v2/version` answers in well under 1 s while it waits;
+  negative control: the loop blocked on purpose for 1.5 s holds the same probe up; checked once more by making the
+  filter block on the outcome, which failed the test at 4 s). `AnonymousLimitObserveQueueTest` (2, `observe`): a
+  would-be wait that a slot ends in time is served and never counted as a refusal; one with no slot in time is counted
+  once, when its wait ends (control: `AnonymousLimitObserveTest`, wait 0, counts at once).
+
 #### 6.1.2 Step 2 as built
 
 _Built 2026-12-03 in parallel with step 1 (#2435, branch `api-v2/d20-step2-data-shares`); rewired onto step 1's API
@@ -651,6 +863,26 @@ _Built 2026-12-03 in parallel with step 1 (#2435, branch `api-v2/d20-step2-data-
 6. **A test seam clamps the byte share to the budget** (`min(anonymous-inflight-bytes, inflight-bytes)`) when a test
    builds a smaller budget; in a deployment the startup check refuses such settings, so the clamp never applies.
 
+**Amended 2026-12-04 (lead architect): the wait for the worker share** (§4.1.2, §4.2; branch
+`api-v2/d20-brief-queueing`).
+
+- `DataStorageWorkers.call(DataShare, …)` takes the anonymous permit from a `QueuedPermits` (§6.1.1) before the
+  pod-wide one: none free, it waits on the request's thread for up to `anonymous-queue-wait`, if fewer than
+  `anonymous-queue-max` wait, checking every 100 ms whether its client has gone (`DataShare.clientGone()`, answered by
+  `LimiterDataShareCallers` from the response captured in `resolve`). It never waits on the event loop or on a storage
+  worker (a thread-local marks the pool's threads). The pod-wide permit is still `tryAcquire` at once. Settings
+  `vcell.api.data.anonymous-queue-wait` (10 s) and `anonymous-queue-max` (50), checked by `AnonymousDataSharesCheck`
+  (0 to 20 s; at least 0). The share-less constructors keep a wait of 0 (refused at once), as before.
+- Gauge `vcell_api_data_anonymous_waiting`.
+- **Tests:** `AnonymousDataSharesTest` (+9, Fast; the two on arrival order, §4.1.2 item 7): with the share's 4 permits held, a fifth read waits and is served
+  when one frees, holding no storage worker meanwhile, and its control (wait 0: `503` at once, `Retry-After: 5`); a
+  full queue is `503` at once and a wait that times out is the share's `503` with `Retry-After: 5`, never having taken
+  a permit; a read whose client left gives up its place without a permit and the share serves again; a signed-in read
+  is served at once while an anonymous one waits; a read already on a storage worker never waits; the queue's
+  settings. `DatasetInfoResourceTest` (+3, `@QuarkusTest`, through `GET …/info`): the fifth anonymous read waits and
+  is served when a worker frees, while a signed-in read is served at once; the control with the wait at 0 (`503`,
+  `Retry-After: 5`, at once); a waiting client that disconnects leaks no permit and the queue returns to 0.
+
 ### 6.2 Order relative to the master-line release, and prod's switch
 
 _Decided 2026-12-03 (lead architect: D20-12, D20-13, D20-16)._
@@ -666,7 +898,9 @@ _Decided 2026-12-03 (lead architect: D20-12, D20-13, D20-16)._
       walking many public simulations) **must**.
    2. **Dev switched to `enforce`** (one vcell-fluxcd line) and both re-run: the classroom still not refused; the crawl
       refused with `429` and a sensible `Retry-After`; the desktop shows "server busy"; the anonymous in-flight gauge
-      returns to 0 (no leaked slots).
+      returns to 0 (no leaked slots). _Amended 2026-12-04 (lead architect), §4.1.2:_ the classroom's opens **may wait**
+      (for the pod's capacity and the worker share) but must not be refused; the run reports the opens' p95 time and
+      the mean server-side wait, and both waiting gauges return to 0.
    3. **Prod's real anonymous traffic checked in Loki** (ingress access log, which carries the real client address):
       requests per address per hour and per minute over the retained window, against burst, rate, hourly and
       concurrency, to confirm the numbers neither refuse real users nor let a crawler through.
@@ -709,10 +943,10 @@ viewing on any site (AA §6.2). _Decided 2026-12-03 (lead architect, RELEASING i
 | D20-1 | Where limits are enforced, and where state lives | **Three layers** (§3): ingress guard on `/api/v2/data/`; app limiter for anonymous callers; anonymous data-area shares. **State in memory, per pod**; no shared store, no DDL | the in-app layers know the caller class and the cost; the ingress layer stops floods before Java; per-pod state is exact to within the replica factor, and the shared database is the load we are shedding | decided as default |
 | D20-2 | Who the limiter treats as anonymous | **Requests with no token, and requests whose token has no linked VCell account.** Only linked VCell users are exempt. Both kinds go through the limiter and use the anonymous data shares. One cached account lookup per token (60 s, bounded; §3.2), as `AccessPolicy` already pays | the data endpoints already read an unlinked login as anonymous (DM-15); limits follow the same rule | decided 2026-12-03 (lead architect) |
 | D20-3 | The client's address | **`X-Real-IP`**, set by ingress-nginx and overwriting what the client sends; trusted without a proxy list because the rest Services are reachable only through the ingress; IPv6 keyed by /64. Quarkus's forwarded-header support stays off | read from the ingress-nginx template and the Service; confirmed by step 3's check and negative control before prod | decided as default |
-| D20-4 | Numbers, per pod | burst **120** tokens, rate **3**/s, hourly **3,000**; **16** concurrent per address (_amended 2026-12-04 (lead architect) from 4: one desktop opening a mesh reached 4, and a classroom shares one NAT address; on `rest-data` the pod's 5 is then the effective bound per address; §4.1.1_); **10** anonymous concurrent per `rest` pod and **5** per `rest-data` pod (half its 10-connection pool; lead architect 2026-12-03, stage B, rather than enlarging the pool); 50,000 tracked addresses. **One tier** for all anonymous callers, with or without the client-version header: a deliberate simplification of style §8.1 (§4.1). Revised from the dev trial (D20-12) | §4.1; about 2× over 2 pods; the headers are trivially forged | decided as default |
+| D20-4 | Numbers, per pod | burst **120** tokens, rate **3**/s, hourly **3,000**; **16** concurrent per address (_amended 2026-12-04 (lead architect) from 4: one desktop opening a mesh reached 4, and a classroom shares one NAT address; on `rest-data` the pod's 5 is then the effective bound per address; §4.1.1_); **10** anonymous concurrent per `rest` pod and **5** per `rest-data` pod (half its 10-connection pool; lead architect 2026-12-03, stage B, rather than enlarging the pool), _with a queue in front (amended 2026-12-04 (lead architect): a request within its address's share waits up to **10 s** for the pod's capacity, at most **50** waiting per pod, instead of a `503` at once; the trial's 20 desktops opening together met 14 would-be capacity refusals; §4.1.2)_; 50,000 tracked addresses. **One tier** for all anonymous callers, with or without the client-version header: a deliberate simplification of style §8.1 (§4.1). Revised from the dev trial (D20-12) | §4.1; about 2× over 2 pods; the headers are trivially forged | decided as default |
 | D20-5 | Cost weights | **1** token per request (`304`/`404` included); **10** for four heavy anonymous v1 routes; **+1 per 8 MB** reserved, debited after admission; `/api/v2/version` exempt; **0** for `GET`/`HEAD /api/v2/announcement` (_amended 2026-12-04 (lead architect): the signed-out desktop's heartbeat, 1,200 an hour per desktop at 3 s, refused a classroom behind one address; still admitted, so it holds concurrency slots and is counted and logged; §4.1.1_) | style §8.3; a request is never refused half-way; a big field slows the next request instead | decided as default |
-| D20-6 | Anonymous shares of the data area | **4 of 16** workers; **96 MB of 256 MB** in-flight bytes, **re-sized from field values step 1's dev counts and stage B's pod size** before the cutover; JSON cap and `field-max-values` unchanged; an anonymous read over its share is `413` with "sign in"; the shares' `503`s carry `Retry-After: 5` | signed-in reads always keep 12 workers and 160 MB. The gap against 8.1 guests (§3.3): stored fields above roughly 10⁷ values and one-argument functions above roughly 4 × 10⁶ values need sign-in | decided as default |
-| D20-7 | Status codes | over the caller's share: **`429 too-many-requests`** (HV-17's type) with `Retry-After` (seconds to refill, at least 1, normally at most 3) and `reason`; the pod's anonymous capacity full: **`503 service-unavailable`**, `Retry-After: 2`; the data shares full: `503`, `Retry-After: 5`; ingress refusals `429` (configured); the spec documents both `429` and `503` on every anonymous-capable operation | the hosted viewer's rule (§4.2): the caller's share → `429`, capacity → `503`; the desktop's `RetryAfterHttpClient` retries only `429`, waiting up to 10 s; a `503` is shown at once | decided as default |
+| D20-6 | Anonymous shares of the data area | **4 of 16** workers; **96 MB of 256 MB** in-flight bytes, **re-sized from field values step 1's dev counts and stage B's pod size** before the cutover; JSON cap and `field-max-values` unchanged; an anonymous read over its share is `413` with "sign in"; the shares' `503`s carry `Retry-After: 5`. _Amended 2026-12-04 (lead architect): a read that finds the **worker** share full waits up to **10 s** for a permit, at most **50** waiting per pod, holding no database connection and no storage worker; the **byte** share still answers at once (it is sized on a worker). The trial's 20 desktops opening together got 18 immediate `503`s from the worker share; §4.1.2_ | signed-in reads always keep 12 workers and 160 MB. The gap against 8.1 guests (§3.3): stored fields above roughly 10⁷ values and one-argument functions above roughly 4 × 10⁶ values need sign-in | decided as default |
+| D20-7 | Status codes | over the caller's share: **`429 too-many-requests`** (HV-17's type) with `Retry-After` (seconds to refill, at least 1, normally at most 3) and `reason`; the pod's anonymous capacity full: **`503 service-unavailable`**, `Retry-After: 2`; the data shares full: `503`, `Retry-After: 5`; ingress refusals `429` (configured); the spec documents both `429` and `503` on every anonymous-capable operation | the hosted viewer's rule (§4.2): the caller's share → `429`, capacity → `503`; ~~the desktop's `RetryAfterHttpClient` retries only `429`, waiting up to 10 s; a `503` is shown at once~~ _amended 2026-12-04 (lead architect): the desktop retries a `429` once and a `503` **with** `Retry-After` (at most 10 s) up to 3 attempts in all, ±20% jitter, at most 20 s of waits, then "server busy"; a `503` without `Retry-After` is shown at once. The `503`s of capacity come only after the server's own short wait (§4.1.2)_ | decided as default; amended 2026-12-04 |
 | D20-8 | `RateLimit-Policy` / `RateLimit` headers | **Not sent in D-20**; the numbers are published in the API description | the draft is still changing and no client reads the headers; can be added later as an additive change. Deviates from style §8.3 | decided as default |
 | D20-9 | Response caching | **Unchanged (DM-13):** `ETag`, `private, no-cache`, cheap `304`s. No shared or proxy cache for results | a cache in front of results breaks immediate privacy changes and puts memory on the DMZ node | decided as default |
 | D20-10 | The ingress guard | **`vcell-api-v2-data-ingress`** (`/api/v2/data/` → `rest-data`): `limit-rps` 20, burst ×5, `limit-connections` 32, `429`, #75's crawler user-agent refusal and `X-Robots-Tag`; part of stage B's configuration (D20-16): dev first, prod in the cutover change | annotations apply per Ingress object, so the core API, the desktop's polling and the webapp stay unlimited; generous enough for a signed-in class | decided as default |

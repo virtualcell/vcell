@@ -24,7 +24,9 @@ KUBECONFIG = os.path.expanduser("~/.kube/kubeconfig_vxrails.yaml")
 DEPLOYMENTS = ("rest", "rest-data")
 METRIC_RE = re.compile(r'^application_(vcell_api_(?:data_)?anonymous_[a-z_]+?)(\{[^}]*\})?\s+([-+0-9.eE]+|NaN)\s*$')
 GAUGES = ("vcell_api_anonymous_inflight", "vcell_api_anonymous_tracked_clients",
-          "vcell_api_data_anonymous_workers_busy", "vcell_api_data_anonymous_inflight_bytes")
+          "vcell_api_data_anonymous_workers_busy", "vcell_api_data_anonymous_inflight_bytes",
+          # the queues (amended 2026-12-04): requests waiting for the pod's capacity, reads waiting for the worker share
+          "vcell_api_anonymous_waiting", "vcell_api_data_anonymous_waiting")
 HEAVY_ROUTES = {"GET /api/v1/bioModel/{bioModelID}", "GET /api/v1/bioModel/{bioModelID}/vcml_download",
                 "GET /api/v1/vcInfoContainer"}
 
@@ -192,6 +194,14 @@ def cmd_report(args):
         limited = [r for r in rows if r[0].startswith("vcell_api_anonymous_limited_total")]
         if not limited:
             print("  vcell_api_anonymous_limited_total: no series yet (a counter appears at its first would-be refusal)")
+        # the pod's capacity queue (amended 2026-12-04): the mean wait of the waits that were served, over the run
+        for mode in ("enforce", "observe"):
+            def delta(series):
+                return p["metrics"].get(series, 0.0) - (prev or {}).get(series, 0.0)
+            served = delta('vcell_api_anonymous_waits_total{mode="%s",outcome="admitted"}' % mode)
+            millis = delta('vcell_api_anonymous_wait_milliseconds_total{mode="%s"}' % mode)
+            if served > 0:
+                print("  capacity waits served (%s): %d, mean wait %.0f ms" % (mode, served, millis / served))
 
     # ---- logs
     trial = {}          # (version) -> counts

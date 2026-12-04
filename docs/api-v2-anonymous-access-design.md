@@ -270,6 +270,12 @@ vcell-client and vcell-apiclient.
 | `403 forbidden` | — | "You don't have permission to …" (unchanged) |
 | `404 not-found` | "Not found, or not public. If it was shared with you, sign in to open it." | "Not found, or not shared with you" |
 | `429` with `Retry-After` (D-20) | wait, retry once, then "The server is busy; try again shortly" | same |
+| `503` with `Retry-After` of at most 10 s (D-20: the server's anonymous capacity or data share stayed full through its own short wait; _amended 2026-12-04 (lead architect)_, limits design §4.1.2) | wait `Retry-After` ±20%, up to 3 attempts in all and 20 s of waits, then "The server is busy; try again shortly" (`RetryAfterHttpClient`; only a request that can be replayed, never on the Swing event thread) | same |
+| `503` without `Retry-After`, or with a longer one | not retried; the problem's detail is shown | same |
+
+The retry's numbers (3 attempts, 20 s of waits, ±20%, a `Retry-After` of at most 10 s) are Java system properties of
+the desktop with those defaults (`vcell.api.retry.503-attempts`, `.max-total-wait-seconds`, `.jitter`,
+`.max-wait-seconds`; limits design §4.5): adjustable per install, not from a site's vcell-fluxcd configuration.
 
 ### 4.4 Wording
 

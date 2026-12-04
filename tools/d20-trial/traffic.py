@@ -78,11 +78,17 @@ class Pacer:
 class Recorder:
     def __init__(self):
         self.records = []
+        self.opens = []
         self.lock = threading.Lock()
 
     def add(self, rec):
         with self.lock:
             self.records.append(rec)
+
+    def add_open(self, rec):
+        """One desktop's open of a result: from its first request to its first field (or the request that failed)."""
+        with self.lock:
+            self.opens.append(rec)
 
 
 class Client:
@@ -183,9 +189,18 @@ def desktop(client, index, sim, scrub, scrub_rate, barrier, tables_pool, heartbe
         beat = threading.Thread(target=heartbeat, args=(client, who, heartbeat_seconds, stop), daemon=True)
         beat.start()
         beats.append(beat)
+    opened = time.monotonic()
+    statuses = []
+
+    def open_done():
+        client.recorder.add_open({"who": who, "t": round(opened - client.t0, 3),
+                                  "seconds": round(time.monotonic() - opened, 4), "statuses": statuses})
+
     status, body = client.get("info", sim_path(sim, "/info"), "application/json", who)
+    statuses.append(status)
     info = parse_json(status, body)
     if info is None:
+        open_done()
         return
     meshes = info.get("meshes") or [{"meshId": "0"}]
     mesh_id = urllib.parse.quote(str(meshes[0].get("meshId", "0")))
@@ -195,14 +210,16 @@ def desktop(client, index, sim, scrub, scrub_rate, barrier, tables_pool, heartbe
                              sim_path(sim, "/meshes/%s/volume-elements" % mesh_id), ARROW, who)
     mem = tables_pool.submit(client.get, "membrane-elements",
                              sim_path(sim, "/meshes/%s/membrane-elements?columns=%s" % (mesh_id, cols)), ARROW, who)
-    client.get("mesh", sim_path(sim, "/meshes/%s" % mesh_id), "application/json", who)
-    vol.result()
-    mem.result()
+    statuses.append(client.get("mesh", sim_path(sim, "/meshes/%s" % mesh_id), "application/json", who)[0])
+    statuses.append(vol.result()[0])
+    statuses.append(mem.result()[0])
     variable = pick_variable(info)
     times = len(info.get("times") or [])
     if variable is None or times == 0:
+        open_done()
         return
-    client.get("field-last", field_path(sim, variable, times - 1), ARROW, who)
+    statuses.append(client.get("field-last", field_path(sim, variable, times - 1), ARROW, who)[0])
+    open_done()
     interval = 1.0 / scrub_rate if scrub_rate > 0 else 0.0
     for k in range(scrub):
         started = time.monotonic()
@@ -314,7 +331,20 @@ def status_counts(records):
     return ", ".join("%s=%d" % kv for kv in sorted(by_status.items())) or "none"
 
 
-def summarize(records, started_utc, elapsed, scenario):
+def summarize_opens(opens):
+    """The classroom's opens: how long each desktop waited to see its result (the server may hold a request while
+    its anonymous capacity or data share is full, amended 2026-12-04), and whether any open was refused."""
+    if not opens:
+        return
+    secs = [o["seconds"] for o in opens]
+    refused = [o for o in opens if any(st in (429, 503) for st in o["statuses"])]
+    failed = [o for o in opens if any(st != 200 for st in o["statuses"])]
+    print("result opens (info to first field, per desktop): n=%d  p50 %.3f s  p95 %.3f s  max %.3f s; "
+          "refused (any 429/503) %d; any non-200 %d" % (len(opens), pct(secs, 50), pct(secs, 95), max(secs),
+                                                        len(refused), len(failed)))
+
+
+def summarize(records, started_utc, elapsed, scenario, opens=None):
     kinds = {}
     for r in records:
         kinds.setdefault(r["kind"], []).append(r)
@@ -334,12 +364,14 @@ def summarize(records, started_utc, elapsed, scenario):
         print("%-18s %6d %9.3f %9.3f %9.3f %12d %12d" % (
             kind, len(rs), pct(lat, 50), pct(lat, 95), max(lat),
             sum(r.get("bytes", 0) for r in rs), sum(r.get("wire_bytes", 0) for r in rs)))
+    summarize_opens(opens)
     total_b = sum(r.get("bytes", 0) for r in records)
     total_w = sum(r.get("wire_bytes", 0) for r in records)
     print("bytes: %d decoded, %d on the wire" % (total_b, total_w))
     limited = [r for r in records if r["status"] in (429, 503)]
     if limited:
-        print("REFUSED (429/503), not expected in observe mode: %d" % len(limited))
+        print("REFUSED (429/503): %d (none expected in observe; in enforce none expected for scenario A's opens, "
+              "which may wait instead)" % len(limited))
         for r in limited[:10]:
             print("  t=%.2fs %s %s %s Retry-After=%s %s" % (r["t"], r["status"], r["kind"], r["path"],
                                                            r.get("retry_after"), r.get("problem", "")[:160]))
@@ -427,11 +459,13 @@ def main():
         run_crawl(args, client)
     elapsed = time.monotonic() - t0
     records = sorted(recorder.records, key=lambda r: r["t"])
-    summarize(records, started_utc, elapsed, args.scenario)
+    opens = sorted(recorder.opens, key=lambda o: o["t"])
+    summarize(records, started_utc, elapsed, args.scenario, opens)
     if args.out:
         with open(args.out, "w") as f:
             json.dump({"scenario": args.scenario, "start": started_utc, "elapsed": elapsed,
-                       "base_url": args.base_url, "args": vars(args), "requests": records}, f, indent=1)
+                       "base_url": args.base_url, "args": vars(args), "requests": records,
+                       "opens": opens}, f, indent=1)
         print("run written to %s" % args.out)
     print("next: python3 %s report --since <window> --run %s"
           % (os.path.join(HERE, "summarize.py"), args.out or "<run.json>"))
