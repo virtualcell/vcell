@@ -435,7 +435,7 @@ may be a distributed crawl); anonymous workers busy at their share for 10 min.
 | # | PR | Contents | Tests | Size |
 |---|---|---|---|---|
 | 1 | Anonymous limiter (**built**, §6.1.1) | `org.vcell.restq.limits`: `ClientAddress` (`X-Real-IP` or the peer; IPv6 by /64), `TokenBuckets` (two buckets, an injectable clock), `AnonymousLimiter` (the bounded map, the concurrency counts, the modes), the `@ServerRequestFilter` for `/api/v1/**` and `/api/v2/**` (no token, or a token with no linked VCell account → charge or refuse; release on the response's end), the linked-account cache of §3.2 (60 s, 10,000 entries), the route weights; `too-many-requests` in `ProblemType`, `ProblemMapper` and the desktop's mapping; the OpenAPI filter that documents `429` on anonymous-capable operations; the settings of §4.1; the metrics; the windowed refusal log; `client.ip` and `url.path` on anonymous request lines; spec and clients regenerated | unit tests of the bucket arithmetic on a fake clock (refill, the two-bucket "both or neither", negative balance, `Retry-After` rounding); `@QuarkusTest`: an anonymous caller over the burst gets `429` with the problem body and `Retry-After`, and a signed-in caller at the same rate does not (control); two `X-Real-IP` values are limited separately; a token with no linked VCell account is limited like no token, a linked user's is not (control), a second request with the same token makes no identity-mapping query (cache), and a failing lookup treats the caller as signed in; per-address and pod-wide concurrency (`429` and `503`); `/api/v2/version` never refused; `observe` counts and never refuses; `off` charges nothing; **a refusal flood of 1,000 requests writes one line in total, counting every log line the pod writes** (request lines included; negative control: with the `RequestLogFilter` skip removed, 1,000 request lines appear); the `429` and `503` bodies and headers validated against `tools/openapi.yaml`; in a vcell-rest `@QuarkusTest`, **the generated Java client** (`RetryAfterHttpClient` inside it) against the real filter succeeds after the wait (negative control: with `Retry-After` above 10 s it does not retry). vcell-api-mapping: a round-trip test of the `too-many-requests` problem type (server mapping → body → `ProblemMapper` → the desktop's exception) | ~600 |
-| 2 | Data-area shares and cost | `anonymous-workers` in `DataStorageWorkers`, `anonymous-inflight-bytes` in `ByteReservations` (taken from the resolved caller, so unlinked logins count); the size debit (§3.2) from the reservation to the request's bucket; `413` for an anonymous read over its byte share; the startup check; gauges. **Built (#2435): §6.3**, rewired onto step 1's `CallerKinds` and `AnonymousLimits` | the fairness test: anonymous share saturated, a signed-in field read succeeds; **control:** share = whole budget, the same read gets `503`; an anonymous read over 96 MB is `413` with the sign-in detail, signed-in is not, **added as a row of the data endpoints' access matrices** (`DatasetInfoResourceTest`, `MeshResourceTest`, `FieldValuesResourceTest`); the anonymous share's `503` carries `Retry-After: 5`; the debit makes the next request wait; an unlinked login takes the anonymous share; all existing data tests unchanged | ~350 |
+| 2 | Data-area shares and cost | `anonymous-workers` in `DataStorageWorkers`, `anonymous-inflight-bytes` in `ByteReservations` (taken from the resolved caller, so unlinked logins count); the size debit (§3.2) from the reservation to the request's bucket; `413` for an anonymous read over its byte share; the startup check; gauges. **Built (#2435): §6.1.2**, its size debit on step 1's `AnonymousLimits` | the fairness test: anonymous share saturated, a signed-in field read succeeds; **control:** share = whole budget, the same read gets `503`; an anonymous read over 96 MB is `413` with the sign-in detail, signed-in is not, **added as a row of the data endpoints' access matrices** (`DatasetInfoResourceTest`, `MeshResourceTest`, `FieldValuesResourceTest`); the anonymous share's `503` carries `Retry-After: 5`; the debit makes the next request wait; an unlinked login takes the anonymous share; all existing data tests unchanged | ~350 |
 | 3 | Stage B configuration and the dev trial | **First, the client-address check (§3.1):** a request from a known address to dev, its ingress log line and the `X-Real-IP` that vcell-rest logs; then the same request with a forged `X-Real-IP: 192.0.2.1` and `X-Forwarded-For`, which must **not** appear (the negative control). vcell-fluxcd: stage B on dev (`rest-data`, its Service, `vcell-api-v2-data-ingress` → `rest-data`, §3.6 and §4.3; in progress); dev's `rest.env` `VCELL_API_ANONYMOUS_LIMITS=observe`. **Trial (D20-12):** a few days in `observe` on dev **with field-values step 9 deployed**, so the anonymous desktop's real request pattern is measured, plus the hosted viewer, a scripted crawl from one address and a scripted classroom (30 anonymous desktops' request patterns from one address); the numbers measured and **recorded here** (§4, revised if needed); then dev switched to `enforce` to confirm. **The release is cut only after this** | the queries of §5.3; the trial's results recorded in this document | docs + fluxcd |
 
 Steps 1 and 2 are independent and can be built in parallel. Step 3 needs both on dev. The whole plan is about
@@ -542,6 +542,73 @@ an aborted stream keep their slots until the work ends; the lookup off the event
 negative control, and `client.ip` and `url.path` on anonymous lines only. vcell-api-mapping
 `TooManyRequestsRoundTripTest` (4), `ProblemTypeTest` (+1), vcell-apiclient `ExceptionHandlerTest` (+2 cases).
 
+#### 6.1.2 Step 2 as built
+
+_Built 2026-12-03 in parallel with step 1 (#2435, branch `api-v2/d20-step2-data-shares`); rewired onto step 1's API
+(#2436) on 2026-12-04._
+
+- **Settings** (§4.2, `application.properties`): `vcell.api.data.anonymous-workers=4` and
+  `vcell.api.data.anonymous-inflight-bytes=100663296`, as decided. `AnonymousDataSharesCheck` refuses to start unless
+  each share is at least 1 and leaves signed-in reads at least 1 worker and 64 MB (so a share equal to its whole budget
+  is refused, the stricter of §4.2's two sentences).
+- **Who takes the shares:** every read of a `ResolvedDataset` carries a `DataShare`, chosen in
+  `SimulationDataStore.resolve` from the caller the endpoint resolved (`Callers.optionalLinkedUser`: null for no token
+  and for an unlinked login, D20-2). It is asked of one small interface, `DataShareCallers`, answered by
+  `LimiterDataShareCallers` on step 1's API: anonymous when the endpoint resolved no linked user (§3.3, "every read whose
+  resolved caller is null"). Step 1's `CallerKinds` is not asked: it caches a login's link for 60 s, and taking it
+  (alone or with the resolved caller) held linked users to the anonymous shares for that minute. The first rewiring did
+  that, and 5 tests of `DatasetInfoResourceTest` caught it (a linked user's read refused `503` by the full anonymous
+  share).
+- **Workers:** `DataStorageWorkers.call(DataShare, …)` takes an anonymous permit first, then the pod-wide one, and returns
+  both; the share full is `503`, `Retry-After: 5`, with the detail of §3.3 ("busy reading data for visitors who are not
+  signed in … or sign in"). The pod-wide `503` keeps `30`. The share-less `call(what, read)` is a signed-in read, so a
+  caller that does not pass a share (field data, owner and admin only) is unchanged.
+- **Bytes:** `ByteReservations.open(what, DataShare)`; an anonymous reservation takes its bytes from the share and the
+  budget. Over the share is `413 too-large` with "Sign in to read fields this large, or export the results"; over the
+  whole budget stays the pod-wide `413` for everyone. The share full is `503`, `Retry-After: 5`; the budget full keeps
+  `10`. This covers field values, element tables **and particles** (all share one reservation budget).
+- **Size debit** (§3.2): charged **once per reservation, at the most bytes it held**, when its response starts writing,
+  or when it is released if it never does. A read refused before it held anything is not charged. The charge is
+  step 1's `AnonymousLimits.sizeDebitOfCurrentRequest()`, **captured on the request's thread** in `resolve`: it holds
+  the charged client address, not the request, so a storage worker or an I/O thread charges it later without the
+  request's context, and it never throws. It takes `bytes / bytes-per-token` tokens from the address's buckets, even
+  below zero; a request the limiter did not charge (mode `off`, a linked user) is not debited.
+- **Gauges:** `vcell_api_data_anonymous_workers_busy`, `vcell_api_data_anonymous_inflight_bytes`.
+- **Tests** (row 2's list): `AnonymousDataSharesTest` (18, Fast): both shares' `503`s and `413`, with **controls**
+  (share = whole budget leaves a signed-in read `503`), permits and bytes given back on refusal, the debit's measure and
+  once-only, the seam, the startup check. `@QuarkusTest`: the fairness test for workers and for bytes, each with its
+  control (`FieldValuesResourceTest`); a row of the access matrices for the shares (`DatasetInfoResourceTest`: the
+  worker share; `MeshResourceTest` and `FieldValuesResourceTest`: the byte share, `413` with "Sign in" for anonymous and
+  unlinked logins, `200` for linked users); `Retry-After: 5`; an anonymous read's and an unlinked login's addresses lose
+  1 token plus 1 per `bytes-per-token` reserved, measured on the bucket, and a linked user's address is never charged (control);
+  **the debit makes the next request wait**: an address left 2 tokens gets `429` with `Retry-After` after a field read
+  whose size is debited, and is admitted after the same read with `bytes-per-token` at its 8 MB default, which debits
+  nothing (control). The fixtures' fields reserve about 0.2 MB (a batch buffer is sized to the field, not 16 MB), so
+  these two tests charge a token per 16 KB (`AnonymousLimits.setBytesPerTokenForTesting`), and the second switches the
+  test profile's `observe` to `enforce` for its duration (`AnonymousLimitSettings.setModeForTesting`). All existing data
+  tests pass unchanged.
+
+**Choices made in the build, for the lead architect to confirm:**
+
+1. **The debit's measure is a reservation's peak**, which counts a function's k + 1 arrays while it is evaluated and,
+   for a field of unknown size (Chombo, moving boundary), the upper-bound reservation held during the read. §3.2 says
+   "when a data read has sized its byte reservation"; the peak is the conservative reading (it charges what the read
+   held, never less).
+2. **An anonymous read of a field of unknown size reserves at most a quarter of the anonymous share** (24 MB), not a
+   quarter of the pod budget (64 MB): FM §4.3's "a quarter of the budget", applied to the budget the read is taken from.
+3. **`DatasetInfoResourceTest`'s row is the worker share's `503`, not a `413`:** the info endpoint reserves no bytes, so
+   "an anonymous read over 96 MB" cannot happen there.
+4. **Who is anonymous for the shares is the endpoint's resolved caller, not `CallerKinds`** (above). The limiter and the
+   shares can then differ for at most 60 s after a login is linked or unlinked: a request the limiter charged as
+   anonymous may read as a linked user (no share, no debit), or the reverse (the share, but no debit). The shares follow
+   the access decision.
+5. **The spec:** step 1's OpenAPI filter already adds "this server's capacity for anonymous callers is full" to the data
+   endpoints' `503`, which covers the shares' `503`. Step 2 adds to each data endpoint's `413` that reserves memory
+   (field values, both element tables, particles) "also when a caller who is not signed in asks for more than this
+   server reads for such callers at once: sign in". The clients were regenerated.
+6. **A test seam clamps the byte share to the budget** (`min(anonymous-inflight-bytes, inflight-bytes)`) when a test
+   builds a smaller budget; in a deployment the startup check refuses such settings, so the clamp never applies.
+
 ### 6.2 Order relative to the master-line release, and prod's switch
 
 _Decided 2026-12-03 (lead architect: D20-12, D20-13, D20-16)._
@@ -564,59 +631,6 @@ _Decided 2026-12-03 (lead architect: D20-12, D20-13, D20-16)._
 (dataset-metadata step 7 together with field-values step 9, decision H), a session that is not signed in has no result
 viewing on any site (AA §6.2). _Decided 2026-12-03 (lead architect, RELEASING item 13):_ D-20 and field values steps
 7–10 are prerequisites of the master-line release.
-
-### 6.3 Step 2 as built
-
-_Built 2026-12-03, branch `api-v2/d20-step2-data-shares`, against `master` at `1a14fa6e88`; step 1 was built in parallel
-(`api-v2/d20-step1-anonymous-limiter`)._
-
-- **Settings** (§4.2, `application.properties`): `vcell.api.data.anonymous-workers=4` and
-  `vcell.api.data.anonymous-inflight-bytes=100663296`, as decided. `AnonymousDataSharesCheck` refuses to start unless
-  each share is at least 1 and leaves signed-in reads at least 1 worker and 64 MB (so a share equal to its whole budget
-  is refused, the stricter of §4.2's two sentences).
-- **Who takes the shares:** every read of a `ResolvedDataset` carries a `DataShare`, chosen in
-  `SimulationDataStore.resolve` from the caller the endpoint resolved (`Callers.optionalLinkedUser`: null for no token
-  and for an unlinked login, D20-2). It is asked of one small interface, `DataShareCallers`, the seam to step 1: until
-  step 1 merges, `IdentityMappingDataShareCallers` answers it from the resolved caller, with no lookup of its own.
-- **Workers:** `DataStorageWorkers.call(DataShare, …)` takes an anonymous permit first, then the pod-wide one, and returns
-  both; the share full is `503`, `Retry-After: 5`, with the detail of §3.3 ("busy reading data for visitors who are not
-  signed in … or sign in"). The pod-wide `503` keeps `30`. The share-less `call(what, read)` is a signed-in read, so a
-  caller that does not pass a share (field data, owner and admin only) is unchanged.
-- **Bytes:** `ByteReservations.open(what, DataShare)`; an anonymous reservation takes its bytes from the share and the
-  budget. Over the share is `413 too-large` with "Sign in to read fields this large, or export the results"; over the
-  whole budget stays the pod-wide `413` for everyone. The share full is `503`, `Retry-After: 5`; the budget full keeps
-  `10`. This covers field values, element tables **and particles** (all share one reservation budget).
-- **Size debit** (§3.2): charged **once per reservation, at the most bytes it held**, when its response starts writing,
-  or when it is released if it never does. A read refused before it held anything is not charged. Until step 1's
-  buckets exist, `DataShare.debitReservedBytes` is a **no-op that counts calls and bytes**
-  (`IdentityMappingDataShareCallers.debitsForTesting`); converting bytes to tokens (`bytes-per-token`) is step 1's.
-- **Gauges:** `vcell_api_data_anonymous_workers_busy`, `vcell_api_data_anonymous_inflight_bytes`.
-- **Tests** (row 2's list): `AnonymousDataSharesTest` (18, Fast): both shares' `503`s and `413`, with **controls**
-  (share = whole budget leaves a signed-in read `503`), permits and bytes given back on refusal, the debit's measure and
-  once-only, the seam, the startup check. `@QuarkusTest`: the fairness test for workers and for bytes, each with its
-  control (`FieldValuesResourceTest`); a row of the access matrices for the shares (`DatasetInfoResourceTest`: the
-  worker share; `MeshResourceTest` and `FieldValuesResourceTest`: the byte share, `413` with "Sign in" for anonymous and
-  unlinked logins, `200` for linked users); `Retry-After: 5`; an unlinked login takes the share and is charged; a linked
-  user is not charged (control). All existing data tests pass unchanged.
-
-**Choices made in the build, for the lead architect to confirm:**
-
-1. **The debit's measure is a reservation's peak**, which counts a function's k + 1 arrays while it is evaluated and,
-   for a field of unknown size (Chombo, moving boundary), the upper-bound reservation held during the read. §3.2 says
-   "when a data read has sized its byte reservation"; the peak is the conservative reading (it charges what the read
-   held, never less).
-2. **An anonymous read of a field of unknown size reserves at most a quarter of the anonymous share** (24 MB), not a
-   quarter of the pod budget (64 MB): FM §4.3's "a quarter of the budget", applied to the budget the read is taken from.
-3. **`DatasetInfoResourceTest`'s row is the worker share's `503`, not a `413`:** the info endpoint reserves no bytes, so
-   "an anonymous read over 96 MB" cannot happen there.
-4. **"The debit makes the next request wait" is not tested here:** there is no bucket to wait on until step 1. The
-   test checks that the debit reaches the seam with the reservation's peak; step 1's rewiring makes it a wait.
-5. **The spec is unchanged.** The data endpoints already document `413 too-large` and `503 service-unavailable` with
-   `Retry-After`; their descriptions do not yet name the anonymous shares as a reason. Left for step 1's OpenAPI pass
-   (which documents `503` for the pod's anonymous capacity on every anonymous-capable operation), to avoid two
-   regenerations of the clients.
-6. **A test seam clamps the byte share to the budget** (`min(anonymous-inflight-bytes, inflight-bytes)`) when a test
-   builds a smaller budget; in a deployment the startup check refuses such settings, so the clamp never applies.
 
 ---
 
