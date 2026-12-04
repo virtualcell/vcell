@@ -59,6 +59,14 @@ public class ApiAreasTest {
     }
 
     @Test
+    public void theHeaderIgnoresMatrixParametersAsTheRouterDoes() {
+        assertEquals("/api/v2/data/x", ApiAreaHeader.withoutMatrixParameters("/api;a/v2;b=1;c/data/x;d"));
+        assertEquals("/api/v2/", ApiAreaHeader.withoutMatrixParameters("/api/v2;x/"));
+        assertEquals("/api/v2/capabilities", ApiAreaHeader.withoutMatrixParameters("/api/v2/capabilities"));
+        assertNull(ApiAreaHeader.withoutMatrixParameters(null));
+    }
+
+    @Test
     public void loggedPathsArePrintableAndCapped() {
         assertEquals("/api/v2/data/a?b", ApiAreaGate.printable("/api/v2/data/a\nb"));
         String longPath = "/api/v2/data/" + "x".repeat(500);

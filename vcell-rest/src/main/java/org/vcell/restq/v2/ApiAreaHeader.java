@@ -34,9 +34,34 @@ public class ApiAreaHeader {
     }
 
     static void addHeader(RoutingContext rc, String value) {
-        if (ApiV2.isV2Path(rc.normalizedPath())) {
+        if (ApiV2.isV2Path(withoutMatrixParameters(rc.normalizedPath()))) {
             rc.addHeadersEndHandler(v -> rc.response().headers().set(ApiAreas.HEADER, value));
         }
         rc.next();
+    }
+
+    /**
+     * The path with every segment's matrix parameters dropped ({@code /api/v2;x/data} → {@code /api/v2/data}), as
+     * RESTEasy Reactive drops them before routing: Vert.x's normalized path keeps them, so without this a request
+     * the router serves as {@code /api/v2} would get no header.
+     */
+    static String withoutMatrixParameters(String path) {
+        if (path == null || path.indexOf(';') < 0) {
+            return path;
+        }
+        StringBuilder b = new StringBuilder(path.length());
+        boolean inParameters = false;
+        for (int i = 0; i < path.length(); i++) {
+            char c = path.charAt(i);
+            if (c == '/') {
+                inParameters = false;
+            } else if (c == ';') {
+                inParameters = true;
+            }
+            if (!inParameters) {
+                b.append(c);
+            }
+        }
+        return b.toString();
     }
 }
