@@ -362,7 +362,9 @@ record ParticleSpecies(String name, int count, List<List<Double>> positions)  //
   of a response separately, ending it with a sync flush, and RESTEasy Reactive's default output buffer made a chunk of
   every 8 KB, which capped gzip at about 250:1 on a repetitive field (dev sim 260475134 `Bleach`, 10⁷ values: 323 KB,
   where gzip -6 of the whole body is 123 KB). `quarkus.resteasy-reactive.output-buffer-size` is 1 MiB, so it is
-  124 KB, at the same level (6) and less CPU. (2) The field writer left a missing value's slot holding the previous
+  124 KB, at the same level (6) and less CPU. Multi-chunk bodies exposed a Quarkus 3.5.2 race that can hang an HTTP/2
+  response until the idle timeout (fixed upstream in 3.7.2); `org.vcell.restq.http.ResponseDrainWakeup` works around
+  it until the upgrade (2026-12-04). (2) The field writer left a missing value's slot holding the previous
   batch's value there (Arrow leaves a null slot undefined, and one buffer serves every batch); no reader sees it, but
   gzip carries it: sim 256398845 `Dark` (90 % missing) gzipped to 7.56 MB, 4.05 MB with the slots 0.0 (RPC: 4.16 MB).
   Missing slots are now 0.0.
