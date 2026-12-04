@@ -11,19 +11,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.ObjectInputStream;
-import java.io.ObjectOutputStream;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
@@ -34,19 +27,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import cbit.image.VCImageUncompressed;
 import cbit.vcell.biomodel.BioModel;
-import cbit.vcell.field.FieldDataExternalDataIDEntry;
-import cbit.vcell.field.io.FieldData;
-import cbit.vcell.geometry.RegionImage;
-import cbit.vcell.math.VariableType;
-import cbit.vcell.modeldb.DatabaseServerImpl;
 import cbit.vcell.mongodb.VCMongoMessage;
 import cbit.vcell.resource.PropertyLoader;
 import cbit.vcell.simdata.Cachetable;
 import cbit.vcell.simdata.DataIdentifier;
 import cbit.vcell.simdata.DataServerImpl;
-import cbit.vcell.simdata.DataSetControllerImpl;
 import cbit.vcell.simdata.OutputContext;
 import cbit.vcell.simdata.SimDataBlock;
 import cbit.vcell.solver.AnnotatedFunction;
@@ -91,9 +77,7 @@ import org.vcell.restq.config.CDIVCellConfigProvider;
 import org.vcell.restq.db.AgroalConnectionFactory;
 import org.vcell.restq.services.BioModelRestService;
 import org.vcell.util.DataAccessException;
-import org.vcell.util.Extent;
 import org.vcell.util.ISize;
-import org.vcell.util.Origin;
 import org.vcell.util.document.ExternalDataIdentifier;
 import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.SimResampleInfoProvider;
@@ -125,9 +109,9 @@ public class FieldDataDatasetResourceTest {
     static final String MISSING = "999999999";
 
     /** The image field data's grid and channels. */
-    static final ISize IMAGE_SIZE = new ISize(7, 5, 1);
-    static final List<String> CHANNELS = List.of("chan0", "chan1");
-    static final List<Double> IMAGE_TIMES = List.of(0.0, 0.5, 1.0);
+    static final ISize IMAGE_SIZE = FieldDataFixtures.IMAGE_SIZE;
+    static final List<String> CHANNELS = FieldDataFixtures.CHANNELS;
+    static final List<Double> IMAGE_TIMES = FieldDataFixtures.IMAGE_TIMES;
 
     @ConfigProperty(name = "quarkus.http.test-port")
     Integer testPort;
@@ -154,7 +138,7 @@ public class FieldDataDatasetResourceTest {
     private CountingStorage storage;
     private DatasetStorage previousStorage;
     private ByteReservations reservations;
-    private final List<KeyValue> rows = new ArrayList<>();
+    private FieldDataFixtures fixtures;
     private int names;
 
     @BeforeAll
@@ -176,6 +160,7 @@ public class FieldDataDatasetResourceTest {
     public void setup() throws Exception {
         root = Files.createTempDirectory("field-data-dataset-test");
         primary = Files.createDirectories(root.resolve("primary")).toFile();
+        fixtures = new FieldDataFixtures(agroalConnectionFactory, primary);
         TestEndpointUtils.removeAllMappings(agroalConnectionFactory);
         TestEndpointUtils.clearAllBioModelEntries(agroalConnectionFactory);
         store.clearCachesForTesting();
@@ -192,10 +177,7 @@ public class FieldDataDatasetResourceTest {
         store.setFieldLimitsForTesting(null, null, null, null);
         store.setMeshLimitsForTesting(null, null, null);
         store.clearCachesForTesting();
-        for (KeyValue key : rows) {
-            update("DELETE FROM vc_externaldata WHERE id = ?", Long.parseLong(key.toString()));
-        }
-        rows.clear();
+        fixtures.deleteRows();
         TestEndpointUtils.removeAllMappings(agroalConnectionFactory);
         TestEndpointUtils.clearAllBioModelEntries(agroalConnectionFactory);
         try (Stream<Path> files = Files.walk(root)) {
@@ -203,119 +185,40 @@ public class FieldDataDatasetResourceTest {
         }
     }
 
-    private int update(String sql, Object... args) throws Exception {
-        try (Connection con = agroalConnectionFactory.getConnection(new Object());
-             PreparedStatement ps = con.prepareStatement(sql)) {
-            for (int i = 0; i < args.length; i++) {
-                ps.setObject(i + 1, args[i]);
-            }
-            int n = ps.executeUpdate();
-            con.commit();
-            return n;
-        }
-    }
-
-    // ------------------------------------------------------------------ fixtures: real field data
-
-    private DatabaseServerImpl databaseServer() throws Exception {
-        return new DatabaseServerImpl(agroalConnectionFactory, agroalConnectionFactory.getKeyFactory());
-    }
+    // ------------------------------------------------------------------ fixtures: real field data (FieldDataFixtures)
 
     /** A {@code vc_externaldata} row of {@code owner}, as {@code FieldDataService} writes one; no files. */
     private ExternalDataIdentifier row(User owner) throws Exception {
-        ExternalDataIdentifier edi = databaseServer().saveFieldDataEDI(
-                new FieldDataExternalDataIDEntry(owner, "fdtest" + (++names) + "_" + System.nanoTime(), "test"));
-        rows.add(edi.getKey());
-        return edi;
+        return fixtures.row(owner);
     }
 
-    /** The controller {@code FieldDataService} writes field data files with, over this test's storage. */
-    private DataSetControllerImpl writer() throws Exception {
-        return new DataSetControllerImpl(null, primary, primary);
-    }
-
-    /**
-     * Field data of {@code owner} copied from a result fixture's job 0 ({@code fieldDataCopySim}, as "save the results as
-     * field data" does): the source files under the fixture's owner, the copy under {@code owner}.
-     */
+    /** Field data of {@code owner} copied from a result fixture's job 0 ({@code fieldDataCopySim}). */
     private ExternalDataIdentifier copied(User owner, String[] fixture) throws Exception {
-        Path sourceDir = Files.createDirectories(primary.toPath().resolve(FIXTURE_OWNER.getName()));
-        try (Stream<Path> files = Files.list(Paths.get(fixture[0]))) {
-            for (Path p : (Iterable<Path>) files::iterator) {
-                String name = p.getFileName().toString();
-                if (Files.isRegularFile(p) && name.startsWith("SimID_" + fixture[1] + "_") && !Files.exists(sourceDir.resolve(name))) {
-                    Files.copy(p, sourceDir.resolve(name));
-                }
-            }
-        }
-        ExternalDataIdentifier edi = row(owner);
-        writer().fieldDataCopySim(new KeyValue(fixture[1]), FIXTURE_OWNER, edi, 0, owner);
-        return edi;
+        return fixtures.copied(owner, fixture);
     }
 
     /** The image's value of channel {@code c} at time index {@code t}, element {@code i}: distinct for every triple. */
     static double imageValue(int t, int c, int i) {
-        if (t == 1 && c == 0 && i == 3) {
-            return Double.NaN;
-        }
-        if (t == 2 && c == 1 && i == 4) {
-            return Double.POSITIVE_INFINITY;
-        }
-        return 1000.0 * t + 100.0 * c + 0.25 * i + (t + 1) * 0.001;
+        return FieldDataFixtures.imageValue(t, c, i);
     }
 
-    /** Field data of {@code owner} from an image ({@code fieldDataAdd}, as {@code FieldDataService.saveNewFieldDataFromFile}). */
+    /** Field data of {@code owner} from an image ({@code fieldDataAdd}). */
     private ExternalDataIdentifier image(User owner) throws Exception {
-        ExternalDataIdentifier edi = row(owner);
-        int n = IMAGE_SIZE.getXYZ();
-        double[][][] data = new double[IMAGE_TIMES.size()][CHANNELS.size()][n];
-        for (int t = 0; t < data.length; t++) {
-            for (int c = 0; c < CHANNELS.size(); c++) {
-                for (int i = 0; i < n; i++) {
-                    data[t][c][i] = imageValue(t, c, i);
-                }
-            }
-        }
-        Extent extent = new Extent(7.0, 5.0, 1.0);
-        Origin origin = new Origin(0.0, 0.0, 0.0);
-        FieldData fieldData = new FieldData();
-        fieldData.doubleData = data;
-        fieldData.channelNames = CHANNELS;
-        fieldData.variableTypes = new VariableType[]{VariableType.VOLUME, VariableType.VOLUME};
-        fieldData.times = IMAGE_TIMES;
-        fieldData.owner = owner;
-        fieldData.origin = origin;
-        fieldData.extent = extent;
-        fieldData.iSize = IMAGE_SIZE;
-        fieldData.annotation = "test";
-        fieldData.cartesianMesh = CartesianMesh.createSimpleCartesianMesh(origin, extent, IMAGE_SIZE,
-                new RegionImage(new VCImageUncompressed(null, new byte[n], extent, IMAGE_SIZE.getX(), IMAGE_SIZE.getY(),
-                        IMAGE_SIZE.getZ()), 0, null, null, RegionImage.NO_SMOOTHING));
-        writer().fieldDataAdd(fieldData, edi);
-        return edi;
+        return fixtures.image(owner);
     }
 
     /** RPC's data service over the same files, its own controller and cache, as a separate pod. */
     private DataServerImpl rpc() throws Exception {
-        return new DataServerImpl(new DataSetControllerImpl(new Cachetable(20 * Cachetable.minute, 10_000_000L),
-                primary, primary), null);
+        return fixtures.rpc();
     }
 
     /** What RPC {@code getMesh} answers for the field data, after Java serialization: what the desktop holds today. */
     private CartesianMesh rpcMesh(ExternalDataIdentifier edi) throws Exception {
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        try (ObjectOutputStream oos = new ObjectOutputStream(bos)) {
-            oos.writeObject(rpc().getMesh(edi.getOwner(), edi));
-        }
-        try (ObjectInputStream ois = new ObjectInputStream(new ByteArrayInputStream(bos.toByteArray()))) {
-            CartesianMesh mesh = (CartesianMesh) ois.readObject();
-            mesh.getMembraneElements();
-            return mesh;
-        }
+        return fixtures.rpcMesh(edi);
     }
 
     private File file(ExternalDataIdentifier edi, String suffix) {
-        return new File(new File(primary, edi.getOwner().getName()), "SimID_" + edi.getKey() + "_0_" + suffix);
+        return fixtures.file(edi, suffix);
     }
 
     // ------------------------------------------------------------------ storage, counted

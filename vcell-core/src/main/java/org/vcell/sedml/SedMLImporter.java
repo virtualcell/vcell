@@ -780,7 +780,7 @@ public class SedMLImporter {
             }
             if (matchingSimulationContext == null) {
                 // this happens if we need a NETWORK_STOCHASTIC application
-                String modelPlusContextName = String.format("%s_%d", sedmlOriginalModelName, existingSimulationContexts.length);
+                String modelPlusContextName = String.format(java.util.Locale.ROOT, "%s_%d", sedmlOriginalModelName, existingSimulationContexts.length);
                 matchingSimulationContext = SimulationContext.copySimulationContext(
                         bioModel.getSimulationContext(0),
                         modelPlusContextName, bSpatial, appType);

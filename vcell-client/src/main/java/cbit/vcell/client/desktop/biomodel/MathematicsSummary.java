@@ -73,7 +73,7 @@ public final class MathematicsSummary {
 	public static String formatValue(double value) {
 		double size = Math.abs(value);
 		if (size == 0 || size >= 1e-3 && size < 1e6) return new BigDecimal(value).round(new MathContext(10)).stripTrailingZeros().toPlainString();
-		String[] parts = String.format("%.9E", value).split("E");
+		String[] parts = String.format(java.util.Locale.ROOT, "%.9E", value).split("E");
 		String mantissa = new BigDecimal(parts[0]).stripTrailingZeros().toPlainString();
 		return mantissa + " \u00d7 10" + MathematicsSummary.superscript(Integer.parseInt(parts[1]));
 	}

@@ -181,6 +181,39 @@ public class SimulationDataClientHttpTest {
                 requests.stream().map(r -> r.substring(0, r.indexOf(" |"))).toList());
     }
 
+    static final String FD = "/api/v2/data/field-data/77";
+
+    /**
+     * Field data (FM §9 row 10): the five calls under {@code {fd}}, each with the representation and headers of its
+     * simulation counterpart ({@code info} and the mesh as JSON, the rest as Arrow; gzip; {@code If-None-Match} on the
+     * three revalidated ones), and a field read back through the facade's decoder.
+     */
+    @Test
+    public void fieldDataPathsAreTheDesignsPaths() throws Exception {
+        String info = INFO_JSON.replace("\"123\"", "\"77\"").replace("\"jobIndex\":2", "\"jobIndex\":0");
+        double[] values = {1.5, 2.5};
+        SimulationDataClient c = client(Map.of(
+                "GET " + FD + "/info", new Stub(200, "application/json", info.getBytes(StandardCharsets.UTF_8), "\"i\"", true),
+                "GET " + FD + "/field-values?variable=chan%200&timeIndex=1",
+                new Stub(200, ArrowStream.MEDIA_TYPE, field(1, 0.5, values), "\"f\"", true)), true);
+        SimulationDataClient.Answer<DatasetInfo> a = c.getFieldDataInfo("77", "\"i0\"");
+        assertEquals("77", a.body().simulationId());
+        assertEquals("\"i\"", a.eTag());
+        assertThrows(ApiException.class, () -> c.getFieldDataMesh("77", "0", "\"m\""));
+        assertThrows(ApiException.class, () -> c.getFieldDataMeshVolumeElements("77", "0", in -> null));
+        assertThrows(ApiException.class, () -> c.getFieldDataMeshMembraneElements("77", "0", List.of("inside", "outside"), in -> null));
+        SimulationDataClient.Answer<FieldValuesMapper.ArrowBlock> f = c.getFieldDataFieldValues("77", "chan 0", 1, "\"f0\"",
+                in -> FieldValuesMapper.blockFromArrow(in, SimulationDataV2FacadeTest.OWNER, "s", 0L, 0.0));
+        assertArrayEquals(values, f.body().block().getData());
+        String arrow = ArrowStream.MEDIA_TYPE;
+        assertEquals(List.of(
+                "GET " + FD + "/info | application/json | gzip | \"i0\" | ",
+                "GET " + FD + "/meshes/0 | application/json | gzip | \"m\" | ",
+                "GET " + FD + "/meshes/0/volume-elements | " + arrow + " | gzip | null | ",
+                "GET " + FD + "/meshes/0/membrane-elements?columns=inside%2Coutside | " + arrow + " | gzip | null | ",
+                "GET " + FD + "/field-values?variable=chan%200&timeIndex=1 | " + arrow + " | gzip | \"f0\" | "), requests);
+    }
+
     @Test
     public void aProblemReachesTheCallerAndTheFacadeReportsItWithoutRpc() throws Exception {
         byte[] problem = "{\"type\":\"/api/problems/not-found\",\"title\":\"Not found\",\"status\":404,\"detail\":\"no such simulation\"}"
