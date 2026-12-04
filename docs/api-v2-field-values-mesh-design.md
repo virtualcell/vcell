@@ -667,6 +667,16 @@ so a job change or a function edit no longer re-reads the mesh.
     `Accept-Encoding: gzip`, gunzipped by the client (the JDK client does not), and decoded while they arrive; #1 and
     #4 are JSON. Read timeouts (until the response's headers): 30 s for #1/#4, 60 s for the bulk reads (over the
     worker timeout, so a stalled storage is the server's `503`).
+  - **Connections** (_added after §7.4's first run, 2026-12-03_). The session's client builds its `HttpClient` once
+    (`SharedHttpClientApiClient`, vcell-restclient; the default client and the signed-in `AuthApiClient`), so calls
+    reuse their connections. The generated `ApiClient.getHttpClient()` builds a new one per call, and every v2 call
+    asked for one: each read paid a TCP and TLS handshake, measured from a workstation to dev at 92-99 ms for a small
+    field against 34-35 ms on a reused connection (curl: 26-31 ms). That was the fixed 50-60 ms per read of the first
+    run (three times over for a mesh); HTTP/1.1 against HTTP/2, the Arrow decode (1-2 ms once Arrow's allocator
+    exists; about 200 ms for the JVM's first stream) and the body watchdog were not material.
+  - **A mesh's three requests** (_same date_): without a cached mesh, #5 and #6 are asked for alongside #4 (their mesh
+    id is `info`'s summary's); with one, after #4's revalidation (a `304` needs neither), the two together. A
+    structure failure abandons the table reads; tables of another `meshVersion` are refused as before.
   - **What goes over v2.** Only a `VCSimulationDataIdentifier` (exact class): field data, merged datasets and
     `VCSimulationDataIdentifierOldStyle` stay on RPC. D5: results whose `format` has a mesh here (finite volume,
     moving boundary) over #4 (+ #5, #6 with all columns for a `cartesian` mesh); Chombo (FM-8), COMSOL and
