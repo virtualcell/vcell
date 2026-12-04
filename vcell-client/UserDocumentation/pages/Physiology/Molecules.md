@@ -28,7 +28,7 @@ The Molecules Table displays:
 **Select** a molecule to view the [Molecule Properties Pane](../PropertiesPanes/PP_Molecules.md) to
 the bottom right of the workspace to edit the molecule.
 
-**New Molecule** creates a new molecule with a default name **MT'number'**, and also creates a new
+The **+** at the left of the toolbar above the table creates a new molecule with a default name **MT'number'**, and also creates a new
 [observable](Observables.md) with the default name **O'number'\_MT'number'\_tot.** The Observable
 tracks the amounts of all instances of the molecule in all species. (Note that if the Molecule is
 conserved (i.e. not synthesized or degraded), then the observable **Molecule_tot** will be
