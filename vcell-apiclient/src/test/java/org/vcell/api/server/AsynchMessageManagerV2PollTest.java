@@ -32,7 +32,8 @@ import cbit.vcell.server.SimulationController;
  * v2 events, with no capability check (decision of 2026-12-02); after an expired cursor the followed statuses are read
  * again <em>before</em> the events after the new cursor are delivered; v0's job events are not delivered (v0 is read
  * only for what v2 does not carry); a guest reads v0 alone; and while the log has more ({@code hasMore}) the next poll
- * is scheduled at once.
+ * is scheduled at once. A session that is not signed in polls its announcement every 60 s, a signed-in one its events
+ * every 3 s (docs/api-v2-anonymous-limits-design.md D20-12, amended 2026-12-04).
  */
 @Tag("Fast")
 public class AsynchMessageManagerV2PollTest {
@@ -48,6 +49,8 @@ public class AsynchMessageManagerV2PollTest {
     private final List<String> disconnects = new CopyOnWriteArrayList<>();
     /** v0 /events fails with this, if set. */
     private java.io.IOException v0Failure = null;
+    /** Who the session is signed in as; null: connected without signing in. */
+    private volatile User signedInAs = null;
 
     /** Records each scheduled poll's delay and never runs it: the test calls poll() itself. */
     private final ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1) {
@@ -68,6 +71,7 @@ public class AsynchMessageManagerV2PollTest {
     }
 
     private AsynchMessageManager pollingManager(String userName) {
+        signedInAs = userName == null ? null : OWNER;
         SimulationControllerV2Facade facade = new SimulationControllerV2Facade(V2EventSessionTest.NO_RPC, v2, 0);
         ClientJobManager jobManager = new ClientJobManager(null, () -> 0L) {
             @Override
@@ -103,7 +107,7 @@ public class AsynchMessageManagerV2PollTest {
 
             @Override
             public synchronized User getUser() {
-                return userName == null ? null : OWNER;   // no user name: connected without signing in
+                return signedInAs;   // null: connected without signing in
             }
 
             @Override
@@ -191,6 +195,71 @@ public class AsynchMessageManagerV2PollTest {
             amm.poll();
         }
         assertEquals(1, disconnects.size());
+    }
+
+    private long lastDelay() {
+        return scheduledDelays.get(scheduledDelays.size() - 1);
+    }
+
+    @Test
+    public void notSignedInTheHeartbeatIsEverySixtySeconds() {
+        // a classroom of signed-out desktops shares one address (D20-12, amended 2026-12-04)
+        AsynchMessageManager amm = pollingManager(null);
+        assertEquals(List.of(3L), scheduledDelays, "the first poll soon after polling starts");
+        v2.announcement = "maintenance at noon";
+        amm.poll();
+        assertEquals(60L, lastDelay(), "then the announcement once a minute");
+        assertEquals(60L, AsynchMessageManager.SIGNED_OUT_POLL_SECONDS);
+        v2.announcement = null;
+        amm.poll();
+        assertEquals(60L, lastDelay(), "no announcement: still once a minute");
+    }
+
+    @Test
+    public void signedInTheEventPollStaysEveryThreeSeconds() {
+        // the control: the signed-in poll is unchanged
+        AsynchMessageManager amm = pollingManager();
+        for (int i = 0; i < 3; i++) {
+            v2.pages.add(new EventPage(List.of(), "c" + i, false));
+            amm.poll();
+            assertEquals(3L, lastDelay());
+        }
+    }
+
+    @Test
+    public void notSignedInAFailedHeartbeatIsRetriedInThreeSecondsAndTheThirdReconnects() {
+        AsynchMessageManager amm = pollingManager(null);
+        amm.poll();
+        assertEquals(60L, lastDelay());
+        v2.announcementFailure = new ApiException(0, "no answer");
+        amm.poll();
+        assertEquals(3L, lastDelay(), "a failure is retried soon, not a minute later");
+        amm.poll();
+        assertEquals(3L, lastDelay());
+        assertEquals(0, disconnects.size());
+        amm.poll();
+        assertEquals(1, disconnects.size(), "the third failure in a row reconnects, as before");
+        // reconnected (polling started again, the reconnector's doing): soon, then once a minute again
+        v2.announcementFailure = null;
+        amm.startPolling();
+        assertEquals(3L, lastDelay());
+        amm.poll();
+        assertEquals(60L, lastDelay());
+    }
+
+    @Test
+    public void signingInAfterASignedOutSessionPollsEventsAtOnceNotAMinuteLater() {
+        AsynchMessageManager amm = pollingManager(null);
+        amm.poll();
+        assertEquals(60L, lastDelay());
+        // a sign-in connects again: polling is stopped and started (ClientServerManager.connect)
+        signedInAs = OWNER;
+        amm.stopPolling();
+        amm.startPolling();
+        assertEquals(3L, lastDelay(), "the signed-in session's first poll is not a minute away");
+        v2.pages.add(new EventPage(List.of(), "head", false));
+        amm.poll();
+        assertEquals(3L, lastDelay());
     }
 
     @Test

@@ -58,11 +58,18 @@ import edu.uchc.connjur.wb.ExecutionTrace;
  * ({@link V2EventSession}; docs/api-v2-run-control-design.md §4.1 point 4). A session that is not signed in has no
  * token, so it reads neither v0 {@code /events} nor {@code /users/me}: it polls the current announcement alone
  * ({@link AnnouncementPoll}), and that poll is its heartbeat, its failures counting toward a reconnect as the v0
- * poll's do (docs/api-v2-anonymous-access-design.md §4.2).
+ * poll's do (docs/api-v2-anonymous-access-design.md §4.2). It polls every {@value #SIGNED_OUT_POLL_SECONDS} s, not
+ * every {@value #BASE_POLL_SECONDS} s: a classroom of signed-out desktops shares one address, and its heartbeats must
+ * not use up that address's anonymous share (docs/api-v2-anonymous-limits-design.md D20-12, amended 2026-12-04).
+ * After a failed poll, after (re)starting, and once signed in, the next poll is {@value #BASE_POLL_SECONDS} s away.
  */
 public class AsynchMessageManager implements AsyncMessageManagerInterface {
-    private static final long BASE_POLL_SECONDS = 3;
-    private static final long ATTEMPT_POLL_SECONDS = 3;
+    /** A signed-in session's poll of its events (v0 and v2), and the first poll after polling (re)starts. */
+    static final long BASE_POLL_SECONDS = 3;
+    /** The next poll after a failed one (three in a row reconnect), signed in or not. */
+    static final long ATTEMPT_POLL_SECONDS = 3;
+    /** The heartbeat of a session that is not signed in: its announcement poll (D20-12, amended 2026-12-04). */
+    static final long SIGNED_OUT_POLL_SECONDS = 60;
 	private static Logger lg = LogManager.getLogger(AsynchMessageManager.class);
 
 	private EventListenerList listenerList = new EventListenerList();
@@ -106,6 +113,8 @@ public synchronized void startPolling() {
 			executorService = VCellExecutorService.get();
 			DataAccessException.addListener(this);
 		}
+		// soon, whatever the last session polled at: a sign-in must not wait out a signed-out session's 60 s
+		pollTime = BASE_POLL_SECONDS;
 		schedule(pollTime);
 	}
 }
@@ -150,6 +159,7 @@ void poll( )  {
 	    synchronized (this) {
 	    	if (!bPoll.get()) return; // stopped since this poll began
 	    	if (!clientServerManager.isStatusConnected()) {
+	    		pollTime = ATTEMPT_POLL_SECONDS;   // checking on the reconnect: not at a signed-out heartbeat's pace
 	    		clientServerManager.attemptReconnect( );
 	    		return;
 	    	}
@@ -165,6 +175,7 @@ void poll( )  {
 				}
 				MessageEvent announcement = announcements.poll(source.v2Client());
 				queuedEvents = announcement == null ? null : new MessageEvent[] { announcement };
+				pollTime = SIGNED_OUT_POLL_SECONDS;   // read: the next heartbeat in a minute (a failure retries sooner)
 			} else if ((v2Session = v2EventSource()) != null) {
 				announcements.reset();
 				queuedEvents = clientServerManager.getMessageEvents();
