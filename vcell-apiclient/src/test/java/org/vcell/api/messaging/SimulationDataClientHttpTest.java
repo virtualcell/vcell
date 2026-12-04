@@ -312,6 +312,59 @@ public class SimulationDataClientHttpTest {
         assertEquals(3, new java.util.HashSet<>(connections).size(), "a connection per call: " + connections);
     }
 
+    /**
+     * D-20 (#2436) through the desktop's session client ({@code VCellApiClient}, {@code SharedHttpClientApiClient} over
+     * {@code CustomApiClientCode}'s builder): a {@code 429} is asked again once after its {@code Retry-After}, on the
+     * kept connection, and a second {@code 429} reaches the facade as the desktop's "server is busy".
+     */
+    @Test
+    public void a429IsAskedAgainOnceAfterRetryAfterOnTheSharedClient() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger refusals = new java.util.concurrent.atomic.AtomicInteger();
+        List<Long> at = new CopyOnWriteArrayList<>();
+        server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        server.createContext("/", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            at.add(System.nanoTime());
+            connections.add(exchange.getRemoteAddress().getPort());
+            byte[] out;
+            if (refusals.getAndDecrement() > 0) {
+                out = ("{\"type\":\"/api/problems/too-many-requests\",\"title\":\"Too many requests\",\"status\":429,"
+                        + "\"detail\":\"slow down\",\"reason\":\"rate\"}").getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/problem+json");
+                exchange.getResponseHeaders().add("Retry-After", "1");
+                exchange.sendResponseHeaders(429, out.length);
+            } else {
+                out = INFO_JSON.getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, out.length);
+            }
+            try (OutputStream o = exchange.getResponseBody()) {
+                o.write(out);
+            }
+            exchange.close();
+        });
+        server.start();
+        VCellApiClient apiClient = new VCellApiClient("localhost", server.getAddress().getPort(), "/api/v0", true, true, true);
+        apiClient.createDefaultQuarkusClient(true);
+        SimulationDataClient c = SimulationDataClient.over(apiClient::getApiClient, true);
+
+        refusals.set(1);
+        assertEquals(List.of(0.0, 0.5), c.getDatasetInfo("123", 2, null).body().times());
+        assertEquals(2, at.size(), "the 429, then once more");
+        assertTrue(at.get(1) - at.get(0) >= 900_000_000L, "after its Retry-After: " + (at.get(1) - at.get(0)) / 1_000_000 + " ms");
+        assertEquals(1, new java.util.HashSet<>(connections).size(), "on the kept connection: " + connections);
+
+        // still refused after the one retry: the facade's "server is busy", not RPC
+        at.clear();
+        refusals.set(2);
+        SimulationDataV2FacadeTest.FakeRpc rpc = new SimulationDataV2FacadeTest.FakeRpc();
+        SimulationDataV2Facade f = new SimulationDataV2Facade(rpc, c, () -> true, () -> true, System::currentTimeMillis);
+        DataAccessException e = assertThrows(DataAccessException.class, () -> f.getDataSetTimes(SimulationDataV2FacadeTest.ID));
+        assertEquals(org.vcell.api.mapping.problem.ProblemMapper.SERVER_BUSY, e.getMessage());
+        assertEquals(2, at.size(), "asked once more, not again");
+        assertEquals(List.of(), rpc.calls);
+    }
+
     @Test
     public void aBodyThatIsNotGzipIsClosed() throws Exception {
         boolean[] closed = {false};

@@ -950,6 +950,47 @@ public class SimulationDataV2FacadeTest {
         }
     }
 
+    /**
+     * D-20 (#2436): a {@code 429} that outlasted the client's one retry ({@code RetryAfterHttpClient}) is the desktop's
+     * "server is busy" ({@link org.vcell.api.mapping.problem.ProblemMapper#SERVER_BUSY}), as {@code ExceptionHandler}
+     * reports a v1 {@code 429}: from every data endpoint, with a {@code too-many-requests} problem or none (a proxy's),
+     * and never sent to RPC.
+     */
+    @Test
+    public void aTooManyRequestsIsTheServerIsBusyWithNoRpc() throws Exception {
+        String limited = "{\"type\":\"/api/problems/too-many-requests\",\"title\":\"Too many requests\",\"status\":429,"
+                + "\"detail\":\"Too many requests from your address without signing in.\",\"reason\":\"rate\"}";
+        for (ApiException failure : List.of(new ApiException(429, "HTTP 429", null, limited),
+                new ApiException(429, "HTTP 429", null, "<html>429 Too Many Requests</html>"))) {
+            for (String call : List.of("info", "field", "query", "mesh", "particles")) {
+                FakeRpc r = new FakeRpc();
+                FakeV2 c = new FakeV2();
+                switch (call) {
+                    case "info" -> c.info = req -> Reply.fail(failure);
+                    case "field" -> c.fieldValues = req -> Reply.fail(failure);
+                    case "query" -> c.query = q -> Reply.fail(failure);
+                    case "mesh" -> c.mesh = req -> Reply.fail(failure);
+                    default -> c.particles = req -> Reply.fail(failure);
+                }
+                SimulationDataV2Facade f = new SimulationDataV2Facade(r, c, () -> true, () -> true, now::get);
+                OutputContext oc = new OutputContext(new AnnotatedFunction[]{outputFunction("mine", "C")});
+                String what = call + " " + failure.getResponseBody();
+                DataAccessException e = assertThrows(DataAccessException.class, () -> {
+                    switch (call) {
+                        case "info", "field" -> f.getSimDataBlock(null, ID, "C", 0.5);
+                        case "query" -> f.getSimDataBlock(oc, ID, "mine", 0.5);
+                        case "mesh" -> f.getMesh(ID);
+                        default -> f.getParticleDataBlock(ID, 0.5);
+                    }
+                }, what);
+                assertEquals(org.vcell.api.mapping.problem.ProblemMapper.SERVER_BUSY, e.getMessage(), what);
+                assertFalse(e instanceof ObjectNotFoundException, what);
+                assertSame(failure, e.getCause(), what);
+                assertEquals(List.of(), r.calls, what + ": no RPC");
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ Arrow missing
 
     @Test

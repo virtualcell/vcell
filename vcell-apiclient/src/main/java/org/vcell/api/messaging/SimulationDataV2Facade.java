@@ -903,13 +903,19 @@ public final class SimulationDataV2Facade {
      * A v2 failure as the exceptions the viewers handle: {@code 404} an {@link ObjectNotFoundException}
      * ({@code not-found}) or a {@link DataAccessException} ({@code no-results}), both final; everything else (a
      * {@code 400}, {@code 401}, {@code 403}, {@code 5xx}, {@code 503}, no answer) a {@link DataAccessException} with
-     * the problem's text. Nothing is repeated, over v2 or RPC.
+     * the problem's text. A {@code 429} ({@code too-many-requests}, or any {@code 429}: the client already waited its
+     * {@code Retry-After} and asked once more, {@code RetryAfterHttpClient}) is {@link ProblemMapper#toDomainException}'s
+     * {@link ProblemMapper#SERVER_BUSY}, as the v1 calls report it ({@code ExceptionHandler}; plan D-20). Nothing is
+     * repeated, over v2 or RPC.
      */
     static DataAccessException failure(String what, ApiException e) {
         Problem problem = SimulationControllerV2Facade.problemOf(e);
+        Exception domain = problem == null ? null : ProblemMapper.toDomainException(problem);
+        if (e.getCode() == 429 || (domain != null && ProblemMapper.SERVER_BUSY.equals(domain.getMessage()))) {
+            return new DataAccessException(ProblemMapper.SERVER_BUSY, e);
+        }
         String text = SimulationControllerV2Facade.problemText(e, problem);
         if (problem != null) {
-            Exception domain = ProblemMapper.toDomainException(problem);
             if (domain instanceof ObjectNotFoundException) {
                 return new ObjectNotFoundException(what + ": " + text, e);
             }

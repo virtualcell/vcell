@@ -22,6 +22,8 @@ public class SharedHttpClientApiClientTest {
         SharedHttpClientApiClient c = new SharedHttpClientApiClient();
         c.setHttpClientBuilder(CustomApiClientCode.createHttpClientBuilder(false));
         assertSame(c.getHttpClient(), c.getHttpClient());
+        // built through VCell's builder: the one HttpClient is the 429 retrying one (D-20, RetryAfterHttpClient)
+        assertInstanceOf(RetryAfterHttpClient.class, c.getHttpClient());
         var first = c.getHttpClient();
         c.setConnectTimeout(Duration.ofSeconds(5));
         assertNotSame(first, c.getHttpClient(), "a new connect timeout is a new client");
@@ -39,5 +41,6 @@ public class SharedHttpClientApiClientTest {
                 new BearerAccessToken("t", 3600, null), new RefreshToken("r"), false);
         assertInstanceOf(SharedHttpClientApiClient.class, signedIn);
         assertSame(signedIn.getHttpClient(), signedIn.getHttpClient());
+        assertInstanceOf(RetryAfterHttpClient.class, signedIn.getHttpClient());
     }
 }
