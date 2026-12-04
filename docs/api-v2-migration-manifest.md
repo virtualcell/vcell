@@ -95,7 +95,9 @@ Status:
   spec or the resource code.
 - `partial`: v2 covers part of it; the cell says what is missing.
 - `not yet`: no v2 operation. "none found" under "Where planned" means no plan or design document names it; that is a
-  gap in the plan, not a decision.
+  gap in the plan, not a decision. _(2026-12-04:)_ those gaps now belong to **Phase 6b — v1 parity** of the migration
+  plan ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md), PROPOSED), which groups them by area
+  and makes this table its exit gate.
 - `drop`: no v2 planned. A decision is cited where there is one; **PROPOSED** means no decision exists and the
   lead architect has not ruled.
 

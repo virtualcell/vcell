@@ -664,11 +664,45 @@ _Decided 2026-12-02 (D-25):_ there is no RPC fallback to remove here; the deskto
 Phase 6 is the desktop's RPC paths for features whose v2 group ships last, which are their only path until then.
 Lockstep with the server version is what makes the switch without a fallback safe ([`RELEASING.md`](RELEASING.md)).
 
+### Phase 6b — v1 parity (PROPOSED — needs agreement)
+
+_Added 2026-12-04 at the lead architect's request._ Phases 2–6 replace **v0/RPC**: §4's groups are built
+around RPC methods. Nothing in them schedules the areas that exist only in **`/api/v1`**, although style §6.2
+says v2 replaces v1 completely ("each v1 endpoint gets a v2 equivalent when its area is worked on; v1 is retired by
+telemetry"). The coverage table in the manifest
+([`api-v2-migration-manifest.md`](api-v2-migration-manifest.md), "v1 → v2 coverage") measured the gap on
+2026-12-04 (master `68fa504b04`): of 60 v1 operations, 2 replaced, 3 partial, 51 not yet, 4 drop (1 decided, 3
+PROPOSED). This phase closes it.
+
+**Scope:** every v1 operation the table lists as `not yet` or `partial`, by area. Each area gets its own design
+(agreed before any endpoint is built, per the ground rule above), following the style guide, `AccessPolicy` and
+the shared-database rule. Candidate order, by callers and risk (to be agreed):
+
+| # | Area (v1 operations) | Main callers | Notes |
+|---|---|---|---|
+| 1 | Documents: BioModel/MathModel save, load, delete, summaries, VCML; geometry and image CRUD; `vcInfoContainer` | desktop, webapp-ng, pyvcell | the largest and most used; style §10.4 already plans geometry/image access; save is the riskiest write path (shared database, `vc_image` rows #2212) |
+| 2 | Users and accounts: `/users/me`, identity mapping (`mapUser`, `mapNewUser`, `unmapUser`), recovery email, magic link | desktop, webapp-ng | style §10.7 plans `GET /api/v2/users/me`; the magic link's emailed URL must move before its v1 route can retire; settles D-18's legacy-token question |
+| 3 | Field data writes: upload, analyze, create from simulation, copy, delete, list | desktop | reads are already v2 (FM step 10); writes touch storage and the database |
+| 4 | Exports: N5 export, export status by id | desktop, pyvcell | already §4's Export / Bulk results groups (Phase 3); listed here so the v1 routes have an owner |
+| 5 | Parameter estimation (`optimization`, 4) | desktop | runs through vcell-rest, messaging and the solver image; design with the messaging plan ([`MESSAGING.md`](MESSAGING.md)) |
+| 6 | Publications (6) and `publishBioModels` | webapp-ng, curators | Phase 4 (curation) said "its v2 successor later" |
+| 7 | Admin usage, solver input (`getFVSolverInput…`) | admin tools; none found | solver input is a drop candidate if telemetry shows no caller |
+
+**Exit (gate for retiring v1):** every row of the coverage table is `replaced` or `drop` (each `drop` decided),
+the v1-calling clients (desktop, webapp-ng, pyvcell, python-restclient, vcell-ai) are moved, and telemetry by client
+and version (style §6.3) shows no v1 calls from supported clients for an agreed period. Phases 7–8 then apply to
+v1 as they do to v0.
+
+**Not a prerequisite of the master-line prod release** (§5.1): that release needs v0/RPC replaced for the desktop
+(Phases 3–6), not v1 replaced; v1 keeps running beside v2 (style §6.2).
+
 ### Phase 7 — Deprecation
 
 Announce; add deprecation signals (e.g. `Deprecation`/`Sunset` headers on v0, a client warning
 for old versions); watch telemetry by method and client version. Agree thresholds (e.g. no RPC calls
-from supported versions for N weeks) before removing anything.
+from supported versions for N weeks) before removing anything. _(2026-12-04, PROPOSED with Phase 6b:)_ the same
+applies to `/api/v1` once Phase 6b's exit is met: `Deprecation`/`Sunset` on v1 operations that have a v2
+replacement, and removal only on telemetry.
 
 ### Phase 8 — Retirement of v0
 
