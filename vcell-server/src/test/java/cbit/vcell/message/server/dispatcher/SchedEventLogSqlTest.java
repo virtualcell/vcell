@@ -503,7 +503,10 @@ public class SchedEventLogSqlTest {
 			SimulationStateMachine sm = runningJob(db, session, simKey);
 			clock.addAndGet(5_000);
 			sm.onWorkerEvent(worker(WorkerEvent.JOB_PROGRESS, simKey, 0.1, 1.0, SimulationMessage.workerProgress(0.1)), db, session);
-			assertEquals(3, events(simKey).size(), syntax + ": coalesced, 5 s after the running event");
+			assertEquals(4, events(simKey).size(), syntax + ": the first progress after the running event is never coalesced (#2451)");
+			clock.addAndGet(5_000);
+			sm.onWorkerEvent(worker(WorkerEvent.JOB_PROGRESS, simKey, 0.15, 1.5, SimulationMessage.workerProgress(0.15)), db, session);
+			assertEquals(4, events(simKey).size(), syntax + ": coalesced, 5 s after the last progress event");
 
 			// sched restarts: a new database layer and a new state machine; 5 s later, the next progress
 			SchedDB restarted = schedDB(true);
@@ -511,8 +514,8 @@ public class SchedEventLogSqlTest {
 			clock.addAndGet(5_000);
 			sm2.onWorkerEvent(worker(WorkerEvent.JOB_PROGRESS, simKey, 0.2, 2.0, SimulationMessage.workerProgress(0.2)), restarted, session);
 			List<StoredEvent> events = events(simKey);
-			assertEquals(4, events.size(), syntax + ": the restarted process has no entry, so the progress gets an event");
-			assertEquals(0.2, events.get(3).job.progress(), syntax.toString());
+			assertEquals(5, events.size(), syntax + ": the restarted process has no entry, so the progress gets an event");
+			assertEquals(0.2, events.get(4).job.progress(), syntax.toString());
 		}
 
 		private void aLongMessageIsCutInTheEventNotInTheRow() throws Exception {
