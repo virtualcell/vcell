@@ -235,6 +235,30 @@ public class ArrowStreamResponseTest {
         assertCounting(readAll(new ByteArrayInputStream(plain.body())), 200000);
     }
 
+    /**
+     * FM §7.4: gzip compresses a large stream in large chunks. Vert.x deflates each chunk RESTEasy Reactive hands it,
+     * ending it with a sync flush; at the default 8191-byte output buffer a repetitive stream compressed about 250:1
+     * whatever the level (a 10^7-value field: 323 KB, gzip -6 of the whole: 123 KB), at
+     * {@code quarkus.resteasy-reactive.output-buffer-size} 1 MiB about 680:1.
+     */
+    @Test
+    public void aRepetitiveStreamGzipsInLargeChunks() throws Exception {
+        int values = 4_000_000;
+        long start = System.nanoTime();
+        HttpResponse<byte[]> zipped = http.send(request("values=" + values + "&constant=true", ARROW)
+                .header("Accept-Encoding", "gzip").build(), HttpResponse.BodyHandlers.ofByteArray());
+        long millis = (System.nanoTime() - start) / 1_000_000;
+        assertEquals(200, zipped.statusCode());
+        assertEquals("gzip", zipped.headers().firstValue("Content-Encoding").orElse(null));
+        byte[] arrow = new GZIPInputStream(new ByteArrayInputStream(zipped.body())).readAllBytes();
+        double ratio = (double) arrow.length / zipped.body().length;
+        System.out.printf(java.util.Locale.ROOT, "repetitive stream: %,d B as %,d B gzipped (%.0f:1) in %d ms%n",
+                arrow.length, zipped.body().length, ratio, millis);
+        assertTrue(ratio > 500, "gzipped " + arrow.length + " bytes to " + zipped.body().length + " (" + Math.round(ratio)
+                + ":1): compressed in small chunks?");
+        assertEquals(values, readAll(new ByteArrayInputStream(arrow)).stream().mapToInt(b -> b.length).sum());
+    }
+
     @Test
     public void theJsonFormOverItsCapIsTooLargeNamingArrow() {
         given().accept("application/json").queryParam("values", 100_001).get(spike.getPath())
