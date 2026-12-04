@@ -121,7 +121,9 @@ class SimulationsApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
-            '500': "Problem"
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -199,7 +201,9 @@ class SimulationsApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
-            '500': "Problem"
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -277,7 +281,9 @@ class SimulationsApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
-            '500': "Problem"
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -709,7 +715,9 @@ class SimulationsApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
-            '500': "Problem"
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -783,7 +791,9 @@ class SimulationsApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
-            '500': "Problem"
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -857,7 +867,9 @@ class SimulationsApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
-            '500': "Problem"
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -990,7 +1002,9 @@ class SimulationsApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
-            '500': "Problem"
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -1064,7 +1078,9 @@ class SimulationsApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
-            '500': "Problem"
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -1138,7 +1154,9 @@ class SimulationsApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
-            '500': "Problem"
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -1271,7 +1289,9 @@ class SimulationsApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
-            '500': "Problem"
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -1345,7 +1365,9 @@ class SimulationsApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
-            '500': "Problem"
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -1419,7 +1441,9 @@ class SimulationsApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
-            '500': "Problem"
+            '429': "Problem",
+            '500': "Problem",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(

@@ -639,6 +639,13 @@ writes at most one line per (user, client name, client version, status) per wind
 (the polls it stands for), `event.start` and `event.end`, the longest poll as `event.duration` and the
 total bytes; the window is `vcell.api.v0.events.logWindowSeconds` (default 300, 0 turns it off).
 
+**Anonymous callers** (no token, or a login with no linked VCell account): their `http request` lines also carry
+`client.ip` (the `X-Real-IP` the ingress sets) and `url.path` (the **raw path**, capped at 200 characters). The raw
+path is a **deviation** from "route template, never the raw path", limited to anonymous lines, so that crawls can be
+seen per address (§8.5; [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) D20-11). A request
+the anonymous limiter refuses writes **no** request line: the limiter logs its refusals itself, at most one line per
+(address, reason) per 5 minutes (`event.action: anonymous-limit`, `event.reason`, `event.count`).
+
 | Field | HTTP request | Legacy RPC call |
 |---|---|---|
 | `event.action` | `http-request` | `rpc-call` |
@@ -722,6 +729,8 @@ observable**.
   cost (a kymograph costs more than a status read), and **concurrency limits** on heavy work.
 - Over the limit: `429 Too Many Requests` with `Retry-After`. Limits are published in
   `RateLimit-Policy` / `RateLimit` response headers so a well-behaved client can pace itself.
+  _For now (D20-8):_ the headers are not sent; the anonymous limits are published in the API description (the
+  `429` response text of each operation that admits anonymous callers). They can be added later as an additive change.
 - Coarse per-IP limits at the ingress; per-identity and cost limits in the application.
 - Anonymous access has the strictest tier.
 - Every collection is paginated with a bounded page size, and every data read has size caps
@@ -812,7 +821,8 @@ each cause maps to its own problem type and status.
   `validation-failed` (400), `not-authenticated` (401), `account-not-linked` (403), `forbidden` (403),
   `not-found` (404), `no-results` (404), `simulation-running` (409), `too-many-jobs` (409), `wrong-site` (409),
   `document-published` (409), `curation-transition` (409), `cursor-expired` (410), `precondition-failed` (412),
-  `request-too-large` (413), `too-large` (413), `client-too-old` (426), `internal-error` (500), `service-unavailable` (503).
+  `request-too-large` (413), `too-large` (413), `client-too-old` (426), `too-many-requests` (429),
+  `internal-error` (500), `service-unavailable` (503).
   The four Phase 5 types are defined in
   [`api-v2-run-control-design.md`](api-v2-run-control-design.md) §2.3 and
   [`sched-run-request-proposal.md`](sched-run-request-proposal.md) §3.2 (`wrong-site`); `no-results` (a
@@ -822,7 +832,11 @@ each cause maps to its own problem type and status.
   (a stale `If-Match`) in [`api-v2-database-families-design.md`](api-v2-database-families-design.md) §2.4; `too-large`
   in [`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md) §2.6; `client-too-old` in the migration
   plan's D-16 (decision C; added with `GET /api/v2/version`, documented on every other `/api/v2` operation by an
-  OpenAPI build filter, `ClientTooOldResponsesFilter`). Clients map a slug they do not know to `unknown` and fall back on the status.
+  OpenAPI build filter, `ClientTooOldResponsesFilter`); `too-many-requests` in
+  [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) §3.5 (the hosted viewer's HV-17; an
+  anonymous caller over its per-address share, with `Retry-After` and the extension member `reason`: `rate`,
+  `hourly` or `concurrency`; documented, with the `503` of the server's anonymous capacity, on every operation that
+  admits anonymous callers by an OpenAPI build filter, `AnonymousLimitResponsesFilter`). Clients map a slug they do not know to `unknown` and fall back on the status.
 - **Two `413` types, one rule:** `request-too-large` means the **request body** is too large (the framework's
   `quarkus.http.limits.max-body-size`, or an endpoint's own body limit); `too-large` means the **response or the
   computation** would be too large (the JSON form of a bulk array over its cap, whose detail names the Arrow media type;

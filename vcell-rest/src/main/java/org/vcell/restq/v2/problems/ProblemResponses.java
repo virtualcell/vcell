@@ -56,6 +56,25 @@ public class ProblemResponses {
     }
 
     /**
+     * A {@code 429 too-many-requests} with its {@code reason} member and {@code Retry-After}, for the anonymous limiter
+     * (docs/api-v2-anonymous-limits-design.md §3.5). Not logged here: the limiter logs its refusals per window (§5.2).
+     */
+    public Response tooManyRequests(String detail, String reason, int retryAfterSeconds) {
+        return withRetryAfter(build(ProblemMapper.tooManyRequests(detail, reason, path(), requestId(routingContext))),
+                retryAfterSeconds);
+    }
+
+    /**
+     * A {@code 503 service-unavailable} with {@code Retry-After} for a capacity that is full by design (the pod's share
+     * for anonymous callers, docs/api-v2-anonymous-limits-design.md §3.5, D20-7): not a fault, so not logged at
+     * {@code ERROR} as other {@code 5xx} are; the limiter logs it per window (§5.2).
+     */
+    public Response capacityFull(String detail, int retryAfterSeconds) {
+        return withRetryAfter(build(ProblemMapper.problem(ProblemType.SERVICE_UNAVAILABLE, detail, path(),
+                requestId(routingContext), null)), retryAfterSeconds);
+    }
+
+    /**
      * The response for an exception no endpoint handled. A framework exception keeps its status (an
      * unreadable body is 400, a wrong media type 415); a domain exception gets its problem type from
      * vcell-api-mapping. No exception message is put on the wire (§9.1); it goes to the log.

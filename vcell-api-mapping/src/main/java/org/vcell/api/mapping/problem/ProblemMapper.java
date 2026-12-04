@@ -31,11 +31,24 @@ public final class ProblemMapper {
      */
     public static Problem problem(ProblemType type, String detail, String instance, String requestId,
                                   List<FieldError> errors, String cursor) {
+        return problem(type, detail, instance, requestId, errors, cursor, null);
+    }
+
+    /**
+     * A {@code too-many-requests} problem (docs/api-v2-anonymous-limits-design.md §3.5) with its {@code reason}
+     * extension member: {@link Problem#REASON_RATE}, {@link Problem#REASON_HOURLY} or {@link Problem#REASON_CONCURRENCY}.
+     */
+    public static Problem tooManyRequests(String detail, String reason, String instance, String requestId) {
+        return problem(ProblemType.TOO_MANY_REQUESTS, detail, instance, requestId, null, null, reason);
+    }
+
+    private static Problem problem(ProblemType type, String detail, String instance, String requestId,
+                                   List<FieldError> errors, String cursor, String reason) {
         if (type == ProblemType.UNKNOWN) {
             throw new IllegalArgumentException("the server never sends " + ProblemType.UNKNOWN);
         }
         return new Problem(type.type(), type.title(), type.status(), detail, instance, requestId,
-                errors == null || errors.isEmpty() ? null : List.copyOf(errors), cursor);
+                errors == null || errors.isEmpty() ? null : List.copyOf(errors), cursor, reason);
     }
 
     /**
@@ -51,6 +64,7 @@ public final class ProblemMapper {
             case 404 -> ProblemType.NOT_FOUND;
             case 412 -> ProblemType.PRECONDITION_FAILED;
             case 413 -> ProblemType.REQUEST_TOO_LARGE;
+            case 429 -> ProblemType.TOO_MANY_REQUESTS;
             case 503 -> ProblemType.SERVICE_UNAVAILABLE;
             default -> status >= 500 ? ProblemType.INTERNAL_ERROR : null;
         };
@@ -99,21 +113,24 @@ public final class ProblemMapper {
      * served in that form, and the detail says what to ask for instead (docs/api-v2-field-values-mesh-design.md §2.6).
      * A desktop too old for this site ({@code client-too-old}) is a {@link DataAccessException} for the call that got
      * it; the desktop also notices the {@code 426} itself and asks the user to update (migration plan D-16).
+     * Too many requests ({@code too-many-requests}, or any {@code 429}) is a {@link DataAccessException} saying
+     * {@link #SERVER_BUSY}: the client has already waited {@code Retry-After} and retried once
+     * (RetryAfterHttpClient), so the user is told the server is busy (docs/api-v2-anonymous-limits-design.md §3.5).
      */
     public static Exception toDomainException(Problem problem) {
-        if (problem != null && problem.status() == 429) {
+        ProblemType type = problem == null ? ProblemType.UNKNOWN : ProblemType.fromType(problem.type());
+        if (type == ProblemType.TOO_MANY_REQUESTS || (problem != null && problem.status() == 429)) {
             // still too many requests after the one retry the client makes (RetryAfterHttpClient)
             return new DataAccessException(SERVER_BUSY);
         }
-        ProblemType type = problem == null ? ProblemType.UNKNOWN : ProblemType.fromType(problem.type());
         String message = message(problem);
         return switch (type) {
             case NOT_FOUND -> new ObjectNotFoundException(message);
             case NOT_AUTHENTICATED, ACCOUNT_NOT_LINKED, FORBIDDEN -> new PermissionException(message);
             case BAD_REQUEST, VALIDATION_FAILED, REQUEST_TOO_LARGE -> new IllegalArgumentException(message);
             case NO_RESULTS, TOO_LARGE, SIMULATION_RUNNING, TOO_MANY_JOBS, WRONG_SITE, DOCUMENT_PUBLISHED,
-                 CURATION_TRANSITION, CURSOR_EXPIRED, PRECONDITION_FAILED, CLIENT_TOO_OLD, INTERNAL_ERROR, SERVICE_UNAVAILABLE,
-                 UNKNOWN ->
+                 CURATION_TRANSITION, CURSOR_EXPIRED, PRECONDITION_FAILED, CLIENT_TOO_OLD, TOO_MANY_REQUESTS, INTERNAL_ERROR,
+                 SERVICE_UNAVAILABLE, UNKNOWN ->
                     new DataAccessException(message);
         };
     }
