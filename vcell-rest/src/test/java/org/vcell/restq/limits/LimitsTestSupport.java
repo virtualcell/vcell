@@ -99,6 +99,22 @@ final class LimitsTestSupport {
         return counter(metrics, AnonymousLimits.LIMITED_METRIC, new Tag("reason", reason), new Tag("mode", mode));
     }
 
+    /**
+     * The test's own client threads, one per concurrent request, however few cores the machine has. Not
+     * {@code ForkJoinPool.commonPool()} (the default of {@code CompletableFuture.supplyAsync}): its parallelism is the core
+     * count less one, 3 on a 4-core CI runner, so a fourth blocking request would wait in its queue instead of being sent
+     * (CI run 47269574663), and would then be sent during a later test.
+     */
+    static final java.util.concurrent.ExecutorService CLIENTS = java.util.concurrent.Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "limits-test-client");
+        t.setDaemon(true);
+        return t;
+    });
+
+    static <T> java.util.concurrent.CompletableFuture<T> async(java.util.function.Supplier<T> request) {
+        return java.util.concurrent.CompletableFuture.supplyAsync(request, CLIENTS);
+    }
+
     private LimitsTestSupport() {
     }
 }

@@ -220,7 +220,7 @@ public class AnonymousLimitFilterTest {
     private static List<CompletableFuture<Integer>> hold(List<String> addresses) throws InterruptedException {
         List<CompletableFuture<Integer>> held = new ArrayList<>();
         for (String address : addresses) {
-            held.add(CompletableFuture.supplyAsync(() -> from(address).get(HOLD).statusCode()));
+            held.add(LimitsTestSupport.async(() -> from(address).get(HOLD).statusCode()));
         }
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
         while (LimiterTestResource.holding.get() < addresses.size() && System.nanoTime() < deadline) {
@@ -304,11 +304,15 @@ public class AnonymousLimitFilterTest {
     @Test
     public void headOnAHeavyRouteCostsAsMuchAsGet() {
         // JAX-RS runs the @GET method in full for HEAD (review of #2436, item 1)
+        // measured on the address's own bucket, not a pod-wide counter that other requests may move: HEAD takes the
+        // whole burst (10) once, and is not charged a second time for the GET it runs
         String a = newAddress();
-        long before = LimitsTestSupport.counter(metrics, AnonymousLimits.TOKENS_METRIC, new Tag("area", "v1"));
         from(a).head("/api/v1/vcInfoContainer").then().statusCode(200);
-        long after = LimitsTestSupport.counter(metrics, AnonymousLimits.TOKENS_METRIC, new Tag("area", "v1"));
-        assertEquals(RouteWeights.HEAVY, after - before);
+        assertEquals(BURST - RouteWeights.HEAVY, limits.limiter().burstBalance(ClientAddress.of(a, null).key()), 0.01);
+        // the control: GET on the same route costs the same
+        String b = newAddress();
+        from(b).get("/api/v1/vcInfoContainer").then().statusCode(200);
+        assertEquals(BURST - RouteWeights.HEAVY, limits.limiter().burstBalance(ClientAddress.of(b, null).key()), 0.01);
     }
 
     @Test
@@ -320,7 +324,7 @@ public class AnonymousLimitFilterTest {
                 .httpClient(HttpClientConfig.httpClientConfig().setParam("http.socket.timeout", 300));
         List<CompletableFuture<Boolean>> aborted = new ArrayList<>();
         for (int i = 0; i < PER_CLIENT; i++) {
-            aborted.add(CompletableFuture.supplyAsync(() -> {
+            aborted.add(LimitsTestSupport.async(() -> {
                 try {
                     from(a).config(impatient).get(HOLD);
                     return false;
@@ -419,7 +423,7 @@ public class AnonymousLimitFilterTest {
                 Thread.currentThread().interrupt();
             }
             LimiterTestResource.release();
-        });
+        }, LimitsTestSupport.CLIENTS);
         long start = System.nanoTime();
         assertNotNull(generatedClient(a).getCapabilities());
         long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);

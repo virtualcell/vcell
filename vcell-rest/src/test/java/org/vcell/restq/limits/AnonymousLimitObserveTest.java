@@ -62,7 +62,7 @@ public class AnonymousLimitObserveTest {
         List<CompletableFuture<Integer>> held = new ArrayList<>();
         String b = newAddress();
         for (int i = 0; i < POD + 2; i++) {
-            held.add(CompletableFuture.supplyAsync(() -> from(b).get(HOLD).statusCode()));
+            held.add(LimitsTestSupport.async(() -> from(b).get(HOLD).statusCode()));
         }
         try {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
