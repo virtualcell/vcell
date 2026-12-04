@@ -234,8 +234,9 @@ public class SimulationDataV2FacadeTest {
 
     /** The v2 client: each request recorded as text, answered by the function for its endpoint. */
     static final class FakeV2 implements SimulationDataClient {
-        final List<String> requests = new ArrayList<>();
-        final List<FieldValuesQuery> queries = new ArrayList<>();
+        // the mesh's element tables are asked for on other threads
+        final List<String> requests = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final List<FieldValuesQuery> queries = new java.util.concurrent.CopyOnWriteArrayList<>();
         Function<String, Reply> info = req -> Reply.ok(info(ResultsFormat.FINITE_VOLUME, TIMES, MeshKind.CARTESIAN), INFO_TAG);
         Function<String, Reply> mesh = req -> Reply.fail(new ApiException(0, "no mesh answer set"));
         Function<String, Reply> volume = req -> Reply.fail(new ApiException(0, "no volume answer set"));
@@ -430,13 +431,72 @@ public class SimulationDataV2FacadeTest {
         SimulationDataV2Facade f = facade();
         CartesianMesh mesh = f.getMesh(ID);
         assertEquals(CartesianMeshFactory.describe(expected), CartesianMeshFactory.describe(mesh));
-        assertEquals(List.of("info 123/2", "mesh 123/2/0", "volume-elements 123/2/0",
-                "membrane-elements 123/2/0 columns=" + String.join(",", MeshMapper.MEMBRANE_COLUMNS)), v2.requests);
+        // the three after the description, in any order (they are sent together)
+        assertEquals("info 123/2", v2.requests.get(0));
+        assertEquals(java.util.Set.of("mesh 123/2/0", "volume-elements 123/2/0",
+                "membrane-elements 123/2/0 columns=" + String.join(",", MeshMapper.MEMBRANE_COLUMNS)),
+                java.util.Set.copyOf(v2.requests.subList(1, v2.requests.size())));
+        assertEquals(4, v2.requests.size());
         // a job change or a function edit opens a new context: one revalidation, no tables
         v2.requests.clear();
         v2.mesh = req -> Reply.notModified(MESH_TAG);
         assertSame(mesh, f.getMesh(ID));
         assertEquals(List.of("mesh 123/2/0 If-None-Match=" + MESH_TAG), v2.requests);
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    /**
+     * FM §7.4: a mesh is three requests, sent together, so its latency is one request's. Each fake answer waits until
+     * the others have been asked for; read one after another, the first would time out.
+     */
+    @Test
+    public void aMeshsThreeRequestsAreInFlightTogether() throws Exception {
+        CartesianMesh expected = mesh();
+        serveMesh(expected, "mv1");
+        java.util.concurrent.CountDownLatch all = new java.util.concurrent.CountDownLatch(3);
+        Function<String, Reply> mesh = v2.mesh;
+        Function<String, Reply> volume = v2.volume;
+        Function<String, Reply> membrane = v2.membrane;
+        v2.mesh = req -> together(all, mesh, req);
+        v2.volume = req -> together(all, volume, req);
+        v2.membrane = req -> together(all, membrane, req);
+        SimulationDataV2Facade f = facade();
+        assertEquals(CartesianMeshFactory.describe(expected), CartesianMeshFactory.describe(f.getMesh(ID)));
+
+        // revalidated and changed: the structure first (a 304 would need no table), then the two tables together
+        CartesianMesh changed = mesh();
+        serveMesh(changed, "mv2");
+        java.util.concurrent.CountDownLatch tables = new java.util.concurrent.CountDownLatch(2);
+        Function<String, Reply> volume2 = v2.volume;
+        Function<String, Reply> membrane2 = v2.membrane;
+        v2.volume = req -> together(tables, volume2, req);
+        v2.membrane = req -> together(tables, membrane2, req);
+        v2.requests.clear();
+        f.getMesh(ID);
+        assertEquals("mesh 123/2/0 If-None-Match=" + MESH_TAG, v2.requests.get(0));
+        assertEquals(3, v2.requests.size());
+        assertEquals(List.of(), rpc.calls);
+    }
+
+    private static Reply together(java.util.concurrent.CountDownLatch latch, Function<String, Reply> answer, String req) {
+        latch.countDown();
+        try {
+            if (!latch.await(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                return Reply.fail(new ApiException(0, req + ": the other requests were not sent while this one was"));
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Reply.fail(new ApiException(0, "interrupted"));
+        }
+        return answer.apply(req);
+    }
+
+    @Test
+    public void aFailedTableFailsTheMesh() throws Exception {
+        serveMesh(mesh(), "mv1");
+        v2.membrane = req -> Reply.fail(new ApiException(503, "busy"));
+        DataAccessException e = assertThrows(DataAccessException.class, () -> facade().getMesh(ID));
+        assertTrue(e.getMessage().startsWith("Reading the mesh of simulation 123 job 2 failed"), e.getMessage());
         assertEquals(List.of(), rpc.calls);
     }
 
@@ -695,9 +755,12 @@ public class SimulationDataV2FacadeTest {
         f.setMeshCacheBytesForTesting(weight - 1);
         f.getMesh(ID);
         f.getMesh(ID);
-        assertEquals(List.of("info 123/2", "mesh 123/2/0", "volume-elements 123/2/0", "membrane-elements 123/2/0 columns="
-                + String.join(",", MeshMapper.MEMBRANE_COLUMNS), "mesh 123/2/0", "volume-elements 123/2/0",
-                "membrane-elements 123/2/0 columns=" + String.join(",", MeshMapper.MEMBRANE_COLUMNS)), v2.requests,
+        // a mesh's three requests are sent together, so in any order
+        List<String> sorted = new ArrayList<>(v2.requests);
+        sorted.sort(null);
+        assertEquals(List.of("info 123/2", "membrane-elements 123/2/0 columns=" + String.join(",", MeshMapper.MEMBRANE_COLUMNS),
+                "membrane-elements 123/2/0 columns=" + String.join(",", MeshMapper.MEMBRANE_COLUMNS), "mesh 123/2/0",
+                "mesh 123/2/0", "volume-elements 123/2/0", "volume-elements 123/2/0"), sorted,
                 "not kept: read whole again, no If-None-Match");
         // control: at its weight it is kept
         v2.requests.clear();
@@ -874,7 +937,15 @@ public class SimulationDataV2FacadeTest {
                 }, what);
                 assertFalse(e instanceof ObjectNotFoundException, what);
                 assertEquals(List.of(), r.calls, what + ": no RPC");
-                assertEquals(call.equals("info") ? 1 : 2, c.requests.size(), what + ": one request, not retried " + c.requests);
+                if (call.equals("mesh")) {
+                    // the two element tables are asked for alongside the structure, and abandoned when it fails (so
+                    // each may or may not have been sent): nothing is sent twice
+                    assertEquals(c.requests.size(), new java.util.HashSet<>(c.requests).size(), what + ": not retried " + c.requests);
+                    assertEquals(List.of("info 123/2", "mesh 123/2/0"),
+                            c.requests.stream().filter(q -> q.startsWith("info") || q.startsWith("mesh")).toList(), what);
+                } else {
+                    assertEquals(call.equals("info") ? 1 : 2, c.requests.size(), what + ": one request, not retried " + c.requests);
+                }
             }
         }
     }

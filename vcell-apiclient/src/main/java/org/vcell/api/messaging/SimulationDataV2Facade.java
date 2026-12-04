@@ -453,51 +453,126 @@ public final class SimulationDataV2Facade {
         synchronized (meshes) {
             cached = meshes.get(key);
         }
-        SimulationDataClient.Answer<Mesh> structure;
+        // Without a cached mesh to revalidate, the element tables are asked for alongside the structure (their mesh id
+        // is the summary's); with one, after it, since a 304 needs neither. Either way the two tables go together.
+        Tables tables = cached == null && summary.kind() == MeshKind.CARTESIAN ? new Tables(key, summary.meshId()) : null;
         try {
-            structure = v2.getMesh(key.simulationId(), key.jobIndex(), summary.meshId(), cached == null ? null : cached.eTag());
-        } catch (ApiException e) {
-            if (isUnsupportedMesh(e)) {
-                // the server serves no such mesh (a finite volume mesh with contour elements or without regions, §2.6)
-                trace.done("RPC: unsupported-mesh");
-                return rpc.getMesh(id);
+            SimulationDataClient.Answer<Mesh> structure;
+            try {
+                structure = v2.getMesh(key.simulationId(), key.jobIndex(), summary.meshId(), cached == null ? null : cached.eTag());
+            } catch (ApiException e) {
+                if (isUnsupportedMesh(e)) {
+                    // the server serves no such mesh (a finite volume mesh with contour elements or without regions, §2.6)
+                    trace.done("RPC: unsupported-mesh");
+                    return rpc.getMesh(id);
+                }
+                throw failure("Reading the mesh of " + describe(key) + " failed", e);
             }
-            throw failure("Reading the mesh of " + describe(key) + " failed", e);
-        }
-        trace.request(structure.wireBytes());
-        if (structure.notModified()) {
-            if (cached == null) {
-                throw new DataAccessException("Reading the mesh of " + describe(key)
-                        + " failed: the server answered 304 to a request without If-None-Match");
+            trace.request(structure.wireBytes());
+            if (structure.notModified()) {
+                if (cached == null) {
+                    throw new DataAccessException("Reading the mesh of " + describe(key)
+                            + " failed: the server answered 304 to a request without If-None-Match");
+                }
+                trace.done("304, cached mesh");
+                return cached.mesh();
             }
-            trace.done("304, cached mesh");
-            return cached.mesh();
-        }
-        Mesh mesh = structure.body();
-        CartesianMesh rebuilt;
-        try {
-            if (mesh.kind() == MeshKind.CARTESIAN) {
-                requireArrow();
-                SimulationDataClient.Answer<MeshVolumeElements> volume = v2.getMeshVolumeElements(key.simulationId(),
-                        key.jobIndex(), mesh.meshId(), MeshMapper::volumeElementsFromArrow);
-                trace.request(volume.wireBytes());
-                SimulationDataClient.Answer<MeshMembraneElements> membrane = v2.getMeshMembraneElements(key.simulationId(),
-                        key.jobIndex(), mesh.meshId(), ALL_MEMBRANE_COLUMNS, MeshMapper::membraneElementsFromArrow);
-                trace.request(membrane.wireBytes());
-                rebuilt = MeshMapper.toCartesianMesh(mesh, volume.body(), membrane.body());
-            } else {
-                rebuilt = MeshMapper.toCartesianMesh(mesh, null, null);
+            Mesh mesh = structure.body();
+            CartesianMesh rebuilt;
+            try {
+                if (mesh.kind() == MeshKind.CARTESIAN) {
+                    requireArrow();
+                    if (tables == null || !tables.meshId.equals(mesh.meshId())) {
+                        if (tables != null) {
+                            tables.cancel();
+                        }
+                        tables = new Tables(key, mesh.meshId());
+                    }
+                    SimulationDataClient.Answer<MeshVolumeElements> volume = tables.volume();
+                    trace.request(volume.wireBytes());
+                    SimulationDataClient.Answer<MeshMembraneElements> membrane = tables.membrane();
+                    trace.request(membrane.wireBytes());
+                    rebuilt = MeshMapper.toCartesianMesh(mesh, volume.body(), membrane.body());
+                } else {
+                    rebuilt = MeshMapper.toCartesianMesh(mesh, null, null);
+                }
+            } catch (ApiException e) {
+                throw failure("Reading the mesh of " + describe(key) + " failed", e);
+            } catch (IllegalArgumentException e) {
+                // e.g. the mesh changed between the three reads (their meshVersions differ)
+                throw new DataAccessException("Reading the mesh of " + describe(key) + " failed: " + e.getMessage(), e);
             }
-        } catch (ApiException e) {
-            throw failure("Reading the mesh of " + describe(key) + " failed", e);
-        } catch (IllegalArgumentException e) {
-            // e.g. the mesh changed between the three reads (their meshVersions differ)
-            throw new DataAccessException("Reading the mesh of " + describe(key) + " failed: " + e.getMessage(), e);
+            rememberMesh(key, new CachedMesh(structure.eTag(), rebuilt,
+                    meshWeight(mesh.volumeElementCount(), mesh.membraneElementCount())));
+            trace.done(mesh.volumeElementCount() + " volume and " + mesh.membraneElementCount() + " membrane elements");
+            return rebuilt;
+        } finally {
+            if (tables != null) {
+                tables.cancel();   // nothing if both were read; otherwise their answers are not wanted
+            }
         }
-        rememberMesh(key, new CachedMesh(structure.eTag(), rebuilt,
-                meshWeight(mesh.volumeElementCount(), mesh.membraneElementCount())));
-        trace.done(mesh.volumeElementCount() + " volume and " + mesh.membraneElementCount() + " membrane elements");
-        return rebuilt;
+    }
+
+    /** Runs the element table reads (#5, #6) of {@link #getMesh} beside the caller's thread; daemon threads. */
+    private static final java.util.concurrent.ExecutorService TABLE_READS = java.util.concurrent.Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "v2-data-mesh-tables");
+        t.setDaemon(true);
+        return t;
+    });
+
+    /**
+     * A mesh's two element tables (#5, #6 with every column), both asked for at once, on {@link #TABLE_READS}: a mesh
+     * is three requests, and the latency of the two tables is then one request's, not two (FM §7.4).
+     */
+    private final class Tables {
+        final String meshId;
+        private final java.util.concurrent.Future<SimulationDataClient.Answer<MeshVolumeElements>> volume;
+        private final java.util.concurrent.Future<SimulationDataClient.Answer<MeshMembraneElements>> membrane;
+
+        Tables(DatasetKey key, String meshId) {
+            this.meshId = meshId;
+            this.volume = TABLE_READS.submit(() -> v2.getMeshVolumeElements(key.simulationId(), key.jobIndex(), meshId,
+                    MeshMapper::volumeElementsFromArrow));
+            this.membrane = TABLE_READS.submit(() -> v2.getMeshMembraneElements(key.simulationId(), key.jobIndex(), meshId,
+                    ALL_MEMBRANE_COLUMNS, MeshMapper::membraneElementsFromArrow));
+        }
+
+        SimulationDataClient.Answer<MeshVolumeElements> volume() throws ApiException, DataAccessException {
+            return join(volume);
+        }
+
+        SimulationDataClient.Answer<MeshMembraneElements> membrane() throws ApiException, DataAccessException {
+            return join(membrane);
+        }
+
+        /** Abandons what is still running (interrupting its request); a finished read is unaffected. */
+        void cancel() {
+            volume.cancel(true);
+            membrane.cancel(true);
+        }
+
+        private <T> T join(java.util.concurrent.Future<T> f) throws ApiException, DataAccessException {
+            try {
+                return f.get();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new DataAccessException("Reading the mesh was interrupted", e);
+            } catch (java.util.concurrent.CancellationException e) {
+                throw new DataAccessException("Reading the mesh was cancelled", e);
+            } catch (java.util.concurrent.ExecutionException e) {
+                Throwable cause = e.getCause();
+                if (cause instanceof ApiException a) {
+                    throw a;
+                }
+                if (cause instanceof RuntimeException r) {
+                    throw r;
+                }
+                if (cause instanceof Error err) {
+                    throw err;
+                }
+                throw new ApiException(cause);
+            }
+        }
     }
 
     /** Keeps the mesh within {@link #MESH_ENTRIES} and the budget, least recently used first; one over it is not kept. */
