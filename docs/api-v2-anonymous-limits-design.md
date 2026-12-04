@@ -563,10 +563,20 @@ _Built 2026-12-03 in parallel with step 1 (#2435, branch `api-v2/d20-step2-data-
   both; the share full is `503`, `Retry-After: 5`, with the detail of §3.3 ("busy reading data for visitors who are not
   signed in … or sign in"). The pod-wide `503` keeps `30`. The share-less `call(what, read)` is a signed-in read, so a
   caller that does not pass a share (field data, owner and admin only) is unchanged.
+- **Secondary storage** (default taken in the build, pre-merge review of #2435): §4.2 has anonymous secondary reads
+  "taken within the 4 above", which let 4 anonymous reads stalled on a slow secondary server hold all 4 secondary
+  permits and refuse every signed-in secondary read `503` for minutes. Anonymous reads therefore also take one of
+  **`min(anonymous-workers, secondary-workers - 1)`** anonymous secondary permits (3 of 4 by default; none free is the
+  share's `503`, `Retry-After: 5`), so signed-in reads always keep at least one, and `AnonymousDataSharesCheck` refuses to
+  start unless `secondary-workers` is at least 2. No new setting.
 - **Bytes:** `ByteReservations.open(what, DataShare)`; an anonymous reservation takes its bytes from the share and the
   budget. Over the share is `413 too-large` with "Sign in to read fields this large, or export the results"; over the
   whole budget stays the pod-wide `413` for everyone. The share full is `503`, `Retry-After: 5`; the budget full keeps
-  `10`. This covers field values, element tables **and particles** (all share one reservation budget).
+  `10`. This covers field values, element tables **and particles** (all share one reservation budget). A particle read
+  grows its reservation (by doubling, as the file is read) within the budget it is taken from, the share for an
+  anonymous read, and never past what that budget holds beside the species names; a set over the share is `413` with
+  "Sign in to read sets this large" (pre-merge review of #2435: it grew toward the pod's limit, so a set that fit the
+  share could be refused).
 - **Size debit** (§3.2): charged **once per reservation, at the most bytes it held**, when its response starts writing,
   or when it is released if it never does. A read refused before it held anything is not charged. The charge is
   step 1's `AnonymousLimits.sizeDebitOfCurrentRequest()`, **captured on the request's thread** in `resolve`: it holds
@@ -574,13 +584,14 @@ _Built 2026-12-03 in parallel with step 1 (#2435, branch `api-v2/d20-step2-data-
   request's context, and it never throws. It takes `bytes / bytes-per-token` tokens from the address's buckets, even
   below zero; a request the limiter did not charge (mode `off`, a linked user) is not debited.
 - **Gauges:** `vcell_api_data_anonymous_workers_busy`, `vcell_api_data_anonymous_inflight_bytes`.
-- **Tests** (row 2's list): `AnonymousDataSharesTest` (18, Fast): both shares' `503`s and `413`, with **controls**
+- **Tests** (row 2's list): `AnonymousDataSharesTest` (21, Fast; with the secondary fairness test and its control, and
+  an anonymous particle set that fits a smaller share and was refused before the fix): both shares' `503`s and `413`, with **controls**
   (share = whole budget leaves a signed-in read `503`), permits and bytes given back on refusal, the debit's measure and
   once-only, the seam, the startup check. `@QuarkusTest`: the fairness test for workers and for bytes, each with its
   control (`FieldValuesResourceTest`); a row of the access matrices for the shares (`DatasetInfoResourceTest`: the
   worker share; `MeshResourceTest` and `FieldValuesResourceTest`: the byte share, `413` with "Sign in" for anonymous and
   unlinked logins, `200` for linked users); `Retry-After: 5`; an anonymous read's and an unlinked login's addresses lose
-  1 token plus 1 per `bytes-per-token` reserved, measured on the bucket, and a linked user's address is never charged (control);
+  1 token plus 1 per `bytes-per-token` reserved, measured on the bucket, and a linked user's reads leave a tracked address's balance unchanged (control: the address first spends a token anonymously, so a debit would show);
   **the debit makes the next request wait**: an address left 2 tokens gets `429` with `Retry-After` after a field read
   whose size is debited, and is admitted after the same read with `bytes-per-token` at its 8 MB default, which debits
   nothing (control). The fixtures' fields reserve about 0.2 MB (a batch buffer is sized to the field, not 16 MB), so
