@@ -321,10 +321,10 @@ public class SchedEventLogSqlTest {
 							"dispatched false null null",
 							"running false null null",          // starting
 							"running false SLURM:4242 null",    // the batch job id first named
-							"running false SLURM:4242 0.24",    // progress at 32 s
-							"running false SLURM:4242 0.48",    // 62 s
-							"running false SLURM:4242 0.72",    // 92 s
-							"running false SLURM:4242 0.96",    // 122 s
+							"running false SLURM:4242 0.04",    // the first progress after "running" is never coalesced (#2451)
+							"running false SLURM:4242 0.28",    // then at most once per 30 s: 30 s later
+							"running false SLURM:4242 0.52",    // 60 s
+							"running false SLURM:4242 0.76",    // 90 s
 							"running true SLURM:4242 0.97",     // first data, 1 s later
 							"completed true SLURM:4242 null"),  // 1 s later
 					summary, syntax + ": one event per transition, progress at most once per 30 s");
