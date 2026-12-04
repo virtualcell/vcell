@@ -832,6 +832,24 @@ latest time for every `timeIndex`; and a storage change between two reads (rewri
 **Budget:** v2 p50 and p95 wall time ≤ RPC's, and v2 gzip bytes ≤ 1.1 × RPC bytes, per dataset size class. A miss
 blocks step 9 and is brought to the lead architect with the numbers.
 
+**First run and its misses (2026-12-03, dev 8.3.7.09, 8 public simulations, 20 reads each way).** All reads were
+equivalent to RPC. Misses: (1) a fixed ~60 ms per v2 read, because the desktop's REST client built a new `HttpClient`
+(new TCP + TLS connection) for every request, and a mesh's three requests ran one after another: fixed in step 9
+(one client per session, the element tables requested alongside the structure); (2) bytes: vcell-rest gzipped each
+8 KB output chunk separately and the Arrow writer left the previous batch's values in missing slots: fixed in #2432
+(1 MiB output buffer; missing slots 0.0). Re-measured after those fixes: see below.
+
+**Accepted miss (lead architect, 2026-12-03): very large, nearly constant fields.** The one class still outside the
+budget is a field that is huge, mostly outside its domain and nearly constant inside it, e.g. `Bleach` of dev
+simulation 260475134 (254×254×156 ≈ 10⁷ voxels, ~80 % outside its compartment): v2 sends 124 KB (gzip of the
+Arrow stream, whose validity bitmap alone is ~33 KB) where RPC sends 4.2 KB (the block deflated, then the RPC reply
+deflated again, which suits such data unusually well), and is ~57 ms slower at p50 (785 vs 728 ms), the cost of
+gzipping an 82 MB body at level 6 (~240 ms CPU). Accepted as a documented performance miss: v2 keeps the
+straightforward wire format (plain Arrow IPC, HTTP gzip, readable by every client without a codec), which meets the
+budget or beats RPC everywhere else. A possible later improvement, not a prerequisite: `Content-Encoding: zstd` for
+clients that ask for it (measured 42 KB and ~14 ms CPU on `Bleach`; needs a native zstd library in the desktop and
+likely the Quarkus 3.27 upgrade). Arrow buffer compression was not chosen (it changes the wire format of §2.3).
+
 ---
 
 ## 8. Decisions
