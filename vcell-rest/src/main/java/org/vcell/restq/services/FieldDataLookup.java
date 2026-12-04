@@ -4,8 +4,12 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Vector;
 
+import java.sql.Connection;
+import java.sql.SQLException;
+
 import cbit.vcell.field.FieldDataAllDBEntries;
 import cbit.vcell.modeldb.DatabaseServerImpl;
+import cbit.vcell.modeldb.FieldDataDbDriver;
 import cbit.vcell.simdata.DataSetControllerImpl;
 import cbit.vcell.simdata.ExternalDataIdentifierService;
 import com.google.inject.Guice;
@@ -18,6 +22,7 @@ import org.apache.logging.log4j.Logger;
 import org.vcell.restq.db.AgroalConnectionFactory;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.ExternalDataIdentifier;
+import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
 
 /**
@@ -47,6 +52,25 @@ public class FieldDataLookup {
     void install(@Observes StartupEvent event) throws DataAccessException {
         install(new OwnersFieldData(new DatabaseServerImpl(connectionFactory, connectionFactory.getKeyFactory())));
         lg.info("installed the field data lookup of DataSetControllerImpl");
+    }
+
+    /**
+     * The field data set with this key (its owner and name, from {@code vc_externaldata}), or null when there is none.
+     * Decides nothing about access: {@code /api/v2}'s field data endpoints call it only after
+     * {@code AccessPolicy.canReadFieldData} allowed the caller (field-values design §9 step 10).
+     */
+    public ExternalDataIdentifier fieldData(KeyValue key) throws DataAccessException {
+        Object lock = new Object();
+        try {
+            Connection con = connectionFactory.getConnection(lock);
+            try {
+                return FieldDataDbDriver.fieldData(con, key);
+            } finally {
+                connectionFactory.release(con, lock);
+            }
+        } catch (SQLException e) {
+            throw new DataAccessException("reading field data " + key + " failed: " + e.getMessage(), e);
+        }
     }
 
     /** Installs {@code service} as {@code DataSetControllerImpl}'s lookup, through the static injection it declares. */

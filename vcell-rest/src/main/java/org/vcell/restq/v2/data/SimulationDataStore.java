@@ -33,6 +33,7 @@ import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.api.mapping.arrow.ArrowStream;
 import org.vcell.api.mapping.data.DatasetInfoMapper;
 import org.vcell.restq.v2.arrow.BulkRepresentations;
+import org.vcell.restq.services.FieldDataLookup;
 import org.vcell.restq.services.SimulationRestService;
 import org.vcell.restq.v2.problems.ProblemException;
 import org.vcell.util.DataAccessException;
@@ -113,6 +114,9 @@ public class SimulationDataStore {
 
     @Inject
     SimulationRestService simulations;
+
+    @Inject
+    FieldDataLookup fieldDataLookup;
 
     @Inject
     MetricRegistry metrics;
@@ -244,6 +248,37 @@ public class SimulationDataStore {
                 latest.getSchedulerStatus().isDone());
     }
 
+    /**
+     * Resolution of a field data set the caller names (dataset-metadata design §2.1 #2, §2.5 row 2; field-values design
+     * §2.1 under {@code {fd}}, build step 10), from the database only, before any storage read:
+     * <ol>
+     *   <li>{@link AccessPolicy#canReadFieldData}: its owner and admins only (DM-17; anonymous callers never, without a
+     *       query); not readable, or no such row → {@code 404 not-found}, the same answer for both;</li>
+     *   <li>its row ({@code vc_externaldata}: owner and name), which names the files: the owner's directory,
+     *       {@code SimID_<key>_0_.*}.</li>
+     * </ol>
+     * Field data has no job rows, so there is no {@code no-results} step here; a row whose files storage does not have
+     * is {@code 404 no-results} when storage is read.
+     *
+     * @param caller       the linked VCell user, or null for anonymous
+     * @param fieldDataKey the field data set the request names
+     * @throws ProblemException {@code not-found}
+     */
+    public ResolvedDataset resolveFieldData(User caller, KeyValue fieldDataKey) throws DataAccessException {
+        if (!accessPolicy.canReadFieldData(caller, fieldDataKey)) {
+            throw fieldDataNotFound();
+        }
+        org.vcell.util.document.ExternalDataIdentifier row = fieldDataLookup.fieldData(fieldDataKey);
+        if (row == null) {
+            throw fieldDataNotFound();   // removed since the access decision was cached
+        }
+        return ResolvedDataset.ofFieldData(row);
+    }
+
+    private static ProblemException fieldDataNotFound() {
+        return new ProblemException(ProblemType.NOT_FOUND, "No such field data, or not field data you can read.");
+    }
+
     // ------------------------------------------------------------------ storage (worker pool only)
 
     /**
@@ -263,7 +298,7 @@ public class SimulationDataStore {
     private DatasetInfo infoOnWorker(DatasetStorage store, ResolvedDataset dataset) throws DataAccessException {
         Cache<String, DatasetInfo> infos = datasetInfos();
         String version = version(store, dataset);
-        String cacheKey = dataset.simulationKey() + "/" + version;
+        String cacheKey = (dataset.isFieldData() ? "field-data/" : "") + dataset.simulationKey() + "/" + version;
         try {
             // single flight: concurrent misses of one key wait for the one load
             return infos.get(cacheKey, () -> readInfo(store, dataset, version));
@@ -291,9 +326,19 @@ public class SimulationDataStore {
      */
     static DatasetInfo readInfo(DatasetStorage store, ResolvedDataset dataset, String version) throws DataAccessException {
         DatasetStorage.StoredMetadata stored = store.read(dataset.dataIdentifier());
+        cbit.vcell.simdata.DataIdentifier[] identifiers = stored.identifiers;
+        cbit.vcell.solver.AnnotatedFunction[] functions = stored.functions;
+        if (dataset.isFieldData()) {
+            // a field data set's info lists no functions (dataset-metadata design §2.2): its stored variables only. A
+            // set copied from a simulation's results (fieldDataCopySim) has that simulation's .functions file, which
+            // RPC D1/D3 list; v2 neither lists nor evaluates them, so field-values answers a function name unknown-name
+            identifiers = java.util.Arrays.stream(identifiers).filter(d -> !d.isFunction())
+                    .toArray(cbit.vcell.simdata.DataIdentifier[]::new);
+            functions = new cbit.vcell.solver.AnnotatedFunction[0];
+        }
         DatasetInfo info = DatasetInfoMapper.toDto(dataset.simulationKey().toString(), dataset.jobIndex(),
                 dataset.dataSimulationKey().toString(), version, dataset.resultsFinal(), stored.format,
-                stored.times, stored.identifiers, stored.functions, stored.particles,
+                stored.times, identifiers, functions, stored.particles,
                 stored.nfsimMolecularConfigurations);
         if (DatasetInfoMapper.MESH_FORMATS.contains(stored.format)) {
             // non-spatial results (NFSim's included, since 2026-12-03) never get here: they have no spatial fields, so

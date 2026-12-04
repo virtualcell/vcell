@@ -539,6 +539,12 @@ primary key, with two bounded `NOT EXISTS` probes served by `sim_job_task_unique
 statement. Keys bound as numbers, no CLOB read, the same SQL on Oracle and PostgreSQL; no new index. Tests:
 `DataSimulationDbDriverSqlTest` (Oracle_IT, Oracle and PostgreSQL, with plans). It decides nothing about access either.
 
+Field data (`vc_externaldata`) is readable by its owner and admins only (`AccessPolicy.canReadFieldData`, DM-17). After
+that check allows a read, `/api/v2`'s field data endpoints (field-values design §9 step 10) read the row's owner and
+name with `FieldDataDbDriver.fieldData`: one primary-key lookup of `vc_externaldata` joined to `vc_userinfo` for the
+owner's `userid`, a bound key, no CLOB read, the same SQL on Oracle and PostgreSQL, no new index. It decides nothing
+about access. Tested through vcell-rest's field data endpoint tests (PostgreSQL, `init.sql`).
+
 ### Curation Status (VersionFlag)
 
 Indicates model maturity, **not** access control:
