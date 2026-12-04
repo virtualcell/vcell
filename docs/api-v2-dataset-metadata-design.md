@@ -437,7 +437,7 @@ thread blocked on a hard mount cannot be interrupted. So:
 
 | Check | Kind | Area | What it tests |
 |---|---|---|---|
-| database | readiness, and the `database` group | all | the Agroal data source the application uses (`DatabaseReadinessCheck`; Quarkus' built-in check is off, §8 step 2): take a connection and validate it, on its own thread, answering within `vcell.health.database-timeout-seconds` (2 s). A probe still stuck from the last run counts as DOWN without starting another thread |
+| database | readiness, and the `database` group | all | the Agroal data source the application uses (`DatabaseReadinessCheck`; Quarkus' built-in check is off, §8 step 2): validate a connection of the check's own, opened outside the request pool and reopened when not valid, on its own thread, answering within `vcell.health.database-timeout-seconds` (2 s). It never waits on the request pool, so an exhausted pool is UP. A probe still stuck from the last run counts as DOWN without starting another thread |
 | simulation storage | readiness | `data` only | a `stat` of the primary root, on its own thread, answering within `vcell.api.data.health-timeout` (2 s). A probe still stuck from the last run counts as DOWN without starting another thread |
 | process | liveness | all | the default; **no storage or database check in liveness**, because restarting a pod does not unstick NFS |
 
@@ -829,6 +829,28 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
   `vcell.api.site-areas` (`VCELL_API_SITE_AREAS`), set to `core,data` on a split site. Capabilities reports it and
   its feature groups; unset it is the pod's own areas; it must include them, or startup fails. The same change
   skips the data area's scheduled jobs on core pods (`DataAreaNotServed`), which had built the data store there._
+- **Step 2 follow-ups (2026-12-04, recovered from branch `api-v2/p3-area-switch-followups`).** *Readiness no longer
+  borrows from the request pool.* `DatabaseReadiness` took a pooled connection, so with every connection held by
+  requests (load, or an Oracle or storage stall) the check waited out its 2 s bound and answered DOWN, on
+  `/q/health/group/database` as on `/q/health/ready`: under load every replica would have gone unready at once, and a
+  slowdown would have become an outage of `/api/v0`, `/api/v1` and `/api/v2`. The check now keeps one connection of
+  its own, opened outside the pool with the pool's driver, URL and credentials
+  (`AgroalConnectionFactory.openUnpooledConnection()`), validates it with `isValid` and reopens it when it is not
+  valid, still on its own thread within `vcell.health.database-timeout-seconds`, and still DOWN at once without a
+  second attempt while one is stuck. An exhausted pool is UP (the database answers); a database that refuses or does
+  not answer is DOWN within 2 s, so DM-23 holds. A bounded borrow from the pool (counting exhaustion as UP) was not
+  chosen: it still queues for a pooled connection and cannot tell exhaustion from a stalled database. One connection
+  per pod costs one database session per replica. Tests: `DatabaseReadinessPoolExhaustedTest` (before the change the
+  group answered `503` there), `DatabaseReadinessTest` (refused, stalled, and invalid connections).
+  *The gate sees paths as the router does; no change was needed.* `UriInfo.getPath()` is the router's own path,
+  decoded: Vert.x removes dot segments, collapses doubled slashes and decodes unreserved characters, and RESTEasy
+  Reactive drops matrix parameters before the pre-matching filters. So `/api/v2//data`, `/api/v2;x/data`,
+  `/api/v2/x/../data` and `/api/v2/%64ata` are refused on a core pod (`AreaGatePathNormalizationTest`), and
+  `/api/v2/data/../capabilities` and its kin on a data pod (`AreaGateDataPodPathNormalizationTest`); on a pod serving
+  both, each spelling reaches its resource (`AreaGatePathNormalizationControlTest`). Classifying the raw request URI
+  instead lets `/api/v2/%64ata/...` through, and those tests fail. An encoded slash (`%2F`) is refused by the gate,
+  but the router would never match it anyway. *The header* missed `/api/v2` responses whose path carried matrix
+  parameters, because Vert.x keeps them; it now drops them first.
 - **Step 4's shape defaults** (where §2.2 left a field open; review in step 6, when the spec shows them):
   - **A function's `kind` is D1's type.** D1 resolves a function stored with an unknown type through field
     data (DSI:2050-2056); D3 does not. One `kind` cannot carry both, so the desktop's D3 mapped back gets D1's
