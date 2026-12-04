@@ -7,9 +7,11 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 /**
  * Refuses to start vcell-rest when the anonymous shares of the data area do not fit their budgets
- * (docs/api-v2-anonymous-limits-design.md §4.2, D20-6): each share is at least 1, and at least one storage worker and
- * {@link #SIGNED_IN_MIN_BYTES} of {@code inflight-bytes} are left to signed-in reads, so no setting can let anonymous
- * reads take the whole data area.
+ * (docs/api-v2-anonymous-limits-design.md §4.2, D20-6): each share is at least 1, and at least one storage worker, one
+ * secondary-storage permit and {@link #SIGNED_IN_MIN_BYTES} of {@code inflight-bytes} are left to signed-in reads, so no
+ * setting can let anonymous reads take the whole data area. The secondary permits anonymous reads may hold are
+ * {@code min(anonymous-workers, secondary-workers - 1)} ({@link DataStorageWorkers}), so {@code secondary-workers} must
+ * be at least 2.
  */
 @ApplicationScoped
 public class AnonymousDataSharesCheck {
@@ -23,6 +25,9 @@ public class AnonymousDataSharesCheck {
     @ConfigProperty(name = "vcell.api.data.workers", defaultValue = "16")
     int workers;
 
+    @ConfigProperty(name = "vcell.api.data.secondary-workers", defaultValue = "4")
+    int secondaryWorkers;
+
     @ConfigProperty(name = "vcell.api.data.anonymous-workers", defaultValue = "4")
     int anonymousWorkers;
 
@@ -33,17 +38,21 @@ public class AnonymousDataSharesCheck {
     long anonymousInflightBytes;
 
     void onStart(@Observes StartupEvent event) {
-        check(workers, anonymousWorkers, inflightBytes, anonymousInflightBytes);
+        check(workers, secondaryWorkers, anonymousWorkers, inflightBytes, anonymousInflightBytes);
     }
 
     /**
-     * @throws IllegalStateException unless 1 &le; anonymous workers &le; workers - 1 and
+     * @throws IllegalStateException unless 1 &le; anonymous workers &le; workers - 1, secondary workers &ge; 2, and
      *                               1 &le; anonymous bytes &le; inflight bytes - {@link #SIGNED_IN_MIN_BYTES}
      */
-    static void check(int workers, int anonymousWorkers, long inflightBytes, long anonymousInflightBytes) {
+    static void check(int workers, int secondaryWorkers, int anonymousWorkers, long inflightBytes, long anonymousInflightBytes) {
         if (anonymousWorkers < 1 || anonymousWorkers > workers - 1) {
             throw new IllegalStateException("vcell.api.data.anonymous-workers (" + anonymousWorkers + ") must be at least 1 "
                     + "and leave at least one of vcell.api.data.workers (" + workers + ") to signed-in reads.");
+        }
+        if (secondaryWorkers < 2) {
+            throw new IllegalStateException("vcell.api.data.secondary-workers (" + secondaryWorkers + ") must be at least 2: "
+                    + "anonymous reads hold at most secondary-workers - 1 of them, and signed-in reads keep at least one.");
         }
         if (anonymousInflightBytes < 1 || anonymousInflightBytes > inflightBytes - SIGNED_IN_MIN_BYTES) {
             throw new IllegalStateException("vcell.api.data.anonymous-inflight-bytes (" + anonymousInflightBytes + ") must be "

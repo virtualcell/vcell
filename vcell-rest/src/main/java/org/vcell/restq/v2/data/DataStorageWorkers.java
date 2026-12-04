@@ -52,7 +52,9 @@ import org.vcell.util.DataAccessException;
  * the pod-wide one, and returns both. When the share is full it answers {@code 503} at once with
  * {@link DataShare#ANONYMOUS_RETRY_AFTER_SECONDS}, so anonymous reads, from however many addresses, never hold more than
  * the share, and signed-in reads always keep {@code workers - anonymous-workers}. Its secondary-storage reads are taken
- * within the share (a secondary permit as any read takes).
+ * within the share, and take besides one of {@code min(anonymous-workers, secondary-workers - 1)} anonymous secondary
+ * permits, so anonymous reads stalled on a slow secondary server always leave signed-in reads a secondary permit
+ * (pre-merge review of #2435); none free is the same {@code 503}, {@code Retry-After: 5}.
  *
  * <p>Threads are daemons, created on first use, and live for the process.
  */
@@ -69,6 +71,10 @@ public final class DataStorageWorkers implements AutoCloseable {
     private final int retryAfterSeconds;
     private final int anonymousSize;
     private final Semaphore anonymous;
+    private final int anonymousSecondarySize;
+    private final Semaphore anonymousSecondary;
+    /** On a worker thread: whether the read it runs now is anonymous (for {@link #onSecondary}). */
+    private static final ThreadLocal<Boolean> ANONYMOUS_READ = ThreadLocal.withInitial(() -> Boolean.FALSE);
     /** {@code System.nanoTime()} when the last permit was taken, while none is free; 0 otherwise. */
     private final AtomicLong saturatedSince = new AtomicLong();
 
@@ -104,6 +110,9 @@ public final class DataStorageWorkers implements AutoCloseable {
         this.size = workers;
         this.anonymousSize = anonymousWorkers;
         this.anonymous = new Semaphore(anonymousWorkers);
+        this.anonymousSecondarySize = anonymousWorkers >= workers ? secondaryWorkers
+                : Math.max(1, Math.min(anonymousWorkers, secondaryWorkers - 1));
+        this.anonymousSecondary = new Semaphore(anonymousSecondarySize);
         this.permits = new Semaphore(workers);
         this.secondarySize = secondaryWorkers;
         this.secondary = new Semaphore(secondaryWorkers);
@@ -161,9 +170,11 @@ public final class DataStorageWorkers implements AutoCloseable {
         Future<T> future;
         try {
             future = pool.submit(() -> {
+                ANONYMOUS_READ.set(anonymousRead);
                 try {
                     return read.call();
                 } finally {
+                    ANONYMOUS_READ.set(Boolean.FALSE);
                     permits.release();
                     if (anonymousRead) {
                         anonymous.release();
@@ -211,14 +222,25 @@ public final class DataStorageWorkers implements AutoCloseable {
      * @throws ServiceUnavailableException every secondary permit is taken (secondary storage is slow or stalled)
      */
     public <T> T onSecondary(String what, Callable<T> read) throws Exception {
-        if (!secondary.tryAcquire()) {
-            lg.debug("secondary simulation storage: {} reads in progress, refusing {}", secondarySize, what);
-            throw new ServiceUnavailableException("Secondary simulation storage is busy. Try again later.", retryAfterSeconds, null);
+        boolean anonymousRead = ANONYMOUS_READ.get();
+        if (anonymousRead && !anonymousSecondary.tryAcquire()) {
+            lg.debug("secondary simulation storage: {} anonymous reads in progress, refusing {}", anonymousSecondarySize, what);
+            throw new ServiceUnavailableException(DataShare.ANONYMOUS_BUSY_DETAIL, DataShare.ANONYMOUS_RETRY_AFTER_SECONDS, null);
         }
         try {
-            return read.call();
+            if (!secondary.tryAcquire()) {
+                lg.debug("secondary simulation storage: {} reads in progress, refusing {}", secondarySize, what);
+                throw new ServiceUnavailableException("Secondary simulation storage is busy. Try again later.", retryAfterSeconds, null);
+            }
+            try {
+                return read.call();
+            } finally {
+                secondary.release();
+            }
         } finally {
-            secondary.release();
+            if (anonymousRead) {
+                anonymousSecondary.release();
+            }
         }
     }
 
@@ -235,6 +257,14 @@ public final class DataStorageWorkers implements AutoCloseable {
     /** The anonymous share of the workers ({@code vcell.api.data.anonymous-workers}). */
     public int anonymousSize() {
         return anonymousSize;
+    }
+
+    /**
+     * The secondary permits anonymous reads may hold together: {@code min(anonymous-workers, secondary-workers - 1)}
+     * with a share of their own, so signed-in reads always keep one; {@code secondary-workers} without.
+     */
+    public int anonymousSecondarySize() {
+        return anonymousSecondarySize;
     }
 
     /** The number of anonymous reads in progress, stalled ones included. */
