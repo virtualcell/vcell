@@ -159,7 +159,7 @@ public final class MeshReader {
     public MeshTableRead table(ResolvedDataset dataset, String meshId, Table table, Set<String> columns,
                                BulkRepresentations.Form form) throws DataAccessException {
         String what = table.path() + " of mesh " + meshId + " of " + dataset;
-        ByteReservations.Reservation reservation = reservations.get().open(what);
+        ByteReservations.Reservation reservation = reservations.get().open(what, dataset.share());
         try {
             return onStorage(dataset, what, () -> tableOnWorker(dataset, meshId, table, columns, form, reservation));
         } catch (RuntimeException | Error | DataAccessException e) {
@@ -311,6 +311,6 @@ public final class MeshReader {
         DatasetStorage store = storage.get();
         DataStorageWorkers w = workers.get();
         VCSimulationDataIdentifier id = dataset.dataIdentifier();
-        return w.call(what, () -> store.onPrimary(id) ? read.call() : w.onSecondary(what, read));
+        return w.call(dataset.share(), what, () -> store.onPrimary(id) ? read.call() : w.onSecondary(what, read));
     }
 }

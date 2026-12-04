@@ -300,6 +300,85 @@ public class DatasetInfoResourceTest {
     }
 
     /**
+     * The access matrix's rows of callers who may read the dataset, with whether their reads take the anonymous shares of
+     * the data area (docs/api-v2-anonymous-limits-design.md §3.3, D20-2, D20-6; step 2): anonymous callers and logins
+     * with no linked VCell account do, linked users (owner, group member, other user, admin) do not. Shared by the
+     * data endpoints' tests, as {@link #accessMatrix} is.
+     */
+    static Stream<Arguments> anonymousShareMatrix() {
+        return Stream.of(
+                Arguments.of("anonymous, public", Caller.ANONYMOUS, Reach.OTHER_PUBLIC, true),
+                Arguments.of("unlinked login, public", Caller.UNLINKED_LOGIN, Reach.OTHER_PUBLIC, true),
+                Arguments.of("owner", Caller.BOB, Reach.OWN_PRIVATE, false),
+                Arguments.of("group member", Caller.BOB, Reach.OTHER_SHARED_WITH_BOB, false),
+                Arguments.of("other user, public", Caller.BOB, Reach.OTHER_PUBLIC, false),
+                Arguments.of("admin, not owner", Caller.ALICE, Reach.OTHER_PRIVATE, false));
+    }
+
+    /**
+     * Row of the access matrix for the anonymous worker share (D20-6): with every anonymous storage worker held, an
+     * anonymous caller or an unlinked login gets {@code 503} with {@code Retry-After: 5} and the share's detail, and a
+     * linked user still reads (the info endpoint reserves no bytes, so its share is the workers').
+     */
+    @ParameterizedTest(name = "{0}, anonymous workers held -> anonymous share {3}")
+    @MethodSource("anonymousShareMatrix")
+    public void anonymousWorkerShareMatrix(String row, Caller caller, Reach reach, boolean anonymousShare) throws Exception {
+        KeyValue sim = simulation(reach);
+        CountDownLatch held = new CountDownLatch(1);
+        DataStorageWorkers workers = new DataStorageWorkers(4, 2, 1, Duration.ofSeconds(10), SimulationDataStore.RETRY_AFTER_SECONDS);
+        DataStorageWorkers previousWorkers = store.setWorkersForTesting(workers);
+        try {
+            holdAnonymousWorkers(workers, held);
+            Response response = as(caller).get(info(sim, 0));
+            if (anonymousShare) {
+                assertProblem(response, 503, ProblemType.SERVICE_UNAVAILABLE);
+                response.then().header("Retry-After", equalTo("5"))
+                        .body("detail", equalTo(DataShare.ANONYMOUS_BUSY_DETAIL));
+            } else {
+                response.then().statusCode(200).body("simulationId", equalTo(sim.toString()));
+            }
+        } finally {
+            held.countDown();
+            store.setWorkersForTesting(previousWorkers);
+            workers.close();
+        }
+    }
+
+    @Inject
+    DataShareCallers dataShareCallers;
+
+    /** Holds every anonymous permit of {@code workers} with reads that wait for {@code held}. */
+    private void holdAnonymousWorkers(DataStorageWorkers workers, CountDownLatch held) {
+        holdAnonymousWorkers(workers, dataShareCallers.forCaller(null), held);
+    }
+
+    /** Holds every permit of {@code workers}' anonymous share with reads of {@code anonymous} that wait for {@code held}. */
+    static void holdAnonymousWorkers(DataStorageWorkers workers, DataShare anonymous, CountDownLatch held) {
+        // each held read waits on its own thread (not the common pool), so the test does not wait out the worker timeout
+        for (int i = workers.anonymousBusy(); i < workers.anonymousSize(); i++) {
+            Thread t = new Thread(() -> {
+                try {
+                    workers.call(anonymous, "held anonymous read", () -> {
+                        held.await();
+                        return null;
+                    });
+                } catch (Exception e) {
+                    // released, or 503 after the timeout: the read held its permit until the latch
+                }
+            }, "held-anonymous-read");
+            t.setDaemon(true);
+            t.start();
+        }
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        while (workers.anonymousBusy() < workers.anonymousSize()) {
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("the anonymous share was not held: " + workers.anonymousBusy());
+            }
+            Thread.onSpinWait();
+        }
+    }
+
+    /**
      * DM-22 as decided 2026-12-01: with the default configuration (this class overrides nothing), anonymous callers read
      * public datasets and still get 404 for private ones.
      */

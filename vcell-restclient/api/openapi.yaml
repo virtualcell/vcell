@@ -4690,7 +4690,9 @@ paths:
           description: "Problem too-large: the JSON form would have more values than\
             \ its limit (ask for application/vnd.apache.arrow.stream, or for one subdomain),\
             \ or the field more values than one response may carry (export the results\
-            \ instead)."
+            \ instead). Also when a caller who is not signed in (no token, or a login\
+            \ with no linked VCell account) asks for more than this server reads for\
+            \ such callers at once: sign in."
         "426":
           content:
             application/problem+json:
@@ -4877,7 +4879,9 @@ paths:
           description: "Problem too-large: the JSON form would have more values than\
             \ its limit (ask for application/vnd.apache.arrow.stream, or for one subdomain),\
             \ or the field more values than one response may carry (export the results\
-            \ instead)."
+            \ instead). Also when a caller who is not signed in (no token, or a login\
+            \ with no linked VCell account) asks for more than this server reads for\
+            \ such callers at once: sign in."
         "415":
           content:
             application/problem+json:
@@ -5445,7 +5449,10 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem too-large: the JSON form would have more values than\
             \ its limit (ask for application/vnd.apache.arrow.stream, or for fewer\
-            \ columns), or the table more rows than one response may carry."
+            \ columns), or the table more rows than one response may carry. Also when\
+            \ a caller who is not signed in (no token, or a login with no linked VCell\
+            \ account) asks for more than this server reads for such callers at once:\
+            \ sign in."
         "426":
           content:
             application/problem+json:
@@ -5636,7 +5643,9 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem too-large: the JSON form would have more values than\
             \ its limit (ask for application/vnd.apache.arrow.stream), or the table\
-            \ more rows than one response may carry."
+            \ more rows than one response may carry. Also when a caller who is not\
+            \ signed in (no token, or a login with no linked VCell account) asks for\
+            \ more than this server reads for such callers at once: sign in."
         "426":
           content:
             application/problem+json:
@@ -5854,7 +5863,9 @@ paths:
           description: "Problem too-large: the JSON form would have more values than\
             \ its limit (ask for application/vnd.apache.arrow.stream, or for one species),\
             \ or the set more particles than one response may carry (export the results\
-            \ instead)."
+            \ instead). Also when a caller who is not signed in (no token, or a login\
+            \ with no linked VCell account) asks for more than this server reads for\
+            \ such callers at once: sign in."
         "426":
           content:
             application/problem+json:

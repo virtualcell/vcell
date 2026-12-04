@@ -72,7 +72,18 @@ public class AnonymousLimitSettings {
     }
 
     public LimitMode mode() {
-        return mode;
+        LimitMode override = modeForTesting;
+        return override != null ? override : mode;
+    }
+
+    private volatile LimitMode modeForTesting;
+
+    /**
+     * Replaces the mode (null: the setting again); for tests in the default test profile, whose mode is {@code observe},
+     * that must see a refusal ({@code enforce}) without a profile of their own (a Quarkus restart).
+     */
+    public void setModeForTesting(LimitMode replacement) {
+        modeForTesting = replacement;
     }
 
     public Numbers numbers() {

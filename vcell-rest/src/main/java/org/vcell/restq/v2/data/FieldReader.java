@@ -206,7 +206,7 @@ public final class FieldReader {
     public FieldRead read(ResolvedDataset dataset, String variable, int timeIndex, String subdomain,
                           BulkRepresentations.Form form) throws DataAccessException {
         String what = "field " + variable + " at time index " + timeIndex + " of " + dataset;
-        ByteReservations.Reservation reservation = reservations.open(what);
+        ByteReservations.Reservation reservation = reservations.open(what, dataset.share());
         try {
             return onStorage(dataset, what, () -> readOnWorker(dataset, variable, timeIndex, subdomain, form, null, reservation));
         } catch (RuntimeException | Error | DataAccessException e) {
@@ -231,7 +231,7 @@ public final class FieldReader {
     public FieldRead query(ResolvedDataset dataset, FieldValuesQuery query, BulkRepresentations.Form form)
             throws DataAccessException {
         String what = "field query " + query.variable() + " at time index " + query.timeIndex() + " of " + dataset;
-        ByteReservations.Reservation reservation = reservations.open(what);
+        ByteReservations.Reservation reservation = reservations.open(what, dataset.share());
         try {
             return onStorage(dataset, what, () -> readOnWorker(dataset, query.variable(), query.timeIndex(),
                     query.subdomain(), form, query, reservation));
@@ -344,7 +344,7 @@ public final class FieldReader {
             int bound = (int) Math.min(fieldMaxValues, Integer.MAX_VALUE);
             int selectedBound = sub && selected >= 0 ? selected
                     : (form == BulkRepresentations.Form.JSON ? (int) Math.min(bound, jsonMaxValues) : bound);
-            reservation.resize(Math.min(unknownSizeReservationCap(),
+            reservation.resize(Math.min(unknownSizeReservationCap(reservation),
                     reservedBytes(bound, selectedBound, sub, form) + evaluationBytes(arguments)));
         }
         if (!fromCache) {
@@ -479,9 +479,12 @@ public final class FieldReader {
         return bytes + (form == BulkRepresentations.Form.JSON ? JSON_BYTES_PER_VALUE * s : arrowBatchBytes(s, batchValues));
     }
 
-    /** The most reserved before the read of a field whose size is not known until then: a quarter of the budget. */
-    long unknownSizeReservationCap() {
-        return Math.max(1, reservations.capacity() / 4);
+    /**
+     * The most reserved before the read of a field whose size is not known until then: a quarter of the budget the
+     * reservation is taken from (the anonymous share for an anonymous read, D20-6).
+     */
+    long unknownSizeReservationCap(ByteReservations.Reservation reservation) {
+        return Math.max(1, reservation.capacity() / 4);
     }
 
     /**
@@ -714,7 +717,7 @@ public final class FieldReader {
     private <T> T onStorage(ResolvedDataset dataset, String what, Callable<T> read) throws DataAccessException {
         DatasetStorage store = storage.get();
         DataStorageWorkers w = workers.get();
-        return w.call(what, () -> store.onPrimary(dataset.dataIdentifier()) ? read.call() : w.onSecondary(what, read));
+        return w.call(dataset.share(), what, () -> store.onPrimary(dataset.dataIdentifier()) ? read.call() : w.onSecondary(what, read));
     }
 
     private CachedField cached(String key, Callable<CachedField> load) throws DataAccessException {

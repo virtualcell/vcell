@@ -239,7 +239,8 @@ public class MeshResource {
     @APIResponse(responseCode = "406", description = "Problem about:blank: neither JSON nor the Arrow stream is acceptable.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "413", description = "Problem too-large: the JSON form would have more values than its "
-            + "limit (ask for application/vnd.apache.arrow.stream), or the table more rows than one response may carry.",
+            + "limit (ask for application/vnd.apache.arrow.stream), or the table more rows than one response may carry."
+            + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
@@ -318,7 +319,8 @@ public class MeshResource {
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "413", description = "Problem too-large: the JSON form would have more values than its "
             + "limit (ask for application/vnd.apache.arrow.stream, or for fewer columns), or the table more rows than "
-            + "one response may carry.",
+            + "one response may carry."
+            + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error.",
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))

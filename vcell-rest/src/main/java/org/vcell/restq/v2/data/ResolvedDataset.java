@@ -30,8 +30,16 @@ public final class ResolvedDataset {
     private final User owner;
     private final int taskId;
     private final boolean resultsFinal;
+    private final DataShare share;
 
+    /** A dataset read by a signed-in caller ({@link DataShare#SIGNED_IN}). */
     ResolvedDataset(KeyValue simulationKey, int jobIndex, KeyValue dataSimulationKey, User owner, int taskId, boolean resultsFinal) {
+        this(simulationKey, jobIndex, dataSimulationKey, owner, taskId, resultsFinal, DataShare.SIGNED_IN);
+    }
+
+    ResolvedDataset(KeyValue simulationKey, int jobIndex, KeyValue dataSimulationKey, User owner, int taskId, boolean resultsFinal,
+                    DataShare share) {
+        this.share = share;
         this.simulationKey = simulationKey;
         this.jobIndex = jobIndex;
         this.dataSimulationKey = dataSimulationKey;
@@ -67,6 +75,14 @@ public final class ResolvedDataset {
     /** The latest job row has ended: the results change only if the simulation is run again. */
     public boolean resultsFinal() {
         return resultsFinal;
+    }
+
+    /**
+     * The share of the data area's budgets the request's reads are taken from, and where their size is charged
+     * (docs/api-v2-anonymous-limits-design.md §3.3, D20-6): anonymous for a request with no token or an unlinked login.
+     */
+    public DataShare share() {
+        return share;
     }
 
     /** The identifier storage is read by: the data simulation's key, under the named simulation's owner. */

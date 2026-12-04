@@ -135,6 +135,14 @@ public class CallerKinds {
         return lookups.get();
     }
 
+    /**
+     * Forgets every cached link, so the next request of each login asks the identity mapping again; for tests that
+     * link or unlink a login (another test class may have cached it within the last minute).
+     */
+    public void forgetCachedLinksForTesting() {
+        linked.invalidateAll();
+    }
+
     /** Replaces the identity-mapping lookup (null: the database again) and empties the cache; for tests only. */
     void replaceLookupForTests(Function<SecurityIdentity, Boolean> replacement) {
         lookup = replacement == null ? this::isLinkedInDatabase : replacement;
