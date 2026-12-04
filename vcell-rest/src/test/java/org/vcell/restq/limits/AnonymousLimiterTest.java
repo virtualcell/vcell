@@ -163,4 +163,159 @@ public class AnonymousLimiterTest {
         other.release();
         admitted(l, "fresh").release();
     }
+
+    // ------------------------------------------------------------------ waiting for the pod's capacity (2026-12-04)
+
+    private AnonymousLimiter queued(int perClient, int pod, int queueMax) {
+        return new AnonymousLimiter(new AnonymousLimitSettings.Numbers(100, 3, 3000, perClient, pod, 100, 8 << 20), queueMax, now::get);
+    }
+
+    @Test
+    public void aRequestWithinItsShareWaitsForTheFreedSlotAndGetsIt() {
+        AnonymousLimiter l = queued(16, 2, 5);
+        AnonymousLimiter.Admission a = l.admit("a", 1, true);
+        AnonymousLimiter.Admission b = l.admit("b", 1, true);
+        AnonymousLimiter.Admission c = l.admit("c", 1, true);
+        assertTrue(a.admitted() && b.admitted());
+        assertTrue(c.waiting(), "the pod is full: c waits");
+        assertFalse(c.whenGranted().isDone());
+        assertEquals(1, l.waiting());
+        assertEquals(99.0, l.burstBalance("c"), 1e-9, "a waiting request holds its tokens");
+        a.release();
+        assertTrue(c.whenGranted().getNow(false), "the freed slot went to c");
+        assertEquals(2, l.inProgress(), "handed over, not freed and taken again");
+        assertEquals(0, l.waiting());
+        b.release();
+        c.release();
+        assertEquals(0, l.inProgress());
+    }
+
+    @Test
+    public void theControlWithoutWaitingTheSameRequestIsRefusedAtOnce() {
+        AnonymousLimiter l = queued(16, 2, 5);
+        AnonymousLimiter.Admission a = l.admit("a", 1, true);
+        AnonymousLimiter.Admission b = l.admit("b", 1, true);
+        assertEquals(AnonymousLimiter.Reason.CAPACITY, l.admit("c", 1, false).refused());
+        assertEquals(0, l.waiting());
+        a.release();
+        b.release();
+    }
+
+    @Test
+    public void aFullQueueRefusesAtOnceAndTakesNothing() {
+        AnonymousLimiter l = queued(16, 1, 2);
+        AnonymousLimiter.Admission a = l.admit("a", 1, true);
+        AnonymousLimiter.Admission w1 = l.admit("w1", 1, true);
+        AnonymousLimiter.Admission w2 = l.admit("w2", 1, true);
+        assertTrue(w1.waiting() && w2.waiting());
+        AnonymousLimiter.Admission full = l.admit("full", 1, true);
+        assertEquals(AnonymousLimiter.Reason.CAPACITY, full.refused());
+        assertEquals(100.0, l.burstBalance("full"), 1e-9, "a refused request takes no tokens");
+        assertEquals(2, l.waiting());
+        assertTrue(w1.abandon());
+        assertTrue(w2.abandon());
+        a.release();
+        assertEquals(0, l.inProgress());
+    }
+
+    @Test
+    public void anAbandonedWaitNeverTakesTheSlotAndGivesBackItsTokensAndAddressSlot() {
+        AnonymousLimiter l = queued(2, 1, 5);
+        AnonymousLimiter.Admission a = l.admit("a", 1, true);
+        AnonymousLimiter.Admission w = l.admit("w", 1, true);
+        AnonymousLimiter.Admission w2 = l.admit("w", 1, true);
+        assertTrue(w.waiting() && w2.waiting());
+        // the address's two slots are held by its two waiting requests
+        assertEquals(AnonymousLimiter.Reason.CONCURRENCY, l.admit("w", 1, true).refused());
+        assertTrue(w.abandon(), "it was waiting");
+        assertFalse(w.whenGranted().getNow(true), "never granted");
+        assertFalse(w.abandon(), "once");
+        assertEquals(99.0, l.burstBalance("w"), 1e-9, "its tokens are back; the other waiter still holds 1");
+        w.release();   // the request's end: nothing to give back
+        a.release();
+        assertTrue(w2.whenGranted().getNow(false), "the slot skipped the abandoned wait");
+        assertEquals(1, l.inProgress());
+        w2.release();
+        assertEquals(0, l.inProgress());
+        assertEquals(0, l.waiting());
+        // the address's slots are all back
+        AnonymousLimiter.Admission x = l.admit("w", 1, true);
+        AnonymousLimiter.Admission y = l.admit("w", 1, true);
+        assertTrue(x.admitted() && y.waiting());
+        assertTrue(y.abandon());
+        x.release();
+    }
+
+    @Test
+    public void aWaitGrantedJustBeforeItIsAbandonedKeepsItsSlotUntilReleased() {
+        AnonymousLimiter l = queued(16, 1, 5);
+        AnonymousLimiter.Admission a = l.admit("a", 1, true);
+        AnonymousLimiter.Admission w = l.admit("w", 1, true);
+        a.release();
+        assertFalse(w.abandon(), "granted first: the timeout lost the race");
+        assertEquals(1, l.inProgress());
+        w.release();
+        assertEquals(0, l.inProgress());
+    }
+
+    @Test
+    public void aNewcomerNeverOvertakesAWaitingRequest() {
+        AnonymousLimiter l = queued(16, 1, 5);
+        AnonymousLimiter.Admission a = l.admit("a", 1, true);
+        AnonymousLimiter.Admission first = l.admit("first", 1, true);
+        AnonymousLimiter.Admission second = l.admit("second", 1, true);
+        a.release();
+        assertTrue(first.whenGranted().getNow(false));
+        assertFalse(second.whenGranted().isDone(), "first come, first served");
+        // a newcomer finds the pod full while someone waits, even right after a release
+        AnonymousLimiter.Admission late = l.admit("late", 1, false);
+        assertEquals(AnonymousLimiter.Reason.CAPACITY, late.refused());
+        first.release();
+        assertTrue(second.whenGranted().getNow(false));
+        second.release();
+        assertEquals(0, l.inProgress());
+    }
+
+    @Test
+    public void aServedWaitReleasedBeforeItIsGrantedGivesTheSlotBackOnceGranted() {
+        // observe: the request was served while its would-be wait goes on; the slot it would have held is given back
+        // as soon as the wait is granted, so the pod's count stays what enforce would have
+        AnonymousLimiter l = queued(16, 1, 5);
+        AnonymousLimiter.Admission a = l.admit("a", 1, true);
+        AnonymousLimiter.Admission w = l.admit("w", 1, true);
+        AnonymousLimiter.Admission w2 = l.admit("w2", 1, true);
+        w.release();   // the served request ended
+        assertEquals(1, l.inProgress());
+        a.release();   // w is granted, and gives the slot straight on to w2
+        assertTrue(w.whenGranted().getNow(false));
+        assertTrue(w2.whenGranted().getNow(false));
+        assertEquals(1, l.inProgress());
+        w2.release();
+        assertEquals(0, l.inProgress());
+    }
+
+    @Test
+    public void queuedPermitsHandOverInOrderAndCountWaiters() {
+        QueuedPermits p = new QueuedPermits(1, 2);
+        QueuedPermits.Ticket a = p.acquire(true);
+        QueuedPermits.Ticket b = p.acquire(true);
+        QueuedPermits.Ticket c = p.acquire(true);
+        QueuedPermits.Ticket d = p.acquire(true);
+        assertEquals(QueuedPermits.State.GRANTED, a.state());
+        assertEquals(QueuedPermits.State.WAITING, b.state());
+        assertEquals(QueuedPermits.State.WAITING, c.state());
+        assertEquals(QueuedPermits.State.REFUSED, d.state(), "the queue holds 2");
+        assertEquals(2, p.waiting());
+        assertTrue(c.cancel());
+        p.release();
+        assertEquals(QueuedPermits.State.GRANTED, b.state());
+        assertEquals(QueuedPermits.State.CANCELLED, c.state());
+        p.release();
+        assertEquals(0, p.inUse());
+        assertEquals(0, p.waiting());
+        // the control: a queue of 0 never waits
+        QueuedPermits none = new QueuedPermits(1, 0);
+        none.acquire(true);
+        assertEquals(QueuedPermits.State.REFUSED, none.acquire(true).state());
+    }
 }

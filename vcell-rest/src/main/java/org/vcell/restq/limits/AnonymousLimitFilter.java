@@ -103,19 +103,31 @@ public class AnonymousLimitFilter {
 
     private static final Uni<Void> DONE = Uni.createFrom().voidItem();
 
+    /**
+     * Charges an anonymous request and admits it, holds it while it waits for the pod's capacity, or refuses it.
+     *
+     * <p><b>Waiting never blocks a thread</b> (amended 2026-12-04, design §4.1): a request that waits for the pod's
+     * anonymous capacity ({@code enforce}) is suspended by returning a {@link Uni} that completes when a slot is handed to
+     * it, or with the {@code 503} when its wait ends without one ({@code capacity-wait} passed, or its client left).
+     * Neither the event loop (the filters of a non-blocking route run there) nor a worker thread is held meanwhile, and
+     * the request holds no database connection: the resource method, and every query it makes, runs only once the slot
+     * is granted. RESTEasy Reactive resumes the request where it would have run: a blocking route on a worker thread, a
+     * non-blocking one on its event loop. The {@code Uni}'s own step only reads the outcome and picks the response built
+     * beforehand, on whatever thread granted or abandoned the wait.
+     */
     @ServerRequestFilter(priority = Priorities.AUTHENTICATION + 100)
-    public Response limit(ContainerRequestContext request, SimpleResourceInfo resource) {
+    public Uni<Response> limit(ContainerRequestContext request, SimpleResourceInfo resource) {
         LimitMode mode = settings.mode();
         if (mode == LimitMode.OFF) {
-            return null;
+            return PASS;
         }
         String path = request.getUriInfo().getPath();
         String area = areaOf(path);
         if (area == null || RouteWeights.isExempt(path)) {
-            return null;
+            return PASS;
         }
         if (!callerKinds.current().isAnonymous()) {
-            return null;
+            return PASS;
         }
         ClientAddress address = ClientAddress.of(
                 settings.clientAddressHeader() == null ? null : request.getHeaderString(settings.clientAddressHeader()),
@@ -126,18 +138,40 @@ public class AnonymousLimitFilter {
         AnonymousLimiter.Admission admission = limits.admit(address, tokens, area,
                 request.getHeaderString("User-Agent"), rawPath);
         if (admission.admitted()) {
-            releaseWhenEnded(admission);
-            return null;
+            releaseWhenEnded(admission, false);
+            return PASS;
+        }
+        if (admission.waiting()) {
+            if (mode == LimitMode.OBSERVE) {
+                // served now; its would-be wait goes on in the limiter, and gives back what it holds once granted
+                releaseWhenEnded(admission, false);
+                return PASS;
+            }
+            releaseWhenEnded(admission, true);
+            // built now, on the request's thread, where the request's context is active
+            Response busy = problemResponses.capacityFull(CAPACITY_DETAIL, AnonymousLimiter.CAPACITY_RETRY_AFTER);
+            Map<String, Object> data = routingContext.data();
+            return Uni.createFrom().completionStage(admission.whenGranted())
+                    .map(granted -> {
+                        if (Boolean.TRUE.equals(granted)) {
+                            return null;
+                        }
+                        data.put(REFUSED_KEY, Boolean.TRUE);
+                        return busy;
+                    });
         }
         if (mode == LimitMode.OBSERVE) {
-            return null;   // counted and logged as a would-be refusal; served
+            return PASS;   // counted and logged as a would-be refusal; served
         }
         routingContext.put(REFUSED_KEY, Boolean.TRUE);
         if (admission.refused() == AnonymousLimiter.Reason.CAPACITY) {
-            return problemResponses.capacityFull(CAPACITY_DETAIL, admission.retryAfterSeconds());
+            return Uni.createFrom().item(problemResponses.capacityFull(CAPACITY_DETAIL, admission.retryAfterSeconds()));
         }
-        return problemResponses.tooManyRequests(TOO_MANY_DETAIL, admission.refused().value(), admission.retryAfterSeconds());
+        return Uni.createFrom().item(
+                problemResponses.tooManyRequests(TOO_MANY_DETAIL, admission.refused().value(), admission.retryAfterSeconds()));
     }
+
+    private static final Uni<Response> PASS = Uni.createFrom().nullItem();
 
     /**
      * Releases the request's slots once <em>both</em> its processing has finished (the resource method has returned or
@@ -146,13 +180,21 @@ public class AnonymousLimitFilter {
      * its connection, or an ingress that gives up on a hung request, so does not get the slots back while the server is
      * still working on the request (review of #2436, item 2). Both are registered before any work; a response that has
      * already ended counts as ended at once. Both signals always fire, so a slot is never held for ever.
+     *
+     * <p>For a request that waits for the pod's capacity ({@code abandonOnEnd}, {@code enforce}), the end of its
+     * connection while it still waits also ends the wait: it leaves the queue without ever taking the slot, its tokens
+     * and its address's slot are given back, and the request finishes with the {@code 503} nobody reads, which fires the
+     * completion callback; {@link AnonymousLimiter.Admission#release()} then has nothing to give back.
      */
-    private void releaseWhenEnded(AnonymousLimiter.Admission admission) {
+    private void releaseWhenEnded(AnonymousLimiter.Admission admission, boolean abandonOnEnd) {
         ResteasyReactiveRequestContext processing = CurrentRequestManager.get();
         AtomicInteger outstanding = new AtomicInteger(processing == null ? 1 : 2);
         AtomicBoolean ended = new AtomicBoolean();
         AtomicBoolean finished = new AtomicBoolean();
         Runnable onEnded = () -> {
+            if (abandonOnEnd) {
+                limits.abandonWaiting(admission);   // nothing once it was granted
+            }
             if (ended.compareAndSet(false, true) && outstanding.decrementAndGet() == 0) {
                 admission.release();
             }

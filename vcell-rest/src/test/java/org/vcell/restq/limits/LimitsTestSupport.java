@@ -32,19 +32,56 @@ final class LimitsTestSupport {
     static final int PER_CLIENT = 2;
     static final int POD = 4;
 
+    /** The small numbers, with no wait for the pod's capacity (refused at once, as before 2026-12-04). */
     static Map<String, String> numbers(String mode) {
+        return numbers(mode, "0s", 0);
+    }
+
+    static Map<String, String> numbers(String mode, String capacityWait, int queueMax) {
         return Map.of(AnonymousLimitSettings.MODE, mode,
                 AnonymousLimitSettings.BURST, Integer.toString(BURST),
                 AnonymousLimitSettings.RATE, Double.toString(RATE),
                 AnonymousLimitSettings.HOURLY, Integer.toString(HOURLY),
                 AnonymousLimitSettings.CONCURRENT_PER_CLIENT, Integer.toString(PER_CLIENT),
-                AnonymousLimitSettings.CONCURRENT, Integer.toString(POD));
+                AnonymousLimitSettings.CONCURRENT, Integer.toString(POD),
+                AnonymousLimitSettings.CAPACITY_WAIT, capacityWait,
+                AnonymousLimitSettings.CAPACITY_QUEUE_MAX, Integer.toString(queueMax));
     }
 
+    /**
+     * {@code enforce} with no wait for the pod's capacity: a request that finds it full is refused at once. The control
+     * of {@link Queue}'s waits (the same request, with the wait at 0, is {@code 503}).
+     */
     public static class Enforce implements QuarkusTestProfile {
         @Override
         public Map<String, String> getConfigOverrides() {
             return numbers("enforce");
+        }
+    }
+
+    /** The wait for the pod's capacity in {@link Queue} and {@link ObserveQueue}. */
+    static final int CAPACITY_WAIT_SECONDS = 4;
+    /** The queue of {@link Queue} and {@link ObserveQueue}. */
+    static final int QUEUE_MAX = 2;
+
+    /**
+     * {@code enforce} with a wait for the pod's capacity (amended 2026-12-04): {@value #CAPACITY_WAIT_SECONDS} s, at most
+     * {@value #QUEUE_MAX} waiting; and one event loop, so a request that blocked it would stop every other request.
+     */
+    public static class Queue implements QuarkusTestProfile {
+        @Override
+        public Map<String, String> getConfigOverrides() {
+            Map<String, String> m = new java.util.HashMap<>(numbers("enforce", CAPACITY_WAIT_SECONDS + "s", QUEUE_MAX));
+            m.put("quarkus.vertx.event-loops-pool-size", "1");
+            return m;
+        }
+    }
+
+    /** {@code observe} with the same wait: nothing waits, a would-be wait is simulated. */
+    public static class ObserveQueue implements QuarkusTestProfile {
+        @Override
+        public Map<String, String> getConfigOverrides() {
+            return numbers("observe", CAPACITY_WAIT_SECONDS + "s", QUEUE_MAX);
         }
     }
 

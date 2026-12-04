@@ -107,22 +107,36 @@ public class LimiterPartsTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new AnonymousLimitSettings("maybe", 120, 3, 3000, 4, 10, 50_000, 8_388_608, "X-Real-IP"));
         assertNull(new AnonymousLimitSettings("off", 120, 3, 3000, 4, 10, 50_000, 8_388_608, " ").clientAddressHeader());
+        // the capacity wait (amended 2026-12-04): 10 s and 50 by default, 0 to 20 s, a queue of at least 0
+        assertEquals(java.time.Duration.ofSeconds(10), s.capacityWait());
+        assertEquals(50, s.capacityQueueMax());
+        assertTrue(s.describe().contains("vcell.api.anonymous.capacity-wait=10000ms"), s.describe());
+        assertThrows(IllegalStateException.class, () -> new AnonymousLimitSettings("enforce", 120, 3, 3000, 16, 10, 50_000,
+                8_388_608, "X-Real-IP", java.time.Duration.ofSeconds(21), 50));
+        assertThrows(IllegalStateException.class, () -> new AnonymousLimitSettings("enforce", 120, 3, 3000, 16, 10, 50_000,
+                8_388_608, "X-Real-IP", java.time.Duration.ofSeconds(-1), 50));
+        assertThrows(IllegalStateException.class, () -> new AnonymousLimitSettings("enforce", 120, 3, 3000, 16, 10, 50_000,
+                8_388_608, "X-Real-IP", java.time.Duration.ofSeconds(10), -1));
+        assertEquals(0, new AnonymousLimitSettings("enforce", 120, 3, 3000, 16, 10, 50_000, 8_388_608, "X-Real-IP",
+                java.time.Duration.ZERO, 0).capacityWait().toMillis(), "0 refuses at once, as before");
     }
 
     @Test
     public void theCodeDefaultPerAddressConcurrencyIsSixteen() throws Exception {
         // amended 2026-12-04 from 4: one desktop opening a mesh has 4 in flight, and a classroom shares one address
-        java.lang.reflect.Constructor<?> c = AnonymousLimitSettings.class.getConstructor(String.class, double.class,
-                double.class, double.class, int.class, int.class, int.class, long.class, String.class);
+        // the constructor CDI uses (its parameters carry the settings' code defaults)
+        java.lang.reflect.Constructor<?> c = java.util.Arrays.stream(AnonymousLimitSettings.class.getConstructors())
+                .filter(k -> k.isAnnotationPresent(jakarta.inject.Inject.class)).findFirst().orElseThrow();
+        java.util.Map<String, String> defaults = new java.util.HashMap<>();
         for (java.lang.reflect.Parameter p : c.getParameters()) {
             org.eclipse.microprofile.config.inject.ConfigProperty cp =
                     p.getAnnotation(org.eclipse.microprofile.config.inject.ConfigProperty.class);
-            if (AnonymousLimitSettings.CONCURRENT_PER_CLIENT.equals(cp.name())) {
-                assertEquals("16", cp.defaultValue());
-                return;
-            }
+            defaults.put(cp.name(), cp.defaultValue());
         }
-        throw new AssertionError("no " + AnonymousLimitSettings.CONCURRENT_PER_CLIENT + " parameter");
+        assertEquals("16", defaults.get(AnonymousLimitSettings.CONCURRENT_PER_CLIENT));
+        // and the capacity wait's (amended 2026-12-04)
+        assertEquals("10s", defaults.get(AnonymousLimitSettings.CAPACITY_WAIT));
+        assertEquals("50", defaults.get(AnonymousLimitSettings.CAPACITY_QUEUE_MAX));
     }
 
     @Test
