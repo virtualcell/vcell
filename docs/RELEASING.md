@@ -392,9 +392,11 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
     prod can set `VCELL_API_DATA_ANONYMOUS=true` and desktops that are not signed in keep viewing public results as 8.1
     guests do today. D-20 is decided in [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) (2026-12-03). Two of its decisions belong
     to this release:
-    - **The dev trial gates cutting the release** (D20-12): the anonymous limiter runs on dev in `observe` mode, with
-      field values step 9 deployed, for a few days; the numbers are measured and recorded in the D-20 design (§4); dev
-      is then switched to `enforce` to confirm. Only then is the release cut. Prod starts in `enforce`.
+    - **The dev trial gates cutting the release** (D20-12, amended 2026-12-04): with field values step 9 deployed on
+      dev, scripted anonymous traffic (`tools/d20-trial/`: a 30-desktop classroom from one address must not be refused,
+      a crawl must be) runs in `observe` and then in `enforce`, and prod's real anonymous traffic is checked in Loki; the
+      numbers are recorded in the D-20 design (§4). The gate is those results, not elapsed time (it was "a few days").
+      Only then is the release cut. Prod starts in `enforce`.
     - **Stage B is part of the release's configuration** (D20-16): `/api/v2/data/` is routed by ingress path to a
       separate `rest-data` deployment (`VCELL_API_AREAS=data`), on its own Ingress with D-20's per-address limits; the
       `rest` deployment serves the core area only (`VCELL_API_AREAS=core`), so load on the data endpoints cannot take
