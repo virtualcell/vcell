@@ -123,6 +123,30 @@ public class AnonymousLimiterTest {
     }
 
     @Test
+    public void aFreeRequestIsNeverRefusedForRateOrHourlyButStillForConcurrency() {
+        // the announcement costs 0 tokens (D20-5 as amended 2026-12-04)
+        AnonymousLimiter l = limiter(2, 2, 3, 100);
+        admitted(l, "a").release();
+        admitted(l, "a").release();
+        l.debit("a", 5000);   // the hourly bucket too
+        // the control: a 1-token request is refused
+        assertEquals(AnonymousLimiter.Reason.HOURLY, l.admit("a", 1).refused());
+        AnonymousLimiter.Admission first = l.admit("a", 0);
+        AnonymousLimiter.Admission second = l.admit("a", 0);
+        assertTrue(first.admitted());
+        assertTrue(second.admitted());
+        assertEquals(-5000.0, l.burstBalance("a"), 1e-6, "nothing taken");
+        // it holds the address's slots: a third, free or not, is refused for concurrency
+        assertEquals(AnonymousLimiter.Reason.CONCURRENCY, l.admit("a", 0).refused());
+        assertEquals(2, l.inProgress(), "and the pod's");
+        admitted(l, "b");   // the pod's third slot
+        assertEquals(AnonymousLimiter.Reason.CAPACITY, l.admit("c", 0).refused());
+        first.release();
+        second.release();
+        assertTrue(l.admit("a", 0).admitted());
+    }
+
+    @Test
     public void anAddressOverItsShareGets429EvenWhenThePodIsFull() {
         // the address is checked before the pod, so a flooding address never counts against the pod's capacity
         // (review of #2436, item 4)

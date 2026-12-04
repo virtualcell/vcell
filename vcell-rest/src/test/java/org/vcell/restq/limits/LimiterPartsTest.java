@@ -64,6 +64,12 @@ public class LimiterPartsTest {
         assertEquals(1, RouteWeights.weight("DELETE", "/api/v1/bioModel/{bioModelID}"));
         assertEquals(1, RouteWeights.weight("GET", "/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info"));
         assertEquals(1, RouteWeights.weight("GET", null));
+        // the signed-out desktop's heartbeat costs nothing, for HEAD as for GET (D20-5 as amended 2026-12-04)
+        assertEquals(0, RouteWeights.weight("GET", "/api/v2/announcement"));
+        assertEquals(0, RouteWeights.weight("HEAD", "/api/v2/announcement"));
+        assertEquals(1, RouteWeights.weight("PUT", "/api/v2/admin/announcement"));
+        assertEquals(1, RouteWeights.weight("GET", "/api/v2/users/me/events"));
+        assertTrue(!RouteWeights.isExempt("/api/v2/announcement"), "still admitted: concurrency, counting, the log");
         assertTrue(RouteWeights.isExempt("/api/v2/version"));
         assertTrue(RouteWeights.isExempt("/api/v2/version/"));
         assertTrue(!RouteWeights.isExempt("/api/v2/capabilities"));

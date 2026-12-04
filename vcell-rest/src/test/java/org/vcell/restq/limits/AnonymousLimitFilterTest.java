@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.vcell.restq.limits.LimitsTestSupport.BURST;
+import static org.vcell.restq.limits.LimitsTestSupport.HOURLY;
 import static org.vcell.restq.limits.LimitsTestSupport.HOLD;
 import static org.vcell.restq.limits.LimitsTestSupport.MATCHES_THE_SPEC;
 import static org.vcell.restq.limits.LimitsTestSupport.PER_CLIENT;
@@ -21,11 +22,13 @@ import static org.vcell.restq.limits.LimitsTestSupport.limited;
 import static org.vcell.restq.limits.LimitsTestSupport.newAddress;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 
+import cbit.vcell.modeldb.AnnouncementDbDriver.AnnouncementEntry;
 import cbit.vcell.resource.PropertyLoader;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.TestProfile;
@@ -42,6 +45,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.vcell.api.dto.problem.Problem;
 import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.restclient.ApiClient;
@@ -52,6 +56,7 @@ import org.vcell.restq.TestEndpointUtils;
 import org.vcell.restq.TestEndpointUtils.TestOIDCUsers;
 import org.vcell.restq.config.CDIVCellConfigProvider;
 import org.vcell.restq.db.AgroalConnectionFactory;
+import org.vcell.restq.v2.events.AnnouncementService;
 
 /**
  * The anonymous limiter through real requests (docs/api-v2-anonymous-limits-design.md §3.2, §3.5, §6.1 row 1), with
@@ -82,13 +87,31 @@ public class AnonymousLimitFilterTest {
     @Inject
     AnonymousLimits limits;
 
+    @Inject
+    AnnouncementService announcementService;
+
+    /** The signed-out desktop's heartbeat: 0 tokens, still admitted (D20-5 as amended 2026-12-04). */
+    static final String ANNOUNCEMENT = "/api/v2/announcement";
+
     final KeycloakTestClient keycloakClient = new KeycloakTestClient();
 
     static boolean aliceLinked = false;
 
+    /** This site's id, which the announcement is stored under, set as the announcement's own tests set it; restored. */
+    static String previousServerID;
+
     @BeforeAll
     public static void setupConfig() {
         PropertyLoader.setConfigProvider(new CDIVCellConfigProvider());
+        previousServerID = PropertyLoader.getProperty(PropertyLoader.vcellServerIDProperty, null);
+        PropertyLoader.setProperty(PropertyLoader.vcellServerIDProperty, "TEST2");
+    }
+
+    @org.junit.jupiter.api.AfterAll
+    public static void restoreConfig() {
+        if (previousServerID != null) {
+            PropertyLoader.setProperty(PropertyLoader.vcellServerIDProperty, previousServerID);
+        }
     }
 
     @BeforeEach
@@ -313,6 +336,79 @@ public class AnonymousLimitFilterTest {
         String b = newAddress();
         from(b).get("/api/v1/vcInfoContainer").then().statusCode(200);
         assertEquals(BURST - RouteWeights.HEAVY, limits.limiter().burstBalance(ClientAddress.of(b, null).key()), 0.01);
+    }
+
+    /** Runs {@code body} with an announcement stored (so reading it is {@code 200}), then restores what was there. */
+    private void withAnAnnouncement(Executable body) throws Throwable {
+        AnnouncementEntry before = announcementService.get();
+        announcementService.replace("The classroom heartbeat test.");
+        try {
+            body.execute();
+        } finally {
+            if (before == null) {
+                announcementService.delete();
+            } else {
+                announcementService.replace(before.message());
+            }
+        }
+    }
+
+    private long core(String metric) {
+        return LimitsTestSupport.counter(metrics, metric, new Tag("area", "core"));
+    }
+
+    @Test
+    public void theAnnouncementIsChargedNothingAndServedOnceTheBurstAndHourlyBudgetsAreSpent() throws Throwable {
+        // a classroom of signed-out desktops behind one address polls it as its heartbeat (D20-5 as amended 2026-12-04)
+        withAnAnnouncement(() -> {
+            String a = newAddress();
+            String key = ClientAddress.of(a, null).key();
+            spendTheBurst(a, null);
+            limits.debitForTesting(a, 10 * HOURLY);   // and the hourly bucket: both far below zero
+            // the control: a 1-token request from this address is refused
+            assertTooMany(from(a).get(V2), "hourly", notNullValue(String.class));
+            long requests = core(AnonymousLimits.REQUESTS_METRIC);
+            long tokens = core(AnonymousLimits.TOKENS_METRIC);
+            double burst = limits.limiter().burstBalance(key);
+            for (int i = 0; i < 3 * BURST; i++) {
+                from(a).filter(MATCHES_THE_SPEC).get(ANNOUNCEMENT).then().statusCode(200);
+            }
+            // HEAD runs the GET method in full, and costs what GET costs: nothing (review of #2436, item 1)
+            from(a).head(ANNOUNCEMENT).then().statusCode(200);
+            assertEquals(requests + 3 * BURST + 1, core(AnonymousLimits.REQUESTS_METRIC),
+                    "each is still counted as an anonymous request");
+            assertEquals(tokens, core(AnonymousLimits.TOKENS_METRIC), "and charged no tokens");
+            assertEquals(burst, limits.limiter().burstBalance(key), 0.5,
+                    "the address's burst is not touched (beyond its slow refill)");
+            // and the address is still refused everything else
+            assertTooMany(from(a).get(V2), "hourly", notNullValue(String.class));
+        });
+    }
+
+    @Test
+    public void theAnnouncementStillCountsTowardTheAddressAndPodConcurrency() throws Throwable {
+        withAnAnnouncement(() -> {
+            String a = newAddress();
+            List<CompletableFuture<Integer>> held = hold(Collections.nCopies(PER_CLIENT, a));
+            assertTooMany(from(a).filter(MATCHES_THE_SPEC).get(ANNOUNCEMENT), "concurrency", "1");
+            from(a).head(ANNOUNCEMENT).then().statusCode(429).header("Retry-After", "1");
+            // the control: another address reads it
+            from(newAddress()).get(ANNOUNCEMENT).then().statusCode(200);
+            releaseAndWait(held);
+            awaitNoAnonymousInProgress();
+            from(a).get(ANNOUNCEMENT).then().statusCode(200);
+            // the pod's anonymous capacity, full, refuses it too
+            LimiterTestResource.resetHold();
+            List<String> addresses = new ArrayList<>();
+            for (int i = 0; i < POD; i++) {
+                addresses.add(newAddress());
+            }
+            List<CompletableFuture<Integer>> pod = hold(addresses);
+            from(newAddress()).filter(MATCHES_THE_SPEC).get(ANNOUNCEMENT).then().statusCode(503).header("Retry-After", "2");
+            releaseAndWait(pod);
+            awaitNoAnonymousInProgress();
+            from(newAddress()).get(ANNOUNCEMENT).then().statusCode(200);
+        });
     }
 
     @Test

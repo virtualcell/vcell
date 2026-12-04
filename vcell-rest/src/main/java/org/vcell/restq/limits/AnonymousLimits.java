@@ -105,7 +105,9 @@ public class AnonymousLimits {
         AnonymousLimiter.Admission admission = limiter().admit(address.key(), tokens);
         if (admission.admitted()) {
             metrics.counter(REQUESTS, new Tag("area", area)).inc();
-            metrics.counter(TOKENS, new Tag("area", area)).inc(Math.round(tokens));
+            if (tokens > 0) {   // a free route (the announcement) is counted as a request, with no tokens
+                metrics.counter(TOKENS, new Tag("area", area)).inc(Math.round(tokens));
+            }
             routingContext.put(CHARGED_KEY, new Charged(address, area));
         } else {
             metrics.counter(LIMITED, new Tag("reason", admission.refused().value()), new Tag("mode", settings.mode().value())).inc();
