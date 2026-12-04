@@ -24,6 +24,10 @@ import org.jboss.resteasy.reactive.server.SimpleResourceInfo;
  * <p>
  * This runs after a resource method has been matched, so requests that never reach one (unknown paths,
  * requests refused by authentication before routing) are not logged here yet.
+ * <p>
+ * The anonymous limiter (docs/api-v2-anonymous-limits-design.md §5.2, D20-11) runs before this filter. A request it
+ * refused writes no line here ({@link #REFUSED_KEY}; it logs its refusals per window itself), and an anonymous
+ * request's line gains {@code client.ip} and {@code url.path} ({@link #ANONYMOUS_CLIENT_IP_KEY}).
  */
 public class RequestLogFilter {
 
@@ -31,6 +35,18 @@ public class RequestLogFilter {
 	public static final String CLIENT_HEADER = "VCell-Client";
 	public static final String CLIENT_VERSION_HEADER = "VCell-Client-Version";
 	static final String USER_AGENT_HEADER = "User-Agent";
+
+	/**
+	 * Set in the {@link RoutingContext} of a request the anonymous limiter refused: no request line is written for it,
+	 * whatever the order of the filters (docs/api-v2-anonymous-limits-design.md §5.2, rule 2).
+	 */
+	public static final String REFUSED_KEY = "vcell.limits.refused";
+	/** The client address of an anonymous request, in its {@link RoutingContext}: its line gains client.ip and url.path. */
+	public static final String ANONYMOUS_CLIENT_IP_KEY = "vcell.limits.client-ip";
+	/** Longest raw path written as {@code url.path} (design §5.2). */
+	static final int MAX_URL_PATH = 200;
+	/** False only in the negative control of the refusal-flood test: refused requests then get request lines. */
+	static volatile boolean skipRefused = true;
 
 	private static final Pattern REQUEST_ID = Pattern.compile("[A-Za-z0-9._-]{8,128}");
 	private static final Pattern SLASHES = Pattern.compile("/+");
@@ -53,11 +69,19 @@ public class RequestLogFilter {
 					.client(request.getHeaderString(CLIENT_HEADER), request.getHeaderString(CLIENT_VERSION_HEADER),
 							request.getHeaderString(USER_AGENT_HEADER))
 					.requestId(requestId(request.getHeaderString(REQUEST_ID_HEADER)));
+			if (routingContext.get(ANONYMOUS_CLIENT_IP_KEY) instanceof String ip) {
+				line.anonymousClient(ip, routingContext.request().path());
+			}
 			// resolved now, not through the request-scoped proxy after the request has ended
 			HttpServerResponse response = routingContext.response();
 			response.putHeader(REQUEST_ID_HEADER, line.requestId());
+			// the context's own data map, read when the response has ended (the limiter may mark it after this filter)
+			Map<String, Object> data = routingContext.data();
 			routingContext.addEndHandler(ended -> {
 				try {
+					if (skipRefused && data.get(REFUSED_KEY) != null) {
+						return;   // the limiter logs its refusals itself, per window
+					}
 					line.finish(response.getStatusCode(), response.bytesWritten(), ended.failed()).log();
 				} catch (RuntimeException e) {
 					RequestLogLine.lg.debug("request telemetry not recorded: " + e.getMessage());
@@ -70,7 +94,7 @@ public class RequestLogFilter {
 	}
 
 	/** The matched resource's path template, from its class and method @Path annotations. */
-	static String routeTemplate(SimpleResourceInfo resource) {
+	public static String routeTemplate(SimpleResourceInfo resource) {
 		if (resource == null || resource.getResourceClass() == null) {
 			return null;
 		}
