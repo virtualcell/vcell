@@ -850,4 +850,190 @@ public class AnonymousDataSharesTest {
         assertThrows(IllegalStateException.class,
                 () -> AnonymousDataSharesCheck.checkCombinedWait(Duration.ofSeconds(20), Duration.ofSeconds(20)));
     }
+
+    // ------------------------------------------------------------------ the secondary share's wait (D-20 trial, 8.3.7.13)
+
+    /** 8 workers, 4 secondary, an anonymous share of 4 (so 3 anonymous secondary permits), a wait of {@code wait}. */
+    private DataStorageWorkers secondaryQueued(Duration wait) {
+        DataStorageWorkers w = new DataStorageWorkers(8, 4, 4, 0, wait, 50, 5, Duration.ofSeconds(10),
+                SimulationDataStore.RETRY_AFTER_SECONDS);
+        closeables.add(w);
+        return w;
+    }
+
+    /** A read of {@code share} of a dataset on secondary storage, as the readers make it, that waits for {@code until}. */
+    private static java.util.concurrent.CompletableFuture<Object> secondaryRead(DataStorageWorkers w, DataShare share,
+                                                                               CountDownLatch until, String answer) {
+        java.util.concurrent.CompletableFuture<Object> f = new java.util.concurrent.CompletableFuture<>();
+        Thread t = new Thread(() -> {
+            try {
+                f.complete(w.call(share, "secondary " + answer, () -> w.onSecondary("secondary " + answer, () -> {
+                    until.await();
+                    return answer;
+                })));
+            } catch (Exception e) {
+                f.complete(e);
+            }
+        }, "secondary-read-" + answer);
+        t.setDaemon(true);
+        t.start();
+        return f;
+    }
+
+    private static void awaitAnonymousOnSecondary(DataStorageWorkers w, int n) {
+        while (w.busyOnSecondary() < n) {
+            Thread.onSpinWait();
+        }
+    }
+
+    @Test
+    public void anAnonymousSecondaryReadWaitsForTheSecondaryShareAndIsServedWhenOneFrees() {
+        // the trial on 8.3.7.13: its datasets are on secondary storage, whose anonymous permits refused at once
+        DataStorageWorkers w = secondaryQueued(Duration.ofSeconds(5));
+        assertEquals(3, w.anonymousSecondarySize());
+        List<CountDownLatch> holds = new ArrayList<>();
+        assertTimeoutPreemptively(GUARD, () -> {
+            for (int i = 0; i < 3; i++) {
+                CountDownLatch l = new CountDownLatch(1);
+                holds.add(l);
+                secondaryRead(w, ANONYMOUS, l, "held " + i);
+                awaitAnonymousOnSecondary(w, i + 1);
+            }
+            CountDownLatch open = new CountDownLatch(0);
+            java.util.concurrent.CompletableFuture<Object> fourth = secondaryRead(w, ANONYMOUS, open, "fourth");
+            Thread.sleep(300);
+            assertFalse(fourth.isDone(), "it waits: " + fourth.getNow(null));
+            assertEquals(3, w.busyOnSecondary(), "waiting holds no secondary permit");
+            // fairness: a signed-in secondary read never waits (signed-in reads keep a secondary permit)
+            assertEquals("signed in", secondaryRead(w, DataShare.SIGNED_IN, open, "signed in").get());
+            holds.get(0).countDown();
+            assertEquals("fourth", fourth.get());
+        });
+        holds.forEach(CountDownLatch::countDown);
+    }
+
+    /** Control: with the wait at 0, the same fourth anonymous secondary read is the share's 503 at once. */
+    @Test
+    public void controlWithNoWaitTheFourthAnonymousSecondaryReadIs503AtOnce() {
+        DataStorageWorkers w = secondaryQueued(Duration.ZERO);
+        CountDownLatch held = new CountDownLatch(1);
+        assertTimeoutPreemptively(GUARD, () -> {
+            for (int i = 0; i < 3; i++) {
+                secondaryRead(w, ANONYMOUS, held, "held " + i);
+                awaitAnonymousOnSecondary(w, i + 1);
+            }
+            Object fourth = secondaryRead(w, ANONYMOUS, new CountDownLatch(0), "fourth").get();
+            assertTrue(fourth instanceof ServiceUnavailableException, String.valueOf(fourth));
+            assertEquals(5, ((ServiceUnavailableException) fourth).retryAfterSeconds());
+        });
+        held.countDown();
+    }
+
+    @Test
+    public void waitingSecondaryReadsAreServedInArrivalOrder() {
+        // the secondary share is a QueuedPermits too: 4 readers queue in a known order and, as one permit frees, are
+        // served in that order, each ending at once and handing the permit to the next (the newcomer half of the order test is
+        // waitingReadsAreServedInArrivalOrderAndANewcomerNeverJumpsTheQueue: the same class)
+        // an anonymous share of 7 workers, so 4 readers can wait at the secondary share's 3 (a reader waits there while
+        // it holds its worker-share permit)
+        DataStorageWorkers w = new DataStorageWorkers(8, 4, 7, 0, Duration.ofSeconds(8), 50, 5, Duration.ofSeconds(10),
+                SimulationDataStore.RETRY_AFTER_SECONDS);
+        closeables.add(w);
+        assertEquals(3, w.anonymousSecondarySize());
+        List<CountDownLatch> holds = new ArrayList<>();
+        List<Integer> served = java.util.Collections.synchronizedList(new ArrayList<>());
+        assertTimeoutPreemptively(GUARD, () -> {
+            for (int i = 0; i < 3; i++) {
+                CountDownLatch l = new CountDownLatch(1);
+                holds.add(l);
+                secondaryRead(w, ANONYMOUS, l, "held " + i);
+                awaitAnonymousOnSecondary(w, i + 1);
+            }
+            List<Thread> readers = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                int n = i;
+                Thread t = new Thread(() -> {
+                    try {
+                        w.call(ANONYMOUS, "reader " + n, () -> w.onSecondary("reader " + n, () -> served.add(n)));
+                    } catch (Exception e) {
+                        served.add(-1 - n);
+                    }
+                });
+                t.setDaemon(true);
+                t.start();
+                readers.add(t);
+                while (w.anonymousSecondaryWaiting() != i + 1) {
+                    Thread.onSpinWait();
+                }
+            }
+            // one permit frees; each reader served ends at once and hands it to the next waiter
+            holds.get(0).countDown();
+            for (Thread t : readers) {
+                t.join();
+            }
+            assertEquals(List.of(0, 1, 2, 3), served);
+        });
+        holds.forEach(CountDownLatch::countDown);
+    }
+
+    @Test
+    public void anAnonymousSecondaryReadWhoseClientLeftLeaksNothing() {
+        DataStorageWorkers w = secondaryQueued(Duration.ofSeconds(8));
+        CountDownLatch held = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicBoolean gone = new java.util.concurrent.atomic.AtomicBoolean();
+        DataShare leaving = new DataShare() {
+            @Override
+            public boolean anonymous() {
+                return true;
+            }
+
+            @Override
+            public void debitReservedBytes(long bytes) {
+            }
+
+            @Override
+            public boolean clientGone() {
+                return gone.get();
+            }
+        };
+        assertTimeoutPreemptively(GUARD, () -> {
+            for (int i = 0; i < 3; i++) {
+                secondaryRead(w, ANONYMOUS, held, "held " + i);
+                awaitAnonymousOnSecondary(w, i + 1);
+            }
+            java.util.concurrent.CompletableFuture<Object> waiting = secondaryRead(w, leaving, new CountDownLatch(0), "leaving");
+            while (w.anonymousSecondaryWaiting() != 1) {
+                Thread.onSpinWait();
+            }
+            gone.set(true);
+            assertTrue(waiting.get() instanceof ServiceUnavailableException);
+            assertEquals(0, w.anonymousSecondaryWaiting());
+            assertEquals(3, w.anonymousSecondaryBusy(), "no secondary permit taken");
+            while (w.anonymousBusy() != 3) {
+                Thread.onSpinWait();   // its worker-share permit went back when its call ended
+            }
+        });
+        held.countDown();
+        assertTimeoutPreemptively(GUARD, () -> {
+            while (w.anonymousBusy() > 0 || w.anonymousSecondaryBusy() > 0) {
+                Thread.onSpinWait();
+            }
+            assertEquals("ok", secondaryRead(w, ANONYMOUS, new CountDownLatch(0), "ok").get(), "every permit came back");
+        });
+    }
+
+    @Test
+    public void aRequestsWaitsForBothSharesDrawOnOneBudget() {
+        // a request waits for data at most anonymous-queue-wait in all, primary share and secondary share together
+        AnonymousLease lease = new AnonymousLease();
+        assertEquals(Duration.ofSeconds(2).toNanos(), lease.remainingWait(Duration.ofSeconds(2)), 50_000_000.0);
+        long before = System.nanoTime();
+        while (System.nanoTime() - before < 300_000_000L) {
+            Thread.onSpinWait();
+        }
+        long left = lease.remainingWait(Duration.ofSeconds(2));
+        assertTrue(left <= Duration.ofMillis(1700).toNanos() && left > 0, "the second wait gets what is left: " + left);
+        // the control: a new request has the whole budget
+        assertTrue(new AnonymousLease().remainingWait(Duration.ofSeconds(2)) > Duration.ofMillis(1900).toNanos());
+    }
 }

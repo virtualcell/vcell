@@ -742,6 +742,10 @@ public class SimulationDataStore {
                         .withDescription("Anonymous simulation storage reads waiting for the anonymous share now "
                                 + "(vcell.api.data.anonymous-queue-max).").build(),
                 () -> workers == null ? 0 : workers.anonymousWaiting());
+        metrics.gauge(Metadata.builder().withName("vcell_api_data_anonymous_secondary_waiting")
+                        .withDescription("Anonymous reads of datasets on secondary storage waiting for an anonymous "
+                                + "secondary-storage permit now.").build(),
+                () -> workers == null ? 0 : workers.anonymousSecondaryWaiting());
         metrics.gauge(Metadata.builder().withName("vcell_api_data_anonymous_inflight_bytes")
                         .withDescription("Bytes reserved by anonymous field reads in flight "
                                 + "(vcell.api.data.anonymous-inflight-bytes).").build(),
