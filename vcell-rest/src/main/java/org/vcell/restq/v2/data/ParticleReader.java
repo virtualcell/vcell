@@ -189,9 +189,12 @@ public final class ParticleReader {
                                           DatasetStorage.ParticleFile file, String species, BulkRepresentations.Form form,
                                           ParticlesMapper.ParticleTable.Collector collector,
                                           ByteReservations.Reservation reservation) throws DataAccessException {
-        long capacity = reservations.get().capacity();
+        // the budget this read is taken from: an anonymous read grows within the anonymous share (pre-merge review of #2435)
+        long capacity = reservation.capacity();
         long byFile = file.length() / MIN_LINE_BYTES + 1;
         long limit = particleLimit(form, capacity);
+        boolean shareLimited = reservation.share().anonymous() && capacity < reservations.get().capacity()
+                && limit < particleLimit(form, reservations.get().capacity());
         long[] reservedFor = {Math.min(Math.min(limit, byFile), INITIAL_RESERVED_PARTICLES)};
         long[] reservedSpecies = {SPECIES_SLACK_BYTES};
         reservation.resize(heldWhileReading(reservedFor[0], form) + reservedSpecies[0]);
@@ -206,12 +209,16 @@ public final class ParticleReader {
             }
             long next = collector.rows() + 1L;
             if (next > limit) {
-                throw tooLarge(form, limit);
+                throw shareLimited ? tooLargeForAnonymous(limit) : tooLarge(form, limit);
             }
             long speciesBytes = collector.speciesBytes();
             if (next > reservedFor[0] || speciesBytes + SPECIES_SLACK_BYTES > reservedSpecies[0]) {
                 long particles = Math.max(reservedFor[0], Math.min(limit, Math.max(next, Math.min(byFile, 2 * reservedFor[0]))));
                 long names = Math.max(reservedSpecies[0], 2 * (speciesBytes + SPECIES_SLACK_BYTES));
+                // never grow past what the budget holds beside the names: a set that fits is not refused for the
+                // doubling's overshoot (the limit leaves the names only 2 slacks)
+                particles = Math.max(next, Math.min(particles,
+                        particleLimit(form, capacity - names + 2 * SPECIES_SLACK_BYTES)));
                 reservation.resize(heldWhileReading(particles, form) + names);   // 413 over the budget, 503 if busy, closed
                 reservedFor[0] = particles;
                 reservedSpecies[0] = names;
@@ -282,6 +289,13 @@ public final class ParticleReader {
         }
         return new ProblemException(ProblemType.TOO_LARGE, "The particle set has more than " + limit
                 + " particles, the most one response may carry. Export the results instead.");
+    }
+
+    /** A set over what the anonymous share can read, though a signed-in caller could read it (D20-6). */
+    private static ProblemException tooLargeForAnonymous(long limit) {
+        return new ProblemException(ProblemType.TOO_LARGE, "The particle set has more than " + limit + " particles, the "
+                + "most the server reads for visitors who are not signed in. Sign in to read sets this large, or export "
+                + "the results.");
     }
 
     private static ServiceUnavailableException abandoned() {
