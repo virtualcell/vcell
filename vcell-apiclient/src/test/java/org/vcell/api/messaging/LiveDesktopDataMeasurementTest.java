@@ -68,11 +68,12 @@ import cbit.vcell.solvers.CartesianMeshFactory;
  * <pre>
  *   VCELL_LIVE_DATA_TEST=1 VCELL_API_BASE_URL=https://vcell-dev.cam.uchc.edu \
  *   VCELL_API_TOKEN='&lt;Auth0 access token of a user linked to a VCell account&gt;' \
- *   VCELL_LIVE_DATA_SIMS='284673710,1771409053:0,956955326:2' \
+ *   VCELL_LIVE_DATA_SIMS='260475134@ra_mb_jb_jmh/258119600,28136558:0@CMC/2794180' \
  *   mvn test -pl vcell-apiclient -am -Dtest=LiveDesktopDataMeasurementTest -Dgroups=live-service \
  *       -Dsurefire.failIfNoSpecifiedTests=false
  * </pre>
- * {@code VCELL_LIVE_DATA_SIMS} lists {@code simulationKey[:jobIndex]} (job 0 by default); {@code VCELL_LIVE_DATA_REPS}
+ * {@code VCELL_LIVE_DATA_SIMS} lists {@code simulationKey[:jobIndex][@ownerName/ownerKey]} (job 0 by default; the
+ * owner, needed by RPC for another user's simulation, defaults to the caller); {@code VCELL_LIVE_DATA_REPS}
  * sets the repetitions (default 20). The token is needed for RPC (exchanged for the legacy RPC token, as the desktop
  * does); v2 is read with the same token. The results table is printed on the console.
  */
@@ -248,12 +249,19 @@ public class LiveDesktopDataMeasurementTest {
         String largestVariablesAt = "";
         OutputContext none = new OutputContext(new AnnotatedFunction[0]);
         for (String entry : sims.split(",")) {
-            String[] parts = entry.trim().split(":");
+            // simulationKey[:job][@ownerName/ownerKey]: RPC finds the results in the OWNER's directory, from the owner
+            // on the identifier (as the desktop sends it, from the simulation); v2 resolves the owner on the server
+            String[] ownerSplit = entry.trim().split("@", 2);
+            String[] parts = ownerSplit[0].split(":");
             String simKey = parts[0];
             int job = parts.length > 1 ? Integer.parseInt(parts[1]) : 0;
             String dataset = simKey + ":" + job;
-            // the owner on the identifier is not used by v2; RPC resolves the dataset by its key and the caller
-            VCSimulationDataIdentifier id = new VCSimulationDataIdentifier(new VCSimulationIdentifier(new KeyValue(simKey), user), job);
+            User owner = user;
+            if (ownerSplit.length > 1) {
+                String[] o = ownerSplit[1].split("/", 2);
+                owner = new User(o[0], new KeyValue(o[1]));
+            }
+            VCSimulationDataIdentifier id = new VCSimulationDataIdentifier(new VCSimulationIdentifier(new KeyValue(simKey), owner), job);
             try {
                 AtomicLong bytes = new AtomicLong();
                 // ---- info against D1, D2, D3, D14 (DM §6.4)
