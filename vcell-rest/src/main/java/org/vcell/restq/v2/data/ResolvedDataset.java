@@ -43,15 +43,23 @@ public final class ResolvedDataset {
     private final User owner;
     private final int taskId;
     private final boolean resultsFinal;
+    private final DataShare share;
     /** The field data set, or null for a simulation's results. */
     private final ExternalDataIdentifier fieldData;
 
+    /** A dataset read by a signed-in caller ({@link DataShare#SIGNED_IN}). */
     ResolvedDataset(KeyValue simulationKey, int jobIndex, KeyValue dataSimulationKey, User owner, int taskId, boolean resultsFinal) {
-        this(simulationKey, jobIndex, dataSimulationKey, owner, taskId, resultsFinal, null);
+        this(simulationKey, jobIndex, dataSimulationKey, owner, taskId, resultsFinal, DataShare.SIGNED_IN);
+    }
+
+    ResolvedDataset(KeyValue simulationKey, int jobIndex, KeyValue dataSimulationKey, User owner, int taskId, boolean resultsFinal,
+                    DataShare share) {
+        this(simulationKey, jobIndex, dataSimulationKey, owner, taskId, resultsFinal, share, null);
     }
 
     private ResolvedDataset(KeyValue simulationKey, int jobIndex, KeyValue dataSimulationKey, User owner, int taskId,
-                            boolean resultsFinal, ExternalDataIdentifier fieldData) {
+                            boolean resultsFinal, DataShare share, ExternalDataIdentifier fieldData) {
+        this.share = share;
         this.simulationKey = simulationKey;
         this.jobIndex = jobIndex;
         this.dataSimulationKey = dataSimulationKey;
@@ -65,8 +73,13 @@ public final class ResolvedDataset {
      * A field data set the caller may read ({@code vc_externaldata}: its key, owner and name): job 0, no task, final.
      * {@link #simulationKey()} and {@link #dataSimulationKey()} are its key, as {@code info} names it (DM §2.2).
      */
+    static ResolvedDataset ofFieldData(ExternalDataIdentifier fieldData, DataShare share) {
+        return new ResolvedDataset(fieldData.getKey(), 0, fieldData.getKey(), fieldData.getOwner(), 0, true, share, fieldData);
+    }
+
+    /** {@link #ofFieldData(ExternalDataIdentifier, DataShare)} read by a signed-in caller. */
     static ResolvedDataset ofFieldData(ExternalDataIdentifier fieldData) {
-        return new ResolvedDataset(fieldData.getKey(), 0, fieldData.getKey(), fieldData.getOwner(), 0, true, fieldData);
+        return ofFieldData(fieldData, DataShare.SIGNED_IN);
     }
 
     /** Whether this is a field data set rather than a simulation's results. */
@@ -101,6 +114,14 @@ public final class ResolvedDataset {
     /** The latest job row has ended: the results change only if the simulation is run again. */
     public boolean resultsFinal() {
         return resultsFinal;
+    }
+
+    /**
+     * The share of the data area's budgets the request's reads are taken from, and where their size is charged
+     * (docs/api-v2-anonymous-limits-design.md §3.3, D20-6): anonymous for a request with no token or an unlinked login.
+     */
+    public DataShare share() {
+        return share;
     }
 
     /**

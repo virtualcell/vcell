@@ -513,6 +513,39 @@ public class MeshResourceTest {
         assertReservationsReleased();
     }
 
+    /**
+     * Row of the access matrix for the anonymous byte share (docs/api-v2-anonymous-limits-design.md §3.3, D20-6): an
+     * element table needing more than the anonymous share (here 1,000 bytes; 96 MB by default) is {@code 413 too-large}
+     * with "sign in" for an anonymous caller and an unlinked login, and is read by a linked user. The structure reserves
+     * no bytes, so it is read by every row.
+     */
+    @ParameterizedTest(name = "{0}, over the anonymous byte share -> anonymous share {3}")
+    @MethodSource("org.vcell.restq.v2.data.DatasetInfoResourceTest#anonymousShareMatrix")
+    public void anonymousByteShareMatrix(String row, DatasetInfoResourceTest.Caller caller, DatasetInfoResourceTest.Reach reach,
+                                         boolean anonymousShare) throws Exception {
+        store.setAnonymousInflightBytesForTesting(1_000L);
+        try {
+            reservations = store.setFieldLimitsForTesting(256L << 20, 64L << 20, 1L << 24, ArrowStream.DEFAULT_BATCH_VALUES)
+                    .reservations();
+        } finally {
+            store.setAnonymousInflightBytesForTesting(null);
+        }
+        KeyValue sim = simulation(reach);
+        Caller c = Caller.valueOf(caller.name());
+        as(c).get(mesh(sim, 0, "0")).then().statusCode(200);
+        for (String path : List.of(volume(sim), membrane(sim, "inside,outside,region"))) {
+            Response response = as(c).get(path);
+            if (anonymousShare) {
+                assertProblem(response, 413, ProblemType.TOO_LARGE);
+                assertTrue(response.path("detail").toString().contains("Sign in"), row + ": " + response.path("detail"));
+            } else {
+                response.then().statusCode(200).body("meshId", equalTo("0"));
+            }
+        }
+        assertReservationsReleased();
+        assertEquals(0, reservations.anonymousReservedBytes());
+    }
+
     // ------------------------------------------------------------------ the answers
 
     @Test

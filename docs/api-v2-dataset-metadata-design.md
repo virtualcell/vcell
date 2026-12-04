@@ -462,6 +462,7 @@ unchanged and still reports both checks. After the split (stage B) a data-only d
 | `vcell.api.data.info-cache-bytes` (the `DatasetInfo` cache, §4.1) | 16,000,000 | — | tuned on dev |
 | `vcell.api.data.workers` / `.secondary-workers` / `.timeout` / `.health-timeout` | 16 / 4 / 30 s / 2 s | — | tuned on dev |
 | `vcell.api.data.saturation-warn` (`WARN` when every worker has been busy this long) | 60 s | — | tuned on dev |
+| `vcell.api.data.anonymous-workers` / `.anonymous-inflight-bytes` (anonymous shares, [D-20](api-v2-anonymous-limits-design.md) §3.3, §4.2, D20-6) | 4 / 96 MB | — | re-sized from field values step 1's dev counts and `rest-data`'s pod size |
 | `vcell.api.data.anonymous` (`VCELL_API_DATA_ANONYMOUS`) | `true` (dev, stage) | — | prod: `false` until D-20's rate limits exist, set in vcell-fluxcd's prod config before any prod release carries the endpoint (DM-22) |
 | `mp.messaging.incoming.subscriber-opt-status.enabled` | `true` | `true` | `false` |
 | `vcell.eventlog.cleanup.every`, `vcell.simrunrequest.cleanup.every` | `15m`, `1h` | as default | `off` |

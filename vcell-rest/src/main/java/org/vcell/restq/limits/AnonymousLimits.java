@@ -15,8 +15,9 @@ import org.eclipse.microprofile.metrics.Tag;
  * The pod's anonymous limiter (docs/api-v2-anonymous-limits-design.md §3.2, §5): the {@link AnonymousLimiter} on the
  * system clock, its windowed {@link RefusalLog} and its metrics. {@link AnonymousLimitFilter} admits requests through it.
  *
- * <p><b>For D-20 step 2 (the size debit, design §3.2):</b> once a data read has sized its byte reservation, it calls
- * {@link #debitReservedBytes(long)} in the request: an anonymous request is charged 1 more token for every
+ * <p><b>For D-20 step 2 (the size debit, design §3.2):</b> the data area captures {@link #sizeDebitOfCurrentRequest()}
+ * on the request's thread, and once a data read has sized its byte reservation it charges it (from any thread; or
+ * {@link #debitReservedBytes(long)} in the request): an anonymous request is charged 1 more token for every
  * {@code bytes-per-token} reserved, after admission and even below zero, so the address's next request waits instead.
  * A request the limiter did not charge (a linked user, {@code off}, an exempt path) is not debited.
  */
@@ -120,21 +121,82 @@ public class AnonymousLimits {
      * @return the tokens debited
      */
     public long debitReservedBytes(long bytes) {
+        return sizeDebitOfCurrentRequest().debitReservedBytes(bytes);
+    }
+
+    /**
+     * Where a request's size is charged (design §3.2), bound to the request's address while it is known. A data read
+     * charges it after its reservation was sized, from any thread, after the request's context may have ended.
+     */
+    @FunctionalInterface
+    public interface SizeDebit {
+        /**
+         * Charges 1 token for every {@code bytes-per-token} of {@code bytes}, even below zero; never throws.
+         *
+         * @return the tokens debited
+         */
+        long debitReservedBytes(long bytes);
+    }
+
+    /** The size debit of a request the limiter did not charge (a linked user, {@code off}, an exempt path). */
+    public static final SizeDebit NO_DEBIT = bytes -> 0;
+
+    /**
+     * The current request's {@link SizeDebit}, captured now, on the request's thread: it holds the charged address,
+     * not the request, so it may be called later from a storage worker or an I/O thread. {@link #NO_DEBIT} for a
+     * request the limiter did not charge, or outside a request.
+     */
+    public SizeDebit sizeDebitOfCurrentRequest() {
         Object charged;
         try {
             charged = routingContext.get(CHARGED_KEY);
         } catch (RuntimeException e) {
-            return 0;   // no active request
+            return NO_DEBIT;   // no active request
         }
-        if (!(charged instanceof Charged c) || bytes <= 0) {
+        if (!(charged instanceof Charged c)) {
+            return NO_DEBIT;
+        }
+        return bytes -> debit(c, bytes);
+    }
+
+    private long debit(Charged c, long bytes) {
+        if (bytes <= 0) {
             return 0;
         }
-        long tokens = bytes / settings.numbers().bytesPerToken();
-        if (tokens > 0) {
-            limiter().debit(c.address().key(), tokens);
-            metrics.counter(TOKENS, new Tag("area", c.area())).inc(tokens);
+        try {
+            long tokens = bytes / bytesPerToken();
+            if (tokens > 0) {
+                limiter().debit(c.address().key(), tokens);
+                metrics.counter(TOKENS, new Tag("area", c.area())).inc(tokens);
+            }
+            return tokens;
+        } catch (RuntimeException e) {
+            // the read is done and answered: a failed charge must not fail it (design §3.2)
+            return 0;
         }
-        return tokens;
+    }
+
+    /** {@code bytes-per-token}, or a test's own (the fixtures' fields are far below 8 MB). */
+    private long bytesPerToken() {
+        Long override = bytesPerTokenForTesting;
+        return override != null ? override : settings.numbers().bytesPerToken();
+    }
+
+    private volatile Long bytesPerTokenForTesting;
+
+    /** Replaces {@code bytes-per-token} for the size debit (null: the setting again); for tests. */
+    public void setBytesPerTokenForTesting(Long bytes) {
+        bytesPerTokenForTesting = bytes;
+    }
+
+    /** The burst balance of the client at {@code address} (an {@code X-Real-IP} value) now; NaN if untracked. For tests. */
+    public double burstBalanceForTesting(String address) {
+        return limiter().burstBalance(ClientAddress.of(address, address).key());
+    }
+
+    /** Charges the client at {@code address} {@code tokens} more, even below zero; for tests. */
+    public void debitForTesting(String address, double tokens) {
+        limiter().debit(ClientAddress.of(address, address).key(), tokens);
     }
 
     /** Writes the refusal windows that have closed (design §5.2). */

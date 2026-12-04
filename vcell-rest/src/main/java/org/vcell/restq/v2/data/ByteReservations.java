@@ -38,6 +38,15 @@ import org.vcell.restq.v2.problems.ServiceUnavailableException;
  * reservation closed: it cannot grow it, though what it read is still cached (within the cache's budget) for the retry. Until that read finishes, the memory it
  * allocates is held by a thread nobody waits for and is <b>not counted</b>: a stalled read cannot be interrupted
  * (see {@link DataStorageWorkers}).
+ *
+ * <p><b>The anonymous share</b> (docs/api-v2-anonymous-limits-design.md §3.3, D20-6): a reservation opened for an
+ * anonymous read ({@link DataShare#anonymous()}: no token, or an unlinked login) takes its bytes from
+ * {@code vcell.api.data.anonymous-inflight-bytes} <b>and</b> from the pod-wide budget. More than the share is
+ * {@code 413 too-large} with "sign in" (a signed-in caller may read it); the share full now is {@code 503} with
+ * {@link DataShare#ANONYMOUS_RETRY_AFTER_SECONDS}. Signed-in reads always keep {@code inflight-bytes} minus the share.
+ *
+ * <p><b>The size debit</b> (§3.2, D20-5): once per reservation, when its response starts writing or, if it never does,
+ * when it is released, the most bytes it held are charged to its share ({@link DataShare#debitReservedBytes}).
  */
 public final class ByteReservations {
 
@@ -50,7 +59,10 @@ public final class ByteReservations {
     private final Duration writeTimeout;
     private final Duration unwrittenTimeout;
     private final int retryAfterSeconds;
+    private final long anonymousCapacity;
     private final AtomicLong reserved = new AtomicLong();
+    /** Bytes reserved by anonymous reservations, also counted in {@link #reserved}. */
+    private final AtomicLong anonymousReserved = new AtomicLong();
     /** The most bytes reserved at once since the last {@link #resetPeak} (tests compare it with what a read held). */
     private final AtomicLong peak = new AtomicLong();
     private final Set<Reservation> open = ConcurrentHashMap.newKeySet();
@@ -67,9 +79,23 @@ public final class ByteReservations {
      * @param retryAfterSeconds the {@code Retry-After} of the {@code 503}
      */
     public ByteReservations(long capacity, Duration writeTimeout, Duration unwrittenTimeout, int retryAfterSeconds) {
+        this(capacity, capacity, writeTimeout, unwrittenTimeout, retryAfterSeconds);
+    }
+
+    /**
+     * @param anonymousCapacity {@code vcell.api.data.anonymous-inflight-bytes}: the most anonymous reservations hold
+     *                          together (1 to capacity; {@code capacity} is no share of its own)
+     */
+    public ByteReservations(long capacity, long anonymousCapacity, Duration writeTimeout, Duration unwrittenTimeout,
+                            int retryAfterSeconds) {
         if (capacity < 1) {
             throw new IllegalArgumentException("vcell.api.data.inflight-bytes must be positive: " + capacity);
         }
+        if (anonymousCapacity < 1 || anonymousCapacity > capacity) {
+            throw new IllegalArgumentException("vcell.api.data.anonymous-inflight-bytes must be 1 to "
+                    + "vcell.api.data.inflight-bytes (" + capacity + "): " + anonymousCapacity);
+        }
+        this.anonymousCapacity = anonymousCapacity;
         if (writeTimeout.isNegative() || writeTimeout.isZero()) {
             throw new IllegalArgumentException("vcell.api.data.write-timeout must be positive: " + writeTimeout);
         }
@@ -83,10 +109,15 @@ public final class ByteReservations {
         this.retryAfterSeconds = retryAfterSeconds;
     }
 
-    /** A reservation of no bytes yet; its deadlines count from now. */
+    /** A reservation of no bytes yet, for a signed-in read; its deadlines count from now. */
     public Reservation open(String what) {
+        return open(what, DataShare.SIGNED_IN);
+    }
+
+    /** A reservation of no bytes yet, for a read of {@code share}; its deadlines count from now. */
+    public Reservation open(String what, DataShare share) {
         long now = System.nanoTime();
-        Reservation r = new Reservation(what, now + unwrittenTimeout.toNanos(), now + writeTimeout.toNanos());
+        Reservation r = new Reservation(what, share, now + unwrittenTimeout.toNanos(), now + writeTimeout.toNanos());
         open.add(r);
         return r;
     }
@@ -94,6 +125,16 @@ public final class ByteReservations {
     /** The budget. */
     public long capacity() {
         return capacity;
+    }
+
+    /** The anonymous share of the budget. */
+    public long anonymousCapacity() {
+        return anonymousCapacity;
+    }
+
+    /** Bytes reserved by open anonymous reservations (also in {@link #reservedBytes}). */
+    public long anonymousReservedBytes() {
+        return anonymousReserved.get();
     }
 
     /** Bytes reserved by open reservations. */
@@ -157,19 +198,36 @@ public final class ByteReservations {
         }
     }
 
+    /** Takes {@code bytes} from the anonymous share if it has them, without waiting. */
+    private boolean takeAnonymous(long bytes) {
+        while (true) {
+            long now = anonymousReserved.get();
+            if (now + bytes > anonymousCapacity) {
+                return false;
+            }
+            if (anonymousReserved.compareAndSet(now, now + bytes)) {
+                return true;
+            }
+        }
+    }
+
     /** One response's share of the budget. Thread-safe: a worker sizes it, the response's end or the sweep closes it. */
     public final class Reservation implements AutoCloseable {
         private final String what;
+        private final DataShare share;
         private final long startBy;
         private final long deadline;
         private long bytes;               // guarded by this
+        private long mostBytes;           // guarded by this: the size debit's measure
+        private boolean debited;          // guarded by this
         private boolean closed;           // guarded by this
         private boolean started;          // guarded by this
         private volatile boolean expired;
         private final List<Runnable> onExpiry = new CopyOnWriteArrayList<>();
 
-        private Reservation(String what, long startBy, long deadline) {
+        private Reservation(String what, DataShare share, long startBy, long deadline) {
             this.what = what;
+            this.share = share;
             this.startBy = startBy;
             this.deadline = deadline;
         }
@@ -190,20 +248,69 @@ public final class ByteReservations {
                 throw new ServiceUnavailableException("The read was abandoned. Try again later.", retryAfterSeconds, null);
             }
             long delta = newBytes - bytes;
+            boolean anonymous = share.anonymous();
             if (delta > 0) {
                 if (newBytes > capacity) {
                     throw new ProblemException(ProblemType.TOO_LARGE, "Reading this result needs " + newBytes
                             + " bytes of server memory, more than the " + capacity + " the server reads with. Export the results instead.");
                 }
+                if (anonymous && newBytes > anonymousCapacity) {
+                    throw new ProblemException(ProblemType.TOO_LARGE, "Reading this result needs " + newBytes
+                            + " bytes of server memory, more than the " + anonymousCapacity + " the server reads with for "
+                            + "visitors who are not signed in. Sign in to read fields this large, or export the results.");
+                }
+                if (anonymous && !takeAnonymous(delta)) {
+                    lg.debug("field reads: {} anonymous bytes reserved of {}, refusing {} more for {}", anonymousReserved.get(),
+                            anonymousCapacity, delta, what);
+                    throw new ServiceUnavailableException(DataShare.ANONYMOUS_BUSY_DETAIL,
+                            DataShare.ANONYMOUS_RETRY_AFTER_SECONDS, null);
+                }
                 if (!take(delta)) {
+                    if (anonymous) {
+                        anonymousReserved.addAndGet(-delta);
+                    }
                     lg.debug("field reads: {} bytes reserved of {}, refusing {} more for {}", reserved.get(), capacity, delta, what);
                     throw new ServiceUnavailableException("The server is reading too much data now. Try again later.",
                             retryAfterSeconds, null);
                 }
             } else if (delta < 0) {
                 reserved.addAndGet(delta);
+                if (anonymous) {
+                    anonymousReserved.addAndGet(delta);
+                }
             }
             bytes = newBytes;
+            mostBytes = Math.max(mostBytes, newBytes);
+        }
+
+        /**
+         * The budget this reservation is taken from: the anonymous share for an anonymous read, else the whole budget.
+         * A reader that reserves a fraction of "the budget" (a field of unknown size, a quarter) takes it of this.
+         */
+        public long capacity() {
+            return share.anonymous() ? anonymousCapacity : ByteReservations.this.capacity;
+        }
+
+        /** The share the reservation is taken from. */
+        public DataShare share() {
+            return share;
+        }
+
+        /** Charges the size debit once (class comment); outside the lock, since the share's limiter is not ours. */
+        private void debit() {
+            long charged;
+            synchronized (this) {
+                if (debited || mostBytes == 0) {
+                    return;
+                }
+                debited = true;
+                charged = mostBytes;
+            }
+            try {
+                share.debitReservedBytes(charged);
+            } catch (RuntimeException e) {
+                lg.warn("size debit of {} failed: {}", what, e.getMessage());
+            }
         }
 
         /**
@@ -211,11 +318,14 @@ public final class ByteReservations {
          * only the write deadline applies. False when it had already started, or the reservation is closed: a second
          * write of the same response, or one whose memory was released, must be refused.
          */
-        public synchronized boolean start() {
-            if (closed || started) {
-                return false;
+        public boolean start() {
+            synchronized (this) {
+                if (closed || started) {
+                    return false;
+                }
+                started = true;
             }
-            started = true;
+            debit();
             return true;
         }
 
@@ -254,9 +364,13 @@ public final class ByteReservations {
                 }
                 closed = true;
                 reserved.addAndGet(-bytes);
+                if (share.anonymous()) {
+                    anonymousReserved.addAndGet(-bytes);
+                }
                 bytes = 0;
             }
             open.remove(this);
+            debit();
         }
 
         public synchronized boolean isClosed() {
