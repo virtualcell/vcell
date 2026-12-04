@@ -185,7 +185,7 @@ only); v2 endpoints that admit anonymous callers are `@PermitAll` with `Callers.
 | Field viewer (3D), time series, kymographs | mostly refused (D16 and the VTU and FEniCSx reads are not allowlisted, inventory §9.3) | token needed | none | hosted viewer design (HV-11: anonymous by default) | follows the hosted viewer's anonymous reads |
 | Preferences | v2 `401` → RPC `getPreferences`: shared guest preferences | token needed | none | login only | local preferences in the VCell home directory (AA-10) |
 | Server announcements | v0 `/events` broadcasts (guest token) | token needed | — | **yes**: `GET /api/v2/announcement` (`AnnouncementResource.java:55`, `@PermitAll`) | v2 announcement, polled as the v2 event session does (`V2EventFeed.java:304`) |
-| Connection heartbeat | the v0 `/events` poll: its failure count decides reconnects (`AsynchMessageManager`; run-control design §4.1, "Where events are read") | token needed | — | the announcement read | **the announcement poll is the heartbeat** of a session that is not signed in: its failures count toward reconnects as the v0 poll's do (§4.2) |
+| Connection heartbeat | the v0 `/events` poll: its failure count decides reconnects (`AsynchMessageManager`; run-control design §4.1, "Where events are read") | token needed | — | the announcement read | **the announcement poll is the heartbeat** of a session that is not signed in: its failures count toward reconnects as the v0 poll's do (§4.2). Every 60 s, not 3 s (_amended 2026-12-04_, D-20 §4.1.1) |
 | Version check | v0 `/swversion` (no token) | anonymous | — | `GET /api/v2/capabilities` (`CapabilitiesResource.java:37`, `@PermitAll`, `serverVersion`) | `GET /api/v2/version` (`VersionResource`, `@PermitAll`; plan D-16, decision C; built #2402): the desktop reads it, anonymously, in place of `/api/v0/swversion` (kept on the server for older clients); under D-25 the desktop does not read capabilities |
 | Error reports | v0 `POST /contactus` with the user name (no token; `ErrorUtils.java:262`) | anonymous | — | — | unchanged for now, with no user name. `/contactus` is a v0 route, so it needs a non-v0 destination before Phase 8 (§5.3); that move is not part of this design |
 | Save, Save As, run on the server, stop, jobs, exports, field data, permissions, references, testing framework | refused by the desktop gates (§2.5) and by RPC's allowlist | — | login | login | not offered without sign-in; each offers "Sign in to …" (§4.3) |
@@ -247,7 +247,11 @@ vcell-client and vcell-apiclient.
 - **Polling and the heartbeat.** `AsynchMessageManager` polls neither v0 `/events` nor exports for a session that is
   not signed in. It polls the announcement on its existing loop, and **that poll replaces the v0 poll as the
   connection's heartbeat**: its failures count toward the reconnect the v0 poll's failures trigger today. Nothing else
-  is asked for: a session that is not signed in starts no jobs and no exports.
+  is asked for: a session that is not signed in starts no jobs and no exports. **The heartbeat is every 60 s**, not
+  the signed-in session's 3 s (_amended 2026-12-04 (lead architect)_: at 3 s a classroom of 30 signed-out desktops
+  behind one NAT address made 36,000 requests an hour against the address's 3,000; [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md)
+  §4.1.1, which also makes the announcement cost 0 tokens). After a failed heartbeat the next is 3 s away, so three
+  failures still reconnect within seconds; the first poll after a (re)connect or a sign-in is 3 s away.
 - **v2 or nothing** (plan D-25; AA-13 superseded). No desktop session falls back to RPC, signed in or not, and none
   checks capabilities per feature group: the desktop uses v2 for every feature that has a v2 endpoint (lockstep
   releases, plan §5.1). For a session that is not signed in, a feature with no v2 endpoint is not offered, since RPC
@@ -454,7 +458,9 @@ its first `/api/v2` release (`docs/RELEASING.md`), with the lead architect's OK 
 
 - Anonymous desktops are anonymous callers: the strictest rate tier (style §8.3), keyed by client address (assumed;
   D-20 is open). Several anonymous desktops behind one address (a classroom) would share one budget. D-20's numbers should allow a class-sized group to browse and open models, and the desktop honours
-  `429` with `Retry-After` (§4.3).
+  `429` with `Retry-After` (§4.3). _Amended 2026-12-04 (lead architect), D-20 §4.1.1:_ for that class, the signed-out
+  heartbeat (the announcement poll) is every 60 s, not 3 s, and costs 0 tokens, and an address may have 16 requests in
+  progress, not 4.
 - Every anonymous desktop request carries `VCell-Client` and `VCell-Client-Version` (already sent by
   `ClientIdentification` on v1/v2), so anonymous desktop use is counted by version, apart from crawlers that send none
   (style §8.1).

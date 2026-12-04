@@ -34,7 +34,8 @@ import org.vcell.restq.v2.problems.ProblemResponses;
  * request's tokens ({@link RouteWeights}) to the client's address ({@link ClientAddress}), and refuses it when the
  * address is over its share ({@code 429 too-many-requests}, {@code reason} and {@code Retry-After}) or the pod's
  * anonymous capacity is full ({@code 503 service-unavailable}, {@code Retry-After: 2}). An admitted request holds its
- * concurrency slots until its response has ended. Linked VCell users and {@code GET /api/v2/version} are never charged.
+ * concurrency slots until its response has ended. Linked VCell users and {@code GET /api/v2/version} are never charged;
+ * {@code GET /api/v2/announcement} costs 0 tokens but is otherwise admitted like any other request.
  *
  * <p>It also marks the request for the request log: an anonymous request's line gains {@code client.ip} and
  * {@code url.path} ({@link #ANONYMOUS_CLIENT_KEY}); a refused request writes no line at all ({@link #REFUSED_KEY}).

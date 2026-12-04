@@ -62,9 +62,15 @@ final class TokenBuckets {
         return refused;
     }
 
-    /** What {@link #take} would answer now, taking nothing. */
+    /**
+     * What {@link #take} would answer now, taking nothing. A request of no tokens (a free route, {@link RouteWeights}) is
+     * never refused, even with a balance below zero after a debit.
+     */
     Refused check(double tokens, long nowNanos) {
         refill(nowNanos);
+        if (tokens <= 0) {
+            return null;
+        }
         double needBurst = Math.min(tokens, burstCapacity);
         double needHourly = Math.min(tokens, hourlyCapacity);
         double burstWait = waitSeconds(needBurst - burst, burstPerNano);

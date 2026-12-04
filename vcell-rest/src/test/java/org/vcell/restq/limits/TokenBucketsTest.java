@@ -3,6 +3,7 @@ package org.vcell.restq.limits;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.concurrent.TimeUnit;
 
@@ -114,6 +115,29 @@ public class TokenBucketsTest {
         TokenBuckets.Refused refused = b.take(10, 0);
         assertEquals(2, refused.retryAfterSeconds());
         assertEquals(5.0, b.burst(0), 1e-9, "a refused weighted request takes nothing");
+    }
+
+    @Test
+    public void aFreeRequestIsNeverRefusedAndTakesNothingEvenBelowZero() {
+        // the announcement's weight is 0 (D20-5 as amended 2026-12-04): admitted with both buckets spent, even below zero
+        TokenBuckets b = new TokenBuckets(10, 3, 15, 0);
+        for (int i = 0; i < 10; i++) {
+            assertNull(b.take(1, 0));
+        }
+        b.debit(100, 0);
+        assertEquals(-100.0, b.burst(0), 1e-9);
+        assertEquals(-95.0, b.hourly(0), 1e-9);
+        for (int i = 0; i < 1000; i++) {
+            assertNull(b.check(0, 0));
+            assertNull(b.take(0, 0));
+        }
+        assertEquals(-100.0, b.burst(0), 1e-9, "nothing taken");
+        assertEquals(-95.0, b.hourly(0), 1e-9);
+        // the control: a 1-token request is refused, and its Retry-After is finite
+        TokenBuckets.Refused refused = b.take(1, 0);
+        assertNotNull(refused);
+        assertEquals(TokenBuckets.Refusal.HOURLY, refused.reason());
+        assertTrue(Math.abs(refused.retryAfterSeconds() - 96 * 240) <= 1, "96 tokens at 15/h, 240 s each: " + refused.retryAfterSeconds());
     }
 
     @Test
