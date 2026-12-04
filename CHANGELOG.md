@@ -82,8 +82,8 @@ gzip works on 1 MiB chunks instead of 8 KB ones, and a missing value's slot is w
   changes.
 - **`POST .../field-values/query`**: a function of the body that writes `vcField` or `field` is still refused
   (`expression-rejected`); one that uses a stored function reading field data is accepted, which it refused before.
-- **Compression**: the `Content-Encoding: gzip` bodies of Arrow responses are smaller, and a response under 1 MiB may
-  now be sent with a `Content-Length` rather than chunked, as stated in #2432's description (not in its diff).
+- **Compression**: the `Content-Encoding: gzip` bodies of Arrow responses are smaller; the wire format and the values
+  read are unchanged.
 - No database, message or solver changes.
 
 ## [8.3.7.09] - 2026-12-03
