@@ -117,6 +117,10 @@ public class SimulationDataStore {
     @Inject
     MetricRegistry metrics;
 
+    /** Which data share a request's reads take (D-20 step 2); the seam step 1's limiter replaces. */
+    @Inject
+    DataShareCallers dataShareCallers;
+
     @ConfigProperty(name = "vcell.api.data.workers", defaultValue = "16")
     int workerCount;
 
@@ -166,6 +170,17 @@ public class SimulationDataStore {
      */
     @ConfigProperty(name = "vcell.api.data.function-max-work", defaultValue = "500000000")
     long functionMaxWork;
+
+    /**
+     * The anonymous share of the storage workers (docs/api-v2-anonymous-limits-design.md §3.3, D20-6): 4 of 16.
+     * {@link AnonymousDataSharesCheck} checks it at startup.
+     */
+    @ConfigProperty(name = "vcell.api.data.anonymous-workers", defaultValue = "4")
+    int anonymousWorkerCount;
+
+    /** The anonymous share of {@code inflight-bytes} (§3.3, D20-6): 96 MB of 256 MB. */
+    @ConfigProperty(name = "vcell.api.data.anonymous-inflight-bytes", defaultValue = "100663296")
+    long anonymousInflightBytes;
 
     /** The longest a field response holds its memory reservation (design §4.3). */
     @ConfigProperty(name = "vcell.api.data.write-timeout", defaultValue = "5m")
@@ -241,8 +256,22 @@ public class SimulationDataStore {
             throw noResults(simulationKey, jobIndex);
         }
         return new ResolvedDataset(simulationKey, jobIndex, dataKey, row.owner, latest.getTaskID(),
-                latest.getSchedulerStatus().isDone());
+                latest.getSchedulerStatus().isDone(), share(caller));
     }
+
+    /**
+     * The data share of a request that resolved {@code caller} (D20-2, D20-6): anonymous for no token or an unlinked
+     * login. Asked here, on the request's thread, so the share can bind what it needs of the request (step 1's buckets).
+     */
+    private DataShare share(User caller) {
+        DataShareCallers c = dataShareCallers;
+        if (c == null) {   // a store built outside CDI
+            return caller == null ? FALLBACK_ANONYMOUS : DataShare.SIGNED_IN;
+        }
+        return c.forCaller(caller);
+    }
+
+    private static final DataShare FALLBACK_ANONYMOUS = new IdentityMappingDataShareCallers().forCaller(null);
 
     // ------------------------------------------------------------------ storage (worker pool only)
 
@@ -473,7 +502,7 @@ public class SimulationDataStore {
     private <T> T onStorage(DatasetStorage store, ResolvedDataset dataset, String what,
                             java.util.concurrent.Callable<T> read) throws DataAccessException {
         DataStorageWorkers w = workers();
-        return w.call(what, () -> store.onPrimary(dataset.dataIdentifier()) ? read.call() : w.onSecondary(what, read));
+        return w.call(dataset.share(), what, () -> store.onPrimary(dataset.dataIdentifier()) ? read.call() : w.onSecondary(what, read));
     }
 
     private static String version(DatasetStorage store, ResolvedDataset dataset) throws DataAccessException {
@@ -566,8 +595,10 @@ public class SimulationDataStore {
 
     private FieldReader newFieldReader(long inflight, long cacheBytes, long maxValues, long jsonMax, int batchValues,
                                        long maxWork) {
+        // the anonymous share is at most the budget: a test's smaller budget leaves anonymous reads no share of their own
         return new FieldReader(this::storage, this::workers,
-                new ByteReservations(inflight, writeTimeout, unwrittenTimeout, FIELD_RETRY_AFTER_SECONDS),
+                new ByteReservations(inflight, Math.min(anonymousInflightBytes, inflight), writeTimeout, unwrittenTimeout,
+                        FIELD_RETRY_AFTER_SECONDS),
                 dataset -> infoOnWorker(storage(), dataset), maxValues, jsonMax, cacheBytes, batchValues, maxWork);
     }
 
@@ -614,9 +645,11 @@ public class SimulationDataStore {
         if (w == null) {
             synchronized (this) {
                 if (workers == null) {
-                    workers = new DataStorageWorkers(workerCount, secondaryWorkerCount, timeout, RETRY_AFTER_SECONDS);
-                    lg.info("data area: {} storage workers ({} for secondary storage), {} ms timeout", workerCount,
-                            secondaryWorkerCount, timeout.toMillis());
+                    workers = new DataStorageWorkers(workerCount, secondaryWorkerCount, anonymousWorkerCount, timeout,
+                            RETRY_AFTER_SECONDS);
+                    lg.info("data area: {} storage workers ({} for secondary storage, {} for anonymous reads), {} ms timeout; "
+                                    + "anonymous reads hold at most {} of the {} bytes in flight", workerCount,
+                            secondaryWorkerCount, anonymousWorkerCount, timeout.toMillis(), anonymousInflightBytes, inflightBytes);
                     registerMetrics();
                 }
                 w = workers;
@@ -643,6 +676,13 @@ public class SimulationDataStore {
         metrics.gauge(Metadata.builder().withName("vcell_api_data_inflight_bytes")
                         .withDescription("Bytes reserved by field reads in flight (vcell.api.data.inflight-bytes).").build(),
                 () -> fieldReader == null ? 0 : fieldReader.reservations().reservedBytes());
+        metrics.gauge(Metadata.builder().withName("vcell_api_data_anonymous_workers_busy")
+                        .withDescription("Anonymous simulation storage reads in progress (vcell.api.data.anonymous-workers).").build(),
+                () -> workers == null ? 0 : workers.anonymousBusy());
+        metrics.gauge(Metadata.builder().withName("vcell_api_data_anonymous_inflight_bytes")
+                        .withDescription("Bytes reserved by anonymous field reads in flight "
+                                + "(vcell.api.data.anonymous-inflight-bytes).").build(),
+                () -> fieldReader == null ? 0 : fieldReader.reservations().anonymousReservedBytes());
         metrics.gauge(Metadata.builder().withName("vcell_api_data_field_cache_bytes")
                         .withDescription("Bytes held by the field cache (vcell.api.data.field-cache-bytes).").build(),
                 () -> fieldReader == null ? 0 : fieldReader.cachedBytes());
@@ -775,6 +815,18 @@ public class SimulationDataStore {
             fieldReader = inflight == null ? null
                     : newFieldReader(inflight, cacheBytes, maxValues, jsonMax, batchValues, maxWork);
             return fieldReader;
+        }
+    }
+
+    /**
+     * Sets the anonymous share of {@code inflight-bytes} of the field readers built from now on (null: the configured
+     * one); {@link #setFieldLimitsForTesting} then builds one with it.
+     */
+    public void setAnonymousInflightBytesForTesting(Long bytes) {
+        synchronized (this) {
+            anonymousInflightBytes = bytes != null ? bytes
+                    : ConfigProvider.getConfig().getOptionalValue("vcell.api.data.anonymous-inflight-bytes", Long.class)
+                    .orElse(AnonymousDataSharesCheck.DEFAULT_ANONYMOUS_INFLIGHT_BYTES);
         }
     }
 

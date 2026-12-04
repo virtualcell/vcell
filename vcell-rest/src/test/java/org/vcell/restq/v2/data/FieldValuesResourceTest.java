@@ -373,6 +373,150 @@ public class FieldValuesResourceTest {
         assertReservationsReleased();
     }
 
+    // ------------------------------------------------------------------ anonymous shares (D-20 step 2)
+
+    @Inject
+    IdentityMappingDataShareCallers dataShareCallers;
+
+    /** A field reader whose anonymous share of the 256 MB in flight is {@code anonymousBytes}. */
+    private ByteReservations limitsWithAnonymousShare(long anonymousBytes) {
+        store.setAnonymousInflightBytesForTesting(anonymousBytes);
+        try {
+            return limits(1L << 24, 100_000L);
+        } finally {
+            store.setAnonymousInflightBytesForTesting(null);
+        }
+    }
+
+    /**
+     * Row of the access matrix for the anonymous byte share (docs/api-v2-anonymous-limits-design.md §3.3, D20-6): a read
+     * needing more than the anonymous share (here 1,000 bytes; 96 MB by default) is {@code 413 too-large} with "sign
+     * in" for an anonymous caller and an unlinked login, in both forms, and is read by a linked user.
+     */
+    @ParameterizedTest(name = "{0}, over the anonymous byte share -> anonymous share {3}")
+    @MethodSource("org.vcell.restq.v2.data.DatasetInfoResourceTest#anonymousShareMatrix")
+    public void anonymousByteShareMatrix(String row, DatasetInfoResourceTest.Caller caller, DatasetInfoResourceTest.Reach reach,
+                                         boolean anonymousShare) throws Exception {
+        reservations = limitsWithAnonymousShare(1_000);
+        String variable = volumeVariable();
+        KeyValue sim = simulation(reach);
+        Caller c = Caller.valueOf(caller.name());
+        String path = fieldValues(sim, 0, variable, "0", null);
+        for (String type : List.of("application/json", ARROW)) {
+            Response response = as(c).accept(type).get(path);
+            if (anonymousShare) {
+                assertProblem(response, 413, ProblemType.TOO_LARGE);
+                assertTrue(response.path("detail").toString().contains("Sign in"), row + ": " + response.path("detail"));
+            } else {
+                response.then().statusCode(200);
+            }
+        }
+        assertReservationsReleased();
+        assertEquals(0, reservations.anonymousReservedBytes());
+    }
+
+    /**
+     * The fairness proof (§3.3, §6.1 row 2): with the anonymous worker share held, a signed-in field read succeeds and
+     * an anonymous one is {@code 503} with {@code Retry-After: 5}. <b>Control:</b> with the share set to every worker,
+     * the same signed-in read is {@code 503} (the pod-wide pool's, {@code Retry-After: 30}).
+     */
+    @Test
+    public void fairnessWithTheAnonymousWorkerShareHeldASignedInReadSucceeds() throws Exception {
+        String variable = volumeVariable();
+        String bobs = fieldValues(bobsSimulation(), 0, variable, "0", null);
+        String published = fieldValues(simulation(DatasetInfoResourceTest.Reach.OTHER_PUBLIC), 0, variable, "0", null);
+        DataShare anonymous = dataShareCallers.forCaller(null);
+        for (boolean control : new boolean[]{false, true}) {
+            CountDownLatch held = new CountDownLatch(1);
+            // 2 workers: a share of 1, or (control) a share of both
+            DataStorageWorkers workers = new DataStorageWorkers(2, 1, control ? 2 : 1, Duration.ofMillis(300),
+                    SimulationDataStore.RETRY_AFTER_SECONDS);
+            DataStorageWorkers previousWorkers = store.setWorkersForTesting(workers);
+            try {
+                DatasetInfoResourceTest.holdAnonymousWorkers(workers, anonymous, held);
+                Response signedIn = as(Caller.BOB).get(bobs);
+                if (control) {
+                    assertProblem(signedIn, 503, ProblemType.SERVICE_UNAVAILABLE);
+                    signedIn.then().header("Retry-After", equalTo("30"));
+                } else {
+                    signedIn.then().statusCode(200).body("values.size()", equalTo(10_201));
+                    Response refused = as(Caller.ANONYMOUS).get(published);
+                    assertProblem(refused, 503, ProblemType.SERVICE_UNAVAILABLE);
+                    refused.then().header("Retry-After", equalTo("5")).body("detail", equalTo(DataShare.ANONYMOUS_BUSY_DETAIL));
+                }
+            } finally {
+                held.countDown();
+                store.setWorkersForTesting(previousWorkers);
+                workers.close();
+            }
+        }
+        assertReservationsReleased();
+    }
+
+    /**
+     * The fairness proof for bytes: with the anonymous byte share held (64 MB of 256 MB), a signed-in field read
+     * succeeds and an anonymous one is {@code 503} with {@code Retry-After: 5}. <b>Control:</b> with the share set to the
+     * whole budget and held whole, the same signed-in read is {@code 503} (the budget's, {@code Retry-After: 10}).
+     */
+    @Test
+    public void fairnessWithTheAnonymousByteShareHeldASignedInReadSucceeds() throws Exception {
+        String variable = volumeVariable();
+        String bobs = fieldValues(bobsSimulation(), 0, variable, "0", null);
+        String published = fieldValues(simulation(DatasetInfoResourceTest.Reach.OTHER_PUBLIC), 0, variable, "0", null);
+        DataShare anonymous = dataShareCallers.forCaller(null);
+        for (boolean control : new boolean[]{false, true}) {
+            long share = control ? 256L << 20 : 64L << 20;
+            reservations = limitsWithAnonymousShare(share);
+            ByteReservations.Reservation hold = reservations.open("held anonymous read", anonymous);
+            try {
+                hold.resize(share);
+                Response signedIn = as(Caller.BOB).get(bobs);
+                if (control) {
+                    assertProblem(signedIn, 503, ProblemType.SERVICE_UNAVAILABLE);
+                    signedIn.then().header("Retry-After", equalTo("10"));
+                } else {
+                    signedIn.then().statusCode(200).body("values.size()", equalTo(10_201));
+                    Response refused = as(Caller.ANONYMOUS).get(published);
+                    assertProblem(refused, 503, ProblemType.SERVICE_UNAVAILABLE);
+                    refused.then().header("Retry-After", equalTo("5")).body("detail", equalTo(DataShare.ANONYMOUS_BUSY_DETAIL));
+                }
+            } finally {
+                hold.close();
+            }
+            assertReservationsReleased();
+        }
+    }
+
+    /**
+     * The size debit (§3.2, D20-5) through the seam: an anonymous read and an unlinked login's each charge the most bytes
+     * their reservation held, once; a signed-in read charges nothing (control). Until D-20 step 1's buckets exist the
+     * debit is counted, not taken from a bucket, so "the next request waits" is step 1's to test.
+     */
+    @Test
+    public void anAnonymousReadChargesItsReservedSizeAndASignedInReadDoesNot() throws Exception {
+        String variable = volumeVariable();
+        KeyValue published = simulation(DatasetInfoResourceTest.Reach.OTHER_PUBLIC);
+        String path = fieldValues(published, 0, variable, "0", null);
+        dataShareCallers.resetDebitsForTesting();
+        reservations.resetPeak();
+        as(Caller.ANONYMOUS).get(path).then().statusCode(200);
+        assertReservationsReleased();
+        assertEquals(1, dataShareCallers.debitsForTesting(), "one debit for the read");
+        long charged = dataShareCallers.debitedBytesForTesting();
+        assertTrue(charged > 8L * 10_201, "at least the field's array: " + charged);
+        assertEquals(reservations.peakBytes(), charged, "the most the read's reservation held");
+
+        // before bob's first request, which links his login (as() maps it)
+        as(Caller.UNLINKED_LOGIN).accept(ARROW).get(path).then().statusCode(200);
+        assertReservationsReleased();
+        assertEquals(2, dataShareCallers.debitsForTesting(), "an unlinked login takes the anonymous share and is charged");
+
+        as(Caller.BOB).get(path).then().statusCode(200);
+        assertReservationsReleased();
+        assertEquals(2, dataShareCallers.debitsForTesting(), "control: a linked user's read is not charged");
+        dataShareCallers.resetDebitsForTesting();
+    }
+
     // ------------------------------------------------------------------ the answers
 
     @Test

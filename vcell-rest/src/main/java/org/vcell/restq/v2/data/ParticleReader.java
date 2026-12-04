@@ -125,7 +125,7 @@ public final class ParticleReader {
     public ParticleRead read(ResolvedDataset dataset, int timeIndex, String species, BulkRepresentations.Form form)
             throws DataAccessException {
         String what = "particles at time index " + timeIndex + " of " + dataset;
-        ByteReservations.Reservation reservation = reservations.get().open(what);
+        ByteReservations.Reservation reservation = reservations.get().open(what, dataset.share());
         try {
             return onStorage(dataset, what, () -> readOnWorker(dataset, timeIndex, species, form, reservation));
         } catch (RuntimeException | Error | DataAccessException e) {
@@ -330,6 +330,6 @@ public final class ParticleReader {
     private <T> T onStorage(ResolvedDataset dataset, String what, Callable<T> read) throws DataAccessException {
         DatasetStorage store = storage.get();
         DataStorageWorkers w = workers.get();
-        return w.call(what, () -> store.onPrimary(dataset.dataIdentifier()) ? read.call() : w.onSecondary(what, read));
+        return w.call(dataset.share(), what, () -> store.onPrimary(dataset.dataIdentifier()) ? read.call() : w.onSecondary(what, read));
     }
 }
