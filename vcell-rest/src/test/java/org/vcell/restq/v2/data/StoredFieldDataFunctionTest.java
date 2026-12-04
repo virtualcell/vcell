@@ -351,6 +351,65 @@ public class StoredFieldDataFunctionTest {
         assertReservationsReleased();
     }
 
+    // ------------------------------------------------------------------ the desktop's facade (field values step 9)
+
+    /**
+     * The desktop's results facade (vcell-apiclient {@code SimulationDataV2Facade}, #2428) over this server: D1 and D3
+     * list {@value #FUNCTION}, and D15 of it at every saved time (over #7) is RPC's block (values inside its domain,
+     * variable type, name, time), with no RPC call. A desktop function using it goes over #8 and is RPC's block too
+     * (decision A, 2026-12-03); one writing {@code vcField} itself is still #8's {@code 400 expression-rejected},
+     * reported as a {@code DataAccessException} without RPC.
+     */
+    @Test
+    public void theDesktopFacadeReadsItAsRpcDoes() throws Exception {
+        KeyValue sim = bobsSimulation();
+        org.vcell.restclient.ApiClient bob = TestEndpointUtils.createAuthenticatedAPIClient(keycloakClient, testPort, TestOIDCUsers.bob);
+        TestEndpointUtils.mapApiClientToNagios(bob);
+        DataServerImpl rpc = rpc();
+        DesktopDataFacadeEquivalenceTest.RecordingRpc legacy = new DesktopDataFacadeEquivalenceTest.RecordingRpc(rpc, storage.fixtureId);
+        org.vcell.api.messaging.SimulationDataV2Facade facade = new org.vcell.api.messaging.SimulationDataV2Facade(legacy,
+                org.vcell.api.messaging.SimulationDataClient.over(timeout -> bob, true));
+        cbit.vcell.solver.VCSimulationDataIdentifier id = new cbit.vcell.solver.VCSimulationDataIdentifier(
+                new cbit.vcell.solver.VCSimulationIdentifier(sim, NAGIOS), 0);
+
+        assertTrue(java.util.Arrays.stream(facade.getDataIdentifiers(NONE, id)).anyMatch(d -> d.getName().equals(FUNCTION)), "D1");
+        assertEquals(DesktopDataFacadeEquivalenceTest.describeFunctions(rpc.getFunctions(NONE, OWNER, storage.fixtureId)),
+                DesktopDataFacadeEquivalenceTest.describeFunctions(facade.getFunctions(NONE, id)), "D3");
+
+        DatasetInfo info = info(sim);
+        DatasetVariable fn = info.variables().stream().filter(v -> v.name().equals(FUNCTION)).findFirst().orElseThrow();
+        BitSet outside = FieldValuesMapper.outsideDomain(storage.real.mesh(storage.fixtureId), fn.kind(), fn.domain());
+        double[] times = facade.getDataSetTimes(id);
+        for (int ti = 0; ti < times.length; ti++) {
+            String what = FUNCTION + " at time index " + ti;
+            cbit.vcell.simdata.SimDataBlock expected = rpc.getSimDataBlock(NONE, OWNER, storage.fixtureId, FUNCTION, times[ti]);
+            cbit.vcell.simdata.SimDataBlock got = facade.getSimDataBlock(NONE, id, FUNCTION, times[ti]);
+            assertEquals(null, FieldValuesResourceTest.difference(expected.getData(), got.getData(), outside), what);
+            assertEquals(expected.getVariableType(), got.getVariableType(), what + ": variable type");
+            assertEquals(expected.getPDEDataInfo().getVarName(), got.getPDEDataInfo().getVarName(), what + ": name");
+            assertEquals(expected.getPDEDataInfo().getSimTime(), got.getPDEDataInfo().getSimTime(), what + ": time");
+        }
+        // a desktop function using it (decision A): over #8, RPC's block at every saved time
+        OutputContext context = new OutputContext(new AnnotatedFunction[]{FieldValuesQueryResourceTest.outputFunction(
+                "twice", FUNCTION + " * 2", fn.domain(), fn.kind())});
+        for (int ti = 0; ti < times.length; ti++) {
+            String what = "twice = " + FUNCTION + " * 2 at time index " + ti;
+            cbit.vcell.simdata.SimDataBlock expected = rpc.getSimDataBlock(context, OWNER, storage.fixtureId, "twice", times[ti]);
+            cbit.vcell.simdata.SimDataBlock got = facade.getSimDataBlock(context, id, "twice", times[ti]);
+            assertEquals(null, FieldValuesResourceTest.difference(expected.getData(), got.getData(), outside), what);
+            assertEquals(expected.getVariableType(), got.getVariableType(), what + ": variable type");
+            assertEquals(expected.getPDEDataInfo().getVarName(), got.getPDEDataInfo().getVarName(), what + ": name");
+        }
+        // vcField written in the desktop function itself is still refused by #8 (400), reported without RPC
+        OutputContext direct = new OutputContext(new AnnotatedFunction[]{FieldValuesQueryResourceTest.outputFunction(
+                "direct", "vcField('" + FIELD_NAME + "','" + VARIABLE + "',0.0,'Volume') + 1", fn.domain(), fn.kind())});
+        org.vcell.util.DataAccessException refused = org.junit.jupiter.api.Assertions.assertThrows(
+                org.vcell.util.DataAccessException.class, () -> facade.getSimDataBlock(direct, id, "direct", times[1]));
+        assertTrue(refused.getMessage().contains("expression-rejected"), refused.getMessage());
+        assertEquals(List.of(), legacy.calls, "no RPC call");
+        assertReservationsReleased();
+    }
+
     // ------------------------------------------------------------------ a query's functions (decision A, 2026-12-03)
 
     /** The desktop's output functions using {@value #FUNCTION}: directly, through another, and twice. */
