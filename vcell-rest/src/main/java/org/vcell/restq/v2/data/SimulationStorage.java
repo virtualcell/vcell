@@ -23,7 +23,7 @@ import cbit.vcell.simdata.SimDataConstants;
 import cbit.vcell.simdata.SimulationData;
 import cbit.vcell.simdata.VCData;
 import cbit.vcell.solver.AnnotatedFunction;
-import cbit.vcell.solver.VCSimulationDataIdentifier;
+import org.vcell.util.document.SimResampleInfoProvider;
 import cbit.vcell.solvers.CartesianMesh;
 import org.vcell.api.dto.data.VariableKind;
 import org.vcell.api.mapping.data.DatasetInfoMapper;
@@ -91,14 +91,14 @@ public final class SimulationStorage implements DatasetStorage {
     }
 
     @Override
-    public boolean onPrimary(VCSimulationDataIdentifier id) {
+    public boolean onPrimary(SimResampleInfoProvider id) {
         File userDir = primaryUserDir(id);
         return new File(userDir, SimulationData.createCanonicalSimLogFileName(id.getSimulationKey(), id.getJobIndex(), false)).exists()
                 || new File(userDir, SimulationData.createCanonicalSimLogFileName(id.getSimulationKey(), 0, true)).exists();
     }
 
     @Override
-    public String fingerprint(VCSimulationDataIdentifier id) throws DataAccessException {
+    public String fingerprint(SimResampleInfoProvider id) throws DataAccessException {
         SimulationData.SimDataFileLocator locator = locate(id);
         if (locator == null) {
             return null;
@@ -110,7 +110,7 @@ public final class SimulationStorage implements DatasetStorage {
     }
 
     @Override
-    public StoredMetadata read(VCSimulationDataIdentifier id) throws DataAccessException {
+    public StoredMetadata read(SimResampleInfoProvider id) throws DataAccessException {
         DataSetControllerImpl dataSetController = controllerFor(id);
         try {
             DataIdentifier[] identifiers = dataSetController.getDataIdentifiers(STORED_FUNCTIONS_ONLY, id);
@@ -141,7 +141,7 @@ public final class SimulationStorage implements DatasetStorage {
     }
 
     @Override
-    public CartesianMesh mesh(VCSimulationDataIdentifier id) throws DataAccessException {
+    public CartesianMesh mesh(SimResampleInfoProvider id) throws DataAccessException {
         try {
             return controllerFor(id).getMesh(id);
         } catch (IOException | MathException | RuntimeException e) {
@@ -150,7 +150,7 @@ public final class SimulationStorage implements DatasetStorage {
     }
 
     @Override
-    public String meshFingerprint(VCSimulationDataIdentifier id) {
+    public String meshFingerprint(SimResampleInfoProvider id) {
         SimulationData.SimDataFileLocator locator = locate(id);
         if (locator == null) {
             return null;
@@ -162,7 +162,7 @@ public final class SimulationStorage implements DatasetStorage {
     }
 
     @Override
-    public String timeFingerprint(VCSimulationDataIdentifier id, double time, boolean function) throws DataAccessException {
+    public String timeFingerprint(SimResampleInfoProvider id, double time, boolean function) throws DataAccessException {
         VCData vcData;
         try {
             vcData = controllerFor(id).getVCData(id);
@@ -184,7 +184,7 @@ public final class SimulationStorage implements DatasetStorage {
     }
 
     @Override
-    public StoredField readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
+    public StoredField readField(SimResampleInfoProvider id, String variable, double time, boolean function)
             throws DataAccessException {
         DataSetControllerImpl controller = controllerFor(id);
         try {
@@ -203,13 +203,13 @@ public final class SimulationStorage implements DatasetStorage {
     }
 
     @Override
-    public ParticleFile particleFile(VCSimulationDataIdentifier id, double time) throws DataAccessException {
+    public ParticleFile particleFile(SimResampleInfoProvider id, double time) throws DataAccessException {
         File file = particleFileOf(id, time);
         return new ParticleFile(stamp(file), file.length());
     }
 
     @Override
-    public void readParticles(VCSimulationDataIdentifier id, double time, ParticleDataBlock.ParticleSink sink)
+    public void readParticles(SimResampleInfoProvider id, double time, ParticleDataBlock.ParticleSink sink)
             throws DataAccessException {
         File file = particleFileOf(id, time);
         // decoded as RPC's ParticleDataBlock reads it (FileUtils.readLines: the platform charset, malformed bytes
@@ -223,7 +223,7 @@ public final class SimulationStorage implements DatasetStorage {
     }
 
     /** The particle file of {@code time}, as RPC's {@code getParticleDataBlock} finds it. */
-    private File particleFileOf(VCSimulationDataIdentifier id, double time) throws DataAccessException {
+    private File particleFileOf(SimResampleInfoProvider id, double time) throws DataAccessException {
         VCData vcData;
         try {
             vcData = controllerFor(id).getVCData(id);
@@ -245,7 +245,7 @@ public final class SimulationStorage implements DatasetStorage {
      * lock, and the next read for another context rebuilds it again (as RPC does for every desktop's context).
      */
     @Override
-    public StoredField readField(VCSimulationDataIdentifier id, String variable, double time,
+    public StoredField readField(SimResampleInfoProvider id, String variable, double time,
                                  AnnotatedFunction[] clientFunctions) throws DataAccessException {
         if (clientFunctions == null || clientFunctions.length == 0) {
             return readField(id, variable, time, true);
@@ -270,7 +270,7 @@ public final class SimulationStorage implements DatasetStorage {
      * A block's values with the kind it is labelled with: for a function, the kind its evaluation produced
      * ({@link StoredField#kind}), as RPC answers it.
      */
-    private static StoredField fieldOf(SimDataBlock block, String variable, double time, VCSimulationDataIdentifier id)
+    private static StoredField fieldOf(SimDataBlock block, String variable, double time, SimResampleInfoProvider id)
             throws DataAccessException {
         if (block == null || block.getData() == null) {
             throw new DataAccessException("no values of " + variable + " at time " + time + " in " + id.getID());
@@ -297,7 +297,7 @@ public final class SimulationStorage implements DatasetStorage {
      * The controller that reads the dataset without creating a directory: the primary-first one when the user has a
      * primary directory, else the one rooted at secondary storage.
      */
-    private DataSetControllerImpl controllerFor(VCSimulationDataIdentifier id) throws DataAccessException {
+    private DataSetControllerImpl controllerFor(SimResampleInfoProvider id) throws DataAccessException {
         if (primaryUserDir(id).isDirectory()) {
             return primaryFirst;
         }
@@ -308,7 +308,7 @@ public final class SimulationStorage implements DatasetStorage {
     }
 
     /** The dataset's files, located as {@code SimulationData} locates them, creating nothing; null when there are none. */
-    private SimulationData.SimDataFileLocator locate(VCSimulationDataIdentifier id) {
+    private SimulationData.SimDataFileLocator locate(SimResampleInfoProvider id) {
         File primaryUserDir = primaryUserDir(id);
         File secondaryUserDir = secondaryUserDir(id);
         try {
@@ -325,11 +325,11 @@ public final class SimulationStorage implements DatasetStorage {
         }
     }
 
-    private File primaryUserDir(VCSimulationDataIdentifier id) {
+    private File primaryUserDir(SimResampleInfoProvider id) {
         return new File(primaryRoot, id.getOwner().getName());
     }
 
-    private File secondaryUserDir(VCSimulationDataIdentifier id) {
+    private File secondaryUserDir(SimResampleInfoProvider id) {
         return new File(secondaryRoot, id.getOwner().getName());
     }
 

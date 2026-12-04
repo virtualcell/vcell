@@ -6,6 +6,16 @@ All URIs are relative to *https://vcell.cam.uchc.edu*
 |------------- | ------------- | -------------|
 | [**getDatasetInfo**](SimulationDataApi.md#getDatasetInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info | Get the metadata of one job&#39;s results |
 | [**getDatasetInfoWithHttpInfo**](SimulationDataApi.md#getDatasetInfoWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/info | Get the metadata of one job&#39;s results |
+| [**getFieldDataFieldValues**](SimulationDataApi.md#getFieldDataFieldValues) | **GET** /api/v2/data/field-data/{fieldDataId}/field-values | Get the values of one field data variable at one saved time |
+| [**getFieldDataFieldValuesWithHttpInfo**](SimulationDataApi.md#getFieldDataFieldValuesWithHttpInfo) | **GET** /api/v2/data/field-data/{fieldDataId}/field-values | Get the values of one field data variable at one saved time |
+| [**getFieldDataInfo**](SimulationDataApi.md#getFieldDataInfo) | **GET** /api/v2/data/field-data/{fieldDataId}/info | Get the metadata of one field data set |
+| [**getFieldDataInfoWithHttpInfo**](SimulationDataApi.md#getFieldDataInfoWithHttpInfo) | **GET** /api/v2/data/field-data/{fieldDataId}/info | Get the metadata of one field data set |
+| [**getFieldDataMesh**](SimulationDataApi.md#getFieldDataMesh) | **GET** /api/v2/data/field-data/{fieldDataId}/meshes/{meshId} | Get the structure of one mesh of a field data set |
+| [**getFieldDataMeshWithHttpInfo**](SimulationDataApi.md#getFieldDataMeshWithHttpInfo) | **GET** /api/v2/data/field-data/{fieldDataId}/meshes/{meshId} | Get the structure of one mesh of a field data set |
+| [**getFieldDataMeshMembraneElements**](SimulationDataApi.md#getFieldDataMeshMembraneElements) | **GET** /api/v2/data/field-data/{fieldDataId}/meshes/{meshId}/membrane-elements | Get the membrane element table of a field data mesh |
+| [**getFieldDataMeshMembraneElementsWithHttpInfo**](SimulationDataApi.md#getFieldDataMeshMembraneElementsWithHttpInfo) | **GET** /api/v2/data/field-data/{fieldDataId}/meshes/{meshId}/membrane-elements | Get the membrane element table of a field data mesh |
+| [**getFieldDataMeshVolumeElements**](SimulationDataApi.md#getFieldDataMeshVolumeElements) | **GET** /api/v2/data/field-data/{fieldDataId}/meshes/{meshId}/volume-elements | Get the volume element table of a field data mesh |
+| [**getFieldDataMeshVolumeElementsWithHttpInfo**](SimulationDataApi.md#getFieldDataMeshVolumeElementsWithHttpInfo) | **GET** /api/v2/data/field-data/{fieldDataId}/meshes/{meshId}/volume-elements | Get the volume element table of a field data mesh |
 | [**getFieldValues**](SimulationDataApi.md#getFieldValues) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values | Get the values of one variable at one saved time |
 | [**getFieldValuesWithHttpInfo**](SimulationDataApi.md#getFieldValuesWithHttpInfo) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/field-values | Get the values of one variable at one saved time |
 | [**getMesh**](SimulationDataApi.md#getMesh) | **GET** /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId} | Get the structure of one mesh of a job&#39;s results |
@@ -189,6 +199,876 @@ ApiResponse<[**org.vcell.api.dto.data.DatasetInfo**](org.vcell.api.dto.data.Data
 | **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
 | **500** | Problem internal-error: unexpected server error. |  -  |
 | **503** | Problem service-unavailable: simulation storage did not answer in time, or is busy. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+
+## getFieldDataFieldValues
+
+> org.vcell.api.dto.data.FieldValues getFieldDataFieldValues(fieldDataId, timeIndex, variable, subdomain, ifNoneMatch)
+
+Get the values of one field data variable at one saved time
+
+Returns the values of one variable of a field data set at one saved time, as getFieldValues returns a job&#39;s: one value per element of the variable&#39;s kind, in element index order, or, with subdomain, only that compartment&#39;s or membrane&#39;s elements. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable&#39;s domain and where no value was stored. As an Arrow IPC stream (one float64 column &#39;value&#39;; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). The variable may be a function stored with the field data, evaluated as getFieldValues evaluates a stored function; there is no query form with the caller&#39;s own functions here. Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String fieldDataId = "301234568"; // String | The field data set.
+        Integer timeIndex = 0; // Integer | The saved time: an index into the field data's info.times, from 0.
+        String variable = "channel0"; // String | The variable, as the field data's info lists it (variables[].name).
+        String subdomain = "cyt"; // String | Only the elements of this compartment (a volume variable) or membrane (a membrane variable), as the mesh names them; omit it for the whole mesh.
+        String ifNoneMatch = "\"51be0f9a2c7d4e18\""; // String | The ETag of a copy the caller already has; 304 if the values have not changed since.
+        try {
+            org.vcell.api.dto.data.FieldValues result = apiInstance.getFieldDataFieldValues(fieldDataId, timeIndex, variable, subdomain, ifNoneMatch);
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#getFieldDataFieldValues");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **fieldDataId** | **String**| The field data set. | |
+| **timeIndex** | **Integer**| The saved time: an index into the field data&#39;s info.times, from 0. | |
+| **variable** | **String**| The variable, as the field data&#39;s info lists it (variables[].name). | |
+| **subdomain** | **String**| Only the elements of this compartment (a volume variable) or membrane (a membrane variable), as the mesh names them; omit it for the whole mesh. | [optional] |
+| **ifNoneMatch** | **String**| The ETag of a copy the caller already has; 304 if the values have not changed since. | [optional] |
+
+### Return type
+
+[**org.vcell.api.dto.data.FieldValues**](org.vcell.api.dto.data.FieldValues.md)
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The values. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **304** | Not modified: If-None-Match names the values&#39; current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem validation-failed: the field data id is not a number (code invalid-id); variable or timeIndex is missing (code required); timeIndex is not a whole number, subdomain is empty, or a parameter is sent more than once (code invalid-value); timeIndex is not an index into the field data&#39;s times (code out-of-range); the field data has no such variable or stored function, or no such subdomain (code unknown-name); the subdomain is a membrane for a volume variable or a compartment for a membrane variable (code wrong-domain); a post-processing or contour variable (code unsupported-variable). |  -  |
+| **401** | Problem not-authenticated: as for the field data&#39;s info. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: as for the field data&#39;s info. |  -  |
+| **404** | Problem not-found: no such field data, or not field data the caller can read. Problem no-results: the field data&#39;s files are missing. |  -  |
+| **406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+| **413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream, or for one subdomain), or the field more values than one response may carry. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error, such as stored values that cannot be read or a stored function that cannot be evaluated. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+## getFieldDataFieldValuesWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.data.FieldValues> getFieldDataFieldValues getFieldDataFieldValuesWithHttpInfo(fieldDataId, timeIndex, variable, subdomain, ifNoneMatch)
+
+Get the values of one field data variable at one saved time
+
+Returns the values of one variable of a field data set at one saved time, as getFieldValues returns a job&#39;s: one value per element of the variable&#39;s kind, in element index order, or, with subdomain, only that compartment&#39;s or membrane&#39;s elements. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable&#39;s domain and where no value was stored. As an Arrow IPC stream (one float64 column &#39;value&#39;; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). The variable may be a function stored with the field data, evaluated as getFieldValues evaluates a stored function; there is no query form with the caller&#39;s own functions here. Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String fieldDataId = "301234568"; // String | The field data set.
+        Integer timeIndex = 0; // Integer | The saved time: an index into the field data's info.times, from 0.
+        String variable = "channel0"; // String | The variable, as the field data's info lists it (variables[].name).
+        String subdomain = "cyt"; // String | Only the elements of this compartment (a volume variable) or membrane (a membrane variable), as the mesh names them; omit it for the whole mesh.
+        String ifNoneMatch = "\"51be0f9a2c7d4e18\""; // String | The ETag of a copy the caller already has; 304 if the values have not changed since.
+        try {
+            ApiResponse<org.vcell.api.dto.data.FieldValues> response = apiInstance.getFieldDataFieldValuesWithHttpInfo(fieldDataId, timeIndex, variable, subdomain, ifNoneMatch);
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#getFieldDataFieldValues");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **fieldDataId** | **String**| The field data set. | |
+| **timeIndex** | **Integer**| The saved time: an index into the field data&#39;s info.times, from 0. | |
+| **variable** | **String**| The variable, as the field data&#39;s info lists it (variables[].name). | |
+| **subdomain** | **String**| Only the elements of this compartment (a volume variable) or membrane (a membrane variable), as the mesh names them; omit it for the whole mesh. | [optional] |
+| **ifNoneMatch** | **String**| The ETag of a copy the caller already has; 304 if the values have not changed since. | [optional] |
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.data.FieldValues**](org.vcell.api.dto.data.FieldValues.md)>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The values. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **304** | Not modified: If-None-Match names the values&#39; current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem validation-failed: the field data id is not a number (code invalid-id); variable or timeIndex is missing (code required); timeIndex is not a whole number, subdomain is empty, or a parameter is sent more than once (code invalid-value); timeIndex is not an index into the field data&#39;s times (code out-of-range); the field data has no such variable or stored function, or no such subdomain (code unknown-name); the subdomain is a membrane for a volume variable or a compartment for a membrane variable (code wrong-domain); a post-processing or contour variable (code unsupported-variable). |  -  |
+| **401** | Problem not-authenticated: as for the field data&#39;s info. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: as for the field data&#39;s info. |  -  |
+| **404** | Problem not-found: no such field data, or not field data the caller can read. Problem no-results: the field data&#39;s files are missing. |  -  |
+| **406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+| **413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream, or for one subdomain), or the field more values than one response may carry. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error, such as stored values that cannot be read or a stored function that cannot be evaluated. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+
+## getFieldDataInfo
+
+> org.vcell.api.dto.data.DatasetInfo getFieldDataInfo(fieldDataId, ifNoneMatch)
+
+Get the metadata of one field data set
+
+Returns the metadata of a field data set, as getDatasetInfo returns a job&#39;s: its saved times, its variables and its mesh. simulationId and dataSimulationId are the field data id, jobIndex is 0, resultsFinal is true. The functions stored with the field data are listed (field data copied from a simulation&#39;s results has that simulation&#39;s; field data made from an image has none). Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The response&#39;s ETag is its resultsVersion; send it back in If-None-Match to get 304 while the field data has not changed.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String fieldDataId = "301234568"; // String | The field data set.
+        String ifNoneMatch = "\"4f9c2a17e0b3d685\""; // String | The ETag of a copy the caller already has; 304 if the field data has not changed since.
+        try {
+            org.vcell.api.dto.data.DatasetInfo result = apiInstance.getFieldDataInfo(fieldDataId, ifNoneMatch);
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#getFieldDataInfo");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **fieldDataId** | **String**| The field data set. | |
+| **ifNoneMatch** | **String**| The ETag of a copy the caller already has; 304 if the field data has not changed since. | [optional] |
+
+### Return type
+
+[**org.vcell.api.dto.data.DatasetInfo**](org.vcell.api.dto.data.DatasetInfo.md)
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The field data&#39;s metadata. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **304** | Not modified: If-None-Match names the field data&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem validation-failed: the field data id is not a number (errors[] code invalid-id). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+| **404** | Problem not-found: no such field data, or not field data the caller can read (only its owner and administrators can). Problem no-results: the field data&#39;s files are missing. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time, or is busy. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+## getFieldDataInfoWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.data.DatasetInfo> getFieldDataInfo getFieldDataInfoWithHttpInfo(fieldDataId, ifNoneMatch)
+
+Get the metadata of one field data set
+
+Returns the metadata of a field data set, as getDatasetInfo returns a job&#39;s: its saved times, its variables and its mesh. simulationId and dataSimulationId are the field data id, jobIndex is 0, resultsFinal is true. The functions stored with the field data are listed (field data copied from a simulation&#39;s results has that simulation&#39;s; field data made from an image has none). Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The response&#39;s ETag is its resultsVersion; send it back in If-None-Match to get 304 while the field data has not changed.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String fieldDataId = "301234568"; // String | The field data set.
+        String ifNoneMatch = "\"4f9c2a17e0b3d685\""; // String | The ETag of a copy the caller already has; 304 if the field data has not changed since.
+        try {
+            ApiResponse<org.vcell.api.dto.data.DatasetInfo> response = apiInstance.getFieldDataInfoWithHttpInfo(fieldDataId, ifNoneMatch);
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#getFieldDataInfo");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **fieldDataId** | **String**| The field data set. | |
+| **ifNoneMatch** | **String**| The ETag of a copy the caller already has; 304 if the field data has not changed since. | [optional] |
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.data.DatasetInfo**](org.vcell.api.dto.data.DatasetInfo.md)>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The field data&#39;s metadata. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **304** | Not modified: If-None-Match names the field data&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem validation-failed: the field data id is not a number (errors[] code invalid-id). |  -  |
+| **401** | Problem not-authenticated: a token was sent but is invalid or expired, or this server does not allow anonymous data reads and the caller is anonymous or its login has no linked VCell account. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
+| **404** | Problem not-found: no such field data, or not field data the caller can read (only its owner and administrators can). Problem no-results: the field data&#39;s files are missing. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time, or is busy. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+
+## getFieldDataMesh
+
+> org.vcell.api.dto.data.Mesh getFieldDataMesh(fieldDataId, meshId, ifNoneMatch)
+
+Get the structure of one mesh of a field data set
+
+Returns one mesh of a field data set, as its info lists them (meshes), as getMesh returns a job&#39;s: its grid, its volume and membrane regions, and the compartments and membranes they belong to. Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The ETag is the meshVersion; send it back in If-None-Match to get 304 while the mesh has not changed.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String fieldDataId = "301234568"; // String | The field data set.
+        String meshId = "0"; // String | The mesh, as the field data's info lists it (meshes[].meshId); opaque.
+        String ifNoneMatch = "\"9a1c44e0b7d2f315\""; // String | The ETag of a copy the caller already has; 304 if the mesh has not changed since.
+        try {
+            org.vcell.api.dto.data.Mesh result = apiInstance.getFieldDataMesh(fieldDataId, meshId, ifNoneMatch);
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#getFieldDataMesh");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **fieldDataId** | **String**| The field data set. | |
+| **meshId** | **String**| The mesh, as the field data&#39;s info lists it (meshes[].meshId); opaque. | |
+| **ifNoneMatch** | **String**| The ETag of a copy the caller already has; 304 if the mesh has not changed since. | [optional] |
+
+### Return type
+
+[**org.vcell.api.dto.data.Mesh**](org.vcell.api.dto.data.Mesh.md)
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The mesh&#39;s structure. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **304** | Not modified: If-None-Match names the mesh&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem validation-failed: the field data id is not a number (errors[] code invalid-id), or the mesh is not served here (code unsupported-mesh). |  -  |
+| **401** | Problem not-authenticated: as for the field data&#39;s info. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: as for the field data&#39;s info. |  -  |
+| **404** | Problem not-found: no such field data, not field data the caller can read, or no such mesh. Problem no-results: the field data&#39;s files are missing. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time, or is busy. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+## getFieldDataMeshWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.data.Mesh> getFieldDataMesh getFieldDataMeshWithHttpInfo(fieldDataId, meshId, ifNoneMatch)
+
+Get the structure of one mesh of a field data set
+
+Returns one mesh of a field data set, as its info lists them (meshes), as getMesh returns a job&#39;s: its grid, its volume and membrane regions, and the compartments and membranes they belong to. Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The ETag is the meshVersion; send it back in If-None-Match to get 304 while the mesh has not changed.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String fieldDataId = "301234568"; // String | The field data set.
+        String meshId = "0"; // String | The mesh, as the field data's info lists it (meshes[].meshId); opaque.
+        String ifNoneMatch = "\"9a1c44e0b7d2f315\""; // String | The ETag of a copy the caller already has; 304 if the mesh has not changed since.
+        try {
+            ApiResponse<org.vcell.api.dto.data.Mesh> response = apiInstance.getFieldDataMeshWithHttpInfo(fieldDataId, meshId, ifNoneMatch);
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#getFieldDataMesh");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **fieldDataId** | **String**| The field data set. | |
+| **meshId** | **String**| The mesh, as the field data&#39;s info lists it (meshes[].meshId); opaque. | |
+| **ifNoneMatch** | **String**| The ETag of a copy the caller already has; 304 if the mesh has not changed since. | [optional] |
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.data.Mesh**](org.vcell.api.dto.data.Mesh.md)>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The mesh&#39;s structure. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **304** | Not modified: If-None-Match names the mesh&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem validation-failed: the field data id is not a number (errors[] code invalid-id), or the mesh is not served here (code unsupported-mesh). |  -  |
+| **401** | Problem not-authenticated: as for the field data&#39;s info. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: as for the field data&#39;s info. |  -  |
+| **404** | Problem not-found: no such field data, not field data the caller can read, or no such mesh. Problem no-results: the field data&#39;s files are missing. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time, or is busy. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+
+## getFieldDataMeshMembraneElements
+
+> org.vcell.api.dto.data.MeshMembraneElements getFieldDataMeshMembraneElements(fieldDataId, meshId, columns, ifNoneMatch)
+
+Get the membrane element table of a field data mesh
+
+Returns one row per membrane element of a field data set&#39;s mesh, in element index order, with the columns named in columns, and only those, as getMeshMembraneElements returns a job&#39;s (field data made from an image has no membrane elements: an empty table). As an Arrow IPC stream or as JSON, column-major, up to the JSON limit of values, counted as rows times columns (413 above it). Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. ETag and 304 as for the mesh; the ETag also depends on the columns and the representation.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String fieldDataId = "301234568"; // String | The field data set.
+        String meshId = "0"; // String | The mesh, as the field data's info lists it (meshes[].meshId); opaque.
+        String columns = "inside,outside,region"; // String | The columns to return, comma-separated, in any order: inside, outside, region, n0, n1, n2, n3, area, normalX, normalY, normalZ, centroidX, centroidY, centroidZ. There is no default: name the columns you use.
+        String ifNoneMatch = "\"5be09c71d2a4f803\""; // String | The ETag of a copy the caller already has; 304 if the table has not changed since.
+        try {
+            org.vcell.api.dto.data.MeshMembraneElements result = apiInstance.getFieldDataMeshMembraneElements(fieldDataId, meshId, columns, ifNoneMatch);
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#getFieldDataMeshMembraneElements");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **fieldDataId** | **String**| The field data set. | |
+| **meshId** | **String**| The mesh, as the field data&#39;s info lists it (meshes[].meshId); opaque. | |
+| **columns** | **String**| The columns to return, comma-separated, in any order: inside, outside, region, n0, n1, n2, n3, area, normalX, normalY, normalZ, centroidX, centroidY, centroidZ. There is no default: name the columns you use. | |
+| **ifNoneMatch** | **String**| The ETag of a copy the caller already has; 304 if the table has not changed since. | [optional] |
+
+### Return type
+
+[**org.vcell.api.dto.data.MeshMembraneElements**](org.vcell.api.dto.data.MeshMembraneElements.md)
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The membrane element table, with the columns asked for. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **304** | Not modified: If-None-Match names the table&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem validation-failed: the field data id is not a number (code invalid-id); columns names no column (code required) or one that is not a column (code unknown-name); or the mesh has no element tables here (code unsupported-mesh). |  -  |
+| **401** | Problem not-authenticated: as for the field data&#39;s info. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: as for the field data&#39;s info. |  -  |
+| **404** | Problem not-found or no-results: as for the mesh. |  -  |
+| **406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+| **413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream, or for fewer columns), or the table more rows than one response may carry. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+## getFieldDataMeshMembraneElementsWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.data.MeshMembraneElements> getFieldDataMeshMembraneElements getFieldDataMeshMembraneElementsWithHttpInfo(fieldDataId, meshId, columns, ifNoneMatch)
+
+Get the membrane element table of a field data mesh
+
+Returns one row per membrane element of a field data set&#39;s mesh, in element index order, with the columns named in columns, and only those, as getMeshMembraneElements returns a job&#39;s (field data made from an image has no membrane elements: an empty table). As an Arrow IPC stream or as JSON, column-major, up to the JSON limit of values, counted as rows times columns (413 above it). Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. ETag and 304 as for the mesh; the ETag also depends on the columns and the representation.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String fieldDataId = "301234568"; // String | The field data set.
+        String meshId = "0"; // String | The mesh, as the field data's info lists it (meshes[].meshId); opaque.
+        String columns = "inside,outside,region"; // String | The columns to return, comma-separated, in any order: inside, outside, region, n0, n1, n2, n3, area, normalX, normalY, normalZ, centroidX, centroidY, centroidZ. There is no default: name the columns you use.
+        String ifNoneMatch = "\"5be09c71d2a4f803\""; // String | The ETag of a copy the caller already has; 304 if the table has not changed since.
+        try {
+            ApiResponse<org.vcell.api.dto.data.MeshMembraneElements> response = apiInstance.getFieldDataMeshMembraneElementsWithHttpInfo(fieldDataId, meshId, columns, ifNoneMatch);
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#getFieldDataMeshMembraneElements");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **fieldDataId** | **String**| The field data set. | |
+| **meshId** | **String**| The mesh, as the field data&#39;s info lists it (meshes[].meshId); opaque. | |
+| **columns** | **String**| The columns to return, comma-separated, in any order: inside, outside, region, n0, n1, n2, n3, area, normalX, normalY, normalZ, centroidX, centroidY, centroidZ. There is no default: name the columns you use. | |
+| **ifNoneMatch** | **String**| The ETag of a copy the caller already has; 304 if the table has not changed since. | [optional] |
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.data.MeshMembraneElements**](org.vcell.api.dto.data.MeshMembraneElements.md)>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The membrane element table, with the columns asked for. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **304** | Not modified: If-None-Match names the table&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem validation-failed: the field data id is not a number (code invalid-id); columns names no column (code required) or one that is not a column (code unknown-name); or the mesh has no element tables here (code unsupported-mesh). |  -  |
+| **401** | Problem not-authenticated: as for the field data&#39;s info. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: as for the field data&#39;s info. |  -  |
+| **404** | Problem not-found or no-results: as for the mesh. |  -  |
+| **406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+| **413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream, or for fewer columns), or the table more rows than one response may carry. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+
+## getFieldDataMeshVolumeElements
+
+> org.vcell.api.dto.data.MeshVolumeElements getFieldDataMeshVolumeElements(fieldDataId, meshId, ifNoneMatch)
+
+Get the volume element table of a field data mesh
+
+Returns one row per volume element of a field data set&#39;s mesh, in element index order, as getMeshVolumeElements returns a job&#39;s: its volume region (column region, int32). As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; the schema metadata carries vcell.meshId, vcell.meshVersion and vcell.rowCount, which a reader must check) or as JSON, column-major, up to the JSON limit of values (413 above it). Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. ETag and 304 as for the mesh; the ETag also depends on the representation.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String fieldDataId = "301234568"; // String | The field data set.
+        String meshId = "0"; // String | The mesh, as the field data's info lists it (meshes[].meshId); opaque.
+        String ifNoneMatch = "\"5be09c71d2a4f803\""; // String | The ETag of a copy the caller already has; 304 if the table has not changed since.
+        try {
+            org.vcell.api.dto.data.MeshVolumeElements result = apiInstance.getFieldDataMeshVolumeElements(fieldDataId, meshId, ifNoneMatch);
+            System.out.println(result);
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#getFieldDataMeshVolumeElements");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Reason: " + e.getResponseBody());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **fieldDataId** | **String**| The field data set. | |
+| **meshId** | **String**| The mesh, as the field data&#39;s info lists it (meshes[].meshId); opaque. | |
+| **ifNoneMatch** | **String**| The ETag of a copy the caller already has; 304 if the table has not changed since. | [optional] |
+
+### Return type
+
+[**org.vcell.api.dto.data.MeshVolumeElements**](org.vcell.api.dto.data.MeshVolumeElements.md)
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The volume element table. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **304** | Not modified: If-None-Match names the table&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem validation-failed: the field data id is not a number (code invalid-id), or the mesh has no element tables here (code unsupported-mesh). |  -  |
+| **401** | Problem not-authenticated: as for the field data&#39;s info. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: as for the field data&#39;s info. |  -  |
+| **404** | Problem not-found or no-results: as for the mesh. |  -  |
+| **406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+| **413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream), or the table more rows than one response may carry. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
+
+## getFieldDataMeshVolumeElementsWithHttpInfo
+
+> ApiResponse<org.vcell.api.dto.data.MeshVolumeElements> getFieldDataMeshVolumeElements getFieldDataMeshVolumeElementsWithHttpInfo(fieldDataId, meshId, ifNoneMatch)
+
+Get the volume element table of a field data mesh
+
+Returns one row per volume element of a field data set&#39;s mesh, in element index order, as getMeshVolumeElements returns a job&#39;s: its volume region (column region, int32). As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; the schema metadata carries vcell.meshId, vcell.meshVersion and vcell.rowCount, which a reader must check) or as JSON, column-major, up to the JSON limit of values (413 above it). Readable by the field data&#39;s owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. ETag and 304 as for the mesh; the ETag also depends on the representation.
+
+### Example
+
+```java
+// Import classes:
+import org.vcell.restclient.ApiClient;
+import org.vcell.restclient.ApiException;
+import org.vcell.restclient.ApiResponse;
+import org.vcell.restclient.Configuration;
+import org.vcell.restclient.auth.*;
+import org.vcell.restclient.models.*;
+import org.vcell.restclient.api.SimulationDataApi;
+
+public class Example {
+    public static void main(String[] args) {
+        ApiClient defaultClient = Configuration.getDefaultApiClient();
+        defaultClient.setBasePath("https://vcell.cam.uchc.edu");
+        
+        // Configure OAuth2 access token for authorization: openId
+        OAuth openId = (OAuth) defaultClient.getAuthentication("openId");
+        openId.setAccessToken("YOUR ACCESS TOKEN");
+
+        SimulationDataApi apiInstance = new SimulationDataApi(defaultClient);
+        String fieldDataId = "301234568"; // String | The field data set.
+        String meshId = "0"; // String | The mesh, as the field data's info lists it (meshes[].meshId); opaque.
+        String ifNoneMatch = "\"5be09c71d2a4f803\""; // String | The ETag of a copy the caller already has; 304 if the table has not changed since.
+        try {
+            ApiResponse<org.vcell.api.dto.data.MeshVolumeElements> response = apiInstance.getFieldDataMeshVolumeElementsWithHttpInfo(fieldDataId, meshId, ifNoneMatch);
+            System.out.println("Status code: " + response.getStatusCode());
+            System.out.println("Response headers: " + response.getHeaders());
+            System.out.println("Response body: " + response.getData());
+        } catch (ApiException e) {
+            System.err.println("Exception when calling SimulationDataApi#getFieldDataMeshVolumeElements");
+            System.err.println("Status code: " + e.getCode());
+            System.err.println("Response headers: " + e.getResponseHeaders());
+            System.err.println("Reason: " + e.getResponseBody());
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **fieldDataId** | **String**| The field data set. | |
+| **meshId** | **String**| The mesh, as the field data&#39;s info lists it (meshes[].meshId); opaque. | |
+| **ifNoneMatch** | **String**| The ETag of a copy the caller already has; 304 if the table has not changed since. | [optional] |
+
+### Return type
+
+ApiResponse<[**org.vcell.api.dto.data.MeshVolumeElements**](org.vcell.api.dto.data.MeshVolumeElements.md)>
+
+
+### Authorization
+
+[openId](../README.md#openId)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json, application/vnd.apache.arrow.stream, application/problem+json
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | The volume element table. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **304** | Not modified: If-None-Match names the table&#39;s current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
+| **400** | Problem validation-failed: the field data id is not a number (code invalid-id), or the mesh has no element tables here (code unsupported-mesh). |  -  |
+| **401** | Problem not-authenticated: as for the field data&#39;s info. |  * WWW-Authenticate - Bearer <br>  |
+| **403** | Problem forbidden: as for the field data&#39;s info. |  -  |
+| **404** | Problem not-found or no-results: as for the mesh. |  -  |
+| **406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
+| **413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream), or the table more rows than one response may carry. |  -  |
+| **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+| **429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+| **500** | Problem internal-error: unexpected server error. |  -  |
+| **503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
 
 
 ## getFieldValues

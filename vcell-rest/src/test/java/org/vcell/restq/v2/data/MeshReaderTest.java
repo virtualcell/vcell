@@ -1,6 +1,7 @@
 package org.vcell.restq.v2.data;
 
 import org.junit.jupiter.api.parallel.ResourceLock;
+import org.vcell.util.document.SimResampleInfoProvider;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -362,22 +363,22 @@ public class MeshReaderTest {
         boolean[] fail = {true};
         DatasetStorage failingMesh = new DatasetStorage() {
             @Override
-            public boolean onPrimary(cbit.vcell.solver.VCSimulationDataIdentifier id) {
+            public boolean onPrimary(SimResampleInfoProvider id) {
                 return r.storage.onPrimary(id);
             }
 
             @Override
-            public String fingerprint(cbit.vcell.solver.VCSimulationDataIdentifier id) throws DataAccessException {
+            public String fingerprint(SimResampleInfoProvider id) throws DataAccessException {
                 return r.storage.fingerprint(id);
             }
 
             @Override
-            public StoredMetadata read(cbit.vcell.solver.VCSimulationDataIdentifier id) throws DataAccessException {
+            public StoredMetadata read(SimResampleInfoProvider id) throws DataAccessException {
                 return r.storage.read(id);
             }
 
             @Override
-            public CartesianMesh mesh(cbit.vcell.solver.VCSimulationDataIdentifier id) throws DataAccessException {
+            public CartesianMesh mesh(SimResampleInfoProvider id) throws DataAccessException {
                 if (fail[0]) {
                     throw new DataAccessException("unreadable mesh (test)");
                 }

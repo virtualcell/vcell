@@ -205,27 +205,27 @@ public class AnonymousDataSharesTest {
         }
 
         @Override
-        public boolean onPrimary(cbit.vcell.solver.VCSimulationDataIdentifier id) {
+        public boolean onPrimary(org.vcell.util.document.SimResampleInfoProvider id) {
             return true;
         }
 
         @Override
-        public String fingerprint(cbit.vcell.solver.VCSimulationDataIdentifier id) {
+        public String fingerprint(org.vcell.util.document.SimResampleInfoProvider id) {
             return "f";
         }
 
         @Override
-        public StoredMetadata read(cbit.vcell.solver.VCSimulationDataIdentifier id) {
+        public StoredMetadata read(org.vcell.util.document.SimResampleInfoProvider id) {
             throw new AssertionError("info comes from the test");
         }
 
         @Override
-        public ParticleFile particleFile(cbit.vcell.solver.VCSimulationDataIdentifier id, double time) {
+        public ParticleFile particleFile(org.vcell.util.document.SimResampleInfoProvider id, double time) {
             return new ParticleFile("p:" + particles, 40 * particles);
         }
 
         @Override
-        public void readParticles(cbit.vcell.solver.VCSimulationDataIdentifier id, double time,
+        public void readParticles(org.vcell.util.document.SimResampleInfoProvider id, double time,
                                   cbit.vcell.simdata.ParticleDataBlock.ParticleSink sink) throws org.vcell.util.DataAccessException {
             for (long i = 0; i < particles; i++) {
                 sink.accept("A", i, i, i);

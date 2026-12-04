@@ -4,8 +4,12 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Vector;
 
+import java.sql.Connection;
+import java.sql.SQLException;
+
 import cbit.vcell.field.FieldDataAllDBEntries;
 import cbit.vcell.modeldb.DatabaseServerImpl;
+import cbit.vcell.modeldb.FieldDataDbDriver;
 import cbit.vcell.simdata.DataSetControllerImpl;
 import cbit.vcell.simdata.ExternalDataIdentifierService;
 import com.google.inject.Guice;
@@ -18,6 +22,7 @@ import org.apache.logging.log4j.Logger;
 import org.vcell.restq.db.AgroalConnectionFactory;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.document.ExternalDataIdentifier;
+import org.vcell.util.document.KeyValue;
 import org.vcell.util.document.User;
 
 /**
@@ -47,6 +52,63 @@ public class FieldDataLookup {
     void install(@Observes StartupEvent event) throws DataAccessException {
         install(new OwnersFieldData(new DatabaseServerImpl(connectionFactory, connectionFactory.getKeyFactory())));
         lg.info("installed the field data lookup of DataSetControllerImpl");
+    }
+
+    /**
+     * The field data set with this key (its owner and name, from {@code vc_externaldata}), or null when there is none.
+     * Decides nothing about access: {@code /api/v2}'s field data endpoints call it only after
+     * {@code AccessPolicy.canReadFieldData} allowed the caller (field-values design §9 step 10).
+     */
+    public ExternalDataIdentifier fieldData(KeyValue key) throws DataAccessException {
+        Object lock = new Object();
+        Connection con;
+        try {
+            con = connectionFactory.getConnection(lock);
+        } catch (SQLException e) {
+            throw new DataAccessException("reading field data " + key + " failed: " + e.getMessage(), e);
+        }
+        return read(key, () -> FieldDataDbDriver.fieldData(con, key), () -> connectionFactory.release(con, lock));
+    }
+
+    /** A statement on a held connection. */
+    @FunctionalInterface
+    interface Sql<T> {
+        T run() throws SQLException;
+    }
+
+    /** Releasing a held connection. */
+    @FunctionalInterface
+    interface Release {
+        void run() throws SQLException;
+    }
+
+    /**
+     * Runs {@code query}, then {@code release}. The query's own error is the one reported: an error releasing the
+     * connection after it is added to it as suppressed (a {@code finally} that throws would replace it); an error
+     * releasing after a successful query is reported itself.
+     */
+    static <T> T read(KeyValue key, Sql<T> query, Release release) throws DataAccessException {
+        T result;
+        try {
+            result = query.run();
+        } catch (SQLException | RuntimeException e) {
+            try {
+                release.run();
+            } catch (SQLException | RuntimeException releaseError) {
+                e.addSuppressed(releaseError);
+            }
+            if (e instanceof RuntimeException re) {
+                throw re;
+            }
+            throw new DataAccessException("reading field data " + key + " failed: " + e.getMessage(), e);
+        }
+        try {
+            release.run();
+        } catch (SQLException e) {
+            throw new DataAccessException("releasing the connection after reading field data " + key + " failed: "
+                    + e.getMessage(), e);
+        }
+        return result;
     }
 
     /** Installs {@code service} as {@code DataSetControllerImpl}'s lookup, through the static injection it declares. */

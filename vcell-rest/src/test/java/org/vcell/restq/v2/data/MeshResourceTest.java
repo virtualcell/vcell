@@ -1,6 +1,7 @@
 package org.vcell.restq.v2.data;
 
 import org.junit.jupiter.api.parallel.ResourceLock;
+import org.vcell.util.document.SimResampleInfoProvider;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.emptyString;
 import static org.hamcrest.Matchers.equalTo;
@@ -240,19 +241,19 @@ public class MeshResourceTest {
         }
 
         @Override
-        public boolean onPrimary(VCSimulationDataIdentifier id) {
+        public boolean onPrimary(SimResampleInfoProvider id) {
             touched.incrementAndGet();
             return real.onPrimary(fixtureId);
         }
 
         @Override
-        public String fingerprint(VCSimulationDataIdentifier id) throws DataAccessException {
+        public String fingerprint(SimResampleInfoProvider id) throws DataAccessException {
             touched.incrementAndGet();
             return real.fingerprint(fixtureId);
         }
 
         @Override
-        public StoredMetadata read(VCSimulationDataIdentifier id) throws DataAccessException {
+        public StoredMetadata read(SimResampleInfoProvider id) throws DataAccessException {
             touched.incrementAndGet();
             StoredMetadata m = real.read(fixtureId);
             m = noSavedTimes ? new StoredMetadata(m.format, new double[0], m.identifiers, m.functions, m.particles,
@@ -262,7 +263,7 @@ public class MeshResourceTest {
         }
 
         @Override
-        public CartesianMesh mesh(VCSimulationDataIdentifier id) throws DataAccessException {
+        public CartesianMesh mesh(SimResampleInfoProvider id) throws DataAccessException {
             touched.incrementAndGet();
             CountDownLatch gate = meshGate;
             if (gate != null) {
@@ -280,7 +281,7 @@ public class MeshResourceTest {
         }
 
         @Override
-        public String meshFingerprint(VCSimulationDataIdentifier id) {
+        public String meshFingerprint(SimResampleInfoProvider id) {
             touched.incrementAndGet();
             return real.meshFingerprint(fixtureId);
         }
@@ -291,13 +292,13 @@ public class MeshResourceTest {
         volatile boolean refuseFieldReads;
 
         @Override
-        public String timeFingerprint(VCSimulationDataIdentifier id, double time, boolean function) throws DataAccessException {
+        public String timeFingerprint(SimResampleInfoProvider id, double time, boolean function) throws DataAccessException {
             touched.incrementAndGet();
             return real.timeFingerprint(fixtureId, time, function);
         }
 
         @Override
-        public DatasetStorage.StoredField readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
+        public DatasetStorage.StoredField readField(SimResampleInfoProvider id, String variable, double time, boolean function)
                 throws DataAccessException {
             touched.incrementAndGet();
             fieldReads.incrementAndGet();
@@ -308,7 +309,7 @@ public class MeshResourceTest {
         }
 
         @Override
-        public DatasetStorage.StoredField readField(VCSimulationDataIdentifier id, String variable, double time,
+        public DatasetStorage.StoredField readField(SimResampleInfoProvider id, String variable, double time,
                                                        cbit.vcell.solver.AnnotatedFunction[] clientFunctions) throws DataAccessException {
             touched.incrementAndGet();
             fieldReads.incrementAndGet();
@@ -326,13 +327,13 @@ public class MeshResourceTest {
         final CountDownLatch particleWaiting = new CountDownLatch(1);
 
         @Override
-        public ParticleFile particleFile(VCSimulationDataIdentifier id, double time) throws DataAccessException {
+        public ParticleFile particleFile(SimResampleInfoProvider id, double time) throws DataAccessException {
             touched.incrementAndGet();
             return real.particleFile(fixtureId, time);
         }
 
         @Override
-        public void readParticles(VCSimulationDataIdentifier id, double time,
+        public void readParticles(SimResampleInfoProvider id, double time,
                                   cbit.vcell.simdata.ParticleDataBlock.ParticleSink sink) throws DataAccessException {
             touched.incrementAndGet();
             particleReads.incrementAndGet();

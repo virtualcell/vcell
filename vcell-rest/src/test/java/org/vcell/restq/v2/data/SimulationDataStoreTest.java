@@ -26,7 +26,7 @@ import cbit.vcell.resource.PropertyLoader;
 import cbit.vcell.server.SimulationJobStatus.SchedulerStatus;
 import cbit.vcell.simdata.DataIdentifier;
 import cbit.vcell.solver.AnnotatedFunction;
-import cbit.vcell.solver.VCSimulationDataIdentifier;
+import org.vcell.util.document.SimResampleInfoProvider;
 import cbit.vcell.xml.XmlHelper;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
@@ -350,12 +350,12 @@ public class SimulationDataStoreTest {
         }
 
         @Override
-        public boolean onPrimary(VCSimulationDataIdentifier id) {
+        public boolean onPrimary(SimResampleInfoProvider id) {
             return !id.getSimulationKey().equals(onSecondary);
         }
 
         @Override
-        public String fingerprint(VCSimulationDataIdentifier id) {
+        public String fingerprint(SimResampleInfoProvider id) {
             if (onPrimary(id)) {
                 return "log:1:1|functions:1:1";
             }
@@ -370,7 +370,7 @@ public class SimulationDataStoreTest {
         }
 
         @Override
-        public StoredMetadata read(VCSimulationDataIdentifier id) {
+        public StoredMetadata read(SimResampleInfoProvider id) {
             return new StoredMetadata(ResultsFormat.NONSPATIAL, new double[]{0, 1}, new DataIdentifier[0],
                     new AnnotatedFunction[0], false, false);
         }
@@ -448,7 +448,7 @@ public class SimulationDataStoreTest {
         store.setWorkersForTesting(wide);
         CountingStorage storage = new CountingStorage("log:1:1|functions:1:1") {
             @Override
-            public StoredMetadata read(VCSimulationDataIdentifier id) {
+            public StoredMetadata read(SimResampleInfoProvider id) {
                 // hold the first read until every request has asked for the version, so all of them miss together
                 long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
                 while (fingerprints.get() < n && System.nanoTime() < deadline) {
@@ -591,17 +591,17 @@ public class SimulationDataStoreTest {
     /** Fails the test if touched: resolution must not read storage. */
     static final class UntouchableStorage implements DatasetStorage {
         @Override
-        public boolean onPrimary(VCSimulationDataIdentifier id) {
+        public boolean onPrimary(SimResampleInfoProvider id) {
             throw new AssertionError("storage touched: onPrimary of " + id);
         }
 
         @Override
-        public String fingerprint(VCSimulationDataIdentifier id) {
+        public String fingerprint(SimResampleInfoProvider id) {
             throw new AssertionError("storage touched: fingerprint of " + id);
         }
 
         @Override
-        public StoredMetadata read(VCSimulationDataIdentifier id) {
+        public StoredMetadata read(SimResampleInfoProvider id) {
             throw new AssertionError("storage touched: read of " + id);
         }
     }
@@ -617,18 +617,18 @@ public class SimulationDataStoreTest {
         }
 
         @Override
-        public boolean onPrimary(VCSimulationDataIdentifier id) {
+        public boolean onPrimary(SimResampleInfoProvider id) {
             return true;
         }
 
         @Override
-        public String fingerprint(VCSimulationDataIdentifier id) {
+        public String fingerprint(SimResampleInfoProvider id) {
             fingerprints.incrementAndGet();
             return fingerprint;
         }
 
         @Override
-        public StoredMetadata read(VCSimulationDataIdentifier id) {
+        public StoredMetadata read(SimResampleInfoProvider id) {
             reads.incrementAndGet();
             return new StoredMetadata(ResultsFormat.NONSPATIAL, new double[]{0, 1}, new DataIdentifier[0],
                     new AnnotatedFunction[0], false, false);
@@ -644,12 +644,12 @@ public class SimulationDataStoreTest {
         }
 
         @Override
-        public boolean onPrimary(VCSimulationDataIdentifier id) {
+        public boolean onPrimary(SimResampleInfoProvider id) {
             return true;
         }
 
         @Override
-        public String fingerprint(VCSimulationDataIdentifier id) {
+        public String fingerprint(SimResampleInfoProvider id) {
             while (true) {
                 try {
                     storageAnswers.await();
@@ -661,7 +661,7 @@ public class SimulationDataStoreTest {
         }
 
         @Override
-        public StoredMetadata read(VCSimulationDataIdentifier id) throws DataAccessException {
+        public StoredMetadata read(SimResampleInfoProvider id) throws DataAccessException {
             throw new DataAccessException("not reached");
         }
     }

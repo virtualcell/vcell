@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.function.Supplier;
 
-import cbit.vcell.solver.VCSimulationDataIdentifier;
+import org.vcell.util.document.SimResampleInfoProvider;
 import org.vcell.api.dto.data.DatasetInfo;
 import org.vcell.api.dto.problem.FieldError;
 import org.vcell.api.dto.problem.ProblemType;
@@ -152,7 +152,7 @@ public final class ParticleReader {
                                       BulkRepresentations.Form form, ByteReservations.Reservation reservation)
             throws DataAccessException {
         DatasetStorage store = storage.get();
-        VCSimulationDataIdentifier id = dataset.dataIdentifier();
+        SimResampleInfoProvider id = dataset.dataIdentifier();
         // 1. the request against the dataset's metadata
         DatasetInfo info = infos.info(dataset);
         double time = served(info, timeIndex);
@@ -185,7 +185,7 @@ public final class ParticleReader {
      * budget that cannot grow now is {@code 503}. The reservation is checked every {@value #CLOSED_CHECK_LINES} lines,
      * kept or not: once it is closed (the request gave up, the worker timeout) the read stops.
      */
-    private void readWithinTheReservation(DatasetStorage store, VCSimulationDataIdentifier id, double time,
+    private void readWithinTheReservation(DatasetStorage store, SimResampleInfoProvider id, double time,
                                           DatasetStorage.ParticleFile file, String species, BulkRepresentations.Form form,
                                           ParticlesMapper.ParticleTable.Collector collector,
                                           ByteReservations.Reservation reservation) throws DataAccessException {
@@ -232,7 +232,7 @@ public final class ParticleReader {
      * at a quarter of the budget, and only {@code field-max-values} checked while reading, so a large set is read whole
      * (holding far more than reserved) before its {@code 413}.
      */
-    private void readWithTheOldAccounting(DatasetStorage store, VCSimulationDataIdentifier id, double time,
+    private void readWithTheOldAccounting(DatasetStorage store, SimResampleInfoProvider id, double time,
                                           DatasetStorage.ParticleFile file, BulkRepresentations.Form form,
                                           ParticlesMapper.ParticleTable.Collector collector,
                                           ByteReservations.Reservation reservation) throws DataAccessException {
@@ -327,7 +327,7 @@ public final class ParticleReader {
     /** The particles' {@code ETag}. 16 hex digits. */
     static String version(ResolvedDataset dataset, int timeIndex, double time, String fileFingerprint, String species,
                           BulkRepresentations.Form form) {
-        return hash(PARTICLES_VERSION, dataset.dataSimulationKey().toString(), Integer.toString(dataset.jobIndex()),
+        return hash(PARTICLES_VERSION, dataset.storageKey(), Integer.toString(dataset.jobIndex()),
                 Integer.toString(dataset.taskId()), Integer.toString(timeIndex), Double.toString(time), fileFingerprint,
                 species == null ? "" : "species=" + species, form.name());
     }

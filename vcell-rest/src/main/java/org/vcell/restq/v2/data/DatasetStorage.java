@@ -2,7 +2,7 @@ package org.vcell.restq.v2.data;
 
 import cbit.vcell.simdata.DataIdentifier;
 import cbit.vcell.solver.AnnotatedFunction;
-import cbit.vcell.solver.VCSimulationDataIdentifier;
+import org.vcell.util.document.SimResampleInfoProvider;
 import cbit.vcell.solvers.CartesianMesh;
 import org.vcell.api.dto.data.ResultsFormat;
 import org.vcell.api.dto.data.VariableKind;
@@ -21,7 +21,7 @@ public interface DatasetStorage {
      * storage only, so a read can take a secondary permit ({@link DataStorageWorkers#onSecondary}) before it touches
      * secondary storage.
      */
-    boolean onPrimary(VCSimulationDataIdentifier id);
+    boolean onPrimary(SimResampleInfoProvider id);
 
     /**
      * The storage part of the results' version (design §4.2): the length and modification time of the job's {@code .log}
@@ -31,10 +31,10 @@ public interface DatasetStorage {
      *
      * @return null when storage has no results files for the dataset
      */
-    String fingerprint(VCSimulationDataIdentifier id) throws DataAccessException;
+    String fingerprint(SimResampleInfoProvider id) throws DataAccessException;
 
     /** The metadata of the dataset's stored results, as D1, D2 (D24), D3, D14 and D25's existence answer it. */
-    StoredMetadata read(VCSimulationDataIdentifier id) throws DataAccessException;
+    StoredMetadata read(SimResampleInfoProvider id) throws DataAccessException;
 
     // ------------------------------------------------------------------ fields (docs/api-v2-field-values-mesh-design.md, step 4)
 
@@ -44,7 +44,7 @@ public interface DatasetStorage {
      * which never inflate a mesh that has its fields (design row 3 (a)): {@code getMembraneElements} and
      * {@code getContourElements} inflate whenever their field is null and so replace the fields other threads read.
      */
-    default CartesianMesh mesh(VCSimulationDataIdentifier id) throws DataAccessException {
+    default CartesianMesh mesh(SimResampleInfoProvider id) throws DataAccessException {
         throw new UnsupportedOperationException(getClass().getSimpleName() + " has no meshes");
     }
 
@@ -55,7 +55,7 @@ public interface DatasetStorage {
      *
      * @return null when storage has no results files for the dataset
      */
-    default String meshFingerprint(VCSimulationDataIdentifier id) throws DataAccessException {
+    default String meshFingerprint(SimResampleInfoProvider id) throws DataAccessException {
         throw new UnsupportedOperationException(getClass().getSimpleName() + " has no meshes");
     }
 
@@ -66,7 +66,7 @@ public interface DatasetStorage {
      *
      * @throws DataAccessException the results have no data at exactly this time
      */
-    default String timeFingerprint(VCSimulationDataIdentifier id, double time, boolean function) throws DataAccessException {
+    default String timeFingerprint(SimResampleInfoProvider id, double time, boolean function) throws DataAccessException {
         throw new UnsupportedOperationException(getClass().getSimpleName() + " has no fields");
     }
 
@@ -78,7 +78,7 @@ public interface DatasetStorage {
      *
      * @param function whether {@code variable} is one of the functions stored with the results
      */
-    default StoredField readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
+    default StoredField readField(SimResampleInfoProvider id, String variable, double time, boolean function)
             throws DataAccessException {
         throw new UnsupportedOperationException(getClass().getSimpleName() + " has no fields");
     }
@@ -92,7 +92,7 @@ public interface DatasetStorage {
      * @throws ClientFunctionException storage could not evaluate the function (a symbol it cannot bind, such as a
      *                                 region size the results do not store)
      */
-    default StoredField readField(VCSimulationDataIdentifier id, String variable, double time,
+    default StoredField readField(SimResampleInfoProvider id, String variable, double time,
                                   AnnotatedFunction[] clientFunctions) throws DataAccessException {
         if (clientFunctions == null || clientFunctions.length == 0) {
             return readField(id, variable, time, true);
@@ -149,7 +149,7 @@ public interface DatasetStorage {
      *
      * @throws DataAccessException the results have no particle file for exactly this time
      */
-    default ParticleFile particleFile(VCSimulationDataIdentifier id, double time) throws DataAccessException {
+    default ParticleFile particleFile(SimResampleInfoProvider id, double time) throws DataAccessException {
         throw new UnsupportedOperationException(getClass().getSimpleName() + " has no particles");
     }
 
@@ -160,7 +160,7 @@ public interface DatasetStorage {
      *
      * @throws DataAccessException the results have no particle file for this time, or it is not a particle file
      */
-    default void readParticles(VCSimulationDataIdentifier id, double time, cbit.vcell.simdata.ParticleDataBlock.ParticleSink sink)
+    default void readParticles(SimResampleInfoProvider id, double time, cbit.vcell.simdata.ParticleDataBlock.ParticleSink sink)
             throws DataAccessException {
         throw new UnsupportedOperationException(getClass().getSimpleName() + " has no particles");
     }

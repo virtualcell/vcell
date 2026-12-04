@@ -1,6 +1,7 @@
 package org.vcell.restq.v2.data;
 
 import org.junit.jupiter.api.parallel.ResourceLock;
+import org.vcell.util.document.SimResampleInfoProvider;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -44,7 +45,6 @@ import cbit.vcell.simdata.DataSetControllerImpl;
 import cbit.vcell.simdata.OutputContext;
 import cbit.vcell.simdata.SimDataBlock;
 import cbit.vcell.solver.AnnotatedFunction;
-import cbit.vcell.solver.VCSimulationDataIdentifier;
 import cbit.vcell.solvers.CartesianMesh;
 import org.apache.arrow.vector.Float8Vector;
 import org.junit.jupiter.api.AfterEach;
@@ -154,7 +154,7 @@ public class FieldReaderTest {
 
         DatasetInfo info(ResolvedDataset d) throws DataAccessException {
             infoReads.incrementAndGet();
-            VCSimulationDataIdentifier id = d.dataIdentifier();
+            SimResampleInfoProvider id = d.dataIdentifier();
             String version = d.resultsVersion(storage.fingerprint(id));
             DatasetStorage.StoredMetadata m = storage.read(id);
             return DatasetInfoMapper.toDto(d.simulationKey().toString(), d.jobIndex(), d.dataSimulationKey().toString(),
@@ -166,7 +166,7 @@ public class FieldReaderTest {
             return info(dataset);
         }
 
-        VCSimulationDataIdentifier id() {
+        SimResampleInfoProvider id() {
             return dataset.dataIdentifier();
         }
 
@@ -597,7 +597,7 @@ public class FieldReaderTest {
         }
 
         /** The lengths of the arrays read for {@code function}'s arguments while it is evaluated once. */
-        List<Integer> argumentArrays(VCSimulationDataIdentifier id, String function, double time) throws DataAccessException {
+        List<Integer> argumentArrays(SimResampleInfoProvider id, String function, double time) throws DataAccessException {
             nested.get().clear();
             getSimDataBlock(NONE, id, function, time);
             return new ArrayList<>(nested.get());
@@ -640,7 +640,7 @@ public class FieldReaderTest {
         CountDownLatch readDone = new CountDownLatch(1);
         DatasetStorage slow = new DelegatingStorage(r.simulationStorage) {
             @Override
-            public DatasetStorage.StoredField readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
+            public DatasetStorage.StoredField readField(SimResampleInfoProvider id, String variable, double time, boolean function)
                     throws DataAccessException {
                 reading.countDown();
                 try {
@@ -833,7 +833,7 @@ public class FieldReaderTest {
         AtomicInteger blockReads = new AtomicInteger();
         r.storage = new DelegatingStorage(r.simulationStorage) {
             @Override
-            public DatasetStorage.StoredField readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
+            public DatasetStorage.StoredField readField(SimResampleInfoProvider id, String variable, double time, boolean function)
                     throws DataAccessException {
                 blockReads.incrementAndGet();
                 try {
@@ -1294,32 +1294,32 @@ public class FieldReaderTest {
         }
 
         @Override
-        public boolean onPrimary(VCSimulationDataIdentifier id) {
+        public boolean onPrimary(SimResampleInfoProvider id) {
             return real.onPrimary(id);
         }
 
         @Override
-        public String fingerprint(VCSimulationDataIdentifier id) throws DataAccessException {
+        public String fingerprint(SimResampleInfoProvider id) throws DataAccessException {
             return real.fingerprint(id);
         }
 
         @Override
-        public StoredMetadata read(VCSimulationDataIdentifier id) throws DataAccessException {
+        public StoredMetadata read(SimResampleInfoProvider id) throws DataAccessException {
             return real.read(id);
         }
 
         @Override
-        public CartesianMesh mesh(VCSimulationDataIdentifier id) throws DataAccessException {
+        public CartesianMesh mesh(SimResampleInfoProvider id) throws DataAccessException {
             return real.mesh(id);
         }
 
         @Override
-        public String timeFingerprint(VCSimulationDataIdentifier id, double time, boolean function) throws DataAccessException {
+        public String timeFingerprint(SimResampleInfoProvider id, double time, boolean function) throws DataAccessException {
             return real.timeFingerprint(id, time, function);
         }
 
         @Override
-        public DatasetStorage.StoredField readField(VCSimulationDataIdentifier id, String variable, double time, boolean function)
+        public DatasetStorage.StoredField readField(SimResampleInfoProvider id, String variable, double time, boolean function)
                 throws DataAccessException {
             return real.readField(id, variable, time, function);
         }
@@ -1332,7 +1332,7 @@ public class FieldReaderTest {
         }
 
         @Override
-        public DatasetStorage.StoredField readField(VCSimulationDataIdentifier id, String variable, double time, boolean function) {
+        public DatasetStorage.StoredField readField(SimResampleInfoProvider id, String variable, double time, boolean function) {
             throw new AssertionError("a block was read: " + variable);
         }
     }

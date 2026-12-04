@@ -601,7 +601,10 @@ Field values and mesh: steps 1 (#2374; dev counts not yet run), 2 (#2379), 3 (#2
 endpoint, `data.field-values`, and the spec's `Float64`/`Float64OrNull` schemas, style §2.3) built; step 7 (#2422:
 `POST …/field-values/query` with the client's own functions, D-9's `POST` form, and its limits; equivalent to RPC with
 the same `OutputContext` on every fixture family) built, its defaults (design §2.2, §2.6, §4.3) for the lead
-architect to confirm; step 8 (#2421: the particles endpoint, `data.particles`, replacing D13 for Smoldyn results) built.
+architect to confirm; step 8 (#2421: the particles endpoint, `data.particles`, replacing D13 for Smoldyn results) built; step 10's
+server side (#2434: field data as a dataset under `/api/v2/data/field-data/{fieldDataId}`, with dataset-metadata
+step 8's `info`; feature group `data.field-data`) built, its defaults (design §9 row 10) for the lead architect to
+confirm; its desktop part is the next PR, on #2428's facade.
 
 _Decided 2026-12-03 (lead architect):_
 

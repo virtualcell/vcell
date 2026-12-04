@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import cbit.vcell.solver.AnnotatedFunction;
-import cbit.vcell.solver.VCSimulationDataIdentifier;
+import org.vcell.util.document.SimResampleInfoProvider;
 import cbit.vcell.solvers.CartesianMesh;
 import cbit.vcell.solvers.CartesianMeshFactory;
 import com.google.common.cache.Cache;
@@ -264,7 +264,7 @@ public final class FieldReader {
                                    ByteReservations.Reservation reservation)
             throws DataAccessException {
         DatasetStorage store = storage.get();
-        VCSimulationDataIdentifier id = dataset.dataIdentifier();
+        SimResampleInfoProvider id = dataset.dataIdentifier();
         // 1. the dataset's metadata, and the request against it (with a query's own functions added to it)
         DatasetInfo info = infos.info(dataset);
         ClientFunctions.Resolved functions = null;
@@ -325,7 +325,7 @@ public final class FieldReader {
                 time, fingerprint);
         String valuesVersion = valuesVersion(block, subdomain, form);
         // 4. the reservation, and 5. the values
-        String key = dataset.dataSimulationKey() + "/" + dataset.jobIndex() + "/" + variable + "/" + timeIndex + "/" + block;
+        String key = dataset.storageKey() + "/" + dataset.jobIndex() + "/" + variable + "/" + timeIndex + "/" + block;
         boolean sizeKnown = whole >= 0;
         boolean cacheable = sizeKnown && fits(whole);
         CachedField field = cacheable || !sizeKnown ? cache.getIfPresent(key) : null;
@@ -392,7 +392,7 @@ public final class FieldReader {
     }
 
     /** Reads and masks a whole field. */
-    private CachedField load(DatasetStorage store, VCSimulationDataIdentifier id, DatasetVariable v, double time,
+    private CachedField load(DatasetStorage store, SimResampleInfoProvider id, DatasetVariable v, double time,
                              CartesianMesh mesh, ResultsFormat format, int whole, AnnotatedFunction[] clientFunctions)
             throws DataAccessException {
         storageReads.incrementAndGet();
@@ -682,7 +682,7 @@ public final class FieldReader {
      * later times does not change it (FM-14).
      */
     static String blockVersion(ResolvedDataset dataset, String variable, int timeIndex, double time, String timeFingerprint) {
-        return hash(BLOCK_VERSION, dataset.dataSimulationKey().toString(), Integer.toString(dataset.jobIndex()),
+        return hash(BLOCK_VERSION, dataset.storageKey(), Integer.toString(dataset.jobIndex()),
                 Integer.toString(dataset.taskId()), variable, Integer.toString(timeIndex), Double.toString(time), timeFingerprint);
     }
 

@@ -208,7 +208,18 @@ public class FieldValuesResource {
                 FieldValuesMapper.validateQuery(routingContext.queryParam(FieldValuesMapper.VARIABLE_PARAM),
                         routingContext.queryParam(FieldValuesMapper.TIME_INDEX_PARAM),
                         routingContext.queryParam(FieldValuesMapper.SUBDOMAIN_PARAM)));
-        int index = FieldValuesMapper.timeIndexOf(timeIndex);
+        return values(store, routingContext, dataset, variable, FieldValuesMapper.timeIndexOf(timeIndex), subdomain, form,
+                headers);
+    }
+
+    /**
+     * The values of a resolved dataset (a simulation's job, or field data, {@link FieldDataDatasetResource}) whose
+     * request has been validated ({@code FieldValuesMapper.validateQuery}), or {@code 304}.
+     */
+    static RestResponse<FieldValues> values(SimulationDataStore store, RoutingContext routingContext,
+                                            ResolvedDataset dataset, String variable, int index, String subdomain,
+                                            BulkRepresentations.Form form, HttpHeaders headers)
+            throws DataAccessException {
         if (MeshResource.hasConditions(headers) && !MeshResource.hasStar(headers)) {
             // after the checks that the field is served (the version path validates the variable and the time against
             // the dataset's info, so a field no longer served never revalidates), from stats only
@@ -217,13 +228,13 @@ public class FieldValuesResource {
                 return MeshResource.notModified(version);
             }
         }
-        FieldRead read = held(() -> store.fieldValues(dataset, variable, index, subdomain, form));
+        FieldRead read = held(routingContext, () -> store.fieldValues(dataset, variable, index, subdomain, form));
         if (MeshResource.hasStar(headers)) {
             // If-None-Match: * matches any current representation, and only one that exists: this read proved it does
             read.close();
             return MeshResource.notModified(read.valuesVersion());
         }
-        return answer(read, form, true);
+        return answer(routingContext, read, form, true);
     }
 
     @POST
@@ -312,9 +323,9 @@ public class FieldValuesResource {
         List<FieldError> errors = bodyBytes > ClientFunctions.MAX_BODY_BYTES
                 ? List.of(ClientFunctions.bodyTooLarge(bodyBytes)) : ClientFunctions.validateQuery(query);
         ResolvedDataset dataset = resolve(simulationId, jobIndex, errors);
-        FieldRead read = held(() -> store.fieldValuesQuery(dataset, query, form));
+        FieldRead read = held(routingContext, () -> store.fieldValuesQuery(dataset, query, form));
         // a POST is not cacheable (design §5.2): the valuesVersion is in the body, and no ETag is sent
-        return answer(read, form, false);
+        return answer(routingContext, read, form, false);
     }
 
     /** A field read. */
@@ -330,7 +341,7 @@ public class FieldValuesResource {
      * write deadline. The handler closes whatever read is held by then; a response already ended when the read returns
      * is released at once.
      */
-    private FieldRead held(Read read) throws DataAccessException {
+    private static FieldRead held(RoutingContext routingContext, Read read) throws DataAccessException {
         HttpServerResponse response = routingContext.response();
         AtomicReference<FieldRead> held = new AtomicReference<>();
         routingContext.addEndHandler(ended -> {
@@ -351,7 +362,8 @@ public class FieldValuesResource {
      * The response of a held read in {@code form}: {@code Cache-Control: private, no-cache}, {@code Vary}, and, when
      * {@code tagged}, the {@code ETag}; the write deadline closes its connection.
      */
-    private RestResponse<FieldValues> answer(FieldRead read, BulkRepresentations.Form form, boolean tagged) {
+    private static RestResponse<FieldValues> answer(RoutingContext routingContext, FieldRead read,
+                                                    BulkRepresentations.Form form, boolean tagged) {
         HttpServerResponse response = routingContext.response();
         try {
             // always: the write deadline then closes the connection, not only the stream (design row 6)

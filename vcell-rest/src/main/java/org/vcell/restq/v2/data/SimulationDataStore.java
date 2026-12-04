@@ -33,6 +33,7 @@ import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.api.mapping.arrow.ArrowStream;
 import org.vcell.api.mapping.data.DatasetInfoMapper;
 import org.vcell.restq.v2.arrow.BulkRepresentations;
+import org.vcell.restq.services.FieldDataLookup;
 import org.vcell.restq.services.SimulationRestService;
 import org.vcell.restq.v2.problems.ProblemException;
 import org.vcell.util.DataAccessException;
@@ -113,6 +114,9 @@ public class SimulationDataStore {
 
     @Inject
     SimulationRestService simulations;
+
+    @Inject
+    FieldDataLookup fieldDataLookup;
 
     @Inject
     MetricRegistry metrics;
@@ -267,6 +271,37 @@ public class SimulationDataStore {
         return dataShareCallers.forCaller(caller);
     }
 
+    /**
+     * Resolution of a field data set the caller names (dataset-metadata design §2.1 #2, §2.5 row 2; field-values design
+     * §2.1 under {@code {fd}}, build step 10), from the database only, before any storage read:
+     * <ol>
+     *   <li>{@link AccessPolicy#canReadFieldData}: its owner and admins only (DM-17; anonymous callers never, without a
+     *       query); not readable, or no such row → {@code 404 not-found}, the same answer for both;</li>
+     *   <li>its row ({@code vc_externaldata}: owner and name), which names the files: the owner's directory,
+     *       {@code SimID_<key>_0_.*}.</li>
+     * </ol>
+     * Field data has no job rows, so there is no {@code no-results} step here; a row whose files storage does not have
+     * is {@code 404 no-results} when storage is read.
+     *
+     * @param caller       the linked VCell user, or null for anonymous
+     * @param fieldDataKey the field data set the request names
+     * @throws ProblemException {@code not-found}
+     */
+    public ResolvedDataset resolveFieldData(User caller, KeyValue fieldDataKey) throws DataAccessException {
+        if (!accessPolicy.canReadFieldData(caller, fieldDataKey)) {
+            throw fieldDataNotFound();
+        }
+        org.vcell.util.document.ExternalDataIdentifier row = fieldDataLookup.fieldData(fieldDataKey);
+        if (row == null) {
+            throw fieldDataNotFound();   // removed since the access decision was cached
+        }
+        return ResolvedDataset.ofFieldData(row, share(caller));
+    }
+
+    private static ProblemException fieldDataNotFound() {
+        return new ProblemException(ProblemType.NOT_FOUND, "No such field data, or not field data you can read.");
+    }
+
     // ------------------------------------------------------------------ storage (worker pool only)
 
     /**
@@ -286,7 +321,7 @@ public class SimulationDataStore {
     private DatasetInfo infoOnWorker(DatasetStorage store, ResolvedDataset dataset) throws DataAccessException {
         Cache<String, DatasetInfo> infos = datasetInfos();
         String version = version(store, dataset);
-        String cacheKey = dataset.simulationKey() + "/" + version;
+        String cacheKey = (dataset.isFieldData() ? "field-data/" : "") + dataset.simulationKey() + "/" + version;
         try {
             // single flight: concurrent misses of one key wait for the one load
             return infos.get(cacheKey, () -> readInfo(store, dataset, version));
@@ -314,6 +349,10 @@ public class SimulationDataStore {
      */
     static DatasetInfo readInfo(DatasetStorage store, ResolvedDataset dataset, String version) throws DataAccessException {
         DatasetStorage.StoredMetadata stored = store.read(dataset.dataIdentifier());
+        // A field data set lists the functions stored with it, as a simulation's results do and as RPC D1/D3 list them on
+        // an ExternalDataIdentifier (decided 2026-12-04, dataset-metadata design §2.2): a set copied from a simulation's
+        // results (fieldDataCopySim) has that simulation's .functions file; one made from an image (fieldDataAdd) has a
+        // .functions file with no function in it, so it lists none.
         DatasetInfo info = DatasetInfoMapper.toDto(dataset.simulationKey().toString(), dataset.jobIndex(),
                 dataset.dataSimulationKey().toString(), version, dataset.resultsFinal(), stored.format,
                 stored.times, stored.identifiers, stored.functions, stored.particles,
@@ -503,8 +542,9 @@ public class SimulationDataStore {
         String fingerprint = store.fingerprint(dataset.dataIdentifier());
         if (fingerprint == null) {
             // the job row says it has data, storage has none (removed, or never written where it is looked for)
-            lg.warn("{}: the job row has data but storage has no results files", dataset);
-            throw noResults(dataset.simulationKey(), dataset.jobIndex());
+            lg.warn("{}: {} but storage has no results files", dataset,
+                    dataset.isFieldData() ? "its vc_externaldata row exists" : "the job row has data");
+            throw noResultsFiles(dataset);
         }
         return dataset.resultsVersion(fingerprint);
     }
@@ -718,6 +758,16 @@ public class SimulationDataStore {
 
     private static ProblemException notFound(KeyValue simulationKey) {
         return new ProblemException(ProblemType.NOT_FOUND, "No such simulation, or not one you can read.");
+    }
+
+    /**
+     * {@code 404 no-results} for a dataset that resolved (a job row with data, or a field data row) and whose results
+     * files storage does not have.
+     */
+    static ProblemException noResultsFiles(ResolvedDataset dataset) {
+        return dataset.isFieldData()
+                ? new ProblemException(ProblemType.NO_RESULTS, dataset.describe() + " has no data files.")
+                : noResults(dataset.simulationKey(), dataset.jobIndex());
     }
 
     private static ProblemException noResults(KeyValue simulationKey, int jobIndex) {

@@ -172,6 +172,16 @@ public class DatasetInfoResource {
         }
         validate(simulationId, jobIndex);
         ResolvedDataset dataset = store.resolve(caller, new KeyValue(simulationId), Integer.parseInt(jobIndex));
+        return answer(store, dataset, headers);
+    }
+
+    /**
+     * The {@code info} of a resolved dataset (a simulation's job, or field data, {@link FieldDataDatasetResource}):
+     * {@code 304} when an {@code If-None-Match} line names its {@code resultsVersion}, else the metadata, with
+     * {@code ETag} and {@code Cache-Control}.
+     */
+    static RestResponse<DatasetInfo> answer(SimulationDataStore store, ResolvedDataset dataset, HttpHeaders headers)
+            throws DataAccessException {
         // every If-None-Match line, not only the first (the parameter above documents the header)
         List<String> conditions = headers.getRequestHeader(HttpHeaders.IF_NONE_MATCH);
         if (conditions != null && !conditions.isEmpty()) {
