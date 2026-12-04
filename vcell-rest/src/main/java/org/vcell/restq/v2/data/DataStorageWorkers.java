@@ -47,6 +47,13 @@ import org.vcell.util.DataAccessException;
  * storage only (DM-23), and a pod whose workers are all held by a secondary stall still serves primary datasets once
  * some are released.
  *
+ * <p><b>The anonymous share</b> (docs/api-v2-anonymous-limits-design.md §3.3, D20-6): a read for a caller with no
+ * token or an unlinked login ({@link DataShare#anonymous()}) first takes one of {@code anonymous-workers} permits, then
+ * the pod-wide one, and returns both. When the share is full it answers {@code 503} at once with
+ * {@link DataShare#ANONYMOUS_RETRY_AFTER_SECONDS}, so anonymous reads, from however many addresses, never hold more than
+ * the share, and signed-in reads always keep {@code workers - anonymous-workers}. Its secondary-storage reads are taken
+ * within the share (a secondary permit as any read takes).
+ *
  * <p>Threads are daemons, created on first use, and live for the process.
  */
 public final class DataStorageWorkers implements AutoCloseable {
@@ -60,6 +67,8 @@ public final class DataStorageWorkers implements AutoCloseable {
     private final ExecutorService pool;
     private final Duration timeout;
     private final int retryAfterSeconds;
+    private final int anonymousSize;
+    private final Semaphore anonymous;
     /** {@code System.nanoTime()} when the last permit was taken, while none is free; 0 otherwise. */
     private final AtomicLong saturatedSince = new AtomicLong();
 
@@ -70,6 +79,14 @@ public final class DataStorageWorkers implements AutoCloseable {
      * @param retryAfterSeconds the {@code Retry-After} of the {@code 503}
      */
     public DataStorageWorkers(int workers, int secondaryWorkers, Duration timeout, int retryAfterSeconds) {
+        this(workers, secondaryWorkers, workers, timeout, retryAfterSeconds);
+    }
+
+    /**
+     * @param anonymousWorkers the most anonymous reads in progress at once (1 to workers; {@code workers} is no share of
+     *                         its own), {@code vcell.api.data.anonymous-workers}
+     */
+    public DataStorageWorkers(int workers, int secondaryWorkers, int anonymousWorkers, Duration timeout, int retryAfterSeconds) {
         if (workers < 1) {
             throw new IllegalArgumentException("vcell.api.data.workers must be at least 1: " + workers);
         }
@@ -77,10 +94,16 @@ public final class DataStorageWorkers implements AutoCloseable {
             throw new IllegalArgumentException("vcell.api.data.secondary-workers must be 1 to vcell.api.data.workers ("
                     + workers + "): " + secondaryWorkers);
         }
+        if (anonymousWorkers < 1 || anonymousWorkers > workers) {
+            throw new IllegalArgumentException("vcell.api.data.anonymous-workers must be 1 to vcell.api.data.workers ("
+                    + workers + "): " + anonymousWorkers);
+        }
         if (timeout.isNegative() || timeout.isZero()) {
             throw new IllegalArgumentException("vcell.api.data.timeout must be positive: " + timeout);
         }
         this.size = workers;
+        this.anonymousSize = anonymousWorkers;
+        this.anonymous = new Semaphore(anonymousWorkers);
         this.permits = new Semaphore(workers);
         this.secondarySize = secondaryWorkers;
         this.secondary = new Semaphore(secondaryWorkers);
@@ -104,7 +127,28 @@ public final class DataStorageWorkers implements AutoCloseable {
      * @throws DataAccessException         the read failed with a checked exception (wrapped unless it is one)
      */
     public <T> T call(String what, Callable<T> read) throws DataAccessException {
+        return call(false, what, read);
+    }
+
+    /**
+     * {@link #call(String, Callable)} for a read of {@code share}: an anonymous one also takes a permit of the anonymous
+     * share first (class comment).
+     *
+     * @throws ServiceUnavailableException also when the anonymous share is full ({@code Retry-After} 5 s)
+     */
+    public <T> T call(DataShare share, String what, Callable<T> read) throws DataAccessException {
+        return call(share.anonymous(), what, read);
+    }
+
+    private <T> T call(boolean anonymousRead, String what, Callable<T> read) throws DataAccessException {
+        if (anonymousRead && !anonymous.tryAcquire()) {
+            lg.debug("simulation storage: all {} anonymous workers busy, refusing {}", anonymousSize, what);
+            throw new ServiceUnavailableException(DataShare.ANONYMOUS_BUSY_DETAIL, DataShare.ANONYMOUS_RETRY_AFTER_SECONDS, null);
+        }
         if (!permits.tryAcquire()) {
+            if (anonymousRead) {
+                anonymous.release();
+            }
             saturatedSince.compareAndSet(0, System.nanoTime());
             lg.debug("simulation storage: all {} workers busy, refusing {}", size, what);
             throw new ServiceUnavailableException("Simulation storage is busy. Try again later.", retryAfterSeconds, null);
@@ -121,11 +165,17 @@ public final class DataStorageWorkers implements AutoCloseable {
                     return read.call();
                 } finally {
                     permits.release();
+                    if (anonymousRead) {
+                        anonymous.release();
+                    }
                     saturatedSince.set(0);
                 }
             });
         } catch (RuntimeException e) {
             permits.release();   // the pool was shut down
+            if (anonymousRead) {
+                anonymous.release();
+            }
             throw e;
         }
         try {
@@ -180,6 +230,16 @@ public final class DataStorageWorkers implements AutoCloseable {
     /** The number of reads in progress, stalled ones included. */
     public int busy() {
         return size - permits.availablePermits();
+    }
+
+    /** The anonymous share of the workers ({@code vcell.api.data.anonymous-workers}). */
+    public int anonymousSize() {
+        return anonymousSize;
+    }
+
+    /** The number of anonymous reads in progress, stalled ones included. */
+    public int anonymousBusy() {
+        return anonymousSize - anonymous.availablePermits();
     }
 
     /** The number of reads in progress on secondary storage, stalled ones included. */

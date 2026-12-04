@@ -1,0 +1,330 @@
+package org.vcell.restq.v2.data;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.vcell.api.dto.problem.ProblemType;
+import org.vcell.restq.v2.problems.ProblemException;
+import org.vcell.restq.v2.problems.ServiceUnavailableException;
+import org.vcell.util.document.KeyValue;
+import org.vcell.util.document.User;
+
+/**
+ * The anonymous shares of the data area and the size debit (docs/api-v2-anonymous-limits-design.md §3.2, §3.3, §4.2;
+ * D20-5, D20-6; build step 2): {@link DataStorageWorkers}' {@code anonymous-workers}, {@link ByteReservations}'
+ * {@code anonymous-inflight-bytes}, the debit of a reservation's size, the seam's answer, and the startup check. Each
+ * fairness test has its control: with the share set to the whole budget, the same signed-in read is refused.
+ */
+@Tag("Fast")
+public class AnonymousDataSharesTest {
+
+    static final Duration TIMEOUT = Duration.ofMillis(300);
+    static final Duration GUARD = Duration.ofSeconds(10);
+
+    private final CountDownLatch storageAnswers = new CountDownLatch(1);
+    private final List<AutoCloseable> closeables = new ArrayList<>();
+
+    @AfterEach
+    public void release() throws Exception {
+        storageAnswers.countDown();
+        for (AutoCloseable c : closeables) {
+            c.close();
+        }
+    }
+
+    /** An anonymous share that records its size debits. */
+    static final class RecordingShare implements DataShare {
+        final boolean anonymous;
+        final List<Long> debits = new ArrayList<>();
+
+        RecordingShare(boolean anonymous) {
+            this.anonymous = anonymous;
+        }
+
+        @Override
+        public boolean anonymous() {
+            return anonymous;
+        }
+
+        @Override
+        public synchronized void debitReservedBytes(long bytes) {
+            debits.add(bytes);
+        }
+    }
+
+    private static final DataShare ANONYMOUS = new RecordingShare(true);
+
+    private DataStorageWorkers workers(int n, int anonymous) {
+        DataStorageWorkers w = new DataStorageWorkers(n, 1, anonymous, TIMEOUT, SimulationDataStore.RETRY_AFTER_SECONDS);
+        closeables.add(w);
+        return w;
+    }
+
+    private String stalledRead() {
+        while (true) {
+            try {
+                storageAnswers.await();
+                return "late answer";
+            } catch (InterruptedException ignored) {
+                // a hard mount cannot be interrupted
+            }
+        }
+    }
+
+    private static ByteReservations budget(long bytes, long anonymousBytes) {
+        return new ByteReservations(bytes, anonymousBytes, Duration.ofMinutes(5), ByteReservations.DEFAULT_UNWRITTEN_TIMEOUT, 10);
+    }
+
+    // ------------------------------------------------------------------ storage workers
+
+    @Test
+    public void aFullAnonymousWorkerShareIs503WithRetryAfter5AndSignedInReadsStillGetWorkers() {
+        DataStorageWorkers w = workers(3, 1);
+        assertTimeoutPreemptively(GUARD, () -> {
+            // an anonymous read stalls: the whole anonymous share is held
+            assertThrows(ServiceUnavailableException.class, () -> w.call(ANONYMOUS, "anonymous stall", this::stalledRead));
+            assertEquals(1, w.anonymousBusy());
+            ServiceUnavailableException refused = assertThrows(ServiceUnavailableException.class,
+                    () -> w.call(ANONYMOUS, "anonymous", () -> "never"));
+            assertEquals(ProblemType.SERVICE_UNAVAILABLE, refused.type());
+            assertEquals(DataShare.ANONYMOUS_RETRY_AFTER_SECONDS, refused.retryAfterSeconds());
+            assertEquals(5, refused.retryAfterSeconds());
+            assertEquals(DataShare.ANONYMOUS_BUSY_DETAIL, refused.detail());
+            assertEquals(1, w.busy(), "the refused anonymous read took no pod-wide worker");
+            // fairness: a signed-in read still gets one of the workers the share leaves
+            assertEquals("signed in", w.call(DataShare.SIGNED_IN, "signed in", () -> "signed in"));
+            assertEquals("signed in", w.call("signed in", () -> "signed in"), "the share-less call is a signed-in read");
+        });
+    }
+
+    /** Control: with the anonymous share set to every worker, anonymous stalls leave a signed-in read nothing. */
+    @Test
+    public void controlAShareOfEveryWorkerLeavesSignedInReadsNone() {
+        DataStorageWorkers w = workers(2, 2);
+        assertTimeoutPreemptively(GUARD, () -> {
+            for (int i = 0; i < 2; i++) {
+                assertThrows(ServiceUnavailableException.class, () -> w.call(ANONYMOUS, "anonymous stall", this::stalledRead));
+            }
+            ServiceUnavailableException refused = assertThrows(ServiceUnavailableException.class,
+                    () -> w.call(DataShare.SIGNED_IN, "signed in", () -> "never"));
+            assertEquals(30, refused.retryAfterSeconds(), "the pod-wide pool's 503");
+        });
+    }
+
+    @Test
+    public void anAnonymousReadRefusedByAFullPoolGivesItsSharePermitBack() {
+        DataStorageWorkers w = workers(2, 1);
+        assertTimeoutPreemptively(GUARD, () -> {
+            for (int i = 0; i < 2; i++) {
+                assertThrows(ServiceUnavailableException.class, () -> w.call(DataShare.SIGNED_IN, "signed-in stall", this::stalledRead));
+            }
+            ServiceUnavailableException refused = assertThrows(ServiceUnavailableException.class,
+                    () -> w.call(ANONYMOUS, "anonymous", () -> "never"));
+            assertEquals(30, refused.retryAfterSeconds(), "refused by the pod-wide pool, not by the share");
+            assertEquals(0, w.anonymousBusy(), "the share's permit was given back");
+        });
+        storageAnswers.countDown();
+        assertTimeoutPreemptively(GUARD, () -> {
+            while (w.busy() > 0) {
+                Thread.onSpinWait();
+            }
+            assertEquals("ok", w.call(ANONYMOUS, "anonymous", () -> "ok"));
+            assertEquals(0, w.anonymousBusy(), "an ended anonymous read returns its share's permit");
+        });
+    }
+
+    @Test
+    public void anonymousWorkerSettingsAreChecked() {
+        assertThrows(IllegalArgumentException.class, () -> new DataStorageWorkers(2, 1, 0, TIMEOUT, 30));
+        assertThrows(IllegalArgumentException.class, () -> new DataStorageWorkers(2, 1, 3, TIMEOUT, 30));
+        try (DataStorageWorkers w = new DataStorageWorkers(2, 1, TIMEOUT, 30)) {
+            assertEquals(2, w.anonymousSize(), "without a share of its own, anonymous reads may take every worker");
+        }
+    }
+
+    // ------------------------------------------------------------------ in-flight bytes
+
+    @Test
+    public void anAnonymousReadOverItsShareIs413WithSignInAndASignedInOneIsNot() {
+        ByteReservations b = budget(1000, 400);
+        ProblemException e = assertThrows(ProblemException.class, () -> b.open("anonymous", ANONYMOUS).resize(401));
+        assertEquals(ProblemType.TOO_LARGE, e.type());
+        assertFalse(e instanceof ServiceUnavailableException);
+        assertTrue(e.detail().contains("Sign in"), e.detail());
+        assertEquals(0, b.reservedBytes());
+        assertEquals(0, b.anonymousReservedBytes());
+        // control: the same size, signed in
+        ByteReservations.Reservation signedIn = b.open("signed in");
+        signedIn.resize(401);
+        assertEquals(401, b.reservedBytes());
+        // over the whole budget is the pod-wide 413 for everyone, without "sign in"
+        ProblemException whole = assertThrows(ProblemException.class, () -> b.open("anonymous", ANONYMOUS).resize(1001));
+        assertFalse(whole.detail().contains("Sign in"));
+    }
+
+    @Test
+    public void aFullAnonymousByteShareIs503WithRetryAfter5AndSignedInReadsStillGetBytes() {
+        ByteReservations b = budget(1000, 400);
+        ByteReservations.Reservation held = b.open("anonymous held", ANONYMOUS);
+        held.resize(400);
+        assertEquals(400, b.anonymousReservedBytes());
+        ServiceUnavailableException refused = assertThrows(ServiceUnavailableException.class,
+                () -> b.open("anonymous", ANONYMOUS).resize(1));
+        assertEquals(5, refused.retryAfterSeconds());
+        assertEquals(DataShare.ANONYMOUS_BUSY_DETAIL, refused.detail());
+        assertEquals(400, b.reservedBytes(), "the refused read holds nothing");
+        // fairness: signed-in reads get the rest of the budget
+        b.open("signed in").resize(600);
+        assertEquals(1000, b.reservedBytes());
+        // released: both counts go down, and the share serves again
+        held.close();
+        assertEquals(0, b.anonymousReservedBytes());
+        assertEquals(600, b.reservedBytes());
+        b.open("anonymous again", ANONYMOUS).resize(400);
+    }
+
+    /** Control: with the anonymous share set to the whole budget, anonymous reads can leave a signed-in read nothing. */
+    @Test
+    public void controlAShareOfTheWholeBudgetLeavesSignedInReadsNone() {
+        ByteReservations b = budget(1000, 1000);
+        b.open("anonymous held", ANONYMOUS).resize(1000);
+        ServiceUnavailableException refused = assertThrows(ServiceUnavailableException.class, () -> b.open("signed in").resize(1));
+        assertEquals(10, refused.retryAfterSeconds(), "the pod-wide budget's 503");
+    }
+
+    @Test
+    public void anAnonymousReadRefusedByAFullBudgetGivesItsShareBack() {
+        ByteReservations b = budget(1000, 400);
+        b.open("signed in").resize(900);
+        ServiceUnavailableException refused = assertThrows(ServiceUnavailableException.class,
+                () -> b.open("anonymous", ANONYMOUS).resize(200));
+        assertEquals(10, refused.retryAfterSeconds(), "refused by the pod-wide budget");
+        assertEquals(0, b.anonymousReservedBytes(), "the share's bytes were given back");
+    }
+
+    @Test
+    public void shrinkingAnAnonymousReservationReturnsShareBytes() {
+        ByteReservations b = budget(1000, 400);
+        ByteReservations.Reservation r = b.open("anonymous", ANONYMOUS);
+        r.resize(400);
+        r.resize(100);   // a function's arguments are gone
+        assertEquals(100, b.anonymousReservedBytes());
+        assertEquals(100, b.reservedBytes());
+        b.open("another anonymous", ANONYMOUS).resize(300);
+    }
+
+    @Test
+    public void aReservationsBudgetIsItsSharesCapacity() {
+        ByteReservations b = budget(1000, 400);
+        assertEquals(400, b.open("anonymous", ANONYMOUS).capacity());
+        assertEquals(1000, b.open("signed in").capacity());
+        assertSame(DataShare.SIGNED_IN, b.open("signed in").share());
+    }
+
+    @Test
+    public void anonymousByteSettingsAreChecked() {
+        assertThrows(IllegalArgumentException.class, () -> budget(1000, 0));
+        assertThrows(IllegalArgumentException.class, () -> budget(1000, 1001));
+        assertEquals(1000, new ByteReservations(1000, Duration.ofMinutes(5), 10).anonymousCapacity(),
+                "without a share of its own, anonymous reads may take the whole budget");
+    }
+
+    // ------------------------------------------------------------------ the size debit (§3.2, D20-5)
+
+    @Test
+    public void theDebitIsTheMostBytesHeldChargedOnceWhenTheResponseStarts() {
+        ByteReservations b = budget(1000, 1000);
+        RecordingShare share = new RecordingShare(true);
+        ByteReservations.Reservation r = b.open("field", share);
+        r.resize(300);
+        r.resize(800);   // a function's arguments while it is evaluated
+        r.resize(200);   // the response's own arrays
+        assertTrue(share.debits.isEmpty(), "nothing is charged before the read is done");
+        assertTrue(r.start());
+        assertEquals(List.of(800L), share.debits, "charged after admission, at the most the read held");
+        r.close();
+        assertEquals(List.of(800L), share.debits, "once");
+    }
+
+    @Test
+    public void aReadWhoseResponseNeverStartsIsChargedWhenReleased() {
+        ByteReservations b = budget(1000, 1000);
+        RecordingShare share = new RecordingShare(true);
+        ByteReservations.Reservation r = b.open("field", share);
+        r.resize(500);
+        r.close();   // the request gave up, or the response was abandoned
+        assertEquals(List.of(500L), share.debits);
+    }
+
+    @Test
+    public void aRefusedReadIsNotCharged() {
+        ByteReservations b = budget(1000, 400);
+        RecordingShare share = new RecordingShare(true);
+        ByteReservations.Reservation r = b.open("field", share);
+        assertThrows(ProblemException.class, () -> r.resize(401));
+        r.close();
+        assertTrue(share.debits.isEmpty(), "nothing was held, nothing is charged (the request's own token was)");
+    }
+
+    @Test
+    public void aSignedInShareIsChargedThroughItsShareToo() {
+        // the reservation charges whatever share it has; SIGNED_IN's debit is a no-op (D20-14). Recorded here with a
+        // signed-in recording share, so that a change that skipped non-anonymous shares would be seen as a change.
+        ByteReservations b = budget(1000, 400);
+        RecordingShare share = new RecordingShare(false);
+        ByteReservations.Reservation r = b.open("field", share);
+        r.resize(900);
+        r.start();
+        assertEquals(List.of(900L), share.debits);
+        assertEquals(0, b.anonymousReservedBytes(), "a signed-in reservation takes nothing of the anonymous share");
+    }
+
+    // ------------------------------------------------------------------ the seam
+
+    @Test
+    public void theSeamCountsAnUnresolvedCallerAsAnonymousAndCountsItsDebits() {
+        IdentityMappingDataShareCallers callers = new IdentityMappingDataShareCallers();
+        DataShare anonymous = callers.forCaller(null);
+        assertTrue(anonymous.anonymous(), "no token, or a login with no linked VCell account");
+        DataShare linked = callers.forCaller(new User("someone", new KeyValue("17")));
+        assertSame(DataShare.SIGNED_IN, linked);
+        assertFalse(linked.anonymous());
+        anonymous.debitReservedBytes(8L << 20);
+        linked.debitReservedBytes(8L << 20);
+        assertEquals(1, callers.debitsForTesting(), "only the anonymous share's debit is counted");
+        assertEquals(8L << 20, callers.debitedBytesForTesting());
+    }
+
+    // ------------------------------------------------------------------ the startup check (§4.2)
+
+    @Test
+    public void theDefaultSharesPassTheStartupCheck() {
+        assertDoesNotThrow(() -> AnonymousDataSharesCheck.check(16, 4, 268_435_456L, 100_663_296L));
+        assertEquals(100_663_296L, AnonymousDataSharesCheck.DEFAULT_ANONYMOUS_INFLIGHT_BYTES);
+        assertDoesNotThrow(() -> AnonymousDataSharesCheck.check(16, 15, 268_435_456L, 268_435_456L - (64L << 20)),
+                "exactly one worker and 64 MB left");
+    }
+
+    @Test
+    public void sharesThatLeaveSignedInReadsTooLittleAreRefused() {
+        assertThrows(IllegalStateException.class, () -> AnonymousDataSharesCheck.check(16, 16, 268_435_456L, 100_663_296L));
+        assertThrows(IllegalStateException.class, () -> AnonymousDataSharesCheck.check(16, 0, 268_435_456L, 100_663_296L));
+        IllegalStateException bytes = assertThrows(IllegalStateException.class,
+                () -> AnonymousDataSharesCheck.check(16, 4, 268_435_456L, 268_435_456L - (64L << 20) + 1));
+        assertTrue(bytes.getMessage().contains("vcell.api.data.anonymous-inflight-bytes"));
+        assertThrows(IllegalStateException.class, () -> AnonymousDataSharesCheck.check(16, 4, 268_435_456L, 0));
+    }
+}
