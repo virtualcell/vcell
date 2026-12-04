@@ -46,6 +46,25 @@ public class AnonymousDataSharesCheck {
     /** The longest {@code anonymous-queue-wait} may be: the desktop's metadata reads give up after 30 s. */
     static final java.time.Duration MAX_QUEUE_WAIT = java.time.Duration.ofSeconds(20);
 
+    @ConfigProperty(name = "vcell.api.anonymous.capacity-wait", defaultValue = "10s")
+    java.time.Duration capacityWait;
+
+    /**
+     * The most an anonymous request may wait in all, at the limiter and then at the worker share (review of #2450,
+     * item 1): the desktop's metadata reads give up after 30 s, so the two waits together leave at least 10 s for the
+     * read itself.
+     */
+    static final java.time.Duration MAX_COMBINED_WAIT = java.time.Duration.ofSeconds(20);
+
+    /** @throws IllegalStateException unless capacity-wait + anonymous-queue-wait &le; {@link #MAX_COMBINED_WAIT} */
+    static void checkCombinedWait(java.time.Duration capacityWait, java.time.Duration anonymousQueueWait) {
+        if (capacityWait.plus(anonymousQueueWait).compareTo(MAX_COMBINED_WAIT) > 0) {
+            throw new IllegalStateException("vcell.api.anonymous.capacity-wait (" + capacityWait + ") plus "
+                    + "vcell.api.data.anonymous-queue-wait (" + anonymousQueueWait + ") must be at most " + MAX_COMBINED_WAIT
+                    + ": an anonymous request may wait at both, and the desktop gives up on a metadata read after 30 s.");
+        }
+    }
+
     @ConfigProperty(name = "vcell.api.data.anonymous-retry-after", defaultValue = "5")
     int anonymousRetryAfter;
 
@@ -59,6 +78,7 @@ public class AnonymousDataSharesCheck {
         check(workers, secondaryWorkers, anonymousWorkers, inflightBytes, anonymousInflightBytes);
         checkQueue(anonymousQueueWait, anonymousQueueMax);
         checkTunables(secondaryWorkers, anonymousSecondaryWorkers, anonymousRetryAfter);
+        checkCombinedWait(capacityWait, anonymousQueueWait);
         lg.info(describe());
     }
 

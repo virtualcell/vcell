@@ -32,19 +32,32 @@ public class FieldReadSettingsCheck {
     @ConfigProperty(name = "vcell.api.data.write-timeout", defaultValue = "5m")
     Duration writeTimeout;
 
+    @ConfigProperty(name = "vcell.api.data.anonymous-queue-wait", defaultValue = "10s")
+    Duration anonymousQueueWait;
+
     void onStart(@Observes StartupEvent event) {
-        check(workerTimeout, unwrittenTimeout, writeTimeout);
+        check(workerTimeout, unwrittenTimeout, writeTimeout, anonymousQueueWait);
+    }
+
+    /** {@link #check(Duration, Duration, Duration, Duration)} with no wait for the anonymous share. */
+    static void check(Duration workerTimeout, Duration unwrittenTimeout, Duration writeTimeout) {
+        check(workerTimeout, unwrittenTimeout, writeTimeout, Duration.ZERO);
     }
 
     /**
-     * @throws IllegalStateException unless worker timeout + {@link #MARGIN} &le; unwritten timeout &le; write timeout
+     * @throws IllegalStateException unless anonymous queue wait + worker timeout + {@link #MARGIN} &le; unwritten timeout
+     *                               &le; write timeout. A read's reservation is opened before it waits for the anonymous
+     *                               worker share (review of #2450, item 4: the wait is counted here; the reservation still
+     *                               opens before the read is handed on, so its deadline covers the whole request)
      */
-    static void check(Duration workerTimeout, Duration unwrittenTimeout, Duration writeTimeout) {
-        if (unwrittenTimeout.compareTo(workerTimeout.plus(MARGIN)) < 0) {
+    static void check(Duration workerTimeout, Duration unwrittenTimeout, Duration writeTimeout, Duration anonymousQueueWait) {
+        Duration needed = anonymousQueueWait.plus(workerTimeout).plus(MARGIN);
+        if (unwrittenTimeout.compareTo(needed) < 0) {
             throw new IllegalStateException("vcell.api.data.unwritten-timeout (" + unwrittenTimeout + ") must be at least "
-                    + "vcell.api.data.timeout (" + workerTimeout + ") plus " + MARGIN + ": a field read may take the whole "
-                    + "worker timeout before its response starts writing, and its memory reservation must not be released "
-                    + "before then. Raise vcell.api.data.unwritten-timeout or lower vcell.api.data.timeout.");
+                    + "vcell.api.data.anonymous-queue-wait (" + anonymousQueueWait + ") plus vcell.api.data.timeout ("
+                    + workerTimeout + ") plus " + MARGIN + ": a field read may wait for the anonymous share and then take "
+                    + "the whole worker timeout before its response starts writing, and its memory reservation must not be "
+                    + "released before then. Raise vcell.api.data.unwritten-timeout or lower the others.");
         }
         if (unwrittenTimeout.compareTo(writeTimeout) > 0) {
             throw new IllegalStateException("vcell.api.data.unwritten-timeout (" + unwrittenTimeout + ") must be at most "

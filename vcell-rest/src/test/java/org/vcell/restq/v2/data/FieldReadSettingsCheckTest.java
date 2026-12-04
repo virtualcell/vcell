@@ -35,4 +35,16 @@ public class FieldReadSettingsCheckTest {
         assertThrows(IllegalStateException.class,
                 () -> FieldReadSettingsCheck.check(Duration.ofSeconds(30), Duration.ofMinutes(6), Duration.ofMinutes(5)));
     }
+
+    @Test
+    public void theAnonymousQueueWaitCountsBeforeTheReservationMayBeReleased() {
+        // review of #2450, item 4: the reservation is opened before the read waits for the anonymous worker share
+        assertDoesNotThrow(() -> FieldReadSettingsCheck.check(Duration.ofSeconds(30), Duration.ofSeconds(60),
+                Duration.ofMinutes(5), Duration.ofSeconds(10)), "the defaults: 10 + 30 + 10 <= 60");
+        assertThrows(IllegalStateException.class, () -> FieldReadSettingsCheck.check(Duration.ofSeconds(30),
+                Duration.ofSeconds(45), Duration.ofMinutes(5), Duration.ofSeconds(10)));
+        // the control: the same settings pass without the queue wait
+        assertDoesNotThrow(() -> FieldReadSettingsCheck.check(Duration.ofSeconds(30), Duration.ofSeconds(45),
+                Duration.ofMinutes(5), Duration.ZERO));
+    }
 }

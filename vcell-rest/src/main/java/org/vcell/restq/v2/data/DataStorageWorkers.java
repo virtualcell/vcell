@@ -85,6 +85,7 @@ public final class DataStorageWorkers implements AutoCloseable {
     private final int anonymousSize;
     private final QueuedPermits anonymous;
     private final Duration anonymousWait;
+    private final AtomicLong anonymousWaits = new AtomicLong();
     private final int anonymousRetryAfterSeconds;
     /** Marks this pool's threads: a read already on a storage worker never waits for the share (it holds a worker). */
     private static final ThreadLocal<Boolean> ON_WORKER = ThreadLocal.withInitial(() -> Boolean.FALSE);
@@ -197,7 +198,7 @@ public final class DataStorageWorkers implements AutoCloseable {
      * @throws DataAccessException         the read failed with a checked exception (wrapped unless it is one)
      */
     public <T> T call(String what, Callable<T> read) throws DataAccessException {
-        return call(false, what, read);
+        return call(false, null, what, read);
     }
 
     /**
@@ -207,10 +208,33 @@ public final class DataStorageWorkers implements AutoCloseable {
      * @throws ServiceUnavailableException also when the anonymous share is full ({@code Retry-After} 5 s)
      */
     public <T> T call(DataShare share, String what, Callable<T> read) throws DataAccessException {
-        if (share.anonymous()) {
-            acquireAnonymous(share, what);
+        if (!share.anonymous()) {
+            return call(false, null, what, read);
         }
-        return call(share.anonymous(), what, read);
+        // one wait per request (review of #2450, item 1): a later read of the same request reuses its permit
+        AnonymousLease lease = share.lease();
+        if (lease != null && lease.reuse(this)) {
+            return call(true, lease, what, read);
+        }
+        acquireAnonymous(share, what);
+        if (lease != null && !lease.adopt(this)) {
+            lease = null;   // it holds another pool's permit: this read gives its own back
+        }
+        return call(true, lease, what, read);
+    }
+
+    /** Gives an anonymous permit back to the share (the next waiter gets it); called by an {@link AnonymousLease}. */
+    void releaseAnonymousPermit() {
+        anonymous.release();
+    }
+
+    /** A read's anonymous permit is done with: its lease's, or its own. */
+    private void anonymousReadDone(AnonymousLease lease) {
+        if (lease != null) {
+            lease.readDone();
+        } else {
+            anonymous.release();
+        }
     }
 
     /**
@@ -229,6 +253,7 @@ public final class DataStorageWorkers implements AutoCloseable {
         if (!ticket.queued()) {
             return;
         }
+        anonymousWaits.incrementAndGet();
         long deadline = System.nanoTime() + anonymousWait.toNanos();
         try {
             while (true) {
@@ -241,7 +266,7 @@ public final class DataStorageWorkers implements AutoCloseable {
                             TimeUnit.NANOSECONDS))) {
                         return;
                     }
-                    break;   // cancelled: cannot happen but by us
+                    break;   // left the queue: leaveOrHold below says it holds nothing
                 } catch (TimeoutException e) {
                     if (share.clientGone()) {
                         lg.debug("simulation storage: the client of {} left while it waited for an anonymous worker", what);
@@ -254,8 +279,8 @@ public final class DataStorageWorkers implements AutoCloseable {
         } catch (ExecutionException e) {
             throw new IllegalStateException(e.getCause());   // the outcome is only ever completed normally
         }
-        if (!ticket.cancel()) {
-            return;   // granted just now: it holds the permit
+        if (ticket.leaveOrHold()) {
+            return;   // granted, at the last moment: it holds the permit
         }
         lg.debug("simulation storage: no anonymous worker within {} ms, refusing {}", anonymousWait.toMillis(), what);
         throw anonymousShareFull();
@@ -265,11 +290,14 @@ public final class DataStorageWorkers implements AutoCloseable {
         return new ServiceUnavailableException(DataShare.ANONYMOUS_BUSY_DETAIL, anonymousRetryAfterSeconds, null);
     }
 
-    /** The anonymous permit has been taken already ({@link #acquireAnonymous}) when {@code anonymousRead}. */
-    private <T> T call(boolean anonymousRead, String what, Callable<T> read) throws DataAccessException {
+    /**
+     * The anonymous permit has been taken already ({@link #acquireAnonymous}, or held by {@code lease}) when
+     * {@code anonymousRead}; it is given back through {@code lease} when there is one.
+     */
+    private <T> T call(boolean anonymousRead, AnonymousLease lease, String what, Callable<T> read) throws DataAccessException {
         if (!permits.tryAcquire()) {
             if (anonymousRead) {
-                anonymous.release();
+                anonymousReadDone(lease);
             }
             saturatedSince.compareAndSet(0, System.nanoTime());
             lg.debug("simulation storage: all {} workers busy, refusing {}", size, what);
@@ -290,7 +318,7 @@ public final class DataStorageWorkers implements AutoCloseable {
                     ANONYMOUS_READ.set(Boolean.FALSE);
                     permits.release();
                     if (anonymousRead) {
-                        anonymous.release();
+                        anonymousReadDone(lease);
                     }
                     saturatedSince.set(0);
                 }
@@ -298,7 +326,7 @@ public final class DataStorageWorkers implements AutoCloseable {
         } catch (RuntimeException e) {
             permits.release();   // the pool was shut down
             if (anonymousRead) {
-                anonymous.release();
+                anonymousReadDone(lease);
             }
             throw e;
         }
@@ -383,6 +411,11 @@ public final class DataStorageWorkers implements AutoCloseable {
     /** The number of anonymous reads in progress, stalled ones included. */
     public int anonymousBusy() {
         return anonymous.inUse();
+    }
+
+    /** How many anonymous reads have had to wait for the anonymous share, since the pool was made. */
+    public long anonymousWaits() {
+        return anonymousWaits.get();
     }
 
     /** The number of anonymous reads waiting for the anonymous share now. */

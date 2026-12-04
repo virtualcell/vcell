@@ -425,6 +425,56 @@ public class DatasetInfoResourceTest {
         }
     }
 
+    /**
+     * Review of #2450, item 1: a conditional {@code info} reads storage twice (the results version, then the metadata).
+     * It waits for the worker share at most once: once it holds a permit, its second read reuses it, instead of queuing
+     * again behind a request that arrived after it (which would put two 10 s waits, plus the limiter's, against the
+     * desktop's 30 s). Here a second anonymous request B queues behind A; when A gets its permit, A's two reads run
+     * without B being served in between, and the share has seen exactly two waits (A's and B's), not three.
+     */
+    @Test
+    public void aConditionalAnonymousReadWaitsForTheWorkerShareOnlyOnce() throws Exception {
+        KeyValue simA = simulation(Reach.OTHER_PUBLIC);
+        KeyValue simB = simulation(Reach.OTHER_PUBLIC);
+        DataStorageWorkers workers = new DataStorageWorkers(8, 2, 4, Duration.ofSeconds(8), 50, Duration.ofSeconds(10),
+                SimulationDataStore.RETRY_AFTER_SECONDS);
+        DataStorageWorkers previousWorkers = store.setWorkersForTesting(workers);
+        java.util.List<CountDownLatch> holds = new java.util.ArrayList<>();
+        try {
+            for (int i = 0; i < 4; i++) {
+                CountDownLatch l = new CountDownLatch(1);
+                holds.add(l);
+                holdOneAnonymousWorker(workers, l);
+            }
+            java.util.concurrent.CompletableFuture<Response> a = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try {
+                    // an ETag that does not match: the version is read, then the metadata
+                    return as(Caller.ANONYMOUS).header("If-None-Match", "\"0000000000000000\"").get(info(simA, 0));
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }, CLIENTS);
+            awaitAnonymousWaiting(workers, 1);
+            java.util.concurrent.CompletableFuture<Response> b = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try {
+                    return as(Caller.ANONYMOUS).get(info(simB, 0));
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }, CLIENTS);
+            awaitAnonymousWaiting(workers, 2);
+            assertEquals(2, workers.anonymousWaits());
+            holds.get(0).countDown();   // one permit frees: A's
+            a.get(20, java.util.concurrent.TimeUnit.SECONDS).then().statusCode(200).body("simulationId", equalTo(simA.toString()));
+            b.get(20, java.util.concurrent.TimeUnit.SECONDS).then().statusCode(200).body("simulationId", equalTo(simB.toString()));
+            assertEquals(2, workers.anonymousWaits(), "A waited once, B once: A's second read did not queue again");
+        } finally {
+            holds.forEach(CountDownLatch::countDown);
+            store.setWorkersForTesting(previousWorkers);
+            workers.close();
+        }
+    }
+
     /** The control: with the wait at 0, the same fifth anonymous read is the share's {@code 503} at once. */
     @Test
     public void controlWithNoWaitTheFifthAnonymousReadIs503AtOnce() throws Exception {

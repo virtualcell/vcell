@@ -41,7 +41,32 @@ public class LimiterDataShareCallers implements DataShareCallers {
         if (linkedCaller != null) {
             return DataShare.SIGNED_IN;
         }
-        return anonymous(limits.sizeDebitOfCurrentRequest(), currentResponse());
+        return anonymous(limits.sizeDebitOfCurrentRequest(), currentResponse(), leaseOfCurrentRequest());
+    }
+
+    /** The routing-context key of the request's {@link AnonymousLease}, which {@link AnonymousLeaseFilter} ends. */
+    static final String LEASE_KEY = "vcell.data.anonymous-lease";
+
+    /**
+     * The current request's lease, made on its first anonymous share and kept in its routing context: ended by the
+     * response filter once the resource method is done, and by the response's end at the latest. Null outside a request.
+     */
+    private AnonymousLease leaseOfCurrentRequest() {
+        try {
+            Object existing = routingContext.get(LEASE_KEY);
+            if (existing instanceof AnonymousLease lease) {
+                return lease;
+            }
+            AnonymousLease lease = new AnonymousLease();
+            routingContext.put(LEASE_KEY, lease);
+            routingContext.addEndHandler(ended -> lease.end());
+            if (routingContext.response().ended() || routingContext.response().closed()) {
+                lease.end();
+            }
+            return lease;
+        } catch (RuntimeException e) {
+            return null;   // no active request
+        }
     }
 
     /** The current request's response (the object itself, not the request-scoped proxy); null outside a request. */
@@ -55,15 +80,20 @@ public class LimiterDataShareCallers implements DataShareCallers {
 
     /** An anonymous share whose size debit is {@code debit}, with no client to watch. */
     static DataShare anonymous(AnonymousLimits.SizeDebit debit) {
-        return anonymous(debit, null);
+        return anonymous(debit, null, null);
     }
 
     /**
      * An anonymous share whose size debit is {@code debit}; its client is gone once {@code response} is closed (a read
      * waiting for the share then gives up its place).
      */
-    static DataShare anonymous(AnonymousLimits.SizeDebit debit, HttpServerResponse response) {
+    static DataShare anonymous(AnonymousLimits.SizeDebit debit, HttpServerResponse response, AnonymousLease lease) {
         return new DataShare() {
+            @Override
+            public AnonymousLease lease() {
+                return lease;
+            }
+
             @Override
             public boolean clientGone() {
                 try {

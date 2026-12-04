@@ -647,8 +647,10 @@ public class AnonymousDataSharesTest {
     /**
      * Waiting reads are served in arrival order: with the share full, 6 readers queue one after another (each joins
      * only once the one before it waits), the held read ends, and each queued read, when served, ends at once and so
-     * frees the permit for the next. They run in the order they arrived. And a newcomer that does not wait never takes
-     * a permit freed while others wait: it is handed to the first waiter.
+     * frees the permit for the next. They run in the order they arrived. That half alone would pass with a timed
+     * {@code Semaphore.tryAcquire} too (AQS queues timed waiters in order); what shows arrival order is the second half,
+     * the newcomer: one that does not wait never takes a permit freed while others wait (it is handed to the first
+     * waiter), where a {@code Semaphore}'s plain {@code tryAcquire()} barges (the control below).
      */
     @Test
     public void waitingReadsAreServedInArrivalOrderAndANewcomerNeverJumpsTheQueue() {
@@ -766,5 +768,86 @@ public class AnonymousDataSharesTest {
         assertThrows(IllegalStateException.class, () -> AnonymousDataSharesCheck.checkTunables(4, 4, 5));
         assertThrows(IllegalStateException.class, () -> AnonymousDataSharesCheck.checkTunables(4, 0, 11));
         assertThrows(IllegalStateException.class, () -> AnonymousDataSharesCheck.checkTunables(4, 0, 0));
+    }
+
+    /** An anonymous share of one request, with its lease. */
+    private static DataShare leased(AnonymousLease lease) {
+        return new DataShare() {
+            @Override
+            public boolean anonymous() {
+                return true;
+            }
+
+            @Override
+            public void debitReservedBytes(long bytes) {
+            }
+
+            @Override
+            public AnonymousLease lease() {
+                return lease;
+            }
+        };
+    }
+
+    @Test
+    public void aRequestsLaterReadsReuseItsPermitAndItIsGivenBackWhenTheRequestEnds() {
+        // review of #2450, item 1: one wait per request; the permit is held from the first read to the request's end
+        DataStorageWorkers w = queued(4, 1, Duration.ofSeconds(8), 50);
+        AnonymousLease lease = new AnonymousLease();
+        DataShare request = leased(lease);
+        CountDownLatch held = new CountDownLatch(1);
+        assertTimeoutPreemptively(GUARD, () -> {
+            assertEquals("first", w.call(request, "first read", () -> "first"));
+            assertTrue(lease.holds(), "held between the request's reads");
+            assertEquals(1, w.anonymousBusy());
+            // another request now waits for the share; this request's second read does not queue behind it
+            java.util.concurrent.CompletableFuture<Object> other = readOnItsOwnThread(w, ANONYMOUS);
+            awaitWaiting(w, 1);
+            assertEquals("second", w.call(request, "second read", () -> "second"));
+            assertEquals(1, w.anonymousWaits(), "only the other request waited");
+            assertFalse(other.isDone());
+            lease.end();   // the request's work is done: its permit goes to the waiter
+            assertEquals("read", other.get());
+            assertFalse(lease.holds());
+            // a read still on a worker when the request ends keeps the permit until it finishes
+            AnonymousLease stalled = new AnonymousLease();
+            java.util.concurrent.CompletableFuture<Object> slow = new java.util.concurrent.CompletableFuture<>();
+            Thread t = new Thread(() -> {
+                try {
+                    slow.complete(w.call(leased(stalled), "slow", () -> {
+                        held.await();
+                        return "slow";
+                    }));
+                } catch (Exception e) {
+                    slow.complete(e);
+                }
+            });
+            t.setDaemon(true);
+            t.start();
+            while (!stalled.holds()) {
+                Thread.onSpinWait();
+            }
+            stalled.end();
+            assertTrue(stalled.holds(), "the read is still on its worker");
+            assertEquals(1, w.anonymousBusy());
+            held.countDown();
+            assertEquals("slow", slow.get());
+            while (w.anonymousBusy() > 0) {
+                Thread.onSpinWait();
+            }
+            assertFalse(stalled.holds());
+        });
+        held.countDown();
+    }
+
+    @Test
+    public void theTwoWaitsTogetherStayUnderTheDesktopsTimeout() {
+        // review of #2450, item 1: the limiter's wait and the share's wait add up; the desktop gives up after 30 s
+        assertDoesNotThrow(() -> AnonymousDataSharesCheck.checkCombinedWait(Duration.ofSeconds(10), Duration.ofSeconds(10)));
+        assertDoesNotThrow(() -> AnonymousDataSharesCheck.checkCombinedWait(Duration.ofSeconds(20), Duration.ZERO));
+        assertThrows(IllegalStateException.class,
+                () -> AnonymousDataSharesCheck.checkCombinedWait(Duration.ofSeconds(10), Duration.ofSeconds(11)));
+        assertThrows(IllegalStateException.class,
+                () -> AnonymousDataSharesCheck.checkCombinedWait(Duration.ofSeconds(20), Duration.ofSeconds(20)));
     }
 }

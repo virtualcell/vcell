@@ -49,6 +49,14 @@ public interface DataShare {
         return false;
     }
 
+    /**
+     * The request's hold on a permit of the anonymous worker share, so that its reads wait for the share at most once
+     * (review of #2450, item 1); null when reads are not tied to a request (each then takes and gives back its own).
+     */
+    default AnonymousLease lease() {
+        return null;
+    }
+
     /** A linked VCell user: the pod-wide budgets only, and no size debit (D20-14: no per-identity limits). */
     DataShare SIGNED_IN = new DataShare() {
         @Override
