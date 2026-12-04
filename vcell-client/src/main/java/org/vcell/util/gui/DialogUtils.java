@@ -762,15 +762,18 @@ public class DialogUtils {
         // owner AWT downgrades DOCUMENT_MODAL to modeless, so the dialog would neither
         // block nor stay in front of the window that raised it.
         LWContainerHandle lwParent = LWNamespace.findLWOwnerOrMostRecent(requester);
+        // What a report sends: the exception; or, with none, where this dialog was asked for, so the report still
+        // says what was going on (made here, on the caller's thread, for the caller's stack)
+        final Throwable reported = null != exception ? exception
+                : new Exception("An error dialog with no exception" + (null == message || message.isBlank() ? "" : ": " + message));
 
         Doer doer = () -> {
             String errMsg = message;
             boolean sendErrorReport = offerErrorReport;
             if(errMsg == null || errMsg.trim().length() == 0){
+                // a problem with nothing to say about it: always with the way to tell VCell, the error report
                 errMsg = "Virtual Cell has encountered a problem. Please tell Virtual Cell about this problem to help improve Virtual Cell.";
-                if(exception != null){
-                    sendErrorReport = true;
-                }
+                sendErrorReport = true;
             }
             if(exception instanceof ClassCastException || exception instanceof ArrayIndexOutOfBoundsException
                     || exception instanceof NullPointerException
@@ -827,7 +830,7 @@ public class DialogUtils {
                         // characters of routine logging.
                         //
                         try {
-                            ErrorUtils.sendErrorReport(exception, dialogMessagePanel.getUserNote(),
+                            ErrorUtils.sendErrorReport(reported, dialogMessagePanel.getUserNote(),
                                     dialogMessagePanel.getModelInfo(),
                                     dialogMessagePanel.getClientLog(),
                                     collectRecordedUserEvents());
