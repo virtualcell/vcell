@@ -10,6 +10,9 @@ import java.util.List;
 
 import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
+import io.smallrye.health.api.HealthGroup;
+import jakarta.inject.Inject;
+import org.eclipse.microprofile.health.Readiness;
 import org.junit.jupiter.api.Test;
 import org.vcell.db.DatabaseSyntax;
 import org.vcell.restq.db.AgroalConnectionFactory;
@@ -43,9 +46,15 @@ public class DatabaseHealthGroupTest {
                 .body("checks", equalTo(List.of()));
     }
 
+    @Inject
+    @Readiness
+    @HealthGroup(DatabaseReadinessCheck.GROUP)
+    DatabaseReadinessCheck check;
+
     @Test
     public void theGroupIsDownWhenTheDataSourceFails() {
         QuarkusMock.installMockForType(new FailingConnectionFactory(), AgroalConnectionFactory.class);
+        check.dropConnection();  // the connection an earlier test's check opened, before the mock
         given().get(GROUP_PATH).then().statusCode(503)
                 .body("status", equalTo("DOWN"))
                 .body("checks.name", equalTo(List.of("database")))
@@ -60,6 +69,11 @@ public class DatabaseHealthGroupTest {
     static final class FailingConnectionFactory extends AgroalConnectionFactory {
         @Override
         public Connection getConnection(Object lock) throws SQLException {
+            throw new SQLException("the database is unreachable (test)");
+        }
+
+        @Override
+        public Connection openUnpooledConnection() throws SQLException {
             throw new SQLException("the database is unreachable (test)");
         }
 

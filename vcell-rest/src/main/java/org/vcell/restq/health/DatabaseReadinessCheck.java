@@ -1,6 +1,5 @@
 package org.vcell.restq.health;
 
-import java.sql.Connection;
 import java.time.Duration;
 
 import io.smallrye.health.api.HealthGroup;
@@ -27,9 +26,10 @@ import org.vcell.restq.db.AgroalConnectionFactory;
  * (the storage check, also in {@code /ready}) does not take the core area out of service while one deployment
  * serves both areas (DM-23: core must not go unready with storage), while a dead database still does.
  *
- * <p>The answer comes within {@code vcell.health.database-timeout-seconds}, however long the database or the pool
- * takes ({@link DatabaseReadiness}). There is no liveness check besides the process itself: restarting a pod does
- * not bring a database back.
+ * <p>The answer comes within {@code vcell.health.database-timeout-seconds}, however long the database takes, and it
+ * never waits on the request pool: the check validates one connection of its own, opened outside the pool
+ * ({@link AgroalConnectionFactory#openUnpooledConnection()}, {@link DatabaseReadiness}), so an exhausted pool is UP.
+ * There is no liveness check besides the process itself: restarting a pod does not bring a database back.
  */
 @Readiness
 @HealthGroup(DatabaseReadinessCheck.GROUP)
@@ -41,7 +41,7 @@ public class DatabaseReadinessCheck implements HealthCheck {
     /** The health group of the readiness probe, {@code /q/health/group/database}. Only this check is in it. */
     public static final String GROUP = "database";
 
-    /** Seconds a check waits for the database, to take a connection and validate it. Below the probe's timeout. */
+    /** Seconds a check waits for the database, to open or validate its connection. Below the probe's timeout. */
     @ConfigProperty(name = "vcell.health.database-timeout-seconds", defaultValue = "2")
     int timeoutSeconds;
 
@@ -52,17 +52,12 @@ public class DatabaseReadinessCheck implements HealthCheck {
 
     @PostConstruct
     void init() {
-        readiness = new DatabaseReadiness(new DatabaseReadiness.Connections() {
-            @Override
-            public Connection get() throws Exception {
-                return connectionFactory.getConnection(null);
-            }
+        readiness = new DatabaseReadiness(connectionFactory::openUnpooledConnection, Duration.ofSeconds(timeoutSeconds));
+    }
 
-            @Override
-            public void release(Connection connection) throws Exception {
-                connectionFactory.release(connection, null);
-            }
-        }, Duration.ofSeconds(timeoutSeconds));
+    /** Closes the check's own connection, so the next check opens a new one (tests that mock the data source). */
+    void dropConnection() {
+        readiness.dropConnection();
     }
 
     @PreDestroy
