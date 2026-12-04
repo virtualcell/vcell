@@ -61,9 +61,13 @@ available while connected.
 Properties for a selected object (e.g. species, reaction, simulation) are displayed in the
 Properties Pane below the main window.
 
-**Create** a new application by selecting "Applications" in the left menu. Right click opens a menu
-to create a deterministic, stochastic, or network-free application. Or, use the **New Application**
-button in the main window.
+**Create** a new application with **New Application**, the last row under "Applications &
+Simulations" in the left menu. Choose its kind (deterministic, stochastic, network-free or, where
+available, SpringSaLaD; each is explained when chosen) and its name, and whether it starts empty or
+as a copy of one of the model's applications, keeping that application's geometry or not.
+Simulations are copied only to an application of the same kind. **Create Application** adds it and
+opens it. Right-clicking "Applications" and the **New Application** button above the applications
+table offer the kinds as a menu.
 
 **View/Edit** application components and properties by double-clicking, or selecting the + icon
 beside, the 'Applications' tree in the navigation panel to expose the names of applications
