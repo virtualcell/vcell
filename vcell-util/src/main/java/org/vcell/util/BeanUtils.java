@@ -219,6 +219,6 @@ public final class BeanUtils {
         int hour = calendar.get(Calendar.HOUR_OF_DAY);
         int minute = calendar.get(Calendar.MINUTE);
         int second = calendar.get(Calendar.SECOND);
-        return String.format("%d%02d%02d_%02d%02d%02d", year, month, day, hour, minute, second);
+        return String.format(java.util.Locale.ROOT, "%d%02d%02d_%02d%02d%02d", year, month, day, hour, minute, second);
     }
 }

@@ -635,14 +635,14 @@ public class SlurmProxy extends HtcProxy {
 		long minutes = cushionedMinutes % 60;
 
 		if (totalHours < 100) {
-			return String.format("%02d:%02d:00", totalHours, minutes);
+			return String.format(java.util.Locale.ROOT, "%02d:%02d:00", totalHours, minutes);
 		} else {
 			long days = totalHours / 24;
 			if(days >= 21) {
-				return String.format("%d-%02d:%02d:00", 20, 23, 59); // maxwall for vcell is 21-00:00:00
+				return String.format(java.util.Locale.ROOT, "%d-%02d:%02d:00", 20, 23, 59); // maxwall for vcell is 21-00:00:00
 			}
 			long hours = totalHours % 24;
-			return String.format("%d-%02d:%02d:00", days, hours, minutes);
+			return String.format(java.util.Locale.ROOT, "%d-%02d:%02d:00", days, hours, minutes);
 		}
 	}
 	private void writeBatchScriptControlledVariables(LineStringBuilder lsb, String jobName,
