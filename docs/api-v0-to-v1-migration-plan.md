@@ -604,7 +604,7 @@ the same `OutputContext` on every fixture family) built, its defaults (design §
 architect to confirm; step 8 (#2421: the particles endpoint, `data.particles`, replacing D13 for Smoldyn results) built; step 10's
 server side (#2434: field data as a dataset under `/api/v2/data/field-data/{fieldDataId}`, with dataset-metadata
 step 8's `info`; feature group `data.field-data`) built, its defaults (design §9 row 10) for the lead architect to
-confirm; its desktop part waits for #2428.
+confirm; its desktop part is the next PR, on #2428's facade.
 
 _Decided 2026-12-03 (lead architect):_
 
