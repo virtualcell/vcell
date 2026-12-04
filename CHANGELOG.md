@@ -14,6 +14,53 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.7.13] - 2026-12-04
+
+**Highlights.** Anonymous callers are no longer refused the moment a per-pod capacity is full: they wait briefly, in
+arrival order, and are refused only if the wait runs out or too many are already waiting (#2450). A dev trial on 8.3.7.12
+had shown 18 of 20 anonymous desktops opening results together from one address refused at once. The desktop now retries
+a `503` that carries a short `Retry-After`, up to three attempts, before reporting "server busy" (#2450). Every anonymous
+limit and data-share number is now a runtime setting, overridable per site by environment variable, and each pod logs its
+effective values at startup (#2450). A rare hang of large responses over cleartext HTTP/2, seen in tests, is worked around
+(#2449); deployed pods are reached over HTTP/1.1 by the ingress and were not affected.
+
+### Changed
+- vcell-rest, anonymous capacity waits (#2450): a request within its address's limits that finds the pod's anonymous
+  concurrency full waits for a slot, first come first served, up to `vcell.api.anonymous.capacity-wait` (default 10 s;
+  at most `vcell.api.anonymous.capacity-queue-max`, default 50, waiting per pod); then `503` with `Retry-After`. The wait
+  suspends the request without holding a thread. `429` refusals (rate, hourly, per-address concurrency) stay immediate. In
+  `observe` mode nothing waits; the would-be refusals it counts are a lower bound of `enforce`'s under sustained load.
+- vcell-rest, anonymous data share waits (#2450): an anonymous read that finds the share's workers busy waits, first come
+  first served, up to `vcell.api.data.anonymous-queue-wait` (default 10 s; at most `vcell.api.data.anonymous-queue-max`,
+  default 50); a request waits at most once and holds one share permit for all its storage reads. The wait comes after the
+  access check and before a storage worker is taken, so it holds no database connection and no worker. Signed-in reads
+  never wait. Startup checks: `capacity-wait` + `anonymous-queue-wait` at most 20 s, and `unwritten-timeout` at least
+  `anonymous-queue-wait` + `timeout` + 10 s.
+- vcell-rest, limits as settings (#2450): values that were constants become settings with the same defaults: the
+  limiter's `Retry-After`s (`capacity-retry-after` 2, `concurrency-retry-after` 1), the route weights (`heavy-weight` 10,
+  `heavy-routes`, `free-routes`), the data share's `Retry-After` (5) and its secondary-storage cap, and the client address
+  header. The full table, with environment variable names, is in `docs/api-v2-anonymous-limits-design.md` §4.5. New
+  gauges and counters: `vcell_api_anonymous_waiting`, `vcell_api_data_anonymous_waiting`,
+  `vcell_api_anonymous_waits_total{mode,outcome}`, `vcell_api_anonymous_wait_milliseconds_total{mode}`.
+- Desktop, `503` retry (#2450): a `503` with a `Retry-After` of at most 10 s is sent again, up to three attempts in all,
+  each wait ±20%, at most 20 s of waits, never on the Swing event thread and only for requests whose body can be sent
+  again; then "server busy", as for `429`. System properties `vcell.api.retry.503-attempts`, `.max-total-wait-seconds`,
+  `.jitter`, `.max-wait-seconds`.
+
+### Fixed
+- vcell-rest, large responses over cleartext HTTP/2 could stop mid-body (#2449): a race in Quarkus 3.5.2's response output
+  stream (fixed upstream in 3.7.2, quarkusio/quarkus#37807) lost the "writable again" notification, so the writer waited
+  until the idle timeout. A request filter registers a drain handler on every response first, as the upstream fix does.
+  Seen in `FieldDataAPITest` (tests use h2c); the ingress talks HTTP/1.1 to the pods, where the race does not occur.
+  To remove at the Quarkus upgrade.
+
+### Notes for API consumers
+- Anonymous requests that used to get an immediate `503` (capacity) may now wait up to 10 s, or up to 20 s for data
+  requests that also wait for the data share, before answering. `429` is unchanged. No endpoint or schema changes.
+- Operators: every anonymous limit can be tuned per site in vcell-fluxcd (`rest.env`, `rest-data.env`) without a new image;
+  dev's values are written out in vcell-fluxcd #79.
+- No database, message or solver changes.
+
 ## [8.3.7.12] - 2026-12-04
 
 **Highlights.** On the desktop, field data viewing (the field data window) and the field data underlay of ROI painting
