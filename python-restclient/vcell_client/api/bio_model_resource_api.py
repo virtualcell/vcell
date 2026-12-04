@@ -279,7 +279,8 @@ class BioModelResourceApi:
         # set the HTTP header `Accept`
         _header_params['Accept'] = self.api_client.select_header_accept(
             [
-                'application/json'
+                'application/json', 
+                'application/problem+json'
             ]
         )
 
@@ -362,7 +363,9 @@ class BioModelResourceApi:
             '200': "BioModel",
             '403': "VCellHTTPError",
             '404': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -432,7 +435,9 @@ class BioModelResourceApi:
             '200': "BioModel",
             '403': "VCellHTTPError",
             '404': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -502,7 +507,9 @@ class BioModelResourceApi:
             '200': "BioModel",
             '403': "VCellHTTPError",
             '404': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -546,7 +553,8 @@ class BioModelResourceApi:
         # set the HTTP header `Accept`
         _header_params['Accept'] = self.api_client.select_header_accept(
             [
-                'application/json'
+                'application/json', 
+                'application/problem+json'
             ]
         )
 
@@ -627,7 +635,9 @@ class BioModelResourceApi:
 
         _response_types_map: Dict[str, Optional[str]] = {
             '200': "List[BioModelSummary]",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -695,7 +705,9 @@ class BioModelResourceApi:
 
         _response_types_map: Dict[str, Optional[str]] = {
             '200': "List[BioModelSummary]",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -763,7 +775,9 @@ class BioModelResourceApi:
 
         _response_types_map: Dict[str, Optional[str]] = {
             '200': "List[BioModelSummary]",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -809,7 +823,8 @@ class BioModelResourceApi:
         # set the HTTP header `Accept`
         _header_params['Accept'] = self.api_client.select_header_accept(
             [
-                'application/json'
+                'application/json', 
+                'application/problem+json'
             ]
         )
 
@@ -891,7 +906,9 @@ class BioModelResourceApi:
         _response_types_map: Dict[str, Optional[str]] = {
             '200': "BioModelSummary",
             '403': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -960,7 +977,9 @@ class BioModelResourceApi:
         _response_types_map: Dict[str, Optional[str]] = {
             '200': "BioModelSummary",
             '403': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -1029,7 +1048,9 @@ class BioModelResourceApi:
         _response_types_map: Dict[str, Optional[str]] = {
             '200': "BioModelSummary",
             '403': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -1073,7 +1094,8 @@ class BioModelResourceApi:
         # set the HTTP header `Accept`
         _header_params['Accept'] = self.api_client.select_header_accept(
             [
-                'application/json'
+                'application/json', 
+                'application/problem+json'
             ]
         )
 
@@ -1156,7 +1178,9 @@ class BioModelResourceApi:
             '200': "str",
             '403': "VCellHTTPError",
             '404': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -1226,7 +1250,9 @@ class BioModelResourceApi:
             '200': "str",
             '403': "VCellHTTPError",
             '404': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -1296,7 +1322,9 @@ class BioModelResourceApi:
             '200': "str",
             '403': "VCellHTTPError",
             '404': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -1341,7 +1369,8 @@ class BioModelResourceApi:
         _header_params['Accept'] = self.api_client.select_header_accept(
             [
                 'text/xml', 
-                'application/json'
+                'application/json', 
+                'application/problem+json'
             ]
         )
 

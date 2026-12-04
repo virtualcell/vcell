@@ -281,7 +281,8 @@ class VCImageResourceApi:
         # set the HTTP header `Accept`
         _header_params['Accept'] = self.api_client.select_header_accept(
             [
-                'application/json'
+                'application/json', 
+                'application/problem+json'
             ]
         )
 
@@ -363,7 +364,9 @@ class VCImageResourceApi:
 
         _response_types_map: Dict[str, Optional[str]] = {
             '200': "List[VCImageSummary]",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -432,7 +435,9 @@ class VCImageResourceApi:
 
         _response_types_map: Dict[str, Optional[str]] = {
             '200': "List[VCImageSummary]",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -501,7 +506,9 @@ class VCImageResourceApi:
 
         _response_types_map: Dict[str, Optional[str]] = {
             '200': "List[VCImageSummary]",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -547,7 +554,8 @@ class VCImageResourceApi:
         # set the HTTP header `Accept`
         _header_params['Accept'] = self.api_client.select_header_accept(
             [
-                'application/json'
+                'application/json', 
+                'application/problem+json'
             ]
         )
 
@@ -631,7 +639,9 @@ class VCImageResourceApi:
             '200': "VCImageSummary",
             '403': "VCellHTTPError",
             '404': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -702,7 +712,9 @@ class VCImageResourceApi:
             '200': "VCImageSummary",
             '403': "VCellHTTPError",
             '404': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -773,7 +785,9 @@ class VCImageResourceApi:
             '200': "VCImageSummary",
             '403': "VCellHTTPError",
             '404': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -817,7 +831,8 @@ class VCImageResourceApi:
         # set the HTTP header `Accept`
         _header_params['Accept'] = self.api_client.select_header_accept(
             [
-                'application/json'
+                'application/json', 
+                'application/problem+json'
             ]
         )
 
@@ -902,7 +917,9 @@ class VCImageResourceApi:
             '403': "VCellHTTPError",
             '404': "VCellHTTPError",
             '422': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -974,7 +991,9 @@ class VCImageResourceApi:
             '403': "VCellHTTPError",
             '404': "VCellHTTPError",
             '422': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -1046,7 +1065,9 @@ class VCImageResourceApi:
             '403': "VCellHTTPError",
             '404': "VCellHTTPError",
             '422': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -1091,7 +1112,8 @@ class VCImageResourceApi:
         _header_params['Accept'] = self.api_client.select_header_accept(
             [
                 'text/plain', 
-                'application/json'
+                'application/json', 
+                'application/problem+json'
             ]
         )
 
@@ -1179,7 +1201,9 @@ class VCImageResourceApi:
             '200': "str",
             '401': "VCellHTTPError",
             '422': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -1254,7 +1278,9 @@ class VCImageResourceApi:
             '200': "str",
             '401': "VCellHTTPError",
             '422': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -1329,7 +1355,9 @@ class VCImageResourceApi:
             '200': "str",
             '401': "VCellHTTPError",
             '422': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -1379,7 +1407,8 @@ class VCImageResourceApi:
         _header_params['Accept'] = self.api_client.select_header_accept(
             [
                 'text/plain', 
-                'application/json'
+                'application/json', 
+                'application/problem+json'
             ]
         )
 

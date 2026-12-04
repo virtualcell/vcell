@@ -29,6 +29,8 @@ public final class RequestLogLine {
 	private String clientVersion;
 	private String userAgent;
 	private String requestId;
+	private String clientIp;
+	private String urlPath;
 	private int status = -1;
 	private long bytes = -1;
 	private boolean aborted = false;
@@ -45,6 +47,16 @@ public final class RequestLogLine {
 		return this;
 	}
 	RequestLogLine requestId(String id) { this.requestId = id; return this; }
+
+	/**
+	 * An anonymous request's client address and raw path (docs/api-v2-anonymous-limits-design.md §5.2, D20-11): only
+	 * anonymous lines carry them. {@code url.path} is the raw path, capped, a deviation from §7.1's route template.
+	 */
+	RequestLogLine anonymousClient(String ip, String rawPath) {
+		this.clientIp = ip;
+		this.urlPath = rawPath;
+		return this;
+	}
 	String requestId() { return requestId; }
 
 	RequestLogLine caller(SecurityIdentity identity) {
@@ -86,6 +98,8 @@ public final class RequestLogLine {
 		if (status >= 0) f.put("http.response.status_code", Integer.toString(status));
 		if (bytes >= 0) f.put("http.response.body.bytes", Long.toString(bytes));
 		put(f, "http.request.id", requestId);
+		put(f, "client.ip", ClientIdentification.clean(clientIp, ClientIdentification.MAX_NAME_LENGTH));
+		put(f, "url.path", ClientIdentification.clean(urlPath, RequestLogFilter.MAX_URL_PATH));
 		put(f, "user.id", userId);
 		put(f, "user.roles", role);
 		put(f, "user_agent.name", ClientIdentification.clean(clientName, ClientIdentification.MAX_NAME_LENGTH));
