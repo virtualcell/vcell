@@ -364,13 +364,16 @@ public final class ArrowStream {
         Schema schema = new Schema(List.of(float64Field(column)), md);
         return new ArrowStream(schema, values.length, (root, sink) -> {
             Float8Vector vector = (Float8Vector) root.getVector(0);
-            // one buffer for every batch: each batch sets every slot (value or null), so nothing needs zeroing again
+            // one buffer for every batch: each batch sets every slot, a missing one to 0.0 and null. Arrow leaves a null
+            // slot's value undefined, but setNull alone kept the previous batch's value there, which no reader sees
+            // and gzip has to carry (a field with many missing values compressed to twice RPC's bytes, FM §7.4)
             vector.allocateNew(Math.min(batchValues, values.length));
             int offset = 0;
             do {
                 int n = Math.min(batchValues, values.length - offset);
                 for (int i = 0; i < n; i++) {
                     if (missing != null && missing.get(offset + i)) {
+                        vector.set(i, 0.0);
                         vector.setNull(i);
                     } else {
                         vector.set(i, values[offset + i]);

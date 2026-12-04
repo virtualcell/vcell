@@ -39,7 +39,8 @@ import org.vcell.restq.v2.ApiV2;
  *
  * <p>{@code GET ?values=n&batch=b}: n float64 values {@code 0, 1, …}, b per record batch. {@code hold=true} makes the
  * producer wait after the first batch until the test {@linkplain #release() releases} it, so a test can read that
- * batch while the server is still producing; {@code failAfter=k} throws after k batches.
+ * batch while the server is still producing; {@code failAfter=k} throws after k batches; {@code constant=true} makes
+ * every value 0.25 (a repetitive field, for compression).
  */
 @Path(ApiV2.PATH + "/data/arrow-spike")
 @Tag(name = ApiV2.TAG_SIMULATION_DATA)
@@ -75,6 +76,7 @@ public class ArrowSpikeResource {
                         @QueryParam("batch") @DefaultValue("1048576") int batch,
                         @QueryParam("hold") @DefaultValue("false") boolean hold,
                         @QueryParam("failAfter") @DefaultValue("-1") int failAfter,
+                        @QueryParam("constant") @DefaultValue("false") boolean constant,
                         @Context HttpHeaders headers) {
         if (representations.negotiate(headers) == BulkRepresentations.Form.JSON) {
             representations.requireWithinJsonCap(values);
@@ -99,7 +101,7 @@ public class ArrowSpikeResource {
                 }
                 int n = Math.min(batch, values - written);
                 for (int i = 0; i < n; i++) {
-                    vector.set(i, written + i);
+                    vector.set(i, constant ? 0.25 : written + i);
                 }
                 vector.setValueCount(n);
                 sink.writeBatch(n);
