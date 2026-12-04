@@ -26,7 +26,8 @@ METRIC_RE = re.compile(r'^application_(vcell_api_(?:data_)?anonymous_[a-z_]+?)(\
 GAUGES = ("vcell_api_anonymous_inflight", "vcell_api_anonymous_tracked_clients",
           "vcell_api_data_anonymous_workers_busy", "vcell_api_data_anonymous_inflight_bytes",
           # the queues (amended 2026-12-04): requests waiting for the pod's capacity, reads waiting for the worker share
-          "vcell_api_anonymous_waiting", "vcell_api_data_anonymous_waiting")
+          "vcell_api_anonymous_waiting", "vcell_api_data_anonymous_waiting",
+          "vcell_api_data_anonymous_secondary_waiting")
 HEAVY_ROUTES = {"GET /api/v1/bioModel/{bioModelID}", "GET /api/v1/bioModel/{bioModelID}/vcml_download",
                 "GET /api/v1/vcInfoContainer"}
 

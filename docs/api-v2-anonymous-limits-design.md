@@ -1,7 +1,7 @@
 # API v2: limits for anonymous callers (D-20 design)
 
 **Status: decided 2026-12-03 (lead architect); D20-12 amended 2026-12-04 (the trial is scripted traffic plus a prod-log check, not a few days on dev, §6.2); D20-4 and D20-5 amended 2026-12-04 (16 requests in progress per address, not 4; `GET /api/v2/announcement` costs 0 tokens; the classroom finding of §4.1.1); D20-6 and D20-7 amended 2026-12-04 (a
-full anonymous capacity or worker share makes a request wait briefly instead of refusing it, and the desktop retries a
+full anonymous capacity or worker share (and, since the trial on 8.3.7.13, the secondary-storage share) makes a request wait briefly instead of refusing it, and the desktop retries a
 `503` with `Retry-After`; the trial's burst finding of §4.1.2); every limit, the `Retry-After`s and route weights included, a runtime setting
 tunable per site in vcell-fluxcd (§4.5, amended 2026-12-04).** D20-1 to D20-16 are decided (§8): D20-2, D20-12, D20-13 and D20-14 as
 ruled after the plan-conformance review of #2419, D20-16 (stage B, dedicated data pods) added by the lead architect,
@@ -445,8 +445,28 @@ Decided: **(a) brief, bounded server-side queueing** and **(b) a desktop retry o
      worker**. It does hold its request thread (a Quarkus worker thread of the blocking data routes), bounded by the
      queue (50 per pod) and the wait (10 s). It never waits on the event loop, nor on a storage worker (a read already
      on a worker would hold it): there the share answers at once, as before.
-   - The anonymous secondary-storage permits (§6.1.2) are taken on a storage worker, so they still answer at once.
-   - **At most one wait per request** (pre-merge review of #2450, item 1). A request may read storage several times
+   - ~~The anonymous secondary-storage permits (§6.1.2) are taken on a storage worker, so they still answer at once.~~
+     _Amended 2026-12-04 (the trial on 8.3.7.13): that left the trial's path unqueued._ Its simulations are on
+     secondary storage (`/simdata_secondary`, as most older results are), whose anonymous permits (3 of 4) still refused
+     at once: 18 of 20 opens got the share's `503` in about 0.5 s, `vcell_api_data_anonymous_waiting` stayed at 0, and
+     `workers_busy` peaked at 3. **The anonymous secondary share now waits the same way**: a `QueuedPermits`, first come
+     first served, within `anonymous-queue-wait` and `anonymous-queue-max`, `503` only on a full queue, a timeout or a
+     client gone. Whether a dataset is on primary storage can only be learned on a worker (it is a `stat` of primary
+     storage, which may stall, DM-9), so the read finds it there; if no anonymous secondary permit is free (or others
+     wait for one), it gives its worker back **before touching secondary storage**, and the request's thread waits for
+     the permit, holding no worker, then sends the read again with the permit held (`NeedsSecondaryPermit`). A free
+     permit is taken on the worker at once, without the round trip. The request's lease keeps the secondary permit for
+     its later reads, and gives it back with its worker-share permit. Signed-in reads never wait, and keep at least one
+     secondary permit (the cap stays `min(anonymous-workers, secondary-workers − 1)`). With the wait at 0, the share
+     refuses at once, as before.
+   - **One wait budget per request.** A request may queue twice for data, first for a worker-share permit, then (its
+     dataset on secondary storage) for a secondary one, but both waits draw on one budget of `anonymous-queue-wait`
+     from its first wait (`AnonymousLease.remainingWait`), so it waits for data at most that long in all, and the
+     combined startup check (`capacity-wait` + `anonymous-queue-wait` ≤ 20 s) still bounds its total wait. It waits for
+     the secondary permit holding its worker-share permit, so at most `anonymous-workers − anonymous secondary permits`
+     requests wait at the secondary share at once; the rest wait at the worker share.
+   - **At most one wait per share per request** (pre-merge review of #2450, item 1; per share since the secondary
+     share waits too, below). A request may read storage several times
      (a conditional `info` reads the results version, then the metadata; a field read the version, the metadata, then
      the field). Each read taking its own permit could wait for the share once per read, and queue again behind
      requests that arrived after it: two 10 s waits plus the limiter's, against the desktop's 30 s. So a request holds
@@ -919,6 +939,29 @@ code as first pushed, then fixed.
    reservation is opened before the wait, and stays there.
 5. `observe`'s capacity refusals are a lower bound of `enforce`'s under sustained load, not an exact count (§4.1.2
    item 1); the text and comments said otherwise.
+
+**Amended 2026-12-04: the secondary share waits too** (§4.1.2 item 2; branch `api-v2/d20-secondary-queue`). The trial on
+8.3.7.13 still got 18 immediate `503`s of 20 opens, because its datasets are on secondary storage and
+`DataStorageWorkers.onSecondary` still refused at once (`tryAcquire`, on the worker).
+
+- The anonymous secondary permits are a `QueuedPermits` (same size, `min(anonymous-workers, secondary-workers − 1)`
+  by default or `anonymous-secondary-workers`; queue `anonymous-queue-max`). On the worker, `onSecondary` takes one at
+  once if it is free and nobody waits (adopted by the request's `AnonymousLease`), else throws `NeedsSecondaryPermit`
+  before touching secondary storage; `call(DataShare, …)` catches it on the request's thread, waits for the permit
+  there (the worker has been given back), adopts it into the lease and sends the read again. With the wait at 0, or a
+  read that is not anonymous, nothing changes.
+- Every anonymous read now has a lease: a read not tied to a request gets one for its call, so the rules are the same.
+  Both waits of a request draw on one budget (`AnonymousLease.remainingWait`).
+- Gauge `vcell_api_data_anonymous_secondary_waiting`; `tools/d20-trial/summarize.py` watches it.
+- **Tests:** `AnonymousDataSharesTest` (+5, Fast): with the 3 anonymous secondary permits held, a fourth anonymous
+  secondary read waits and is served when one frees, holding no secondary permit meanwhile, while a signed-in
+  secondary read is served at once (this test failed on the code before the fix: the read was refused at once); its
+  control with the wait at 0 (`503`, `Retry-After: 5`, at once); four waiting secondary readers served in arrival
+  order; a client that leaves while it waits leaks no permit of either share; one wait budget for both waits.
+  `DatasetInfoResourceTest` (+2, `@QuarkusTest`, through `GET …/info`, with a storage stand-in that puts every
+  dataset on secondary storage, as `SimulationDataStoreTest` does, since the test fixtures have no secondary root):
+  the fourth anonymous read waits and is served, a signed-in read is served at once meanwhile, a waiting client that
+  disconnects leaks nothing and every permit comes back; its control with the wait at 0.
 
 ### 6.2 Order relative to the master-line release, and prod's switch
 
