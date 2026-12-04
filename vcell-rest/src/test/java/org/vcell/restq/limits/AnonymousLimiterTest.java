@@ -279,7 +279,7 @@ public class AnonymousLimiterTest {
     @Test
     public void aServedWaitReleasedBeforeItIsGrantedGivesTheSlotBackOnceGranted() {
         // observe: the request was served while its would-be wait goes on; the slot it would have held is given back
-        // as soon as the wait is granted, so the pod's count stays what enforce would have
+        // as soon as the wait is granted (so the simulated pod is no busier than enforce's: a lower bound)
         AnonymousLimiter l = queued(16, 1, 5);
         AnonymousLimiter.Admission a = l.admit("a", 1, true);
         AnonymousLimiter.Admission w = l.admit("w", 1, true);
@@ -317,5 +317,45 @@ public class AnonymousLimiterTest {
         QueuedPermits none = new QueuedPermits(1, 0);
         none.acquire(true);
         assertEquals(QueuedPermits.State.REFUSED, none.acquire(true).state());
+    }
+
+    @Test
+    public void cancellingTheStageAWaiterListensOnLeaksNoSlot() {
+        // review of #2450, item 2: Mutiny cancels the CompletionStage it was given (cancel(false)); if that were the
+        // ticket's own future, a later release would grant the ticket into a completed future and the slot would leak
+        AnonymousLimiter l = queued(16, 1, 5);
+        AnonymousLimiter.Admission a = l.admit("a", 1, true);
+        AnonymousLimiter.Admission w = l.admit("w", 1, true);
+        assertTrue(w.waiting());
+        w.whenGranted().toCompletableFuture().cancel(false);
+        a.release();                 // the slot is handed to w, whose request still ends normally
+        assertEquals(1, l.inProgress());
+        w.release();
+        assertEquals(0, l.inProgress(), "the slot came back");
+        assertEquals(0, l.waiting());
+        // the control: a fresh admission is served at once
+        AnonymousLimiter.Admission x = l.admit("x", 1, true);
+        assertTrue(x.admitted());
+        x.release();
+    }
+
+    @Test
+    public void aTicketLeavesTheQueueOrHoldsItsPermitNeverBoth() {
+        // review of #2450, item 3: a wait that ends must know whether it holds the permit by the ticket's state,
+        // never by "could not cancel" (a ticket cancelled already could not be cancelled again, and holds nothing)
+        QueuedPermits p = new QueuedPermits(1, 5);
+        QueuedPermits.Ticket a = p.acquire(true);
+        QueuedPermits.Ticket cancelled = p.acquire(true);
+        assertTrue(cancelled.cancel());
+        assertFalse(cancelled.leaveOrHold(), "cancelled: it holds nothing");
+        QueuedPermits.Ticket waiting = p.acquire(true);
+        assertFalse(waiting.leaveOrHold(), "still waiting: it leaves, holding nothing");
+        assertEquals(QueuedPermits.State.CANCELLED, waiting.state());
+        QueuedPermits.Ticket granted = p.acquire(true);
+        p.release();                 // a's permit goes to the one waiter left
+        assertTrue(granted.leaveOrHold(), "granted: it holds the permit");
+        p.release();
+        assertEquals(0, p.inUse(), "exactly the permits granted were released");
+        assertFalse(a.queued());
     }
 }

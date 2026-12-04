@@ -133,9 +133,10 @@ public class AnonymousLimits {
      * {@code capacity-queue-max} wait already. Its wait is timed here: when {@code capacity-wait} passes without a slot it
      * is {@linkplain AnonymousLimiter.Admission#abandon() abandoned} and only then counted and logged as a
      * {@code capacity} refusal. In {@code enforce} the filter holds the request until then (without blocking a thread);
-     * in {@code observe} the request is served at once and the wait goes on beside it, holding the slot it would have
-     * held once granted, so a would-be {@code capacity} refusal is counted only when {@code enforce} would still have
-     * refused it after the wait.
+     * in {@code observe} the request is served at once and the wait goes on beside it, holding, once granted, the slot
+     * for what is left of the request. A would-be {@code capacity} refusal is counted when that simulated wait ends
+     * without a slot: a lower bound of {@code enforce}'s refusals under sustained load, since a served request ends
+     * sooner than a waiting one would and so frees its slot earlier (design §4.1.2; review of #2450, item 5).
      */
     AnonymousLimiter.Admission admit(ClientAddress address, double tokens, String area, String userAgent, String path) {
         LimitMode mode = settings.mode();

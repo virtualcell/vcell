@@ -26,9 +26,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * {@code observe} with a wait for the pod's capacity (docs/api-v2-anonymous-limits-design.md §4.1, amended 2026-12-04):
- * nothing waits and nothing is refused, but a would-be {@code capacity} refusal is counted only when {@code enforce}
- * would still have refused it after its wait, i.e. when no slot would have freed for it within
- * {@value LimitsTestSupport#CAPACITY_WAIT_SECONDS} s. The control: with the wait at 0 ({@link AnonymousLimitObserveTest},
+ * nothing waits and nothing is refused, and a would-be {@code capacity} refusal is counted only when its simulated wait
+ * ends without a slot within {@value LimitsTestSupport#CAPACITY_WAIT_SECONDS} s (a lower bound of {@code enforce}'s
+ * refusals under sustained load, design §4.1.2). The control: with the wait at 0 ({@link AnonymousLimitObserveTest},
  * profile {@link LimitsTestSupport.Observe}) every request over the capacity is counted at once.
  */
 @QuarkusTest

@@ -52,14 +52,39 @@ public final class QueuedPermits {
             }
         }
 
+        /**
+         * Ends a wait: leaves the queue if it still waits, and says whether the ticket holds the permit, by its state
+         * (review of #2450, item 3: a ticket cancelled already cannot be cancelled again, and holds nothing).
+         *
+         * @return true if it holds the permit (it was granted, at any time); false if it holds nothing
+         */
+        public boolean leaveOrHold() {
+            synchronized (QueuedPermits.this) {
+                if (state == State.WAITING) {
+                    state = State.CANCELLED;
+                    waiters.remove(this);
+                } else {
+                    return state == State.GRANTED;
+                }
+            }
+            outcome.complete(Boolean.FALSE);
+            return false;
+        }
+
         /** Whether it had to wait in the queue when it was taken (whatever happened since). */
         public boolean queued() {
             return queued;
         }
 
-        /** Completes {@code true} once the ticket holds a permit, {@code false} if it never will. */
+        /**
+         * Completes {@code true} once the ticket holds a permit, {@code false} if it never will. A copy each time: a
+         * caller that cancels it (Mutiny cancels the stage it was given) cancels only its copy, never the ticket. A
+         * grant is decided by the ticket's state under this object's lock, and the ticket's own future is completed
+         * only from that state (review of #2450, item 2: cancelling the ticket's own future left it waiting in the
+         * queue, a later release granted it into a completed future, and its slot leaked).
+         */
         public CompletableFuture<Boolean> outcome() {
-            return outcome;
+            return outcome.copy();
         }
 
         /**
