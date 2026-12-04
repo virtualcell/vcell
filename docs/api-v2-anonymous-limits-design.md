@@ -1,6 +1,6 @@
 # API v2: limits for anonymous callers (D-20 design)
 
-**Status: decided 2026-12-03 (lead architect); D20-12 amended 2026-12-04 (the trial is scripted traffic plus a prod-log check, not a few days on dev, §6.2).** D20-1 to D20-16 are decided (§8): D20-2, D20-12, D20-13 and D20-14 as
+**Status: decided 2026-12-03 (lead architect); D20-12 amended 2026-12-04 (the trial is scripted traffic plus a prod-log check, not a few days on dev, §6.2); D20-4 and D20-5 amended 2026-12-04 (16 requests in progress per address, not 4; `GET /api/v2/announcement` costs 0 tokens; the classroom finding of §4.1.1).** D20-1 to D20-16 are decided (§8): D20-2, D20-12, D20-13 and D20-14 as
 ruled after the plan-conformance review of #2419, D20-16 (stage B, dedicated data pods) added by the lead architect,
 and the rest as their recommended defaults. **Step 1, the anonymous limiter, is built** (§6.1.1); steps 2 and 3
 are not. It is the Phase 3 build step that decision
@@ -153,7 +153,8 @@ below). It holds, per client address:
   (capacity 3,000, refilled continuously at 3,000 per hour). Together they allow interactive bursts and about 20
   minutes at 3 requests/s, then cap sustained use at about 0.83 tokens/s per pod. A request takes its tokens from
   both buckets, or from neither;
-- **a concurrency count** (at most 4 anonymous requests in progress per address per pod);
+- **a concurrency count** (at most 16 anonymous requests in progress per address per pod; _amended 2026-12-04 from
+  4_, §4.1.1). On `rest-data` the pod's cap of 5 is lower, so there one address is in effect bounded by the pod's cap;
 
 and per pod:
 
@@ -191,6 +192,12 @@ a field's size before resolution, so cost is charged in two parts:
   database queries. 10 tokens for the few anonymous v1 routes that parse a whole document or compute:
   `GET /api/v1/bioModel/{id}`, `…/vcml_download`, `GET /api/v1/vcInfoContainer`, `POST /api/v1/solver/*`.
   `GET /api/v2/version` is exempt, like the `426` gate exempts it, so a refused client can always read why.
+  **`GET /api/v2/announcement` costs 0 tokens** (_amended 2026-12-04_, §4.1.1): it is the heartbeat of every desktop
+  that is not signed in, so a classroom behind one address must not spend its budget on it. Unlike `/version` it is not
+  exempt: it is still admitted through the limiter, so it holds a per-address and a per-pod concurrency slot while it
+  runs (and can be refused for concurrency or the pod's capacity), and it is counted in
+  `vcell_api_anonymous_requests_total` and logged like any anonymous request. It is never refused for `rate` or
+  `hourly`. `HEAD` costs what `GET` costs, here as on the heavy routes.
 - **Afterwards, by size:** when a data read has sized its byte reservation (field values, mesh tables), it debits
   1 more token for every 8 MB reserved (8 MB is 10⁶ float64 values, the hosted viewer's weight unit, §4.2). The
   debit happens **after** the request is admitted, and the bucket may go negative. So a request is never refused
@@ -330,13 +337,37 @@ vcell-fluxcd's `config/<site>/rest.env` by its UPPER_SNAKE name.
 | `vcell.api.anonymous.burst` | `VCELL_API_ANONYMOUS_BURST` | 120 tokens | a desktop opening a result takes about 5 requests (`info`, mesh, two tables, a field); a class of about 40 can open one together on 2 pods (240 tokens); webapp page loads take a handful |
 | `vcell.api.anonymous.rate` | `VCELL_API_ANONYMOUS_RATE` | 3 tokens/s | one person scrubbing time at a few fields a second; about 6/s over 2 pods |
 | `vcell.api.anonymous.hourly` | `VCELL_API_ANONYMOUS_HOURLY` | 3,000 tokens/h | caps a sustained crawl at about 6,000 requests an hour per address over 2 pods (144,000 a day, against #1967's 907 simulations in 30 days); a class of 30 reading 100 fields each fits |
-| `vcell.api.anonymous.concurrent-per-client` | `VCELL_API_ANONYMOUS_CONCURRENT_PER_CLIENT` | 4 | the hosted viewer sends a probe and a kymograph together (HV §4.2); a mesh and its tables load in parallel |
+| `vcell.api.anonymous.concurrent-per-client` | `VCELL_API_ANONYMOUS_CONCURRENT_PER_CLIENT` | 16 (_amended 2026-12-04 from 4_, §4.1.1) | one desktop opening a mesh has 3 requests in flight plus its heartbeat, so 4 was reached by a **single** desktop; a classroom behind one NAT address shares the cap. The per-pod caps (10 on `rest`, 5 on `rest-data`) stay, so on `rest-data` one address is in effect bounded by the pod's 5 |
 | `vcell.api.anonymous.concurrent` | `VCELL_API_ANONYMOUS_CONCURRENT` | 10 | half of a pod's database pool (20) |
 | `vcell.api.anonymous.tracked-clients` | `VCELL_API_ANONYMOUS_TRACKED_CLIENTS` | 50,000 | bounded memory (about 7 MB) |
 | `vcell.api.anonymous.bytes-per-token` | `VCELL_API_ANONYMOUS_BYTES_PER_TOKEN` | 8,388,608 (8 MB) | 10⁶ float64 values; the hosted viewer's unit |
 | `vcell.api.client-address-header` | `VCELL_API_CLIENT_ADDRESS_HEADER` | `X-Real-IP` | §3.1. Without the header the peer address is used (tests, local runs) |
 
-Route weights (10 for the four heavy v1 routes; `/api/v2/version` exempt) are a small table in code, not settings.
+Route weights (10 for the four heavy v1 routes; 0 for `GET`/`HEAD /api/v2/announcement`, amended 2026-12-04;
+`/api/v2/version` exempt) are a small table in code, not settings.
+
+#### 4.1.1 The classroom amendment (2026-12-04)
+
+_Amended 2026-12-04 (lead architect), from the D-20 trial analysis (D20-12): a classroom of signed-out desktops behind one NAT address would be refused within minutes, before anyone opens a result._ Two findings:
+
+- **The heartbeat.** A signed-out desktop polled `GET /api/v2/announcement` every 3 s (`AsynchMessageManager`): 1,200
+  requests an hour per desktop, so 30 desktops made 36,000 an hour, against 3,000 an hour and 3 a second per address.
+  The classroom was refused on its heartbeats alone.
+- **Concurrency.** The per-address cap of 4 was reached by **one** desktop: a mesh opens 3 requests at once, plus the
+  heartbeat. A dev test with 2 desktops already produced `limited_total{reason="concurrency"}` in `observe`.
+
+Three changes, decided together:
+
+1. **The desktop's signed-out heartbeat goes from 3 s to 60 s** (`AsynchMessageManager.SIGNED_OUT_POLL_SECONDS`). A
+   signed-in session's event poll stays at 3 s; after a failed heartbeat the next is 3 s away (three failures in a row
+   reconnect, as before), and the first poll after polling (re)starts, a sign-in included, is 3 s away. 30 desktops
+   now make 1,800 heartbeats an hour.
+2. **`GET /api/v2/announcement` is charged 0 tokens** (D20-5, `RouteWeights.FREE_ROUTES`), so even a classroom of older
+   desktops at 3 s spends none of its budget on heartbeats. It still counts toward the concurrency caps and is still
+   counted and logged (§3.2).
+3. **The per-address concurrency cap goes from 4 to 16** (D20-4). The per-pod caps are unchanged (10 on `rest`; 5 on
+   `rest-data`, set in vcell-fluxcd), so on `rest-data` a single address is in effect bounded by the pod's cap of 5,
+   and a crawler still cannot hold more than the pod's anonymous share.
 
 **One anonymous tier, deliberately.** Style §8.1 asks for a stricter tier for anonymous callers that send no
 client-version header. D-20 has one tier for all anonymous callers (D20-4): `VCell-Client` and `VCell-Client-Version`
@@ -630,7 +661,8 @@ _Decided 2026-12-03 (lead architect: D20-12, D20-13, D20-16)._
    which take hours, not days, and whose results, not elapsed time, are the gate. Dev has almost no organic anonymous
    traffic, so days of watching it would add little; the real patterns are prod's (in Loki).
    1. **Scripted traffic on dev in `observe`** (`tools/d20-trial/`): a classroom (30 anonymous desktops from one
-      address, each opening a result and scrubbing time) must produce **no** would-be refusals, and a crawl (one address
+      address, each opening a result and scrubbing time, with the desktop's 60 s signed-out heartbeat, §4.1.1) must
+      produce **no** would-be refusals, and a crawl (one address
       walking many public simulations) **must**.
    2. **Dev switched to `enforce`** (one vcell-fluxcd line) and both re-run: the classroom still not refused; the crawl
       refused with `429` and a sensible `Retry-After`; the desktop shows "server busy"; the anonymous in-flight gauge
@@ -677,8 +709,8 @@ viewing on any site (AA §6.2). _Decided 2026-12-03 (lead architect, RELEASING i
 | D20-1 | Where limits are enforced, and where state lives | **Three layers** (§3): ingress guard on `/api/v2/data/`; app limiter for anonymous callers; anonymous data-area shares. **State in memory, per pod**; no shared store, no DDL | the in-app layers know the caller class and the cost; the ingress layer stops floods before Java; per-pod state is exact to within the replica factor, and the shared database is the load we are shedding | decided as default |
 | D20-2 | Who the limiter treats as anonymous | **Requests with no token, and requests whose token has no linked VCell account.** Only linked VCell users are exempt. Both kinds go through the limiter and use the anonymous data shares. One cached account lookup per token (60 s, bounded; §3.2), as `AccessPolicy` already pays | the data endpoints already read an unlinked login as anonymous (DM-15); limits follow the same rule | decided 2026-12-03 (lead architect) |
 | D20-3 | The client's address | **`X-Real-IP`**, set by ingress-nginx and overwriting what the client sends; trusted without a proxy list because the rest Services are reachable only through the ingress; IPv6 keyed by /64. Quarkus's forwarded-header support stays off | read from the ingress-nginx template and the Service; confirmed by step 3's check and negative control before prod | decided as default |
-| D20-4 | Numbers, per pod | burst **120** tokens, rate **3**/s, hourly **3,000**; **4** concurrent per address; **10** anonymous concurrent per `rest` pod and **5** per `rest-data` pod (half its 10-connection pool; lead architect 2026-12-03, stage B, rather than enlarging the pool); 50,000 tracked addresses. **One tier** for all anonymous callers, with or without the client-version header: a deliberate simplification of style §8.1 (§4.1). Revised from the dev trial (D20-12) | §4.1; about 2× over 2 pods; the headers are trivially forged | decided as default |
-| D20-5 | Cost weights | **1** token per request (`304`/`404` included); **10** for four heavy anonymous v1 routes; **+1 per 8 MB** reserved, debited after admission; `/api/v2/version` exempt | style §8.3; a request is never refused half-way; a big field slows the next request instead | decided as default |
+| D20-4 | Numbers, per pod | burst **120** tokens, rate **3**/s, hourly **3,000**; **16** concurrent per address (_amended 2026-12-04 (lead architect) from 4: one desktop opening a mesh reached 4, and a classroom shares one NAT address; on `rest-data` the pod's 5 is then the effective bound per address; §4.1.1_); **10** anonymous concurrent per `rest` pod and **5** per `rest-data` pod (half its 10-connection pool; lead architect 2026-12-03, stage B, rather than enlarging the pool); 50,000 tracked addresses. **One tier** for all anonymous callers, with or without the client-version header: a deliberate simplification of style §8.1 (§4.1). Revised from the dev trial (D20-12) | §4.1; about 2× over 2 pods; the headers are trivially forged | decided as default |
+| D20-5 | Cost weights | **1** token per request (`304`/`404` included); **10** for four heavy anonymous v1 routes; **+1 per 8 MB** reserved, debited after admission; `/api/v2/version` exempt; **0** for `GET`/`HEAD /api/v2/announcement` (_amended 2026-12-04 (lead architect): the signed-out desktop's heartbeat, 1,200 an hour per desktop at 3 s, refused a classroom behind one address; still admitted, so it holds concurrency slots and is counted and logged; §4.1.1_) | style §8.3; a request is never refused half-way; a big field slows the next request instead | decided as default |
 | D20-6 | Anonymous shares of the data area | **4 of 16** workers; **96 MB of 256 MB** in-flight bytes, **re-sized from field values step 1's dev counts and stage B's pod size** before the cutover; JSON cap and `field-max-values` unchanged; an anonymous read over its share is `413` with "sign in"; the shares' `503`s carry `Retry-After: 5` | signed-in reads always keep 12 workers and 160 MB. The gap against 8.1 guests (§3.3): stored fields above roughly 10⁷ values and one-argument functions above roughly 4 × 10⁶ values need sign-in | decided as default |
 | D20-7 | Status codes | over the caller's share: **`429 too-many-requests`** (HV-17's type) with `Retry-After` (seconds to refill, at least 1, normally at most 3) and `reason`; the pod's anonymous capacity full: **`503 service-unavailable`**, `Retry-After: 2`; the data shares full: `503`, `Retry-After: 5`; ingress refusals `429` (configured); the spec documents both `429` and `503` on every anonymous-capable operation | the hosted viewer's rule (§4.2): the caller's share → `429`, capacity → `503`; the desktop's `RetryAfterHttpClient` retries only `429`, waiting up to 10 s; a `503` is shown at once | decided as default |
 | D20-8 | `RateLimit-Policy` / `RateLimit` headers | **Not sent in D-20**; the numbers are published in the API description | the draft is still changing and no client reads the headers; can be added later as an additive change. Deviates from style §8.3 | decided as default |
