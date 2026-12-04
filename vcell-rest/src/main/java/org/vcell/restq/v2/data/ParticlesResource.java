@@ -152,7 +152,8 @@ public class ParticlesResource {
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "413", description = "Problem too-large: the JSON form would have more values than its "
             + "limit (ask for application/vnd.apache.arrow.stream, or for one species), or the set more particles "
-            + "than one response may carry (export the results instead).",
+            + "than one response may carry (export the results instead)."
+            + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error, such as a "
             + "particle file that cannot be read.",

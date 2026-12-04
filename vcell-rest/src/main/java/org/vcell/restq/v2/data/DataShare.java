@@ -24,6 +24,10 @@ public interface DataShare {
     String ANONYMOUS_BUSY_DETAIL = "The server is busy reading data for visitors who are not signed in. "
             + "Try again shortly, or sign in.";
 
+    /** Added to the {@code 413} description of every data endpoint whose reads reserve memory (the spec). */
+    String ANONYMOUS_TOO_LARGE_DESCRIPTION = " Also when a caller who is not signed in (no token, or a login with no "
+            + "linked VCell account) asks for more than this server reads for such callers at once: sign in.";
+
     /** Whether the read counts against the anonymous shares (D20-2). */
     boolean anonymous();
 

@@ -174,7 +174,8 @@ public class FieldValuesResource {
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "413", description = "Problem too-large: the JSON form would have more values than its "
             + "limit (ask for application/vnd.apache.arrow.stream, or for one subdomain), or the field more values "
-            + "than one response may carry (export the results instead).",
+            + "than one response may carry (export the results instead)."
+            + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "500", description = "Problem internal-error: unexpected server error, such as stored "
             + "values that cannot be read.",
@@ -282,7 +283,8 @@ public class FieldValuesResource {
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "413", description = "Problem too-large: the JSON form would have more values than its "
             + "limit (ask for application/vnd.apache.arrow.stream, or for one subdomain), or the field more values "
-            + "than one response may carry (export the results instead).",
+            + "than one response may carry (export the results instead)."
+            + DataShare.ANONYMOUS_TOO_LARGE_DESCRIPTION,
             content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "411", description = "Problem about:blank: the request has no Content-Length (a chunked "
             + "body); send the body with its length.",
