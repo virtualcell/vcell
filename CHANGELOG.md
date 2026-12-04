@@ -14,6 +14,142 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.7.11] - 2026-12-04
+
+**Highlights.** On the desktop, the results viewers (the lists of variables, functions and saved times, the spatial mesh,
+and the values of a variable at a saved time, including functions the viewer defines) now read their data over
+`/api/v2/data` instead of through the RPC message services (#2428). There is no fallback to RPC for what `/api/v2`
+serves, so a desktop needs a server of at least this release. A desktop that is not signed in reads public results
+anonymously. Field data, merged datasets, Chombo meshes and non-spatial results still go over RPC, which is their only
+path. The server now limits anonymous callers of `/api/v1` and `/api/v2` per client address and answers `429
+too-many-requests` with `Retry-After` over the limit (#2436), and anonymous data reads take a reserved share of the data
+area's workers and memory, so signed-in users keep the rest (#2435). The data area gains five endpoints that read a field
+data set as a dataset (#2434); the desktop does not use them yet. Saving a BioModel whose applications share one image
+now writes one `vc_image` row instead of one per application (#2212).
+
+### Added
+- vcell-rest, anonymous limiter (#2436): a filter on `/api/v1/**` and `/api/v2/**` that limits anonymous callers, that
+  is, requests with no token and logins with no linked VCell account, per client address (the `X-Real-IP` header set by
+  the ingress, otherwise the peer address; IPv6 addresses by their /64 prefix). An address has two token buckets and a
+  limit on its requests in progress; a pod has a limit on all anonymous requests in progress. A request costs 1 token,
+  and 10 for `GET /api/v1/bioModel/{id}`, its `vcml_download`, `GET /api/v1/vcInfoContainer` and `POST /api/v1/solver/*`
+  (`HEAD` costs what `GET` costs). Linked VCell users and `GET /api/v2/version` are never charged. Over the address's
+  share the answer is `429` with `Retry-After`; when the pod's anonymous capacity is full it is `503` with
+  `Retry-After: 2`. Refusals are logged once per address and reason in 5 minutes, not on the per-request line;
+  anonymous request lines gain `client.ip` and `url.path`. Metrics `vcell_api_anonymous_*`. Design:
+  `docs/api-v2-anonymous-limits-design.md`.
+- Problem type `too-many-requests` (`429`, #2436) and a `reason` member of `Problem`, set only for it: `rate` (the
+  short-term bucket), `hourly` (the hourly bucket) or `concurrency` (too many of the address's requests in progress). The
+  OpenAPI spec documents `429` and `503`, each with `Retry-After`, on the operations that admit anonymous callers, `/api/v1`
+  ones included, and the three generated clients are regenerated. `ProblemMapper` maps the type to a `DataAccessException`
+  with the message "The server is busy; try again shortly.".
+- vcell-rest settings of the limiter (#2436), each set per site by its UPPER_SNAKE environment variable
+  (`VCELL_API_ANONYMOUS_LIMITS` and so on). All numbers are per pod; a value out of range stops startup.
+
+  | Property | Default | Meaning |
+  |---|---|---|
+  | `vcell.api.anonymous.limits` | `enforce` | `enforce`: charge and refuse. `observe`: charge and count as `enforce` does and log the would-be refusals, but refuse nothing. `off`: do nothing (no charge, no count, no `client.ip` on the request line). |
+  | `vcell.api.anonymous.burst` | 120 | capacity of the burst bucket, in tokens |
+  | `vcell.api.anonymous.rate` | 3 | refill of the burst bucket, tokens per second |
+  | `vcell.api.anonymous.hourly` | 3000 | capacity and hourly refill of the hourly bucket |
+  | `vcell.api.anonymous.concurrent-per-client` | 4 | requests in progress per address |
+  | `vcell.api.anonymous.concurrent` | 10 | anonymous requests in progress per pod |
+  | `vcell.api.anonymous.tracked-clients` | 50000 | addresses remembered, each forgotten 1 hour after its last request |
+  | `vcell.api.anonymous.bytes-per-token` | 8388608 | a data read is charged 1 more token per this many bytes it reserves |
+  | `vcell.api.client-address-header` | `X-Real-IP` | header holding the client's address; blank: always the peer |
+
+  The test profile runs the limiter in `observe`.
+- vcell-rest, anonymous shares of the data area (#2435): a data read for an anonymous caller takes a permit of
+  `vcell.api.data.anonymous-workers` (default 4 of the 16 `vcell.api.data.workers`) and its bytes from
+  `vcell.api.data.anonymous-inflight-bytes` (default 100663296, 96 MB, of the 256 MB `vcell.api.data.inflight-bytes`),
+  each in addition to the pod-wide permit, so signed-in reads keep at least 12 workers and 160 MB at the defaults. An
+  anonymous read also holds one of `min(anonymous-workers, secondary-workers - 1)` secondary-storage permits. A full share
+  of workers or bytes is `503` with `Retry-After: 5`; an anonymous read that needs more than the byte share is `413
+  too-large` ("Sign in to read fields this large, or export the results"). The pod-wide `503`s keep their `Retry-After`
+  of 30 and 10 s. vcell-rest refuses to start unless each share is at least 1 and leaves signed-in reads at least 1 worker
+  and 64 MB, and `vcell.api.data.secondary-workers` is at least 2. Each byte reservation of an anonymous read is also
+  charged to its address as the limiter's size debit (1 token per `bytes-per-token` of the reservation's peak; the balance
+  may go below zero), once, when the response starts or the reservation is released. Gauges
+  `vcell_api_data_anonymous_workers_busy` and `vcell_api_data_anonymous_inflight_bytes`. A login with no linked account
+  takes the anonymous shares.
+- `/api/v2` data area, field data read as a dataset (#2434), under `/api/v2/data/field-data/{fieldDataId}`, all in the
+  new capability group `data.field-data` (area `data`): `GET .../info` (`getFieldDataInfo`),
+  `GET .../meshes/{meshId}` (`getFieldDataMesh`), `GET .../meshes/{meshId}/volume-elements`
+  (`getFieldDataMeshVolumeElements`), `GET .../meshes/{meshId}/membrane-elements?columns=`
+  (`getFieldDataMeshMembraneElements`) and `GET .../field-values?variable=&timeIndex=[&subdomain=]`
+  (`getFieldDataFieldValues`), tag Simulation data. They share the code of the simulation endpoints, so limits,
+  reservations, write deadline, `ETag` and `304` behave as there. A field data set is readable by its owner and by
+  administrators (`AccessPolicy.canReadFieldData`, then the `vc_externaldata` row); everyone else, anonymous callers
+  included, gets `404 not-found`, never `403`. A set whose files are missing is `404 no-results`. `info` lists the
+  functions stored with the set (a copy of a simulation's results keeps its functions), and `field-values` evaluates them
+  as it does for a simulation, `vcField` included. There is no `POST .../field-values/query` and no particles endpoint
+  under `field-data`. New `FieldDataDbDriver` (vcell-server), one primary-key lookup of `vc_externaldata` joined to
+  `vc_userinfo`; no DDL. `FieldDataLookup` gains `fieldData(KeyValue)`.
+- Desktop, results over `/api/v2` (#2428): `SimulationDataV2Facade` and `SimulationDataClient` in vcell-apiclient.
+  `LocalDataSetControllerMessaging` delegates eight calls to them (the PR's D1, D2, D3, D5, D13, D14, D15 and D24, which
+  cover the variable, function and time lists, the mesh, and a variable's values at a time). Dataset `info` is read once
+  per dataset and revalidated with `If-None-Match` after 1 s; the mesh and the values (Arrow, `Accept-Encoding: gzip`) are
+  cached on the client within 32 MB each; a function the viewer defines goes to `field-values/query` with the functions it
+  uses. `FieldValuesMapper.blockFromArrow` reads Arrow directly into a `SimDataBlock`. `-Dvcell.desktop.dataV2=false`
+  sends the eight calls back to RPC and `-Dvcell.desktop.dataV2.timing=true` logs one line per v2 call; both exist for
+  measurement.
+
+### Changed
+- Desktop, results (#2428): the eight calls above no longer go through RPC for a `VCSimulationDataIdentifier`. There is no
+  RPC fallback, no retry and no capability check: a `404` is final (`not-found` becomes `ObjectNotFoundException`,
+  `no-results` a `DataAccessException`), every other failure is a `DataAccessException`, a `401` is not retried after a
+  token refresh, and a `429` is reported as "The server is busy; try again shortly." after the client's own wait and one
+  retry. A desktop JVM started without `--add-opens java.base/java.nio=ALL-UNNAMED` fails every bulk read with one message
+  that names the option; the installers' launchers, `vcell.sh` and `vcell.bat` already pass it (#2379). Still on RPC, the
+  only path for them: field data, merged datasets and datasets with an old-style identifier, Chombo meshes, COMSOL and
+  non-spatial formats, variables of kinds other than the field kinds (post-processing, contour), post-processing
+  functions, VTU calls, and a mesh the server answers `400 unsupported-mesh`.
+- Desktop, a session that is not signed in reads public results anonymously (#2428).
+- Desktop, HTTP client (#2428): `VCellApiClient` and `AuthApiClient` are now built on the new `SharedHttpClientApiClient`
+  in vcell-restclient, which builds one `java.net.http.HttpClient` and reuses it. The generated `ApiClient` builds a new
+  one on every call, so each request opened its own connection; the shared client keeps connections alive, and the retry
+  of a `429` after `Retry-After` (at most 10 s, once) applies to them.
+- `/api/v2` data area, `413` descriptions of the endpoints that reserve memory (#2435) state that an anonymous caller may
+  be refused for asking for more than the anonymous share.
+- `saveBioModel` writes one `vc_image` row per image (#2212). VCML inlines a copy of the geometry, image included, into
+  every application, so a model whose N applications share a never-saved image used to insert N rows, all but the first
+  renamed with a random suffix. Within one save, a never-saved image now reuses a row inserted earlier in the same save
+  when the submitted name and description are equal, the extent, size and pixels are equal, and the pixel classes are
+  equal one for one in order by name and pixel value; anything else keeps its own row. An image that already has a key,
+  `saveMathModel` and `saveGeometry` are unchanged. No DDL. The duplicate rows already in the database are not touched.
+
+### Changed (build and CI)
+- vcell-apiclient's surefire runs with `--add-opens=java.base/java.nio=ALL-UNNAMED` (#2428).
+- Tests: `AnonymousLimitFilterTest`, `AnonymousLimiterTest`, `AnonymousRefusalLogTest` and others (#2436);
+  `AnonymousDataSharesTest` (#2435); `FieldDataDatasetResourceTest`, `FieldDataDbDriverSqlTest` (tag `Oracle_IT`) and
+  `FieldDataLookupTest` (#2434); `SimulationDataV2FacadeTest`, `DesktopDataFacadeEquivalenceTest` and
+  `SimulationDataClientHttpTest` (#2428); `SaveBioModelImageRowsTest` (#2212).
+- Docs: `docs/api-v2-anonymous-limits-design.md` (#2436, #2435), `docs/api-v2-field-values-mesh-design.md` and
+  `docs/api-v2-dataset-metadata-design.md` (#2428, #2434), `docs/database-design-patterns.md` (#2212, #2434).
+
+### Notes for API consumers
+- **`429 too-many-requests`** is new, on `/api/v1` and `/api/v2`, for callers with no token or no linked VCell account
+  only. The body is `application/problem+json` with `reason` (`rate`, `hourly` or `concurrency`) and the header
+  `Retry-After`; wait that many seconds and retry, or sign in. pyvcell's generated client has no `Problem` model, and the
+  new member does not affect it.
+- **`503 service-unavailable`** with `Retry-After` is also documented on those operations: 2 s when the pod's anonymous
+  capacity is full, 5 s when an anonymous share of the data area is full. The generated clients now send
+  `Accept: application/json, application/problem+json` on the `/api/v1` operations that gained these responses.
+- **Operators**: the limiter is on by default (`enforce`) wherever vcell-rest runs; `VCELL_API_ANONYMOUS_LIMITS=observe`
+  counts and logs without refusing, `off` disables it. Numbers are per pod, so a client of a site with 2 replicas gets
+  about twice them. A pod that serves the data area on its own can set a smaller `VCELL_API_ANONYMOUS_CONCURRENT` (the
+  design's value for `rest-data` is 5); the code does not derive it.
+- **Capabilities**: `GET /api/v2/capabilities` lists the new group `data.field-data` (area `data`). The groups
+  `data.mesh` and `data.field-values` keep their meaning.
+- **Field data endpoints**: five new operations, listed above; the clients are regenerated. An anonymous or non-owner
+  caller gets `404`, as for a missing set. The desktop does not call them yet.
+- **Desktop and server versions**: this desktop reads results over `/api/v2` with no RPC fallback, so it needs a server
+  of at least this release; the desktop's JVM needs `--add-opens java.base/java.nio=ALL-UNNAMED`, which the installers
+  pass.
+- No `/api/v1` endpoint or schema is removed or renamed; the `/api/v1` changes are the documented `429` and `503`
+  responses and the `Problem.reason` member.
+- No database schema changes, no message changes, no solver changes.
+
 ## [8.3.7.10] - 2026-12-04
 
 **Highlights.** The `/api/v2` field values endpoints now answer for a function stored with the results that reads field
