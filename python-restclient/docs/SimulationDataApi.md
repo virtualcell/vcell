@@ -99,8 +99,9 @@ Name | Type | Description  | Notes
 **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. (A login with no linked account reads as anonymous.) |  -  |
 **404** | Problem not-found: no such simulation, not one the caller can read, or no such job index. Problem no-results: the simulation has no results for this job (it has not run, or has written nothing yet). |  -  |
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
 **500** | Problem internal-error: unexpected server error. |  -  |
-**503** | Problem service-unavailable: simulation storage did not answer in time, or is busy. Retry after the Retry-After header&#39;s seconds. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**503** | Problem service-unavailable: simulation storage did not answer in time, or is busy. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
@@ -109,7 +110,7 @@ Name | Type | Description  | Notes
 
 Get the values of one field data variable at one saved time
 
-Returns the values of one variable of a field data set at one saved time, as getFieldValues returns a job's: one value per element of the variable's kind, in element index order, or, with subdomain, only that compartment's or membrane's elements. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable's domain and where no value was stored. As an Arrow IPC stream (one float64 column 'value'; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). Field data has no functions. Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed.
+Returns the values of one variable of a field data set at one saved time, as getFieldValues returns a job's: one value per element of the variable's kind, in element index order, or, with subdomain, only that compartment's or membrane's elements. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable's domain and where no value was stored. As an Arrow IPC stream (one float64 column 'value'; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). The variable may be a function stored with the field data, evaluated as getFieldValues evaluates a stored function; there is no query form with the caller's own functions here. Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed.
 
 ### Example
 
@@ -184,15 +185,16 @@ Name | Type | Description  | Notes
 |-------------|-------------|------------------|
 **200** | The values. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
 **304** | Not modified: If-None-Match names the values&#39; current version. |  * ETag - Identifies the version of the content returned (see the operation). <br>  * Cache-Control - private, no-cache: revalidate before reuse. <br>  |
-**400** | Problem validation-failed: the field data id is not a number (code invalid-id); variable or timeIndex is missing (code required); timeIndex is not a whole number, subdomain is empty, or a parameter is sent more than once (code invalid-value); timeIndex is not an index into the field data&#39;s times (code out-of-range); the field data has no such variable, or no such subdomain (code unknown-name); the subdomain is a membrane for a volume variable or a compartment for a membrane variable (code wrong-domain). |  -  |
+**400** | Problem validation-failed: the field data id is not a number (code invalid-id); variable or timeIndex is missing (code required); timeIndex is not a whole number, subdomain is empty, or a parameter is sent more than once (code invalid-value); timeIndex is not an index into the field data&#39;s times (code out-of-range); the field data has no such variable or stored function, or no such subdomain (code unknown-name); the subdomain is a membrane for a volume variable or a compartment for a membrane variable (code wrong-domain); a post-processing or contour variable (code unsupported-variable). |  -  |
 **401** | Problem not-authenticated: as for the field data&#39;s info. |  * WWW-Authenticate - Bearer <br>  |
 **403** | Problem forbidden: as for the field data&#39;s info. |  -  |
 **404** | Problem not-found: no such field data, or not field data the caller can read. Problem no-results: the field data&#39;s files are missing. |  -  |
 **406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
 **413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream, or for one subdomain), or the field more values than one response may carry. |  -  |
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
-**500** | Problem internal-error: unexpected server error, such as stored values that cannot be read. |  -  |
-**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**500** | Problem internal-error: unexpected server error, such as stored values that cannot be read or a stored function that cannot be evaluated. |  -  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
@@ -201,7 +203,7 @@ Name | Type | Description  | Notes
 
 Get the metadata of one field data set
 
-Returns the metadata of a field data set, as getDatasetInfo returns a job's: its saved times, its variables and its mesh. simulationId and dataSimulationId are the field data id, jobIndex is 0, resultsFinal is true, and no functions are listed. Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The response's ETag is its resultsVersion; send it back in If-None-Match to get 304 while the field data has not changed.
+Returns the metadata of a field data set, as getDatasetInfo returns a job's: its saved times, its variables and its mesh. simulationId and dataSimulationId are the field data id, jobIndex is 0, resultsFinal is true. The functions stored with the field data are listed (field data copied from a simulation's results has that simulation's; field data made from an image has none). Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The response's ETag is its resultsVersion; send it back in If-None-Match to get 304 while the field data has not changed.
 
 ### Example
 
@@ -275,8 +277,9 @@ Name | Type | Description  | Notes
 **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
 **404** | Problem not-found: no such field data, or not field data the caller can read (only its owner and administrators can). Problem no-results: the field data&#39;s files are missing. |  -  |
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
 **500** | Problem internal-error: unexpected server error. |  -  |
-**503** | Problem service-unavailable: simulation storage did not answer in time, or is busy. Retry after the Retry-After header&#39;s seconds. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**503** | Problem service-unavailable: simulation storage did not answer in time, or is busy. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
@@ -361,8 +364,9 @@ Name | Type | Description  | Notes
 **403** | Problem forbidden: as for the field data&#39;s info. |  -  |
 **404** | Problem not-found: no such field data, not field data the caller can read, or no such mesh. Problem no-results: the field data&#39;s files are missing. |  -  |
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
 **500** | Problem internal-error: unexpected server error. |  -  |
-**503** | Problem service-unavailable: simulation storage did not answer in time, or is busy. Retry after the Retry-After header&#39;s seconds. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**503** | Problem service-unavailable: simulation storage did not answer in time, or is busy. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
@@ -451,8 +455,9 @@ Name | Type | Description  | Notes
 **406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
 **413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream, or for fewer columns), or the table more rows than one response may carry. |  -  |
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
 **500** | Problem internal-error: unexpected server error. |  -  |
-**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
@@ -539,8 +544,9 @@ Name | Type | Description  | Notes
 **406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
 **413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream), or the table more rows than one response may carry. |  -  |
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
 **500** | Problem internal-error: unexpected server error. |  -  |
-**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
@@ -633,8 +639,9 @@ Name | Type | Description  | Notes
 **406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
 **413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream, or for one subdomain), or the field more values than one response may carry (export the results instead). |  -  |
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
 **500** | Problem internal-error: unexpected server error, such as stored values that cannot be read. |  -  |
-**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
@@ -721,8 +728,9 @@ Name | Type | Description  | Notes
 **403** | Problem forbidden: a token was sent for a login linked to more than one VCell account. |  -  |
 **404** | Problem not-found: no such simulation, not one the caller can read, no such job index, or no such mesh (non-spatial results have none). Problem no-results: the simulation has no results for this job. |  -  |
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
 **500** | Problem internal-error: unexpected server error. |  -  |
-**503** | Problem service-unavailable: simulation storage did not answer in time, or is busy. Retry after the Retry-After header&#39;s seconds. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**503** | Problem service-unavailable: simulation storage did not answer in time, or is busy. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
@@ -813,8 +821,9 @@ Name | Type | Description  | Notes
 **406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
 **413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream, or for fewer columns), or the table more rows than one response may carry. |  -  |
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
 **500** | Problem internal-error: unexpected server error. |  -  |
-**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
@@ -903,8 +912,9 @@ Name | Type | Description  | Notes
 **406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
 **413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream), or the table more rows than one response may carry. |  -  |
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
 **500** | Problem internal-error: unexpected server error. |  -  |
-**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
@@ -995,8 +1005,9 @@ Name | Type | Description  | Notes
 **406** | Problem about:blank: neither JSON nor the Arrow stream is acceptable. |  -  |
 **413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream, or for one species), or the set more particles than one response may carry (export the results instead). |  -  |
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
 **500** | Problem internal-error: unexpected server error, such as a particle file that cannot be read. |  -  |
-**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
@@ -1085,8 +1096,9 @@ Name | Type | Description  | Notes
 **413** | Problem too-large: the JSON form would have more values than its limit (ask for application/vnd.apache.arrow.stream, or for one subdomain), or the field more values than one response may carry (export the results instead). |  -  |
 **415** | Problem about:blank: the body is not application/json. |  -  |
 **426** | Problem client-too-old: a VCell desktop below this site&#39;s minimum client version (GET /api/v2/version) must be updated. |  -  |
+**429** | Problem too-many-requests: an anonymous caller (no token, or a login with no linked VCell account) is over its share of this server, per client address: about 120 requests in a burst, 3 a second and 3,000 an hour, 4 at once (per server instance; heavier requests cost more). The member &#39;reason&#39; says which: rate, hourly or concurrency. Wait Retry-After seconds and retry, or sign in. |  * Retry-After - Seconds to wait before retrying. <br>  |
 **500** | Problem internal-error: unexpected server error, such as stored values that cannot be read. |  -  |
-**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. |  * Retry-After - Seconds to wait before retrying. <br>  |
+**503** | Problem service-unavailable: simulation storage did not answer in time or is busy, or the server is reading too much data now. Retry after the Retry-After header&#39;s seconds. Also when this server&#39;s capacity for anonymous callers is full (sign in, or retry after Retry-After seconds). |  * Retry-After - Seconds to wait before retrying. <br>  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 

@@ -33,13 +33,30 @@ public record Problem(
         List<FieldError> errors,
         @Schema(description = "For cursor-expired (410) only: a cursor at the head of the event log. Re-read the "
                 + "resources you follow, then poll again with this cursor as 'after'.")
-        String cursor) {
+        String cursor,
+        @Schema(description = "For too-many-requests (429) only: which of the caller's anonymous limits was reached: "
+                + "'rate' (the short-term rate), 'hourly' (the hourly allowance) or 'concurrency' (too many requests "
+                + "in progress at once). Wait Retry-After seconds and retry, or sign in.", example = "rate")
+        String reason) {
 
-    /** A problem without the {@code cursor} extension member (every type but {@code cursor-expired}). */
+    /** A problem without the {@code cursor} and {@code reason} extension members. */
     public Problem(String type, String title, int status, String detail, String instance, String requestId,
                    List<FieldError> errors) {
-        this(type, title, status, detail, instance, requestId, errors, null);
+        this(type, title, status, detail, instance, requestId, errors, null, null);
     }
+
+    /** A problem with the {@code cursor} extension member (cursor-expired) and without {@code reason}. */
+    public Problem(String type, String title, int status, String detail, String instance, String requestId,
+                   List<FieldError> errors, String cursor) {
+        this(type, title, status, detail, instance, requestId, errors, cursor, null);
+    }
+
+    /** The {@code reason} of a {@code too-many-requests} problem: the per-address token bucket of short-term use. */
+    public static final String REASON_RATE = "rate";
+    /** The {@code reason} of a {@code too-many-requests} problem: the per-address hourly token bucket. */
+    public static final String REASON_HOURLY = "hourly";
+    /** The {@code reason} of a {@code too-many-requests} problem: too many of the address's requests in progress. */
+    public static final String REASON_CONCURRENCY = "concurrency";
 
     /** The media type of a problem body. */
     public static final String MEDIA_TYPE = "application/problem+json";

@@ -281,7 +281,8 @@ class GeometryResourceApi:
         # set the HTTP header `Accept`
         _header_params['Accept'] = self.api_client.select_header_accept(
             [
-                'application/json'
+                'application/json', 
+                'application/problem+json'
             ]
         )
 
@@ -363,7 +364,9 @@ class GeometryResourceApi:
 
         _response_types_map: Dict[str, Optional[str]] = {
             '200': "List[GeometrySummary]",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -432,7 +435,9 @@ class GeometryResourceApi:
 
         _response_types_map: Dict[str, Optional[str]] = {
             '200': "List[GeometrySummary]",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -501,7 +506,9 @@ class GeometryResourceApi:
 
         _response_types_map: Dict[str, Optional[str]] = {
             '200': "List[GeometrySummary]",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -547,7 +554,8 @@ class GeometryResourceApi:
         # set the HTTP header `Accept`
         _header_params['Accept'] = self.api_client.select_header_accept(
             [
-                'application/json'
+                'application/json', 
+                'application/problem+json'
             ]
         )
 
@@ -631,7 +639,9 @@ class GeometryResourceApi:
             '200': "GeometrySummary",
             '403': "VCellHTTPError",
             '404': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -702,7 +712,9 @@ class GeometryResourceApi:
             '200': "GeometrySummary",
             '403': "VCellHTTPError",
             '404': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -773,7 +785,9 @@ class GeometryResourceApi:
             '200': "GeometrySummary",
             '403': "VCellHTTPError",
             '404': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -817,7 +831,8 @@ class GeometryResourceApi:
         # set the HTTP header `Accept`
         _header_params['Accept'] = self.api_client.select_header_accept(
             [
-                'application/json'
+                'application/json', 
+                'application/problem+json'
             ]
         )
 
@@ -901,7 +916,9 @@ class GeometryResourceApi:
             '200': "str",
             '403': "VCellHTTPError",
             '404': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -972,7 +989,9 @@ class GeometryResourceApi:
             '200': "str",
             '403': "VCellHTTPError",
             '404': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -1043,7 +1062,9 @@ class GeometryResourceApi:
             '200': "str",
             '403': "VCellHTTPError",
             '404': "VCellHTTPError",
-            '500': "VCellHTTPError"
+            '429': "Problem",
+            '500': "VCellHTTPError",
+            '503': "Problem"
             
         }
         response_data = self.api_client.call_api(
@@ -1088,7 +1109,8 @@ class GeometryResourceApi:
         _header_params['Accept'] = self.api_client.select_header_accept(
             [
                 'application/xml', 
-                'application/json'
+                'application/json', 
+                'application/problem+json'
             ]
         )
 

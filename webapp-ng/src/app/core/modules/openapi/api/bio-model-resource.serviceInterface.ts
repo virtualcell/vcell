@@ -15,6 +15,7 @@ import { Observable }                                        from 'rxjs';
 
 import { BioModel } from '../model/models';
 import { BioModelSummary } from '../model/models';
+import { Problem } from '../model/models';
 import { VCellHTTPError } from '../model/models';
 
 

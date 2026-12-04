@@ -125,6 +125,7 @@ class SimulationDataApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -209,6 +210,7 @@ class SimulationDataApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -293,6 +295,7 @@ class SimulationDataApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -396,7 +399,7 @@ class SimulationDataApi:
     ) -> FieldValues:
         """Get the values of one field data variable at one saved time
 
-        Returns the values of one variable of a field data set at one saved time, as getFieldValues returns a job's: one value per element of the variable's kind, in element index order, or, with subdomain, only that compartment's or membrane's elements. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable's domain and where no value was stored. As an Arrow IPC stream (one float64 column 'value'; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). Field data has no functions. Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed.
+        Returns the values of one variable of a field data set at one saved time, as getFieldValues returns a job's: one value per element of the variable's kind, in element index order, or, with subdomain, only that compartment's or membrane's elements. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable's domain and where no value was stored. As an Arrow IPC stream (one float64 column 'value'; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). The variable may be a function stored with the field data, evaluated as getFieldValues evaluates a stored function; there is no query form with the caller's own functions here. Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed.
 
         :param field_data_id: The field data set. (required)
         :type field_data_id: str
@@ -452,6 +455,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -490,7 +494,7 @@ class SimulationDataApi:
     ) -> ApiResponse[FieldValues]:
         """Get the values of one field data variable at one saved time
 
-        Returns the values of one variable of a field data set at one saved time, as getFieldValues returns a job's: one value per element of the variable's kind, in element index order, or, with subdomain, only that compartment's or membrane's elements. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable's domain and where no value was stored. As an Arrow IPC stream (one float64 column 'value'; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). Field data has no functions. Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed.
+        Returns the values of one variable of a field data set at one saved time, as getFieldValues returns a job's: one value per element of the variable's kind, in element index order, or, with subdomain, only that compartment's or membrane's elements. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable's domain and where no value was stored. As an Arrow IPC stream (one float64 column 'value'; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). The variable may be a function stored with the field data, evaluated as getFieldValues evaluates a stored function; there is no query form with the caller's own functions here. Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed.
 
         :param field_data_id: The field data set. (required)
         :type field_data_id: str
@@ -546,6 +550,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -584,7 +589,7 @@ class SimulationDataApi:
     ) -> RESTResponseType:
         """Get the values of one field data variable at one saved time
 
-        Returns the values of one variable of a field data set at one saved time, as getFieldValues returns a job's: one value per element of the variable's kind, in element index order, or, with subdomain, only that compartment's or membrane's elements. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable's domain and where no value was stored. As an Arrow IPC stream (one float64 column 'value'; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). Field data has no functions. Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed.
+        Returns the values of one variable of a field data set at one saved time, as getFieldValues returns a job's: one value per element of the variable's kind, in element index order, or, with subdomain, only that compartment's or membrane's elements. A value is missing (null in JSON, a cleared validity bit in Arrow) outside the variable's domain and where no value was stored. As an Arrow IPC stream (one float64 column 'value'; the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex, vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). The variable may be a function stored with the field data, evaluated as getFieldValues evaluates a stored function; there is no query form with the caller's own functions here. Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The ETag is the valuesVersion, which also depends on the subdomain and the representation; send it back in If-None-Match to get 304 while the values have not changed.
 
         :param field_data_id: The field data set. (required)
         :type field_data_id: str
@@ -640,6 +645,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -753,7 +759,7 @@ class SimulationDataApi:
     ) -> DatasetInfo:
         """Get the metadata of one field data set
 
-        Returns the metadata of a field data set, as getDatasetInfo returns a job's: its saved times, its variables and its mesh. simulationId and dataSimulationId are the field data id, jobIndex is 0, resultsFinal is true, and no functions are listed. Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The response's ETag is its resultsVersion; send it back in If-None-Match to get 304 while the field data has not changed.
+        Returns the metadata of a field data set, as getDatasetInfo returns a job's: its saved times, its variables and its mesh. simulationId and dataSimulationId are the field data id, jobIndex is 0, resultsFinal is true. The functions stored with the field data are listed (field data copied from a simulation's results has that simulation's; field data made from an image has none). Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The response's ETag is its resultsVersion; send it back in If-None-Match to get 304 while the field data has not changed.
 
         :param field_data_id: The field data set. (required)
         :type field_data_id: str
@@ -798,6 +804,7 @@ class SimulationDataApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -833,7 +840,7 @@ class SimulationDataApi:
     ) -> ApiResponse[DatasetInfo]:
         """Get the metadata of one field data set
 
-        Returns the metadata of a field data set, as getDatasetInfo returns a job's: its saved times, its variables and its mesh. simulationId and dataSimulationId are the field data id, jobIndex is 0, resultsFinal is true, and no functions are listed. Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The response's ETag is its resultsVersion; send it back in If-None-Match to get 304 while the field data has not changed.
+        Returns the metadata of a field data set, as getDatasetInfo returns a job's: its saved times, its variables and its mesh. simulationId and dataSimulationId are the field data id, jobIndex is 0, resultsFinal is true. The functions stored with the field data are listed (field data copied from a simulation's results has that simulation's; field data made from an image has none). Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The response's ETag is its resultsVersion; send it back in If-None-Match to get 304 while the field data has not changed.
 
         :param field_data_id: The field data set. (required)
         :type field_data_id: str
@@ -878,6 +885,7 @@ class SimulationDataApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -913,7 +921,7 @@ class SimulationDataApi:
     ) -> RESTResponseType:
         """Get the metadata of one field data set
 
-        Returns the metadata of a field data set, as getDatasetInfo returns a job's: its saved times, its variables and its mesh. simulationId and dataSimulationId are the field data id, jobIndex is 0, resultsFinal is true, and no functions are listed. Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The response's ETag is its resultsVersion; send it back in If-None-Match to get 304 while the field data has not changed.
+        Returns the metadata of a field data set, as getDatasetInfo returns a job's: its saved times, its variables and its mesh. simulationId and dataSimulationId are the field data id, jobIndex is 0, resultsFinal is true. The functions stored with the field data are listed (field data copied from a simulation's results has that simulation's; field data made from an image has none). Readable by the field data's owner and administrators only; anyone else, anonymous callers included, gets 404 (not-found), as for field data that does not exist. The response's ETag is its resultsVersion; send it back in If-None-Match to get 304 while the field data has not changed.
 
         :param field_data_id: The field data set. (required)
         :type field_data_id: str
@@ -958,6 +966,7 @@ class SimulationDataApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -1104,6 +1113,7 @@ class SimulationDataApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -1188,6 +1198,7 @@ class SimulationDataApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -1272,6 +1283,7 @@ class SimulationDataApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -1427,6 +1439,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -1517,6 +1530,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -1607,6 +1621,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -1764,6 +1779,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -1850,6 +1866,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -1936,6 +1953,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -2100,6 +2118,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -2198,6 +2217,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -2296,6 +2316,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -2465,6 +2486,7 @@ class SimulationDataApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -2553,6 +2575,7 @@ class SimulationDataApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -2641,6 +2664,7 @@ class SimulationDataApi:
             '403': "Problem",
             '404': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -2803,6 +2827,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -2897,6 +2922,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -2991,6 +3017,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -3155,6 +3182,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -3245,6 +3273,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -3335,6 +3364,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -3498,6 +3528,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -3592,6 +3623,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -3686,6 +3718,7 @@ class SimulationDataApi:
             '406': "Problem",
             '413': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -3849,6 +3882,7 @@ class SimulationDataApi:
             '413': "Problem",
             '415': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -3936,6 +3970,7 @@ class SimulationDataApi:
             '413': "Problem",
             '415': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             
@@ -4023,6 +4058,7 @@ class SimulationDataApi:
             '413': "Problem",
             '415': "Problem",
             '426': "Problem",
+            '429': "Problem",
             '500': "Problem",
             '503': "Problem"
             

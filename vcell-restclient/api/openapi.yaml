@@ -342,12 +342,44 @@ paths:
                   $ref: '#/components/schemas/BioModelSummary'
                 type: array
           description: OK
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       summary: Return BioModel summaries.
       tags:
       - Bio Model Resource
@@ -378,12 +410,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Not Allowed
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       summary: Delete the BioModel from VCell's database.
       tags:
       - Bio Model Resource
@@ -417,12 +481,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Not found
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       summary: Get BioModel.
       tags:
       - Bio Model Resource
@@ -451,12 +547,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Not Allowed
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       summary: "All of the text based information about a BioModel (summary, version,\
         \ publication status, etc...), but not the actual BioModel itself."
       tags:
@@ -492,12 +620,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Not found
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       summary: Get the BioModel in VCML format.
       tags:
       - Bio Model Resource
@@ -1094,12 +1254,44 @@ paths:
                   $ref: '#/components/schemas/GeometrySummary'
                 type: array
           description: OK
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       tags:
       - Geometry Resource
       x-accepts: application/json
@@ -1135,12 +1327,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Not found
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       tags:
       - Geometry Resource
       x-accepts: application/json
@@ -1177,12 +1401,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Not found
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       tags:
       - Geometry Resource
       x-accepts: application/json
@@ -1216,12 +1472,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Not found
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       tags:
       - Geometry Resource
       x-accepts: application/json
@@ -1241,6 +1529,38 @@ paths:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Not Allowed
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       summary: Get hello world message.
       tags:
       - Hello World
@@ -1284,12 +1604,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Unprocessable content submitted
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       tags:
       - VC Image Resource
       x-content-type: application/json
@@ -1317,12 +1669,44 @@ paths:
                   $ref: '#/components/schemas/VCImageSummary'
                 type: array
           description: OK
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       tags:
       - VC Image Resource
       x-accepts: application/json
@@ -1358,12 +1742,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Not found
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       tags:
       - VC Image Resource
       x-accepts: application/json
@@ -1400,12 +1816,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Not found
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       tags:
       - VC Image Resource
       x-accepts: application/json
@@ -1445,12 +1893,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Unprocessable content submitted
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       tags:
       - VC Image Resource
       x-accepts: application/json
@@ -1540,12 +2020,44 @@ paths:
                   $ref: '#/components/schemas/MathModelSummary'
                 type: array
           description: OK
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       tags:
       - Math Model Resource
       x-accepts: application/json
@@ -1581,12 +2093,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Not found
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       tags:
       - Math Model Resource
       x-accepts: application/json
@@ -1623,12 +2167,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Not found
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       tags:
       - Math Model Resource
       x-accepts: application/json
@@ -1662,12 +2238,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Not found
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       tags:
       - Math Model Resource
       x-accepts: application/json
@@ -1844,12 +2452,44 @@ paths:
                   $ref: '#/components/schemas/Publication'
                 type: array
           description: OK
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       summary: Get all publications
       tags:
       - Publication Resource
@@ -2011,12 +2651,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/Publication'
           description: OK
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       summary: Get publication by ID
       tags:
       - Publication Resource
@@ -2111,6 +2783,38 @@ paths:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Unprocessable content submitted
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       summary: Retrieve finite volume input from SBML spatial model.
       tags:
       - Solver Resource
@@ -2138,6 +2842,38 @@ paths:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Unprocessable content submitted
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       summary: Retrieve finite volume input from SBML spatial model.
       tags:
       - Solver Resource
@@ -2216,12 +2952,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/AccesTokenRepresentationRecord'
           description: OK
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       summary: Method to get legacy tokens for guest users
       tags:
       - Users Resource
@@ -2314,6 +3082,38 @@ paths:
               schema:
                 $ref: '#/components/schemas/Identity'
           description: OK
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       summary: Get current user
       tags:
       - Users Resource
@@ -2375,12 +3175,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Not Authenticated
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       summary: Process the magic link and map the user
       tags:
       - Users Resource
@@ -2488,12 +3320,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/VCInfoContainerSummary'
           description: OK
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VCellHTTPError'
           description: Data Access Exception
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       summary: "Return a single bulk collection of metadata summaries (BioModels,\
         \ MathModels, Geometries, Images) visible to the requester. Anonymous requests\
         \ return public records only; an authenticated request additionally includes\
@@ -2830,12 +3694,44 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       security:
       - openId: []
       - {}
@@ -2919,12 +3815,44 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       security:
       - openId: []
       - {}
@@ -3145,12 +4073,44 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       security:
       - openId: []
       - {}
@@ -3321,12 +4281,44 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       security:
       - openId: []
       - {}
@@ -3399,12 +4391,44 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       security:
       - openId: []
       - {}
@@ -3444,12 +4468,44 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       summary: Get the server's capabilities
       tags:
       - Server
@@ -3465,11 +4521,13 @@ paths:
         \ the schema metadata carries vcell.variable, vcell.kind, vcell.domain, vcell.timeIndex,\
         \ vcell.time, vcell.meshId, vcell.subdomain, vcell.valuesVersion and vcell.rowCount,\
         \ which a reader must check) or as JSON, up to the JSON limit of values (413\
-        \ above it). Field data has no functions. Readable by the field data's owner\
-        \ and administrators only; anyone else, anonymous callers included, gets 404\
-        \ (not-found), as for field data that does not exist. The ETag is the valuesVersion,\
-        \ which also depends on the subdomain and the representation; send it back\
-        \ in If-None-Match to get 304 while the values have not changed."
+        \ above it). The variable may be a function stored with the field data, evaluated\
+        \ as getFieldValues evaluates a stored function; there is no query form with\
+        \ the caller's own functions here. Readable by the field data's owner and\
+        \ administrators only; anyone else, anonymous callers included, gets 404 (not-found),\
+        \ as for field data that does not exist. The ETag is the valuesVersion, which\
+        \ also depends on the subdomain and the representation; send it back in If-None-Match\
+        \ to get 304 while the values have not changed."
       operationId: getFieldDataFieldValues
       parameters:
       - description: The field data set.
@@ -3571,9 +4629,10 @@ paths:
             \ timeIndex is not a whole number, subdomain is empty, or a parameter\
             \ is sent more than once (code invalid-value); timeIndex is not an index\
             \ into the field data's times (code out-of-range); the field data has\
-            \ no such variable, or no such subdomain (code unknown-name); the subdomain\
-            \ is a membrane for a volume variable or a compartment for a membrane\
-            \ variable (code wrong-domain)."
+            \ no such variable or stored function, or no such subdomain (code unknown-name);\
+            \ the subdomain is a membrane for a volume variable or a compartment for\
+            \ a membrane variable (code wrong-domain); a post-processing or contour\
+            \ variable (code unsupported-variable)."
         "401":
           content:
             application/problem+json:
@@ -3622,13 +4681,31 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem internal-error: unexpected server error, such as stored\
-            \ values that cannot be read."
+            \ values that cannot be read or a stored function that cannot be evaluated."
         "503":
           content:
             application/problem+json:
@@ -3636,7 +4713,8 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem service-unavailable: simulation storage did not answer\
             \ in time or is busy, or the server is reading too much data now. Retry\
-            \ after the Retry-After header's seconds."
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -3655,11 +4733,13 @@ paths:
     get:
       description: "Returns the metadata of a field data set, as getDatasetInfo returns\
         \ a job's: its saved times, its variables and its mesh. simulationId and dataSimulationId\
-        \ are the field data id, jobIndex is 0, resultsFinal is true, and no functions\
-        \ are listed. Readable by the field data's owner and administrators only;\
-        \ anyone else, anonymous callers included, gets 404 (not-found), as for field\
-        \ data that does not exist. The response's ETag is its resultsVersion; send\
-        \ it back in If-None-Match to get 304 while the field data has not changed."
+        \ are the field data id, jobIndex is 0, resultsFinal is true. The functions\
+        \ stored with the field data are listed (field data copied from a simulation's\
+        \ results has that simulation's; field data made from an image has none).\
+        \ Readable by the field data's owner and administrators only; anyone else,\
+        \ anonymous callers included, gets 404 (not-found), as for field data that\
+        \ does not exist. The response's ETag is its resultsVersion; send it back\
+        \ in If-None-Match to get 304 while the field data has not changed."
       operationId: getFieldDataInfo
       parameters:
       - description: The field data set.
@@ -3761,6 +4841,24 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
@@ -3773,7 +4871,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem service-unavailable: simulation storage did not answer\
-            \ in time, or is busy. Retry after the Retry-After header's seconds."
+            \ in time, or is busy. Retry after the Retry-After header's seconds. Also\
+            \ when this server's capacity for anonymous callers is full (sign in,\
+            \ or retry after Retry-After seconds)."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -3904,6 +5004,24 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
@@ -3916,7 +5034,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem service-unavailable: simulation storage did not answer\
-            \ in time, or is busy. Retry after the Retry-After header's seconds."
+            \ in time, or is busy. Retry after the Retry-After header's seconds. Also\
+            \ when this server's capacity for anonymous callers is full (sign in,\
+            \ or retry after Retry-After seconds)."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -4079,6 +5199,24 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
@@ -4092,7 +5230,8 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem service-unavailable: simulation storage did not answer\
             \ in time or is busy, or the server is reading too much data now. Retry\
-            \ after the Retry-After header's seconds."
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -4242,6 +5381,24 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
@@ -4255,7 +5412,8 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem service-unavailable: simulation storage did not answer\
             \ in time or is busy, or the server is reading too much data now. Retry\
-            \ after the Retry-After header's seconds."
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -4458,6 +5616,24 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
@@ -4472,7 +5648,8 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem service-unavailable: simulation storage did not answer\
             \ in time or is busy, or the server is reading too much data now. Retry\
-            \ after the Retry-After header's seconds."
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -4632,6 +5809,24 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
@@ -4646,7 +5841,8 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem service-unavailable: simulation storage did not answer\
             \ in time or is busy, or the server is reading too much data now. Retry\
-            \ after the Retry-After header's seconds."
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -4790,6 +5986,24 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
@@ -4802,7 +6016,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem service-unavailable: simulation storage did not answer\
-            \ in time, or is busy. Retry after the Retry-After header's seconds."
+            \ in time, or is busy. Retry after the Retry-After header's seconds. Also\
+            \ when this server's capacity for anonymous callers is full (sign in,\
+            \ or retry after Retry-After seconds)."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -4947,6 +6163,24 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
@@ -4959,7 +6193,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem service-unavailable: simulation storage did not answer\
-            \ in time, or is busy. Retry after the Retry-After header's seconds."
+            \ in time, or is busy. Retry after the Retry-After header's seconds. Also\
+            \ when this server's capacity for anonymous callers is full (sign in,\
+            \ or retry after Retry-After seconds)."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -5135,6 +6371,24 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
@@ -5148,7 +6402,8 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem service-unavailable: simulation storage did not answer\
             \ in time or is busy, or the server is reading too much data now. Retry\
-            \ after the Retry-After header's seconds."
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -5307,6 +6562,24 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
@@ -5320,7 +6593,8 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem service-unavailable: simulation storage did not answer\
             \ in time or is busy, or the server is reading too much data now. Retry\
-            \ after the Retry-After header's seconds."
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -5506,6 +6780,24 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
@@ -5520,7 +6812,8 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem service-unavailable: simulation storage did not answer\
             \ in time or is busy, or the server is reading too much data now. Retry\
-            \ after the Retry-After header's seconds."
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -5717,12 +7010,44 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       security:
       - openId: []
       - {}
@@ -6066,12 +7391,44 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       security:
       - openId: []
       - {}
@@ -6305,12 +7662,44 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       security:
       - openId: []
       - {}
@@ -6531,12 +7920,44 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       security:
       - openId: []
       - {}
@@ -6706,12 +8127,44 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       security:
       - openId: []
       - {}
@@ -6785,12 +8238,44 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       security:
       - openId: []
       - {}
@@ -6955,12 +8440,44 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       security:
       - openId: []
       - {}
@@ -7145,12 +8662,44 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: "Problem client-too-old: a VCell desktop below this site's\
             \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
         "500":
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: this server's capacity for anonymous\
+            \ callers is full. Retry after Retry-After seconds, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
       security:
       - openId: []
       - {}
@@ -11055,7 +12604,8 @@ components:
         \ (404), simulation-running (409), too-many-jobs (409), wrong-site (409),\
         \ document-published (409), curation-transition (409), cursor-expired (410),\
         \ precondition-failed (412), request-too-large (413), too-large (413), client-too-old\
-        \ (426), internal-error (500), service-unavailable (503)."
+        \ (426), too-many-requests (429), internal-error (500), service-unavailable\
+        \ (503)."
       properties:
         type:
           description: "The machine-readable problem type: a relative URI /api/problems/<slug>,\
@@ -11091,6 +12641,13 @@ components:
           description: "For cursor-expired (410) only: a cursor at the head of the\
             \ event log. Re-read the resources you follow, then poll again with this\
             \ cursor as 'after'."
+          type: string
+        reason:
+          description: "For too-many-requests (429) only: which of the caller's anonymous\
+            \ limits was reached: 'rate' (the short-term rate), 'hourly' (the hourly\
+            \ allowance) or 'concurrency' (too many requests in progress at once).\
+            \ Wait Retry-After seconds and retry, or sign in."
+          example: rate
           type: string
       required:
       - status
