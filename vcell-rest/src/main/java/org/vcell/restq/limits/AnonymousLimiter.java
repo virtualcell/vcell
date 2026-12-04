@@ -51,9 +51,9 @@ final class AnonymousLimiter {
     }
 
     /** {@code Retry-After} of a refusal for the address's concurrency (design §3.5). */
-    static final int CONCURRENCY_RETRY_AFTER = 1;
+    static final int DEFAULT_CONCURRENCY_RETRY_AFTER = 1;
     /** {@code Retry-After} of a refusal for the pod's anonymous capacity (design §3.5, D20-7). */
-    static final int CAPACITY_RETRY_AFTER = 2;
+    static final int DEFAULT_CAPACITY_RETRY_AFTER = 2;
     /** How long an address is remembered after its last request (design §3.2). */
     static final long FORGET_AFTER_NANOS = TimeUnit.HOURS.toNanos(1);
     /** The default of {@code capacity-queue-max}, for the constructor without one. */
@@ -196,6 +196,8 @@ final class AnonymousLimiter {
     private final LongSupplier clockNanos;
     private final Cache<String, Client> clients;
     private final QueuedPermits pod;
+    private final int concurrencyRetryAfter;
+    private final int capacityRetryAfter;
 
     AnonymousLimiter(AnonymousLimitSettings.Numbers numbers, LongSupplier clockNanos) {
         this(numbers, DEFAULT_QUEUE_MAX, clockNanos);
@@ -203,6 +205,18 @@ final class AnonymousLimiter {
 
     /** @param queueMax {@code capacity-queue-max}: the most requests that wait for the pod's capacity at once */
     AnonymousLimiter(AnonymousLimitSettings.Numbers numbers, int queueMax, LongSupplier clockNanos) {
+        this(numbers, queueMax, DEFAULT_CONCURRENCY_RETRY_AFTER, DEFAULT_CAPACITY_RETRY_AFTER, clockNanos);
+    }
+
+    /**
+     * @param concurrencyRetryAfter {@code concurrency-retry-after}: the {@code Retry-After} of a per-address concurrency
+     *                              refusal
+     * @param capacityRetryAfter    {@code capacity-retry-after}: the {@code Retry-After} of a capacity refusal
+     */
+    AnonymousLimiter(AnonymousLimitSettings.Numbers numbers, int queueMax, int concurrencyRetryAfter, int capacityRetryAfter,
+                     LongSupplier clockNanos) {
+        this.concurrencyRetryAfter = concurrencyRetryAfter;
+        this.capacityRetryAfter = capacityRetryAfter;
         this.numbers = numbers;
         this.clockNanos = clockNanos;
         this.pod = new QueuedPermits(numbers.concurrent(), queueMax);
@@ -236,7 +250,7 @@ final class AnonymousLimiter {
         Client client = client(key);
         synchronized (client) {
             if (client.inProgress >= numbers.concurrentPerClient()) {
-                return new Admission(Reason.CONCURRENCY, CONCURRENCY_RETRY_AFTER);
+                return new Admission(Reason.CONCURRENCY, concurrencyRetryAfter);
             }
             long now = clockNanos.getAsLong();
             TokenBuckets.Refused refused = client.buckets.check(tokens, now);
@@ -246,7 +260,7 @@ final class AnonymousLimiter {
             }
             QueuedPermits.Ticket ticket = pod.acquire(mayWait);
             if (ticket.state() == QueuedPermits.State.REFUSED) {
-                return new Admission(Reason.CAPACITY, CAPACITY_RETRY_AFTER);
+                return new Admission(Reason.CAPACITY, capacityRetryAfter);
             }
             client.buckets.take(tokens, now);   // checked above, under the same lock: cannot be refused
             client.inProgress++;

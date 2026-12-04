@@ -63,6 +63,8 @@ final class LimitsTestSupport {
     static final int CAPACITY_WAIT_SECONDS = 4;
     /** The queue of {@link Queue} and {@link ObserveQueue}. */
     static final int QUEUE_MAX = 2;
+    /** {@code capacity-retry-after} in {@link Queue}: 3, not the default 2. */
+    static final String CAPACITY_RETRY_AFTER = "3";
 
     /**
      * {@code enforce} with a wait for the pod's capacity (amended 2026-12-04): {@value #CAPACITY_WAIT_SECONDS} s, at most
@@ -73,6 +75,12 @@ final class LimitsTestSupport {
         public Map<String, String> getConfigOverrides() {
             Map<String, String> m = new java.util.HashMap<>(numbers("enforce", CAPACITY_WAIT_SECONDS + "s", QUEUE_MAX));
             m.put("quarkus.vertx.event-loops-pool-size", "1");
+            // settings a site tunes in rest.env, overridden at runtime here; their code defaults are the control
+            // (AnonymousLimitSettingsDefaultsTest)
+            m.put(AnonymousLimitSettings.CAPACITY_RETRY_AFTER, CAPACITY_RETRY_AFTER);
+            m.put("vcell.api.data.anonymous-queue-wait", "3s");
+            m.put("vcell.api.data.anonymous-queue-max", "7");
+            m.put("vcell.api.data.anonymous-retry-after", "4");
             return m;
         }
     }

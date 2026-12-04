@@ -51,7 +51,7 @@ public class AnonymousLimiterTest {
         AnonymousLimiter.Admission b = admitted(l, "a");
         AnonymousLimiter.Admission refused = l.admit("a", 1);
         assertEquals(AnonymousLimiter.Reason.CONCURRENCY, refused.refused());
-        assertEquals(AnonymousLimiter.CONCURRENCY_RETRY_AFTER, refused.retryAfterSeconds());
+        assertEquals(AnonymousLimiter.DEFAULT_CONCURRENCY_RETRY_AFTER, refused.retryAfterSeconds());
         admitted(l, "b");   // another address is not affected
         a.release();
         a.release();        // idempotent: gives back one slot, not two

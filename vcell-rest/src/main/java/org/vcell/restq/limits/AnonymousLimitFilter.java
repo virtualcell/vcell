@@ -134,7 +134,7 @@ public class AnonymousLimitFilter {
                 peer());
         String rawPath = rawPath();
         routingContext.put(ANONYMOUS_CLIENT_KEY, address.ip());
-        int tokens = RouteWeights.weight(request.getMethod(), RequestLogFilter.routeTemplate(resource));
+        int tokens = settings.routeWeights().weightOf(request.getMethod(), RequestLogFilter.routeTemplate(resource));
         AnonymousLimiter.Admission admission = limits.admit(address, tokens, area,
                 request.getHeaderString("User-Agent"), rawPath);
         if (admission.admitted()) {
@@ -149,7 +149,7 @@ public class AnonymousLimitFilter {
             }
             releaseWhenEnded(admission, true);
             // built now, on the request's thread, where the request's context is active
-            Response busy = problemResponses.capacityFull(CAPACITY_DETAIL, AnonymousLimiter.CAPACITY_RETRY_AFTER);
+            Response busy = problemResponses.capacityFull(CAPACITY_DETAIL, settings.capacityRetryAfter());
             Map<String, Object> data = routingContext.data();
             return Uni.createFrom().completionStage(admission.whenGranted())
                     .map(granted -> {

@@ -47,10 +47,65 @@ public final class RetryAfterHttpClient extends HttpClient {
     static final int MAX_ATTEMPTS_503 = 3;
     /** The most a {@code 503}'s retries wait in all. */
     public static final Duration MAX_TOTAL_WAIT = Duration.ofSeconds(20);
-    /** {@link #MAX_TOTAL_WAIT}, or a test's own. */
-    static volatile Duration totalWaitCap = MAX_TOTAL_WAIT;
     /** Each {@code 503} wait is its {@code Retry-After} times a factor drawn from 1 &plusmn; this. */
     static final double JITTER = 0.2;
+
+    /*
+     * The client's numbers are Java system properties read on every send, with the constants above as defaults
+     * (docs/api-v2-anonymous-limits-design.md section 4.5, amended 2026-12-04). They live in the installed desktop, so
+     * vcell-fluxcd cannot tune them; an install can, with -D in its vmoptions. A value that does not parse, or is out
+     * of range, is the default.
+     */
+    /** The longest {@code Retry-After} waited for, in seconds ({@link #MAX_WAIT}). */
+    public static final String MAX_WAIT_PROPERTY = "vcell.api.retry.max-wait-seconds";
+    /** Attempts in all for a {@code 503} with {@code Retry-After} ({@link #MAX_ATTEMPTS_503}); 1 retries none. */
+    public static final String ATTEMPTS_503_PROPERTY = "vcell.api.retry.503-attempts";
+    /** The most a {@code 503}'s retries wait in all, in seconds ({@link #MAX_TOTAL_WAIT}). */
+    public static final String MAX_TOTAL_WAIT_PROPERTY = "vcell.api.retry.max-total-wait-seconds";
+    /** The {@code 503} jitter, a fraction from 0 to 0.5 ({@link #JITTER}). */
+    public static final String JITTER_PROPERTY = "vcell.api.retry.jitter";
+
+    static Duration maxWait() {
+        return Duration.ofSeconds(longProperty(MAX_WAIT_PROPERTY, MAX_WAIT.toSeconds(), 0, 60));
+    }
+
+    static int attempts503() {
+        return (int) longProperty(ATTEMPTS_503_PROPERTY, MAX_ATTEMPTS_503, 1, 10);
+    }
+
+    static Duration maxTotalWait() {
+        return Duration.ofSeconds(longProperty(MAX_TOTAL_WAIT_PROPERTY, MAX_TOTAL_WAIT.toSeconds(), 0, 120));
+    }
+
+    static double jitter() {
+        String v = System.getProperty(JITTER_PROPERTY);
+        if (v != null) {
+            try {
+                double d = Double.parseDouble(v.trim());
+                if (d >= 0 && d <= 0.5) {
+                    return d;
+                }
+            } catch (NumberFormatException ignored) {
+                // the default
+            }
+        }
+        return JITTER;
+    }
+
+    private static long longProperty(String name, long dflt, long min, long max) {
+        String v = System.getProperty(name);
+        if (v != null) {
+            try {
+                long n = Long.parseLong(v.trim());
+                if (n >= min && n <= max) {
+                    return n;
+                }
+            } catch (NumberFormatException ignored) {
+                // the default
+            }
+        }
+        return dflt;
+    }
 
     private final HttpClient delegate;
 
@@ -66,17 +121,17 @@ public final class RetryAfterHttpClient extends HttpClient {
         long waitedMillis = 0;
         while (true) {
             int status = response.statusCode();
-            int allowed = status == 429 ? MAX_ATTEMPTS_429 : status == 503 ? MAX_ATTEMPTS_503 : 1;
+            int allowed = status == 429 ? MAX_ATTEMPTS_429 : status == 503 ? attempts503() : 1;
             if (attempts >= allowed) {
                 return response;
             }
             // a 503 is retried only when the server says it is transient: with a Retry-After
             Duration asked = status == 503 ? retryAfterHeader(response) : retryAfter(response);
-            if (asked == null || asked.compareTo(MAX_WAIT) > 0 || !replayable(request) || java.awt.EventQueue.isDispatchThread()) {
+            if (asked == null || asked.compareTo(maxWait()) > 0 || !replayable(request) || java.awt.EventQueue.isDispatchThread()) {
                 return response;
             }
             long wait = status == 503 ? jittered(asked.toMillis()) : asked.toMillis();
-            if (status == 503 && waitedMillis + wait > totalWaitCap.toMillis()) {
+            if (status == 503 && waitedMillis + wait > maxTotalWait().toMillis()) {
                 return response;
             }
             if (response.body() instanceof InputStream in) {
@@ -91,7 +146,8 @@ public final class RetryAfterHttpClient extends HttpClient {
 
     /** {@code millis} ± {@link #JITTER}, so a classroom told the same {@code Retry-After} does not come back at once. */
     static long jittered(long millis) {
-        double factor = 1 - JITTER + 2 * JITTER * jitterSource.getAsDouble();
+        double j = jitter();
+        double factor = 1 - j + 2 * j * jitterSource.getAsDouble();
         return Math.max(0, Math.round(millis * factor));
     }
 
@@ -109,7 +165,7 @@ public final class RetryAfterHttpClient extends HttpClient {
             return false;
         }
         Duration asked = retryAfterHeader(headers.firstValue("Retry-After"));
-        return asked != null && asked.compareTo(MAX_WAIT) <= 0;
+        return asked != null && asked.compareTo(maxWait()) <= 0;
     }
 
     /**

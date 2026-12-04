@@ -100,7 +100,8 @@ public class AnonymousLimits {
 
     private synchronized void init() {
         if (limiter == null) {
-            limiter = new AnonymousLimiter(settings.numbers(), settings.capacityQueueMax(), System::nanoTime);
+            limiter = new AnonymousLimiter(settings.numbers(), settings.capacityQueueMax(), settings.concurrencyRetryAfter(),
+                    settings.capacityRetryAfter(), System::nanoTime);
             refusalLog = new RefusalLog(settings.mode(), System::currentTimeMillis);
         }
     }

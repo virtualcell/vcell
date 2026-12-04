@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.vcell.restq.limits.LimitsTestSupport.BURST;
+import static org.vcell.restq.limits.LimitsTestSupport.CAPACITY_RETRY_AFTER;
 import static org.vcell.restq.limits.LimitsTestSupport.CAPACITY_WAIT_SECONDS;
 import static org.vcell.restq.limits.LimitsTestSupport.HOLD;
 import static org.vcell.restq.limits.LimitsTestSupport.MATCHES_THE_SPEC;
@@ -170,7 +171,7 @@ public class AnonymousLimitQueueTest {
         String late = newAddress();
         long start = System.nanoTime();
         from(late).filter(MATCHES_THE_SPEC).get(V2).then().statusCode(503).contentType(Problem.MEDIA_TYPE)
-                .header("Retry-After", "2")
+                .header("Retry-After", CAPACITY_RETRY_AFTER)
                 .body("type", equalTo(ProblemType.SERVICE_UNAVAILABLE.type()))
                 .body("detail", equalTo(AnonymousLimitFilter.CAPACITY_DETAIL));
         assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) < 1000, "at once");
@@ -193,7 +194,7 @@ public class AnonymousLimitQueueTest {
         long start = System.nanoTime();
         Response r = from(a).filter(MATCHES_THE_SPEC).get(V2);
         long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
-        r.then().statusCode(503).contentType(Problem.MEDIA_TYPE).header("Retry-After", "2")
+        r.then().statusCode(503).contentType(Problem.MEDIA_TYPE).header("Retry-After", CAPACITY_RETRY_AFTER)
                 .body("detail", equalTo(AnonymousLimitFilter.CAPACITY_DETAIL));
         assertTrue(millis >= CAPACITY_WAIT_SECONDS * 1000L - 200, "refused only after its wait: " + millis + " ms");
         assertEquals(refused + 1, limited(metrics, "capacity", "enforce"), "counted once, when the wait ended");
@@ -239,6 +240,31 @@ public class AnonymousLimitQueueTest {
         from(a).get(V2).then().statusCode(200);
     }
 
+    @Inject
+    AnonymousLimitSettings settings;
+
+    @Inject
+    org.vcell.restq.v2.data.AnonymousDataSharesCheck dataShares;
+
+    /**
+     * Every limit is a runtime setting a site tunes in vcell-fluxcd (amended 2026-12-04): this profile overrides the
+     * capacity, its wait and queue, its {@code Retry-After} and the data share's queue and {@code Retry-After}, and the
+     * pod reads them (the other tests here show the behaviour follows: a 4 s wait, a queue of 2, {@code Retry-After: 3}).
+     * The control, the code defaults without the overrides: {@code AnonymousLimitSettingsDefaultsTest}.
+     */
+    @Test
+    public void theOverriddenSettingsAreTheOnesThePodRuns() {
+        assertEquals(POD, settings.numbers().concurrent());
+        assertEquals(java.time.Duration.ofSeconds(CAPACITY_WAIT_SECONDS), settings.capacityWait());
+        assertEquals(QUEUE_MAX, settings.capacityQueueMax());
+        assertEquals(Integer.parseInt(CAPACITY_RETRY_AFTER), settings.capacityRetryAfter());
+        String data = dataShares.describe();
+        assertTrue(data.contains("vcell.api.data.anonymous-queue-wait=3000ms"), data);
+        assertTrue(data.contains("vcell.api.data.anonymous-queue-max=7"), data);
+        assertTrue(data.contains("vcell.api.data.anonymous-retry-after=4s"), data);
+        assertTrue(settings.describe().contains("vcell.api.anonymous.capacity-retry-after=3s"), settings.describe());
+    }
+
     /** The generated Java client as the desktop builds it ({@code RetryAfterHttpClient}), from {@code address}. */
     private org.vcell.restclient.api.ServerApi generatedClient(String address) {
         org.vcell.restclient.ApiClient apiClient = org.vcell.restq.TestEndpointUtils.createUnAuthenticatedAPIClient(testPort);
@@ -252,7 +278,7 @@ public class AnonymousLimitQueueTest {
 
     @Test
     public void theGeneratedClientRetriesA503WithRetryAfterAndSucceeds() throws Exception {
-        // the desktop's side (amended 2026-12-04): the queue is full, so the server answers 503 with Retry-After: 2 at
+        // the desktop's side (amended 2026-12-04): the queue is full, so the server answers 503 with Retry-After: 3 (this profile's capacity-retry-after) at
         // once; the client waits it and asks again, and by then a slot has freed
         List<CompletableFuture<Integer>> held = fillThePod();
         List<CompletableFuture<Response>> waiting = new ArrayList<>();
@@ -274,7 +300,7 @@ public class AnonymousLimitQueueTest {
         org.junit.jupiter.api.Assertions.assertNotNull(generatedClient(newAddress()).getCapabilities());
         long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
         releaser.get(20, TimeUnit.SECONDS);
-        assertTrue(millis >= 1500, "waited Retry-After (2 s, less at most 20%) before the retry: " + millis + " ms");
+        assertTrue(millis >= 2300, "waited Retry-After (3 s, less at most 20%) before the retry: " + millis + " ms");
         assertEquals(refused + 1, limited(metrics, "capacity", "enforce"), "one 503, then the retry was served");
         for (CompletableFuture<Integer> f : held) {
             assertEquals(200, f.get(20, TimeUnit.SECONDS));

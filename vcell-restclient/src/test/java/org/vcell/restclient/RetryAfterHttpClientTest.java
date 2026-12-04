@@ -141,7 +141,10 @@ public class RetryAfterHttpClientTest {
     @AfterEach
     public void restoreJitterAndCap() {
         RetryAfterHttpClient.jitterSource = () -> java.util.concurrent.ThreadLocalRandom.current().nextDouble();
-        RetryAfterHttpClient.totalWaitCap = RetryAfterHttpClient.MAX_TOTAL_WAIT;
+        for (String p : new String[]{RetryAfterHttpClient.MAX_WAIT_PROPERTY, RetryAfterHttpClient.ATTEMPTS_503_PROPERTY,
+                RetryAfterHttpClient.MAX_TOTAL_WAIT_PROPERTY, RetryAfterHttpClient.JITTER_PROPERTY}) {
+            System.clearProperty(p);
+        }
     }
 
     @Test
@@ -232,10 +235,10 @@ public class RetryAfterHttpClientTest {
     @Test
     public void the503RetriesStopAtTheTotalWait() throws Exception {
         RetryAfterHttpClient.jitterSource = () -> 0.5;          // exactly Retry-After
-        RetryAfterHttpClient.totalWaitCap = java.time.Duration.ofMillis(1500);
+        System.setProperty(RetryAfterHttpClient.MAX_TOTAL_WAIT_PROPERTY, "1");
         answers.add(new Object[]{503, "1"});
         assertEquals(503, send());
-        assertEquals(2, requests.get(), "1 s waited; a second 1 s would pass the 1.5 s total: given up");
+        assertEquals(2, requests.get(), "1 s waited; a second 1 s would pass the 1 s total: given up");
     }
 
     @Test
@@ -257,5 +260,31 @@ public class RetryAfterHttpClientTest {
         assertFalse(RetryAfterHttpClient.isRetriedServiceUnavailable(503, none));
         assertFalse(RetryAfterHttpClient.isRetriedServiceUnavailable(503, null));
         assertFalse(RetryAfterHttpClient.isRetriedServiceUnavailable(500, transient503));
+    }
+
+    /** The client's numbers are system properties an install can set (they cannot come from vcell-fluxcd). */
+    @Test
+    public void theRetryNumbersAreSystemProperties() throws Exception {
+        System.setProperty(RetryAfterHttpClient.ATTEMPTS_503_PROPERTY, "1");
+        answers.add(new Object[]{503, "0"});
+        answers.add(new Object[]{200, null});
+        assertEquals(503, send());
+        assertEquals(1, requests.get(), "503-attempts=1: no retry");
+        System.setProperty(RetryAfterHttpClient.ATTEMPTS_503_PROPERTY, "2");
+        System.setProperty(RetryAfterHttpClient.MAX_WAIT_PROPERTY, "0");
+        answers.clear();
+        requests.set(0);
+        answers.add(new Object[]{503, "1"});
+        answers.add(new Object[]{200, null});
+        assertEquals(503, send());
+        assertEquals(1, requests.get(), "max-wait-seconds=0: a Retry-After of 1 s is too long");
+        System.setProperty(RetryAfterHttpClient.JITTER_PROPERTY, "0");
+        RetryAfterHttpClient.jitterSource = () -> 0.0;
+        assertEquals(1000, RetryAfterHttpClient.jittered(1000), "jitter=0");
+        // the control: a value out of range is the default
+        System.setProperty(RetryAfterHttpClient.ATTEMPTS_503_PROPERTY, "zero");
+        System.setProperty(RetryAfterHttpClient.JITTER_PROPERTY, "0.9");
+        assertEquals(3, RetryAfterHttpClient.attempts503());
+        assertEquals(800, RetryAfterHttpClient.jittered(1000));
     }
 }
