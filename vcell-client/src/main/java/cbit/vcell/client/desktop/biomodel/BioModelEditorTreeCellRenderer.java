@@ -201,6 +201,9 @@ public class BioModelEditorTreeCellRenderer extends DocumentEditorTreeCellRender
 	    		case REACTION_DIAGRAM_NODE:
 	    			icon = VCellIcons.diagramIcon;
 	    			break;
+	    		case NEW_APPLICATION_NODE:
+	    			icon = VCellIcons.addIcon;
+	    			break;
 	    		case BIOMODEL_PARAMETERS_NODE: // the navigator's "Parameters, Functions, and Units" row
 	    		case PARAMETERS_FUNCTIONS_NODE:
 	    			icon = VCellIcons.parametersIcon;
