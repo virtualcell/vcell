@@ -14,6 +14,111 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.7.12] - 2026-12-04
+
+**Highlights.** On the desktop, field data viewing (the field data window) and the field data underlay of ROI painting
+now read over `/api/v2/data/field-data/...` instead of through the RPC message services (#2439); field data
+`OutputContext` functions not stored with the data, and particle reads, stay on RPC, which is their only path. Operators
+should note three server changes. The vcell-rest readiness check no longer borrows a connection from the request pool:
+it keeps one database connection of its own, so each pod holds one more database session, and the probe stays UP while
+the pod's request pool is exhausted, by design (#2443); a new setting, `vcell.health.database-connect-timeout-seconds`
+(default 10), bounds that connection's driver timeouts. The default of the per-address anonymous concurrency limit rises
+from 4 to 16, and `GET /api/v2/announcement` is charged 0 tokens by the anonymous limiter (#2447). A desktop that is not
+signed in now polls the announcement every 60 s instead of every 3 s, and a desktop that signs in polls events at 3 s at
+once (#2447). Solver input, the sbatch time limit and generated names no longer depend on the JVM's default locale (#2438).
+
+### Added
+- Desktop, field data over `/api/v2` (#2439): `SimulationDataClient` gains the five calls of the field data endpoints
+  added in #2434 (`getFieldDataInfo`, `getFieldDataMesh`, `getFieldDataMeshVolumeElements`,
+  `getFieldDataMeshMembraneElements`, `getFieldDataFieldValues`), and `SimulationDataV2Facade` keys its datasets by kind
+  (simulation or field data), so a simulation and a field data set of the same number never share a cache entry. For an
+  `ExternalDataIdentifier` (exact class) the facade reads `GET .../field-data/{id}/info` (variable, function, time and
+  particle-existence lists, VTU times), the mesh (`meshes/0`, `volume-elements`, `membrane-elements` with all columns) and
+  the values of a stored variable or stored (copied) function (`field-values`). The caches and the `If-None-Match`
+  revalidation are those of simulation data.
+- vcell-rest, setting `vcell.health.database-connect-timeout-seconds` (#2443), default 10: the driver timeouts of the
+  readiness check's own connection (PostgreSQL `connectTimeout`, `loginTimeout`, `socketTimeout`; Oracle
+  `oracle.net.CONNECT_TIMEOUT` and `oracle.jdbc.ReadTimeout`; and the connection's network timeout), so that a database
+  that accepts TCP and never answers releases the probe. It is separate from `vcell.health.database-timeout-seconds`
+  (default 2), the time a check waits for its answer.
+- `tools/d20-trial/` (#2446): `traffic.py` (scripted anonymous traffic, a classroom and a crawl, against dev; a cap of
+  10,000 requests per run) and `summarize.py` (the limiter's metrics and log lines before, during and after a run), with
+  a README and a list of public simulations on dev. Developer tooling.
+
+### Changed
+- Desktop, field data (#2439): the field data window and ROI painting's "field data as the underlay image" read over
+  `/api/v2` through the same facade as results (#2428); the vcell-client code of ROI painting is unchanged, as it reads
+  through the connection's data set controller. Same rules as results: no RPC fallback and no capability check, a `404`
+  is final, a `429` is reported as "The server is busy; try again shortly.". A session that is not signed in gets `404`
+  (`ObjectNotFoundException`) for field data where RPC said to sign in; both callers list field data over `/api/v1`
+  first, which needs a sign-in. Still on RPC: a field data `OutputContext` function that is not stored with the data
+  (the field data viewer's output functions), particle reads, merged datasets, old-style identifiers and any subclass of
+  `ExternalDataIdentifier`. `-Dvcell.desktop.dataV2=false` sends field data to RPC too.
+- vcell-rest, readiness (#2443): `DatabaseReadinessCheck` validates one connection of its own, opened outside the request
+  pool with the pool's driver, URL, properties and credentials (`AgroalConnectionFactory.openUnpooledConnection`), and
+  opens a new one when it is not valid; a bad one is discarded with `abort`, not `close`. Before, it took a pooled
+  connection and waited for it, up to the pool's acquisition timeout (20 s on prod), and answered DOWN at the bound, so a
+  pod whose requests held every connection went unready. Consequences: each vcell-rest pod holds one more database session;
+  the check is UP while the pod's request pool is exhausted or leaking, or holds stale connections after a database
+  failover, which show only in the data source's metrics; a database that refuses or does not answer is still DOWN within
+  `vcell.health.database-timeout-seconds`. While the previous probe is still blocked, a check answers DOWN without starting
+  another.
+- vcell-rest, `VCell-Api-Areas` header (#2443): the path is classified with matrix parameters dropped (`/api/v2;x/data` as
+  `/api/v2/data`), as RESTEasy Reactive routes it; before, a request served as `/api/v2` with a matrix parameter got no
+  header. `ApiAreaGate` changes only in a comment on its path handling.
+- vcell-rest, anonymous limiter (#2447): `GET /api/v2/announcement` (and `HEAD`) costs 0 tokens
+  (`RouteWeights.FREE_ROUTES`). It is not exempt: it is admitted through the limiter, holds a per-address and a per-pod
+  concurrency slot, can be refused for concurrency (`429`) or pod capacity (`503`), and is counted and logged; it cannot be
+  refused for `rate` or `hourly`, even when an address's balance is below zero after a size debit. It does not increment
+  `vcell_api_anonymous_tokens_total`.
+- vcell-rest, anonymous limiter (#2447): the default of `vcell.api.anonymous.concurrent-per-client` (requests in progress per
+  address) is 16, was 4, in the code default and in `application.properties`. The per-pod cap
+  `vcell.api.anonymous.concurrent` (default 10) is unchanged.
+- Desktop, signed-out heartbeat (#2447): a session that is not signed in polls the announcement every 60 s
+  (`SIGNED_OUT_POLL_SECONDS`) after a successful poll, where it polled every 3 s. Unchanged: a signed-in session's event
+  poll (3 s) and the retry after a failed poll (3 s; three failures in a row reconnect). Starting polling and the
+  not-connected path reset the interval to 3 s, so a session that signs in does not wait out a signed-out interval before
+  its first event poll.
+- Locale (#2438): `String.format` and `DecimalFormat` calls whose output is parsed back or used as a name use `Locale.ROOT`:
+  the Langevin `.lngv` site lines (`IOHelp.DF`, `IOHelp.scientificFormat`), the sbatch `--time` string
+  (`SlurmProxy.computeSlurmTimeLimit`), `MathematicsSummary.formatValue` (a decimal-comma locale threw
+  `NumberFormatException`), the date-time stamp of generated image and geometry names (`BeanUtils.generateDateTimeString`)
+  and the generated simulation-context name of `SedMLImporter`. UI labels, log and exception messages and similar display
+  text are not changed.
+
+### Changed (build and CI)
+- vcell-rest's surefire and failsafe pass `maven.multiModuleProjectDirectory` to the test JVM, and the repository gains
+  `.mvn/` (#2441), so that Quarkus's test bootstrap finds the vendored repository `lib/maven-repo` when `mvn` is run in
+  `vcell-rest` (as `ci.yml` does) and under Maven 3.10, whose local-repository records Quarkus 3.5's resolver does not
+  recognise. `.mvn/README.md` explains the directory; keep it.
+- Tests: `LocaleIndependentSolverInputTest`, `SlurmTimeLimitLocaleTest`, `MathematicsSummaryLocaleTest` (#2438);
+  `DesktopFieldDataFacadeEquivalenceTest`, and field data cases in `SimulationDataV2FacadeTest`,
+  `SimulationDataClientHttpTest` and `FieldDataDatasetResourceTest` (#2439); `DatabaseReadinessPoolExhaustedTest` and
+  path-normalization tests of the area gate (#2443); `AsynchMessageManagerV2PollTest` and limiter tests (#2447). The 429
+  retry test no longer asserts that the retry reuses the connection (#2444).
+- Docs: `docs/api-v2-field-values-mesh-design.md` and `docs/api-v2-dataset-metadata-design.md` (#2439, #2443); D20-12
+  amended in `docs/api-v2-anonymous-limits-design.md` and `docs/RELEASING.md`: the dev trial is scripted traffic plus a
+  check of prod's anonymous traffic in Loki, not a few days on dev (#2445); `docs/api-v2-anonymous-access-design.md` and
+  `docs/api-v2-anonymous-limits-design.md` for the heartbeat, the free route and the default (#2447).
+
+### Notes for API consumers
+- No `/api/v1` or `/api/v2` endpoint or schema is added, removed or renamed in this build; the OpenAPI spec and the
+  generated clients are unchanged.
+- **Operators, readiness (#2443)**: each vcell-rest pod holds one more database session (Oracle on prod) for the readiness
+  check. The readiness probe (`/q/health/group/database`) now stays UP while the pod's own request pool is exhausted; this
+  is intended, so that a load spike does not take every replica out of service, and means pool exhaustion has to be
+  watched in the data source's metrics (`quarkus.datasource.metrics.enabled`: acquisition timeouts, active connections)
+  rather than in readiness. A database that refuses or does not answer is DOWN as before. New setting
+  `vcell.health.database-connect-timeout-seconds` (default 10, upper-snake environment variable
+  `VCELL_HEALTH_DATABASE_CONNECT_TIMEOUT_SECONDS`); `vcell.health.database-timeout-seconds` (default 2) is unchanged.
+- **Operators, limiter (#2447)**: the default of `VCELL_API_ANONYMOUS_CONCURRENT_PER_CLIENT` is now 16; a site that sets it
+  explicitly keeps its value. Where a pod's own cap is lower (`vcell.api.anonymous.concurrent`; 5 on `rest-data`, as the
+  design sets it in vcell-fluxcd), that cap is the effective bound for one address. `GET /api/v2/announcement` no longer
+  spends tokens, so `vcell_api_anonymous_requests_total` counts it while `vcell_api_anonymous_tokens_total` does not.
+- **Desktop and server versions**: field data over `/api/v2` has no RPC fallback, so a desktop of this release needs a
+  server with the field data endpoints of #2434 (8.3.7.11 or later).
+- No database schema changes, no message changes, no solver changes.
+
 ## [8.3.7.11] - 2026-12-04
 
 **Highlights.** On the desktop, the results viewers (the lists of variables, functions and saved times, the spatial mesh,
