@@ -61,16 +61,54 @@ public class FieldDataLookup {
      */
     public ExternalDataIdentifier fieldData(KeyValue key) throws DataAccessException {
         Object lock = new Object();
+        Connection con;
         try {
-            Connection con = connectionFactory.getConnection(lock);
-            try {
-                return FieldDataDbDriver.fieldData(con, key);
-            } finally {
-                connectionFactory.release(con, lock);
-            }
+            con = connectionFactory.getConnection(lock);
         } catch (SQLException e) {
             throw new DataAccessException("reading field data " + key + " failed: " + e.getMessage(), e);
         }
+        return read(key, () -> FieldDataDbDriver.fieldData(con, key), () -> connectionFactory.release(con, lock));
+    }
+
+    /** A statement on a held connection. */
+    @FunctionalInterface
+    interface Sql<T> {
+        T run() throws SQLException;
+    }
+
+    /** Releasing a held connection. */
+    @FunctionalInterface
+    interface Release {
+        void run() throws SQLException;
+    }
+
+    /**
+     * Runs {@code query}, then {@code release}. The query's own error is the one reported: an error releasing the
+     * connection after it is added to it as suppressed (a {@code finally} that throws would replace it); an error
+     * releasing after a successful query is reported itself.
+     */
+    static <T> T read(KeyValue key, Sql<T> query, Release release) throws DataAccessException {
+        T result;
+        try {
+            result = query.run();
+        } catch (SQLException | RuntimeException e) {
+            try {
+                release.run();
+            } catch (SQLException | RuntimeException releaseError) {
+                e.addSuppressed(releaseError);
+            }
+            if (e instanceof RuntimeException re) {
+                throw re;
+            }
+            throw new DataAccessException("reading field data " + key + " failed: " + e.getMessage(), e);
+        }
+        try {
+            release.run();
+        } catch (SQLException e) {
+            throw new DataAccessException("releasing the connection after reading field data " + key + " failed: "
+                    + e.getMessage(), e);
+        }
+        return result;
     }
 
     /** Installs {@code service} as {@code DataSetControllerImpl}'s lookup, through the static injection it declares. */
