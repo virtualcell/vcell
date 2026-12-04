@@ -117,7 +117,7 @@ public class SimulationDataStore {
     @Inject
     MetricRegistry metrics;
 
-    /** Which data share a request's reads take (D-20 step 2); the seam step 1's limiter replaces. */
+    /** Which data share a request's reads take (D-20 step 2), on step 1's limiter. */
     @Inject
     DataShareCallers dataShareCallers;
 
@@ -264,14 +264,8 @@ public class SimulationDataStore {
      * login. Asked here, on the request's thread, so the share can bind what it needs of the request (step 1's buckets).
      */
     private DataShare share(User caller) {
-        DataShareCallers c = dataShareCallers;
-        if (c == null) {   // a store built outside CDI
-            return caller == null ? FALLBACK_ANONYMOUS : DataShare.SIGNED_IN;
-        }
-        return c.forCaller(caller);
+        return dataShareCallers.forCaller(caller);
     }
-
-    private static final DataShare FALLBACK_ANONYMOUS = new IdentityMappingDataShareCallers().forCaller(null);
 
     // ------------------------------------------------------------------ storage (worker pool only)
 

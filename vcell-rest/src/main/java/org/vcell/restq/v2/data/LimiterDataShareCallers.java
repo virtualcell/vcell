@@ -1,0 +1,65 @@
+package org.vcell.restq.v2.data;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.vcell.restq.limits.AnonymousLimits;
+import org.vcell.util.document.User;
+
+/**
+ * {@link DataShareCallers} on D-20 step 1's limiter (docs/api-v2-anonymous-limits-design.md §3.2, §3.3; D20-2, D20-5).
+ *
+ * <ul>
+ *   <li><b>Anonymous</b> when the endpoint resolved no linked user ({@code Callers.optionalLinkedUser} null: no token,
+ *       or a login with no linked VCell account), as §3.3 defines the shares ("every read whose resolved caller is
+ *       null"). Not step 1's {@code CallerKinds}: it caches a login's link for 60 s, so a login linked within the last
+ *       minute would read as an unlinked one and a linked user would be held to the anonymous shares (and refused
+ *       {@code 503} by them while they are full). The endpoint's resolution is uncached and is the one access was decided
+ *       on.</li>
+ *   <li><b>The size debit</b> is step 1's {@link AnonymousLimits#sizeDebitOfCurrentRequest()}, captured here, on the
+ *       request's thread: it holds the charged client address, not the request, so the reservation charges it later from
+ *       a storage worker or an I/O thread without the request's context, and it never throws. A request the limiter did
+ *       not charge (mode {@code off}) is not debited.</li>
+ * </ul>
+ */
+@ApplicationScoped
+public class LimiterDataShareCallers implements DataShareCallers {
+
+    private static final Logger lg = LogManager.getLogger(LimiterDataShareCallers.class);
+
+    @Inject
+    AnonymousLimits limits;
+
+    @Override
+    public DataShare forCaller(User linkedCaller) {
+        if (linkedCaller != null) {
+            return DataShare.SIGNED_IN;
+        }
+        return anonymous(limits.sizeDebitOfCurrentRequest());
+    }
+
+    /** An anonymous share whose size debit is {@code debit}. */
+    static DataShare anonymous(AnonymousLimits.SizeDebit debit) {
+        return new DataShare() {
+            @Override
+            public boolean anonymous() {
+                return true;
+            }
+
+            @Override
+            public void debitReservedBytes(long bytes) {
+                try {
+                    debit.debitReservedBytes(bytes);
+                } catch (RuntimeException e) {
+                    lg.debug("size debit not charged: {}", e.getMessage());
+                }
+            }
+
+            @Override
+            public String toString() {
+                return "anonymous";
+            }
+        };
+    }
+}

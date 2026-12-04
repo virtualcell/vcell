@@ -19,8 +19,6 @@ import org.junit.jupiter.api.Test;
 import org.vcell.api.dto.problem.ProblemType;
 import org.vcell.restq.v2.problems.ProblemException;
 import org.vcell.restq.v2.problems.ServiceUnavailableException;
-import org.vcell.util.document.KeyValue;
-import org.vcell.util.document.User;
 
 /**
  * The anonymous shares of the data area and the size debit (docs/api-v2-anonymous-limits-design.md §3.2, §3.3, §4.2;
@@ -295,17 +293,21 @@ public class AnonymousDataSharesTest {
     // ------------------------------------------------------------------ the seam
 
     @Test
-    public void theSeamCountsAnUnresolvedCallerAsAnonymousAndCountsItsDebits() {
-        IdentityMappingDataShareCallers callers = new IdentityMappingDataShareCallers();
-        DataShare anonymous = callers.forCaller(null);
-        assertTrue(anonymous.anonymous(), "no token, or a login with no linked VCell account");
-        DataShare linked = callers.forCaller(new User("someone", new KeyValue("17")));
-        assertSame(DataShare.SIGNED_IN, linked);
-        assertFalse(linked.anonymous());
-        anonymous.debitReservedBytes(8L << 20);
-        linked.debitReservedBytes(8L << 20);
-        assertEquals(1, callers.debitsForTesting(), "only the anonymous share's debit is counted");
-        assertEquals(8L << 20, callers.debitedBytesForTesting());
+    public void theAnonymousShareChargesItsCapturedDebitAndNeverThrows() {
+        List<Long> charged = new ArrayList<>();
+        DataShare anonymous = LimiterDataShareCallers.anonymous(bytes -> {
+            charged.add(bytes);
+            return bytes / (8L << 20);
+        });
+        assertTrue(anonymous.anonymous());
+        anonymous.debitReservedBytes(24L << 20);
+        assertEquals(List.of(24L << 20), charged, "the bytes reach the captured debit");
+        DataShare failing = LimiterDataShareCallers.anonymous(bytes -> {
+            throw new IllegalStateException("no request");
+        });
+        assertDoesNotThrow(() -> failing.debitReservedBytes(1L << 30), "a read already answered is never failed by its debit");
+        assertDoesNotThrow(() -> LimiterDataShareCallers.anonymous(
+                org.vcell.restq.limits.AnonymousLimits.NO_DEBIT).debitReservedBytes(1L << 30));
     }
 
     // ------------------------------------------------------------------ the startup check (§4.2)

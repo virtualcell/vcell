@@ -8,9 +8,7 @@ import org.vcell.util.document.User;
  * where is its size charged?" One method, called once per request on the request's thread, by
  * {@link SimulationDataStore#resolve}.
  *
- * <p>Until step 1's caller resolution and token buckets are merged, {@link IdentityMappingDataShareCallers} answers it
- * from what the data endpoints already resolve, and its size debit is a no-op that only counts its calls. Step 1 then
- * replaces that implementation (its PR body says how), and nothing else in the data area changes.
+ * <p>{@link LimiterDataShareCallers} answers it on step 1's {@code CallerKinds} and {@code AnonymousLimits}.
  */
 public interface DataShareCallers {
 

@@ -376,7 +376,36 @@ public class FieldValuesResourceTest {
     // ------------------------------------------------------------------ anonymous shares (D-20 step 2)
 
     @Inject
-    IdentityMappingDataShareCallers dataShareCallers;
+    DataShareCallers dataShareCallers;
+
+    @Inject
+    org.vcell.restq.limits.AnonymousLimits anonymousLimits;
+
+    @Inject
+    org.vcell.restq.limits.CallerKinds callerKinds;
+
+    @Inject
+    org.vcell.restq.limits.AnonymousLimitSettings limitSettings;
+
+    private static final java.util.concurrent.atomic.AtomicInteger NEXT_ADDRESS = new java.util.concurrent.atomic.AtomicInteger(1);
+
+    /** A client address ({@code X-Real-IP}) no other request of this run uses: 198.18.0.0/15, the benchmarking range. */
+    private static String newAddress() {
+        int n = NEXT_ADDRESS.getAndIncrement();
+        return "198." + (18 + (n >> 16)) + "." + ((n >> 8) & 0xff) + "." + (n & 0xff);
+    }
+
+    /** The anonymous refill rate per second ({@code vcell.api.anonymous.rate}), for the refill a measurement allows. */
+    private static double rate() {
+        return org.eclipse.microprofile.config.ConfigProvider.getConfig()
+                .getOptionalValue(org.vcell.restq.limits.AnonymousLimitSettings.RATE, Double.class).orElse(3.0);
+    }
+
+    /**
+     * The fixtures' fields are far below 8 MB (10,201 values: about 0.2 MB reserved), so the tests of the size debit
+     * charge a token per {@value #TEST_BYTES_PER_TOKEN} bytes instead of per 8 MB.
+     */
+    static final long TEST_BYTES_PER_TOKEN = 16_384;
 
     /** A field reader whose anonymous share of the 256 MB in flight is {@code anonymousBytes}. */
     private ByteReservations limitsWithAnonymousShare(long anonymousBytes) {
@@ -488,33 +517,86 @@ public class FieldValuesResourceTest {
     }
 
     /**
-     * The size debit (§3.2, D20-5) through the seam: an anonymous read and an unlinked login's each charge the most bytes
-     * their reservation held, once; a signed-in read charges nothing (control). Until D-20 step 1's buckets exist the
-     * debit is counted, not taken from a bucket, so "the next request waits" is step 1's to test.
+     * The size debit (§3.2, D20-5) on step 1's buckets: an anonymous read's address loses 1 token up front and 1 more for
+     * every {@code bytes-per-token} its reservation held at most; an unlinked login's address too; a linked user's
+     * address is not charged at all (control: the limiter never tracks it). Each balance is measured right before and
+     * after the read, allowing for what refilled between.
      */
     @Test
     public void anAnonymousReadChargesItsReservedSizeAndASignedInReadDoesNot() throws Exception {
         String variable = volumeVariable();
         KeyValue published = simulation(DatasetInfoResourceTest.Reach.OTHER_PUBLIC);
         String path = fieldValues(published, 0, variable, "0", null);
-        dataShareCallers.resetDebitsForTesting();
-        reservations.resetPeak();
-        as(Caller.ANONYMOUS).get(path).then().statusCode(200);
+        String info = DatasetInfoResourceTest.info(published, 0);
+        // the limiter caches a login's link for 60 s: bob's login was linked by other tests within the minute
+        callerKinds.forgetCachedLinksForTesting();
+        anonymousLimits.setBytesPerTokenForTesting(TEST_BYTES_PER_TOKEN);
+        try {
+            // the unlinked login before bob's first request, which links his login (as() maps it)
+            for (Caller caller : List.of(Caller.ANONYMOUS, Caller.UNLINKED_LOGIN)) {
+                String address = newAddress();
+                as(caller).header("X-Real-IP", address).get(info).then().statusCode(200);   // the address is tracked
+                reservations.resetPeak();
+                double before = anonymousLimits.burstBalanceForTesting(address);
+                long start = System.nanoTime();
+                as(caller, false).header("X-Real-IP", address).accept(ARROW).get(path).then().statusCode(200);
+                assertReservationsReleased();
+                double after = anonymousLimits.burstBalanceForTesting(address);
+                double refilled = rate() * (System.nanoTime() - start) / 1e9;
+                long debited = reservations.peakBytes() / TEST_BYTES_PER_TOKEN;
+                assertTrue(debited >= 2, caller + ": the read's reservation: " + reservations.peakBytes());
+                double charged = before - after;
+                assertTrue(charged <= 1 + debited + 1e-6 && charged >= 1 + debited - refilled - 1e-6,
+                        caller + ": charged " + charged + ", expected 1 + " + debited + " less up to " + refilled + " refilled");
+            }
+            String address = newAddress();
+            RequestSpecification bob = as(Caller.BOB);   // links bob's login (its own requests are cached as unlinked)
+            callerKinds.forgetCachedLinksForTesting();
+            bob.header("X-Real-IP", address).get(info).then().statusCode(200);
+            as(Caller.BOB, false).header("X-Real-IP", address).accept(ARROW).get(path).then().statusCode(200);
+            assertTrue(Double.isNaN(anonymousLimits.burstBalanceForTesting(address)),
+                    "control: a linked user's address is never charged, by request or by size");
+        } finally {
+            anonymousLimits.setBytesPerTokenForTesting(null);
+        }
         assertReservationsReleased();
-        assertEquals(1, dataShareCallers.debitsForTesting(), "one debit for the read");
-        long charged = dataShareCallers.debitedBytesForTesting();
-        assertTrue(charged > 8L * 10_201, "at least the field's array: " + charged);
-        assertEquals(reservations.peakBytes(), charged, "the most the read's reservation held");
+    }
 
-        // before bob's first request, which links his login (as() maps it)
-        as(Caller.UNLINKED_LOGIN).accept(ARROW).get(path).then().statusCode(200);
+    /**
+     * The debit makes the next request wait (§3.2, §6.1 row 2): an address left 2 tokens reads a field anonymously
+     * (1 token up front), with the size debit on: the read's reservation (about 0.2 MB) at a token per 16 KB takes the
+     * balance below zero, and the address's next request is {@code 429 too-many-requests} with a {@code Retry-After}.
+     * <b>Control:</b> the same read with {@code bytes-per-token} at its 8 MB default debits nothing, leaving 1 token:
+     * the next request is admitted.
+     */
+    @Test
+    public void theDebitMakesTheNextRequestWait() throws Exception {
+        String variable = volumeVariable();
+        KeyValue published = simulation(DatasetInfoResourceTest.Reach.OTHER_PUBLIC);
+        String path = fieldValues(published, 0, variable, "0", null);
+        String info = DatasetInfoResourceTest.info(published, 0);
+        as(Caller.ANONYMOUS, false).header("X-Real-IP", newAddress()).accept(ARROW).get(path).then().statusCode(200);   // cached
+        limitSettings.setModeForTesting(org.vcell.restq.limits.LimitMode.ENFORCE);   // the test profile observes only
+        try {
+            for (boolean control : new boolean[]{true, false}) {
+                anonymousLimits.setBytesPerTokenForTesting(control ? null : TEST_BYTES_PER_TOKEN);
+                String address = newAddress();
+                as(Caller.ANONYMOUS).header("X-Real-IP", address).get(info).then().statusCode(200);   // the address is tracked
+                anonymousLimits.debitForTesting(address, anonymousLimits.burstBalanceForTesting(address) - 2.0);
+                as(Caller.ANONYMOUS, false).header("X-Real-IP", address).accept(ARROW).get(path).then().statusCode(200);
+                Response next = as(Caller.ANONYMOUS).header("X-Real-IP", address).get(info);
+                if (control) {
+                    next.then().statusCode(200);
+                } else {
+                    assertProblem(next, 429, ProblemType.TOO_MANY_REQUESTS);
+                    assertTrue(Integer.parseInt(next.header("Retry-After")) >= 1, "Retry-After " + next.header("Retry-After"));
+                }
+            }
+        } finally {
+            anonymousLimits.setBytesPerTokenForTesting(null);
+            limitSettings.setModeForTesting(null);
+        }
         assertReservationsReleased();
-        assertEquals(2, dataShareCallers.debitsForTesting(), "an unlinked login takes the anonymous share and is charged");
-
-        as(Caller.BOB).get(path).then().statusCode(200);
-        assertReservationsReleased();
-        assertEquals(2, dataShareCallers.debitsForTesting(), "control: a linked user's read is not charged");
-        dataShareCallers.resetDebitsForTesting();
     }
 
     // ------------------------------------------------------------------ the answers
