@@ -1,0 +1,142 @@
+package org.vcell.restq.limits;
+
+import io.vertx.core.http.HttpServerResponse;
+import io.vertx.core.net.SocketAddress;
+import io.vertx.ext.web.RoutingContext;
+import jakarta.inject.Inject;
+import jakarta.ws.rs.Priorities;
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.core.Response;
+import org.jboss.resteasy.reactive.server.ServerRequestFilter;
+import org.jboss.resteasy.reactive.server.SimpleResourceInfo;
+import org.vcell.restq.telemetry.RequestLogFilter;
+import org.vcell.restq.v2.ApiAreas;
+import org.vcell.restq.v2.problems.ProblemResponses;
+
+/**
+ * The anonymous limiter in front of every {@code /api/v1} and {@code /api/v2} endpoint
+ * (docs/api-v2-anonymous-limits-design.md §3.2, §3.5, §5.2; D20-2 to D20-7, D20-11, D20-12). It runs after a resource
+ * method has been matched and after proactive authentication, so it knows whether a valid token was sent, and before
+ * the request log filter, so a refusal writes no request line.
+ *
+ * <p>For an anonymous caller ({@link CallerKinds}: no token, or a login with no linked VCell account) it charges the
+ * request's tokens ({@link RouteWeights}) to the client's address ({@link ClientAddress}), and refuses it when the
+ * address is over its share ({@code 429 too-many-requests}, {@code reason} and {@code Retry-After}) or the pod's
+ * anonymous capacity is full ({@code 503 service-unavailable}, {@code Retry-After: 2}). An admitted request holds its
+ * concurrency slots until its response has ended. Linked VCell users and {@code GET /api/v2/version} are never charged.
+ *
+ * <p>It also marks the request for the request log: an anonymous request's line gains {@code client.ip} and
+ * {@code url.path} ({@link #ANONYMOUS_CLIENT_KEY}); a refused request writes no line at all ({@link #REFUSED_KEY}).
+ */
+public class AnonymousLimitFilter {
+
+    /** Set in the {@link RoutingContext} of a refused request: the request log writes no line for it (design §5.2). */
+    public static final String REFUSED_KEY = RequestLogFilter.REFUSED_KEY;
+    /** The {@link ClientAddress} of an anonymous request, in its {@link RoutingContext}, for the request log line. */
+    public static final String ANONYMOUS_CLIENT_KEY = RequestLogFilter.ANONYMOUS_CLIENT_IP_KEY;
+
+    /** The {@code too-many-requests} detail: the reason, without the numbers (design §3.5). */
+    static final String TOO_MANY_DETAIL = "Too many requests from your address without sign-in. Wait and retry, or sign in.";
+    /** The detail of the {@code 503} for the pod's anonymous capacity. */
+    static final String CAPACITY_DETAIL = "The server is busy serving visitors who are not signed in. Try again shortly, "
+            + "or sign in.";
+
+    static final String V1_PREFIX = "/api/v1";
+    static final String AREA_V1 = "v1";
+
+    @Inject
+    AnonymousLimits limits;
+
+    @Inject
+    AnonymousLimitSettings settings;
+
+    @Inject
+    CallerKinds callerKinds;
+
+    @Inject
+    ProblemResponses problemResponses;
+
+    @Inject
+    RoutingContext routingContext;
+
+    @ServerRequestFilter(priority = Priorities.AUTHENTICATION + 100)
+    public Response limit(ContainerRequestContext request, SimpleResourceInfo resource) {
+        LimitMode mode = settings.mode();
+        if (mode == LimitMode.OFF) {
+            return null;
+        }
+        String path = request.getUriInfo().getPath();
+        String area = areaOf(path);
+        if (area == null || RouteWeights.isExempt(path)) {
+            return null;
+        }
+        if (!callerKinds.current().isAnonymous()) {
+            return null;
+        }
+        ClientAddress address = ClientAddress.of(
+                settings.clientAddressHeader() == null ? null : request.getHeaderString(settings.clientAddressHeader()),
+                peer());
+        String rawPath = rawPath();
+        routingContext.put(ANONYMOUS_CLIENT_KEY, address.ip());
+        int tokens = RouteWeights.weight(request.getMethod(), RequestLogFilter.routeTemplate(resource));
+        AnonymousLimiter.Admission admission = limits.admit(address, tokens, area,
+                request.getHeaderString("User-Agent"), rawPath);
+        if (admission.admitted()) {
+            releaseWhenEnded(admission);
+            return null;
+        }
+        if (mode == LimitMode.OBSERVE) {
+            return null;   // counted and logged as a would-be refusal; served
+        }
+        routingContext.put(REFUSED_KEY, Boolean.TRUE);
+        if (admission.refused() == AnonymousLimiter.Reason.CAPACITY) {
+            return problemResponses.capacityFull(CAPACITY_DETAIL, admission.retryAfterSeconds());
+        }
+        return problemResponses.tooManyRequests(TOO_MANY_DETAIL, admission.refused().value(), admission.retryAfterSeconds());
+    }
+
+    /**
+     * Releases the request's slots when its response has ended or its connection closed: registered before any work,
+     * and released at once if the response has already ended (the pattern of the data endpoints' reservations).
+     */
+    private void releaseWhenEnded(AnonymousLimiter.Admission admission) {
+        try {
+            HttpServerResponse response = routingContext.response();
+            routingContext.addEndHandler(ended -> admission.release());
+            if (response.ended() || response.closed()) {
+                admission.release();
+            }
+        } catch (RuntimeException e) {
+            admission.release();   // never hold a slot that nothing will give back
+            throw e;
+        }
+    }
+
+    /** {@code v1}, {@code core} or {@code data} for the paths the limiter covers; null for any other path. */
+    static String areaOf(String path) {
+        if (path == null) {
+            return null;
+        }
+        if (path.equals(V1_PREFIX) || path.startsWith(V1_PREFIX + "/")) {
+            return AREA_V1;
+        }
+        return ApiAreas.areaOf(path);
+    }
+
+    private String peer() {
+        try {
+            SocketAddress remote = routingContext.request().remoteAddress();
+            return remote == null ? null : remote.hostAddress();
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private String rawPath() {
+        try {
+            return routingContext.request().path();
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+}
