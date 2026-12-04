@@ -722,6 +722,11 @@ private void initialize() {
 		bioModelEditorModelPanel.setIssueManager(issueManager);
 		getBioModelEditorApplicationsPanel().setSelectionManager(selectionManager);
 		this.newApplicationPanel.setSelectionManager(selectionManager);
+		this.newApplicationPanel.setDatabaseGeometryChooser(this::chooseDatabaseGeometry);
+		this.newApplicationPanel.setUserSupplier(() -> null == this.bioModelWindowManager ? null : this.bioModelWindowManager.getUser());
+		this.newApplicationPanel.setSaveAs(() -> {
+			if (null != this.bioModelWindowManager) this.bioModelWindowManager.saveDocumentAsNew();
+		});
 		getReactionRulePropertiesPanel().setSelectionManager(selectionManager);
 		getReactionPropertiesPanel().setSelectionManager(selectionManager);
 		getSpeciesContextSpecPanel().setSelectionManager(selectionManager);
@@ -1037,6 +1042,14 @@ private void setRightTopPanel(Object selectedObject, SimulationContext simulatio
 	}
 }
 
+// A model from the database, and one of its geometries, for an application: as its Geometry tab's Replace does
+private void chooseDatabaseGeometry(SimulationContext simulationContext) {
+	if (null == bioModelWindowManager) return;
+	java.util.Hashtable<String, Object> hashTable = new java.util.Hashtable<>();
+	hashTable.put(cbit.vcell.client.DocumentWindowManager.SELECT_GEOM_POPUP, Boolean.TRUE);
+	bioModelWindowManager.getRequestManager().changeGeometry(bioModelWindowManager, simulationContext, hashTable);
+}
+
 private BioModelEditorApplicationsPanel getBioModelEditorApplicationsPanel() {
 	if (bioModelEditorApplicationsPanel == null) {
 		try {
@@ -1062,6 +1075,7 @@ public void setBioModel(BioModel bioModel) {
 		this.showOpenBioModelDatabaseInfo(); // after a save the open model is replaced; keep its tab current
 	}
 	bioModelEditorModelPanel.setBioModel(bioModel);
+	this.newApplicationPanel.setBioModel(bioModel); // after Save As, the user's own: applications can be added
 	getBioModelEditorApplicationsPanel().setBioModel(bioModel);
 	getSpeciesContextSpecPanel().setBioModel(bioModel);
 	getMolecularStructuresPropertiesPanel().setBioModel(bioModel);
