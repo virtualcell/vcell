@@ -174,6 +174,15 @@ public class MeshResource {
                                       @HeaderParam(HttpHeaders.IF_NONE_MATCH) String ifNoneMatch,
                                       @Context HttpHeaders headers) throws DataAccessException, SQLException {
         ResolvedDataset dataset = resolve(simulationId, jobIndex);
+        return structure(store, dataset, meshId, headers);
+    }
+
+    /**
+     * The structure of mesh {@code meshId} of a resolved dataset (a simulation's job, or field data,
+     * {@link FieldDataDatasetResource}), or {@code 304}.
+     */
+    static RestResponse<Mesh> structure(SimulationDataStore store, ResolvedDataset dataset, String meshId,
+                                        HttpHeaders headers) throws DataAccessException {
         if (hasConditions(headers) && !hasStar(headers)) {
             String version = store.meshVersion(dataset, meshId);   // after the checks that the mesh is served
             if (version != null && conditionsMatch(headers, version)) {
@@ -259,7 +268,7 @@ public class MeshResource {
             @Context HttpHeaders headers) throws DataAccessException, SQLException {
         BulkRepresentations.Form form = representations.negotiate(headers);
         ResolvedDataset dataset = resolve(simulationId, jobIndex);
-        return table(dataset, meshId, MeshReader.Table.VOLUME, Set.of(), form, headers);
+        return table(store, routingContext, dataset, meshId, MeshReader.Table.VOLUME, Set.of(), form, headers);
     }
 
     // ------------------------------------------------------------------ #6 membrane elements
@@ -345,7 +354,7 @@ public class MeshResource {
         Set<String> named = new LinkedHashSet<>();
         List<FieldError> errors = MeshMapper.validateColumns(routingContext.queryParam(COLUMNS), named);
         ResolvedDataset dataset = resolve(simulationId, jobIndex, errors);
-        return table(dataset, meshId, MeshReader.Table.MEMBRANE, named, form, headers);
+        return table(store, routingContext, dataset, meshId, MeshReader.Table.MEMBRANE, named, form, headers);
     }
 
     // ------------------------------------------------------------------ shared
@@ -373,8 +382,13 @@ public class MeshResource {
         return store.resolve(caller, new KeyValue(simulationId), Integer.parseInt(jobIndex));
     }
 
-    private <T> RestResponse<T> table(ResolvedDataset dataset, String meshId, MeshReader.Table table, Set<String> columns,
-                                      BulkRepresentations.Form form, HttpHeaders headers) throws DataAccessException {
+    /**
+     * An element table of a resolved dataset (a simulation's job, or field data, {@link FieldDataDatasetResource}), or
+     * {@code 304}; its reservation released when the response ends.
+     */
+    static <T> RestResponse<T> table(SimulationDataStore store, RoutingContext routingContext, ResolvedDataset dataset,
+                                     String meshId, MeshReader.Table table, Set<String> columns,
+                                     BulkRepresentations.Form form, HttpHeaders headers) throws DataAccessException {
         if (hasConditions(headers) && !hasStar(headers)) {
             String version = store.meshTableVersion(dataset, meshId, table, columns, form);
             if (version != null && conditionsMatch(headers, version)) {

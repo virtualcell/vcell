@@ -101,6 +101,16 @@ public record Capabilities(
      */
     public static final String FEATURE_DATA_PARTICLES = "data.particles";
 
+    /**
+     * Field data read as a dataset, under {@code /api/v2/data/field-data/{fieldDataId}}: its {@code info}, its mesh
+     * ({@code meshes/{meshId}} with its {@code volume-elements} and {@code membrane-elements} tables) and
+     * {@code field-values} (area {@code data}; docs/api-v2-dataset-metadata-design.md §2.1 #2,
+     * docs/api-v2-field-values-mesh-design.md §2.1 under {@code {fd}}, §9 step 10). One group for all five: the field data
+     * viewer needs them together, and the simulation groups ({@code data.mesh}, {@code data.field-values}) keep the
+     * meaning they were published with.
+     */
+    public static final String FEATURE_DATA_FIELD_DATA = "data.field-data";
+
     /** True if this server serves the given area. */
     public boolean servesArea(String area) {
         return areas != null && areas.contains(area);
