@@ -20,7 +20,8 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 once (#2454). The dev trial of 8.3.7.13 had still refused 18 of 20 anonymous desktops opening results together, because
 their results were on secondary storage, whose anonymous permits were not covered by the waiting added in 8.3.7.13. A
 request never holds one share's permit while waiting for another's, so a stalled secondary storage cannot hold up
-anonymous reads of primary storage.
+anonymous reads of primary storage. The Langevin solver's estimated run duration reaches the desktop again, through the
+v2 event log (#2451).
 
 ### Changed
 - vcell-rest, anonymous secondary-storage waits (#2454): when the anonymous secondary-storage permits (3 by default) are
@@ -31,7 +32,16 @@ anonymous reads of primary storage.
   (`capacity-wait` + `anonymous-queue-wait` at most 20 s) still bounds it. Signed-in reads never wait. New gauge
   `vcell_api_data_anonymous_secondary_waiting`.
 
+### Fixed
+- Langevin estimated duration in v2 job events (#2451, by @danv61): since the desktop takes job status from the v2 event
+  log, the solver's estimate (sent on the v0 `StatusMessage` only) no longer reached the desktop's "Duration" column.
+  `SimulationStateMachine` now carries `workerEvent.getEstimatedTime()` into `RunningStateInfo` (new
+  `estimatedDurationSec`, total duration in seconds; data only, no transition or dispatch change), and `JobEventWriter`
+  puts it on the event. A progress update inside the 30 s coalescing interval still gets an event when the estimate first
+  appears or moves by more than 5% from the last emitted event's estimate; smaller changes stay coalesced.
+
 ### Notes for API consumers
+- v2 `simulation-job` events carry `estimatedDurationSeconds` for Langevin runs (#2451).
 - Anonymous data requests for results on secondary storage may now wait up to the queue wait (10 s by default) where they
   were refused with `503` at once. No endpoint, schema, database, message or solver changes.
 
