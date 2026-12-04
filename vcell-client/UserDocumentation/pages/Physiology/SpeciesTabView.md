@@ -47,6 +47,11 @@ The Species Tab has several columns:
 Ctrl+F) at the right of the toolbar above the table shows to enter a species name or a structure
 name.
 
+**Add** a species with the **+** at the left of the toolbar above the table, in the structure you
+choose from its menu (straight away, in a model with one structure). In a rule-based model,
+**Duplicate** (the two sheets beside it) copies the selected species' molecular pattern into a
+structure of the same kind.
+
 **Delete** species by highlighting and using the delete button (the trash can) at the right of the
 toolbar.
 

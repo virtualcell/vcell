@@ -5,9 +5,8 @@ Electrical properties). Items in black can be edited; items that cannot be edite
 
 ![](../../images/StructureTable.png)
 
-**Add a new volume structure** using the **New Compartment** button in the toolbar above the table.
-
-**Add a new membrane structure** using the **New Membrane** button in the toolbar above the table.
+**Add a structure** with the **+** at the left of the toolbar above the table: choose **Compartment**
+for a new volume structure, or **Membrane** for a new membrane.
 
 **Edit** the structure name by double clicking in the table, or within the
 [Properties Pane](../PropertiesPanes/PP_Structures.md).

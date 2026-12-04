@@ -11,6 +11,8 @@
 package cbit.vcell.client.desktop.biomodel;
 
 import org.vcell.util.gui.TrashIcon;
+import org.vcell.util.gui.PlusIcon;
+import org.vcell.util.gui.DuplicateIcon;
 import org.vcell.util.gui.SearchableToolBarArea;
 import org.vcell.documentation.HelpContext;
 import org.vcell.documentation.HelpIds;
@@ -83,7 +85,6 @@ import org.vcell.util.UserCancelException;
 import org.vcell.util.document.Identifiable;
 import org.vcell.util.gui.DefaultScrollTableCellRenderer;
 import org.vcell.util.gui.DialogUtils;
-import org.vcell.util.gui.DownArrowIcon;
 import org.vcell.util.gui.EditorScrollTable;
 import org.vcell.util.gui.JTabbedPaneEnhanced;
 import org.vcell.util.gui.VCellIcons;
@@ -196,9 +197,7 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 	
 	private ModelPanelTab modelPanelTabs[] = new ModelPanelTab[ModelPanelTabID.values().length]; 
 
-	private JButton newButton = null;
-	private JButton newButton2 = null;
-	private JButton newMemButton = null;
+	private JButton newButton = null; // the +: a new row in the table showing, its choices (which kind, which compartment) in a menu
 	private JButton deleteButton = null;
 	private JButton pathwayButton = null;
 	private JButton duplicateButton = null;
@@ -278,14 +277,7 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 		
 		public void actionPerformed(ActionEvent e) {
 			if (e.getSource() == newButton) {
-				try {
-					newButtonPressed();
-				} catch (ModelException | PropertyVetoException e1) {
-					e1.printStackTrace();
-					throw new RuntimeException(e1.getMessage(), e1);
-				}
-			} else if (e.getSource() == newMemButton) {
-				newMemButtonPressed();
+				BioModelEditorModelPanel.this.newButtonPressed();
 			} else if (e.getSource() == deleteButton) {
 				deleteButtonPressed();
 			} else if (e.getSource() == pathwayButton) {
@@ -296,15 +288,6 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 				showPathwayLinks();
 			} else if (e.getSource() == editPathwayMenuItem) {
 				editPathwayLinks();
-			}
-
-			if (e.getSource() == newButton2) {
-				try {
-					newButton2Pressed();
-				} catch (ModelException | PropertyVetoException e1) {
-					e1.printStackTrace();
-					throw new RuntimeException(e1.getMessage(), e1);
-				}
 			}
 		}
 
@@ -461,70 +444,8 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 		return selectedBioModelEntityObject;
 	}
 	private void refreshButtons() {
-		int selectedIndex = tabbedPane.getSelectedIndex();		
-		newMemButton.setVisible(false);
-		newButton2.setVisible(false);
-		duplicateButton.setVisible(false);
-		
-		if (selectedIndex == ModelPanelTabID.reaction_diagram.ordinal() 
-//			|| selectedIndex == ModelPanelTabID.structure_diagram.ordinal()
-			|| selectedIndex == ModelPanelTabID.species_table.ordinal() && (bioModel == null || 
-			bioModel.getModel().getNumStructures() < 1))
-		{
-			newButton.setVisible(false);
-		} else {
-			Icon downArrow = null;
-			if( bioModel.getModel().getNumStructures() > 1) {
-				downArrow =  new DownArrowIcon();
-			}
-			newButton.setVisible(true);
-			if (selectedIndex == ModelPanelTabID.structure_table.ordinal()) {
-				newButton.setText("New Compartment");
-				newButton.setIcon(null);
-				newMemButton.setVisible(true);
-				newMemButton.setIcon(null);
-			} else if(selectedIndex == ModelPanelTabID.reaction_table.ordinal()) {
-				newButton.setText("New Reaction");
-				if(bioModel.getModel().getRbmModelContainer().getMolecularTypeList().isEmpty()) {
-					newButton2.setVisible(false);		// show rule-related buttons only if rules are possible
-					duplicateButton.setVisible(false);
-				} else {
-					newButton2.setVisible(true);
-					duplicateButton.setVisible(true);
-				}
-				newButton2.setText("New Rule");
-				newButton2.setIcon(downArrow);
-				newButton2.setHorizontalTextPosition(SwingConstants.LEFT);
-				duplicateButton.setIcon(downArrow);
-				duplicateButton.setHorizontalTextPosition(SwingConstants.LEFT);
-			} else if(selectedIndex == ModelPanelTabID.species_table.ordinal()) {
-				newButton.setVisible(true);
-				newButton.setIcon(downArrow);
-				newButton.setHorizontalTextPosition(SwingConstants.LEFT);
-				if(bioModel.getModel().getRbmModelContainer().getMolecularTypeList().isEmpty()) {
-					duplicateButton.setVisible(false);
-				} else {
-					duplicateButton.setVisible(true);
-				}
-				duplicateButton.setIcon(downArrow);
-				duplicateButton.setHorizontalTextPosition(SwingConstants.LEFT);
-				newButton.setText("New Species");
-			} else if(selectedIndex == ModelPanelTabID.observables_table.ordinal()) {
-				newButton.setVisible(true);
-				newButton.setIcon(downArrow);
-				newButton.setText("New Observable");		
-				if(bioModel.getModel().getRbmModelContainer().getMolecularTypeList().isEmpty()) {
-					duplicateButton.setVisible(false);
-				} else {
-					duplicateButton.setVisible(true);
-				}
-				duplicateButton.setIcon(downArrow);
-				duplicateButton.setHorizontalTextPosition(SwingConstants.LEFT);
-			} else if(selectedIndex == ModelPanelTabID.species_definitions_table.ordinal()) {
-				newButton.setText("New Molecule");		
-			}
-		}
-		
+		int selectedIndex = tabbedPane.getSelectedIndex();
+		this.refreshNewButtons(selectedIndex);
 		this.moveTableToolBar();
 		deleteButton.setEnabled(false);
 		pathwayButton.setEnabled(false);
@@ -654,7 +575,7 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 		tools.setName("ModelTableToolBar");
 		tools.setFloatable(false);
 		tools.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 2));
-		for (JButton button : java.util.List.of(newButton, newButton2, newMemButton, duplicateButton)) {
+		for (JButton button : java.util.List.of(newButton, duplicateButton)) {
 			button.setFocusable(true);
 			tools.add(button);
 		}
@@ -721,19 +642,14 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 	}
 	
 	private void initialize(){
-		newButton = DownArrowIcon.keepPushButtonLook(new JButton("New")); // gets the menu arrow when there's more than one structure
-		newButton.setName("ModelNewButton");
-		newButton2 = DownArrowIcon.keepPushButtonLook(new JButton("New Rule")); // gets the menu arrow when there's more than one structure
-		newButton2.setName("ModelNewRuleButton");
-		newMemButton = DownArrowIcon.keepPushButtonLook(new JButton("New Membrane")); // as the New buttons beside it, in the tool bar
-		newMemButton.setName("ModelNewMembraneButton");
+		newButton = BioModelEditorModelPanel.pictorialButton(new PlusIcon(), "ModelNewButton", "New");
 		deleteButton = new JButton(new TrashIcon());
 		deleteButton.setName("ModelDeleteButton");
 		deleteButton.setToolTipText("Delete the selected items");
 		deleteButton.getAccessibleContext().setAccessibleName("Delete");
 		SearchableToolBarArea.setButtonSize(deleteButton);
-		duplicateButton = DownArrowIcon.keepPushButtonLook(new JButton("Duplicate")); // gets the menu arrow when there's more than one structure
-		duplicateButton.setName("ModelDuplicateButton");
+		duplicateButton = BioModelEditorModelPanel.pictorialButton(new DuplicateIcon(), "ModelDuplicateButton", "Duplicate");
+		duplicateButton.setToolTipText("A copy of the selected row (its molecular pattern), in a compartment of the same kind");
 		pathwayButton = new JButton("\u25BE", VCellIcons.linkIcon);
 		pathwayButton.setName("ModelPathwayLinksButton");
 		pathwayButton.setToolTipText("Pathway Links of the selected item");
@@ -799,8 +715,6 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 		this.moveTableToolBar();
 						
 		newButton.addActionListener(eventHandler);
-		newButton2.addActionListener(eventHandler);
-		newMemButton.addActionListener(eventHandler);
 		duplicateButton.addActionListener(eventHandler);
 		duplicateButton.setEnabled(false);
 		deleteButton.addActionListener(eventHandler);
@@ -1499,150 +1413,179 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 		menu.show(button, 0, button.getHeight());
 	}
 
-	private void newButtonPressed() throws ModelException, PropertyVetoException {
-		newObject = null;
-		computeCurrentSelectedTable();
-		if (currentSelectedTable == speciesTable) {
-			if( bioModel.getModel().getNumStructures() == 1) {
-				newObject = bioModel.getModel().createSpeciesContext(bioModel.getModel().getStructures()[0]);
-			} else if( bioModel.getModel().getNumStructures() > 1) {
-				final JPopupMenu menu = new JPopupMenu("Choose compartment");
-				for(int i=0; i<bioModel.getModel().getNumStructures(); i++) {
-					Structure s = bioModel.getModel().getStructure(i);
-					String sName = s.getName();
-					JMenuItem menuItem = new JMenuItem("In " + s.getTypeName() + " " + sName);
-					menuItem.setIcon(new StructureToolShapeIcon(17));
-					menu.add(menuItem);
-					menuItem.addActionListener(new ActionListener() {
-						public void actionPerformed(ActionEvent e) {
-							newObject = bioModel.getModel().createSpeciesContext(s);
-						}
-					});
-				}
-				showChoiceMenu(menu, newButton);
-			}
-		} else if (currentSelectedTable == molecularTypeTable) {
-			if(bioModel.getModel().getRbmModelContainer() != null) {
-				MolecularType mt = bioModel.getModel().getRbmModelContainer().createMolecularType();
-				bioModel.getModel().getRbmModelContainer().addMolecularType(mt, true);
-				newObject = mt;
-			}
-		} else if (currentSelectedTable == observablesTable) {
-			if(bioModel.getModel().getRbmModelContainer() != null) {
-				if(bioModel.getModel().getRbmModelContainer().getMolecularTypeList().isEmpty()) {
-					PopupGenerator.showInfoDialog(this, VCellErrorMessages.MustBeRuleBased);
-					return;
-				}
-				if( bioModel.getModel().getNumStructures() == 1) {
-					RbmObservable o = bioModel.getModel().getRbmModelContainer().createObservable(RbmObservable.ObservableType.Molecules);
-					bioModel.getModel().getRbmModelContainer().addObservable(o);
-					SpeciesPattern sp = new SpeciesPattern();
-					o.addSpeciesPattern(sp);
-					newObject = o;
-				} else if( bioModel.getModel().getNumStructures() > 1) {
-					final JPopupMenu menu = new JPopupMenu("Choose compartment");
-					for(int i=0; i<bioModel.getModel().getNumStructures(); i++) {
-						Structure s = bioModel.getModel().getStructure(i);
-						String sName = s.getName();
-						JMenuItem menuItem = new JMenuItem("In " + s.getTypeName() + " " + sName);
-						menuItem.setIcon(new StructureToolShapeIcon(17));
-						menu.add(menuItem);
-						menuItem.addActionListener(new ActionListener() {
-							public void actionPerformed(ActionEvent e) {
-								RbmObservable o = bioModel.getModel().getRbmModelContainer().createObservable(RbmObservable.ObservableType.Molecules, null, s);
-								o.setStructure(s);
-								try {
-									bioModel.getModel().getRbmModelContainer().addObservable(o);
-								} catch (ModelException | PropertyVetoException e1) {
-									e1.printStackTrace();
-									throw new RuntimeException(e1.getMessage(), e1);
-								}
-								SpeciesPattern sp = new SpeciesPattern();
-								o.addSpeciesPattern(sp);
-								newObject = o;
-								if (newObject != null) {
-									for (int i = 0; i < currentSelectedTableModel.getRowCount(); i ++) {
-										if (currentSelectedTableModel.getValueAt(i) == newObject) {
-											currentSelectedTable.setRowSelectionInterval(i, i);
-											break;
-										}
-									}
-								}
-							}
-						});
-					}
-					showChoiceMenu(menu, newButton);
-				}
-			}
-		} else if (currentSelectedTable == structuresTable) {
-			try {
-				Feature feature = bioModel.getModel().createFeature();
-				newObject = feature;
-			} catch (Exception e) {
-				e.printStackTrace();
-				DialogUtils.showErrorDialog(this, e.getMessage(), e);
-			}
-		} else if (currentSelectedTable == reactionsTable) {
-			if (bioModel.getModel().getNumStructures() == 1) {
-				SimpleReaction reactionStep = bioModel.getModel().createSimpleReaction(bioModel.getModel().getStructures()[0]);
-				newObject = reactionStep;
-			} else {
-				addNewReaction();
-			}
+	// A choice the + offers: a new row, or (with choices of its own) a submenu of them
+	private record NewChoice(String text, Icon icon, Runnable action, java.util.List<NewChoice> choices) {
+		static NewChoice of(String text, Icon icon, Runnable action) {
+			return new NewChoice(text, icon, action, java.util.List.of());
 		}
-		if (newObject != null) {
-			for (int i = 0; i < currentSelectedTableModel.getRowCount(); i ++) {
-				if (currentSelectedTableModel.getValueAt(i) == newObject) {
-					currentSelectedTable.setRowSelectionInterval(i, i);
-					break;
-				}
-			}
+
+		static NewChoice menu(String text, java.util.List<NewChoice> choices) {
+			return new NewChoice(text, null, null, choices);
+		}
+
+		// what it does when it's the only choice in its menu: its own action, or its one choice's
+		NewChoice sole() {
+			return this.choices.isEmpty() ? this : this.choices.get(0);
 		}
 	}
-	private void newButton2Pressed() throws ModelException, PropertyVetoException {
-		computeCurrentSelectedTable();
-		if (currentSelectedTable == reactionsTable) {
-			if(bioModel.getModel().getRbmModelContainer().getMolecularTypeList().isEmpty()) {
-				PopupGenerator.showInfoDialog(this, VCellErrorMessages.MustBeRuleBased);
-				return;
-			}
-			if( bioModel.getModel().getNumStructures() == 1) {
-				Structure s  = bioModel.getModel().getStructure(0);
-				newObject = makeReactionRule(s);
-				if (newObject != null) {
-					for (int i = 0; i < currentSelectedTableModel.getRowCount(); i ++) {
-						if (currentSelectedTableModel.getValueAt(i) == newObject) {
-							currentSelectedTable.setRowSelectionInterval(i, i);
-							break;
-						}
-					}
-				}
-			} else if( bioModel.getModel().getNumStructures() > 1) {
-				final JPopupMenu menu = new JPopupMenu("Choose compartment");
-				for(int i=0; i<bioModel.getModel().getNumStructures(); i++) {
-					Structure s = bioModel.getModel().getStructure(i);
-					String sName = s.getName();
-					JMenuItem menuItem = new JMenuItem("In " + s.getTypeName() + " " + sName);
-					menuItem.setIcon(new StructureToolShapeIcon(17));
-					menu.add(menuItem);
-					menuItem.addActionListener(new ActionListener() {
-						public void actionPerformed(ActionEvent e) {
-							newObject = makeReactionRule(s);
-							if (newObject != null) {
-								for (int i = 0; i < currentSelectedTableModel.getRowCount(); i ++) {
-									if (currentSelectedTableModel.getValueAt(i) == newObject) {
-										currentSelectedTable.setRowSelectionInterval(i, i);
-										break;
-									}
-								}
-							}
-						}
-					});
-				}
-				showChoiceMenu(menu, newButton2);
-			}
+
+	// makes a row in a structure; may fail, and is then said so
+	private interface StructureMaker {
+		Object make(Structure structure) throws Exception;
+	}
+
+	// makes a row; may fail, and is then said so
+	private interface RowMaker {
+		Object make() throws Exception;
+	}
+
+	// What the + offers on a tab: none where it has nothing to add (the diagram, which has its own tools; Species,
+	// with no structure to put one in)
+	private java.util.List<NewChoice> newChoices(int tabIndex) {
+		if (null == this.bioModel) return java.util.List.of();
+		Model model = this.bioModel.getModel();
+		boolean ruleBased = !model.getRbmModelContainer().getMolecularTypeList().isEmpty();
+		if (ModelPanelTabID.structure_table.ordinal() == tabIndex) {
+			return java.util.List.of(
+					NewChoice.of("Compartment", null, () -> this.makeNew(model::createFeature)),
+					NewChoice.of("Membrane", null, () -> this.makeNew(model::createMembrane)));
+		}
+		if (ModelPanelTabID.species_definitions_table.ordinal() == tabIndex) {
+			return java.util.List.of(NewChoice.of("Molecule", null, () -> this.makeNew(this::newMolecule)));
+		}
+		if (ModelPanelTabID.species_table.ordinal() == tabIndex) {
+			return this.inEachStructure(model::createSpeciesContext);
+		}
+		if (ModelPanelTabID.observables_table.ordinal() == tabIndex) {
+			if (ruleBased) return this.inEachStructure(this::newObservable);
+			return java.util.List.of(NewChoice.of("Observable", null, () -> PopupGenerator.showInfoDialog(this, VCellErrorMessages.MustBeRuleBased)));
+		}
+		if (ModelPanelTabID.reaction_table.ordinal() != tabIndex) return java.util.List.of();
+		java.util.List<NewChoice> reactions = new ArrayList<>(this.inEachStructure(model::createSimpleReaction));
+		if (1 < model.getNumStructures()) reactions.add(NewChoice.of("From an Equation...", null, this::addNewReaction));
+		if (!ruleBased) return reactions;
+		return java.util.List.of(NewChoice.menu("Reaction", reactions), NewChoice.menu("Rule", this.inEachStructure(this::makeReactionRule)));
+	}
+
+	// a choice for each of the model's structures, making a row in it
+	private java.util.List<NewChoice> inEachStructure(StructureMaker maker) {
+		java.util.List<NewChoice> choices = new ArrayList<>();
+		for (Structure structure : this.bioModel.getModel().getStructures()) {
+			String text = "In " + structure.getTypeName() + " " + structure.getName();
+			choices.add(NewChoice.of(text, new StructureToolShapeIcon(17), () -> this.makeNew(() -> maker.make(structure))));
+		}
+		return choices;
+	}
+
+	// a choice to make; whether the + opens a menu of them, or makes the one row there is to make
+	private static boolean isMenu(java.util.List<NewChoice> choices) {
+		return 1 < choices.size() || (1 == choices.size() && 1 < choices.get(0).choices().size());
+	}
+
+	private void newButtonPressed() {
+		java.util.List<NewChoice> choices = this.newChoices(this.tabbedPane.getSelectedIndex());
+		if (choices.isEmpty()) return;
+		if (!BioModelEditorModelPanel.isMenu(choices)) {
+			choices.get(0).sole().action().run();
+			return;
+		}
+		JPopupMenu menu = new JPopupMenu();
+		for (NewChoice choice : choices) menu.add(BioModelEditorModelPanel.menuItemFor(choice));
+		this.showChoiceMenu(menu, this.newButton);
+	}
+
+	// a choice as a menu item: a submenu of its choices, or (one, or none) an item doing it
+	private static JMenuItem menuItemFor(NewChoice choice) {
+		if (1 < choice.choices().size()) {
+			javax.swing.JMenu submenu = new javax.swing.JMenu(choice.text());
+			for (NewChoice inner : choice.choices()) submenu.add(BioModelEditorModelPanel.menuItemFor(inner));
+			return submenu;
+		}
+		NewChoice sole = choice.sole();
+		JMenuItem item = new JMenuItem(choice.text(), sole.icon());
+		item.addActionListener(e -> sole.action().run());
+		return item;
+	}
+
+	// a new row made, and selected; or what went wrong, said
+	private void makeNew(RowMaker maker) {
+		try {
+			this.selectNewRow(maker.make());
+		} catch (Exception exception) {
+			exception.printStackTrace();
+			DialogUtils.showErrorDialog(this, exception.getMessage(), exception);
 		}
 	}
+
+	private void selectNewRow(Object row) {
+		this.computeCurrentSelectedTable();
+		if (null == row || null == this.currentSelectedTableModel) return;
+		for (int rowIndex = 0; rowIndex < this.currentSelectedTableModel.getRowCount(); rowIndex++) {
+			if (this.currentSelectedTableModel.getValueAt(rowIndex) != row) continue;
+			this.currentSelectedTable.setRowSelectionInterval(rowIndex, rowIndex);
+			return;
+		}
+	}
+
+	private Object newMolecule() throws ModelException, PropertyVetoException {
+		MolecularType molecule = this.bioModel.getModel().getRbmModelContainer().createMolecularType();
+		this.bioModel.getModel().getRbmModelContainer().addMolecularType(molecule, true);
+		return molecule;
+	}
+
+	private Object newObservable(Structure structure) throws ModelException, PropertyVetoException {
+		RbmObservable observable = this.bioModel.getModel().getRbmModelContainer().createObservable(RbmObservable.ObservableType.Molecules, null, structure);
+		observable.setStructure(structure);
+		this.bioModel.getModel().getRbmModelContainer().addObservable(observable);
+		observable.addSpeciesPattern(new SpeciesPattern());
+		return observable;
+	}
+
+	// The + and Duplicate for the table showing: each with a ▾ when it opens a menu (which kind, which compartment)
+	private void refreshNewButtons(int tabIndex) {
+		java.util.List<NewChoice> choices = this.newChoices(tabIndex);
+		this.newButton.setVisible(!choices.isEmpty());
+		this.newButton.setToolTipText(BioModelEditorModelPanel.newToolTip(tabIndex, 1 < choices.size()));
+		BioModelEditorModelPanel.showsMenu(this.newButton, BioModelEditorModelPanel.isMenu(choices));
+		boolean ruleBased = null != this.bioModel && !this.bioModel.getModel().getRbmModelContainer().getMolecularTypeList().isEmpty();
+		boolean duplicating = ModelPanelTabID.reaction_table.ordinal() == tabIndex || ModelPanelTabID.species_table.ordinal() == tabIndex
+				|| ModelPanelTabID.observables_table.ordinal() == tabIndex;
+		this.duplicateButton.setVisible(ruleBased && duplicating);
+		BioModelEditorModelPanel.showsMenu(this.duplicateButton, null != this.bioModel && 1 < this.bioModel.getModel().getNumStructures());
+	}
+
+	private static String newToolTip(int tabIndex, boolean kinds) {
+		if (ModelPanelTabID.structure_table.ordinal() == tabIndex) return "New compartment or membrane";
+		if (ModelPanelTabID.reaction_table.ordinal() == tabIndex) return kinds ? "New reaction or rule" : "New reaction";
+		if (ModelPanelTabID.species_table.ordinal() == tabIndex) return "New species";
+		if (ModelPanelTabID.species_definitions_table.ordinal() == tabIndex) return "New molecule";
+		if (ModelPanelTabID.observables_table.ordinal() == tabIndex) return "New observable";
+		return null;
+	}
+
+	// a tool bar button that's only a picture, named for scripts and screen readers
+	private static JButton pictorialButton(Icon icon, String name, String accessibleName) {
+		JButton button = new JButton(icon);
+		button.setName(name);
+		button.getAccessibleContext().setAccessibleName(accessibleName);
+		button.setHorizontalTextPosition(SwingConstants.RIGHT);
+		button.setIconTextGap(1);
+		BioModelEditorModelPanel.showsMenu(button, false);
+		return button;
+	}
+
+	// a picture button's ▾ when pressing it opens a menu; square, as Delete is, without one
+	private static void showsMenu(JButton button, boolean menu) {
+		String text = menu ? "▾" : null;
+		if (java.util.Objects.equals(text, button.getText())) return;
+		button.setText(text);
+		SearchableToolBarArea.setButtonSize(button);
+		if (!menu) return;
+		button.setPreferredSize(null);
+		button.setMinimumSize(null);
+		button.setMaximumSize(null);
+	}
+
 	private Object makeReactionRule(Structure structure) {
 		ReactionRule rr = bioModel.getModel().getRbmModelContainer().createReactionRule(structure);
 		if(rr != null) {
@@ -1666,28 +1609,6 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 		return null;
 	}
 
-	private void newMemButtonPressed() {
-		computeCurrentSelectedTable();
-		Object newObject = null;
-		if (currentSelectedTable == structuresTable) {
-			try {
-				Membrane membrane = bioModel.getModel().createMembrane();
-				newObject = membrane;
-			} catch (Exception e) {
-				e.printStackTrace();
-				DialogUtils.showErrorDialog(this, e.getMessage(), e);
-			}
-		}
-		if (newObject != null) {
-			for (int i = 0; i < currentSelectedTableModel.getRowCount(); i ++) {
-				if (currentSelectedTableModel.getValueAt(i) == newObject) {
-					currentSelectedTable.setRowSelectionInterval(i, i);
-					break;
-				}
-			}
-		}
-	}
-	
 	private void duplicateButtonPressed() {
 
 		computeCurrentSelectedTable();

@@ -52,6 +52,10 @@ in the bottom right of the overall workspace.
 ⌘F / Ctrl+F) at the right of the toolbar above the table shows to enter a name or any part of the
 observable composition.
 
+**Add** an observable with the **+** at the left of the toolbar above the table, in the structure
+you choose from its menu; **Duplicate** (the two sheets beside it) copies the selected one into a
+structure you choose.
+
 **Delete** an observable by selecting and using the delete button (the trash can) at the right of
 the toolbar above the table.
 
