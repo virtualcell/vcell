@@ -57,7 +57,15 @@ public class ClientTaskManager {
 		return new AsynchClientTask[] {task0, task1};
 	}
 
-	public static AsynchClientTask[] copyApplication(final JComponent requester, final BioModel bioModel, final SimulationContext simulationContext, final boolean bSpatial, final SimulationContext.Application appType) {	
+	public static AsynchClientTask[] copyApplication(final JComponent requester, final BioModel bioModel, final SimulationContext simulationContext, final boolean bSpatial, final SimulationContext.Application appType) {
+		return ClientTaskManager.copyApplication(requester, bioModel, simulationContext, bSpatial, appType, true);
+	}
+
+	/**
+	 * As above; {@code warnSimulationsLeft} false leaves out the warning that the simulations aren't copied to another
+	 * kind of application, for a caller that said so before the copy (the New Application form).
+	 */
+	public static AsynchClientTask[] copyApplication(final JComponent requester, final BioModel bioModel, final SimulationContext simulationContext, final boolean bSpatial, final SimulationContext.Application appType, final boolean warnSimulationsLeft) {	
 		//get valid application name
 		String newApplicationName = null;
 		String baseName = "Copy of " + simulationContext.getName();
@@ -132,7 +140,7 @@ public class ClientTaskManager {
 					}
 					newSimulationContext.getOutputFunctionContext().setOutputFunctions(newOutputFunctions);
 				} else {
-					if (simulationContext.getSimulations().length > 0) {
+					if (warnSimulationsLeft && simulationContext.getSimulations().length > 0) {
 						DialogUtils.showWarningDialog(requester, "Simulations are not copied because new application is of different type.");
 					}
 				}
