@@ -312,6 +312,32 @@ public class DesktopDataFacadeEquivalenceTest {
         public <T> Answer<T> getParticles(String s, int j, int t, Decoder<T> d) throws ApiException {
             return note("particles@" + t, http.getParticles(s, j, t, d));
         }
+
+        @Override
+        public Answer<DatasetInfo> getFieldDataInfo(String fd, String inm) throws ApiException {
+            return note("fd-info", http.getFieldDataInfo(fd, inm));
+        }
+
+        @Override
+        public Answer<Mesh> getFieldDataMesh(String fd, String m, String inm) throws ApiException {
+            return note("fd-mesh", http.getFieldDataMesh(fd, m, inm));
+        }
+
+        @Override
+        public <T> Answer<T> getFieldDataMeshVolumeElements(String fd, String m, Decoder<T> d) throws ApiException {
+            return note("fd-volume-elements", http.getFieldDataMeshVolumeElements(fd, m, d));
+        }
+
+        @Override
+        public <T> Answer<T> getFieldDataMeshMembraneElements(String fd, String m, List<String> c, Decoder<T> d)
+                throws ApiException {
+            return note("fd-membrane-elements", http.getFieldDataMeshMembraneElements(fd, m, c, d));
+        }
+
+        @Override
+        public <T> Answer<T> getFieldDataFieldValues(String fd, String v, int t, String inm, Decoder<T> d) throws ApiException {
+            return note("fd-field-values " + v + "@" + t, http.getFieldDataFieldValues(fd, v, t, inm, d));
+        }
     }
 
     record Wired(SimulationDataV2Facade facade, RecordingRpc rpc, Recording v2, VCSimulationDataIdentifier id) {
