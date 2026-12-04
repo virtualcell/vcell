@@ -224,7 +224,7 @@ public class VCellApiClient implements AutoCloseable {
 	}
 	
 	public void createDefaultQuarkusClient(boolean bIgnoreCertProblems){
-		apiClient = new ApiClient(){{
+		apiClient = new org.vcell.restclient.SharedHttpClientApiClient(){{
 			// always, not only for insecure certs: the builder also carries the HTTP/1.1
 			// retry workaround for issue #2051
 			setHttpClientBuilder(CustomApiClientCode.createHttpClientBuilder(bIgnoreCertProblems));

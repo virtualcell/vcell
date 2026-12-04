@@ -20,7 +20,7 @@ import com.nimbusds.oauth2.sdk.http.HTTPRequest;
 /**
  * An HTTP client that stores all login information, in addition to renewing access tokens automatically when they expire.
  */
-public class AuthApiClient extends ApiClient {
+public class AuthApiClient extends SharedHttpClientApiClient {
     private final URI oidcProviderTokenEndpoint;
     private RefreshToken refreshToken;
     private AccessToken accessToken;

@@ -46,6 +46,11 @@ public class LocalDataSetControllerMessaging implements DataSetController {
     private RpcDataServerProxy dataServerProxy = null;
     private static Logger lg = LogManager.getLogger(LocalDataSetControllerMessaging.class);
 	private final VCellApiClient vCellApiClient;
+	/**
+	 * The results reads over /api/v2/data (field values step 9, dataset metadata step 7): D1, D2, D3, D5, D13, D14,
+	 * D15 and D24 go through it; what has no v2 endpoint stays on RPC, its only path (plan D-25: no fallback).
+	 */
+	private final SimulationDataV2Facade dataV2;
 
 /**
  * This method was created by a SmartGuide.
@@ -53,6 +58,56 @@ public class LocalDataSetControllerMessaging implements DataSetController {
 public LocalDataSetControllerMessaging (UserLoginInfo userLoginInfo, RpcSender rpcSender, VCellApiClient vCellApiClient) {
 	this.dataServerProxy = new RpcDataServerProxy(userLoginInfo, rpcSender);
 	this.vCellApiClient = vCellApiClient;
+	this.dataV2 = new SimulationDataV2Facade(new RpcData(dataServerProxy), SimulationDataClient.of(vCellApiClient));
+}
+
+/** The RPC calls of the facade's methods: what has no v2 endpoint, and every call with the measurement switch off. */
+private static final class RpcData implements SimulationDataV2Facade.Legacy {
+	private final RpcDataServerProxy proxy;
+
+	RpcData(RpcDataServerProxy proxy) {
+		this.proxy = proxy;
+	}
+
+	@Override
+	public DataIdentifier[] getDataIdentifiers(OutputContext outputContext, VCDataIdentifier id) throws DataAccessException {
+		return proxy.getDataIdentifiers(outputContext, id);
+	}
+
+	@Override
+	public double[] getDataSetTimes(VCDataIdentifier id) throws DataAccessException {
+		return proxy.getDataSetTimes(id);
+	}
+
+	@Override
+	public cbit.vcell.solver.AnnotatedFunction[] getFunctions(OutputContext outputContext, VCDataIdentifier id) throws DataAccessException {
+		return proxy.getFunctions(outputContext, id);
+	}
+
+	@Override
+	public boolean getParticleDataExists(VCDataIdentifier id) throws DataAccessException {
+		return proxy.getParticleDataExists(id);
+	}
+
+	@Override
+	public double[] getVtuTimes(VCDataIdentifier id) throws DataAccessException {
+		return proxy.getVtuTimes(id);
+	}
+
+	@Override
+	public CartesianMesh getMesh(VCDataIdentifier id) throws DataAccessException {
+		return proxy.getMesh(id);
+	}
+
+	@Override
+	public SimDataBlock getSimDataBlock(OutputContext outputContext, VCDataIdentifier id, String variable, double time) throws DataAccessException {
+		return proxy.getSimDataBlock(outputContext, id, variable, time);
+	}
+
+	@Override
+	public ParticleDataBlock getParticleDataBlock(VCDataIdentifier id, double time) throws DataAccessException {
+		return proxy.getParticleDataBlock(id, time);
+	}
 }
 
 
@@ -108,7 +163,7 @@ public ExternalDataIdentifier analyzeAndCreateFieldData(FieldDataSpec fieldDataS
 public DataIdentifier[] getDataIdentifiers(OutputContext outputContext,VCDataIdentifier vcdID) throws DataAccessException, RemoteProxyException {
 	if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getDataIdentifiers(vcdID=" + vcdID + ")");
 	try {
-		return dataServerProxy.getDataIdentifiers(outputContext,vcdID);
+		return dataV2.getDataIdentifiers(outputContext,vcdID);
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
@@ -128,7 +183,7 @@ public DataIdentifier[] getDataIdentifiers(OutputContext outputContext,VCDataIde
 public double[] getDataSetTimes(VCDataIdentifier vcdID) throws DataAccessException, RemoteProxyException {
 	if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getDataSetTimes(vcdID=" + vcdID + ")");
 	try {
-		return dataServerProxy.getDataSetTimes(vcdID);
+		return dataV2.getDataSetTimes(vcdID);
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
@@ -151,7 +206,7 @@ public double[] getDataSetTimes(VCDataIdentifier vcdID) throws DataAccessExcepti
 public cbit.vcell.solver.AnnotatedFunction[] getFunctions(OutputContext outputContext,org.vcell.util.document.VCDataIdentifier vcdataID) throws org.vcell.util.DataAccessException, RemoteProxyException {
 	if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getFunctions(vcdataID=" + vcdataID + ")");
 	try {
-		return dataServerProxy.getFunctions(outputContext,vcdataID);
+		return dataV2.getFunctions(outputContext,vcdataID);
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
@@ -195,7 +250,7 @@ public PlotData getLineScan(OutputContext outputContext,VCDataIdentifier vcdID, 
 public CartesianMesh getMesh(VCDataIdentifier vcdID) throws DataAccessException, RemoteProxyException {
 	if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getMesh(vcdID=" + vcdID + ")");
 	try {
-		return dataServerProxy.getMesh(vcdID);
+		return dataV2.getMesh(vcdID);
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
@@ -321,7 +376,7 @@ public cbit.vcell.solver.ode.ODESimData getODEData(VCDataIdentifier vcdID) throw
 public ParticleDataBlock getParticleDataBlock(VCDataIdentifier vcdID, double time) throws DataAccessException, RemoteProxyException {
 	if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getParticleDataBlock(vcdID=" + vcdID + ",time=" + time + ")");
 	try {
-		return dataServerProxy.getParticleDataBlock(vcdID,time);
+		return dataV2.getParticleDataBlock(vcdID,time);
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
@@ -342,7 +397,7 @@ public ParticleDataBlock getParticleDataBlock(VCDataIdentifier vcdID, double tim
 public boolean getParticleDataExists(VCDataIdentifier vcdID) throws DataAccessException, RemoteProxyException {
 	if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getParticleDataExists(vcdID=" + vcdID + ")");
 	try {
-		return dataServerProxy.getParticleDataExists(vcdID);
+		return dataV2.getParticleDataExists(vcdID);
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
@@ -365,7 +420,7 @@ public boolean getParticleDataExists(VCDataIdentifier vcdID) throws DataAccessEx
 public SimDataBlock getSimDataBlock(OutputContext outputContext,VCDataIdentifier vcdID, String varName, double time) throws DataAccessException, RemoteProxyException {
 	if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getSimDataBlock(vcdID=" + vcdID + ", varName=" + varName + ", time=" + time + ")");
 	try {
-		return dataServerProxy.getSimDataBlock(outputContext,vcdID,varName,time);
+		return dataV2.getSimDataBlock(outputContext,vcdID,varName,time);
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
@@ -537,7 +592,7 @@ public VtuVarInfo[] getVtuVarInfos(OutputContext outputContext, VCDataIdentifier
 public double[] getVtuTimes(VCDataIdentifier vcdataID) throws RemoteProxyException, DataAccessException {
 	if (lg.isTraceEnabled()) lg.trace("LocalDataSetControllerMessaging.getVtuTimes(vcdataID=" + vcdataID + ")");
 	try {
-		return dataServerProxy.getVtuTimes(vcdataID);
+		return dataV2.getVtuTimes(vcdataID);
 	} catch (DataAccessException e){
 		lg.error(e.getMessage(),e);
 		throw e;
