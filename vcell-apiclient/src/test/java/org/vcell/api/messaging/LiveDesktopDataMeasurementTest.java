@@ -195,6 +195,32 @@ public class LiveDesktopDataMeasurementTest {
             public <T> Answer<T> getParticles(String s, int j, int t, Decoder<T> d) throws ApiException {
                 return n(c.getParticles(s, j, t, d));
             }
+
+            @Override
+            public Answer<DatasetInfo> getFieldDataInfo(String fd, String i) throws ApiException {
+                return n(c.getFieldDataInfo(fd, i));
+            }
+
+            @Override
+            public Answer<Mesh> getFieldDataMesh(String fd, String m, String i) throws ApiException {
+                return n(c.getFieldDataMesh(fd, m, i));
+            }
+
+            @Override
+            public <T> Answer<T> getFieldDataMeshVolumeElements(String fd, String m, Decoder<T> d) throws ApiException {
+                return n(c.getFieldDataMeshVolumeElements(fd, m, d));
+            }
+
+            @Override
+            public <T> Answer<T> getFieldDataMeshMembraneElements(String fd, String m, List<String> cols, Decoder<T> d)
+                    throws ApiException {
+                return n(c.getFieldDataMeshMembraneElements(fd, m, cols, d));
+            }
+
+            @Override
+            public <T> Answer<T> getFieldDataFieldValues(String fd, String v, int t, String i, Decoder<T> d) throws ApiException {
+                return n(c.getFieldDataFieldValues(fd, v, t, i, d));
+            }
         };
     }
 

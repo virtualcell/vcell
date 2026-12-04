@@ -24,7 +24,8 @@ import org.vcell.restclient.ApiException;
 
 /**
  * The {@code /api/v2/data} calls the desktop's data facade makes ({@link SimulationDataV2Facade};
- * docs/api-v2-dataset-metadata-design.md #1, docs/api-v2-field-values-mesh-design.md #4-#9), as one seam: production
+ * docs/api-v2-dataset-metadata-design.md #1 and #2, docs/api-v2-field-values-mesh-design.md #4-#9, and #4-#7 under
+ * {@code {fd}} = {@code /api/v2/data/field-data/{fieldDataId}} for field data, FM §9 row 10), as one seam: production
  * uses the session's generated client ({@link #of}); tests use a fake, or a client signed in as a test user
  * ({@link #over}).
  *
@@ -93,6 +94,25 @@ public interface SimulationDataClient {
     /** #9 {@code GET …/particles?timeIndex=} as Arrow. */
     <T> Answer<T> getParticles(String simulationId, int jobIndex, int timeIndex, Decoder<T> arrow) throws ApiException;
 
+    // field data, under {fd} = /api/v2/data/field-data/{fieldDataId} (FM §9 row 10; no #8 or #9 there, FM §2.1)
+
+    /** DM #2 {@code GET {fd}/info}, with {@code If-None-Match} when not null. */
+    Answer<DatasetInfo> getFieldDataInfo(String fieldDataId, String ifNoneMatch) throws ApiException;
+
+    /** #4 {@code GET {fd}/meshes/{meshId}}, with {@code If-None-Match} when not null. */
+    Answer<Mesh> getFieldDataMesh(String fieldDataId, String meshId, String ifNoneMatch) throws ApiException;
+
+    /** #5 {@code GET {fd}/meshes/{meshId}/volume-elements} as Arrow. */
+    <T> Answer<T> getFieldDataMeshVolumeElements(String fieldDataId, String meshId, Decoder<T> arrow) throws ApiException;
+
+    /** #6 {@code GET {fd}/meshes/{meshId}/membrane-elements?columns=…} as Arrow. */
+    <T> Answer<T> getFieldDataMeshMembraneElements(String fieldDataId, String meshId, List<String> columns,
+                                                   Decoder<T> arrow) throws ApiException;
+
+    /** #7 {@code GET {fd}/field-values?variable=&timeIndex=} as Arrow, with {@code If-None-Match} when not null. */
+    <T> Answer<T> getFieldDataFieldValues(String fieldDataId, String variable, int timeIndex, String ifNoneMatch,
+                                          Decoder<T> arrow) throws ApiException;
+
     /** The session's generated client, with gzip. */
     static SimulationDataClient of(VCellApiClient apiClient) {
         return over(apiClient::getApiClient, true);
@@ -127,6 +147,10 @@ public interface SimulationDataClient {
 
         private static String job(String simulationId, int jobIndex) {
             return "/api/v2/data/simulations/" + encode(simulationId) + "/jobs/" + jobIndex;
+        }
+
+        private static String fieldData(String fieldDataId) {
+            return "/api/v2/data/field-data/" + encode(fieldDataId);
         }
 
         private static String encode(String s) {
@@ -185,6 +209,41 @@ public interface SimulationDataClient {
         public <T> Answer<T> getParticles(String simulationId, int jobIndex, int timeIndex, Decoder<T> arrow) throws ApiException {
             return send(clients.apply(DATA_TIMEOUT), "GET", job(simulationId, jobIndex) + "/particles?timeIndex=" + timeIndex,
                     ArrowStream.MEDIA_TYPE, null, null, arrow);
+        }
+
+        @Override
+        public Answer<DatasetInfo> getFieldDataInfo(String fieldDataId, String ifNoneMatch) throws ApiException {
+            ApiClient c = clients.apply(METADATA_TIMEOUT);
+            return send(c, "GET", fieldData(fieldDataId) + "/info", JSON, ifNoneMatch, null,
+                    in -> c.getObjectMapper().readValue(in, DatasetInfo.class));
+        }
+
+        @Override
+        public Answer<Mesh> getFieldDataMesh(String fieldDataId, String meshId, String ifNoneMatch) throws ApiException {
+            ApiClient c = clients.apply(METADATA_TIMEOUT);
+            return send(c, "GET", fieldData(fieldDataId) + "/meshes/" + encode(meshId), JSON, ifNoneMatch, null,
+                    in -> c.getObjectMapper().readValue(in, Mesh.class));
+        }
+
+        @Override
+        public <T> Answer<T> getFieldDataMeshVolumeElements(String fieldDataId, String meshId, Decoder<T> arrow)
+                throws ApiException {
+            return send(clients.apply(DATA_TIMEOUT), "GET", fieldData(fieldDataId) + "/meshes/" + encode(meshId)
+                    + "/volume-elements", ArrowStream.MEDIA_TYPE, null, null, arrow);
+        }
+
+        @Override
+        public <T> Answer<T> getFieldDataMeshMembraneElements(String fieldDataId, String meshId, List<String> columns,
+                                                              Decoder<T> arrow) throws ApiException {
+            return send(clients.apply(DATA_TIMEOUT), "GET", fieldData(fieldDataId) + "/meshes/" + encode(meshId)
+                    + "/membrane-elements?columns=" + encode(String.join(",", columns)), ArrowStream.MEDIA_TYPE, null, null, arrow);
+        }
+
+        @Override
+        public <T> Answer<T> getFieldDataFieldValues(String fieldDataId, String variable, int timeIndex, String ifNoneMatch,
+                                                     Decoder<T> arrow) throws ApiException {
+            return send(clients.apply(DATA_TIMEOUT), "GET", fieldData(fieldDataId) + "/field-values?variable="
+                    + encode(variable) + "&timeIndex=" + timeIndex, ArrowStream.MEDIA_TYPE, ifNoneMatch, null, arrow);
         }
 
         /**

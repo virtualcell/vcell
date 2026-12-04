@@ -35,6 +35,7 @@ import org.vcell.api.mapping.problem.ProblemMapper;
 import org.vcell.restclient.ApiException;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.ObjectNotFoundException;
+import org.vcell.util.document.ExternalDataIdentifier;
 import org.vcell.util.document.VCDataIdentifier;
 
 import cbit.vcell.parser.ExpressionException;
@@ -48,8 +49,9 @@ import cbit.vcell.solver.VCSimulationDataIdentifier;
 import cbit.vcell.solvers.CartesianMesh;
 
 /**
- * The desktop's reads of simulation results over {@code /api/v2/data} (field values step 9 with dataset metadata
- * step 7: docs/api-v2-field-values-mesh-design.md §6.1, docs/api-v2-dataset-metadata-design.md §5.1).
+ * The desktop's reads of simulation results and field data over {@code /api/v2/data} (field values step 9 with dataset
+ * metadata step 7, and field values step 10 with dataset metadata step 8 for field data:
+ * docs/api-v2-field-values-mesh-design.md §6.1, docs/api-v2-dataset-metadata-design.md §5.1).
  * {@code LocalDataSetControllerMessaging} delegates these eight {@code DataSetController} methods here; the viewers
  * above it do not change.
  *
@@ -66,8 +68,16 @@ import cbit.vcell.solvers.CartesianMesh;
  *       (FM §9 row 9: #8 checks every function of its body);</li>
  *   <li>D13 {@link #getParticleDataBlock}: #9.</li>
  * </ul>
- * <b>What stays on RPC</b>, its only path (no v2 endpoint serves it): every other identifier (merged datasets,
- * DM-16; field data, field values step 10; old-style identifiers), results formats without fields or a mesh here
+ * For an {@link ExternalDataIdentifier} (field data, exact class; FM §9 row 10), the same methods over the same
+ * mappers and caches, under {@code {fd}} = {@code /api/v2/data/field-data/{id}}: D1, D2, D3, D14, D24 from
+ * {@code GET {fd}/info} (DM #2; a copy of a simulation's results lists the functions copied with it, decided
+ * 2026-12-04, option (a)), D5 from {@code {fd}/meshes/0} and its two element tables, D15 of a stored variable or stored
+ * function from {@code GET {fd}/field-values}. There is no {@code POST …/field-values/query} and no particles under
+ * {@code {fd}} (FM §2.1), so D15 of an {@code OutputContext} function not stored with the field data (the field data
+ * viewer's output functions) and D13 stay on RPC, their only path.
+ *
+ * <p><b>What stays on RPC</b>, its only path (no v2 endpoint serves it): every other identifier (merged datasets,
+ * DM-16; old-style identifiers), results formats without fields or a mesh here
  * (COMSOL, non-spatial results), Chombo meshes (FM-8), variables of kinds without field values here (post-processing,
  * contour, and the rest outside {@link FieldValuesMapper#FIELD_KINDS}) and stored post-processing functions, and a
  * finite volume mesh the server answers {@code 400 unsupported-mesh} for (contour elements, no regions: FM §2.6). The
@@ -191,7 +201,17 @@ public final class SimulationDataV2Facade {
     private final BooleanSupplier enabled;
     private final LongSupplier clock;
 
-    private record DatasetKey(String simulationId, int jobIndex) {
+    /** What a dataset is on the server: a simulation job's results, or field data (FM §9 row 10). */
+    enum Kind { SIMULATION, FIELD_DATA }
+
+    /**
+     * A dataset over v2: a simulation's key and job, or a field data set's key (job 0). The kind is part of the key, so
+     * a simulation and a field data set of the same number never share an entry of the caches below.
+     */
+    private record DatasetKey(Kind kind, String id, int jobIndex) {
+        boolean fieldData() {
+            return kind == Kind.FIELD_DATA;
+        }
     }
 
     private record FieldKey(DatasetKey dataset, String variable, int timeIndex) {
@@ -254,13 +274,54 @@ public final class SimulationDataV2Facade {
         });
     }
 
-    /** The dataset over v2, or null when this identifier stays on RPC (or the measurement switch is off). */
+    /**
+     * The dataset over v2, or null when this identifier stays on RPC (or the measurement switch is off): a
+     * {@link VCSimulationDataIdentifier} or an {@link ExternalDataIdentifier}, each of exactly that class.
+     */
     private DatasetKey v2Dataset(VCDataIdentifier id) {
-        if (!enabled.getAsBoolean() || id == null || id.getClass() != VCSimulationDataIdentifier.class) {
+        if (!enabled.getAsBoolean() || id == null) {
             return null;
         }
-        VCSimulationDataIdentifier sim = (VCSimulationDataIdentifier) id;
-        return new DatasetKey(sim.getSimulationKey().toString(), sim.getJobIndex());
+        if (id.getClass() == VCSimulationDataIdentifier.class) {
+            VCSimulationDataIdentifier sim = (VCSimulationDataIdentifier) id;
+            return new DatasetKey(Kind.SIMULATION, sim.getSimulationKey().toString(), sim.getJobIndex());
+        }
+        if (id.getClass() == ExternalDataIdentifier.class && ((ExternalDataIdentifier) id).getKey() != null) {
+            return new DatasetKey(Kind.FIELD_DATA, ((ExternalDataIdentifier) id).getKey().toString(), 0);
+        }
+        return null;
+    }
+
+    // ------------------------------------------------------------------ the requests, by kind of dataset
+
+    private SimulationDataClient.Answer<DatasetInfo> requestInfo(DatasetKey key, String ifNoneMatch) throws ApiException {
+        return key.fieldData() ? v2.getFieldDataInfo(key.id(), ifNoneMatch)
+                : v2.getDatasetInfo(key.id(), key.jobIndex(), ifNoneMatch);
+    }
+
+    private SimulationDataClient.Answer<Mesh> requestMesh(DatasetKey key, String meshId, String ifNoneMatch) throws ApiException {
+        return key.fieldData() ? v2.getFieldDataMesh(key.id(), meshId, ifNoneMatch)
+                : v2.getMesh(key.id(), key.jobIndex(), meshId, ifNoneMatch);
+    }
+
+    private SimulationDataClient.Answer<MeshVolumeElements> requestVolumeElements(DatasetKey key, String meshId)
+            throws ApiException {
+        return key.fieldData() ? v2.getFieldDataMeshVolumeElements(key.id(), meshId, MeshMapper::volumeElementsFromArrow)
+                : v2.getMeshVolumeElements(key.id(), key.jobIndex(), meshId, MeshMapper::volumeElementsFromArrow);
+    }
+
+    private SimulationDataClient.Answer<MeshMembraneElements> requestMembraneElements(DatasetKey key, String meshId)
+            throws ApiException {
+        return key.fieldData()
+                ? v2.getFieldDataMeshMembraneElements(key.id(), meshId, ALL_MEMBRANE_COLUMNS, MeshMapper::membraneElementsFromArrow)
+                : v2.getMeshMembraneElements(key.id(), key.jobIndex(), meshId, ALL_MEMBRANE_COLUMNS,
+                        MeshMapper::membraneElementsFromArrow);
+    }
+
+    private <T> SimulationDataClient.Answer<T> requestField(DatasetKey key, String variable, int timeIndex, String ifNoneMatch,
+                                                            SimulationDataClient.Decoder<T> decoder) throws ApiException {
+        return key.fieldData() ? v2.getFieldDataFieldValues(key.id(), variable, timeIndex, ifNoneMatch, decoder)
+                : v2.getFieldValues(key.id(), key.jobIndex(), variable, timeIndex, ifNoneMatch, decoder);
     }
 
     // ------------------------------------------------------------------ dataset metadata (#1)
@@ -361,7 +422,7 @@ public final class SimulationDataV2Facade {
         SimulationDataClient.Answer<DatasetInfo> answer;
         long sent = infoRequests.incrementAndGet();
         try {
-            answer = v2.getDatasetInfo(key.simulationId(), key.jobIndex(), cached == null ? null : cached.eTag);
+            answer = requestInfo(key, cached == null ? null : cached.eTag);
         } catch (ApiException e) {
             throw failure("Reading the description of " + describe(key) + " failed", e);
         }
@@ -459,7 +520,7 @@ public final class SimulationDataV2Facade {
         try {
             SimulationDataClient.Answer<Mesh> structure;
             try {
-                structure = v2.getMesh(key.simulationId(), key.jobIndex(), summary.meshId(), cached == null ? null : cached.eTag());
+                structure = requestMesh(key, summary.meshId(), cached == null ? null : cached.eTag());
             } catch (ApiException e) {
                 if (isUnsupportedMesh(e)) {
                     // the server serves no such mesh (a finite volume mesh with contour elements or without regions, §2.6)
@@ -531,10 +592,8 @@ public final class SimulationDataV2Facade {
 
         Tables(DatasetKey key, String meshId) {
             this.meshId = meshId;
-            this.volume = TABLE_READS.submit(() -> v2.getMeshVolumeElements(key.simulationId(), key.jobIndex(), meshId,
-                    MeshMapper::volumeElementsFromArrow));
-            this.membrane = TABLE_READS.submit(() -> v2.getMeshMembraneElements(key.simulationId(), key.jobIndex(), meshId,
-                    ALL_MEMBRANE_COLUMNS, MeshMapper::membraneElementsFromArrow));
+            this.volume = TABLE_READS.submit(() -> requestVolumeElements(key, meshId));
+            this.membrane = TABLE_READS.submit(() -> requestMembraneElements(key, meshId));
         }
 
         SimulationDataClient.Answer<MeshVolumeElements> volume() throws ApiException, DataAccessException {
@@ -619,7 +678,9 @@ public final class SimulationDataV2Facade {
      * cache. One of the {@code OutputContext}'s functions: #8 with it and the {@code OutputContext} functions it uses.
      * A clashing {@code OutputContext} is read as RPC reads it: {@code SimulationData} logs the clash and keeps the
      * functions added before it, so a stored name is read as stored, and a function after the clash is not found.
-     * The time is matched exactly against {@code info.times}, as {@code SimulationData} does.
+     * The time is matched exactly against {@code info.times}, as {@code SimulationData} does. Field data: a stored
+     * variable or stored function is #7 under {@code {fd}}; an {@code OutputContext} function not stored with it is RPC's
+     * (no #8 under {@code {fd}}).
      */
     public SimDataBlock getSimDataBlock(OutputContext outputContext, VCDataIdentifier id, String variable, double time)
             throws DataAccessException {
@@ -635,6 +696,12 @@ public final class SimulationDataV2Facade {
         }
         DatasetVariable stored = FieldValuesMapper.variableOf(info, variable);
         boolean named = outputContext != null && outputContext.getOutputFunction(variable) != null;
+        if (key.fieldData() && stored == null && named) {
+            // no POST …/field-values/query under {fd} (FM §2.1): an OutputContext function of field data is RPC's,
+            // its only path (D-25), with RPC's own handling of a clashing OutputContext
+            trace.done("RPC: an OutputContext function of field data");
+            return rpc.getSimDataBlock(outputContext, id, variable, time);
+        }
         if (stored == null && !named) {
             // a variable the cached description does not list yet: once more with a fresh one
             info = info(key, Revalidate.ALWAYS, trace);
@@ -707,8 +774,7 @@ public final class SimulationDataV2Facade {
         }
         SimulationDataClient.Answer<FieldValuesMapper.ArrowBlock> answer;
         try {
-            answer = v2.getFieldValues(key.simulationId(), key.jobIndex(), variable, timeIndex,
-                    cached == null ? null : cached.eTag(),
+            answer = requestField(key, variable, timeIndex, cached == null ? null : cached.eTag(),
                     in -> FieldValuesMapper.blockFromArrow(in, id.getOwner(), id.getID(), 0L, fill));
         } catch (ApiException e) {
             throw failure("Reading " + variable + " of " + describe(key) + " at t=" + time + " failed", e);
@@ -736,7 +802,7 @@ public final class SimulationDataV2Facade {
                                         double fill, Trace trace) throws DataAccessException {
         SimulationDataClient.Answer<FieldValuesMapper.ArrowBlock> answer;
         try {
-            answer = v2.queryFieldValues(key.simulationId(), key.jobIndex(), query,
+            answer = v2.queryFieldValues(key.id(), key.jobIndex(), query,
                     in -> FieldValuesMapper.blockFromArrow(in, id.getOwner(), id.getID(), 0L, fill));
         } catch (ApiException e) {
             throw failure("Evaluating " + query.variable() + " of " + describe(key) + " at t=" + time + " failed", e);
@@ -823,10 +889,11 @@ public final class SimulationDataV2Facade {
 
     // ------------------------------------------------------------------ particles (#9)
 
-    /** D13: #9 at the time's index. */
+    /** D13: #9 at the time's index; field data on RPC (no #9 under {@code {fd}}). */
     public ParticleDataBlock getParticleDataBlock(VCDataIdentifier id, double time) throws DataAccessException {
         DatasetKey key = v2Dataset(id);
-        if (key == null) {
+        if (key == null || key.fieldData()) {
+            // field data has no particles endpoint (FM §2.1): RPC, its only path
             return rpc.getParticleDataBlock(id, time);
         }
         Trace trace = new Trace("getParticleDataBlock t=" + time, key);
@@ -847,7 +914,7 @@ public final class SimulationDataV2Facade {
             }
             SimulationDataClient.Answer<Particles> answer;
             try {
-                answer = v2.getParticles(key.simulationId(), key.jobIndex(), timeIndex, ParticlesMapper::fromArrow);
+                answer = v2.getParticles(key.id(), key.jobIndex(), timeIndex, ParticlesMapper::fromArrow);
             } catch (ApiException e) {
                 throw failure("Reading the particles of " + describe(key) + " at t=" + time + " failed", e);
             }
@@ -896,7 +963,7 @@ public final class SimulationDataV2Facade {
     }
 
     private static String describe(DatasetKey key) {
-        return "simulation " + key.simulationId() + " job " + key.jobIndex();
+        return key.fieldData() ? "field data " + key.id() : "simulation " + key.id() + " job " + key.jobIndex();
     }
 
     /**
