@@ -67,6 +67,9 @@ public class WelcomePanel extends JPanel {
 	private final BioModelLoader bioModelLoader = new BioModelLoader(() -> this.documentManager); // for the details' reaction diagram
 	private final WelcomeDetailsSide detailsSide; // at the window's right edge: the selected model's details, as the Model Explorer shows them
 	private final JPanel modelsArea = new JPanel(new BorderLayout(0, 8)); // one search, over all the tabs, and the tabs; only when logged in
+	private final JPanel modelsOrBackdrop = new JPanel(new CardLayout()); // as big as the models, either way
+	private static final String MODELS_CARD = "models", BACKDROP_CARD = "backdrop";
+	private boolean modelsShown = false;
 	private final SearchField searchField = new SearchField("Search models");
 	private final Timer searchPause = new Timer(150, e -> this.search()); // searching once typing pauses, not at each key
 	private final SearchOptionsPanel searchOptions = new SearchOptionsPanel(this.searchPause::restart); // the advanced search
@@ -96,8 +99,7 @@ public class WelcomePanel extends JPanel {
 	private final JPanel header = new JPanel(new BorderLayout(14, 0));
 	private final Icon logoIcon = new ImageIcon(VCellIcons.getJFrameImageIcon());
 	private final JLabel logo = new JLabel(this.logoIcon, SwingConstants.CENTER);
-	private final LoadingWheel loadingWheel = new LoadingWheel(this.logoIcon.getIconWidth()); // in the logo's place while logging in
-	private final Timer loadingWheelTurns = this.loadingWheel.animate(this.logo);
+	private final ModelsBackdrop backdrop = new ModelsBackdrop(); // in the models' place until they're there (after the logo it shows)
 	private int fittedWidth = -1; // the window's width as last fitted here: a different one, its user gave it
 	private Timer cautionPulse = null;
 
@@ -173,19 +175,6 @@ public class WelcomePanel extends JPanel {
 		return null;
 	}
 
-	/**
-	 * As wide as when connected even while the model tabs are hidden (offline, or connecting), so the window keeps one
-	 * width throughout.
-	 */
-	@Override
-	public Dimension getPreferredSize() {
-		Dimension size = super.getPreferredSize();
-		if (null == this.modelsArea || this.modelsArea.isVisible()) return size;
-		Insets insets = this.getInsets();
-		size.width = Math.max(size.width, this.modelTabs.getPreferredSize().width + insets.left + insets.right);
-		return size;
-	}
-
 	/** Who is logged in, and their recent models; called as the connection changes, and on every status update. */
 	public void updateConnectionStatus(ConnectionStatus status, DocumentManager documentManager) {
 		int state = null == status ? ConnectionStatus.NOT_CONNECTED : status.getStatus();
@@ -227,21 +216,22 @@ public class WelcomePanel extends JPanel {
 			this.databaseModels.setDocumentManager(current);
 			if (null != current) this.chooseModelTabs();
 		}
-		if (this.modelsArea.isVisible() != (null != current)) {
+		if (this.modelsShown != (null != current)) {
 			if (null == current) this.showSearchOptions(false); // offline: the header, with the ways to sign in
-			this.modelsArea.setVisible(null != current);
+			this.showModels(null != current);
 			this.detailsSide.setAvailable(null != current);
-			this.packWindow();
 		}
 	}
 
-	// While logging in (or reconnecting), the loading wheel turns in the logo's place
+	// While logging in (or reconnecting), the loading wheel turns over the backdrop's logo
 	private void showLoading(boolean loading) {
-		if (loading == (this.logo.getIcon() == this.loadingWheel)) return;
-		this.logo.setIcon(loading ? this.loadingWheel : this.logoIcon);
-		this.logo.getAccessibleContext().setAccessibleName(loading ? "Connecting" : "VCell");
-		if (loading) this.loadingWheelTurns.start();
-		else this.loadingWheelTurns.stop();
+		this.backdrop.setLoading(loading);
+	}
+
+	// The models (logged in), or in their place, at their size, the backdrop
+	private void showModels(boolean shown) {
+		this.modelsShown = shown;
+		((CardLayout) this.modelsOrBackdrop.getLayout()).show(this.modelsOrBackdrop, shown ? MODELS_CARD : BACKDROP_CARD);
 	}
 
 	// On connecting: Recent Models, but not when not signed in (no models of one's own); and the tab to start at, the
@@ -268,16 +258,10 @@ public class WelcomePanel extends JPanel {
 	 */
 	public void packAndCenter() {
 		Window window = SwingUtilities.getWindowAncestor(this);
-		boolean tabsShown = this.modelsArea.isVisible();
-		// laid out as when connected
-		this.modelsArea.setVisible(true);
-		window.pack();
+		window.pack(); // the models' size, shown or not
 		WelcomePanel.fitToScreen(window);
 		Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds(); // below the menu bar
 		window.setLocation(screen.x + (screen.width - window.getWidth()) / 2, screen.y + (screen.height - window.getHeight()) / 2);
-		this.modelsArea.setVisible(tabsShown);
-		window.pack();
-		WelcomePanel.fitToScreen(window);
 		this.fittedWidth = window.getWidth();
 	}
 
@@ -591,8 +575,49 @@ public class WelcomePanel extends JPanel {
 		openSection.add(searchRow, BorderLayout.CENTER);
 		this.modelsArea.add(openSection, BorderLayout.NORTH);
 		this.modelsArea.add(this.modelTabs, BorderLayout.CENTER);
-		this.modelsArea.setVisible(false); // until someone logs in
-		return this.modelsArea;
+		this.modelsOrBackdrop.setName("WelcomeModelsOrBackdrop");
+		this.modelsOrBackdrop.setOpaque(false);
+		this.modelsOrBackdrop.add(this.modelsArea, MODELS_CARD);
+		this.modelsOrBackdrop.add(this.backdrop, BACKDROP_CARD);
+		this.showModels(false); // until someone logs in
+		return this.modelsOrBackdrop;
+	}
+
+	/**
+	 * In the models' place until they're there: VCell's logo, faded, in the middle; while connecting, the loading wheel
+	 * turning over it.
+	 */
+	private final class ModelsBackdrop extends JPanel { // a panel, for its accessible context (a bare JComponent has none)
+		private static final float LOGO_ALPHA = 0.18f;
+		private final LoadingWheel wheel = new LoadingWheel(WelcomePanel.this.logoIcon.getIconWidth());
+		private final Timer turns = this.wheel.animate(this);
+		private boolean loading = false;
+
+		ModelsBackdrop() {
+			this.setName("WelcomeBackdrop");
+			this.setOpaque(false);
+			this.getAccessibleContext().setAccessibleName("VCell");
+		}
+
+		void setLoading(boolean loading) {
+			if (loading == this.loading) return;
+			this.loading = loading;
+			this.getAccessibleContext().setAccessibleName(loading ? "Connecting" : "VCell");
+			if (loading) this.turns.start();
+			else this.turns.stop();
+			this.repaint();
+		}
+
+		@Override
+		protected void paintComponent(Graphics g) {
+			Icon logo = WelcomePanel.this.logoIcon;
+			int x = (this.getWidth() - logo.getIconWidth()) / 2, y = (this.getHeight() - logo.getIconHeight()) / 2;
+			Graphics2D g2 = (Graphics2D) g.create();
+			g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, LOGO_ALPHA));
+			logo.paintIcon(this, g2, x, y);
+			g2.dispose();
+			if (this.loading) this.wheel.paintIcon(this, g, (this.getWidth() - this.wheel.getIconWidth()) / 2, (this.getHeight() - this.wheel.getIconHeight()) / 2);
+		}
 	}
 
 	// Each tab shows only the models the search (and its options) matches
