@@ -33,6 +33,7 @@ import org.vcell.api.mapping.data.MeshMapper;
 import org.vcell.api.mapping.data.ParticlesMapper;
 import org.vcell.api.mapping.problem.ProblemMapper;
 import org.vcell.restclient.ApiException;
+import org.vcell.restclient.RetryAfterHttpClient;
 import org.vcell.util.DataAccessException;
 import org.vcell.util.ObjectNotFoundException;
 import org.vcell.util.document.ExternalDataIdentifier;
@@ -978,13 +979,17 @@ public final class SimulationDataV2Facade {
      * {@code 400}, {@code 401}, {@code 403}, {@code 5xx}, {@code 503}, no answer) a {@link DataAccessException} with
      * the problem's text. A {@code 429} ({@code too-many-requests}, or any {@code 429}: the client already waited its
      * {@code Retry-After} and asked once more, {@code RetryAfterHttpClient}) is {@link ProblemMapper#toDomainException}'s
-     * {@link ProblemMapper#SERVER_BUSY}, as the v1 calls report it ({@code ExceptionHandler}; plan D-20). Nothing is
-     * repeated, over v2 or RPC.
+     * {@link ProblemMapper#SERVER_BUSY}, as the v1 calls report it ({@code ExceptionHandler}; plan D-20). So is a
+     * {@code 503} with a {@code Retry-After} the client waits for (the server's anonymous capacity or data share was
+     * full): the client already sent it up to three times ({@code RetryAfterHttpClient}, amended 2026-12-04). A
+     * {@code 503} without one (a storage stall, a proxy's) keeps the problem's text. Nothing is repeated here, over v2
+     * or RPC.
      */
     static DataAccessException failure(String what, ApiException e) {
         Problem problem = SimulationControllerV2Facade.problemOf(e);
         Exception domain = problem == null ? null : ProblemMapper.toDomainException(problem);
-        if (e.getCode() == 429 || (domain != null && ProblemMapper.SERVER_BUSY.equals(domain.getMessage()))) {
+        if (e.getCode() == 429 || (domain != null && ProblemMapper.SERVER_BUSY.equals(domain.getMessage()))
+                || RetryAfterHttpClient.isRetriedServiceUnavailable(e.getCode(), e.getResponseHeaders())) {
             return new DataAccessException(ProblemMapper.SERVER_BUSY, e);
         }
         String text = SimulationControllerV2Facade.problemText(e, problem);

@@ -1,6 +1,8 @@
 package org.vcell.restclient;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -128,9 +130,132 @@ public class RetryAfterHttpClientTest {
 
     @Test
     public void otherFailuresAreNotRetried() throws Exception {
-        // the control: a 503 is the caller's to handle, as before
+        // the control: a 500 is the caller's to handle, even with a Retry-After
+        answers.add(new Object[]{500, "0"});
+        assertEquals(500, send());
+        assertEquals(1, requests.get());
+    }
+
+    // ------------------------------------------------------------------ 503 with Retry-After (amended 2026-12-04)
+
+    @AfterEach
+    public void restoreJitterAndCap() {
+        RetryAfterHttpClient.jitterSource = () -> java.util.concurrent.ThreadLocalRandom.current().nextDouble();
+        RetryAfterHttpClient.totalWaitCap = RetryAfterHttpClient.MAX_TOTAL_WAIT;
+    }
+
+    @Test
+    public void a503WithRetryAfterIsSentAgainAndSucceeds() throws Exception {
+        // the server's anonymous capacity or data share stayed full through its own wait
+        answers.add(new Object[]{503, "0"});
+        answers.add(new Object[]{503, "0"});
+        answers.add(new Object[]{200, null});
+        assertEquals(200, send());
+        assertEquals(3, requests.get(), "two retries");
+    }
+
+    @Test
+    public void a503GivesUpAfterThreeAttempts() throws Exception {
         answers.add(new Object[]{503, "0"});
         assertEquals(503, send());
+        assertEquals(3, requests.get(), "three attempts in all, then the caller reports the server busy");
+    }
+
+    @Test
+    public void the503WaitsItsRetryAfter() throws Exception {
+        answers.add(new Object[]{503, "1"});
+        answers.add(new Object[]{200, null});
+        long start = System.nanoTime();
+        assertEquals(200, send());
+        long millis = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+        assertTrue(millis >= 790, "waited about Retry-After (1 s, less at most 20%): " + millis + " ms");
+        assertEquals(2, requests.get());
+    }
+
+    @Test
+    public void a503WithoutRetryAfterIsNotRetried() throws Exception {
+        // the control: a 503 that does not say it is transient (a fault, a proxy's) is returned at once
+        answers.add(new Object[]{503, null});
+        answers.add(new Object[]{200, null});
+        assertEquals(503, send());
         assertEquals(1, requests.get());
+    }
+
+    @Test
+    public void a503WithALongerRetryAfterIsNotRetried() throws Exception {
+        answers.add(new Object[]{503, "30"});   // the storage pool's 503: not a short wait
+        assertEquals(503, send());
+        assertEquals(1, requests.get());
+    }
+
+    @Test
+    public void a503WithAStreamedBodyIsNotSentAgain() throws Exception {
+        answers.add(new Object[]{503, "0"});
+        answers.add(new Object[]{200, null});
+        assertEquals(503, send(HttpRequest.BodyPublishers.ofInputStream(() -> new java.io.ByteArrayInputStream("part".getBytes()))));
+        assertEquals(1, requests.get());
+    }
+
+    @Test
+    public void onTheEventThreadA503IsNotWaitedFor() throws Exception {
+        answers.add(new Object[]{503, "0"});
+        answers.add(new Object[]{200, null});
+        int[] status = new int[1];
+        Exception[] failure = new Exception[1];
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            try {
+                status[0] = send();
+            } catch (Exception e) {
+                failure[0] = e;
+            }
+        });
+        if (failure[0] != null) throw failure[0];
+        assertEquals(503, status[0], "the Swing event thread never sleeps for a Retry-After");
+        assertEquals(1, requests.get());
+    }
+
+    @Test
+    public void eachWaitVariesByAtMostTwentyPercent() {
+        RetryAfterHttpClient.jitterSource = () -> 0.0;
+        assertEquals(800, RetryAfterHttpClient.jittered(1000));
+        RetryAfterHttpClient.jitterSource = () -> 0.5;
+        assertEquals(1000, RetryAfterHttpClient.jittered(1000));
+        RetryAfterHttpClient.jitterSource = () -> 0.9999999;
+        assertEquals(1200, RetryAfterHttpClient.jittered(1000));
+        RetryAfterHttpClient.jitterSource = () -> java.util.concurrent.ThreadLocalRandom.current().nextDouble();
+        for (int i = 0; i < 1000; i++) {
+            long w = RetryAfterHttpClient.jittered(5000);
+            assertTrue(w >= 4000 && w <= 6000, "within 20%: " + w);
+        }
+    }
+
+    @Test
+    public void the503RetriesStopAtTheTotalWait() throws Exception {
+        RetryAfterHttpClient.jitterSource = () -> 0.5;          // exactly Retry-After
+        RetryAfterHttpClient.totalWaitCap = java.time.Duration.ofMillis(1500);
+        answers.add(new Object[]{503, "1"});
+        assertEquals(503, send());
+        assertEquals(2, requests.get(), "1 s waited; a second 1 s would pass the 1.5 s total: given up");
+    }
+
+    @Test
+    public void a429IsStillRetriedOnlyOnce() throws Exception {
+        answers.add(new Object[]{429, "0"});
+        answers.add(new Object[]{429, "0"});
+        answers.add(new Object[]{200, null});
+        assertEquals(429, send());
+        assertEquals(2, requests.get());
+    }
+
+    @Test
+    public void aRetried503IsRecognisedForTheServerBusyMessage() {
+        java.net.http.HttpHeaders transient503 = java.net.http.HttpHeaders.of(java.util.Map.of("Retry-After", java.util.List.of("5")), (a, b) -> true);
+        java.net.http.HttpHeaders long503 = java.net.http.HttpHeaders.of(java.util.Map.of("Retry-After", java.util.List.of("30")), (a, b) -> true);
+        java.net.http.HttpHeaders none = java.net.http.HttpHeaders.of(java.util.Map.of(), (a, b) -> true);
+        assertTrue(RetryAfterHttpClient.isRetriedServiceUnavailable(503, transient503));
+        assertFalse(RetryAfterHttpClient.isRetriedServiceUnavailable(503, long503));
+        assertFalse(RetryAfterHttpClient.isRetriedServiceUnavailable(503, none));
+        assertFalse(RetryAfterHttpClient.isRetriedServiceUnavailable(503, null));
+        assertFalse(RetryAfterHttpClient.isRetriedServiceUnavailable(500, transient503));
     }
 }
