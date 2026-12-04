@@ -454,17 +454,30 @@ Decided: **(a) brief, bounded server-side queueing** and **(b) a desktop retry o
      client gone. Whether a dataset is on primary storage can only be learned on a worker (it is a `stat` of primary
      storage, which may stall, DM-9), so the read finds it there; if no anonymous secondary permit is free (or others
      wait for one), it gives its worker back **before touching secondary storage**, and the request's thread waits for
-     the permit, holding no worker, then sends the read again with the permit held (`NeedsSecondaryPermit`). A free
+     the permit, holding no worker, then sends the read again with the permit held (`NeedsSecondaryPermit`).
+     _Implementation choice taken 2026-12-04, within the approved queueing decision (pre-merge review of #2454, item
+     2): **never hold one share while waiting for another.**_ Before it waits for the secondary permit, the request also
+     gives back its worker-share permit; once the secondary permit is granted it takes a worker-share permit again
+     (first come first served, waiting if need be). Otherwise, with secondary storage stalled (its 3 anonymous permits
+     held by blocked reads), secondary-bound requests would hold the 4th worker-share permit for up to 10 s each, and
+     anonymous reads of **primary** storage would queue behind them and mostly be refused, where before they got that
+     permit at once. No deadlock: a request waits for a worker-share permit only while it holds none (it may hold a
+     secondary permit), and a request holding a worker-share permit never waits for a secondary one (it gives the
+     worker-share permit back first) and waits for nothing between its reads, so no wait-for cycle can form. A client
+     gone by then is refused before it waits or takes anything, and `NeedsSecondaryPermit` never leaves the call. A free
      permit is taken on the worker at once, without the round trip. The request's lease keeps the secondary permit for
      its later reads, and gives it back with its worker-share permit. Signed-in reads never wait, and keep at least one
      secondary permit (the cap stays `min(anonymous-workers, secondary-workers − 1)`). With the wait at 0, the share
      refuses at once, as before.
-   - **One wait budget per request.** A request may queue twice for data, first for a worker-share permit, then (its
-     dataset on secondary storage) for a secondary one, but both waits draw on one budget of `anonymous-queue-wait`
-     from its first wait (`AnonymousLease.remainingWait`), so it waits for data at most that long in all, and the
-     combined startup check (`capacity-wait` + `anonymous-queue-wait` ≤ 20 s) still bounds its total wait. It waits for
-     the secondary permit holding its worker-share permit, so at most `anonymous-workers − anonymous secondary permits`
-     requests wait at the secondary share at once; the rest wait at the worker share.
+   - **One wait budget per request.** A request may queue more than once for data: for a worker-share permit, then
+     (its dataset on secondary storage) for a secondary one, then, having given its worker-share permit back while it
+     waited, for a worker-share permit again. All its waits draw on one budget of `anonymous-queue-wait` from its first
+     wait (`AnonymousLease.remainingWait`), so it waits for data at most that long in all, and the combined startup
+     check (`capacity-wait` + `anonymous-queue-wait` ≤ 20 s) still bounds its total wait. ~~It waits for the secondary
+     permit holding its worker-share permit, so at most `anonymous-workers − anonymous secondary permits` requests wait
+     at the secondary share at once.~~ _Superseded the same day (pre-merge review of #2454, item 2): it gives the
+     worker-share permit back first, so secondary-bound requests neither limit how many wait at the secondary share
+     nor block reads of primary storage._
    - **At most one wait per share per request** (pre-merge review of #2450, item 1; per share since the secondary
      share waits too, below). A request may read storage several times
      (a conditional `info` reads the results version, then the metadata; a field read the version, the metadata, then
@@ -953,7 +966,20 @@ code as first pushed, then fixed.
 - Every anonymous read now has a lease: a read not tied to a request gets one for its call, so the rules are the same.
   Both waits of a request draw on one budget (`AnonymousLease.remainingWait`).
 - Gauge `vcell_api_data_anonymous_secondary_waiting`; `tools/d20-trial/summarize.py` watches it.
-- **Tests:** `AnonymousDataSharesTest` (+5, Fast): with the 3 anonymous secondary permits held, a fourth anonymous
+- **Pre-merge review of #2454 (2026-12-04), each shown first by a failing test:**
+  1. The retry ignored a lease that had ended while the first read was on a worker (its worker-share permit already
+     given back): the retried read ran holding no worker-share permit and its read count went to −1, and a narrower
+     race could let `NeedsSecondaryPermit` escape as a `500`. The retry (`retryOnSecondary`) now checks the client and
+     the lease, takes a worker-share permit if the lease holds none, and turns a second `NeedsSecondaryPermit` into the
+     share's `503`; a call that took permits after its request ended gives them back if it fails before its read
+     (`AnonymousLease.releaseIfEndedAndIdle`).
+  2. Head-of-line blocking: the request gives its worker-share permit back before it waits for a secondary one (§4.1.2
+     item 2). The test: secondary storage stalled, a secondary-bound request waiting, an anonymous primary read is
+     served at once (it timed out at 1 s before the fix).
+  3. Tests: a request's waits at both shares stay within its one budget, wired through the waits themselves; the request
+     lease's paths (several reads, `end()` while a read is on a worker, `end()` while it waits, a client gone while its
+     read is on a worker).
+- **Tests:** `AnonymousDataSharesTest` (+5, Fast, and +5 after the review of #2454 above): with the 3 anonymous secondary permits held, a fourth anonymous
   secondary read waits and is served when one frees, holding no secondary permit meanwhile, while a signed-in
   secondary read is served at once (this test failed on the code before the fix: the read was refused at once); its
   control with the wait at 0 (`503`, `Retry-After: 5`, at once); four waiting secondary readers served in arrival
