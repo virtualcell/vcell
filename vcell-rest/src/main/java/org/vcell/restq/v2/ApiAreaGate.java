@@ -20,6 +20,14 @@ import org.vcell.restq.v2.problems.ProblemResponses;
  * the wrong deployment: a misrouted request fails loudly and is visible, instead of looking like a missing
  * object. {@code /api/v1} and {@code /api/v0} paths are not gated.
  *
+ * <p>The gate classifies {@code UriInfo.getPath()}, which is the path the router matches on, decoded: Vert.x's
+ * normalized path (dot segments removed, doubled slashes collapsed, unreserved characters decoded), with matrix
+ * parameters already dropped by RESTEasy Reactive. So no spelling of a data path ({@code /api/v2//data},
+ * {@code /api/v2;x/data}, {@code /api/v2/x/../data}, {@code /api/v2/%64ata}) reaches a data resource on a core pod,
+ * and no spelling of a core path ({@code /api/v2/data/../capabilities}) reaches a core resource on a data pod
+ * ({@code AreaGatePathNormalizationTest}, {@code AreaGateDataPodPathNormalizationTest}). Do not classify the raw
+ * request URI instead: those tests fail.
+ *
  * <p>The {@code VCell-Api-Areas} header on the refusal (and on every other {@code /api/v2} response) is added by
  * {@link ApiAreaHeader}.
  */
