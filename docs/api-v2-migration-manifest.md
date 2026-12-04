@@ -77,3 +77,195 @@ deleted. Reviewers treat these rows as binding.
 |---|---|---|
 | 2026-12-01 | Known, accepted gaps are tracked by reference to issue #2321 | issue #2321, then the design each one belongs to |
 | 2026-12-01 | `VCELL_API_CURSOR_KEY` (the `/api/v2` paging-cursor key, #2357) is set per site from a sealed secret. Dev is done (vcell-fluxcd #72). Stage's key is committed but not applied, because stage's Flux kustomization has been failing since 2026-09-27. Prod gets its own key when #2357 reaches a prod release | database-families §2.8 (the cursor) or `RELEASING.md`, when #2357 reaches prod |
+
+## v1 → v2 coverage
+
+`/api/v2` replaces `/api/v1` completely (style guide §6.2: v1 gets no new endpoints; each v1 endpoint gets a v2
+equivalent when its area is worked on; v1 is retired by telemetry). This table is the checklist for that
+retirement: one row per `/api/v1` operation, and whether a v2 operation now does its job. Update a row in the
+same PR that builds, or decides to drop, its replacement.
+
+_Taken 2026-12-04 from `master` at `68fa504b04`, against `tools/openapi.yaml` (60 `/api/v1` operations, 45
+`/api/v2` operations)._
+
+**Summary: 60 v1 operations. 2 `replaced`, 3 `partial`, 51 `not yet`, 4 `drop` (1 decided, 3 PROPOSED).**
+
+Status:
+- `replaced`: a v2 operation does the same job for its callers. Marked only where both operations were read, in the
+  spec or the resource code.
+- `partial`: v2 covers part of it; the cell says what is missing.
+- `not yet`: no v2 operation. "none found" under "Where planned" means no plan or design document names it; that is a
+  gap in the plan, not a decision. _(2026-12-04:)_ those gaps now belong to **Phase 6b — v1 parity** of the migration
+  plan ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md), PROPOSED), which groups them by area
+  and makes this table its exit gate.
+- `drop`: no v2 planned. A decision is cited where there is one; **PROPOSED** means no decision exists and the
+  lead architect has not ruled.
+
+How callers were found: by grepping for the generated client's method names and the paths. A caller listed as
+"desktop" is code in `vcell-apiclient` or `vcell-client` on this commit. Searched with "none found" as the result:
+`vcell-client/src/main`, `vcell-apiclient/src/main`, `vcell-core/src/main`, `vcell-cli/src/main`,
+`vcell-admin/src/main`, `vcell-server/src/main`, `vcell-api/src/main`, `webapp-ng/src` (outside the generated
+`core/modules/openapi`), `python-restclient` (generated, with no in-repo consumer), `docker/`, `tools/` scripts and
+`.github`. pyvcell was read at `origin/main` (`316f9a1`, 2026-12-01, after #76) with `git grep`; its local checkout is
+on an older branch. vcell-ai was read at its local `main` (`28a07df`, 2026-10-20), not fetched. Not searched: other
+sibling repositories, external scripts, and the admin-report and support-triage tooling. Test code is not counted as a
+caller. A "none found" is not proof that nobody calls an operation: v1 is public, so only
+telemetry (§6.3 of the style guide) says that.
+
+### Coverage by v1 area
+
+#### Simulation run control
+
+| v1 operation | v2 equivalent | Status | Where planned (`not yet`) | Known callers |
+|---|---|---|---|---|
+| `POST /api/v1/Simulation/{simID}/startSimulation` `startSimulation` | `startSimulationRun` `POST /api/v2/simulations/{simulationId}/runs` | replaced | — | desktop: none (v2, `SimulationRunsClient`); pyvcell: v1 fallback when the server lacks `simulations.runs` (`vcml_remote.py`); webapp-ng, vcell-ai: none found |
+| `POST /api/v1/Simulation/{simID}/stopSimulation` `stopSimulation` | `stopSimulationRun` `POST /api/v2/simulations/{simulationId}/runs/{runId}/stop` | partial: v2 needs a run id, so it cannot cancel a pending start of a never-ran simulation; v1 stop still can (run-control design §2.7) | — | desktop: none (v2); pyvcell: v1 fallback (`vcml_remote.py`); webapp-ng, vcell-ai: none found |
+| `GET /api/v1/Simulation/{simID}/simulationStatus` `getSimulationStatus` | `getSimulationRunStatus` `GET /api/v2/simulations/{simulationId}/run-status` (and `listBioModelSimulationRunStatuses`, `listMathModelSimulationRunStatuses`) | replaced | — | desktop: none (v2); pyvcell: v1 fallback (`vcml_remote.py`); webapp-ng, vcell-ai: none found |
+
+#### Admin
+
+| v1 operation | v2 equivalent | Status | Where planned (`not yet`) | Known callers |
+|---|---|---|---|---|
+| `GET /api/v1/admin/usage` `getUsage` | — | not yet | none found (plan §10 item 10, where admin reports live, is open; v2 `listSimulationJobs` is a job list, not this PDF usage report) | webapp-ng admin page (`admin.component.ts`); others: none found |
+
+#### BioModel
+
+| v1 operation | v2 equivalent | Status | Where planned (`not yet`) | Known callers |
+|---|---|---|---|---|
+| `POST /api/v1/bioModel` `saveBioModel` | — | not yet | none found (the Phase 4 design keeps the desktop on v1 saves and summaries, §1.7 and P4-23) | desktop; pyvcell (`session.py`, `vcml_remote.py`); webapp-ng, vcell-ai: none found |
+| `GET /api/v1/bioModel/summaries` `getBioModelSummaries` | — | not yet | none found (Phase 4 design §1.7) | desktop; pyvcell (`utils.py`, a plain `requests` call); webapp-ng, vcell-ai: none found |
+| `GET /api/v1/bioModel/{bioModelID}` `getBioModel` | — | not yet | none found | webapp-ng (`publication-edit.component.ts`); desktop, pyvcell, vcell-ai: none found |
+| `DELETE /api/v1/bioModel/{bioModelID}` `deleteBioModel` | — | not yet | none found | desktop; others: none found |
+| `GET /api/v1/bioModel/{bioModelID}/summary` `getBioModelSummary` | — | not yet | none found (the desktop re-reads it after a v2 sharing or curation change, Phase 4 P4-23) | desktop; others: none found |
+| `GET /api/v1/bioModel/{bioModelID}/vcml_download` `getBioModelVCML` | — | not yet | none found (plan D-8, content types and naming, is open) | desktop; pyvcell (`utils.py`); webapp-ng: none found; vcell-ai: none found (it uses `/api/v0/biomodel/{id}/biomodel.vcml`) |
+
+#### Export
+
+| v1 operation | v2 equivalent | Status | Where planned (`not yet`) | Known callers |
+|---|---|---|---|---|
+| `POST /api/v1/export/N5` `exportN5` | — | not yet | plan §4 groups "Export" and "Bulk results", Phase 3 (D-12; `/api/v2/data/exports` in the D-22 area table) | desktop (`LocalDataSetControllerMessaging`); pyvcell (`vcml_remote.py`); webapp-ng, vcell-ai: none found |
+| `GET /api/v1/export/status` `exportStatus` | `listMyEvents` `GET /api/v2/users/me/events` (`export-job` events) | partial: events announce progress and completion, but v2 has no read of an export job by id; plan §4 says a dropped event means no download prompt (#2390) and lists a v2 export-status read, which is not built | plan §4 groups "Export" and "Bulk results" (the export-status read) | desktop: none (no longer reads it); pyvcell (`vcml_remote.py`); webapp-ng, vcell-ai: none found |
+
+#### Field data
+
+| v1 operation | v2 equivalent | Status | Where planned (`not yet`) | Known callers |
+|---|---|---|---|---|
+| `GET /api/v1/fieldData/IDs` `getAllIDs` | — | not yet | none found (v2 has the info, values and mesh reads of one field data set and `referencing-documents`; no list) | desktop; others: none found |
+| `POST /api/v1/fieldData/advancedCreate` `advancedCreate` | — | not yet | none found | desktop (`LocalDataSetControllerMessaging`); others: none found |
+| `POST /api/v1/fieldData/analyzeFile` `analyzeFile` | — | not yet | none found | none found |
+| `POST /api/v1/fieldData/copyModelsFieldData` `copyModelsFieldData` | — | not yet | none found | desktop; others: none found |
+| `POST /api/v1/fieldData/createFromFile` `createFromFile` | — | not yet | none found | none found |
+| `POST /api/v1/fieldData/createFromSimulation` `createFromSimulation` | — | not yet | none found | desktop; others: none found |
+| `DELETE /api/v1/fieldData/delete/{fieldDataID}` `delete` | — | not yet | none found | desktop; others: none found |
+| `POST /api/v1/fieldData/save` `save` | — | not yet | none found | desktop; others: none found |
+| `GET /api/v1/fieldData/shape/{fieldDataID}` `getShapeFromID` | `getFieldDataInfo` `GET /api/v2/data/field-data/{fieldDataId}/info`, plus `getFieldDataMesh` for the grid size | partial (unverified field for field): `info` gives times, variables, origin and extent; the grid size is in the mesh, a second call; `DatasetVariable` and v1 `DataIdentifier` name some fields differently (`kind`, `variableType`) | Phase 3, field values step 10 (#2434 built the server side); the desktop part is the next PR | desktop (`getFieldDataShape`, still v1); others: none found |
+
+#### Geometry
+
+| v1 operation | v2 equivalent | Status | Where planned (`not yet`) | Known callers |
+|---|---|---|---|---|
+| `POST /api/v1/geometry` `saveGeometry` | — | not yet | no phase named; style §10.4 says the v2 geometry and image equivalents follow its access table | desktop; others: none found |
+| `GET /api/v1/geometry/summaries` `getGeometrySummaries` | — | not yet | as saveGeometry (`listBioModelGeometries` lists a model's geometries, a different job) | desktop; others: none found |
+| `GET /api/v1/geometry/summary/{id}` `getGeometrySummary` | — | not yet | as saveGeometry | desktop; others: none found |
+| `GET /api/v1/geometry/{id}` `getGeometryVCML` | — | not yet | as saveGeometry | desktop; others: none found |
+| `DELETE /api/v1/geometry/{id}` `deleteGeometry` | — | not yet | as saveGeometry | desktop; others: none found |
+
+#### Image
+
+| v1 operation | v2 equivalent | Status | Where planned (`not yet`) | Known callers |
+|---|---|---|---|---|
+| `POST /api/v1/image` `saveImageVCML` | — | not yet | as Geometry (style §10.4) | desktop; others: none found |
+| `GET /api/v1/image/summaries` `getImageSummaries` | — | not yet | as Geometry (style §10.4) | desktop; others: none found |
+| `GET /api/v1/image/summary/{id}` `getImageSummary` | — | not yet | as Geometry (style §10.4) | desktop; others: none found |
+| `GET /api/v1/image/{id}` `getImageVCML` | — | not yet | as Geometry (style §10.4) | desktop; others: none found |
+| `DELETE /api/v1/image/{id}` `deleteImageVCML` | — | not yet | as Geometry (style §10.4) | desktop; others: none found |
+
+#### MathModel
+
+| v1 operation | v2 equivalent | Status | Where planned (`not yet`) | Known callers |
+|---|---|---|---|---|
+| `POST /api/v1/mathModel` `saveMathModel` | — | not yet | none found | desktop; others: none found |
+| `GET /api/v1/mathModel/summaries` `getSummaries` | — | not yet | none found | desktop; others: none found |
+| `GET /api/v1/mathModel/summary/{id}` `getSummary` | — | not yet | none found | desktop; webapp-ng (`publication-edit.component.ts`); pyvcell, vcell-ai: none found |
+| `GET /api/v1/mathModel/{id}` `getVCML` | — | not yet | none found | desktop; others: none found |
+| `DELETE /api/v1/mathModel/{id}` `deleteMathModel` | — | not yet | none found | desktop; others: none found |
+
+#### Document lists
+
+| v1 operation | v2 equivalent | Status | Where planned (`not yet`) | Known callers |
+|---|---|---|---|---|
+| `GET /api/v1/vcInfoContainer` `getVCInfoContainer` | — | not yet | none found (style §1.3 allows a named bulk view for a measured need; the anonymous-access design §3 relies on this list for public models) | desktop; others: none found |
+
+#### Optimization (parameter estimation)
+
+| v1 operation | v2 equivalent | Status | Where planned (`not yet`) | Known callers |
+|---|---|---|---|---|
+| `GET /api/v1/optimization` `listOptimizationJobs` | — | not yet | none found (plan §3.3 mentions per-feature job endpoints only) | none found |
+| `POST /api/v1/optimization` `submitOptimization` | — | not yet | none found | desktop (`CopasiOptimizationSolverRemote`); others: none found |
+| `GET /api/v1/optimization/{optId}` `getOptimizationStatus` | — | not yet | none found | desktop (`CopasiOptimizationSolverRemote`); others: none found |
+| `POST /api/v1/optimization/{optId}/stop` `stopOptimization` | — | not yet | none found | desktop (`CopasiOptimizationSolverRemote`); others: none found |
+
+#### Publications
+
+| v1 operation | v2 equivalent | Status | Where planned (`not yet`) | Known callers |
+|---|---|---|---|---|
+| `GET /api/v1/publications` `getPublications` | — | not yet | none found | webapp-ng; vcell-ai (`publications_service.py`); desktop, pyvcell: none found |
+| `PUT /api/v1/publications` `updatePublication` | — | not yet | none found | webapp-ng; others: none found |
+| `POST /api/v1/publications` `createPublication` | — | not yet | none found | webapp-ng; others: none found |
+| `GET /api/v1/publications/{id}` `getPublicationById` | — | not yet | none found | webapp-ng; others: none found |
+| `DELETE /api/v1/publications/{id}` `deletePublication` | — | not yet | none found | webapp-ng; others: none found |
+| `PUT /api/v1/publications/{id}/publish` `publishBioModels` | — | not yet | Phase 4 design §2.7 and Q-2 say "its v2 successor later"; no phase named (v2 curation deliberately cannot publish) | webapp-ng (`publication-edit.component.ts`); others: none found |
+
+#### Solver input
+
+| v1 operation | v2 equivalent | Status | Where planned (`not yet`) | Known callers |
+|---|---|---|---|---|
+| `POST /api/v1/solver/getFVSolverInput` `getFVSolverInputFromSBML` | — | not yet | none found; no caller found, so a candidate to drop once telemetry agrees (**PROPOSED**, not decided) | none found |
+| `POST /api/v1/solver/getFVSolverInputFromVCML` `getFVSolverInputFromVCML` | — | not yet | as getFVSolverInputFromSBML | none found |
+
+#### Users, identity and tokens
+
+| v1 operation | v2 equivalent | Status | Where planned (`not yet`) | Known callers |
+|---|---|---|---|---|
+| `POST /api/v1/users/bearerToken` `getLegacyApiToken` | — | drop: **PROPOSED**. The anonymous-access design says it retires with v0 (Phase 8, #1979), but plan D-18 still lists the signed-in legacy token as open; the desktop needs it only while it uses RPC | — | desktop (`VCellApiClient.getLegacyToken`, used by `RemoteProxyVCellConnectionFactory`); vcell-ai (`vcelldb_service.py`); webapp-ng, pyvcell: none found |
+| `POST /api/v1/users/forgotLegacyPassword` `forgotLegacyPassword` | — | drop: **PROPOSED**. The code already refuses every call (comment in `UsersResource`: retired because it emailed a new password in clear text); no decision document found | — | none found |
+| `POST /api/v1/users/guestBearerToken` `getGuestLegacyApiToken` | — | drop (decided 2026-12-02: plan D-18 guest question; anonymous-access design AA-5, deprecated in Phase 7, retired in Phase 8) | — | desktop: none in master source (anonymous-access steps 3-6); released 8.1 desktops still call it (anonymous-access design §6.1); others: none found |
+| `POST /api/v1/users/mapUser` `mapUser` | — | not yet | none found (account linking is in no plan or design) | webapp-ng (`vcell-identity.component.ts`); vcell-ai (`vcell_identity_service.py`); desktop, pyvcell: none found |
+| `GET /api/v1/users/mappedUser` `getMappedUser` | — | not yet | style §10.7: `GET /api/v2/users/me` "replaces v1's `/users/mappedUser`"; plan §4 "Identity and roles"; not built, no phase named | desktop (`VCellApiClient`); webapp-ng (`vcell-identity`, `login-success`); vcell-ai; pyvcell: none found |
+| `GET /api/v1/users/me` `getMe` | — | not yet | as getMappedUser (`GET /api/v2/users/me`, style §10.7) | none found (the anonymous-access design lists it as a route open to anonymous callers) |
+| `POST /api/v1/users/newUser` `mapNewUser` | — | not yet | none found | webapp-ng; vcell-ai; desktop, pyvcell: none found |
+| `GET /api/v1/users/processMagicLink` `processMagicLink` | — | not yet | none found; the emailed link points at this path (`UsersResource`), so retiring it needs a new link first | no client code; the emailed link opens it in a browser |
+| `POST /api/v1/users/requestRecoveryEmail` `requestRecoveryEmail` | — | not yet | none found | webapp-ng; vcell-ai; desktop, pyvcell: none found |
+| `PUT /api/v1/users/unmapUser/{userName}` `unmapUser` | — | not yet | none found | webapp-ng; vcell-ai; desktop, pyvcell: none found |
+
+#### Smoke test
+
+| v1 operation | v2 equivalent | Status | Where planned (`not yet`) | Known callers |
+|---|---|---|---|---|
+| `GET /api/v1/helloworld` `getHelloWorld` | — | drop: **PROPOSED**. Returns a hello-world message and no model data; `GET /api/v2/version` or `/api/v2/capabilities` can serve as a reachability check | — | none found (vcell-rest tests only) |
+
+### v2 operations that replace v0 or RPC calls, not v1
+
+v2 is not only a rewrite of v1. These v2 operations replace calls that the desktop made over `/api/v0` (RPC method
+ids from `api-v0-rpc-inventory.md`), or that had no v1 equivalent at all:
+
+| v2 operation(s) | Replaces (v0 / RPC) |
+|---|---|
+| `startSimulationRun`, `stopSimulationRun` | RPC S1, S2 (and v0 REST start and stop) |
+| `getSimulationRunStatus`, `listBioModelSimulationRunStatuses`, `listMathModelSimulationRunStatuses` | RPC S3, single and batch |
+| `listMySimulationJobs`, `listSimulationJobs` | RPC S4; v0 `/simtask`, `/simstatus`, `/admin/jobs` |
+| `listMyEvents` | v0 `/events` (job, export and data-job events) |
+| `getAnnouncement`, `replaceAnnouncement`, `deleteAnnouncement` | the broadcast part of v0 `/events` |
+| `getMyPreferences`, `replaceMyPreferences` | RPC B11, B23 |
+| `replaceBioModelCurationStatus`, `replaceMathModelCurationStatus` | RPC B2 (archive only; publishing stays with v1 publications) |
+| `get…Access`, `replace…Access` (BioModel, MathModel, Geometry, Image) | RPC B19-B22 (sharing) |
+| `listGeometryReferencingDocuments`, `listFieldDataReferencingDocuments` | RPC B6 |
+| `listBioModelGeometries`, `listMathModelGeometries` | RPC `ModelGeometryOP` (the geometry lookup inside B5) |
+| `getDatasetInfo`, `getFieldDataInfo` | RPC D1, D2, D3, D14, D19, D23, D24, and the metadata part of D25 |
+| `getMesh`, `getMeshVolumeElements`, `getMeshMembraneElements`, and the `getFieldDataMesh…` three | RPC D5 (D21-D23, the VTU calls, are not replaced) |
+| `getFieldValues`, `queryFieldValues`, `getFieldDataFieldValues` | RPC D15 (`queryFieldValues` with the client's own functions) |
+| `getParticles` | RPC D13 (Smoldyn results) |
+| `getVersion` | v0 `/swversion` (which stays on the server for older clients) |
+
+Without a predecessor in either API: `getCapabilities`, `getSimulationRun`, `getSimulationRunRequest`, and the read
+sides of access and curation status (`get…Access`, `get…CurationStatus`).
