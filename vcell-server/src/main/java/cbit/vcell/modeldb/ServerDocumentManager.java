@@ -25,6 +25,7 @@ import org.vcell.util.document.Versionable;
 import org.vcell.util.document.VersionableType;
 
 import cbit.image.VCImage;
+import cbit.image.VCPixelClass;
 import cbit.sql.QueryHashtable;
 import cbit.vcell.biomodel.BioModel;
 import cbit.vcell.biomodel.BioModelMetaData;
@@ -82,6 +83,59 @@ public class ServerDocumentManager {
     /**
      * ClientDocumentManager constructor comment.
      */
+    /**
+     * An image inserted by the current saveBioModel, kept so that later copies of it in the same document map to the
+     * same row. Holds the submitted object rather than a copy (a geometry image can be tens of megapixels), with the
+     * name and description as submitted, because the insert may rename the object to avoid a name collision.
+     */
+    private static final class InsertedImage {
+        private final VCImage submittedImage;
+        private final String submittedName;
+        private final String submittedDescription;
+        private final VCImage databaseImage;
+
+        private InsertedImage(VCImage submittedImage, String submittedName, String submittedDescription, VCImage databaseImage){
+            this.submittedImage = submittedImage;
+            this.submittedName = submittedName;
+            this.submittedDescription = submittedDescription;
+            this.databaseImage = databaseImage;
+        }
+
+        /**
+         * same name and description as submitted (no name and an empty name are the same), and equal content: extent,
+         * size, pixels, and pixel classes. Pixel classes must match one for one IN ORDER, by name and pixel value:
+         * VCImage.compareEqual ignores pixel class names and matches the classes as an unordered set, but
+         * GeometrySpec.setImage rebinds subvolumes to pixel classes by position, so a copy that differs in either
+         * would corrupt the geometry if it were merged.
+         */
+        private boolean isCopyOf(VCImage other){
+            if(!org.vcell.util.Compare.isEqual(nullIfEmpty(submittedName), nullIfEmpty(other.getName()))
+                    || !org.vcell.util.Compare.isEqual(submittedDescription, other.getDescription())
+                    || !submittedImage.compareEqual(other, 3, true)){
+                return false;
+            }
+            VCPixelClass[] mine = submittedImage.getPixelClasses();
+            VCPixelClass[] theirs = other.getPixelClasses();
+            if(mine == null || theirs == null){
+                return mine == theirs;
+            }
+            if(mine.length != theirs.length){
+                return false;
+            }
+            for(int i = 0; i < mine.length; i++){
+                if(mine[i].getPixel() != theirs[i].getPixel()
+                        || !org.vcell.util.Compare.isEqual(mine[i].getPixelClassName(), theirs[i].getPixelClassName())){
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static String nullIfEmpty(String s){
+            return (s == null || s.length() == 0) ? null : s;
+        }
+    }
+
     public ServerDocumentManager(DatabaseServerImpl argDbServerImpl){
         this.dbServer = argDbServerImpl;
     }
@@ -782,9 +836,26 @@ public class ServerDocumentManager {
         //    save if necessary (only once) and store saved instance in hashTable
         //
         Hashtable<Versionable, Versionable> memoryToDatabaseHash = new Hashtable<Versionable, Versionable>();
+        //
+        // images inserted by this save, each paired with an unrenamed copy of what was submitted.
+        // VCML inlines a full copy of the geometry (image included) into every application, so one image used by
+        // N applications arrives as N distinct-but-equal VCImage objects; memoryToDatabaseHash is keyed by object
+        // identity (VCImage overrides neither equals nor hashCode) and so cannot see that they are one image.
+        // Without this, each copy of a never-saved image was inserted as its own row, all but the first renamed
+        // with a random suffix (docs/geometry-memory.md section 5.10).
+        //
+        java.util.List<InsertedImage> imagesInsertedThisSave = new java.util.ArrayList<>();
         for(int i = 0; scArray != null && i < scArray.length; i++){
             VCImage memoryImage = scArray[i].getGeometry().getGeometrySpec().getImage();
             if(memoryImage != null){
+                if(!memoryToDatabaseHash.containsKey(memoryImage) && memoryImage.getKey() == null){
+                    for(InsertedImage inserted : imagesInsertedThisSave){
+                        if(inserted.isCopyOf(memoryImage)){
+                            memoryToDatabaseHash.put(memoryImage, inserted.databaseImage);
+                            break;
+                        }
+                    }
+                }
                 if(!memoryToDatabaseHash.containsKey(memoryImage)){
                     //
                     // didn't evaluate this image yet.
@@ -837,7 +908,11 @@ public class ServerDocumentManager {
                         // insert it with a unique name
                         //
                         int count = 0;
+                        // later copies are compared with the name as submitted, so taken before any rename below
+                        // (including the generated name for an image submitted without one)
+                        String submittedName = memoryImage.getName();
                         fixNullImageName(memoryImage);
+                        String submittedDescription = memoryImage.getDescription();
                         while (dbServer.getDBTopLevel().isNameUsed(user, VersionableType.VCImage, memoryImage.getName(), true)) {
                             try {
                                 memoryImage.setName(TokenMangler.getNextRandomToken(memoryImage.getName()));
@@ -858,6 +933,9 @@ public class ServerDocumentManager {
                             roundtripTimer += l2 - l1;
                         }
                         memoryToDatabaseHash.put(memoryImage, updatedImage);
+                        if(memoryImage.getKey() == null){
+                            imagesInsertedThisSave.add(new InsertedImage(memoryImage, submittedName, submittedDescription, updatedImage));
+                        }
                         bSomethingChanged = true;
                     }
                 }
