@@ -125,6 +125,67 @@ public class JobEventWriterTest {
 		assertNull(w.eventForUpdate(withData, null), "nothing changed, within the interval");
 	}
 
+	// ------------------------------------------------------------------ estimated duration (langevin only)
+
+	@Test
+	public void theEstimateReachesTheEvent() throws Exception {
+		JobEventWriter w = writer(true);
+		SimulationJobStatus running = status(SchedulerStatus.RUNNING, false, null);
+		SimulationJob job = parse(w.eventForUpdate(running, new RunningStateInfo(0.5, 10, 185)));
+		assertEquals(185, job.estimatedDurationSeconds(), "total duration in seconds, as the worker event sent it");
+		assertEquals(0.5, job.progress());
+	}
+
+	@Test
+	public void anEstimateThatAppearsOrMovesMoreThanTheThresholdIsNotCoalesced() {
+		JobEventWriter w = writer(true);
+		SimulationJobStatus running = status(SchedulerStatus.RUNNING, false, null);
+		// the values follow ESTIMATE_CHANGE_PERCENT: step = that percent of 1000 s (50 s at 5%)
+		int step = 1000 * JobEventWriter.ESTIMATE_CHANGE_PERCENT / 100;
+		RunningStateInfo noEstimate = new RunningStateInfo(0.1, 1);
+		w.written(running, noEstimate, w.eventForUpdate(running, noEstimate));
+
+		clock.addAndGet(5_000);
+		RunningStateInfo appears = new RunningStateInfo(0.2, 2, 1000);
+		JobEvent first = w.eventForUpdate(running, appears);
+		assertNotNull(first, "the first estimate gets an event inside the interval");
+		w.written(running, appears, first);
+
+		clock.addAndGet(5_000);
+		RunningStateInfo up = new RunningStateInfo(0.3, 3, 1000 + step + 1);
+		JobEvent longer = w.eventForUpdate(running, up);
+		assertNotNull(longer, "more than ESTIMATE_CHANGE_PERCENT longer");
+		w.written(running, up, longer);
+
+		clock.addAndGet(5_000);
+		assertNotNull(w.eventForUpdate(running, new RunningStateInfo(0.4, 4, 1000 + step + 1 - 2 * step)),
+				"more than ESTIMATE_CHANGE_PERCENT shorter");
+	}
+
+	@Test
+	public void aSmallEstimateChangeIsStillCoalesced() throws Exception {
+		JobEventWriter w = writer(true);
+		SimulationJobStatus running = status(SchedulerStatus.RUNNING, false, null);
+		// the values follow ESTIMATE_CHANGE_PERCENT: step = that percent of 1000 s (50 s at 5%)
+		int step = 1000 * JobEventWriter.ESTIMATE_CHANGE_PERCENT / 100;
+		RunningStateInfo start = new RunningStateInfo(0.1, 1, 1000);
+		w.written(running, start, w.eventForUpdate(running, start));
+
+		clock.addAndGet(5_000);
+		assertNull(w.eventForUpdate(running, new RunningStateInfo(0.2, 2, 1000 + step)), "exactly ESTIMATE_CHANGE_PERCENT longer: coalesced");
+		clock.addAndGet(5_000);
+		assertNull(w.eventForUpdate(running, new RunningStateInfo(0.3, 3, 1000 - step)), "exactly ESTIMATE_CHANGE_PERCENT shorter: coalesced");
+		clock.addAndGet(5_000);
+		assertNull(w.eventForUpdate(running, new RunningStateInfo(0.4, 4)), "no estimate is no change");
+		clock.addAndGet(5_000);
+		assertNull(w.eventForUpdate(running, new RunningStateInfo(0.5, 5, 0)), "0 is unknown, no change");
+
+		clock.addAndGet(10_000);  // 30 s after the last event
+		JobEvent after30 = w.eventForUpdate(running, new RunningStateInfo(0.6, 6, 1000 + step / 2));
+		assertNotNull(after30, "the progress interval still applies");
+		assertEquals(1000 + step / 2, parse(after30).estimatedDurationSeconds(), "and the event carries the current estimate");
+	}
+
 	@Test
 	public void aWriteThatWasNotCommittedDoesNotSuppressTheNextEvent() {
 		JobEventWriter w = writer(true);
@@ -203,7 +264,7 @@ public class JobEventWriterTest {
 		assertEquals("33", job.taskId());
 		assertEquals(JobState.RUNNING, job.state());
 		assertEquals(0.5, job.progress(), "progress from the worker event, not the stored message");
-		assertNull(job.estimatedDurationSeconds(), "Q4: no estimate in events");
+		assertNull(job.estimatedDurationSeconds(), "no estimate given: none in the event");
 		assertEquals("host1", job.computeHost(), "internal details: events go only to the owner");
 		assertEquals("SLURM:777", job.batchJobId());
 		assertEquals("TEST", job.site());
