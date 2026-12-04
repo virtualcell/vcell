@@ -417,9 +417,13 @@ Decided: **(a) brief, bounded server-side queueing** and **(b) a desktop retry o
    (rate, hourly, per-address concurrency) stays immediate.
    - **Modes.** `enforce`: wait, then `503` on timeout or a full queue. `observe`: **nothing waits** and nothing is
      refused, but the would-be wait is simulated beside the served request (it takes a place in the queue, and once
-     granted holds the slot for as long as its request still runs, so the pod's count stays what `enforce` would
-     have). A would-be `capacity` refusal is counted and logged **only when `enforce` would still have refused**:
-     when the queue was full, or when no slot would have freed within the wait. `off`: unchanged.
+     granted holds the slot for as long as its request still runs). A would-be `capacity` refusal is counted and logged
+     when the simulated queue was full or no slot freed for it within the wait. _Corrected after the pre-merge review
+     of #2450 (item 5):_ this is **a lower bound** of `enforce`'s refusals under sustained load, not an exact count. A
+     would-be waiter is served at once, so it finishes earlier than it would have after a wait, and its simulated
+     grant holds a slot only for what is left of its request (often nothing). The simulated pod is therefore less busy
+     than `enforce`'s, and `enforce` refuses at least as many. For a short burst like the classroom's the two are
+     close. `off`: unchanged.
    - **No thread is held while waiting.** The filter returns a `Uni` that completes when the slot is handed over or
      the wait ends, so the request is suspended, not parked on a thread: neither the event loop (where the filters of
      a non-blocking route, the export status stream, run, #2436) nor a worker thread. RESTEasy Reactive resumes it
@@ -442,6 +446,19 @@ Decided: **(a) brief, bounded server-side queueing** and **(b) a desktop retry o
      queue (50 per pod) and the wait (10 s). It never waits on the event loop, nor on a storage worker (a read already
      on a worker would hold it): there the share answers at once, as before.
    - The anonymous secondary-storage permits (§6.1.2) are taken on a storage worker, so they still answer at once.
+   - **At most one wait per request** (pre-merge review of #2450, item 1). A request may read storage several times
+     (a conditional `info` reads the results version, then the metadata; a field read the version, the metadata, then
+     the field). Each read taking its own permit could wait for the share once per read, and queue again behind
+     requests that arrived after it: two 10 s waits plus the limiter's, against the desktop's 30 s. So a request holds
+     its permit in an `AnonymousLease`: its first read takes it (waiting at most once), its later reads reuse it, and
+     it goes back when the request's work is done (a response filter, before the body is written; the response's
+     end at the latest) and no read of it is still on a worker. The share then bounds the anonymous **requests**
+     reading storage at once to `anonymous-workers`.
+   - **Startup checks** (same review, items 1 and 4): `capacity-wait` + `anonymous-queue-wait` at most 20 s together
+     (`AnonymousDataSharesCheck`), so the two waits leave the read at least 10 s of the desktop's 30 s; and
+     `unwritten-timeout` at least `anonymous-queue-wait` + `timeout` + 10 s (`FieldReadSettingsCheck`), because a field
+     read's memory reservation is opened before it waits for the share (it stays there, so its deadline covers the
+     whole request).
 3. **The anonymous byte share is not queued.** It does not refuse bursts the way the worker share did: a reservation
    is sized on the storage worker, after the read has started, so a wait there would hold the worker, which (2) rules
    out; and anonymous reservations live only while their responses are in flight, so their number is bounded by the
@@ -461,10 +478,10 @@ Decided: **(a) brief, bounded server-side queueing** and **(b) a desktop retry o
    outcome=admitted|refused|abandoned}` and `vcell_api_anonymous_wait_milliseconds_total{mode}` (the waits that were
    served; their mean is the second over the first). A timed-out or full-queue wait is still counted in
    `vcell_api_anonymous_limited_total{reason="capacity"}` and logged per window (§5.2); a wait whose client left is not.
-6. **Worst case for a desktop.** A request may wait at the limiter (10 s), then at the worker share (10 s), then read
-   (`timeout` 30 s at most, rarely more than a few seconds). The desktop's metadata calls give up after 30 s
-   (`SimulationDataClient.METADATA_TIMEOUT`), so the two waits together stay under it with the defaults. Each is
-   capped at 20 s at startup, but raising both above 10 s would let the client time out first.
+6. **Worst case for a desktop.** A request may wait once at the limiter (10 s), then once at the worker share
+   (10 s; item 2: at most once per request), then read (`timeout` 30 s at most, rarely more than a few seconds). The
+   desktop's metadata calls give up after 30 s (`SimulationDataClient.METADATA_TIMEOUT`), so the two waits are
+   checked at startup to be at most 20 s together.
 7. **Arrival order** (_decided 2026-12-04 (lead architect): waiting requests are served first in, first out_). Both
    queues (the pod's capacity and the worker share) are one `QueuedPermits`: a FIFO of waiting tickets, with each freed
    permit handed straight to the first waiter, and a newcomer granted a permit only when nobody waits. This is the
@@ -474,7 +491,8 @@ Decided: **(a) brief, bounded server-side queueing** and **(b) a desktop retry o
    all, and a storage read must check every 100 ms whether its client has gone, which a fair semaphore's timed
    `tryAcquire` can do only by leaving and re-joining the queue at its tail. The pod-wide worker pool, the secondary
    permits and the byte budget stay unfair and non-waiting, as before: none of them queues. Tested by
-   `AnonymousDataSharesTest` (6 readers queued in a known order are served in that order; a newcomer never takes a
+   `AnonymousDataSharesTest` (6 readers queued in a known order are served in that order, which a timed
+   `Semaphore.tryAcquire` would also pass; the test that shows arrival order is the newcomer's: one never takes a
    permit freed while someone waits, over 1,000 rounds) and `AnonymousLimiterTest` (first come, first served), with
    the negative control that a `Semaphore`, unfair **and** fair, lets a newcomer's plain `tryAcquire()` take a released
    permit ahead of a queued waiter.
@@ -548,7 +566,7 @@ code until this amendment; they are settings now, with the same defaults.
 | `vcell.api.data.anonymous-workers` | `VCELL_API_DATA_ANONYMOUS_WORKERS` | 4 (of `workers` 16) | the anonymous share of storage workers | `rest-data` |
 | `vcell.api.data.anonymous-secondary-workers` | `VCELL_API_DATA_ANONYMOUS_SECONDARY_WORKERS` | 0 = `min(anonymous-workers, secondary-workers − 1)` (3) | secondary-storage permits anonymous reads hold together; must leave signed-in reads one | `rest-data` |
 | `vcell.api.data.anonymous-inflight-bytes` | `VCELL_API_DATA_ANONYMOUS_INFLIGHT_BYTES` | 100,663,296 (96 MB) | the anonymous share of `inflight-bytes` | `rest-data` |
-| `vcell.api.data.anonymous-queue-wait` | `VCELL_API_DATA_ANONYMOUS_QUEUE_WAIT` | 10 s (0–20 s; 0 refuses at once) | how long an anonymous read waits for the worker share (§4.1.2) | `rest-data` |
+| `vcell.api.data.anonymous-queue-wait` | `VCELL_API_DATA_ANONYMOUS_QUEUE_WAIT` | 10 s (0–20 s; 0 refuses at once; with `capacity-wait` at most 20 s together) | how long an anonymous request waits for the worker share, at most once (§4.1.2) | `rest-data` |
 | `vcell.api.data.anonymous-queue-max` | `VCELL_API_DATA_ANONYMOUS_QUEUE_MAX` | 50 | anonymous reads waiting for it at once, per pod | `rest-data` |
 | `vcell.api.data.anonymous-retry-after` | `VCELL_API_DATA_ANONYMOUS_RETRY_AFTER` | 5 s (1–10) | `Retry-After` of the anonymous shares' `503` (workers and bytes) | `rest-data` |
 
@@ -767,8 +785,9 @@ The trial's burst (§4.1.2) replaced the capacity's immediate `503` with a short
 - **Defaults taken in the build**: the `Retry-After` of the capacity's `503` stays 2 s after a wait (the queue may
   have freed by then; the desktop's retries are spread by ±20%). A waiting request takes its tokens when it joins the
   queue (so they bound it as they bound an admitted one) and gets them back if it never gets a slot. `observe`
-  computes "would `enforce` still have refused" exactly, by simulating the wait, rather than counting "would have
-  waited" and "would have refused" apart; `waits_total{mode="observe"}` counts the would-be waits besides.
+  simulates the wait, rather than counting "would have waited" and "would have refused" apart; its capacity refusals
+  are a lower bound of `enforce`'s under sustained load (§4.1.2 item 1, corrected after the review of #2450);
+  `waits_total{mode="observe"}` counts the would-be waits besides.
 - **Tests:** `AnonymousLimiterTest` (+8, Fast: a wait gets the freed slot, handed over; the control without waiting;
   a full queue takes nothing; an abandoned wait never takes the slot and gives back its tokens and address slot; a
   grant that wins the race with a timeout; first come first served; the `observe` release before the grant;
@@ -882,6 +901,24 @@ _Built 2026-12-03 in parallel with step 1 (#2435, branch `api-v2/d20-step2-data-
   settings. `DatasetInfoResourceTest` (+3, `@QuarkusTest`, through `GET …/info`): the fifth anonymous read waits and
   is served when a worker frees, while a signed-in read is served at once; the control with the wait at 0 (`503`,
   `Retry-After: 5`, at once); a waiting client that disconnects leaks no permit and the queue returns to 0.
+
+**Pre-merge review of #2450 (2026-12-04), items 1 to 5:** each code item was first shown by a test that failed on the
+code as first pushed, then fixed.
+
+1. A conditional data request waited for the worker share once per storage read (the version, then the metadata),
+   queuing again behind later requests: `DatasetInfoResourceTest.aConditionalAnonymousReadWaitsForTheWorkerShareOnlyOnce`
+   counted 3 waits for 2 requests. Fixed by `AnonymousLease` (one permit per request, reused by its later reads, given
+   back by `AnonymousLeaseFilter` or the response's end once no read of it is on a worker; §4.1.2 item 2), and the
+   startup check of `capacity-wait` + `anonymous-queue-wait` at most 20 s.
+2. `whenGranted()` handed out the ticket's own future; Mutiny's cancellation of it left the ticket waiting, a later
+   release granted it into a completed future, and the pod slot leaked (`AnonymousLimiterTest`: 1 slot left in use).
+   `QueuedPermits.Ticket.outcome()` now hands out a copy; the grant is decided by the ticket's state.
+3. A share wait that ended treated "could not cancel" as "granted", so a ticket cancelled already would have released
+   a permit it never held. `Ticket.leaveOrHold()` decides by the state (`AnonymousLimiterTest`).
+4. `FieldReadSettingsCheck` now requires `unwritten-timeout` ≥ `anonymous-queue-wait` + `timeout` + 10 s: the
+   reservation is opened before the wait, and stays there.
+5. `observe`'s capacity refusals are a lower bound of `enforce`'s under sustained load, not an exact count (§4.1.2
+   item 1); the text and comments said otherwise.
 
 ### 6.2 Order relative to the master-line release, and prod's switch
 

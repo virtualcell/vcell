@@ -55,8 +55,8 @@ size the scenarios to dev accordingly.
   brief queueing built, a request that finds the pod's anonymous capacity or the worker share full **waits** (up to
   10 s each, at most 50 waiting per pod) instead of being refused. So for A:
   - **no `429` or `503`** in the run's summary (`REFUSED (429/503)` absent, `refused (any 429/503) 0` on the opens
-    line), and, in `enforce`, no `limited_total{reason="capacity"}` growth; in `observe` that series grows only for a
-    request that would still have been refused after its wait;
+    line), and, in `enforce`, no `limited_total{reason="capacity"}` growth; in `observe` that series grows when the simulated wait
+    ends without a slot, which is a lower bound of what `enforce` would refuse (design §4.1.2), so confirm in `enforce`;
   - **the wait is measured, not refused**: the run's `result opens` line gives the p50/p95/max time from a desktop's
     first request to its first field, and `info`'s p95 latency includes any wait (the first run: `info` p50 0.8 s,
     p95 3.2 s cold, with no waits). The report gives the server's side: `waits_total{outcome="admitted"}` and the mean
