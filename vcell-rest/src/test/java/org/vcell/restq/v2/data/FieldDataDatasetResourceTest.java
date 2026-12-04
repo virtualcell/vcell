@@ -628,9 +628,11 @@ public class FieldDataDatasetResourceTest {
     // ------------------------------------------------------------------ field values (#7) equal to RPC D15
 
     /**
-     * Every variable of every fixture at its first, a middle and its last time, JSON and Arrow, mapped back by the
-     * desktop ({@code toSimDataBlock}) is RPC {@code getSimDataBlock} on the {@code ExternalDataIdentifier}, at every
-     * element, with RPC's block type as {@code kind}.
+     * Every variable and stored function of every fixture at its first, a middle and its last time, JSON and Arrow,
+     * mapped back by the desktop ({@code toSimDataBlock}) is RPC {@code getSimDataBlock} on the
+     * {@code ExternalDataIdentifier}, with RPC's block type as {@code kind}: a stored variable at every element, a
+     * function inside its domain (FM-5: outside it v2's values are missing, which the desktop fills with 0.0, where RPC
+     * has the expression's value); where RPC cannot evaluate a function, v2 does not answer {@code 200} either.
      */
     @ParameterizedTest
     @MethodSource("fixtures")
@@ -641,11 +643,22 @@ public class FieldDataDatasetResourceTest {
         double fill = FieldValuesMapper.fillFor(info.format());
         int last = info.times().size() - 1;
         Set<Integer> indexes = new TreeSet<>(List.of(0, last / 2, last));
+        CartesianMesh mesh = rpcMesh(edi);
         int compared = 0;
-        for (DatasetVariable v : info.variables()) {
+        List<DatasetVariable> fields = info.variables().stream()
+                .filter(v -> FieldValuesMapper.FIELD_KINDS.contains(v.kind())).toList();
+        for (DatasetVariable v : fields) {
             for (int ti : indexes) {
                 double time = info.times().get(ti);
-                SimDataBlock block = rpc.getSimDataBlock(NONE, NAGIOS, edi, v.name(), time);
+                SimDataBlock block;
+                try {
+                    block = rpc.getSimDataBlock(NONE, NAGIOS, edi, v.name(), time);
+                } catch (DataAccessException e) {
+                    assertTrue(v.function(), name + " " + v.name() + ": RPC fails on a stored variable: " + e.getMessage());
+                    assertNotEquals(200, as(Caller.BOB, false).get(values(edi.getKey(), v.name(), Integer.toString(ti), null))
+                            .statusCode(), name + " " + v.name() + ": RPC fails, v2 answered 200");
+                    continue;
+                }
                 for (String accept : new String[]{"application/json", ARROW}) {
                     String what = name + " " + v.name() + " at " + ti + " " + accept;
                     FieldValues values = valuesOf(edi, v.name(), ti, null, accept);
@@ -653,12 +666,13 @@ public class FieldDataDatasetResourceTest {
                     assertEquals(ti, values.timeIndex(), what);
                     assertEquals(DatasetVariableMapper.kindOf(block.getVariableType()), values.kind(), what);
                     double[] desktop = FieldValuesMapper.toSimDataBlock(values, NAGIOS, edi.getID(), 1L, fill).getData();
-                    assertNull(FieldValuesResourceTest.difference(block.getData(), desktop, new BitSet()), what);
+                    BitSet outside = v.function() ? FieldValuesMapper.outsideDomain(mesh, values.kind(), v.domain()) : new BitSet();
+                    assertNull(FieldValuesResourceTest.difference(block.getData(), desktop, outside), what);
                     compared++;
                 }
             }
         }
-        assertTrue(compared >= 2 * info.variables().size(), name + ": " + compared + " comparisons");
+        assertTrue(compared > 0, name + ": " + compared + " comparisons");
         assertReservationsReleased();
     }
 
