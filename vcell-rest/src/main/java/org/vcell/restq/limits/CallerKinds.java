@@ -101,6 +101,23 @@ public class CallerKinds {
         return isLinked ? CallerKind.LINKED_USER : CallerKind.UNLINKED_LOGIN;
     }
 
+    /** True if {@link #of} would ask the identity mapping (a database query): a token whose login is not cached. */
+    boolean needsLookup(SecurityIdentity identity) {
+        if (identity == null || identity.isAnonymous()) {
+            return false;
+        }
+        JsonWebToken jwt = identity.getPrincipal() instanceof JsonWebToken t ? t : null;
+        if (jwt == null || jwt.getIssuer() == null || jwt.getSubject() == null) {
+            return false;
+        }
+        return linked.getIfPresent(new Login(jwt.getIssuer(), jwt.getSubject())) == null;
+    }
+
+    /** Keeps {@code kind} as the resolved kind of the request whose {@link RoutingContext} data map this is. */
+    static void remember(java.util.Map<String, Object> routingContextData, CallerKind kind) {
+        routingContextData.put(CONTEXT_KEY, kind);
+    }
+
     private boolean isLinkedInDatabase(SecurityIdentity identity) {
         List<UserIdentity> identities;
         try {

@@ -20,9 +20,14 @@ import org.eclipse.microprofile.metrics.Tag;
 /** Shared by the anonymous limiter's {@code @QuarkusTest}s: small numbers, addresses, the spec, the metrics. */
 final class LimitsTestSupport {
 
-    /** Small per-pod numbers, so a test reaches each limit in a few requests. */
+    /**
+     * Small per-pod numbers, so a test reaches each limit in a few requests. The rate is so slow (1 token per 100 s)
+     * that no test depends on how fast its requests run: a spent burst stays spent (review of #2436, item 3).
+     */
     static final int BURST = 10;
-    static final int RATE = 1;
+    static final double RATE = 0.01;
+    /** {@code Retry-After} of a rate refusal right after the burst was spent: 1 token at {@link #RATE}, less any refill. */
+    static final org.hamcrest.Matcher<String> RATE_RETRY_AFTER = org.hamcrest.Matchers.matchesPattern("9[0-9]|100");
     static final int HOURLY = 15;
     static final int PER_CLIENT = 2;
     static final int POD = 4;
@@ -30,7 +35,7 @@ final class LimitsTestSupport {
     static Map<String, String> numbers(String mode) {
         return Map.of(AnonymousLimitSettings.MODE, mode,
                 AnonymousLimitSettings.BURST, Integer.toString(BURST),
-                AnonymousLimitSettings.RATE, Integer.toString(RATE),
+                AnonymousLimitSettings.RATE, Double.toString(RATE),
                 AnonymousLimitSettings.HOURLY, Integer.toString(HOURLY),
                 AnonymousLimitSettings.CONCURRENT_PER_CLIENT, Integer.toString(PER_CLIENT),
                 AnonymousLimitSettings.CONCURRENT, Integer.toString(POD));
@@ -72,10 +77,13 @@ final class LimitsTestSupport {
 
     private static final AtomicInteger NEXT = new AtomicInteger(1);
 
-    /** A client address no other test uses (TEST-NET-3, 203.0.113.0/24, then 198.51.100.0/24). */
+    /** A client address no other test uses: the next one of 100.64.0.0/10 (about 4 million, never reused). */
     static String newAddress() {
         int n = NEXT.getAndIncrement();
-        return (n < 255 ? "203.0.113." : "198.51.100.") + (n % 255 + 1);
+        if (n >= (1 << 22)) {
+            throw new IllegalStateException("out of test addresses");
+        }
+        return "100." + (64 + (n >> 16)) + "." + ((n >> 8) & 0xff) + "." + (n & 0xff);
     }
 
     static RequestSpecification from(String address) {

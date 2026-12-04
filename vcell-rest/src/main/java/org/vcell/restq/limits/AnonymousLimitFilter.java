@@ -1,5 +1,14 @@
 package org.vcell.restq.limits;
 
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import io.quarkus.security.identity.SecurityIdentity;
+import io.quarkus.vertx.http.runtime.security.QuarkusHttpUser;
+import io.smallrye.mutiny.Uni;
+import io.smallrye.mutiny.infrastructure.Infrastructure;
+import io.vertx.core.Vertx;
 import io.vertx.core.http.HttpServerResponse;
 import io.vertx.core.net.SocketAddress;
 import io.vertx.ext.web.RoutingContext;
@@ -9,6 +18,8 @@ import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.core.Response;
 import org.jboss.resteasy.reactive.server.ServerRequestFilter;
 import org.jboss.resteasy.reactive.server.SimpleResourceInfo;
+import org.jboss.resteasy.reactive.server.core.CurrentRequestManager;
+import org.jboss.resteasy.reactive.server.core.ResteasyReactiveRequestContext;
 import org.vcell.restq.telemetry.RequestLogFilter;
 import org.vcell.restq.v2.ApiAreas;
 import org.vcell.restq.v2.problems.ProblemResponses;
@@ -59,6 +70,38 @@ public class AnonymousLimitFilter {
     @Inject
     RoutingContext routingContext;
 
+    /**
+     * On a non-blocking route (one returning {@code Multi} or {@code Uni}, such as v1's export status stream) filters run
+     * on the Vert.x event loop, where the linked-account lookup's database query must not run (review of #2436, item 5).
+     * There, a caller whose login is not cached is resolved on a worker thread first, and the answer kept in the
+     * request's {@link RoutingContext}; {@link #limit} then finds it there and makes no query. On blocking routes (every
+     * other one) the filters already run on a worker thread and this does nothing.
+     */
+    @ServerRequestFilter(priority = Priorities.AUTHENTICATION + 50)
+    public Uni<Void> resolveCallerOffTheEventLoop(ContainerRequestContext request) {
+        if (settings.mode() == LimitMode.OFF || !io.vertx.core.Context.isOnEventLoopThread()) {
+            return DONE;
+        }
+        String path = request.getUriInfo().getPath();
+        if (areaOf(path) == null || RouteWeights.isExempt(path)) {
+            return DONE;
+        }
+        // the real objects, not the request-scoped proxies: the lookup runs where no request context is active
+        SecurityIdentity identity = routingContext.user() instanceof QuarkusHttpUser user ? user.getSecurityIdentity() : null;
+        if (!callerKinds.needsLookup(identity)) {
+            return DONE;
+        }
+        Map<String, Object> data = routingContext.data();
+        io.vertx.core.Context eventLoop = Vertx.currentContext();
+        return Uni.createFrom().item(() -> callerKinds.of(identity))
+                .runSubscriptionOn(Infrastructure.getDefaultWorkerPool())
+                .invoke(kind -> CallerKinds.remember(data, kind))
+                .replaceWithVoid()
+                .emitOn(task -> eventLoop.runOnContext(ignored -> task.run()));
+    }
+
+    private static final Uni<Void> DONE = Uni.createFrom().voidItem();
+
     @ServerRequestFilter(priority = Priorities.AUTHENTICATION + 100)
     public Response limit(ContainerRequestContext request, SimpleResourceInfo resource) {
         LimitMode mode = settings.mode();
@@ -96,15 +139,35 @@ public class AnonymousLimitFilter {
     }
 
     /**
-     * Releases the request's slots when its response has ended or its connection closed: registered before any work,
-     * and released at once if the response has already ended (the pattern of the data endpoints' reservations).
+     * Releases the request's slots once <em>both</em> its processing has finished (the resource method has returned or
+     * thrown and its response, streamed or not, has been produced: RESTEasy Reactive's completion callback) <em>and</em>
+     * its response has ended or its connection closed (Vert.x's end handler), whichever is later. A client that drops
+     * its connection, or an ingress that gives up on a hung request, so does not get the slots back while the server is
+     * still working on the request (review of #2436, item 2). Both are registered before any work; a response that has
+     * already ended counts as ended at once. Both signals always fire, so a slot is never held for ever.
      */
     private void releaseWhenEnded(AnonymousLimiter.Admission admission) {
-        try {
-            HttpServerResponse response = routingContext.response();
-            routingContext.addEndHandler(ended -> admission.release());
-            if (response.ended() || response.closed()) {
+        ResteasyReactiveRequestContext processing = CurrentRequestManager.get();
+        AtomicInteger outstanding = new AtomicInteger(processing == null ? 1 : 2);
+        AtomicBoolean ended = new AtomicBoolean();
+        AtomicBoolean finished = new AtomicBoolean();
+        Runnable onEnded = () -> {
+            if (ended.compareAndSet(false, true) && outstanding.decrementAndGet() == 0) {
                 admission.release();
+            }
+        };
+        try {
+            if (processing != null) {
+                processing.registerCompletionCallback(error -> {
+                    if (finished.compareAndSet(false, true) && outstanding.decrementAndGet() == 0) {
+                        admission.release();
+                    }
+                });
+            }
+            HttpServerResponse response = routingContext.response();
+            routingContext.addEndHandler(result -> onEnded.run());
+            if (response.ended() || response.closed()) {
+                onEnded.run();
             }
         } catch (RuntimeException e) {
             admission.release();   // never hold a slot that nothing will give back

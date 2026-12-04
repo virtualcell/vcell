@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.vcell.restq.limits.LimitsTestSupport.BURST;
-import static org.vcell.restq.limits.LimitsTestSupport.HOURLY;
 import static org.vcell.restq.limits.LimitsTestSupport.MARKED_REFUSAL;
 import static org.vcell.restq.limits.LimitsTestSupport.V2;
 import static org.vcell.restq.limits.LimitsTestSupport.from;
@@ -37,8 +36,8 @@ import org.vcell.restq.telemetry.RequestLogFilter;
 
 /**
  * No flood of log lines, whatever the request flood (docs/api-v2-anonymous-limits-design.md §2.1, §5.2, D20-11): a
- * refusal flood of 1,000 requests writes one line in total, counting every line the pod writes at {@code INFO} and above
- * (prod's level), request lines included. The negative control: with the request log filter's skip of refused requests
+ * refusal flood of 1,000 requests writes one line in total, counting every line at {@code INFO} and above
+ * (prod's level) of the limiter, the request log and the problem responses, request lines included. The negative control: with the request log filter's skip of refused requests
  * removed, 1,000 refusals that reach that filter write 1,000 request lines. Also: an anonymous request's line carries
  * {@code client.ip} and {@code url.path}; a linked user's does not.
  */
@@ -68,7 +67,7 @@ public class AnonymousRefusalLogTest {
     private final Handler capture = new Handler() {
         @Override
         public void publish(LogRecord r) {
-            if (r instanceof ExtLogRecord e && r.getLevel().intValue() >= Level.INFO.intValue()) {
+            if (r instanceof ExtLogRecord e && r.getLevel().intValue() >= Level.INFO.intValue() && isOurs(r.getLoggerName())) {
                 e.copyAll();
                 synchronized (records) {
                     records.add(e);
@@ -84,7 +83,17 @@ public class AnonymousRefusalLogTest {
         public void close() {
         }
     };
-    /** The root logger: every line the pod writes passes through it. */
+    /**
+     * The categories counted: the limiter's (its refusal log) and the request log's. Every other category is left out,
+     * so an unrelated INFO line written meanwhile (a scheduler, the broker) cannot fail the test (review of #2436, item 6).
+     */
+    static boolean isOurs(String loggerName) {
+        return loggerName != null && (loggerName.startsWith("org.vcell.restq.limits.")
+                || loggerName.startsWith("org.vcell.restq.telemetry.")
+                || loggerName.startsWith("org.vcell.restq.v2.problems."));
+    }
+
+    /** The root logger: every line passes through it; {@link #isOurs} picks the counted ones. */
     private final java.util.logging.Logger root = java.util.logging.Logger.getLogger("");
 
     @BeforeAll
@@ -148,12 +157,8 @@ public class AnonymousRefusalLogTest {
     @Test
     public void aRefusalFloodOfAThousandRequestsWritesOneLineInTotal() throws Exception {
         String a = newAddress();
-        // spend the address's hourly bucket, so no request of the flood is admitted as the burst bucket refills
+        // spend the address's burst; at 0.01 tokens/s no request of the flood is admitted
         for (int i = 0; i < BURST; i++) {
-            from(a).get(V2).then().statusCode(200);
-        }
-        for (int i = BURST; i < HOURLY; i++) {
-            Thread.sleep(1100);
             from(a).get(V2).then().statusCode(200);
         }
         limits.refusalLog().flushAll();   // windows of earlier tests in this application are not this test's
@@ -168,7 +173,7 @@ public class AnonymousRefusalLogTest {
         assertEquals(1, lines.size(), "one line in total:" + describe(lines));
         ExtLogRecord line = lines.get(0);
         assertEquals("anonymous-limit", line.getMdc("event.action"));
-        assertEquals("hourly", line.getMdc("event.reason"));
+        assertEquals("rate", line.getMdc("event.reason"));
         assertEquals(Integer.toString(FLOOD), line.getMdc("event.count"));
         assertEquals(a, line.getMdc("client.ip"));
         assertEquals("enforce", line.getMdc("mode"));
