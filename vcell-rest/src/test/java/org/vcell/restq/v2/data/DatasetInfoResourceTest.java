@@ -1,6 +1,7 @@
 package org.vcell.restq.v2.data;
 
 import static io.restassured.RestAssured.given;
+import org.vcell.util.document.SimResampleInfoProvider;
 import static org.hamcrest.Matchers.emptyString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasItem;
@@ -25,7 +26,6 @@ import cbit.vcell.server.SimulationJobStatus.SchedulerStatus;
 import cbit.vcell.simdata.DataIdentifier;
 import cbit.vcell.math.VariableType;
 import cbit.vcell.solver.AnnotatedFunction;
-import cbit.vcell.solver.VCSimulationDataIdentifier;
 import cbit.vcell.xml.XmlHelper;
 import com.atlassian.oai.validator.OpenApiInteractionValidator;
 import com.atlassian.oai.validator.report.LevelResolver;
@@ -534,22 +534,22 @@ public class DatasetInfoResourceTest {
         volatile String fingerprint = "log:1:1|functions:1:1";
         final AtomicInteger touched = new AtomicInteger();
         final AtomicInteger reads = new AtomicInteger();
-        volatile VCSimulationDataIdentifier lastRead;
+        volatile SimResampleInfoProvider lastRead;
 
         @Override
-        public boolean onPrimary(VCSimulationDataIdentifier id) {
+        public boolean onPrimary(SimResampleInfoProvider id) {
             touched.incrementAndGet();
             return true;
         }
 
         @Override
-        public String fingerprint(VCSimulationDataIdentifier id) {
+        public String fingerprint(SimResampleInfoProvider id) {
             touched.incrementAndGet();
             return fingerprint;
         }
 
         @Override
-        public StoredMetadata read(VCSimulationDataIdentifier id) {
+        public StoredMetadata read(SimResampleInfoProvider id) {
             touched.incrementAndGet();
             reads.incrementAndGet();
             lastRead = id;

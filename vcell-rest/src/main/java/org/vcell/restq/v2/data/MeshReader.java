@@ -9,7 +9,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.function.Supplier;
 
-import cbit.vcell.solver.VCSimulationDataIdentifier;
+import org.vcell.util.document.SimResampleInfoProvider;
 import cbit.vcell.solvers.CartesianMesh;
 import cbit.vcell.solvers.CartesianMeshFactory;
 import cbit.vcell.solvers.MembraneElement;
@@ -276,15 +276,14 @@ public final class MeshReader {
             throws DataAccessException {
         String version = meshVersionOnWorker(store, dataset, meshId);
         if (version == null) {
-            throw new ProblemException(ProblemType.NO_RESULTS, "Simulation " + dataset.simulationKey()
-                    + " has no results for job " + dataset.jobIndex() + ".");
+            throw SimulationDataStore.noResultsFiles(dataset);
         }
         return version;
     }
 
     /** The mesh's version: the data simulation, job, task, mesh id and its files' {@code stat}s. 16 hex digits. */
     static String meshVersion(ResolvedDataset dataset, String meshId, String meshFingerprint) {
-        return hash(MESH_VERSION, dataset.dataSimulationKey().toString(), Integer.toString(dataset.jobIndex()),
+        return hash(MESH_VERSION, dataset.storageKey(), Integer.toString(dataset.jobIndex()),
                 Integer.toString(dataset.taskId()), meshId, meshFingerprint);
     }
 
@@ -310,7 +309,7 @@ public final class MeshReader {
     private <T> T onStorage(ResolvedDataset dataset, String what, Callable<T> read) throws DataAccessException {
         DatasetStorage store = storage.get();
         DataStorageWorkers w = workers.get();
-        VCSimulationDataIdentifier id = dataset.dataIdentifier();
+        SimResampleInfoProvider id = dataset.dataIdentifier();
         return w.call(what, () -> store.onPrimary(id) ? read.call() : w.onSecondary(what, read));
     }
 }

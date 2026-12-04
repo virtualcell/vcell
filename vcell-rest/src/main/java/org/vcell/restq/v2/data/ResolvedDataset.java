@@ -7,12 +7,22 @@ import java.util.HexFormat;
 
 import cbit.vcell.solver.VCSimulationDataIdentifier;
 import cbit.vcell.solver.VCSimulationIdentifier;
+import org.vcell.util.document.ExternalDataIdentifier;
 import org.vcell.util.document.KeyValue;
+import org.vcell.util.document.SimResampleInfoProvider;
 import org.vcell.util.document.User;
 
 /**
- * A dataset the caller may read and whose job row says it has results: the outcome of {@link SimulationDataStore#resolve}
- * (docs/api-v2-dataset-metadata-design.md §2.7 steps 2-5). Nothing here has touched storage.
+ * A dataset the caller may read, resolved before anything touches storage: either one job of a simulation's results
+ * whose job row says it has results ({@link SimulationDataStore#resolve}, docs/api-v2-dataset-metadata-design.md §2.7
+ * steps 2-5), or one field data set ({@link SimulationDataStore#resolveFieldData}, dataset-metadata design §2.1 #2,
+ * field-values design §2.1 "under {@code {fd}}", build step 10). The readers ({@link FieldReader}, {@link MeshReader})
+ * read both alike: storage is addressed by {@link #dataIdentifier()}, and versions and cache keys by
+ * {@link #storageKey()}.
+ *
+ * <p><b>Field data</b> is stored as finite volume results of job 0 under its own key and its owner's directory
+ * ({@code SimID_<key>_0_.log}, written by {@code DataSetControllerImpl.fieldDataAdd} or {@code fieldDataCopySim}). It
+ * has no job rows: its {@link #taskId()} is 0 and it is always {@link #resultsFinal()}.
  */
 public final class ResolvedDataset {
 
@@ -24,23 +34,47 @@ public final class ResolvedDataset {
      */
     static final String REPRESENTATION_VERSION = "dataset-info/3";
 
+    /** {@link #REPRESENTATION_VERSION} of a field data set's {@code info}: the same record, without functions (DM §2.2). */
+    static final String FIELD_DATA_REPRESENTATION_VERSION = "field-data/" + REPRESENTATION_VERSION;
+
     private final KeyValue simulationKey;
     private final int jobIndex;
     private final KeyValue dataSimulationKey;
     private final User owner;
     private final int taskId;
     private final boolean resultsFinal;
+    /** The field data set, or null for a simulation's results. */
+    private final ExternalDataIdentifier fieldData;
 
     ResolvedDataset(KeyValue simulationKey, int jobIndex, KeyValue dataSimulationKey, User owner, int taskId, boolean resultsFinal) {
+        this(simulationKey, jobIndex, dataSimulationKey, owner, taskId, resultsFinal, null);
+    }
+
+    private ResolvedDataset(KeyValue simulationKey, int jobIndex, KeyValue dataSimulationKey, User owner, int taskId,
+                            boolean resultsFinal, ExternalDataIdentifier fieldData) {
         this.simulationKey = simulationKey;
         this.jobIndex = jobIndex;
         this.dataSimulationKey = dataSimulationKey;
         this.owner = owner;
         this.taskId = taskId;
         this.resultsFinal = resultsFinal;
+        this.fieldData = fieldData;
     }
 
-    /** The simulation the request names; access was decided on it. */
+    /**
+     * A field data set the caller may read ({@code vc_externaldata}: its key, owner and name): job 0, no task, final.
+     * {@link #simulationKey()} and {@link #dataSimulationKey()} are its key, as {@code info} names it (DM §2.2).
+     */
+    static ResolvedDataset ofFieldData(ExternalDataIdentifier fieldData) {
+        return new ResolvedDataset(fieldData.getKey(), 0, fieldData.getKey(), fieldData.getOwner(), 0, true, fieldData);
+    }
+
+    /** Whether this is a field data set rather than a simulation's results. */
+    public boolean isFieldData() {
+        return fieldData != null;
+    }
+
+    /** The simulation the request names (access was decided on it), or the field data set's key. */
     public KeyValue simulationKey() {
         return simulationKey;
     }
@@ -69,9 +103,30 @@ public final class ResolvedDataset {
         return resultsFinal;
     }
 
-    /** The identifier storage is read by: the data simulation's key, under the named simulation's owner. */
-    public VCSimulationDataIdentifier dataIdentifier() {
+    /**
+     * The identifier storage is read by: the data simulation's key, under the named simulation's owner; or the field
+     * data set's {@code ExternalDataIdentifier}, as RPC reads it ({@code DataServerImpl} with an
+     * {@code ExternalDataIdentifier}, {@code FieldDataWindowManager}).
+     */
+    public SimResampleInfoProvider dataIdentifier() {
+        if (fieldData != null) {
+            return fieldData;
+        }
         return new VCSimulationDataIdentifier(new VCSimulationIdentifier(dataSimulationKey, owner), jobIndex);
+    }
+
+    /**
+     * What versions and cache keys name the stored data by: the data simulation's key, or {@code field-data/<key>} for a
+     * field data set, so the two never share a cache entry or a version (unchanged for simulations, so their versions
+     * and {@code ETag}s are those of earlier builds).
+     */
+    public String storageKey() {
+        return fieldData != null ? "field-data/" + fieldData.getKey() : dataSimulationKey.toString();
+    }
+
+    /** What a {@code no-results} answer names: "Simulation 123 … job 0" or "Field data 456". */
+    String describe() {
+        return fieldData != null ? "Field data " + fieldData.getKey() : "Simulation " + simulationKey + " job " + jobIndex;
     }
 
     /**
@@ -80,7 +135,8 @@ public final class ResolvedDataset {
      * {@code .log} and {@code .functions}), and {@link #REPRESENTATION_VERSION}. 16 hex digits.
      */
     String resultsVersion(String storageFingerprint) {
-        String input = String.join("\n", REPRESENTATION_VERSION, dataSimulationKey.toString(), Integer.toString(jobIndex),
+        String input = String.join("\n", fieldData != null ? FIELD_DATA_REPRESENTATION_VERSION : REPRESENTATION_VERSION,
+                storageKey(), Integer.toString(jobIndex),
                 Integer.toString(taskId), Boolean.toString(resultsFinal), storageFingerprint);
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(input.getBytes(StandardCharsets.UTF_8));
@@ -92,6 +148,9 @@ public final class ResolvedDataset {
 
     @Override
     public String toString() {
+        if (fieldData != null) {
+            return "field data " + fieldData.getKey() + " (" + fieldData.getOwner().getName() + ")";
+        }
         return "simulation " + simulationKey + " job " + jobIndex + " (data simulation " + dataSimulationKey + ", task " + taskId + ")";
     }
 }

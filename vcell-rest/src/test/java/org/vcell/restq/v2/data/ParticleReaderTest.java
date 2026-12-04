@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import cbit.vcell.simdata.ParticleDataBlock;
-import cbit.vcell.solver.VCSimulationDataIdentifier;
+import org.vcell.util.document.SimResampleInfoProvider;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -75,27 +75,27 @@ public class ParticleReaderTest {
         }
 
         @Override
-        public boolean onPrimary(VCSimulationDataIdentifier id) {
+        public boolean onPrimary(SimResampleInfoProvider id) {
             return true;
         }
 
         @Override
-        public String fingerprint(VCSimulationDataIdentifier id) {
+        public String fingerprint(SimResampleInfoProvider id) {
             return "f";
         }
 
         @Override
-        public StoredMetadata read(VCSimulationDataIdentifier id) {
+        public StoredMetadata read(SimResampleInfoProvider id) {
             throw new AssertionError("info comes from the test");
         }
 
         @Override
-        public ParticleFile particleFile(VCSimulationDataIdentifier id, double time) {
+        public ParticleFile particleFile(SimResampleInfoProvider id, double time) {
             return new ParticleFile("p:" + particles, 40 * particles);
         }
 
         @Override
-        public void readParticles(VCSimulationDataIdentifier id, double time, ParticleDataBlock.ParticleSink sink)
+        public void readParticles(SimResampleInfoProvider id, double time, ParticleDataBlock.ParticleSink sink)
                 throws DataAccessException {
             try {
                 for (long i = 0; i < particles; i++) {

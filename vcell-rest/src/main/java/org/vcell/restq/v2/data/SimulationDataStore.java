@@ -480,8 +480,9 @@ public class SimulationDataStore {
         String fingerprint = store.fingerprint(dataset.dataIdentifier());
         if (fingerprint == null) {
             // the job row says it has data, storage has none (removed, or never written where it is looked for)
-            lg.warn("{}: the job row has data but storage has no results files", dataset);
-            throw noResults(dataset.simulationKey(), dataset.jobIndex());
+            lg.warn("{}: {} but storage has no results files", dataset,
+                    dataset.isFieldData() ? "its vc_externaldata row exists" : "the job row has data");
+            throw noResultsFiles(dataset);
         }
         return dataset.resultsVersion(fingerprint);
     }
@@ -684,6 +685,16 @@ public class SimulationDataStore {
 
     private static ProblemException notFound(KeyValue simulationKey) {
         return new ProblemException(ProblemType.NOT_FOUND, "No such simulation, or not one you can read.");
+    }
+
+    /**
+     * {@code 404 no-results} for a dataset that resolved (a job row with data, or a field data row) and whose results
+     * files storage does not have.
+     */
+    static ProblemException noResultsFiles(ResolvedDataset dataset) {
+        return dataset.isFieldData()
+                ? new ProblemException(ProblemType.NO_RESULTS, dataset.describe() + " has no data files.")
+                : noResults(dataset.simulationKey(), dataset.jobIndex());
     }
 
     private static ProblemException noResults(KeyValue simulationKey, int jobIndex) {
