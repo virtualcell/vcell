@@ -443,7 +443,7 @@ Steps 1 and 2 are independent and can be built in parallel. Step 3 needs both on
 
 #### 6.1.1 Step 1 as built
 
-_Built 2026-12-03 on branch `api-v2/d20-step1-anonymous-limiter` (PR STEP1_PR). Defaults taken where the design was
+_Built 2026-12-03 on branch `api-v2/d20-step1-anonymous-limiter` (PR #2436). Defaults taken where the design was
 silent are listed below, for the lead architect to confirm or overrule._
 
 **Code** (vcell-rest, `org.vcell.restq.limits`):
