@@ -36,19 +36,22 @@ with at most 3 data requests in flight:
 The desktops are spread over `--sims` (default `8434816,98139290,60128726,28136558`, public on dev).
 
 Beside that, each desktop runs the **heartbeat** of a signed-out session for the whole scenario. `AsynchMessageManager`
-polls `GET /api/v2/announcement` as soon as it connects, then 3 s after each poll ends (`BASE_POLL_SECONDS`); a `404` is
+polls `GET /api/v2/announcement` as soon as it connects, then 60 s after each poll ends (`SIGNED_OUT_POLL_SECONDS`, 3 s before #2447); a `404` is
 "no announcement" and is normal. The desktops stay open, polling, for `--duration-minutes` (default 10).
 `--heartbeat-seconds 0` turns the heartbeat off. The summary reports the heartbeat apart from the result reads.
 
-**What it should exercise.** One address (§3.2: keyed by `X-Real-IP`):
+**What it should exercise.** One address (§3.2: keyed by `X-Real-IP`). Since #2447 (2026-12-04): the signed-out
+heartbeat is 60 s, `GET /api/v2/announcement` costs 0 tokens, and the per-address concurrency cap is 16 (per-pod caps
+10 on `rest`, 5 on `rest-data`). **Dev runs one replica of each, so its burst is 120, half of prod's 240 on 2 pods**;
+size the scenarios to dev accordingly.
 
-- **Heartbeat against the rate and hourly buckets** on `rest` (the announcement is in the `core` area). 30 desktops at
-  one poll per 3 s are about 10 requests/s, or about 36,000 an hour: over 3 tokens/s and 3,000/h per pod even on 2
-  pods. This is the case the trial exists to catch: a signed-out class is refused by its own heartbeat.
-- **Burst** on `rest-data`: 30 × 15 = 450 result reads in under a minute, against a burst of 120 per pod (dev runs one
-  `rest-data` replica, so about 120, not 240).
-- **Per-address concurrency** (4) and **per-pod capacity** (5 on `rest-data`): up to 90 data requests in flight from one
-  address. Expect `concurrency` would-be refusals within the first second.
+- **A. Open together (must pass: no would-be refusals).** The design's modelled class (§4.1: about 40 desktops opening one
+  result together on 2 pods, ~5 requests each). On dev's single pods use `--desktops 20 --scrub 0`: about 100 data
+  tokens against a burst of 120, plus the heartbeat (0 tokens).
+- **B. Class scrubbing (measured, not pass/fail).** `--desktops 30 --scrub 10`: 30 people scrubbing time together from
+  one address. The design left this open (§4.1: "a class behind one NAT, scrubbing together, could reach 20
+  requests/s"); the trial's would-be refusals by reason say whether the 3 tokens/s rate is too tight for it.
+- The heartbeat alone (30 desktops, one poll per 60 s, 0 tokens) must produce no rate or hourly refusals in either.
 - **Size debit**: small, because these 2D and 3D fields are under 10⁶ values (1 token each).
 
 ### `crawl`: one address walking public results
@@ -60,8 +63,8 @@ requests (750 simulations) visits each key about 7.7 times.** A repeat visit rea
 identical reads. The distinct-simulations-per-hour signal (§5.3) will read about 98, not 750.
 
 **What it should exercise:** the burst (120) within the first ~15 s, then the rate (3 tokens/s against up to 10/s),
-then the hourly bucket (3,000/h) if it runs long enough. The concurrency of 4 equals the per-address limit, so
-`concurrency` refusals should be rare. Some of the larger 3D fields are over 8 MB and add a size debit (it shows as
+then the hourly bucket (3,000/h) if it runs long enough (**must be refused**: `rate` refusals within the first
+minute). Its concurrency of 4 is under the per-address cap of 16, so `concurrency` refusals should not appear. Some of the larger 3D fields are over 8 MB and add a size debit (it shows as
 `tokens_total` growing faster than `requests_total`).
 
 ## Commands
@@ -80,7 +83,7 @@ python3 $T/traffic.py crawl --dry-run
 python3 $T/summarize.py snapshot --out $D/before-classroom.json
 # 2. the gauges' peaks, in the background, a bit longer than the run
 python3 $T/summarize.py watch --out $D/watch-classroom.json --duration 720 &
-# 3. the run: 30 desktops, scrub 10, heartbeat 3 s, open 10 min
+# 3. the run (scenario B shown; scenario A: --desktops 20 --scrub 0): heartbeat 60 s, open 10 min
 python3 $T/traffic.py classroom --out $D/classroom.json
 # 4. at least 6 minutes after the run ends (refusal windows close 5 min after they open), then
 python3 $T/summarize.py report --since 30m --before $D/before-classroom.json \
@@ -96,7 +99,7 @@ python3 $T/summarize.py report --since 30m --before $D/before-crawl.json --run $
 Run the scenarios one after the other, not together, and leave several minutes between them: both come from the same
 address, and the buckets of one would carry into the other. An idle address refills its burst in 40 s and its hourly
 bucket in an hour; a `rest`/`rest-data` restart starts every bucket full again. The tiny versions used to test the
-tools are `classroom --desktops 2 --scrub 2 --heartbeat-seconds 3 --duration-minutes 1` and `crawl --max-requests 10`.
+tools are `classroom --desktops 2 --scrub 2 --heartbeat-seconds 3 --duration-minutes 1` (a fast heartbeat just to exercise it) and `crawl --max-requests 10`.
 
 ## Reading the report
 

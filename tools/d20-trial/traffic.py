@@ -8,7 +8,7 @@ Two scenarios, both anonymous (no token), from this one machine's address:
              the last time; then a short time scrub of K field reads at about 2 reads/s. At most 3 data requests in
              flight per desktop, as the facade. Beside it, for the whole scenario (--duration-minutes), each desktop's
              heartbeat: a signed-out desktop's AsynchMessageManager polls GET /api/v2/announcement, at once on
-             connecting and then 3 s after each poll ends (BASE_POLL_SECONDS); 404 is "no announcement".
+             connecting and then 60 s after each poll ends (SIGNED_OUT_POLL_SECONDS, #2447); 404 is "no announcement".
   crawl      one crawler walking public simulations from a list: info, then one field, per simulation, bounded by
              --max-requests and --rate, with concurrency 4.
 
@@ -366,8 +366,8 @@ def main():
     c.add_argument("--scrub", type=int, default=10, help="field reads in each desktop's time scrub")
     c.add_argument("--scrub-rate", type=float, default=2.0, help="scrub reads per second per desktop")
     c.add_argument("--sims", default=DEFAULT_SIMS, help="comma-separated simulation keys, spread over the desktops")
-    c.add_argument("--heartbeat-seconds", type=float, default=3.0,
-                   help="each desktop's announcement poll interval (AsynchMessageManager's 3 s); 0 disables it")
+    c.add_argument("--heartbeat-seconds", type=float, default=60.0,
+                   help="each desktop's announcement poll interval (a signed-out AsynchMessageManager's 60 s since #2447); 0 disables it")
     c.add_argument("--duration-minutes", type=float, default=10.0,
                    help="how long the desktops stay open, polling, from the start")
     k = sub.add_parser("crawl", parents=[common], help="one address walking many public simulations: info, then one field")
