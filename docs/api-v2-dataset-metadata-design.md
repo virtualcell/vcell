@@ -840,8 +840,19 @@ Each step is one PR, reviewable alone. Sizes are rough, hand-written lines exclu
   second attempt while one is stuck. An exhausted pool is UP (the database answers); a database that refuses or does
   not answer is DOWN within 2 s, so DM-23 holds. A bounded borrow from the pool (counting exhaustion as UP) was not
   chosen: it still queues for a pooled connection and cannot tell exhaustion from a stalled database. One connection
-  per pod costs one database session per replica. Tests: `DatabaseReadinessPoolExhaustedTest` (before the change the
-  group answered `503` there), `DatabaseReadinessTest` (refused, stalled, and invalid connections).
+  per pod costs one database session per replica. Nothing outside the pool bounds that connection, so it carries
+  its own driver timeouts, `vcell.health.database-connect-timeout-seconds` (10 s): Oracle `oracle.net.CONNECT_TIMEOUT`
+  and `oracle.jdbc.ReadTimeout`, PostgreSQL `connectTimeout`, `loginTimeout` and `socketTimeout`, then
+  `setNetworkTimeout`. Without them a database that accepts TCP and stalls in logon held the probe for as long as
+  TCP kept the socket, and the pod stayed unready long after the database recovered. A connection found bad is
+  discarded with `abort`, not `close`, which could wait on a logoff. **The trade-off, intended:** the check stays UP
+  while this pod's request pool is exhausted or leaking, or holds stale connections after an Oracle failover, so a
+  load spike no longer takes every pod out of service; pool exhaustion now shows only in the Agroal metrics
+  (`quarkus.datasource.metrics.enabled=true`), and an alert on acquisition timeouts or active connections should
+  cover it (not built). Tests: `DatabaseReadinessPoolExhaustedTest` (before the change the group answered `503`
+  there), `DatabaseReadinessTest` (refused, stalled, invalid and throwing connections; a stalled PostgreSQL or
+  Oracle logon that recovers is UP again within the driver timeouts; a connection opened while closing is
+  discarded).
   *The gate sees paths as the router does; no change was needed.* `UriInfo.getPath()` is the router's own path,
   decoded: Vert.x removes dot segments, collapses doubled slashes and decodes unreserved characters, and RESTEasy
   Reactive drops matrix parameters before the pre-matching filters. So `/api/v2//data`, `/api/v2;x/data`,
