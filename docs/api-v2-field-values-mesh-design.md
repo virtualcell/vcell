@@ -358,6 +358,14 @@ record ParticleSpecies(String name, int count, List<List<Double>> positions)  //
   `quarkus.http.compress-media-types`). Every Arrow reader can then read every response without codec support, and a
   client on a fast network can skip it. Gzip measured 18-25 % of raw on smooth fields (§1.4); a shuffle filter would
   save another 20 % on those only, not worth a VCell-specific encoding.
+  _Corrected after §7.4's first run (2026-12-03), with no change to the wire format:_ (1) Vert.x deflates each chunk
+  of a response separately, ending it with a sync flush, and RESTEasy Reactive's default output buffer made a chunk of
+  every 8 KB, which capped gzip at about 250:1 on a repetitive field (dev sim 260475134 `Bleach`, 10⁷ values: 323 KB,
+  where gzip -6 of the whole body is 123 KB). `quarkus.resteasy-reactive.output-buffer-size` is 1 MiB, so it is
+  124 KB, at the same level (6) and less CPU. (2) The field writer left a missing value's slot holding the previous
+  batch's value there (Arrow leaves a null slot undefined, and one buffer serves every batch); no reader sees it, but
+  gzip carries it: sim 256398845 `Dark` (90 % missing) gzipped to 7.56 MB, 4.05 MB with the slots 0.0 (RPC: 4.16 MB).
+  Missing slots are now 0.0.
 - **Why Arrow, against the style guide's candidates** (§2.4 item 5):
 
 | Requirement (style §2.4) | Arrow IPC | Zarr / N5 chunks | Raw float64 + JSON header |
