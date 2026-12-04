@@ -14,6 +14,78 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.7.10] - 2026-12-04
+
+**Highlights.** The `/api/v2` field values endpoints now answer for a function stored with the results that reads field
+data (`vcField`), where they answered `500`, and a query's function may use such a stored function. The same lookup is
+installed in the RPC data service of the server processes (`VCellServerModule`), which had none. A field values
+response now reports the kind of the values it carries, which differs from the declared kind for a function whose
+declared kind the mesh has no elements of (a constant function of a Chombo mesh, a membrane function of a mesh without
+membranes); the `ETag` of every field-values response changes once because of it. Arrow responses compress better:
+gzip works on 1 MiB chunks instead of 8 KB ones, and a missing value's slot is written as 0.0.
+
+### Added
+- vcell-rest, `FieldDataLookup` (#2427): installs at startup the lookup of the results' owner's field data
+  identifiers that `DataSetControllerImpl` uses to resolve a `vcField(...)` call, read through vcell-rest's database
+  and by the owner of the results, not by the caller. `ExternalDataIdentifierService` gains
+  `getExternalDataIdentifiers(User)`, which by default reads `getAllExternalDataIdentifiers()` and returns the user's
+  entry, so an implementation may read only one owner's.
+- `/api/v2` field values query: a function stored with the results that reads field data may be used by a query's
+  function, directly or through another function of the body (#2431). Its `vcField` enters only through the stored
+  function's expansion and is read as `GET .../field-values` reads that stored function; the read is reserved and
+  counted in the work limit. A shared or public result's reader can therefore get values derived from the owner's field
+  data through the owner's stored functions, as on RPC (decision A, recorded in
+  `docs/api-v2-field-values-mesh-design.md`).
+
+### Changed
+- `/api/v2` field values, kind (#2429): `FieldValues.kind` and the Arrow schema metadata `vcell.kind` are the kind of the
+  values read, which for a function is the kind its evaluation produced. That is the declared kind except where the mesh
+  has no elements of it: storage then evaluates the function over its arguments' kind, or over every volume element
+  when it has none (Chombo's `KFlux_nm_cyt = 1.0`, declared `volume-region`, is 512 volume values), as RPC answers it.
+  `info` and `DatasetVariable.kind` still list the declared kind. `subdomain` is checked against the evaluated kind
+  when it differs, the domain masking uses it, and a function whose size is not known before the read is reserved at
+  its upper bound. `VALUES_REPRESENTATION_VERSION` is now `field-values/2`, so every `valuesVersion` (the `ETag`)
+  changes once and a client's conditional request is answered `200`, not `304`.
+- vcell-rest, `quarkus.resteasy-reactive.output-buffer-size` is 1048576 (#2432). Vert.x deflates each chunk of a
+  response separately, and the default buffer made a chunk of every 8 KB, which capped gzip near 250:1: a field of
+  10,000,000 repetitive values was served as 323 KB where gzip of the whole body is 123 KB; it is now 124 KB, at the
+  same level (6). The setting applies to every RESTEasy Reactive response, not only Arrow; its comment states that the
+  buffer grows in small pieces up to the size and that an Arrow stream is still flushed after each record batch.
+- Arrow writers, `ArrowStream.float64Column` and `MeshMapper` (#2432): a missing value's slot holds 0.0 and is marked
+  null, where it held the previous batch's value. The wire format and the decoded values are unchanged (the validity
+  bitmap marks the slot missing); the stale values only made gzip larger (a sparse field of 256398845: 7.56 MB to
+  4.05 MB gzipped, as stated in the design record).
+
+### Fixed
+- `/api/v2` `GET .../field-values` and `POST .../field-values/query` answered `500` for a function stored with the
+  results that uses `vcField`, because the field data lookup of `DataSetControllerImpl` was never installed in
+  vcell-rest; they now answer (#2427). The exporter's and `/api/v1`'s reads of such a function in the same process had
+  the same failure. In a process where no lookup is installed, the failure is now a `DataAccessException` that says so
+  (#2427).
+- RPC data service: `VCellServerModule` now requests static injection of `DataSetControllerImpl`, so a function that
+  uses `vcField` resolves its field data in the server processes that use that module, where the lookup stayed unset
+  (#2430). Covered by `VCellServerModuleTest`.
+
+### Changed (build and CI)
+- Test instrumentation (#2427): `FunctionEvaluationProbe`, which is off in every real run, also counts the resampled field
+  data arrays that `DataSetControllerImpl` holds while it evaluates a function.
+- Tests: `StoredFieldDataFunctionTest` (#2427, #2431), `FieldReaderTest` cases for the evaluated kind (#2429),
+  `ClientFunctionsTest` cases for decision A (#2431), `VCellServerModuleTest` (#2430), `ArrowStreamTest` and
+  `ArrowStreamResponseTest` cases for the missing slot and the gzip chunks (#2432).
+- Docs: `docs/api-v2-field-values-mesh-design.md` records the evaluated kind (#2429), decision A (#2431) and the
+  gzip and missing-slot corrections after the first measurement (#2432).
+
+### Notes for API consumers
+- **`/api/v2` field values: `kind` and `ETag`.** `FieldValues.kind` and `vcell.kind` of a function may now differ from
+  the `kind` that `info` lists for it; take the kind from the field values response. Every `valuesVersion` changes
+  once with this build, so cached copies are refetched. No schema, endpoint or client changes; no `/api/v1` schema
+  changes.
+- **`POST .../field-values/query`**: a function of the body that writes `vcField` or `field` is still refused
+  (`expression-rejected`); one that uses a stored function reading field data is accepted, which it refused before.
+- **Compression**: the `Content-Encoding: gzip` bodies of Arrow responses are smaller, and a response under 1 MiB may
+  now be sent with a `Content-Length` rather than chunked, as stated in #2432's description (not in its diff).
+- No database, message or solver changes.
+
 ## [8.3.7.09] - 2026-12-03
 
 **Highlights.** Two desktop fixes: a model whose parameter estimation task has reference data columns never mapped to
