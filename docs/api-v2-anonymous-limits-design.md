@@ -450,8 +450,14 @@ silent are listed below, for the lead architect to confirm or overrule._
 
 - `AnonymousLimitFilter`: the post-matching `@ServerRequestFilter(priority = Priorities.AUTHENTICATION + 100)` for
   `/api/v1/**` and `/api/v2/**` (area `v1`, `core` or `data`); `/api/v2/version` exempt (any method, with or without a
-  final slash, as the `426` gate exempts it). It releases its slots from the response's end handler, registered before
-  any work and released at once if the response has already ended.
+  final slash, as the `426` gate exempts it). An admitted request's slots are released once **both** its processing has
+  finished (RESTEasy Reactive's completion callback: the method has returned or thrown and its response, streamed or
+  not, has been produced) **and** its response has ended or its connection closed (Vert.x's end handler), whichever is
+  later. So a client that drops its connection, or an ingress that times out a hung request, does not get the slots back
+  while the server still works (pre-merge review, item 2). Both are registered before any work, and both always fire.
+  On a non-blocking route (`Multi`/`Uni`, today only v1's export status stream), where filters run on the event loop, a
+  second filter (priority `AUTHENTICATION + 50`) resolves an uncached login on a worker thread first and keeps the answer
+  in the request, so the identity-mapping query never runs on the event loop (review, item 5).
 - `CallerKinds` / `CallerKind` (`ANONYMOUS`, `UNLINKED_LOGIN`, `LINKED_USER`; `isAnonymous()`): the D20-2
   classification with the (issuer, subject) cache of 60 s and 10,000 entries. `CallerKinds.current()` resolves the
   current request once and keeps the answer in its `RoutingContext`. **This is the API step 2 uses** for the data
@@ -460,9 +466,12 @@ silent are listed below, for the lead architect to confirm or overrule._
   query (as `Callers` reads it).
 - `ClientAddress` (`X-Real-IP`, else the peer; IPv6 keyed by /64; an IPv4-mapped address by its IPv4 address).
   **Default:** a header value that is not an IP literal falls back to the peer, and is never looked up as a host name.
-- `TokenBuckets` (an injectable clock), `AnonymousLimiter` (the Guava map of addresses, the concurrency counts),
+- `TokenBuckets` (an injectable clock), `AnonymousLimiter` (the Guava map of addresses, the concurrency counts; the
+  address's concurrency and buckets are checked **before** the pod's cap, so an address over its share is always told
+  `429` and never counts against the pod, review item 4),
   `AnonymousLimits` (wiring, metrics, the windowed refusal log, and `debitReservedBytes(long)`: **the size debit step 2
-  calls** once a read has sized its reservation), `RouteWeights` (the four heavy v1 routes at 10, as written),
+  calls** once a read has sized its reservation), `RouteWeights` (the four heavy v1 routes at 10, as written; `HEAD` costs what `GET` costs, since JAX-RS runs the
+  `GET` method for it, review item 1),
   `AnonymousLimitSettings` (the settings of §4.1, checked at startup, one startup line), `LimitMode`, `RefusalLog`.
 - `too-many-requests` (429) in `ProblemType`; `Problem` gains the extension member `reason`;
   `ProblemMapper.tooManyRequests`, `forStatus(429)` and `toDomainException` ("The server is busy; try again
@@ -498,19 +507,37 @@ silent are listed below, for the lead architect to confirm or overrule._
    application/problem+json` on them.
 8. **Tests run in `observe`** (`%test.vcell.api.anonymous.limits=observe`): every test request is classified and
    counted, none refused. The limiter's own tests set `enforce` (and `observe`, `off`) with small numbers (burst 10 at
-   1/s, hourly 15, 2 per address, 4 per pod).
+   0.01/s, hourly 15, 2 per address, 4 per pod).
 9. **The flood test counts lines at `INFO` and above** (prod's level). Its negative control exercises rule 2 of §5.2:
    refusals marked after the request log filter ran (a test-only endpoint, as if the filters' order had changed) write
    1,000 request lines once the skip is removed. With rule 1 in place a real refusal never reaches that filter, so
    removing the skip alone would show nothing.
 
-**Tests** (row 1's list): `TokenBucketsTest` (8), `AnonymousLimiterTest` (6), `LimiterPartsTest` (8: the address, the
-weights, the areas, the mode, the settings, the windowed log and its 1,000-window cap); `AnonymousLimitFilterTest` (11,
+10. **Requests that match no route are not charged** (a `404` for an unknown path, a `405`). The filter runs after
+    routing, so they never reach it. §3.2 charges "every `4xx`"; these cost no database work (routing answers them), so
+    the deviation is harmless. Requests that match a route and then answer `4xx` (`404` for an unknown id, `304`,
+    `401` from the endpoint) are charged, as §3.2 says.
+11. **The flood test counts the limiter's, the request log's and the problem responses' categories** at `INFO` and
+    above, not every category: an unrelated `INFO` line (a scheduler, the broker) written during the flood would
+    otherwise fail it.
+
+**Pre-merge review (2026-12-03), items 1 to 7:** each code item was first shown by a test that failed on the code as
+first pushed (`HEAD` charged 1 token; an aborted request's slots released at once; the lookup on the event loop for the
+export status stream; an address over its share refused `503` while the pod was full), then fixed. The tests no longer
+depend on timing: the test rate is 0.01 tokens/s, so a spent burst stays spent, and the generated-client test waits on a
+concurrency refusal (`Retry-After: 1`) whose slots come back during the wait. Test addresses are unique
+(100.64.0.0/10). A streamed (Arrow) response whose client leaves mid-stream keeps its slot until the stream has ended
+(a guard for the completion callback; it passes on the first code too, whose end handler did not fire there).
+
+**Tests** (row 1's list and the review's): `TokenBucketsTest` (8), `AnonymousLimiterTest` (7), `LimiterPartsTest` (8: the address, the
+weights with `HEAD`, the areas, the mode, the settings, the windowed log and its 1,000-window cap);
+`AnonymousLimitFilterTest` (15,
 `@QuarkusTest`, `enforce`): over the burst `429` with the problem and `Retry-After`, validated against the spec, and its
 control, a linked user at the same rate; two addresses; an unlinked login like no token; the lookup cache; a failing
 lookup as signed in, and its control; per-address concurrency `429` and pod capacity `503` (validated against the spec),
 with a linked user served; `/api/v2/version` never refused; the generated Java client succeeding after the wait, and its
-negative control (`Retry-After` over 10 s: sent once, not retried). `AnonymousLimitObserveTest` (2),
+negative control (`Retry-After` over 10 s: sent once, not retried); `HEAD` on a heavy route; an aborted request and
+an aborted stream keep their slots until the work ends; the lookup off the event loop. `AnonymousLimitObserveTest` (2),
 `AnonymousLimitOffTest` (1). `AnonymousRefusalLogTest` (3): the 1,000-request flood writes one line in total, its
 negative control, and `client.ip` and `url.path` on anonymous lines only. vcell-api-mapping
 `TooManyRequestsRoundTripTest` (4), `ProblemTypeTest` (+1), vcell-apiclient `ExceptionHandlerTest` (+2 cases).
