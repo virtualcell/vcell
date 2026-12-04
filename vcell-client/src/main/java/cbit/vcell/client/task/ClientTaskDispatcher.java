@@ -699,11 +699,36 @@ private static StringBuilder initStringBuilder(AsynchClientTask currentTask) {
 public static String describeFailure(Throwable failure) {
 	StringBuilder allCauses = new StringBuilder();
 	for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-		if (cause.getClass() == ApiException.class) continue;
+		if (cause instanceof ApiException apiFailure) {
+			// its message carries the server's whole answer (an HTML page, say): its status said plainly instead
+			String described = ClientTaskDispatcher.describeServerAnswer(apiFailure);
+			if (null != described) allCauses.append(described).append("\n");
+			continue;
+		}
 		String message = cause.getMessage() == null ? "" : cause.getMessage();
 		allCauses.append(cause.getClass().getSimpleName()).append("-").append(message).append("\n");
 	}
 	return allCauses.toString();
+}
+
+private static final java.util.regex.Pattern PAGE_TITLE = java.util.regex.Pattern.compile("<title>\\s*(.*?)\\s*</title>",
+		java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.DOTALL);
+
+/**
+ * What the server's answer means to the user, by its status: a gateway's (502, 503, 504) that the server isn't
+ * answering for now; another's, the status and its page's title. Null with no status, where the causes say the rest.
+ */
+static String describeServerAnswer(ApiException failure) {
+	int status = failure.getCode();
+	if (0 == status) return null;
+	String answer = null == failure.getResponseBody() ? failure.getMessage() : failure.getResponseBody();
+	java.util.regex.Matcher title = ClientTaskDispatcher.PAGE_TITLE.matcher(null == answer ? "" : answer);
+	String statusText = title.find() ? title.group(1) : "HTTP " + status;
+	if (502 == status || 503 == status || 504 == status) {
+		return "The VCell server is not answering right now (" + statusText + "). It may be restarting or busy: "
+				+ "please try again in a few minutes.";
+	}
+	return "The VCell server answered " + statusText + ".";
 }
 
 //package

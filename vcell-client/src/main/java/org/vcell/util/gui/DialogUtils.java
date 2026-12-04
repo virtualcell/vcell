@@ -777,7 +777,8 @@ public class DialogUtils {
             }
             if(exception instanceof ClassCastException || exception instanceof ArrayIndexOutOfBoundsException
                     || exception instanceof NullPointerException
-                    || exception instanceof Error){
+                    || exception instanceof Error
+                    || DialogUtils.isServerFault(exception)){
                 sendErrorReport = true;
             }
 
@@ -846,6 +847,14 @@ public class DialogUtils {
         };
 
         VCSwingFunction.executeConsumeException(doer);
+    }
+
+    // the VCell server's own failure (a 5xx answer, a gateway's included), anywhere among the causes: the team's to hear of
+    private static boolean isServerFault(Throwable exception){
+        for(Throwable cause = exception; null != cause; cause = cause.getCause()){
+            if(cause instanceof org.vcell.restclient.ApiException apiFailure && 500 <= apiFailure.getCode()) return true;
+        }
+        return false;
     }
 
     /**
