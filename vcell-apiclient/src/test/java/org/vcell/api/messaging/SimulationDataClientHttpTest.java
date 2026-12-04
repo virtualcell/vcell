@@ -48,6 +48,8 @@ public class SimulationDataClientHttpTest {
     private HttpServer server;
     /** "METHOD path?query | Accept | Accept-Encoding | If-None-Match | body" per request. */
     private final List<String> requests = new CopyOnWriteArrayList<>();
+    /** The client's port of each request's connection. */
+    private final List<Integer> connections = new CopyOnWriteArrayList<>();
 
     /** An answer: status, content type, body, optional ETag, gzip. */
     record Stub(int status, String type, byte[] body, String eTag, boolean gzip) {
@@ -59,6 +61,7 @@ public class SimulationDataClientHttpTest {
             String query = exchange.getRequestURI().getRawQuery();
             String key = exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath() + (query == null ? "" : "?" + query);
             byte[] body = exchange.getRequestBody().readAllBytes();
+            connections.add(exchange.getRemoteAddress().getPort());
             requests.add(key + " | " + exchange.getRequestHeaders().getFirst("Accept") + " | "
                     + exchange.getRequestHeaders().getFirst("Accept-Encoding") + " | "
                     + exchange.getRequestHeaders().getFirst("If-None-Match") + " | "
@@ -277,6 +280,38 @@ public class SimulationDataClientHttpTest {
     }
 
     /** A body that is not gzip though the response says so: refused, and the body is closed (its connection freed). */
+    /**
+     * FM §7.4: the session's client keeps its connection between calls. The generated {@code ApiClient} built a new
+     * {@code HttpClient}, so a new connection (and, over HTTPS, a TLS handshake: about 60 ms to dev), for every call.
+     */
+    @Test
+    public void callsShareOneConnection() throws Exception {
+        double[] values = new double[1000];
+        Arrays.fill(values, 1.5);
+        Map<String, Stub> answers = Map.of(
+                "GET " + JOB + "/info", new Stub(200, "application/json", INFO_JSON.getBytes(StandardCharsets.UTF_8), "\"i1\"", true),
+                "GET " + JOB + "/field-values?variable=C&timeIndex=1", new Stub(200, ArrowStream.MEDIA_TYPE, field(1, 0.5, values), "\"f1\"", true));
+        SimulationDataClient c = client(answers, true);
+        for (int i = 0; i < 3; i++) {
+            c.getDatasetInfo("123", 2, null);
+            assertEquals(1000, c.getFieldValues("123", 2, "C", 1, null,
+                    in -> FieldValuesMapper.blockFromArrow(in, SimulationDataV2FacadeTest.OWNER, "s", 0L, 0.0)).body().block().getData().length);
+        }
+        assertEquals(6, connections.size());
+        assertEquals(1, new java.util.HashSet<>(connections).size(), "one connection for every call: " + connections);
+
+        // negative control: a client whose ApiClient builds its HttpClient on each call (the generated default)
+        connections.clear();
+        org.vcell.restclient.ApiClient perCall = new org.vcell.restclient.ApiClient();
+        perCall.updateBaseUri("http://localhost:" + server.getAddress().getPort());
+        perCall.setObjectMapper(new org.vcell.restclient.CustomObjectMapper());
+        SimulationDataClient fresh = SimulationDataClient.over(t -> perCall, true);
+        for (int i = 0; i < 3; i++) {
+            fresh.getDatasetInfo("123", 2, null);
+        }
+        assertEquals(3, new java.util.HashSet<>(connections).size(), "a connection per call: " + connections);
+    }
+
     @Test
     public void aBodyThatIsNotGzipIsClosed() throws Exception {
         boolean[] closed = {false};
