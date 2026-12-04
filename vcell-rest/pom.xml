@@ -376,6 +376,17 @@
           <argLine>--add-opens=java.base/java.nio=ALL-UNNAMED</argLine>
           <systemPropertyVariables>
             <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
+            <!-- Quarkus's test bootstrap resolves the application model with its own Maven
+                 resolver in this JVM. The root pom's vendored repository is
+                 file://${maven.multiModuleProjectDirectory}/lib/maven-repo, and that resolver
+                 interpolates the URL from system properties only, so without this it sees the
+                 literal "${...}" (i.e. /lib/maven-repo). That stayed latent while it trusted the
+                 local repository's copies; since Maven 3.10 (resolver 2) records them under
+                 keys Quarkus 3.5's resolver does not recognise, it re-fetches jai-codec and
+                 friends from lib-maven-repo and the whole test class fails to bootstrap.
+                 .mvn/ at the repository root keeps the value at the root when mvn is run in
+                 this directory. Same in failsafe below. -->
+            <maven.multiModuleProjectDirectory>${maven.multiModuleProjectDirectory}</maven.multiModuleProjectDirectory>
 <!--            <maven.home>${maven.home}</maven.home>-->
           </systemPropertyVariables>
         </configuration>
@@ -393,6 +404,7 @@
               <systemPropertyVariables>
                 <native.image.path>${project.build.directory}/${project.build.finalName}-runner</native.image.path>
                 <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
+                <maven.multiModuleProjectDirectory>${maven.multiModuleProjectDirectory}</maven.multiModuleProjectDirectory>
 <!--                <maven.home>${maven.home}</maven.home>-->
               </systemPropertyVariables>
             </configuration>
