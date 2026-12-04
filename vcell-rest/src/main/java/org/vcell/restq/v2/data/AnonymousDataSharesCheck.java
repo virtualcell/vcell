@@ -37,8 +37,93 @@ public class AnonymousDataSharesCheck {
     @ConfigProperty(name = "vcell.api.data.anonymous-inflight-bytes", defaultValue = "100663296")
     long anonymousInflightBytes;
 
+    @ConfigProperty(name = "vcell.api.data.anonymous-queue-wait", defaultValue = "10s")
+    java.time.Duration anonymousQueueWait;
+
+    @ConfigProperty(name = "vcell.api.data.anonymous-queue-max", defaultValue = "50")
+    int anonymousQueueMax;
+
+    /** The longest {@code anonymous-queue-wait} may be: the desktop's metadata reads give up after 30 s. */
+    static final java.time.Duration MAX_QUEUE_WAIT = java.time.Duration.ofSeconds(20);
+
+    @ConfigProperty(name = "vcell.api.anonymous.capacity-wait", defaultValue = "10s")
+    java.time.Duration capacityWait;
+
+    /**
+     * The most an anonymous request may wait in all, at the limiter and then at the worker share (review of #2450,
+     * item 1): the desktop's metadata reads give up after 30 s, so the two waits together leave at least 10 s for the
+     * read itself.
+     */
+    static final java.time.Duration MAX_COMBINED_WAIT = java.time.Duration.ofSeconds(20);
+
+    /** @throws IllegalStateException unless capacity-wait + anonymous-queue-wait &le; {@link #MAX_COMBINED_WAIT} */
+    static void checkCombinedWait(java.time.Duration capacityWait, java.time.Duration anonymousQueueWait) {
+        if (capacityWait.plus(anonymousQueueWait).compareTo(MAX_COMBINED_WAIT) > 0) {
+            throw new IllegalStateException("vcell.api.anonymous.capacity-wait (" + capacityWait + ") plus "
+                    + "vcell.api.data.anonymous-queue-wait (" + anonymousQueueWait + ") must be at most " + MAX_COMBINED_WAIT
+                    + ": an anonymous request may wait at both, and the desktop gives up on a metadata read after 30 s.");
+        }
+    }
+
+    @ConfigProperty(name = "vcell.api.data.anonymous-retry-after", defaultValue = "5")
+    int anonymousRetryAfter;
+
+    @ConfigProperty(name = "vcell.api.data.anonymous-secondary-workers", defaultValue = "0")
+    int anonymousSecondaryWorkers;
+
+    private static final org.apache.logging.log4j.Logger lg =
+            org.apache.logging.log4j.LogManager.getLogger(AnonymousDataSharesCheck.class);
+
     void onStart(@Observes StartupEvent event) {
         check(workers, secondaryWorkers, anonymousWorkers, inflightBytes, anonymousInflightBytes);
+        checkQueue(anonymousQueueWait, anonymousQueueMax);
+        checkTunables(secondaryWorkers, anonymousSecondaryWorkers, anonymousRetryAfter);
+        checkCombinedWait(capacityWait, anonymousQueueWait);
+        lg.info(describe());
+    }
+
+    /** The startup line: the data area's anonymous settings as this pod reads them (amended 2026-12-04). */
+    public String describe() {
+        return "anonymous data shares: vcell.api.data.workers=" + workers + ", vcell.api.data.secondary-workers="
+                + secondaryWorkers + ", vcell.api.data.anonymous-workers=" + anonymousWorkers
+                + ", vcell.api.data.anonymous-secondary-workers=" + (anonymousSecondaryWorkers > 0
+                ? Integer.toString(anonymousSecondaryWorkers)
+                : "0 (min(anonymous-workers, secondary-workers - 1) = " + Math.max(1, Math.min(anonymousWorkers, secondaryWorkers - 1)) + ")")
+                + ", vcell.api.data.inflight-bytes=" + inflightBytes + ", vcell.api.data.anonymous-inflight-bytes="
+                + anonymousInflightBytes + ", vcell.api.data.anonymous-queue-wait=" + anonymousQueueWait.toMillis()
+                + "ms, vcell.api.data.anonymous-queue-max=" + anonymousQueueMax + ", vcell.api.data.anonymous-retry-after="
+                + anonymousRetryAfter + "s";
+    }
+
+    /**
+     * @throws IllegalStateException unless {@code anonymous-secondary-workers} is 0 (the default) or 1 to
+     *                               {@code secondary-workers - 1}, and {@code anonymous-retry-after} is 1 to 10 s (the
+     *                               desktop waits at most 10 s)
+     */
+    static void checkTunables(int secondaryWorkers, int anonymousSecondaryWorkers, int anonymousRetryAfter) {
+        if (anonymousSecondaryWorkers < 0 || anonymousSecondaryWorkers > secondaryWorkers - 1) {
+            throw new IllegalStateException("vcell.api.data.anonymous-secondary-workers (" + anonymousSecondaryWorkers
+                    + ") must be 0 (the default) or leave at least one of vcell.api.data.secondary-workers ("
+                    + secondaryWorkers + ") to signed-in reads.");
+        }
+        if (anonymousRetryAfter < 1 || anonymousRetryAfter > 10) {
+            throw new IllegalStateException("vcell.api.data.anonymous-retry-after (" + anonymousRetryAfter + ") must be 1 "
+                    + "to 10 s: the desktop waits for a Retry-After of at most 10 s.");
+        }
+    }
+
+    /**
+     * @throws IllegalStateException unless 0 &le; {@code anonymous-queue-wait} &le; {@link #MAX_QUEUE_WAIT} and
+     *                               {@code anonymous-queue-max} &ge; 0 (amended 2026-12-04, design §4.2)
+     */
+    static void checkQueue(java.time.Duration wait, int queueMax) {
+        if (wait == null || wait.isNegative() || wait.compareTo(MAX_QUEUE_WAIT) > 0) {
+            throw new IllegalStateException("vcell.api.data.anonymous-queue-wait (" + wait + ") must be 0 to "
+                    + MAX_QUEUE_WAIT.toSeconds() + " s: the desktop gives up on a metadata read after 30 s.");
+        }
+        if (queueMax < 0) {
+            throw new IllegalStateException("vcell.api.data.anonymous-queue-max (" + queueMax + ") cannot be negative.");
+        }
     }
 
     /**

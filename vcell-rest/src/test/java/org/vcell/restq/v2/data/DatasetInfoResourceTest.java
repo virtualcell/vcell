@@ -347,6 +347,209 @@ public class DatasetInfoResourceTest {
     @Inject
     DataShareCallers dataShareCallers;
 
+    // ------------------------------------------------------------------ waiting for the worker share (2026-12-04)
+
+    /**
+     * Holds one permit of {@code workers}' anonymous share with a read that waits for {@code until}, on its own thread,
+     * and returns once it holds it.
+     */
+    private void holdOneAnonymousWorker(DataStorageWorkers workers, CountDownLatch until) {
+        DataShare anonymous = dataShareCallers.forCaller(null);
+        int before = workers.anonymousBusy();
+        Thread t = new Thread(() -> {
+            try {
+                workers.call(anonymous, "held anonymous read", () -> {
+                    until.await();
+                    return null;
+                });
+            } catch (Exception e) {
+                // released
+            }
+        }, "held-anonymous-read");
+        t.setDaemon(true);
+        t.start();
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        while (workers.anonymousBusy() <= before) {
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("the anonymous permit was not held");
+            }
+            Thread.onSpinWait();
+        }
+    }
+
+    private static void awaitAnonymousWaiting(DataStorageWorkers workers, int n) throws InterruptedException {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        while (workers.anonymousWaiting() != n && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        assertEquals(n, workers.anonymousWaiting(), "anonymous reads waiting for the share");
+    }
+
+    /**
+     * The D-20 trial's classroom burst (amended 2026-12-04, design §4.2): with the share's 4 workers held, a fifth
+     * anonymous read waits for one instead of being refused, and is served when one frees within the wait; a signed-in
+     * read meanwhile is served at once (it never queues behind anonymous ones).
+     */
+    @Test
+    public void aFifthAnonymousReadWaitsForTheWorkerShareAndIsServedWhenOneFrees() throws Exception {
+        KeyValue sim = simulation(Reach.OTHER_PUBLIC);
+        DataStorageWorkers workers = new DataStorageWorkers(8, 2, 4, Duration.ofSeconds(8), 50, Duration.ofSeconds(10),
+                SimulationDataStore.RETRY_AFTER_SECONDS);
+        DataStorageWorkers previousWorkers = store.setWorkersForTesting(workers);
+        java.util.List<CountDownLatch> holds = new java.util.ArrayList<>();
+        try {
+            for (int i = 0; i < 4; i++) {
+                CountDownLatch l = new CountDownLatch(1);
+                holds.add(l);
+                holdOneAnonymousWorker(workers, l);
+            }
+            java.util.concurrent.CompletableFuture<Response> fifth = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try {
+                    return as(Caller.ANONYMOUS).get(info(sim, 0));
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }, CLIENTS);
+            awaitAnonymousWaiting(workers, 1);
+            assertFalse(fifth.isDone(), "it waits");
+            // fairness: a signed-in read is served at once while an anonymous one waits
+            as(Caller.BOB).get(info(simulation(Reach.OTHER_PUBLIC), 0)).then().statusCode(200);
+            holds.get(0).countDown();
+            fifth.get(20, java.util.concurrent.TimeUnit.SECONDS).then().statusCode(200)
+                    .body("simulationId", equalTo(sim.toString()));
+            assertEquals(0, workers.anonymousWaiting());
+        } finally {
+            holds.forEach(CountDownLatch::countDown);
+            store.setWorkersForTesting(previousWorkers);
+            workers.close();
+        }
+    }
+
+    /**
+     * Review of #2450, item 1: a conditional {@code info} reads storage twice (the results version, then the metadata).
+     * It waits for the worker share at most once: once it holds a permit, its second read reuses it, instead of queuing
+     * again behind a request that arrived after it (which would put two 10 s waits, plus the limiter's, against the
+     * desktop's 30 s). Here a second anonymous request B queues behind A; when A gets its permit, A's two reads run
+     * without B being served in between, and the share has seen exactly two waits (A's and B's), not three.
+     */
+    @Test
+    public void aConditionalAnonymousReadWaitsForTheWorkerShareOnlyOnce() throws Exception {
+        KeyValue simA = simulation(Reach.OTHER_PUBLIC);
+        KeyValue simB = simulation(Reach.OTHER_PUBLIC);
+        DataStorageWorkers workers = new DataStorageWorkers(8, 2, 4, Duration.ofSeconds(8), 50, Duration.ofSeconds(10),
+                SimulationDataStore.RETRY_AFTER_SECONDS);
+        DataStorageWorkers previousWorkers = store.setWorkersForTesting(workers);
+        java.util.List<CountDownLatch> holds = new java.util.ArrayList<>();
+        try {
+            for (int i = 0; i < 4; i++) {
+                CountDownLatch l = new CountDownLatch(1);
+                holds.add(l);
+                holdOneAnonymousWorker(workers, l);
+            }
+            java.util.concurrent.CompletableFuture<Response> a = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try {
+                    // an ETag that does not match: the version is read, then the metadata
+                    return as(Caller.ANONYMOUS).header("If-None-Match", "\"0000000000000000\"").get(info(simA, 0));
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }, CLIENTS);
+            awaitAnonymousWaiting(workers, 1);
+            java.util.concurrent.CompletableFuture<Response> b = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try {
+                    return as(Caller.ANONYMOUS).get(info(simB, 0));
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }, CLIENTS);
+            awaitAnonymousWaiting(workers, 2);
+            assertEquals(2, workers.anonymousWaits());
+            holds.get(0).countDown();   // one permit frees: A's
+            a.get(20, java.util.concurrent.TimeUnit.SECONDS).then().statusCode(200).body("simulationId", equalTo(simA.toString()));
+            b.get(20, java.util.concurrent.TimeUnit.SECONDS).then().statusCode(200).body("simulationId", equalTo(simB.toString()));
+            assertEquals(2, workers.anonymousWaits(), "A waited once, B once: A's second read did not queue again");
+        } finally {
+            holds.forEach(CountDownLatch::countDown);
+            store.setWorkersForTesting(previousWorkers);
+            workers.close();
+        }
+    }
+
+    /** The control: with the wait at 0, the same fifth anonymous read is the share's {@code 503} at once. */
+    @Test
+    public void controlWithNoWaitTheFifthAnonymousReadIs503AtOnce() throws Exception {
+        KeyValue sim = simulation(Reach.OTHER_PUBLIC);
+        DataStorageWorkers workers = new DataStorageWorkers(8, 2, 4, Duration.ZERO, 50, Duration.ofSeconds(10),
+                SimulationDataStore.RETRY_AFTER_SECONDS);
+        DataStorageWorkers previousWorkers = store.setWorkersForTesting(workers);
+        CountDownLatch held = new CountDownLatch(1);
+        try {
+            for (int i = 0; i < 4; i++) {
+                holdOneAnonymousWorker(workers, held);
+            }
+            long start = System.nanoTime();
+            Response response = as(Caller.ANONYMOUS).get(info(sim, 0));
+            assertProblem(response, 503, ProblemType.SERVICE_UNAVAILABLE);
+            response.then().header("Retry-After", equalTo("5")).body("detail", equalTo(DataShare.ANONYMOUS_BUSY_DETAIL));
+            assertTrue(java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) < 2000, "at once");
+        } finally {
+            held.countDown();
+            store.setWorkersForTesting(previousWorkers);
+            workers.close();
+        }
+    }
+
+    /** A waiting anonymous client that disconnects gives up its place: no permit taken or leaked, the gauge back to 0. */
+    @Test
+    public void anAnonymousReadWhoseClientLeavesWhileItWaitsLeaksNoPermit() throws Exception {
+        KeyValue sim = simulation(Reach.OTHER_PUBLIC);
+        DataStorageWorkers workers = new DataStorageWorkers(8, 2, 4, Duration.ofSeconds(8), 50, Duration.ofSeconds(10),
+                SimulationDataStore.RETRY_AFTER_SECONDS);
+        DataStorageWorkers previousWorkers = store.setWorkersForTesting(workers);
+        CountDownLatch held = new CountDownLatch(1);
+        try {
+            for (int i = 0; i < 4; i++) {
+                holdOneAnonymousWorker(workers, held);
+            }
+            io.restassured.config.RestAssuredConfig impatient = io.restassured.config.RestAssuredConfig.config()
+                    .httpClient(io.restassured.config.HttpClientConfig.httpClientConfig().setParam("http.socket.timeout", 500));
+            java.util.concurrent.CompletableFuture<Boolean> gaveUp = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try {
+                    as(Caller.ANONYMOUS).config(impatient).get(info(sim, 0));
+                    return false;
+                } catch (Exception e) {   // read timed out: the client closed its connection
+                    return true;
+                }
+            }, CLIENTS);
+            assertTrue(gaveUp.get(20, java.util.concurrent.TimeUnit.SECONDS), "the client gave up");
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+            while (workers.anonymousWaiting() > 0 && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
+            assertEquals(0, workers.anonymousWaiting(), "its place was given up before its 8 s wait ended");
+            assertEquals(4, workers.anonymousBusy(), "it never took a permit");
+            held.countDown();
+            deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+            while (workers.anonymousBusy() > 0 && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
+            assertEquals(0, workers.anonymousBusy(), "every permit came back");
+            // the control: the share serves again
+            as(Caller.ANONYMOUS).get(info(simulation(Reach.OTHER_PUBLIC), 0)).then().statusCode(200);
+        } finally {
+            held.countDown();
+            store.setWorkersForTesting(previousWorkers);
+            workers.close();
+        }
+    }
+
+    /** The test's own client threads (not the common pool, whose few threads a blocked request could hold). */
+    static final java.util.concurrent.ExecutorService CLIENTS = java.util.concurrent.Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "dataset-info-test-client");
+        t.setDaemon(true);
+        return t;
+    });
+
     /** Holds every anonymous permit of {@code workers} with reads that wait for {@code held}. */
     private void holdAnonymousWorkers(DataStorageWorkers workers, CountDownLatch held) {
         holdAnonymousWorkers(workers, dataShareCallers.forCaller(null), held);

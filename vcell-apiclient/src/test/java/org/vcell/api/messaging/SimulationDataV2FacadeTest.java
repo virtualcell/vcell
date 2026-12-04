@@ -1054,6 +1054,53 @@ public class SimulationDataV2FacadeTest {
         }
     }
 
+    /**
+     * Amended 2026-12-04: a {@code 503} with a short {@code Retry-After} (the server's anonymous capacity or data share
+     * full) that outlasted the client's retries ({@code RetryAfterHttpClient}, 3 attempts) is the desktop's "server is
+     * busy", like a {@code 429}, from every data endpoint, and never sent to RPC. The control: the same {@code 503}
+     * without {@code Retry-After}, or with a long one (the storage pool's 30 s), keeps the problem's text.
+     */
+    @Test
+    public void aRetried503IsTheServerIsBusyAndOtherOnesKeepTheirText() throws Exception {
+        String body = "{\"type\":\"/api/problems/service-unavailable\",\"title\":\"Service unavailable\",\"status\":503,"
+                + "\"detail\":\"The server is busy reading data for visitors who are not signed in.\"}";
+        java.net.http.HttpHeaders five = java.net.http.HttpHeaders.of(java.util.Map.of("Retry-After", List.of("5")), (a, b) -> true);
+        java.net.http.HttpHeaders thirty = java.net.http.HttpHeaders.of(java.util.Map.of("Retry-After", List.of("30")), (a, b) -> true);
+        for (ApiException failure : List.of(new ApiException(503, "HTTP 503", five, body),
+                new ApiException(503, "HTTP 503", null, body), new ApiException(503, "HTTP 503", thirty, body))) {
+            boolean busy = failure.getResponseHeaders() == five;
+            for (String call : List.of("info", "field", "query", "mesh", "particles")) {
+                FakeRpc r = new FakeRpc();
+                FakeV2 c = new FakeV2();
+                switch (call) {
+                    case "info" -> c.info = req -> Reply.fail(failure);
+                    case "field" -> c.fieldValues = req -> Reply.fail(failure);
+                    case "query" -> c.query = q -> Reply.fail(failure);
+                    case "mesh" -> c.mesh = req -> Reply.fail(failure);
+                    default -> c.particles = req -> Reply.fail(failure);
+                }
+                SimulationDataV2Facade f = new SimulationDataV2Facade(r, c, () -> true, () -> true, now::get);
+                OutputContext oc = new OutputContext(new AnnotatedFunction[]{outputFunction("mine", "C")});
+                String what = call + " busy=" + busy;
+                DataAccessException e = assertThrows(DataAccessException.class, () -> {
+                    switch (call) {
+                        case "info", "field" -> f.getSimDataBlock(null, ID, "C", 0.5);
+                        case "query" -> f.getSimDataBlock(oc, ID, "mine", 0.5);
+                        case "mesh" -> f.getMesh(ID);
+                        default -> f.getParticleDataBlock(ID, 0.5);
+                    }
+                }, what);
+                if (busy) {
+                    assertEquals(org.vcell.api.mapping.problem.ProblemMapper.SERVER_BUSY, e.getMessage(), what);
+                } else {
+                    assertTrue(e.getMessage().contains("not signed in"), what + ": " + e.getMessage());
+                }
+                assertFalse(e instanceof ObjectNotFoundException, what);
+                assertEquals(List.of(), r.calls, what + ": no RPC");
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ Arrow missing
 
     @Test

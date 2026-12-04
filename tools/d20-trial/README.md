@@ -20,8 +20,10 @@ Every request is anonymous (no token) and sends `VCell-Client: d20-trial`, `VCel
 `Accept-Encoding: gzip` and a `User-Agent` of `vcell-d20-trial/1 (...)`. The request lines then carry
 `user_agent.name=d20-trial` and `user_agent.version=<scenario>`. The refusal lines carry only `user_agent.original`.
 Everything comes from this machine's one address. Each run prints a summary: requests by status, latency p50/p95/max
-and bytes (decoded and on the wire) per request kind, and any `429`/`503`. None are expected in `observe`; one means
-the mode has changed.
+and bytes (decoded and on the wire) per request kind, any `429`/`503`, and for `classroom` the **opens**: per desktop,
+the time from its first request to its first field (p50/p95/max), and how many opens met a `429`/`503`. A `429` in
+`observe` means the mode has changed; a `503` can still come from the data area's anonymous shares, which hold in
+every mode (and, since 2026-12-04, make a read wait before they refuse it).
 
 ### `classroom`: a class of signed-out desktops behind one NAT
 
@@ -45,9 +47,22 @@ heartbeat is 60 s, `GET /api/v2/announcement` costs 0 tokens, and the per-addres
 10 on `rest`, 5 on `rest-data`). **Dev runs one replica of each, so its burst is 120, half of prod's 240 on 2 pods**;
 size the scenarios to dev accordingly.
 
-- **A. Open together (must pass: no would-be refusals).** The design's modelled class (§4.1: about 40 desktops opening one
-  result together on 2 pods, ~5 requests each). On dev's single pods use `--desktops 20 --scrub 0`: about 100 data
-  tokens against a burst of 120, plus the heartbeat (0 tokens).
+- **A. Open together (must pass: the opens may wait, but none is refused).** The design's modelled class (§4.1: about
+  40 desktops opening one result together on 2 pods, ~5 requests each). On dev's single pods use
+  `--desktops 20 --scrub 0`: about 100 data tokens against a burst of 120, plus the heartbeat (0 tokens).
+  _Amended 2026-12-04 (lead architect; design §4.1.2), after the first run of A on 8.3.7.12 got 18 immediate `503`s
+  from the anonymous worker share (4 of 16) and 14 would-be `capacity` refusals (`rest-data`'s cap of 5)._ With the
+  brief queueing built, a request that finds the pod's anonymous capacity or the worker share full **waits** (up to
+  10 s each, at most 50 waiting per pod) instead of being refused. So for A:
+  - **no `429` or `503`** in the run's summary (`REFUSED (429/503)` absent, `refused (any 429/503) 0` on the opens
+    line), and, in `enforce`, no `limited_total{reason="capacity"}` growth; in `observe` that series grows when the simulated wait
+    ends without a slot, which is a lower bound of what `enforce` would refuse (design §4.1.2), so confirm in `enforce`;
+  - **the wait is measured, not refused**: the run's `result opens` line gives the p50/p95/max time from a desktop's
+    first request to its first field, and `info`'s p95 latency includes any wait (the first run: `info` p50 0.8 s,
+    p95 3.2 s cold, with no waits). The report gives the server's side: `waits_total{outcome="admitted"}` and the mean
+    wait (`capacity waits served`), and the peaks of `vcell_api_anonymous_waiting` and
+    `vcell_api_data_anonymous_waiting` (`watch`), which must be back at 0 after the run. **Record the opens' p95** in
+    the design (§4) with the result.
 - **B. Class scrubbing (measured, not pass/fail).** `--desktops 30 --scrub 10`: 30 people scrubbing time together from
   one address. The design left this open (§4.1: "a class behind one NAT, scrubbing together, could reach 20
   requests/s"); the trial's would-be refusals by reason say whether the 3 tokens/s rate is too tight for it.
@@ -124,7 +139,10 @@ tools are `classroom --desktops 2 --scrub 2 --heartbeat-seconds 3 --duration-min
   found by the 60 s sweep (or by the next refusal of its key after that, or at shutdown). So a report run sooner than
   about 6 minutes after the last refusal is missing lines. The `limited_total` delta is current at once, so use it for
   the counts and the lines for when and from whom.
-- **gauges**: the peaks `watch` saw (`inflight`, `tracked_clients`, `workers_busy`, `inflight_bytes`) and when.
+- **gauges**: the peaks `watch` saw (`inflight`, `tracked_clients`, `workers_busy`, `inflight_bytes`, and since
+  2026-12-04 the queues `vcell_api_anonymous_waiting` and `vcell_api_data_anonymous_waiting`) and when. The metrics
+  section also prints, per pod, `capacity waits served` and their mean wait (from `waits_total` and
+  `wait_milliseconds_total`).
   `watch` runs one `kubectl exec` per pod, which loops in the pod and reads the metrics every `--interval` s (default
   0.5). A peak shorter than that can be missed.
 

@@ -16,7 +16,8 @@ public interface DataShare {
 
     /**
      * {@code Retry-After} of a {@code 503} for a full anonymous share, of workers or of bytes (§3.3, D20-6): 5 s, at or
-     * below the 10 s the desktop and the hosted viewer wait. The pod-wide budgets keep theirs (30 s and 10 s).
+     * below the 10 s the desktop and the hosted viewer wait. The pod-wide budgets keep theirs (30 s and 10 s). The default
+     * of {@code vcell.api.data.anonymous-retry-after}, a setting since 2026-12-04.
      */
     int ANONYMOUS_RETRY_AFTER_SECONDS = 5;
 
@@ -38,6 +39,23 @@ public interface DataShare {
      * been done. Called from any thread (a storage worker, or the thread that ends the response).
      */
     void debitReservedBytes(long bytes);
+
+    /**
+     * Whether the request's client has gone (its connection closed): a read waiting for the anonymous share then gives
+     * up its place without taking a permit (amended 2026-12-04, design §4.2). Called from the request's thread while it
+     * waits. False when it cannot be told.
+     */
+    default boolean clientGone() {
+        return false;
+    }
+
+    /**
+     * The request's hold on a permit of the anonymous worker share, so that its reads wait for the share at most once
+     * (review of #2450, item 1); null when reads are not tied to a request (each then takes and gives back its own).
+     */
+    default AnonymousLease lease() {
+        return null;
+    }
 
     /** A linked VCell user: the pod-wide budgets only, and no size debit (D20-14: no per-identity limits). */
     DataShare SIGNED_IN = new DataShare() {

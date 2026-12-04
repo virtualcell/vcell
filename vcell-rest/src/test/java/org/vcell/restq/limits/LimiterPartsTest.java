@@ -107,22 +107,36 @@ public class LimiterPartsTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new AnonymousLimitSettings("maybe", 120, 3, 3000, 4, 10, 50_000, 8_388_608, "X-Real-IP"));
         assertNull(new AnonymousLimitSettings("off", 120, 3, 3000, 4, 10, 50_000, 8_388_608, " ").clientAddressHeader());
+        // the capacity wait (amended 2026-12-04): 10 s and 50 by default, 0 to 20 s, a queue of at least 0
+        assertEquals(java.time.Duration.ofSeconds(10), s.capacityWait());
+        assertEquals(50, s.capacityQueueMax());
+        assertTrue(s.describe().contains("vcell.api.anonymous.capacity-wait=10000ms"), s.describe());
+        assertThrows(IllegalStateException.class, () -> new AnonymousLimitSettings("enforce", 120, 3, 3000, 16, 10, 50_000,
+                8_388_608, "X-Real-IP", java.time.Duration.ofSeconds(21), 50));
+        assertThrows(IllegalStateException.class, () -> new AnonymousLimitSettings("enforce", 120, 3, 3000, 16, 10, 50_000,
+                8_388_608, "X-Real-IP", java.time.Duration.ofSeconds(-1), 50));
+        assertThrows(IllegalStateException.class, () -> new AnonymousLimitSettings("enforce", 120, 3, 3000, 16, 10, 50_000,
+                8_388_608, "X-Real-IP", java.time.Duration.ofSeconds(10), -1));
+        assertEquals(0, new AnonymousLimitSettings("enforce", 120, 3, 3000, 16, 10, 50_000, 8_388_608, "X-Real-IP",
+                java.time.Duration.ZERO, 0).capacityWait().toMillis(), "0 refuses at once, as before");
     }
 
     @Test
     public void theCodeDefaultPerAddressConcurrencyIsSixteen() throws Exception {
         // amended 2026-12-04 from 4: one desktop opening a mesh has 4 in flight, and a classroom shares one address
-        java.lang.reflect.Constructor<?> c = AnonymousLimitSettings.class.getConstructor(String.class, double.class,
-                double.class, double.class, int.class, int.class, int.class, long.class, String.class);
+        // the constructor CDI uses (its parameters carry the settings' code defaults)
+        java.lang.reflect.Constructor<?> c = java.util.Arrays.stream(AnonymousLimitSettings.class.getConstructors())
+                .filter(k -> k.isAnnotationPresent(jakarta.inject.Inject.class)).findFirst().orElseThrow();
+        java.util.Map<String, String> defaults = new java.util.HashMap<>();
         for (java.lang.reflect.Parameter p : c.getParameters()) {
             org.eclipse.microprofile.config.inject.ConfigProperty cp =
                     p.getAnnotation(org.eclipse.microprofile.config.inject.ConfigProperty.class);
-            if (AnonymousLimitSettings.CONCURRENT_PER_CLIENT.equals(cp.name())) {
-                assertEquals("16", cp.defaultValue());
-                return;
-            }
+            defaults.put(cp.name(), cp.defaultValue());
         }
-        throw new AssertionError("no " + AnonymousLimitSettings.CONCURRENT_PER_CLIENT + " parameter");
+        assertEquals("16", defaults.get(AnonymousLimitSettings.CONCURRENT_PER_CLIENT));
+        // and the capacity wait's (amended 2026-12-04)
+        assertEquals("10s", defaults.get(AnonymousLimitSettings.CAPACITY_WAIT));
+        assertEquals("50", defaults.get(AnonymousLimitSettings.CAPACITY_QUEUE_MAX));
     }
 
     @Test
@@ -191,5 +205,43 @@ public class LimiterPartsTest {
             public void close() {
             }
         };
+    }
+
+    @Test
+    public void theRouteWeightsAndRetryAftersAreSettings() {
+        // amended 2026-12-04: tunable per site, with the design's values as defaults
+        AnonymousLimitSettings tuned = new AnonymousLimitSettings("enforce", 120, 3, 3000, 16, 10, 50_000, 8_388_608,
+                "X-Real-IP", java.time.Duration.ofSeconds(10), 50, 4, 3, 7,
+                "GET /api/v1/vcInfoContainer, POST /api/v1/solver/*", "none");
+        assertEquals(7, tuned.routeWeights().weightOf("GET", "/api/v1/vcInfoContainer"));
+        assertEquals(7, tuned.routeWeights().weightOf("HEAD", "/api/v1/vcInfoContainer"));
+        assertEquals(7, tuned.routeWeights().weightOf("POST", "/api/v1/solver/getFVSolverInput"), "a prefix route");
+        assertEquals(1, tuned.routeWeights().weightOf("GET", "/api/v1/bioModel/{bioModelID}"), "no longer heavy here");
+        assertEquals(1, tuned.routeWeights().weightOf("GET", "/api/v2/announcement"), "no free routes");
+        assertEquals(4, tuned.capacityRetryAfter());
+        assertEquals(3, tuned.concurrencyRetryAfter());
+        assertTrue(tuned.describe().contains("vcell.api.anonymous.free-routes=none"), tuned.describe());
+        // the control: the defaults are the design's
+        AnonymousLimitSettings defaults = new AnonymousLimitSettings("enforce", 120, 3, 3000, 16, 10, 50_000, 8_388_608, "X-Real-IP");
+        assertEquals(10, defaults.routeWeights().weightOf("GET", "/api/v1/bioModel/{bioModelID}"));
+        assertEquals(0, defaults.routeWeights().weightOf("GET", "/api/v2/announcement"));
+        assertEquals(2, defaults.capacityRetryAfter());
+        assertEquals(1, defaults.concurrencyRetryAfter());
+        // out of range stops startup: a Retry-After the desktop would not wait for, a weight below 1, a malformed route
+        assertThrows(IllegalStateException.class, () -> new AnonymousLimitSettings("enforce", 120, 3, 3000, 16, 10, 50_000,
+                8_388_608, "X-Real-IP", java.time.Duration.ofSeconds(10), 50, 11, 1, 10, "GET /x", "none"));
+        assertThrows(IllegalStateException.class, () -> new AnonymousLimitSettings("enforce", 120, 3, 3000, 16, 10, 50_000,
+                8_388_608, "X-Real-IP", java.time.Duration.ofSeconds(10), 50, 2, 0, 10, "GET /x", "none"));
+        assertThrows(IllegalStateException.class, () -> new AnonymousLimitSettings("enforce", 120, 3, 3000, 16, 10, 50_000,
+                8_388_608, "X-Real-IP", java.time.Duration.ofSeconds(10), 50, 2, 1, 0, "GET /x", "none"));
+        assertThrows(IllegalStateException.class, () -> new AnonymousLimitSettings("enforce", 120, 3, 3000, 16, 10, 50_000,
+                8_388_608, "X-Real-IP", java.time.Duration.ofSeconds(10), 50, 2, 1, 10, "/api/v1/vcInfoContainer", "none"));
+        // the limiter refuses with the configured Retry-Afters
+        AnonymousLimiter l = new AnonymousLimiter(new AnonymousLimitSettings.Numbers(100, 3, 3000, 1, 1, 100, 8 << 20), 0, 3, 4,
+                System::nanoTime);
+        AnonymousLimiter.Admission a = l.admit("a", 1);
+        assertEquals(3, l.admit("a", 1).retryAfterSeconds(), "concurrency");
+        assertEquals(4, l.admit("b", 1).retryAfterSeconds(), "capacity");
+        a.release();
     }
 }

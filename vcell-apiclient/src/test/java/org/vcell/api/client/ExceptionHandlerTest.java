@@ -85,6 +85,14 @@ public class ExceptionHandlerTest {
                 + "\"title\":\"A service the server depends on is unavailable\",\"status\":503,\"detail\":\"Try again shortly, or sign in.\"}");
         exception = ExceptionHandler.getProperException(apiException);
         Assertions.assertEquals("Try again shortly, or sign in.", exception.getMessage());
+        // amended 2026-12-04: a 503 with a short Retry-After outlasted the client's retries (RetryAfterHttpClient): busy
+        java.net.http.HttpHeaders retryAfter2 = java.net.http.HttpHeaders.of(
+                java.util.Map.of("Retry-After", java.util.List.of("2")), (a, b) -> true);
+        apiException = new ApiException(503, "HTTP 503", retryAfter2, "{\"type\":\"/api/problems/service-unavailable\","
+                + "\"title\":\"A service the server depends on is unavailable\",\"status\":503,\"detail\":\"Try again shortly, or sign in.\"}");
+        exception = ExceptionHandler.getProperException(apiException);
+        Assertions.assertEquals(DataAccessException.class, exception.getClass());
+        Assertions.assertEquals(org.vcell.api.mapping.problem.ProblemMapper.SERVER_BUSY, exception.getMessage());
 
         // Client Side Error
         String clientError = "Client error";

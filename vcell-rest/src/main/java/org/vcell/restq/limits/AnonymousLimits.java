@@ -1,5 +1,11 @@
 package org.vcell.restq.limits;
 
+import java.time.Duration;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+
 import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.runtime.StartupEvent;
 import io.quarkus.scheduler.Scheduled;
@@ -48,6 +54,21 @@ public class AnonymousLimits {
     static final Metadata TRACKED = Metadata.builder().withName(TRACKED_METRIC)
             .withDescription("Client addresses the anonymous limiter tracks on this pod.").build();
 
+    static final String WAITING_METRIC = "vcell_api_anonymous_waiting";
+    static final String WAITS_METRIC = "vcell_api_anonymous_waits_total";
+    static final String WAIT_MILLIS_METRIC = "vcell_api_anonymous_wait_milliseconds_total";
+
+    static final Metadata WAITING = Metadata.builder().withName(WAITING_METRIC)
+            .withDescription("Anonymous requests waiting for this pod's anonymous capacity now (in observe: would-be "
+                    + "waits).").build();
+    static final Metadata WAITS = Metadata.builder().withName(WAITS_METRIC)
+            .withDescription("Anonymous requests that waited (in observe: would have waited) for this pod's anonymous "
+                    + "capacity, by mode and outcome: admitted, refused (timed out: also counted as a capacity refusal), "
+                    + "abandoned (the client left).").build();
+    static final Metadata WAIT_MILLIS = Metadata.builder().withName(WAIT_MILLIS_METRIC)
+            .withDescription("Milliseconds waited for this pod's anonymous capacity by the waits that were admitted, by "
+                    + "mode; divided by waits_total{outcome=admitted}, the mean wait.").build();
+
     @Inject
     AnonymousLimitSettings settings;
 
@@ -64,17 +85,23 @@ public class AnonymousLimits {
         init();
         metrics.gauge(INFLIGHT, this, l -> l.limiter().inProgress());
         metrics.gauge(TRACKED, this, l -> l.limiter().trackedClients());
+        metrics.gauge(WAITING, this, l -> l.limiter().waiting());
     }
 
     void onStop(@Observes ShutdownEvent event) {
         if (refusalLog != null) {
             refusalLog.flushAll();
         }
+        ScheduledExecutorService t = timer;
+        if (t != null) {
+            t.shutdownNow();
+        }
     }
 
     private synchronized void init() {
         if (limiter == null) {
-            limiter = new AnonymousLimiter(settings.numbers(), System::nanoTime);
+            limiter = new AnonymousLimiter(settings.numbers(), settings.capacityQueueMax(), settings.concurrencyRetryAfter(),
+                    settings.capacityRetryAfter(), System::nanoTime);
             refusalLog = new RefusalLog(settings.mode(), System::currentTimeMillis);
         }
     }
@@ -100,21 +127,101 @@ public class AnonymousLimits {
     /**
      * Admits an anonymous request costing {@code tokens}, or refuses it (counted, and logged per window). In
      * {@code observe} a refusal is counted and logged the same way; the caller then lets the request through.
+     *
+     * <p><b>The pod's capacity full</b> (amended 2026-12-04, design §4.1): when {@code capacity-wait} is above zero, a
+     * request within its address's share waits for a slot ({@link AnonymousLimiter.Admission#waiting()}), if fewer than
+     * {@code capacity-queue-max} wait already. Its wait is timed here: when {@code capacity-wait} passes without a slot it
+     * is {@linkplain AnonymousLimiter.Admission#abandon() abandoned} and only then counted and logged as a
+     * {@code capacity} refusal. In {@code enforce} the filter holds the request until then (without blocking a thread);
+     * in {@code observe} the request is served at once and the wait goes on beside it, holding, once granted, the slot
+     * for what is left of the request. A would-be {@code capacity} refusal is counted when that simulated wait ends
+     * without a slot: a lower bound of {@code enforce}'s refusals under sustained load, since a served request ends
+     * sooner than a waiting one would and so frees its slot earlier (design §4.1.2; review of #2450, item 5).
      */
     AnonymousLimiter.Admission admit(ClientAddress address, double tokens, String area, String userAgent, String path) {
-        AnonymousLimiter.Admission admission = limiter().admit(address.key(), tokens);
+        LimitMode mode = settings.mode();
+        Duration wait = settings.capacityWait();
+        boolean mayWait = !wait.isZero() && mode != LimitMode.OFF;
+        AnonymousLimiter.Admission admission = limiter().admit(address.key(), tokens, mayWait);
         if (admission.admitted()) {
-            metrics.counter(REQUESTS, new Tag("area", area)).inc();
-            if (tokens > 0) {   // a free route (the announcement) is counted as a request, with no tokens
-                metrics.counter(TOKENS, new Tag("area", area)).inc(Math.round(tokens));
-            }
+            counted(area, tokens);
             routingContext.put(CHARGED_KEY, new Charged(address, area));
+        } else if (admission.waiting()) {
+            routingContext.put(CHARGED_KEY, new Charged(address, area));
+            long queuedAt = System.nanoTime();
+            ScheduledFuture<?> timeout = timer().schedule(() -> {
+                if (admission.abandon()) {
+                    waited(mode, "refused");
+                    refused(address, AnonymousLimiter.Reason.CAPACITY, mode, userAgent, path);
+                }
+            }, wait.toNanos(), TimeUnit.NANOSECONDS);
+            admission.whenGranted().thenAccept(granted -> {
+                if (granted) {
+                    timeout.cancel(false);
+                    waited(mode, "admitted");
+                    waitTime(mode, System.nanoTime() - queuedAt);
+                    counted(area, tokens);
+                }
+            });
         } else {
-            metrics.counter(LIMITED, new Tag("reason", admission.refused().value()), new Tag("mode", settings.mode().value())).inc();
-            refusalLog().record(address, admission.refused(), userAgent, path);
+            refused(address, admission.refused(), mode, userAgent, path);
         }
         return admission;
     }
+
+    /**
+     * Ends the wait of a request whose client has gone ({@code enforce}): it leaves the queue holding nothing, and is
+     * counted as abandoned, not as a refusal.
+     *
+     * @return true if it was waiting and has left; false if it had been granted meanwhile (it holds its slots)
+     */
+    boolean abandonWaiting(AnonymousLimiter.Admission admission) {
+        if (!admission.abandon()) {
+            return false;
+        }
+        waited(settings.mode(), "abandoned");
+        return true;
+    }
+
+    private void counted(String area, double tokens) {
+        metrics.counter(REQUESTS, new Tag("area", area)).inc();
+        if (tokens > 0) {   // a free route (the announcement) is counted as a request, with no tokens
+            metrics.counter(TOKENS, new Tag("area", area)).inc(Math.round(tokens));
+        }
+    }
+
+    private void refused(ClientAddress address, AnonymousLimiter.Reason reason, LimitMode mode, String userAgent, String path) {
+        metrics.counter(LIMITED, new Tag("reason", reason.value()), new Tag("mode", mode.value())).inc();
+        refusalLog().record(address, reason, userAgent, path);
+    }
+
+    private void waited(LimitMode mode, String outcome) {
+        metrics.counter(WAITS, new Tag("mode", mode.value()), new Tag("outcome", outcome)).inc();
+    }
+
+    private void waitTime(LimitMode mode, long nanos) {
+        metrics.counter(WAIT_MILLIS, new Tag("mode", mode.value())).inc(TimeUnit.NANOSECONDS.toMillis(nanos));
+    }
+
+    /** The timer of the waits: one daemon thread, which only abandons waits whose time has passed (never blocks). */
+    private ScheduledExecutorService timer() {
+        ScheduledExecutorService t = timer;
+        if (t == null) {
+            synchronized (this) {
+                if (timer == null) {
+                    timer = Executors.newSingleThreadScheduledExecutor(r -> {
+                        Thread thread = new Thread(r, "vcell-anonymous-wait-timer");
+                        thread.setDaemon(true);
+                        return thread;
+                    });
+                }
+                t = timer;
+            }
+        }
+        return t;
+    }
+
+    private volatile ScheduledExecutorService timer;
 
     /**
      * Charges the current request's address 1 token for every {@code bytes-per-token} bytes its data read reserved

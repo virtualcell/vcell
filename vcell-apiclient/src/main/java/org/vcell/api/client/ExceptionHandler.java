@@ -46,6 +46,12 @@ public class ExceptionHandler {
                 return new ObjectNotFoundException(message, e);
             case 429: // still too many requests after the client's one retry (RetryAfterHttpClient)
                 return new DataAccessException(org.vcell.api.mapping.problem.ProblemMapper.SERVER_BUSY, e);
+            case 503:
+                // still busy after the client's retries of a transient 503 (one with Retry-After, RetryAfterHttpClient)
+                if (org.vcell.restclient.RetryAfterHttpClient.isRetriedServiceUnavailable(httpCode, e.getResponseHeaders())) {
+                    return new DataAccessException(org.vcell.api.mapping.problem.ProblemMapper.SERVER_BUSY, e);
+                }
+                return new RuntimeException(message, e);
             default:
                 return new RuntimeException(message, e);
         }

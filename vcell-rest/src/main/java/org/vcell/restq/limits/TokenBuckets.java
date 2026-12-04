@@ -89,6 +89,16 @@ final class TokenBuckets {
         hourly -= tokens;
     }
 
+    /**
+     * Gives back {@code tokens} a request took and was then refused after all (it waited for the pod's capacity and
+     * timed out, or its client left): a refused request takes no tokens. Never above either bucket's capacity.
+     */
+    void credit(double tokens, long nowNanos) {
+        refill(nowNanos);
+        burst = Math.min(burstCapacity, burst + tokens);
+        hourly = Math.min(hourlyCapacity, hourly + tokens);
+    }
+
     double burst(long nowNanos) {
         refill(nowNanos);
         return burst;
