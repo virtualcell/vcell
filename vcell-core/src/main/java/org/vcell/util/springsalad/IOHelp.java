@@ -23,14 +23,19 @@ import java.util.Scanner;
 
 
 public class IOHelp {
-	public final static DecimalFormat [] DF = new DecimalFormat[]{new DecimalFormat("0."),
-	new DecimalFormat("0.0"), new DecimalFormat("0.00"), new DecimalFormat("0.000"),
-	new DecimalFormat("0.0000"), new DecimalFormat("0.00000"),
-	new DecimalFormat("0.000000"), new DecimalFormat("0.0000000"),
-	new DecimalFormat("0.00000000")
+	// Locale.ROOT symbols: these strings go into the solver input file (.lngv) and must parse the same on every JVM locale.
+	private static DecimalFormat rootFormat(String pattern) {
+		return new DecimalFormat(pattern, java.text.DecimalFormatSymbols.getInstance(java.util.Locale.ROOT));
+	}
+
+	public final static DecimalFormat [] DF = new DecimalFormat[]{rootFormat("0."),
+	rootFormat("0.0"), rootFormat("0.00"), rootFormat("0.000"),
+	rootFormat("0.0000"), rootFormat("0.00000"),
+	rootFormat("0.000000"), rootFormat("0.0000000"),
+	rootFormat("0.00000000")
 	};
 	
-	public final static DecimalFormat scientificFormat = new DecimalFormat("0.00#E0");
+	public final static DecimalFormat scientificFormat = rootFormat("0.00#E0");
 	
 	public final static String ERROR = "ERROR";
 	public final static String SEPARATOR = System.getProperty("file.separator");
