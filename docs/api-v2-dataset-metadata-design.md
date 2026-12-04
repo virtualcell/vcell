@@ -564,8 +564,18 @@ read (#8). **Default taken:** the last `DatasetInfo` of each dataset (64) is kep
 calls for 1 s; after that each call revalidates it, so a viewer opening a dataset makes one request and each
 `getDataSetTimes` of a live run one revalidation (§4.3). A `404` is final (`not-found` an `ObjectNotFoundException`,
 `no-results` a `DataAccessException`); every other failure is a `DataAccessException`; a `401` is not retried. D19, D23
-and D25, merged datasets and field data (#2 is not built: step 8) stay on RPC. A session not signed in reads public
+and D25 and merged datasets stay on RPC. A session not signed in reads public
 datasets' info anonymously.
+
+_As built in step 8's desktop part (#PRNUM, with field-values step 10; FM §6.1 and §9 row 10):_ D1, D2, D3, D14 and D24
+of an `ExternalDataIdentifier` (exact class) come from #2 `GET /api/v2/data/field-data/{id}/info`, with the same rules:
+no RPC fallback and no capability check (D-25), the `OutputContext` functions appended to D1 and D3 as for spatial
+results (RPC appends them to field data too), the description cached and revalidated as a simulation's (1 s, its own
+cache entry: the dataset key carries the kind). A copy of a simulation's results lists the functions copied with it
+(decided 2026-12-04, option (a)), so D1 and D3 match RPC's; image field data lists none. Access is the server's (DM-17:
+owner and admins); anyone else's field data is a final `404` (`ObjectNotFoundException`), never repeated over RPC.
+**Defaults taken:** D14 is `info.outputs.particles` (false for field data) and D24 is `info.times`, both what RPC
+answers for field data.
 
 **How the desktop decides v2 or RPC.** The pilot's rule cannot be reused: an unknown v2 route answers `404
 not-found` on the pilot's servers (`ProblemMapper.forStatus`, `vcell-api-mapping/.../ProblemMapper.java:37-52`),
