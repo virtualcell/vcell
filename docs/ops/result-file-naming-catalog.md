@@ -540,6 +540,9 @@ In the table, RSC = ResultSetCrawler and D2 = `delsimsdisk2`. "Claimed" = claime
 
 ### 7.1 The claimed-set rule
 
+Implemented by `vcell-su result-set-reclaim`; see [result-set-reclaim.md](result-set-reclaim.md) §5 for where it
+differs from the rule below.
+
 For each user directory, on primary and on secondary **separately**:
 
 1. **Live keys** = keys of `vc_simulation` rows owned by the user (any version), plus keys of `vc_externaldata` rows
