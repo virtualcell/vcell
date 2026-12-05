@@ -43,7 +43,7 @@ polls `GET /api/v2/announcement` as soon as it connects, then 60 s after each po
 `--heartbeat-seconds 0` turns the heartbeat off. The summary reports the heartbeat apart from the result reads.
 
 **What it should exercise.** One address (§3.2: keyed by `X-Real-IP`). Since #2447 (2026-12-04): the signed-out
-heartbeat is 60 s, `GET /api/v2/announcement` costs 0 tokens, and the per-address concurrency cap is 16 (per-pod caps
+heartbeat is 60 s, `GET /api/v2/announcement` costs 0 tokens, and the per-address concurrency cap is 64 (raised from 16 on 2026-12-05 after this tool's scenario A refused 15 of 20 opens at 16; per-pod caps
 10 on `rest`, 5 on `rest-data`). **Dev runs one replica of each, so its burst is 120, half of prod's 240 on 2 pods**;
 size the scenarios to dev accordingly.
 
@@ -79,7 +79,7 @@ identical reads. The distinct-simulations-per-hour signal (§5.3) will read abou
 
 **What it should exercise:** the burst (120) within the first ~15 s, then the rate (3 tokens/s against up to 10/s),
 then the hourly bucket (3,000/h) if it runs long enough (**must be refused**: `rate` refusals within the first
-minute). Its concurrency of 4 is under the per-address cap of 16, so `concurrency` refusals should not appear. Some of the larger 3D fields are over 8 MB and add a size debit (it shows as
+minute). Its concurrency of 4 is under the per-address cap of 64, so `concurrency` refusals should not appear. Some of the larger 3D fields are over 8 MB and add a size debit (it shows as
 `tokens_total` growing faster than `requests_total`).
 
 ## Commands
