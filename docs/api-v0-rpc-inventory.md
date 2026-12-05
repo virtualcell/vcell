@@ -429,7 +429,7 @@ Issue #2184 proposes the next port (simulation start/stop), and notes the two co
 2. Desktop status polling (`getSimulationStatus`, dispatch destination) is answered from the
    database inside the api pod, bypassing the dispatcher's access check; the DB-destination variant
    fails in `RpcRestlet` because it reads `args[1]` of a one-element array.
-3. Seven client stubs are dead (B3, B4, B7, B14 ×2, B24) and vcell-api's `RpcDbServerProxy` is unused.
+3. Seven client stubs were dead (B3, B4, B7, B14 ×2, B24) and vcell-api's `RpcDbServerProxy` was unused; all removed in D-21 except `getSimulationStatus(KeyValue)` (§2.4).
 4. v1 `sbml_download`, `omex_download`, `bngl_download`, `diagram_download` are hidden 501 stubs;
    #2220's table lists them as available.
 5. v1 `GET /Simulation/{simID}/simulationStatus` requires a BioModel id and ignores `mathModelID`;
