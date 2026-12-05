@@ -14,6 +14,50 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+## [8.3.7.15] - 2026-12-04
+
+**Highlights.** Anonymous reads of results on secondary storage now wait briefly for a permit instead of being refused at
+once (#2454). The dev trial of 8.3.7.13 had still refused 18 of 20 anonymous desktops opening results together, because
+their results were on secondary storage, whose anonymous permits were not covered by the waiting added in 8.3.7.13. A
+request never holds one share's permit while waiting for another's, so a stalled secondary storage cannot hold up
+anonymous reads of primary storage.
+
+### Changed
+- vcell-rest, anonymous secondary-storage waits (#2454): when the anonymous secondary-storage permits (3 by default) are
+  busy, an anonymous read of a dataset on secondary storage gives up its storage worker before touching secondary
+  storage, waits on the request thread for a permit (first come first served; `vcell.api.data.anonymous-queue-wait`,
+  `vcell.api.data.anonymous-queue-max`), then reads. It gives back its worker-share permit while it waits for the
+  secondary one; all of a request's waits draw on one `anonymous-queue-wait` budget, so the combined startup check
+  (`capacity-wait` + `anonymous-queue-wait` at most 20 s) still bounds it. Signed-in reads never wait. New gauge
+  `vcell_api_data_anonymous_secondary_waiting`.
+
+### Changed (build and CI)
+- Tests: `SchedEventLogSqlTest` (Oracle and PostgreSQL, regression only) expects 8.3.7.14's first-progress event (#2456).
+
+### Notes for API consumers
+- Anonymous data requests for results on secondary storage may now wait up to the queue wait (10 s by default) where they
+  were refused with `503` at once. No endpoint, schema, database, message or solver changes.
+
+## [8.3.7.14] - 2026-12-04
+
+**Highlights.** The Langevin solver's estimated run duration reaches the desktop again, through the v2 event log, and the
+desktop shows a run's first progress without waiting out the 30 s event interval (#2451). Tagged for alpha at the
+#2451 merge.
+
+### Fixed
+- Langevin estimated duration in v2 job events (#2451): since the desktop takes job status from the v2 event log, the
+  solver's estimate (sent on the v0 `StatusMessage` only) no longer reached the desktop's "Duration" column.
+  `SimulationStateMachine` now carries `workerEvent.getEstimatedTime()` into `RunningStateInfo` (new
+  `estimatedDurationSec`, total duration in seconds; data only, no transition or dispatch change), and `JobEventWriter`
+  puts it on the event. A progress update inside the 30 s coalescing interval still gets an event when the estimate first
+  appears or moves by more than 5% from the last emitted event's estimate; smaller changes stay coalesced.
+- The first progress update after a job's "running" event is never coalesced (#2451): the desktop shows a progress bar
+  at once instead of after up to 30 s (one more event per job run, every solver).
+
+### Notes for API consumers
+- v2 `simulation-job` events carry `estimatedDurationSeconds` for Langevin runs (#2451). No database, message or solver
+  changes.
+
 ## [8.3.7.13] - 2026-12-04
 
 **Highlights.** Anonymous callers are no longer refused the moment a per-pod capacity is full: they wait briefly, in
