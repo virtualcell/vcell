@@ -690,18 +690,7 @@ public synchronized CartesianMesh getMesh() throws DataAccessException, MathExce
 
 private synchronized File getMeshFile() throws FileNotFoundException {
 	VCMongoMessage.sendTrace("SimulationData.getMeshFile() <<BEGIN>>");
-	File meshFile = fileLocator.getMeshFile(false);
-	if (meshFile.exists()){
-		VCMongoMessage.sendTrace("SimulationData.getMeshFile() <<EXIT-meshfile>>");
-		return meshFile;
-	}else{
-		meshFile = fileLocator.getMeshFile(true);
-		if(meshFile.exists()){
-			return meshFile;
-		}
-		VCMongoMessage.sendTrace("SimulationData.getMeshFile() <<EXIT-mesh file not found>>");
-		throw new FileNotFoundException("mesh file "+meshFile.getPath()+" not found");
-	}
+	return findMeshFile(fileLocator);
 }
 
 
@@ -1261,20 +1250,9 @@ public synchronized long getSizeInBytes() {
 
 public synchronized DataIdentifier[] getVarAndFunctionDataIdentifiers(OutputContext outputContext) throws IOException, DataAccessException {
 	// Is this zip format?
-	boolean bIsChombo = false;
-	try {
-		bIsChombo = isChombo();
-	}catch (FileNotFoundException e){
-	}
-	File zipFile1 = getZipFile(bIsChombo, null);
-	File zipFile2 = getZipFile(bIsChombo, 0);
-	bZipFormat1 = false;
-	bZipFormat2 = false;
-	if (zipFile1.exists()) {
-		bZipFormat1 = true;
-	} else if (zipFile2.exists()){
-		bZipFormat2 = true;
-	}
+	ZipFormat zipFormat = decideZipFormat(fileLocator);
+	bZipFormat1 = (zipFormat == ZipFormat.FORMAT1);
+	bZipFormat2 = (zipFormat == ZipFormat.FORMAT2);
 
 	refreshLogFile();
 	boolean bIsComsol = false;
@@ -1511,6 +1489,122 @@ private synchronized void readLog(File logFile) throws FileNotFoundException, Da
 	//
 	// read log file and check whether ODE or PDE data
 	//
+	String logfileContent = readLogFileContent(logFile);
+	VCMongoMessage.sendTrace("SimulationData.readLog() log file read into string buffer");
+	if (logfileContent.length() != logFileLength){
+		lg.error("read "+logfileContent.length()+" of "+logFileLength+" bytes of log file");
+	}
+	LogFileKind kind = LogFileKind.of(logfileContent);
+	// the flags are set before parsing, as they were when parsing was inline here
+	if (kind == LogFileKind.ODE){
+		isODEData = true;
+		isRulesData = false;
+	}else if (kind == LogFileKind.NFSIM){
+		isODEData = false;
+		isRulesData = true;
+	}else if (kind == LogFileKind.PDE){
+		isODEData = false;
+	}
+	LogFileContents contents;
+	try {
+		contents = parseLogFileContent(logfileContent, logFile, bZipFormat2);
+	} catch (DataAccessException | RuntimeException e) {
+		// A log that does not parse (a corrupt log, or a line still being written) leaves the data arrays null,
+		// and forgets the cached length and mtime, so the next call parses again and throws again rather than
+		// returning early with nothing (or, before parsing moved out of this method, with half-filled arrays).
+		logFileLastModified = 0;
+		logFileLength = 0;
+		throw e;
+	}
+	if (kind == LogFileKind.ODE)
+	{
+		isODEData = true;
+		isRulesData = false;
+		odeIdentifier = contents.odeIdentifier;
+		dataFilenames = contents.dataFilenames;
+		if (contents.odeKeepMost != null) {
+			odeKeepMost = contents.odeKeepMost;
+		}
+	} else 	if (kind == LogFileKind.NFSIM) {
+		isODEData = false;
+		isRulesData = true;
+		odeIdentifier = contents.odeIdentifier;
+		dataFilenames = contents.dataFilenames;
+	}
+	else if (kind == LogFileKind.MBS || kind == LogFileKind.COMSOL)
+	{
+		dataTimes = contents.dataTimes;
+		dataFilenames = contents.dataFilenames;
+		indexPDEdataTimes();
+	}
+	else {
+		// PDE
+		dataTimes = contents.dataTimes;
+		chomboFileIterationIndices = contents.chomboFileIterationIndices;
+		dataFilenames = contents.dataFilenames;
+		zipFilenames = contents.zipFilenames;
+		indexPDEdataTimes( );
+		VCMongoMessage.sendTrace("SimulationData.readLog() parsing zip files and times from log <<END>>");
+		// now check if .particle files also exist
+		try {
+			particleDataExists = false;
+			VCMongoMessage.sendTrace("SimulationData.readLog() getting particle data file <<BEGIN>>");
+			File firstFile = getParticleDataFile(dataTimes[0]);
+			VCMongoMessage.sendTrace("SimulationData.readLog() getting particle data file <<END>>");
+			particleDataExists = ( firstFile != null );
+		} catch (Exception exc) {
+			lg.warn("checking particle data", exc);
+		}
+	}
+	VCMongoMessage.sendTrace("SimulationData.readLog() <<EXIT>>");
+}
+
+/** The kind of a {@code .log} file, decided by its first characters, as {@link #readLog} does. */
+public enum LogFileKind {
+	ODE, NFSIM, MBS, COMSOL, PDE;
+
+	static LogFileKind of(String logfileContent){
+		if ((logfileContent.startsWith(IDA_DATA_IDENTIFIER)) || (logfileContent.startsWith(ODE_DATA_IDENTIFIER)) || (logfileContent.startsWith(NETCDF_DATA_IDENTIFIER))){
+			return ODE;
+		}else if (logfileContent.startsWith(NFSIM_DATA_IDENTIFIER)){
+			return NFSIM;
+		}else if (logfileContent.startsWith(SolverDataType.MBSData.name())){
+			return MBS;
+		}else if (logfileContent.startsWith(SolverDataType.COMSOL.name())){
+			return COMSOL;
+		}else{
+			return PDE;
+		}
+	}
+}
+
+/**
+ * What a {@code .log} file says, as parsed by {@link #parseLogFileContent}. Fields the log does not set are null.
+ * Every file name is reduced to its last path component, as the reader resolves it.
+ */
+public static final class LogFileContents {
+	public final LogFileKind kind;
+	public final String odeIdentifier;
+	public final Integer odeKeepMost;
+	public final String[] dataFilenames;
+	public final String[] zipFilenames;
+	public final double[] dataTimes;
+	public final int[] chomboFileIterationIndices;
+
+	private LogFileContents(LogFileKind kind, String odeIdentifier, Integer odeKeepMost, String[] dataFilenames,
+							String[] zipFilenames, double[] dataTimes, int[] chomboFileIterationIndices){
+		this.kind = kind;
+		this.odeIdentifier = odeIdentifier;
+		this.odeKeepMost = odeKeepMost;
+		this.dataFilenames = dataFilenames;
+		this.zipFilenames = zipFilenames;
+		this.dataTimes = dataTimes;
+		this.chomboFileIterationIndices = chomboFileIterationIndices;
+	}
+}
+
+/** Reads a whole {@code .log} file as text, as {@link #readLog} does. */
+public static String readLogFileContent(File logFile) throws IOException {
 	StringBuffer stringBuffer = new StringBuffer();
 	try ( FileInputStream is = new FileInputStream(logFile);
 		InputStreamReader reader = new InputStreamReader(is);
@@ -1524,24 +1618,30 @@ private synchronized void readLog(File logFile) throws FileNotFoundException, Da
 				break;
 			}
 		}
-		}
-	VCMongoMessage.sendTrace("SimulationData.readLog() log file read into string buffer");
-	String logfileContent = stringBuffer.toString();
-	if (logfileContent.length() != logFileLength){
-		lg.error("read "+stringBuffer.length()+" of "+logFileLength+" bytes of log file");
 	}
-	if ((logfileContent.startsWith(IDA_DATA_IDENTIFIER)) || (logfileContent.startsWith(ODE_DATA_IDENTIFIER)) || (logfileContent.startsWith(NETCDF_DATA_IDENTIFIER)))
+	return stringBuffer.toString();
+}
+
+/**
+ * The one parser of {@code .log} files. {@link #readLog} and the admin result-set reclaim tool both use it, so the
+ * names a dataset's log lists are the names its reader will open.
+ *
+ * @param logFile the log's location; only the COMSOL branch uses it, to name the {@code .comsoldat} file
+ * @param bZipFormat2 true when the dataset uses indexed zips (4 tokens per line), see {@link #decideZipFormat}
+ */
+public static LogFileContents parseLogFileContent(String logfileContent, File logFile, boolean bZipFormat2) throws DataAccessException {
+	LogFileKind kind = LogFileKind.of(logfileContent);
+	if (kind == LogFileKind.ODE)
 	{
 		String newLineDelimiters = "\n\r";
 		StringTokenizer lineTokenizer = new StringTokenizer(logfileContent,newLineDelimiters);
-		isODEData = true;
-		isRulesData = false;
 		//memorize format
-		odeIdentifier = lineTokenizer.nextToken(); // br.readLine();
+		String odeIdentifier = lineTokenizer.nextToken(); // br.readLine();
 
 		@SuppressWarnings("unused")
 		String odeDataFormat = lineTokenizer.nextToken(); // br.readLine();
-		dataFilenames = new String[] { lineTokenizer.nextToken() }; // {br.readLine()};
+		String[] dataFilenames = new String[] { lineTokenizer.nextToken() }; // {br.readLine()};
+		Integer odeKeepMost = null;
 		if (lineTokenizer.hasMoreTokens()) {
 			String keepMostLine = lineTokenizer.nextToken();
 			StringTokenizer st = new StringTokenizer(keepMostLine);
@@ -1550,26 +1650,23 @@ private synchronized void readLog(File logFile) throws FileNotFoundException, Da
 				odeKeepMost = Integer.parseInt(st.nextToken());
 			}
 		}
-	} else 	if ((logfileContent.startsWith(NFSIM_DATA_IDENTIFIER))) {
-//		String newLineDelimiters = "\n\r";
-//		StringTokenizer lineTokenizer = new StringTokenizer(logfileContent,newLineDelimiters);
+		return new LogFileContents(kind, odeIdentifier, odeKeepMost, dataFilenames, null, null, null);
+	} else 	if (kind == LogFileKind.NFSIM) {
 		StringTokenizer st = new StringTokenizer(logfileContent);
-		isODEData = false;
-		isRulesData = true;
 		//memorize format
 		st.nextToken();
-		odeIdentifier = NFSIM_DATA_IDENTIFIER;
 		@SuppressWarnings("unused")
 		String s2 = st.nextToken();
 		String filename = st.nextToken();
 		lg.trace("filename: " + filename);
 		String xxx = (new File(filename)).getName();
-		dataFilenames = new String[1];
-		dataFilenames[0] = xxx;
+		return new LogFileContents(kind, NFSIM_DATA_IDENTIFIER, null, new String[] { xxx }, null, null, null);
 	}
-	else if (logfileContent.startsWith(SolverDataType.MBSData.name()))
+	else if (kind == LogFileKind.MBS)
 	{
 		StringTokenizer st = new StringTokenizer(logfileContent);
+		double[] dataTimes = null;
+		String[] dataFilenames = null;
 		if (st.hasMoreTokens())
 		{
 			st.nextToken(); // skip the first line
@@ -1588,26 +1685,23 @@ private synchronized void readLog(File logFile) throws FileNotFoundException, Da
 				index++;
 			}
 		}
-		indexPDEdataTimes();
+		return new LogFileContents(kind, null, null, dataFilenames, null, dataTimes, null);
 	}
-	else if (logfileContent.startsWith(SolverDataType.COMSOL.name()))
+	else if (kind == LogFileKind.COMSOL)
 	{
 		StringTokenizer st = new StringTokenizer(logfileContent);
+		double[] dataTimes = null;
+		String[] dataFilenames = null;
 		if (st.hasMoreTokens())
 		{
 			dataTimes = new double[] { 0.0 };
 			dataFilenames = new String[] { logFile.getAbsolutePath().replaceAll(".log", ".comsoldat") };
 		}
-		indexPDEdataTimes( );
+		return new LogFileContents(kind, null, null, dataFilenames, null, dataTimes, null);
 	}
 	else {
 		StringTokenizer st = new StringTokenizer(logfileContent);
 		// PDE, so parse into 'dataFilenames' and 'dataTimes' arrays
-		isODEData = false;
-			dataTimes = null;
-			chomboFileIterationIndices = null;
-			dataFilenames = null;
-			zipFilenames = null;
 		int tokensPerFile;
 		if (bZipFormat2) {
 			tokensPerFile = 4;
@@ -1621,12 +1715,13 @@ private synchronized void readLog(File logFile) throws FileNotFoundException, Da
 		}
 
 		int numFiles = numTokens / tokensPerFile;
+		String[] zipFilenames = null;
 		if (bZipFormat2) {
 			zipFilenames = new String[numFiles];
 		}
-		chomboFileIterationIndices = new int[numFiles];
-		dataTimes = new double[numFiles];
-		dataFilenames = new String[numFiles];
+		int[] chomboFileIterationIndices = new int[numFiles];
+		double[] dataTimes = new double[numFiles];
+		String[] dataFilenames = new String[numFiles];
 		int index = 0;
 		VCMongoMessage.sendTrace("SimulationData.readLog() parsing zip files and times from log <<BEGIN>>");
 		while (st.hasMoreTokens()){
@@ -1643,20 +1738,86 @@ private synchronized void readLog(File logFile) throws FileNotFoundException, Da
 			dataFilenames[index] = (new File(filename)).getName();
 			index++;
 		}
-		indexPDEdataTimes( );
-		VCMongoMessage.sendTrace("SimulationData.readLog() parsing zip files and times from log <<END>>");
-		// now check if .particle files also exist
-		try {
-			particleDataExists = false;
-			VCMongoMessage.sendTrace("SimulationData.readLog() getting particle data file <<BEGIN>>");
-			File firstFile = getParticleDataFile(dataTimes[0]);
-			VCMongoMessage.sendTrace("SimulationData.readLog() getting particle data file <<END>>");
-			particleDataExists = ( firstFile != null );
-		} catch (Exception exc) {
-			lg.warn("checking particle data", exc);
+		return new LogFileContents(kind, null, null, dataFilenames, zipFilenames, dataTimes, chomboFileIterationIndices);
+	}
+}
+
+/** How a dataset's per-time data is zipped, decided as the reader decides it in {@link #getVarAndFunctionDataIdentifiers}. */
+public enum ZipFormat {
+	/** one unindexed zip, {@code <base>.zip}; the log has 3 tokens per line */
+	FORMAT1,
+	/** indexed zips {@code <base>NN.zip}, named in the log; 4 tokens per line */
+	FORMAT2,
+	/** no zip found: loose data files; 3 tokens per line */
+	NONE
+}
+
+/** The reader's mesh file: {@code .mesh}, else {@code .mesh.hdf5} (Chombo). */
+static File findMeshFile(SimDataFileLocator fileLocator) throws FileNotFoundException {
+	File meshFile = fileLocator.getMeshFile(false);
+	if (meshFile.exists()){
+		return meshFile;
+	}else{
+		meshFile = fileLocator.getMeshFile(true);
+		if(meshFile.exists()){
+			return meshFile;
+		}
+		throw new FileNotFoundException("mesh file "+meshFile.getPath()+" not found");
+	}
+}
+
+static boolean isChombo(SimDataFileLocator fileLocator) throws FileNotFoundException {
+	return !fileLocator.isNonSpatial() && findMeshFile(fileLocator).getName().endsWith(SimDataConstants.DATA_PROCESSING_OUTPUT_EXTENSION_HDF5);
+}
+
+/** The unindexed zip first, then zip 0, as {@link #getVarAndFunctionDataIdentifiers} probes them. */
+public static ZipFormat decideZipFormat(SimDataFileLocator fileLocator) {
+	boolean bIsChombo = false;
+	try {
+		bIsChombo = isChombo(fileLocator);
+	}catch (FileNotFoundException e){
+	}
+	File zipFile1 = fileLocator.getZipFile(bIsChombo, null);
+	File zipFile2 = fileLocator.getZipFile(bIsChombo, 0);
+	if (zipFile1.exists()) {
+		return ZipFormat.FORMAT1;
+	} else if (zipFile2.exists()){
+		return ZipFormat.FORMAT2;
+	}
+	return ZipFormat.NONE;
+}
+
+/**
+ * The bare names of every file a dataset's {@code .log} makes its reader open: the listed data files and zips, and
+ * for {@link ZipFormat#FORMAT1} the unindexed zip. Reads the log only; never the mesh or the data.
+ * <p>
+ * The style and directory are the locator's: build it with a {@link VCSimulationDataIdentifierOldStyle} to read an
+ * old-style {@code SimID_<key>.log}, or with a {@link VCSimulationDataIdentifier} for {@code SimID_<key>_<job>_.log}.
+ */
+public static Set<String> readLogListedFileNames(SimDataFileLocator fileLocator) throws IOException, DataAccessException {
+	ZipFormat zipFormat = decideZipFormat(fileLocator);
+	File logFile = fileLocator.getLogFile();
+	LogFileContents contents = parseLogFileContent(readLogFileContent(logFile), logFile, zipFormat == ZipFormat.FORMAT2);
+	Set<String> names = new LinkedHashSet<>();
+	if (contents.dataFilenames != null){
+		for (String name : contents.dataFilenames){
+			names.add(new File(name).getName());
 		}
 	}
-	VCMongoMessage.sendTrace("SimulationData.readLog() <<EXIT>>");
+	if (contents.zipFilenames != null){
+		for (String name : contents.zipFilenames){
+			names.add(new File(name).getName());
+		}
+	}
+	if (zipFormat == ZipFormat.FORMAT1){
+		boolean bIsChombo = false;
+		try {
+			bIsChombo = isChombo(fileLocator);
+		}catch (FileNotFoundException e){
+		}
+		names.add(fileLocator.getZipFile(bIsChombo, null).getName());
+	}
+	return names;
 }
 
 
@@ -1705,7 +1866,7 @@ public static class CartesianMeshCOMSOL extends CartesianMesh {
 }
 
 public boolean isChombo() throws FileNotFoundException{
-	return !fileLocator.isNonSpatial() && getMeshFile().getName().endsWith(SimDataConstants.DATA_PROCESSING_OUTPUT_EXTENSION_HDF5);
+	return isChombo(fileLocator);
 }
 
 @Override

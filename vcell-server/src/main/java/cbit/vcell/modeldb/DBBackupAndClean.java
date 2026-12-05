@@ -50,6 +50,14 @@ public class DBBackupAndClean {
 	public static final String OP_CLEAN = "clean";
 	public static final String OP_DELSIMSDISK = "delsimsdisk";
 	public static final String OP_DELSIMSDISK2 = "delsimsdisk2";
+	/**
+	 * Why {@code delsimsdisk2} is refused: its greedy {@code SimID_(\d+)} parse assigns old-style {@code .sim} and
+	 * indexed {@code .zip} files to keys that do not exist, so it deletes live data, and {@link #deleteFileAndLink}
+	 * deletes symlink targets (docs/ops/result-file-naming-catalog.md §4.1).
+	 */
+	public static final String DELSIMSDISK2_REFUSED = OP_DELSIMSDISK2 + " is disabled: it misparses old-style result "
+			+ "names and deletes live data and symlink targets (docs/ops/result-file-naming-catalog.md). "
+			+ "Use 'vcell-su result-set-reclaim' instead (docs/ops/result-set-reclaim.md).";
 	public static final String OP_CLEAN_AND_BACKUP = "cleanandbackup";
 	public static final String OP_IMPORT = "import";
 	
@@ -96,13 +104,10 @@ public class DBBackupAndClean {
 		}else if(action.equals(OP_CLEAN) && actionArgs != null){
 			clean(actionArgs);
 		}else if(action.equals(OP_DELSIMSDISK2) && actionArgs != null){
-			try {
-				deleteSimsFromDiskMethod2(actionArgs);
-				System.exit(0);
-			} catch (Exception e) {
-				lg.error(e.getMessage(), e);
-				System.exit(1);
-			}
+			// refused before any database connection or directory listing
+			lg.error(DELSIMSDISK2_REFUSED);
+			System.err.println(DELSIMSDISK2_REFUSED);
+			System.exit(2);
 		}else if(action.equals(OP_CLEAN_AND_BACKUP) && actionArgs != null){
 			clean(actionArgs);
 			backup(actionArgs);
@@ -1130,6 +1135,10 @@ public class DBBackupAndClean {
 		return conHolder[0];
 	}
 	private static void deleteSimsFromDiskMethod2(String[] args) {
+		if (true) {
+			// kept for reference only; it deletes in the same loop that classifies (see DELSIMSDISK2_REFUSED)
+			throw new UnsupportedOperationException(DELSIMSDISK2_REFUSED);
+		}
 		lg.info("Getting Backuphelper...");
 		DBBackupHelper dbBackupHelper = new DBBackupHelper(args);
 		

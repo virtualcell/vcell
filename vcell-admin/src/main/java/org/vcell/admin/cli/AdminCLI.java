@@ -16,6 +16,7 @@ import org.vcell.admin.cli.models.ModelCommands;
 import org.vcell.admin.cli.sim.JobInfoCommand;
 import org.vcell.admin.cli.sim.ResultSetCrawlerCommand;
 import org.vcell.admin.cli.sim.SimDataVerifierCommand;
+import org.vcell.admin.cli.sim.reclaim.ResultSetReclaimCommand;
 import org.vcell.admin.cli.tools.UsageCommand;
 import org.vcell.admin.cli.tools.UsersQueryCommand;
 import org.vcell.admin.cli.tools.report.ReportCommand;
@@ -38,6 +39,7 @@ import picocli.CommandLine.Command;
         UsersQueryCommand.class,
         ReportCommand.class,
         ResultSetCrawlerCommand.class,
+        ResultSetReclaimCommand.class,
         SimDataVerifierCommand.class,
         JobInfoCommand.class,
         CommandLine.HelpCommand.class,

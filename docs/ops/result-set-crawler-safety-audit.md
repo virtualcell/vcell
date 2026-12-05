@@ -3,6 +3,9 @@
 **Date:** 2026-12-05. **Code read:** `origin/master` at `11b90ad4d9`. **Method:** read-only review of the code and docs.
 Nothing was run against the database or storage.
 
+**Follow-up:** the fixes are implemented in a new tool, `vcell-su result-set-reclaim`
+([result-set-reclaim.md](result-set-reclaim.md)), and `result-set-crawler --remove` now refuses.
+
 **Verdict: do not run `--remove` as the code stands.** The rule itself ("keep `SimID_<key>_*` only if `<key>` is
 one of the owner's `vc_simulation` or `vc_externaldata` rows") holds up for the data model as it is today. Parents are
 same-owner rows that FKs keep alive, and solver output always goes to the simulation owner's directory under the
