@@ -362,6 +362,7 @@ database, never from the request.
   cached for 60 s, so granting or revoking admin takes effect within a minute (accepted by the lead architect
   2026-11-30). Sched's per-scan exemption (`RunRequestProcessor.isAdmin`) and v1's usage summary
   (`AdminRestService`) keep their own checks until changed under the sched review gate or retired with v1.
+  _Decided 2026-12-05 (lead architect): sched's admin check caches users until sched restarts, and that stays as it is; admin changes are rare and a sched restart is acceptable. Closed._
 
 ### 2.5 Idempotency and retries
 

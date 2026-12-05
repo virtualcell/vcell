@@ -88,7 +88,7 @@ same PR that builds, or decides to drop, its replacement.
 _Taken 2026-12-04 from `master` at `68fa504b04`, against `tools/openapi.yaml` (60 `/api/v1` operations, 45
 `/api/v2` operations)._
 
-**Summary: 60 v1 operations. 2 `replaced`, 3 `partial`, 51 `not yet`, 4 `drop` (1 decided, 3 PROPOSED).**
+**Summary: 60 v1 operations. 2 `replaced`, 3 `partial`, 51 `not yet`, 4 `drop`, all 4 decided.**
 
 Status:
 - `replaced`: a v2 operation does the same job for its callers. Marked only where both operations were read, in the
@@ -96,7 +96,7 @@ Status:
 - `partial`: v2 covers part of it; the cell says what is missing.
 - `not yet`: no v2 operation. "none found" under "Where planned" means no plan or design document names it; that is a
   gap in the plan, not a decision. _(2026-12-04:)_ those gaps now belong to **Phase 6b — v1 parity** of the migration
-  plan ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md), PROPOSED), which groups them by area
+  plan ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md), accepted 2026-12-05), which groups them by area
   and makes this table its exit gate.
 - `drop`: no v2 planned. A decision is cited where there is one; **PROPOSED** means no decision exists and the
   lead architect has not ruled.
@@ -227,8 +227,8 @@ telemetry (§6.3 of the style guide) says that.
 
 | v1 operation | v2 equivalent | Status | Where planned (`not yet`) | Known callers |
 |---|---|---|---|---|
-| `POST /api/v1/users/bearerToken` `getLegacyApiToken` | — | drop: **PROPOSED**. The anonymous-access design says it retires with v0 (Phase 8, #1979), but plan D-18 still lists the signed-in legacy token as open; the desktop needs it only while it uses RPC | — | desktop (`VCellApiClient.getLegacyToken`, used by `RemoteProxyVCellConnectionFactory`); vcell-ai (`vcelldb_service.py`); webapp-ng, pyvcell: none found |
-| `POST /api/v1/users/forgotLegacyPassword` `forgotLegacyPassword` | — | drop: **PROPOSED**. The code already refuses every call (comment in `UsersResource`: retired because it emailed a new password in clear text); no decision document found | — | none found |
+| `POST /api/v1/users/bearerToken` `getLegacyApiToken` | — | drop (decided 2026-12-05, lead architect: no v2 equivalent; plan D-18 is fully decided). It retires with v0 in Phase 8 (#1979), after vcell-ai moves to v2; the desktop needs it only while it uses RPC | — | desktop (`VCellApiClient.getLegacyToken`, used by `RemoteProxyVCellConnectionFactory`); vcell-ai (`vcelldb_service.py`); webapp-ng, pyvcell: none found |
+| `POST /api/v1/users/forgotLegacyPassword` `forgotLegacyPassword` | — | drop (decided 2026-12-05, lead architect). The code already refuses every call (comment in `UsersResource`: retired because it emailed a new password in clear text); no decision document found | — | none found |
 | `POST /api/v1/users/guestBearerToken` `getGuestLegacyApiToken` | — | drop (decided 2026-12-02: plan D-18 guest question; anonymous-access design AA-5, deprecated in Phase 7, retired in Phase 8) | — | desktop: none in master source (anonymous-access steps 3-6); released 8.1 desktops still call it (anonymous-access design §6.1); others: none found |
 | `POST /api/v1/users/mapUser` `mapUser` | — | not yet | none found (account linking is in no plan or design) | webapp-ng (`vcell-identity.component.ts`); vcell-ai (`vcell_identity_service.py`); desktop, pyvcell: none found |
 | `GET /api/v1/users/mappedUser` `getMappedUser` | — | not yet | style §10.7: `GET /api/v2/users/me` "replaces v1's `/users/mappedUser`"; plan §4 "Identity and roles"; not built, no phase named | desktop (`VCellApiClient`); webapp-ng (`vcell-identity`, `login-success`); vcell-ai; pyvcell: none found |
@@ -242,7 +242,7 @@ telemetry (§6.3 of the style guide) says that.
 
 | v1 operation | v2 equivalent | Status | Where planned (`not yet`) | Known callers |
 |---|---|---|---|---|
-| `GET /api/v1/helloworld` `getHelloWorld` | — | drop: **PROPOSED**. Returns a hello-world message and no model data; `GET /api/v2/version` or `/api/v2/capabilities` can serve as a reachability check | — | none found (vcell-rest tests only) |
+| `GET /api/v1/helloworld` `getHelloWorld` | — | drop (decided 2026-12-05, lead architect). Returns a hello-world message and no model data; `GET /api/v2/version` or `/api/v2/capabilities` can serve as a reachability check | — | none found (vcell-rest tests only) |
 
 ### v2 operations that replace v0 or RPC calls, not v1
 

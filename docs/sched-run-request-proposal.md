@@ -473,12 +473,12 @@ This is the trade-off the design rejected on 2026-11-28, made acceptable by keep
 - *"A start is pending" and the pending status read requests from every site.* Start step 2's pending check and
   the `START_REQUESTED`/`STOP_REQUESTED` status read the simulation's `PENDING` rows without a `serverID`
   filter, so a start pending on another site also answers `409 simulation-running`. Default taken by the
-  author; the lead architect may overturn it.
+  author; _confirmed by the lead architect, 2026-12-05._
 - *Stop answers `404` for a missing simulation*, as start does, rather than an empty list. Default taken by
-  the author; the lead architect may overturn it.
+  the author; _confirmed by the lead architect, 2026-12-05._
 - *vcell-rest defaults `maxJobsPerScan=100`* (`vcell.server.maxJobsPerScan` in `application.properties`),
   which matches sched on every site. It is to move to vcell-fluxcd `shared.env`, so the two can't drift.
-  Default taken by the author; the lead architect may overturn it.
+  Default taken by the author; _confirmed by the lead architect, 2026-12-05._
 
 ## 4. The writer side in step 2
 
