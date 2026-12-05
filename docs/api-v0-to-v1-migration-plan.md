@@ -99,7 +99,7 @@ v1 endpoints do (inv §5.1). The intent is that the agreed answers become a shor
 | D-15 | decided (additive within a version; `/api/v2` is the break) | style §6 |
 | D-16 | decided 2026-11-30 (default taken in review round 2, overturnable): one `GET /api/v2/capabilities` endpoint, built before the first desktop step that needs it. **Built** 2026-11-30 (#2297); the desktop reads it once per session (run-control 8a/8b; Phase 4 step 7). _Superseded for the desktop 2026-12-02 (D-25):_ the desktop no longer checks it; it stays for pyvcell and the hosted viewer. _2026-12-03 (decision C):_ `GET /api/v2/version` for current clients, v0 `/swversion` kept permanently, forced update below a per-site minimum (`426 client-too-old`); **built** (#2402: the endpoint, the `426` filter, the desktop's check at connect and its refusal of an older server) | D-16 below |
 | D-17 | decided | style §1.4, §5 |
-| D-18 | partly decided 2026-12-02: anonymous access for public data; the guest account `vcellguest` and its guest token retired, through [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) (all defaults accepted, PR #2387); the signed-in legacy token (`/users/bearerToken`) is still open | style §10.3; anonymous-access design |
+| D-18 | partly decided 2026-12-02: anonymous access for public data; the guest account `vcellguest` and its guest token retired, through [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md) (all defaults accepted, PR #2387); _decided 2026-12-05 (lead architect):_ the signed-in legacy token (`/users/bearerToken`) gets no v2 equivalent; it retires with v0 in Phase 8 (#1979), after vcell-ai moves to v2. D-18 is fully decided | style §10.3; anonymous-access design |
 | D-19 | decided; roles come from VCell's database | style §10 |
 | D-20 | **decided 2026-12-03 (lead architect):** [`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md) D20-1 to D20-16: dedicated data pods (stage B), an ingress guard on the data route, a per-pod limiter for anonymous callers (no token, or no linked VCell account), anonymous shares of the data budgets; the dev trial gates the release; prod's `VCELL_API_DATA_ANONYMOUS=true` in the cutover change. _Before:_ a Phase 3 build step (limits and quotas for anonymous reads), ahead of the hosted viewer's anonymous-read step; a prerequisite for anonymous data reads on prod. _2026-12-03 (lead architect, `RELEASING.md` item 13):_ D-20 and field values steps 7–10 are prerequisites of the master-line release, for anonymous result viewing at parity with 8.1 guests. | style §8.3–8.4; Phase 3 below; anonymous limits design |
 | D-21 | decided 2026-11-28 | §3.5 below |
@@ -322,6 +322,7 @@ _Guest question decided 2026-12-02 (lead architect, all defaults):_ (a). A deskt
 token and uses only endpoints that admit anonymous callers; the guest token endpoint is deprecated in Phase 7 and
 retired in Phase 8; the `vcellguest` row and its data are kept. Design:
 [`api-v2-anonymous-access-design.md`](api-v2-anonymous-access-design.md). The signed-in legacy token stays open.
+_Decided 2026-12-05 (lead architect): the signed-in legacy token (`/users/bearerToken`) gets no v2 equivalent, which is option (a). It retires with v0 in Phase 8 (#1979), after vcell-ai moves to v2. D-18 is now fully decided._
 _Scope decided 2026-12-03 (lead architect, decision E):_ "no RPC for guests" applies to the desktop only. The
 master-line release carries anonymous-access steps 3–6, so no released master-line desktop uses the guest token or
 RPC. The server keeps `guestBearerToken` and the read-only guest allowlist for 8.1 installs until Phase 8 (AA-5),
@@ -664,7 +665,9 @@ _Decided 2026-12-02 (D-25):_ there is no RPC fallback to remove here; the deskto
 Phase 6 is the desktop's RPC paths for features whose v2 group ships last, which are their only path until then.
 Lockstep with the server version is what makes the switch without a fallback safe ([`RELEASING.md`](RELEASING.md)).
 
-### Phase 6b — v1 parity (PROPOSED — needs agreement)
+### Phase 6b — v1 parity
+
+_Decided 2026-12-05 (lead architect): Phase 6b is accepted, with the scope and the area order below as proposed. All three proposed v1 drops are approved (`forgotLegacyPassword`, `helloworld`, `getLegacyApiToken`); see the manifest's coverage table._
 
 _Added 2026-12-04 at the lead architect's request._ Phases 2–6 replace **v0/RPC**: §4's groups are built
 around RPC methods. Nothing in them schedules the areas that exist only in **`/api/v1`**, although style §6.2
@@ -676,7 +679,7 @@ PROPOSED). This phase closes it.
 
 **Scope:** every v1 operation the table lists as `not yet` or `partial`, by area. Each area gets its own design
 (agreed before any endpoint is built, per the ground rule above), following the style guide, `AccessPolicy` and
-the shared-database rule. Candidate order, by callers and risk (to be agreed):
+the shared-database rule. Order, by callers and risk (accepted 2026-12-05):
 
 | # | Area (v1 operations) | Main callers | Notes |
 |---|---|---|---|
@@ -700,7 +703,7 @@ v1 as they do to v0.
 
 Announce; add deprecation signals (e.g. `Deprecation`/`Sunset` headers on v0, a client warning
 for old versions); watch telemetry by method and client version. Agree thresholds (e.g. no RPC calls
-from supported versions for N weeks) before removing anything. _(2026-12-04, PROPOSED with Phase 6b:)_ the same
+from supported versions for N weeks) before removing anything. _(2026-12-04, with Phase 6b; decided 2026-12-05 (lead architect) along with it:)_ the same
 applies to `/api/v1` once Phase 6b's exit is met: `Deprecation`/`Sunset` on v1 operations that have a v2
 replacement, and removal only on telemetry.
 
@@ -747,6 +750,7 @@ users. Two constraints shape it:
 2. Nothing reaches prod without first running on dev in a full release. A release built from the
    prod-line branch cannot run on dev, which runs master; it is rehearsed as a full release on stage
    instead. (8.1.9.02 went to prod server-only before these rules were written.)
+   _Decided 2026-12-05 (lead architect): an accepted exception. An urgent security fix may skip stage, as 8.1.9.02 and 8.1.9.03 did, but it must run on dev first and needs the lead architect's explicit OK each time._
 3. A client that calls a new endpoint ships in the same prod release as the server that provides
    it. _Amended 2026-12-02 (D-25):_ facades have no RPC fallback, so lockstep is the only guarantee: a
    desktop is never deployed against a server older than its own version ([`RELEASING.md`](RELEASING.md)).
@@ -794,6 +798,7 @@ first to serve `/api/v2` on prod.
 neither the data-service fix #2248 nor the v0 telemetry #2256/#2268, so prod still has no v0 telemetry, and
 the Phase 7 clock hasn't started. Both went to prod without a full release on stage first (rule 2). Whether
 that is an accepted exception for urgent security fixes is the lead architect's decision.
+_Decided 2026-12-05 (lead architect): accepted, on the terms in rule 2._
 
 **Prod releases.**
 
@@ -1031,7 +1036,7 @@ serialization.
    were decided on 2026-12-01 (Arrow IPC; a VCell mesh record).
 2. Whether to restyle existing v1 endpoints to the new guide or leave them (D-1). _Decided: no; they get
    v2 equivalents (style §6.2)._
-3. The candidate grouping in §4, and the pilot group for Phase 2. _Pilot decided 2026-11-28: Preferences._
+3. The candidate grouping in §4, and the pilot group for Phase 2. _Pilot decided 2026-11-28: Preferences. Phase 6b (v1 parity) and its area order decided 2026-12-05._
 4. Scope cuts (D-21): testing framework, `getSpecialUsers`, dead stubs. _Decided 2026-11-28 (§3.5)._
 5. Phase order, in particular whether dispatch/events (Phase 5) goes before data (Phase 3). _Decided 2026-11-28: Phases 3–5 in parallel after the pilot, run control first._
 6. The oldest client version the server must keep serving, and the telemetry threshold for removing
@@ -1041,7 +1046,7 @@ serialization.
 8. The hosted field viewer: whether it is in scope for this migration, and which of options A–D
    (§7.2) to explore. _Decided 2026-12-01: in scope, option C (§7; hosted viewer design HV-1)._
 9. Anonymous access vs the guest account (#2220), since it decides how public endpoints are
-   authorized. _Decided for v2: anonymous access (style §10.3)._
+   authorized. _Decided for v2: anonymous access (style §10.3). The signed-in legacy token retires with v0 (D-18, decided 2026-12-05)._
 10. Where `HealthService` and the admin reports live after the `api` pod is gone.
 11. **vcell-ai is a v0 and v1 client** (found 2026-11-27, `../vcell-ai` `backend/app/services/`):
     it calls `/api/v0/biomodel`, `/api/v0/biomodel/{id}/…` (8 call sites) and `/api/v0/publication`,
