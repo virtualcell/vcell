@@ -1495,10 +1495,27 @@ private synchronized void readLog(File logFile) throws FileNotFoundException, Da
 		lg.error("read "+logfileContent.length()+" of "+logFileLength+" bytes of log file");
 	}
 	LogFileKind kind = LogFileKind.of(logfileContent);
-	if (kind == LogFileKind.PDE){
+	// the flags are set before parsing, as they were when parsing was inline here
+	if (kind == LogFileKind.ODE){
+		isODEData = true;
+		isRulesData = false;
+	}else if (kind == LogFileKind.NFSIM){
+		isODEData = false;
+		isRulesData = true;
+	}else if (kind == LogFileKind.PDE){
 		isODEData = false;
 	}
-	LogFileContents contents = parseLogFileContent(logfileContent, logFile, bZipFormat2);
+	LogFileContents contents;
+	try {
+		contents = parseLogFileContent(logfileContent, logFile, bZipFormat2);
+	} catch (DataAccessException | RuntimeException e) {
+		// A log that does not parse (a corrupt log, or a line still being written) leaves the data arrays null,
+		// and forgets the cached length and mtime, so the next call parses again and throws again rather than
+		// returning early with nothing (or, before parsing moved out of this method, with half-filled arrays).
+		logFileLastModified = 0;
+		logFileLength = 0;
+		throw e;
+	}
 	if (kind == LogFileKind.ODE)
 	{
 		isODEData = true;

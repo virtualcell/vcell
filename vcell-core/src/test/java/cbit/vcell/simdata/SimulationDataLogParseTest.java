@@ -93,4 +93,32 @@ public class SimulationDataLogParseTest {
 		Assertions.assertEquals(SimulationData.ZipFormat.FORMAT1, SimulationData.decideZipFormat(locator));
 		Assertions.assertEquals(Set.of("SimID_12345_2_0000.sim", "SimID_12345_2_.zip"), SimulationData.readLogListedFileNames(locator));
 	}
+
+	/**
+	 * A log that does not parse throws on every read, and leaves no half-filled arrays behind. Before the parser moved
+	 * into parseLogFileContent, the first read threw and the second returned early (same length and mtime) with
+	 * whatever the first had half-filled.
+	 */
+	@Test
+	public void corruptLog_throwsOnEveryRead_andLeavesArraysNull() throws Exception {
+		File log = new File(dir, "SimID_12345_0_.log");
+		Files.writeString(log.toPath(), "   0 SimID_12345_0_0000.sim 0.0\n   1 SimID_12345_0_0001.sim not-a-time\n");
+		java.lang.reflect.Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+		unsafeField.setAccessible(true);
+		sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
+		// an instance without running the constructor (which would read the mesh and data); readLog needs neither
+		SimulationData data = (SimulationData) unsafe.allocateInstance(SimulationData.class);
+		java.lang.reflect.Method readLog = SimulationData.class.getDeclaredMethod("readLog", File.class);
+		readLog.setAccessible(true);
+		for (int attempt = 0; attempt < 2; attempt++) {
+			java.lang.reflect.InvocationTargetException e = Assertions.assertThrows(
+					java.lang.reflect.InvocationTargetException.class, () -> readLog.invoke(data, log));
+			Assertions.assertInstanceOf(NumberFormatException.class, e.getCause(), "attempt " + attempt);
+		}
+		for (String field : new String[] {"dataFilenames", "dataTimes", "zipFilenames", "chomboFileIterationIndices"}) {
+			java.lang.reflect.Field f = SimulationData.class.getDeclaredField(field);
+			f.setAccessible(true);
+			Assertions.assertNull(f.get(data), field);
+		}
+	}
 }
