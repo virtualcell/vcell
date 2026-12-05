@@ -1,0 +1,720 @@
+# API v2 Phase 6b area 1: documents (design)
+
+Status: **PROPOSED 2026-12-05.** Nothing here is built or agreed. It designs area 1 of plan Phase 6b
+([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §5, "Phase 6b — v1 parity", accepted 2026-12-05):
+the v2 equivalents of the `/api/v1` document operations. These are BioModel and MathModel save, load, delete,
+summaries and VCML; geometry and image CRUD; and `vcInfoContainer`. It follows the style guide
+([`api-style-guide.md`](api-style-guide.md)), the `AccessPolicy` and the shared-database rule
+([`database-design-patterns.md`](database-design-patterns.md), "Shared database"). Its structure follows the Phase 4
+design ([`api-v2-database-families-design.md`](api-v2-database-families-design.md)). §9 lists the defaults this design
+takes. §10 lists the questions that need the lead architect's ruling.
+
+Line numbers are from `master` at `72cc044415`, pyvcell `origin/main` at `9783ca9` and vcell-ai local `main` at
+`28a07df` (not fetched). Where a behaviour was read from code and not run, the text says so. Nothing here has been
+measured yet: build step 1 does the measuring.
+
+**In short.**
+
+- **29 core-area operations:** 7 for each of the four document types, plus 1 image preview.
+  - Per type: a paged list, a summary, the VCML, a document's version history, create (a new document or
+    "Save As"), a new version of an existing document, and delete.
+  - They replace 22 v1 operations. `vcInfoContainer` is replaced by the four lists (Q-8).
+- **The id stays the version key**, as Phase 4's `…/access` already uses it.
+- **Saving changes two things on purpose.**
+  - Saving a new version is refused (`409 version-conflict`) when the version it was edited from is no longer
+    the latest of its document. Today the second of two saves silently forks the document (Q-3).
+  - The save's last step becomes one guarded transaction (Q-5).
+- **Delete gains two refusals.**
+  - A version that a publication links is refused. Today its publication link is silently cascaded away.
+  - A version whose running simulation would be orphaned is refused (Q-7).
+- **No DDL is proposed.** Step 1 runs a read-only index check on prod, and its result may change that (§5.6).
+- **The save path is a plan §5.2 risky area,** so its build step gets a pre-merge correctness review.
+
+---
+
+## 1. Scope and non-goals
+
+**In scope:** these v1 operations, from the manifest's coverage table, all `not yet`.
+
+| Type | v1 operations | Count |
+|---|---|---|
+| BioModel | `saveBioModel`, `getBioModelSummaries`, `getBioModel`, `deleteBioModel`, `getBioModelSummary`, `getBioModelVCML` | 6 |
+| MathModel | `saveMathModel`, `getSummaries`, `getSummary`, `getVCML`, `deleteMathModel` | 5 |
+| Geometry | `saveGeometry`, `getGeometrySummaries`, `getGeometrySummary`, `getGeometryVCML`, `deleteGeometry` | 5 |
+| Image | `saveImageVCML`, `getImageSummaries`, `getImageSummary`, `getImageVCML`, `deleteImageVCML` | 5 |
+| Document lists | `getVCInfoContainer` | 1 |
+
+The callers are the desktop, webapp-ng (publication editing), pyvcell and the generated python-restclient. §6
+covers the migration of each.
+
+**Non-goals.**
+
+- **SBML, OMEX, BNGL and diagram downloads.** v1 has them only as hidden `501` stubs
+  (`BioModelResource.java:129-160`). vcell-ai and the public pages use v0
+  (`vcell-ai frontend/app/search/[bmid]/page.tsx:367, 590-591`). They belong to the plan's public-pages track.
+- **A JSON form of a whole model.** VCML stays the document format. v1's JSON `getBioModel` serves one webapp-ng
+  form that needs only summary fields (§6.3). This design drops it (Q-13).
+- **Sharing, curation, references and document geometries.** These are already v2 (§2).
+- **Publishing.** This is Phase 6b area 6. v2 has no owner-publish (Phase 4 Q-2).
+- **Field data** (area 3), **simulations as standalone documents** (`saveSimulation`; RPC only, no v1
+  equivalent), and the testing framework (D-21).
+- **Rewriting `ServerDocumentManager`'s incremental save.** v2 calls it. The changes to it are limited to the
+  final transaction (§4.4) and the ownership requirements (§4.7).
+- **vcell-ai's v0 search** (`/api/v0/biomodel?bmName=…&owner=…`, `vcelldb_service.py:153`). The v2 list's filters
+  (§3.3) are chosen so that vcell-ai can move to them. The move itself is in vcell-ai's repository.
+
+---
+
+## 2. What is already v2, and what the clients use today
+
+**Already on v2 (Phase 4 and Phase 5; `tools/openapi.yaml`).** For each document type:
+
+- `GET`/`PUT …/access`. The `PUT` deletes the cached VCML row.
+- `GET`/`PUT …/curation-status`. BioModel and MathModel only, archive only.
+- `listGeometryReferencingDocuments` and `listFieldDataReferencingDocuments`.
+- `list{BioModel,MathModel}Geometries`.
+- `list{BioModel,MathModel}SimulationRunStatuses`.
+
+All of them are keyed by the **version key** (`{bioModelId}` and so on). DTOs live in `org.vcell.api.dto.documents`
+(`DocumentAccess`, `AccessVisibility`, `CurationState`, `DocumentKind`, `ReferencingDocument`, …).
+**No v2 operation reads a document's content, summary or list, or saves or deletes a document.**
+
+**The desktop has no RPC path for anything in scope.** `LocalUserMetaDbServerMessaging` ("LUMDSM",
+`vcell-apiclient/.../messaging/LocalUserMetaDbServerMessaging.java`) calls v1 for:
+
+| Operation | LUMDSM lines |
+|---|---|
+| save and save as, for all four types | 771-911 |
+| delete | 113-208 |
+| summaries and lists | 247-275, 349-380, 395-425, 618-646 |
+| VCML | 280-292, 382-393, 426-444, 648-660 |
+| `vcInfoContainer` | 665-690 |
+
+The RPC handlers (`RpcMethodAllowlist.java:62-119`: `save*`, `delete*`, `get*XML`, `get*Infos`,
+`getVCInfoContainer`) remain for 8.1 desktops until Phase 8. Phase 4's facade re-reads the **v1** summary after a v2
+access or curation write (P4-23). Step 9 moves that re-read to v2.
+
+**The other callers** (manifest coverage table, re-checked):
+
+| Caller | Operation | Where |
+|---|---|---|
+| pyvcell | `save_bio_model` | `session.py:317`, `vcml_remote.py:246`; both always pass `new_name` |
+| pyvcell | `GET /api/v1/bioModel/summaries`, as a plain `requests` call | `utils.py:343` |
+| pyvcell | `get_bio_model_vcml` | `utils.py:414, 448` |
+| webapp-ng | `getBioModel` and `getSummary` (MathModel) | `publication-edit.component.ts:141, 183` |
+| vcell-ai | v0 only for documents | `vcelldb_service.py:153, 248` |
+
+---
+
+## 3. Resources
+
+### 3.1 Identity: versions, documents and branches
+
+**How VCell versions documents today** (read from code):
+
+- **Every save creates a new row** with a new key. The old version is never changed
+  (`database-design-patterns.md`, "Cached VCML": "saved versions are immutable").
+- **A plain save keeps the base's name and `versionBranchID`.** It inherits the base's access from the database row
+  for BioModels, MathModels and geometries, and from the submitted document for images (`DbDriver.java:5449-5531`,
+  privacy at 5470-5497). Its flag is `Current`.
+- **"Save As" (`newName`)** inserts a row with the new name, a new branch id, private access and `Current`
+  (`insertVersionableInit`, `DbDriver.java:2527-2569`). A name the caller already uses for that type is refused
+  (`isNameUsed`, :2535-2537).
+- **A document** in the user's sense is a branch: the versions that share a `versionBranchID` (and so an owner and
+  a name). The desktop groups versions this way.
+
+**Decision Q-1 (§10), recommended (A):** the path id stays the **version key**. `/api/v2/biomodels/{bioModelId}`
+names one immutable version, as Phase 4 already does. The document's version history is a sub-collection of any of
+its versions, `…/{bioModelId}/versions`. A summary carries `branchId` (opaque), so clients can group versions.
+
+### 3.2 Endpoints
+
+All operations are in the **core** area (D-22). Shown for BioModels. MathModels (`/mathmodels/{mathModelId}`),
+geometries (`/geometries/{geometryId}`) and images (`/images/{imageId}`) are the same, with their own records and
+operationIds. Tags: BioModels, MathModels, Geometries, Images.
+
+| # | Method and path | operationId | Success | Replaces (v1) |
+|---|---|---|---|---|
+| 1 | `GET /api/v2/biomodels` | `listBioModels` | `200` `BioModelVersionPage` | `getBioModelSummaries`; with #1 of the other three types, `getVCInfoContainer` |
+| 2 | `GET /api/v2/biomodels/{bioModelId}` | `getBioModelVersion` | `200` `BioModelVersionSummary`, `ETag` | `getBioModelSummary`, `getBioModel` (JSON) |
+| 3 | `GET /api/v2/biomodels/{bioModelId}/vcml` | `getBioModelVersionVcml` | `200` `application/xml`, `ETag` | `getBioModelVCML` |
+| 4 | `GET /api/v2/biomodels/{bioModelId}/versions` | `listBioModelVersionHistory` | `200` `BioModelVersionPage` | (desktop builds this from the full list today) |
+| 5 | `POST /api/v2/biomodels?name=…` | `createBioModel` | `201`, `Location`, saved VCML | `saveBioModel` with `newName` (new document, Save As) |
+| 6 | `POST /api/v2/biomodels/{bioModelId}/versions` | `createBioModelVersion` | `201`, `Location`, saved VCML; `200` if unchanged (Q-4) | `saveBioModel` without `newName` |
+| 7 | `DELETE /api/v2/biomodels/{bioModelId}` | `deleteBioModelVersion` | `204` | `deleteBioModel` |
+| 29 | `GET /api/v2/images/{imageId}/preview` | `getImageVersionPreview` | `200` `image/gif`, `ETag` | the `PreviewRep` inside v1's `VCImageSummary` |
+
+That makes 7 × 4 + 1 = **29 operations**. `operationId`s follow style §1.4 and must be unique in the one spec that
+v1 and v2 share. v1 already uses `getBioModel`, `deleteBioModel`, `deleteGeometry`, `getBioModelVCML`,
+`getImageVCML` and others. The v2 names therefore say what they act on, a version, and none equals a v1 name
+ignoring case: the Python generators snake-case `getBioModelVcml` and `getBioModelVCML` alike
+(`get_bio_model_vcml`), so style §1.4's example name could collide in a Python client (unverified; the names below
+avoid the question). Other types follow the same pattern: `listMathModels`, `getGeometryVersion`,
+`createImageVersion`, `deleteImageVersion`, and so on.
+
+- **No named actions** (style §1.1). Saving creates a resource: a new document (#5) or a new version of one (#6).
+- **#6's path names the version the client edited from** (the base). The base `<Version>` key inside the VCML must
+  equal it, or the request is `400 validation-failed`, code `base-mismatch`. The server refuses with `409
+  version-conflict` when the base is no longer the latest version of its branch (Q-3, §4.3).
+- **#5 needs `name`.** The VCML may carry a `<Version>` (Save As of an existing document) or none (a new document).
+  Today's server semantics are kept: unchanged children are shared with the original, foreign children are cloned
+  (`ServerDocumentManager.java:755`).
+- **Geometry saves carry their image** (`ServerDocumentManager.saveGeometry`, :1625-1700). An image is saved on its
+  own only from the image editor.
+
+### 3.3 Query parameters
+
+| Endpoint | Parameters |
+|---|---|
+| #1 | `scope` (repeated; `mine`, `shared-with-me`, `public`; default all three; an anonymous caller gets `public` only, and asking for the others is `400` code `scope-requires-sign-in`), `latest` (boolean, default `false`: every version, which the desktop's tree needs; `true`: the newest version of each branch), `ownerName` (exact), `nameContains` (case-insensitive substring, at least 3 characters), `limit` (default 500, max 2000), `cursor` |
+| #4 | `limit` (default 100, max 1000), `cursor` |
+
+- **Keyset paging, newest first,** by `(savedAt, id)` (style §1.2). The cursor is sealed with `VCELL_API_CURSOR_KEY`.
+- **List filters equal the read rule, minus reach.** A list returns versions the caller can read by the object's
+  **own** access (owner, group, public). It does not return geometries and images reachable only through someone
+  else's document: style §10.4's reach rule decides a single read (#2, #3), not membership in a library.
+  v1's lists behave the same way (`enforceOwnershipSelect`).
+- `scope=public` with no other filter is every public version of every user, the largest anonymous query. It is
+  weighted under D-20 like v1's `vcInfoContainer` (`api-v2-anonymous-limits-design.md` §3, 10 tokens). Step 1
+  measures it.
+
+---
+
+## 4. Representations and the write path
+
+### 4.1 Records (new names, checked against `tools/openapi.yaml`; none is a v1 schema name)
+
+```java
+// org.vcell.api.dto.documents (beside Phase 4's records)
+record DocumentVersion(                 // common header of every summary
+        String id, String name, String ownerName, String ownerId,
+        String branchId,                // opaque; equal for versions of one document
+        OffsetDateTime savedAt, String description,
+        AccessVisibility visibility,    // Phase 4 enum; members never listed here (P4-4)
+        CurationState curation,         // Phase 4 enum
+        String softwareVersion)         // VCell version that saved it; null if unknown
+record BioModelVersionSummary(DocumentVersion version, List<ApplicationSummary> applications,
+        List<PublicationLink> publications)
+record ApplicationSummary(String name, String description, String mathType, String geometryName,
+        int dimension, List<SimulationSummary> simulations)
+record SimulationSummary(String name, String description)
+record MathModelVersionSummary(DocumentVersion version, String mathType, String geometryName, int dimension,
+        List<SimulationSummary> simulations, List<PublicationLink> publications)
+record GeometryVersionSummary(DocumentVersion version, int dimension, Extent3 extent, Origin3 origin,
+        String imageId /* null if analytic */)
+record ImageVersionSummary(DocumentVersion version, Size3 size, Extent3 extent)
+record PublicationLink(String publicationId, String title, String citation, String doi)
+record BioModelVersionPage(List<BioModelVersionSummary> items, String nextCursor)   // and one per type
+```
+
+- **These are summaries,** built from `BioModelInfo`/`BioModelChildSummary` and the other `*Info` types. They are
+  JSON only. They replace v1's domain-shaped `BioModelChildSummary` and the member-listing `GroupAccessRep`.
+  v1's `BioModel.privacy` is an `int` (`vcell-rest/.../models/BioModel.java:12`), which can wrap a group id
+  (`database-design-patterns.md`: "never an int"). v2's `visibility` removes the problem.
+- **`ETag` on #2 and #3** (DOC-6, §9). Model content of a version never changes. Only its access and curation state
+  change. A **weak** tag over (key, `privacy`, `versionFlag`) uses Phase 4's split: the full tag for the owner and
+  admins, a visibility-only tag for other readers. `Cache-Control: private, no-cache`, and `304` on a match.
+- **The image preview** (#29) is a separate resource, so lists carry no bytes. v1 puts a GIF in every image summary.
+
+### 4.2 VCML on the wire (plan D-8)
+
+- **Media type `application/xml`** for #3 and for the request and response of #5 and #6 (Q-9). Generated clients
+  treat it as a string. pyvcell already asks for XML (`Accept: text/xml`, `utils.py:414`). The server also accepts
+  `text/xml` on requests.
+  - `application/xml` is **not** in `quarkus.http.compress-media-types` today (`application.properties:54` lists
+    `text/xml`), so step 4 adds it.
+- **Inline, no `Content-Disposition`.** A download name is a browser concern of the public-pages track.
+- **Request compression.** `Content-Encoding: gzip` is accepted on #5 and #6. This needs
+  `quarkus.http.enable-decompression`, which is not set today. Step 7 verifies that `max-body-size`
+  (20 MB, `application.properties:65`) applies to the inflated size, so a small gzip cannot inflate past the
+  limit. If it does not, step 7 adds an explicit cap on the inflated size.
+- **The `<Version>` element in cached VCML is not authoritative** (`database-design-patterns.md`, "Cached VCML").
+  RPC sharing leaves it stale, and v2's `PUT …/access` clears it. v2 serves the stored bytes unchanged and
+  documents the element as informational; clients take access and curation from #2 (Q-10).
+
+### 4.3 Concurrency: the stale base
+
+Today nothing stops two saves from the same base. I found no check that the base is still its branch's latest.
+Both succeed, and the branch holds two `Current` versions. The later one wins in the desktop's tree, and the
+earlier one's edits are hidden from the user who made them.
+
+**Proposed (Q-3, recommended):** #6 refuses with **`409 version-conflict`** when a version newer than the base
+exists in the base's branch. The problem carries the extension member `latestId`. The desktop offers "Save As…" or
+reopening the latest. pyvcell surfaces the error. There is no force flag: a deliberate fork is a Save As.
+
+**How it is checked** (the guarded final transaction of §4.4):
+
+1. The base's row is locked first, as Phase 4 locks a row it updates: `SELECT … FOR UPDATE WAIT n` on Oracle,
+   `FOR NO KEY UPDATE` under a transaction `lock_timeout` on PostgreSQL. A lock timeout is `503` with
+   `Retry-After`, as in Phase 4.
+2. The transaction checks for a newer version: `SELECT 1 FROM vc_biomodel WHERE versionBranchID = ? AND id > ?`.
+3. In the same transaction, it inserts the new version's row.
+
+Two v2 saves from one base are therefore serialized, and the second sees the first.
+
+- **Assumptions.**
+  - Keys come from one sequence on a single-instance database, so a newer version of a branch has a larger key.
+  - The comparison is on keys, not dates, because two saves can share a `versionDate` to the second. Prod is
+    Oracle 19c SE2, which has no RAC, so a sequence's values are ordered.
+  - Step 1 confirms this on prod data, read-only: no branch has a newer `versionDate` on a smaller key.
+- **Best effort against legacy writers.** An 8.1 desktop saving over v1 or RPC on the shared database does not take
+  the lock, so it can still fork a branch. That is today's behaviour, and it ends when 8.1 desktops are refused at
+  the master-line cutover (D-16, decision C).
+- **Indexes.** `versionBranchID` has no declared index (`vcell-rest/.../scripts/init.sql:42` declares none on
+  `vc_biomodel`). Step 1 reads prod's indexes on the four version tables (read-only, `ALL_INDEXES`, non-service
+  account). If neither `versionBranchID` nor `(ownerRef, name)` is indexed, the check and #4 scan the table. Then
+  a `CREATE INDEX` goes to the lead architect with a rehearsed script (shared-database rule 4). Until then this
+  design proposes no DDL.
+
+### 4.4 Atomicity
+
+**Today a save is many transactions.** Each child is committed by its own `DBTopLevel.insertVersionable` or
+`updateVersionable`, each with its own connection and `commit` (`DBTopLevel.java:1325-1350`):
+
+1. image, geometry, math description, model, application, simulation;
+2. then the document row, its link rows and its metadata, in one transaction (`BioModelDbDriver.java:440-470`);
+3. then the child summary and the cached VCML, in two more (`ServerDocumentManager.java:1584-1586`;
+   `DBTopLevel.java:1637, 1674`).
+
+A failure part way leaves committed children that nothing links. The cleanup sweep removes them once they are an
+hour old (`DBBackupAndClean.java:777, 796-830`; the age guard of #1993, on the prod line). It can also leave a
+version without its summary or cached VCML. The cached VCML is rebuilt on first read
+(`ServerDocumentManager.java:403-436`); the summary is not.
+
+**Proposed (Q-5, recommended (A)):** keep the incremental child saves as they are. Make the **last step one
+transaction**: the lock and stale-base check (§4.3), the document row, the link rows, the metadata, the child
+summary and the cached VCML. A refused or failed save then never leaves a version, only unlinked children. The
+sweep collects those, as it does for today's failures.
+
+This is one new `DBTopLevel` method and a change to the end of `ServerDocumentManager.save{BioModel,MathModel}`. It
+is shared by RPC, v1 and v2, so v1 gains the atomic tail, though not the stale-base refusal (only #6 asks for it).
+A single transaction for the whole save (B) means passing one connection through every `DbDriver` insert.
+That is a refactor with its own risks (long-held locks, undo size for big images), and it is left out of Phase 6b.
+
+### 4.5 Idempotency and retries
+
+`POST` is not repeatable (style §1.1, §8.4). The client does not retry automatically on a transport failure after
+the request was sent. The duplicate a retry could create is caught by checks the server already makes, with no
+idempotency store (Q-6, recommended):
+
+- a repeated **#6** finds its own earlier save as the newer version, which is `409 version-conflict` with
+  `latestId`. The client reads #2 of `latestId` and recognizes its save by `savedAt` and owner;
+- a repeated **#5** hits its own name, which is `409 name-conflict`.
+
+An `Idempotency-Key` header would need a new table, which is DDL, and is the alternative.
+
+### 4.6 Unchanged saves, names and sizes
+
+- **Unchanged:** today `ServerRejectedSaveException` ("not saved because contents match", `ServerDocumentManager.java:
+  1594-1600`). v1 sends it as a `500` whose `exceptionType` the desktop matches by class name
+  (`GenericAPIExceptionHandler.java:49-68`, `ExceptionHandler.java:37-41`). The desktop then carries on with the
+  open document or fails, as the caller chose (`SaveDocument.java:82-96`). Q-4 (recommended): #6 answers
+  **`200`** with the base's VCML and `Location` of the base, and creates nothing. `201` means a new version was
+  created. Both are success, which suits pyvcell's save-then-run.
+- **`newName` equal to the current name** is today a plain save (`saveBioModel` takes the update path when the name
+  is unchanged, :1542-1555). pyvcell relies on this: it always sends `new_name`. In v2 the client chooses #5 or #6
+  explicitly, and #5 with a name the caller already uses is `409 name-conflict` (a new problem type). Today that
+  case is a `500` "already has a BioModel with name".
+  - Two concurrent #5 requests with the same name can both pass `isNameUsed`, because there is no unique
+    constraint. This is accepted: it is today's behaviour, and the second document is renamed by its owner.
+- **Size.** Request bodies over 20 MB, inflated, are `413 request-too-large`.
+  - Step 1 measures the largest stored VCML (`dbms_lob.getlength` over `vc_biomodelxml`/`vc_mathmodelxml`,
+    read-only) and the largest image.
+  - Raising the limit for #5 and #6 alone is a later, measured change.
+- **Memory.** A save holds up to three copies of the model: the request, the original read for comparison, and the
+  response. This is the pattern behind the geometry OOMs (`docs/geometry-memory.md`).
+  - DOC-10: a per-pod limit of concurrent saves (default 4). A save over it is `503 service-unavailable` with
+    `Retry-After`.
+
+### 4.7 Ownership is decided from the database
+
+v2 relies on these properties of the save. Step 1 pins each with a test, and step 7 keeps them:
+
+- every child the save **reuses unchanged** belongs to the caller, or is readable by the caller and was cloned.
+  Ownership is read from the database row, never from the `<Version>` owner in the submitted VCML. Today
+  `updateVersionableInit` compares the owner named in the submitted document (`DbDriver.java:5459-5462`), and
+  `forceDeepDirtyIfForeign` decides "foreign" from it (`ServerDocumentManager.java:755`);
+- a new version's access comes from its base's **database row, for all four types.** Today images take it from the
+  submitted document (`DbDriver.java:5470-5497` covers BioModel, MathModel and geometry only);
+- a base the caller cannot read is `404`, and one the caller does not own is `403`. Both are decided before any
+  child is written.
+
+### 4.8 `vc_image` rows (#2212)
+
+v2 changes nothing here. Within one save, equal never-saved images share one row (`isCopyOf`,
+`ServerDocumentManager.java:111, 847-860`), which also covers image-geometry BioModels saved through #5 and #6.
+Across saves, an unchanged image keeps its key, and a changed one is a new version of the image. The roughly 944
+existing duplicates stay until the geometry plan's cleanup. Deduplicating across saves by content would need a hash
+column, which is DDL, and is not proposed. Deleting an image is refused while a geometry uses it (§5.2).
+
+---
+
+## 5. Delete, access, errors, telemetry
+
+### 5.1 Delete today
+
+`DatabaseServerImpl.delete` → `DBTopLevel.deleteVersionable` (one transaction, `DBTopLevel.java:278-303`) →
+`deleteVersionableInit` (`DbDriver.java:819-866`):
+
+| Check | Result today | v1 status |
+|---|---|---|
+| not readable | `ObjectNotFoundException` | 404 (MathModel, geometry, image); 500 (BioModel: not caught, `BioModelResource.java:162-174`) |
+| `Archived` or `Published` | refused | 500 |
+| not owner | refused | 403 |
+| a later row's `versionPRef` points at it | `DependencyException` | 500 |
+| geometry: a math description or application uses it | `failOnExternalRefs` (`GeomDbDriver.java:92-93`) | 500 |
+| image: a geometry uses it | `failOnExternalRefs` (:126) | 500 |
+
+Then the version row is deleted. Its link rows, cached VCML **and publication links** cascade
+(`PublicationModelLinkTable.java:36-37`, `ON DELETE CASCADE`).
+
+**Consequences of deleting a BioModel or MathModel version, read from code:**
+
+- **A simulation that no other version links** becomes unreferenced.
+  - The prod sweep deletes it once older than an hour (`DBBackupAndClean.java:796-830`).
+  - The sweep also records it in `vc_simdelfromdisk`, from which a later cleanup step removes its result files
+    (:1367-1488).
+- **A running job** of such a simulation is aborted by the dispatcher ("failed: unreferenced simulation",
+  `SimulationDispatcher.java:663, 707-720`).
+- **Children shared with other versions** (incremental saves) are untouched.
+
+### 5.2 v2 delete (#7)
+
+- **Owner only.** An admin reads but never deletes (Phase 4 P4-24).
+- **Refusals, each its own problem type:**
+  - `409 document-published`, an existing type;
+  - `409 document-archived` (new);
+  - `409 document-in-use` (new): a geometry or image still used, or a version another version branched from. The
+    `detail` points to `…/referencing-documents` (Phase 4 #13);
+  - `409 document-in-publication` (new, Q-7): a version that a publication links. Today the link is silently
+    deleted with it;
+  - `409 simulation-running` (an existing type, Q-7): a simulation linked only by this version has an active job.
+- **Where the new refusals live (Q-7).** In `DbDriver.deleteVersionableInit`, so v1 and RPC on master refuse the
+  same way. v1 may change (style §6.2). Prod's 8.1 code is unchanged until the master-line release.
+- **Repeat:** a second `DELETE` is `404`.
+- **The operation's description states the result consequence** of §5.1. The desktop's confirmation dialog shows it.
+
+### 5.3 Access (AccessPolicy)
+
+Callers resolve as in Phase 4: reads are `@PermitAll` with `Callers.optionalLinkedUser`, writes are `@Authenticated`
+with `Callers.requireLinkedUser` (style §10.7).
+
+| Operation | Anonymous | Unlinked login | Owner | Group member | Other user, object public | Other user, not readable | Admin (not owner) |
+|---|---|---|---|---|---|---|---|
+| #1 list | public only | as anonymous | own + shared + public | — | — | — | as a user (own access); no "all users" scope |
+| #2, #3, #29 read | 200 if public | as anonymous | **200** | 200 | 200 | 404 | 200 |
+| #4 versions | readable versions of the branch | as anonymous | **200**, all | readable only | readable only | 404 | 200, all |
+| #5 create | 401 | 403 `account-not-linked` | **201** | 201 (a copy, owned by the caller) | 201 (a copy; foreign children cloned) | 404 if the VCML names a base the caller cannot read | 201 (as its own document) |
+| #6 new version | 401 | 403 | **201** | 403 | 403 | 404 | 403 |
+| #7 delete | 401 | 403 | **204** (or 409) | 403 | 403 | 404 | 403 |
+
+- **Read** is `AccessPolicy.canRead{BioModel,MathModel,Geometry,Image}`. Geometries and images include reach
+  (style §10.4), and images also count a geometry that uses them.
+- **Change** needs a new `AccessPolicy.isOwner(caller, type, key)`, so the owner check has one home (style §10.2).
+- **Lists** need `AccessPolicy` list predicates (bind-parameter SQL) that equal the own-access rule, so a list and a
+  direct read cannot disagree beyond the documented reach difference (§3.3). These are tested on Oracle and
+  PostgreSQL.
+- **Sharing and publishing** are not here: Phase 4's `…/access`, and the publications area (area 6).
+- **Support staff.** v1 lets a `vcellSupport` user read documents shared with the support account
+  (`DatabasePolicySQL.java:306-336`). v2 has no such path (decided 2026-11-30, style §10.4). Here it bites:
+  "grant support access" in the desktop would no longer let support staff open the model under their own login (Q-12).
+
+### 5.4 Errors (problem+json)
+
+New catalogue entries (`ProblemType`; additive, style §9.3):
+
+| Slug | Status | When |
+|---|---|---|
+| `name-conflict` | 409 | #5: the caller already has a document of this type with this name. Style §9.1's example; mapped on the desktop as style §9.4 describes |
+| `version-conflict` | 409 | #6: the base is no longer the latest of its branch; extension member `latestId` |
+| `document-archived` | 409 | #7 on an archived version |
+| `document-in-use` | 409 | #7: still referenced (§5.2) |
+| `document-in-publication` | 409 | #7: a publication links the version |
+
+Existing types used: `validation-failed` 400 (codes `invalid-vcml`, `base-mismatch`, `name-required`,
+`invalid-cursor`, `invalid-id`, `scope-requires-sign-in`), `not-authenticated` 401, `account-not-linked` 403,
+`forbidden` 403, `not-found` 404, `document-published` 409, `simulation-running` 409, `request-too-large` 413,
+`too-many-requests` 429 (anonymous reads), `internal-error` 500, and `service-unavailable` 503 (lock timeout, save
+limit; `Retry-After`). A save that loses a race with prod's sweep (ORA-02291, shared-database rule 5) is `409
+version-conflict` when the base itself is gone, and otherwise `503` with `Retry-After`. These are not `500`s: v1
+reports every one of these refusals as a `500` with a Java class name today.
+
+### 5.5 Telemetry
+
+- **The per-request line** (style §7.1) gives route, caller class, client name and version for every operation.
+  The same line on v1 measures when v1's document routes go quiet (Phase 6b exit, Phase 7).
+- **Writes are audited** (style §7.5): one `INFO` line per save and delete, with these fields:
+  - `event.action` (`document-create`, `document-version`, `document-delete`) and `event.outcome`;
+  - type, new key, base key, owner;
+  - request bytes;
+  - which children were inserted or reused (counts);
+  - duration.
+- **Metrics** (style §7.3, bounded labels):
+  - `vcell_api_document_save_seconds{type,kind}`;
+  - `vcell_api_document_save_refused_total{type,reason}`, where `reason` is a problem slug;
+  - `vcell_api_document_vcml_bytes{type,direction}`;
+  - `vcell_api_document_saves_in_flight`.
+- **`/api/v2/capabilities`** gains `documents.library` (#1–#4, #29) and `documents.saves` (#5–#7) for pyvcell. The
+  desktop does not check them (D-25).
+
+### 5.6 Shared database
+
+- **No DDL is proposed.** The rows written are the ones RPC and v1 write today, through the same code, so prod's
+  8.1 release reads them (rules 1 and 2).
+- **Two conditional items:**
+  - an index for the stale-base check and #4 (§4.3). If step 1 finds none on prod, a rehearsed `CREATE INDEX` goes
+    to the lead architect;
+  - an `Idempotency-Key` table, only if Q-6 is answered (B).
+- **Delete's new refusals** add conditions, not new values.
+- **`database-design-patterns.md`** is updated in the steps that change SQL: steps 2, 6 and 7.
+- **Live tests run on dev,** which writes to prod's database. They use a dedicated test account and delete what
+  they create (§7).
+
+---
+
+## 6. Migration
+
+### 6.1 Desktop (lockstep; no v1 or RPC fallback, D-25)
+
+A `DocumentsV2Facade` in vcell-apiclient (beside `DocumentFamiliesV2Facade`) replaces LUMDSM's v1 calls:
+
+| LUMDSM method | v2 | Notes |
+|---|---|---|
+| `getVCInfoContainer` | #1 for each type, every page, `scope` all | `ClientDocumentManager.initAllDatabaseInfos` (`ClientDocumentManager.java:1653-1663`) is unchanged above the facade. Step 1 measures the login time against v1 (Q-8) |
+| `get{BioModel,MathModel,Geometry,VCImage}Info(s)` | #2, #1 | mapped to the existing `*Info` types in `vcell-api-mapping` |
+| `get*XML` | #3 | `If-None-Match` from the facade's cache: `ClientDocumentManager.xmlHash` already caches by key |
+| `save*` (existing document, caller owns its version) | #6 with the document's version key | `200` (Q-4) → `ServerRejectedSaveException`, so `SaveDocument`'s handling stays; `409 version-conflict` → a new `DocumentVersionConflictException` (extends `DataAccessException`). `SaveDocument` catches it and offers "Save As…" or "Open latest" |
+| `save*` (a document the caller does not own) and `save*As` | #5 with the name | today the server clones a foreign document on a plain save (`forceDeepDirtyIfForeign`); the facade makes that explicit |
+| `delete*` | #7 | each new `409` → a `DataAccessException` with the problem's `detail`; the delete dialogs show it |
+| Phase 4's re-read after a write (P4-23) | #2 | v1 leaves the desktop's document area |
+
+The desktop's session that is not signed in lists public documents through #1 (`scope=public`), as the
+anonymous-access design expects of "a v2 listing, when one exists".
+
+### 6.2 pyvcell (its own releases; keeps a capability check, D-25 point 5)
+
+- **Save.** `save_biomodel` and `vcml_remote` choose #6 when the model carries a version key owned by the caller
+  and the name is unchanged, and #5 otherwise.
+  - Behaviour change: an unchanged save is `200` (no error).
+  - Behaviour change: a stale base is `409 version-conflict`, surfaced as `VCellProblemError`.
+- **Reads.** `list_biomodels` uses #1 (anonymous allowed, which removes its "requires auth" guard,
+  `session.py:320-331`); the VCML reads use #3.
+- **Fallback.** v1 remains the fallback when `documents.*` is not listed.
+
+### 6.3 Other consumers
+
+- **webapp-ng:** the two `publication-edit` reads move to #2 (BioModel and MathModel). Only `name`, owner,
+  `curation` and `visibility` are used, which the summary covers (`publication-edit.component.ts:141-160, 183-200`).
+- **python-restclient:** regenerated. It has no in-repo consumer.
+- **vcell-ai:** moving its v0 search and VCML download to #1 and #3 is its own change. It is a prerequisite for
+  retiring the legacy token (D-18: "after vcell-ai moves to v2").
+
+### 6.4 Order and release
+
+- **Order:**
+  1. server steps 2–8 reach dev;
+  2. the desktop switch (step 9) ships in a full dev release (Alpha installers);
+  3. webapp-ng and pyvcell follow.
+- **Phase 6b is not a prerequisite of the master-line release** (plan §5.1). Whether the desktop's switch rides in
+  that release is the lead architect's call, as is every prod release.
+
+---
+
+## 7. Testing (style §3; plan D-23)
+
+- **Every endpoint:**
+  - a generated-client test;
+  - an access-matrix test from §5.3;
+  - error-case tests that assert the slug;
+  - spec-validated responses;
+  - DB-free mapper round trips.
+- **Characterization first (step 1).** These are tests on today's v1/RPC save and delete. They are later rerun
+  against v2 as **equivalence tests**: the same submitted VCML saved through v1 and v2 writes the same row sets
+  (keys aside). They cover:
+  - a new version on the same branch inheriting the base's access;
+  - Save As giving a new branch, private;
+  - a name conflict;
+  - an unchanged save;
+  - a foreign document cloned;
+  - `simsRequiringUpdates` (independent simulations);
+  - `vc_image` dedupe in one save (#2212);
+  - each delete refusal;
+  - the publication-link cascade;
+  - the ownership properties of §4.7.
+- **Concurrency.** Two #6 requests from one base: one `201`, one `409 version-conflict`. Both orders are forced
+  with a latch inside the final transaction. Further cases:
+  - a lock timeout gives `503`;
+  - a save racing a delete of its base;
+  - a save racing the sweep: the sweep's age guard leaves a fresh child alone, and an old unlinked child gone
+    mid-save gives `409`/`503`, not `500`.
+- **Oracle.** Every new or changed statement gets an `Oracle_IT` test on Oracle and PostgreSQL:
+  - the stale-base lock and check;
+  - the list predicates with keyset paging and their plans;
+  - #4;
+  - the delete guards;
+  - the atomic tail of §4.4.
+  - Pattern: `GroupReplaceSqlTest`, `AccessPolicySqlTest`.
+- **Size and memory.** #5 and #6 are tested at the measured largest VCML with gzip, and over the limit (`413`). A
+  heap measurement of one large save sizes DOC-10.
+- **Live, gated** (pattern `LiveVCInfoContainerRoundTripTest`).
+  - On dev: #1 with `scope=public` equals v1 `vcInfoContainer`'s public part, and #3 equals v1 VCML for a sample.
+  - A save/read/delete round trip runs under a test account only, because dev writes to prod's database.
+- **Each new test is run once against a deliberately broken implementation.**
+
+---
+
+## 8. Risks
+
+| Risk | Mitigation |
+|---|---|
+| The save path is shared by RPC, v1 and v2; a regression breaks every client on master | characterization and equivalence tests (step 1); pre-merge correctness review of step 7 (plan §5.2: save is a named risky area) |
+| `version-conflict` refuses saves that succeed today (two windows, two machines, pyvcell re-saving an old load) | a clear dialog with Save As; release notes; pyvcell's error; telemetry of `save_refused_total{reason}` on dev before prod |
+| Delete refusals are new (publication-linked, running simulation) | release notes; `detail` names what to do; curators told (publication links) |
+| Lists replace one bulk call; desktop login may get slower | measured in step 1 and in step 9 against v1; Q-8's fallback is a named bulk view (style §1.3) |
+| No index for the branch check; table scans on prod | read-only index check in step 1; DDL only with the lead architect's OK |
+| Large saves exhaust a core pod's heap | 20 MB limit, save concurrency limit, measured in step 7 |
+| Legacy writers (8.1 desktops) still fork branches and cascade publication links until the cutover | accepted; it is today's behaviour |
+| Support staff lose v1's read path to documents shared with the support account | Q-12 |
+| Equal `versionDate`s or out-of-order keys break the "newer" test | key order verified on prod data in step 1 (§4.3) |
+
+---
+
+## 9. Defaults taken (overturnable)
+
+| # | Default | Why |
+|---|---|---|
+| DOC-1 | Core area; tags per type; DTOs in `org.vcell.api.dto.documents` | as Phase 4 |
+| DOC-2 | Summary records of §4.1; no group members on the wire | P4-4; no domain types on the wire (D-5) |
+| DOC-3 | List order newest first, keyset `(savedAt, id)`; `limit` 500/2000 (#1), 100/1000 (#4) | style §1.2; the desktop pages every version at login |
+| DOC-4 | List membership by own access; reach only for single reads | a library is what the caller owns or was given; v1 does the same |
+| DOC-5 | Image preview as its own resource (#29, `image/gif` as stored) | keeps list pages small |
+| DOC-6 | Weak `ETag` over (key, `privacy`, `versionFlag`), split as Phase 4; `private, no-cache`; `304` | content immutable; access can change |
+| DOC-7 | `nameContains` needs 3+ characters; `ownerName` exact | bounds vcell-ai's search queries |
+| DOC-8 | Feature groups `documents.library`, `documents.saves` | style §6.3 naming |
+| DOC-9 | A save over the base's lock wait (`WAIT 5`) is `503` with `Retry-After: 2` | Phase 4's lock pattern |
+| DOC-10 | At most 4 concurrent saves per pod; over it `503` | heap safety; tuned after step 7's measurement |
+| DOC-11 | Admin reads any document version, changes nothing | P4-24 |
+
+---
+
+## 10. Decisions needed
+
+**Q-1. What does `{bioModelId}` name?**
+- (A) the version key, as today and as Phase 4's `…/access`. The history is `…/{id}/versions`, and summaries carry
+  `branchId`.
+- (B) a new document (branch) resource, `/biomodels/{documentId}/versions/{versionId}`, which would re-key Phase 4's
+  sixteen operations.
+
+**Recommend (A):** no re-keying, and published ids stay as cited (style §10.5).
+
+**Q-2. One save operation or two?**
+- (A) one `POST /biomodels`, with the base taken from the VCML and an optional `name` (today's shape).
+- (B) #5 for new documents and Save As (name required), and #6 for a new version of the version in the path.
+
+**Recommend (B):** the intent is explicit and the base is in the URL, so it is logged by route and checked against
+the VCML. It also removes today's ambiguity of `newName` equal to the current name.
+
+**Q-3. Stale base on #6.**
+- (A) refuse with `409 version-conflict` and `latestId`, no override.
+- (B) allow the fork, as today.
+- (C) refuse unless `?allowFork=true`.
+
+**Recommend (A):** today's silent fork loses edits from the user's view. A deliberate fork is already possible with
+Save As.
+
+**Q-4. Unchanged save on #6.**
+- (A) `200` with the base's VCML, nothing created.
+- (B) `409 document-unchanged`.
+
+**Recommend (A):** a repeat is harmless, and pyvcell's save-then-run needs no special case. The desktop maps it to
+its existing `ServerRejectedSaveException` handling.
+
+**Q-5. Atomicity.**
+- (A) keep the incremental child commits and make the final step one guarded transaction (§4.4).
+- (B) one transaction for the whole save.
+
+**Recommend (A) now, (B) as a separate refactor if ever:** (A) closes the visible failure modes (a half-made version,
+a fork) without threading connections through every driver.
+
+**Q-6. Idempotency.**
+- (A) rely on `version-conflict` and `name-conflict` to expose a repeated save (§4.5).
+- (B) an `Idempotency-Key` header with a store (new table, DDL).
+
+**Recommend (A):** no DDL, and the client learns the outcome with one read.
+
+**Q-7. Delete refusals.**
+- (a) Refuse a version a publication links (`document-in-publication`) instead of cascading the link away.
+- (b) Refuse while a simulation linked only by this version has an active job (`simulation-running`).
+- (c) Put both in `DbDriver`, so v1 and RPC on master behave the same.
+
+**Recommend all three:** today both are silent data loss, and each costs one bounded query. Alternative: v2 only,
+leaving v1 as is until it retires.
+
+**Q-8. `vcInfoContainer`.**
+- (A) the four paged lists only. Measure the desktop's login on dev against v1, and add a named bulk view (style
+  §1.3) only if the lists are measurably worse.
+- (B) build a v2 bulk view now.
+
+**Recommend (A):** style §1.3 asks for a measured need. pyvcell, webapp-ng and vcell-ai want lists, not the bulk.
+
+**Q-9. VCML media type (settles plan D-8 for documents).**
+- (A) `application/xml`, also accepting `text/xml`, with gzip both ways.
+- (B) `application/vcml+xml`.
+
+**Recommend (A):** the generated clients and pyvcell handle it as a string today. A vendor type gains nothing a
+client branches on, and needs generator checks in three languages.
+
+**Q-10. The cached VCML's `<Version>`.**
+- (A) serve the stored bytes and document the element as informational.
+- (B) rewrite the element's access and flag from the rows on each read.
+
+**Recommend (A):** (B) costs a parse or an edit of every read. v2 sharing already clears the row. The desktop takes
+access from #2.
+
+**Q-11. A new version's access.**
+- (A) inherit the base's access from the database row for all four types (today's rule, extended to images).
+- (B) every new version starts private.
+
+**Recommend (A):** sharing carries over, as users expect.
+- Note: a new version saved from a **published** base inherits public access, and so becomes a public, unreviewed
+  `Current` version. That is today's behaviour, and the lead architect may prefer (B) for published bases only.
+
+**Q-12. Support staff reads.** v2 has no `vcellSupport` read path (decided 2026-11-30), so a document a user shares
+with the support account can be opened only by signing in as that account.
+- (A) confirm.
+- (B) add one narrow `AccessPolicy` rule: a `vcellSupport` caller reads (never changes) versions whose group
+  includes the support account.
+
+**Recommend (B):** it is exactly the access the user granted with the desktop's support checkbox, and it keeps
+support work under personal, audited logins. This reverses part of the 2026-11-30 decision, so it is the lead
+architect's call.
+
+**Q-13. v1 `getBioModel` (JSON `BioModelRep`).**
+- (A) mark it replaced by #2 (webapp-ng needs only summary fields).
+- (B) port a JSON model view.
+
+**Recommend (A).**
+
+---
+
+## 11. Build steps
+
+Each is one PR unless noted. Sizes are rough hand-written lines.
+
+| # | PR | Contents | Size |
+|---|---|---|---|
+| 1 | Characterize and measure | Tests pinning today's save and delete (§7, characterization list; §4.7 properties). Read-only measurements, recorded in this document: the largest stored VCML per type and image size; the count and bytes of `scope=public` and of a heavy user's full list; v1 `vcInfoContainer` time and bytes on dev; prod's indexes on the four version tables; the key-versus-date order of versions in a branch (§4.3) | ~500 |
+| 2 | AccessPolicy | `isOwner`; list predicates for the four types (own access); Q-12's rule if (B). `Oracle_IT` tests; `database-design-patterns.md` updated | ~400 |
+| 3 | DTOs, mappers, problem types | §4.1 records and `vcell-api-mapping` round trips; the five new `ProblemType`s and `ProblemMapper` cases (desktop exceptions, §6.1); no endpoint | ~600 |
+| 4 | Reads | #2, #3, #29 for four types; `ETag`/`304`; `application/xml` in `compress-media-types`; D-20 weights for the anonymous routes | ~700 |
+| 5 | Lists | #1, #4 with filters and cursors; capabilities `documents.library` | ~600 |
+| 6 | Delete | #7; Q-7's refusals in `DbDriver` (all paths on master); tests incl. the publication link and running-simulation cases | ~400 |
+| 7 | Save | #5, #6 for four types; the guarded final transaction (§4.4), stale-base check (§4.3), §4.7 ownership rules, gzip requests, save limit; capabilities `documents.saves`. **Pre-merge correctness review** (plan §5.2) | ~1,000 |
+| 8 | Spec and clients | regenerate Java, Python, TypeScript; webapp-ng builds; Spectral and oasdiff clean; manifest coverage rows → `replaced` | generated |
+| 9 | Desktop | `DocumentsV2Facade`; LUMDSM switched (§6.1); version-conflict dialog in `SaveDocument`; P4-23 re-read on v2; login measured against v1 on dev; checked with the debug bridge | ~800 |
+| 10 | webapp-ng | publication-edit on #2 | ~80 |
+| 11 | pyvcell (its repository) | save, list and VCML on v2 with v1 fallback by capability | ~300 |
+| 12 | vcell-ai (its repository) | search and VCML on #1 and #3; unblocks D-18's legacy-token retirement | ~200 |
+| 13 | v1 deprecation | `Deprecation`/`Sunset` on the 22 v1 operations once telemetry shows supported clients off them (Phase 7) | ~100 |
+
+Steps 2–3 can run in parallel; 4–6 need 2–3; 7 needs 3 and 1's measurements; 9 needs 4–8.

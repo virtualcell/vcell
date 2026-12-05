@@ -684,7 +684,7 @@ the shared-database rule. Order, by callers and risk (accepted 2026-12-05):
 
 | # | Area (v1 operations) | Main callers | Notes |
 |---|---|---|---|
-| 1 | Documents: BioModel/MathModel save, load, delete, summaries, VCML; geometry and image CRUD; `vcInfoContainer` | desktop, webapp-ng, pyvcell | the largest and most used; style §10.4 already plans geometry/image access; save is the riskiest write path (shared database, `vc_image` rows #2212) |
+| 1 | Documents: BioModel/MathModel save, load, delete, summaries, VCML; geometry and image CRUD; `vcInfoContainer` | desktop, webapp-ng, pyvcell | design: [`api-v2-documents-design.md`](api-v2-documents-design.md) (proposed 2026-12-05). The largest and most used; style §10.4 already plans geometry/image access; save is the riskiest write path (shared database, `vc_image` rows #2212) |
 | 2 | Users and accounts: `/users/me`, identity mapping (`mapUser`, `mapNewUser`, `unmapUser`), recovery email, magic link | desktop, webapp-ng | style §10.7 plans `GET /api/v2/users/me`; the magic link's emailed URL must move before its v1 route can retire; settles D-18's legacy-token question |
 | 3 | Field data writes: upload, analyze, create from simulation, copy, delete, list | desktop | reads are already v2 (FM step 10); writes touch storage and the database |
 | 4 | Exports: N5 export, export status by id | desktop, pyvcell | already §4's Export / Bulk results groups (Phase 3); listed here so the v1 routes have an owner |
