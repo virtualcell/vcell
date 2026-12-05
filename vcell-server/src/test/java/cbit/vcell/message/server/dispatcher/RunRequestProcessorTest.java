@@ -583,7 +583,10 @@ public class RunRequestProcessorTest {
 		return "kill " + String.join(",", names);
 	}
 
-	/** Passes on the code before the stop body was moved into the shared method (checked against master). */
+	/**
+	 * The same calls in the same order as before the stop body was moved into the shared method, except the kill: since
+	 * #2442 it names the stopped task exactly instead of the broad {@code _<simKey>_} pattern, so this fails on older code.
+	 */
 	@Test
 	public void rpcStopMakesTheSameCallsInTheSameOrderAsBeforeTheMove() throws Exception {
 		db.addSimulation(SIM, alice, 1, true);
@@ -1300,6 +1303,9 @@ public class RunRequestProcessorTest {
 		/** the precise kill of the tasks a stop set STOPPED (#2442), recorded as "kill name1,name2" */
 		@Override
 		public void killJobsNamed(Collection<String> jobNames) {
+			if (jobNames.isEmpty()) {
+				return; // as HtcProxy.killJobsNamed: an empty list kills nothing
+			}
 			kills.add("kill " + String.join(",", jobNames));
 			events.add("kill " + String.join(",", jobNames));
 		}

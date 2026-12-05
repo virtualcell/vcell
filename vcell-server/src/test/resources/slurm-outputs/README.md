@@ -4,8 +4,10 @@ Real output from mantis, produced by the exact commands `SlurmProxy` issues:
 
 ```
 sacct  -P -u <user> -j <ids> -o jobid%25,jobname%25,state%13
-squeue -p <partition> -u <user> -O jobid:25,name:25,state:13,batchhost
+squeue -p <partition> -u <user> -O jobid:25,name:128,state:13,batchhost
 ```
+
+(The fixtures were captured with `name:25`; the parser splits on whitespace, so the width does not matter to it.)
 
 `SlurmOutputParsingTest` parses each of these. **When a slurm output is found that does not
 parse correctly, capture it here and add a case to that test** — that is the point of the
