@@ -159,6 +159,33 @@ public abstract class HtcProxy {
 	public abstract void killJobSafe(HtcJobInfo htcJobInfo) throws ExecutableException, HtcJobNotFoundException, HtcException;
 	public abstract void killJobUnsafe(HtcJobID htcJobId) throws ExecutableException, HtcJobNotFoundException, HtcException;
 	public abstract void killJobs(String htcJobSubstring) throws ExecutableException, HtcJobNotFoundException, HtcException;
+
+	/**
+	 * Kills the batch jobs whose names are exactly one of {@code jobNames} (names made by
+	 * {@link #createHtcSimJobName}). Unlike {@link #killJobs(String)}, which kills every job whose name contains a
+	 * substring, this compares whole names: the name of job 1, task 1 does not match job 1, task 10, and the name of
+	 * one task never matches another task of the same simulation. A name carries the site, so only this site's jobs
+	 * can match. Each kill is {@link #killJobSafe}; a failed kill is logged and the others still run.
+	 *
+	 * <p>Throws if the running jobs cannot be listed; nothing is killed then.
+	 */
+	public void killJobsNamed(Collection<String> jobNames) throws ExecutableException, IOException {
+		if (jobNames.isEmpty()) {
+			return;
+		}
+		Map<HtcJobInfo, HtcJobStatus> runningJobs = getRunningJobs();
+		for (HtcJobInfo jobInfo : runningJobs.keySet()) {
+			if (jobNames.contains(jobInfo.getJobName())) {
+				try {
+					killJobSafe(jobInfo);
+					if (LG.isTraceEnabled()) LG.trace("requested the batch system to kill job " + jobInfo.getJobName());
+				} catch (Exception e) {
+					LG.error("failed to request the batch system to kill job " + jobInfo.getJobName() + ": " + e.getMessage(), e);
+				}
+			}
+		}
+	}
+
 	public abstract Map<HtcJobInfo,HtcJobStatus> getJobStatus(List<HtcJobInfo> requestedHtcJobInfos) throws ExecutableException, IOException;
 
 	/**

@@ -403,7 +403,9 @@ public class SimulationRunsResourceTest {
 
         sched.processRunRequests();
         assertEquals(SchedulerStatus.STOPPED, sched.schedDb.getLatestSimulationJobStatus(simKey, 0).getSchedulerStatus());
-        assertEquals(List.of("_" + simKey + "_"), sched.killJobsCalls);
+        assertEquals(List.of(), sched.killJobsCalls, "the stop succeeded: no broad kill (#2442)");
+        assertEquals(List.of(List.of(sched.jobNameOfLatestTask(simKey, 0))), sched.killJobsNamedCalls,
+                "one precise kill of the stopped task");
 
         bob().post(stop(simKey, run)).then().statusCode(200).body("state", equalTo("stopped"));
     }

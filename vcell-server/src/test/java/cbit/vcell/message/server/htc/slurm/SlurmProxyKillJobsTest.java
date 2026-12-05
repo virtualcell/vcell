@@ -79,4 +79,34 @@ public class SlurmProxyKillJobsTest {
 		Assertions.assertEquals(List.of("V_ALPHA_123_0_0", "V_ALPHA_123_1_0"), slurm.killed,
 				"this site's jobs of simulation 123 only: not prod's V_REL_123_0_0, not simulation 9123");
 	}
+
+	/**
+	 * #2442: the precise kill of a stop compares whole job names. Job 1, task 1's name is a prefix of job 1, task 16's
+	 * and of job 11's names, so a substring match would kill those too; other sites and simulations never match.
+	 */
+	@Test
+	public void killJobsNamedKillsOnlyExactNames() throws Exception {
+		String stopped = HtcProxy.createHtcSimJobName(new HtcProxy.SimTaskInfo(new KeyValue("123"), 1, 1));
+		Assertions.assertEquals("V_ALPHA_123_1_1", stopped);
+		TwoSiteSlurm slurm = new TwoSiteSlurm("V_ALPHA_123_1_1", "V_ALPHA_123_1_16", "V_ALPHA_123_11_1", "V_ALPHA_123_1_10",
+				"V_REL_123_1_1", "V_ALPHA_9123_1_1", "V_ALPHA_123_0_1");
+
+		slurm.killJobsNamed(List.of(stopped));
+
+		Assertions.assertEquals(List.of("V_ALPHA_123_1_1"), slurm.killed);
+	}
+
+	@Test
+	public void killJobsNamedWithNoNamesDoesNotListTheQueue() throws Exception {
+		TwoSiteSlurm slurm = new TwoSiteSlurm("V_ALPHA_123_0_0") {
+			@Override
+			public Map<HtcJobInfo, HtcJobStatus> getRunningJobs() {
+				throw new AssertionError("squeue must not be called for an empty kill");
+			}
+		};
+
+		slurm.killJobsNamed(List.of());
+
+		Assertions.assertEquals(List.of(), slurm.killed);
+	}
 }

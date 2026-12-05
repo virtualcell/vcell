@@ -131,7 +131,9 @@ public class SimulationApiTest {
         Assertions.assertEquals(1, sched.processRunRequests());
         statusPersistent = simulationRestService.getBioModelSimulationStatus(simKey.toString(), bmKey, TestEndpointUtils.administratorUser);
         Assertions.assertEquals(SimulationStatusPersistentRecord.Status.STOPPED.statusDescription, statusPersistent.status().statusDescription);
-        Assertions.assertEquals(List.of("_" + simKey + "_"), sched.killJobsCalls, "one site-filtered kill");
+        Assertions.assertEquals(List.of(), sched.killJobsCalls, "the stop succeeded: no broad kill (#2442)");
+        Assertions.assertEquals(List.of(List.of(sched.jobNameOfLatestTask(simKey, 0))), sched.killJobsNamedCalls,
+                "one precise kill of the stopped task");
     }
 
     /**

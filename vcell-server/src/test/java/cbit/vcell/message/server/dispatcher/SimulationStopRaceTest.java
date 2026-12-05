@@ -4,6 +4,11 @@ import cbit.vcell.message.VCMessage;
 import cbit.vcell.message.VCellTopic;
 import cbit.vcell.message.messages.MessageConstants;
 import cbit.vcell.message.server.htc.HtcException;
+import cbit.vcell.message.server.htc.HtcJobStatus;
+import cbit.vcell.message.server.htc.HtcProxy;
+import cbit.vcell.message.server.htc.HtcProxy.HtcJobInfo;
+import cbit.vcell.message.server.htc.HtcProxy.SimTaskInfo;
+import cbit.vcell.server.HtcJobID;
 import cbit.vcell.server.SimulationExecutionStatus;
 import cbit.vcell.server.SimulationJobStatus;
 import cbit.vcell.server.SimulationJobStatus.SchedulerStatus;
@@ -23,7 +28,9 @@ import org.vcell.util.document.VCellServerID;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static cbit.vcell.message.server.dispatcher.DispatcherTestUtils.*;
 
@@ -63,6 +70,8 @@ public class SimulationStopRaceTest {
 		int staleOnceJob = -1;
 		/** job that a new start replaces with a newer task right after the stop reads the active jobs */
 		int restartedJob = -1;
+		/** job whose re-read (after its refused STOPPED write) fails, as a lost database connection would (#2442) */
+		int rereadFailsJob = -1;
 
 		ScanDB(int jobCount, int finishingJob) throws Exception {
 			this.finishingJob = finishingJob;
@@ -121,7 +130,14 @@ public class SimulationStopRaceTest {
 		}
 
 		@Override
-		public SimulationJobStatus getLatestSimulationJobStatus(KeyValue key, int job) {
+		public SimulationJobStatus getLatestSimulationJobStatus(KeyValue key, int job) throws SQLException {
+			if (job == rereadFailsJob) {
+				throw new SQLException("connection lost while re-reading job " + job);
+			}
+			return latest(job);
+		}
+
+		SimulationJobStatus latest(int job) {
 			SimulationJobStatus latest = null;
 			for (SimulationJobStatus r : rows) {
 				if (r.getJobIndex() == job && (latest == null || r.getTaskID() > latest.getTaskID())) latest = r;
@@ -150,7 +166,7 @@ public class SimulationStopRaceTest {
 		}
 
 		SchedulerStatus status(int job) {
-			return getLatestSimulationJobStatus(simKey, job).getSchedulerStatus();
+			return latest(job).getSchedulerStatus();
 		}
 
 		SchedulerStatus status(int job, int task) {
@@ -158,18 +174,41 @@ public class SimulationStopRaceTest {
 		}
 	}
 
-	/** Records the job-name substrings RPC stop asks Slurm to kill. */
+	/**
+	 * Records the job-name substrings RPC stop asks Slurm to kill (the broad kill), and plays Slurm's queue for the
+	 * precise kill (#2442): {@link HtcProxy#killJobsNamed} lists {@link #running} and kills those it names, recorded
+	 * in {@code jobsKilledSafely}.
+	 */
 	static class RecordingHtcProxy extends MockHtcProxy {
 		final List<String> killedSubstrings = new ArrayList<>();
+		final Map<HtcJobInfo, HtcJobStatus> running = new LinkedHashMap<>();
 
-		RecordingHtcProxy(MockSimulationDB db) {
+		RecordingHtcProxy(MockSimulationDB db, String... runningJobNames) {
 			super(null, "htcUser", db);
+			int slurmId = 1000;
+			for (String name : runningJobNames) {
+				running.put(new HtcJobInfo(new HtcJobID(Integer.toString(slurmId++), HtcJobID.BatchSystemType.SLURM), name), null);
+			}
 		}
 
 		@Override
 		public void killJobs(String htcJobSubstring) throws HtcException {
 			killedSubstrings.add(htcJobSubstring);
 		}
+
+		@Override
+		public Map<HtcJobInfo, HtcJobStatus> getRunningJobs() {
+			return running;
+		}
+
+		List<String> killedJobNames() {
+			return jobsKilledSafely.stream().map(HtcJobInfo::getJobName).toList();
+		}
+	}
+
+	/** the batch-job name of a task of the test simulation on this site */
+	private static String jobName(int job, int task) {
+		return HtcProxy.createHtcSimJobName(new SimTaskInfo(simKey, job, task));
 	}
 
 	private static List<Integer> stopMessageJobIndexes(MockVCMessageSession session) throws Exception {
@@ -242,14 +281,108 @@ public class SimulationStopRaceTest {
 	}
 
 	@Test
-	public void rpcStopOfAScanWithAFinishingJobSucceedsAndKillsOnce() throws Exception {
+	public void rpcStopOfAScanWithAFinishingJobSucceedsAndKillsOnlyTheStoppedJobs() throws Exception {
 		ScanDB db = new ScanDB(3, 1);
-		RecordingHtcProxy htc = new RecordingHtcProxy(db);
+		RecordingHtcProxy htc = new RecordingHtcProxy(db, jobName(0, taskID), jobName(1, taskID), jobName(2, taskID));
 		SimulationDispatcher dispatcher = SimulationDispatcher.simulationDispatcherCreator(db, new MockMessagingService(),
 				new MockMessagingService(), htc, false);
 
 		Assertions.assertDoesNotThrow(() -> dispatcher.simServiceImpl.stopSimulation(alice, simID));
-		Assertions.assertEquals(List.of("_" + simKey + "_"), htc.killedSubstrings);
+		Assertions.assertEquals(List.of(), htc.killedSubstrings, "the stop succeeded: no broad kill");
+		Assertions.assertEquals(List.of(jobName(0, taskID), jobName(2, taskID)), htc.killedJobNames(),
+				"the two stopped jobs; the job that completed during the stop was not stopped, so not killed");
 		Assertions.assertEquals(SchedulerStatus.STOPPED, db.status(2));
+	}
+
+	// ---- #2442: precise kill on stop, and a stop that goes on after a failed re-read
+
+	/**
+	 * A stop kills only the batch jobs of the tasks it set STOPPED, by exact name: a newer task of the same simulation
+	 * (a run started just after the stop) keeps its solver, and so do names that a substring would also match.
+	 */
+	@Test
+	public void aStopKillsOnlyTheStoppedTasksBatchJobsAndANewerTaskOfTheSimulationSurvives() throws Exception {
+		ScanDB db = new ScanDB(2, -1);
+		String newerTask = jobName(0, taskID + 16);  // the next run of job 0, already queued in Slurm
+		String jobTen = jobName(10, taskID);         // shares the prefix of job 1's name
+		RecordingHtcProxy htc = new RecordingHtcProxy(db, jobName(0, taskID), jobName(1, taskID), newerTask, jobTen);
+		SimulationDispatcher dispatcher = SimulationDispatcher.simulationDispatcherCreator(db, new MockMessagingService(),
+				new MockMessagingService(), htc, false);
+
+		dispatcher.simServiceImpl.stopSimulation(alice, simID);
+
+		Assertions.assertEquals(SchedulerStatus.STOPPED, db.status(0));
+		Assertions.assertEquals(SchedulerStatus.STOPPED, db.status(1));
+		Assertions.assertEquals(List.of(jobName(0, taskID), jobName(1, taskID)), htc.killedJobNames());
+		Assertions.assertFalse(htc.killedJobNames().contains(newerTask), "the newer task of the same simulation survives");
+		Assertions.assertEquals(List.of(), htc.killedSubstrings, "no broad kill");
+	}
+
+	/** A stop that finds no active job still kills every batch job of the simulation on this site (stray solvers). */
+	@Test
+	public void aStopThatFindsNoActiveJobKeepsTheBroadKill() throws Exception {
+		ScanDB db = new ScanDB(0, -1);
+		RecordingHtcProxy htc = new RecordingHtcProxy(db, jobName(0, taskID));
+		SimulationDispatcher dispatcher = SimulationDispatcher.simulationDispatcherCreator(db, new MockMessagingService(),
+				new MockMessagingService(), htc, false);
+
+		dispatcher.simServiceImpl.stopSimulation(alice, simID);
+
+		Assertions.assertEquals(List.of("_" + simKey + "_"), htc.killedSubstrings);
+	}
+
+	/** A stop refused because the user does not own the simulation stops no job, so it kills no batch job. */
+	@Test
+	public void aStopByAUserWhoDoesNotOwnTheSimulationKillsNothing() throws Exception {
+		ScanDB db = new ScanDB(1, -1);
+		RecordingHtcProxy htc = new RecordingHtcProxy(db, jobName(0, taskID));
+		SimulationDispatcher dispatcher = SimulationDispatcher.simulationDispatcherCreator(db, new MockMessagingService(),
+				new MockMessagingService(), htc, false);
+
+		dispatcher.simServiceImpl.stopSimulation(bob, simID);
+
+		Assertions.assertEquals(SchedulerStatus.RUNNING, db.status(0));
+		Assertions.assertEquals(List.of(), htc.killedSubstrings);
+		Assertions.assertEquals(List.of(), htc.killedJobNames());
+	}
+
+	/**
+	 * A failed re-read of one job no longer skips the remaining jobs: they are still stopped, and the failure is
+	 * thrown after the loop.
+	 */
+	@Test
+	public void aFailedReReadStillStopsTheLaterJobsAndThenThrows() throws Exception {
+		ScanDB db = new ScanDB(3, -1);
+		db.staleOnceJob = 1;     // job 1's STOPPED write is refused, so the stop re-reads job 1
+		db.rereadFailsJob = 1;   // and that re-read fails
+		MockVCMessageSession session = new MockVCMessageSession();
+
+		SQLException thrown = Assertions.assertThrows(SQLException.class,
+				() -> new SimulationDispatcherEngine().onStopRequest(simID, alice, db, session));
+
+		Assertions.assertTrue(thrown.getMessage().contains("job 1"), thrown.getMessage());
+		Assertions.assertEquals(SchedulerStatus.STOPPED, db.status(0));
+		Assertions.assertEquals(SchedulerStatus.RUNNING, db.status(1), "its stop could not be completed");
+		Assertions.assertEquals(SchedulerStatus.STOPPED, db.status(2), "the job after the failed re-read is still stopped");
+	}
+
+	/**
+	 * Through RPC stop, the re-read failure is thrown to the caller, and because which tasks were stopped is then
+	 * unknown, the kill falls back to every batch job of the simulation: no solver is left running.
+	 */
+	@Test
+	public void rpcStopWithAFailedReReadThrowsAndFallsBackToTheBroadKill() throws Exception {
+		ScanDB db = new ScanDB(3, -1);
+		db.staleOnceJob = 1;
+		db.rereadFailsJob = 1;
+		RecordingHtcProxy htc = new RecordingHtcProxy(db, jobName(0, taskID), jobName(1, taskID), jobName(2, taskID));
+		SimulationDispatcher dispatcher = SimulationDispatcher.simulationDispatcherCreator(db, new MockMessagingService(),
+				new MockMessagingService(), htc, false);
+
+		Assertions.assertThrows(DataAccessException.class, () -> dispatcher.simServiceImpl.stopSimulation(alice, simID));
+
+		Assertions.assertEquals(SchedulerStatus.STOPPED, db.status(2));
+		Assertions.assertEquals(List.of("_" + simKey + "_"), htc.killedSubstrings);
+		Assertions.assertEquals(List.of(), htc.killedJobNames(), "no precise kill");
 	}
 }

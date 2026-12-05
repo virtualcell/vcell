@@ -252,6 +252,7 @@ public class V1RunRequestTest {
 
 		sched.processRunRequests();
 		Assertions.assertEquals(List.of("_" + simKey + "_"), sched.killJobsCalls, "one site-filtered kill (stray processes)");
+		Assertions.assertEquals(List.of(), sched.killJobsNamedCalls, "no job was active, so no precise kill");
 		Assertions.assertEquals(Status.COMPLETED, status().status(), "the ended run is untouched");
 	}
 
@@ -267,7 +268,9 @@ public class V1RunRequestTest {
 
 		sched.processRunRequests();
 		Assertions.assertEquals(Status.STOPPED, status().status());
-		Assertions.assertEquals(List.of("_" + simKey + "_"), sched.killJobsCalls);
+		Assertions.assertEquals(List.of(), sched.killJobsCalls, "the stop succeeded: no broad kill (#2442)");
+		Assertions.assertEquals(List.of(List.of(sched.jobNameOfLatestTask(simKey, 0))), sched.killJobsNamedCalls,
+				"one precise kill of the stopped task");
 	}
 
 	/**
