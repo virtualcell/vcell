@@ -15,6 +15,7 @@ import cbit.vcell.message.*;
 import cbit.vcell.message.VCQueueConsumer.QueueListener;
 import cbit.vcell.message.jms.activeMQ.VCMessagingServiceActiveMQ;
 import cbit.vcell.message.messages.MessageConstants;
+import cbit.vcell.message.messages.StatusMessage;
 import cbit.vcell.message.messages.WorkerEventMessage;
 import cbit.vcell.message.server.ServerMessagingDelegate;
 import cbit.vcell.message.server.dispatcher.BatchScheduler.ActiveJob;
@@ -118,6 +119,10 @@ public class SimulationDispatcher {
 	 * {@link SimulationServiceImpl#stopSimulation}, so the two paths cannot drift. Static, so that
 	 * {@link RunRequestProcessor#create} builds the processor's stop from this same code wherever it runs.
 	 *
+	 * <p>The kill is precise when the engine's stop succeeded (#2442): only the batch jobs of the tasks it set STOPPED,
+	 * by exact job name, so that a run started just after the stop keeps its solver. See {@link #killBatchJobsOfStop}
+	 * for when the kill falls back to every batch job of the simulation.
+	 *
 	 * @param bReadStatus RPC stop reads and returns the simulation's status (before the kill, as it always has);
 	 *                    a STOP request does not need it
 	 * @return the simulation's status, or null if {@code bReadStatus} is false
@@ -125,9 +130,11 @@ public class SimulationDispatcher {
 	static SimulationStatus stopSimulationAndKillJobs(SimulationDispatcherEngine simDispatcherEngine, SimulationDatabase simulationDatabase,
 			VCMessageSession dispatcherQueueSession_int, HtcProxy htcProxy,
 			User user, VCSimulationIdentifier vcSimulationIdentifier, boolean bReadStatus) throws DataAccessException {
+		// what the engine's stop returned; stays null if it threw, and the kill then falls back to the broad one
+		List<StatusMessage> stopResult = null;
 		try {
 			try {
-				simDispatcherEngine.onStopRequest(vcSimulationIdentifier, user, simulationDatabase, dispatcherQueueSession_int);
+				stopResult = simDispatcherEngine.onStopRequest(vcSimulationIdentifier, user, simulationDatabase, dispatcherQueueSession_int);
 			} catch (VCMessagingException | SQLException e) {
 				lg.error("failed to stop simulation "+vcSimulationIdentifier, e);
 				throw new DataAccessException(e.getMessage(),e);
@@ -143,14 +150,53 @@ public class SimulationDispatcher {
 		} finally {
 			// kill the batch jobs even if recording the stop failed: a stop must not leave solvers running
 			// (docs/sched-stop-robustness-proposal.md, change D)
-			try {
-				String htcJobNameSubstring = "_"+vcSimulationIdentifier.getSimulationKey()+"_";
-				if (lg.isTraceEnabled()) lg.trace("killing batch jobs with jobName substring of "+htcJobNameSubstring);
-				htcProxy.killJobs(htcJobNameSubstring);
-				if (lg.isTraceEnabled()) lg.trace("killed batch jobs with jobName substring of "+htcJobNameSubstring);
-			}catch (Exception e) {
-				lg.error("failed to kill one or more simulation jobs for Simid "+vcSimulationIdentifier.getSimulationKey(), e);
+			killBatchJobsOfStop(htcProxy, vcSimulationIdentifier.getSimulationKey(), stopResult);
+		}
+	}
+
+	/**
+	 * The batch-job kill of a stop (#2442). {@code stopResult} is what the engine's
+	 * {@link SimulationDispatcherEngine#onStopRequest} returned:
+	 * <ul>
+	 * <li>it lists jobs: only the batch jobs of the tasks it set STOPPED are killed, by exact job name
+	 * ({@link HtcProxy#killJobsNamed}). A newer task of the simulation, started after the stop, is left alone. A job
+	 * the stop refused (a user who does not own the simulation) is not killed.</li>
+	 * <li>null (the stop threw, so which tasks were stopped is unknown) or empty (the stop found no active job of
+	 * this site): every batch job of the simulation on this site is killed ({@code killJobs("_<simKey>_")}), as
+	 * before #2442. A stop must never leave a solver running, and with no active job the broad kill is what still
+	 * ends a stray solver whose job is already done.</li>
+	 * </ul>
+	 * Never throws: a failed kill is logged.
+	 */
+	static void killBatchJobsOfStop(HtcProxy htcProxy, KeyValue simKey, List<StatusMessage> stopResult) {
+		try {
+			Set<String> stoppedJobNames = new LinkedHashSet<>();
+			boolean anyJob = false;
+			if (stopResult != null) {
+				for (StatusMessage message : stopResult) {
+					if (message == null || message.getJobStatus() == null) {
+						continue;
+					}
+					anyJob = true;
+					SimulationJobStatus stopped = message.getJobStatus();
+					if (stopped.getSchedulerStatus() == SchedulerStatus.STOPPED
+							&& simKey.equals(stopped.getVCSimulationIdentifier().getSimulationKey())) {
+						stoppedJobNames.add(HtcProxy.createHtcSimJobName(
+								new HtcProxy.SimTaskInfo(simKey, stopped.getJobIndex(), stopped.getTaskID())));
+					}
+				}
 			}
+			if (anyJob) {
+				if (lg.isTraceEnabled()) lg.trace("killing batch jobs named "+stoppedJobNames);
+				htcProxy.killJobsNamed(stoppedJobNames);
+			} else {
+				String htcJobNameSubstring = "_"+simKey+"_";
+				if (lg.isTraceEnabled()) lg.trace("killing batch jobs with jobName substring of "+htcJobNameSubstring
+						+ (stopResult == null ? " (the stop failed)" : " (the stop found no active job)"));
+				htcProxy.killJobs(htcJobNameSubstring);
+			}
+		}catch (Exception e) {
+			lg.error("failed to kill one or more simulation jobs for Simid "+simKey, e);
 		}
 	}
 

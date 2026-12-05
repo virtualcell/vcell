@@ -421,7 +421,11 @@ public SimulationJobStatus[] getSimulationJobStatus(KeyValue simKey, boolean bEn
 ```
 
 **Key features:**
-- Automatic retry on bad connections (once)
+- Automatic retry on bad connections (once). Every write follows it, including both
+  `insertSimulationJobStatus` variants since #2442 (until then they reported the connection failed and returned
+  without retrying or rethrowing, so the row was silently lost). A retried write whose first commit did happen
+  but whose outcome was lost is not undone: a retried insert of a job row then fails on
+  `UNIQUE(simref, jobindex, taskid)` and that error is thrown, although the row exists.
 - Connection release in `finally` block
 - Exception conversion: `SQLException` → `DataAccessException`
 

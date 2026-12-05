@@ -34,7 +34,8 @@ import java.util.Map;
  * {@link SimulationDatabaseDirect} with the job-status cache on, sharing the test's database with vcell-rest. So the
  * real writer (vcell-rest) and the real processor are tested together.
  *
- * <p>Only Slurm and the broker are stand-ins: {@code killJobs} calls are recorded in {@link #killJobsCalls}, and the
+ * <p>Only Slurm and the broker are stand-ins: {@code killJobs} calls are recorded in {@link #killJobsCalls} and
+ * {@code killJobsNamed} calls in {@link #killJobsNamedCalls}, and the
  * status messages sched publishes go nowhere ({@link #discardingSession()}).
  */
 public final class SchedStandIn {
@@ -43,6 +44,8 @@ public final class SchedStandIn {
 	public final SimulationDatabaseDirect schedDb;
 	/** The job-name substrings sched's {@code htcProxy.killJobs} was called with, in order. */
 	public final List<String> killJobsCalls = Collections.synchronizedList(new ArrayList<>());
+	/** The exact job names of each precise kill of a stop ({@code htcProxy.killJobsNamed}, #2442), in order. */
+	public final List<List<String>> killJobsNamedCalls = Collections.synchronizedList(new ArrayList<>());
 	/** Runs once, between the processor's poll and its work on the rows it read (another process acting then). */
 	public volatile Runnable afterPoll;
 
@@ -81,6 +84,12 @@ public final class SchedStandIn {
 		processor = RunRequestProcessor.create(observed, schedDb, engine, discardingSession(), new RecordingHtcProxy());
 	}
 
+	/** The batch-job name of the latest task of a job, as sched names it on this site. */
+	public String jobNameOfLatestTask(KeyValue simKey, int jobIndex) throws SQLException, DataAccessException {
+		int taskID = schedDb.getLatestSimulationJobStatus(simKey, jobIndex).getTaskID();
+		return HtcProxy.createHtcSimJobName(new HtcProxy.SimTaskInfo(simKey, jobIndex, taskID));
+	}
+
 	/** One pass of the real processor over this site's PENDING requests. Returns how many its poll read. */
 	public int processRunRequests() {
 		lastPollSize = 0;
@@ -95,6 +104,7 @@ public final class SchedStandIn {
 		}
 
 		@Override public void killJobs(String htcJobSubstring) { killJobsCalls.add(htcJobSubstring); }
+		@Override public void killJobsNamed(Collection<String> jobNames) { killJobsNamedCalls.add(List.copyOf(jobNames)); }
 		@Override public void killJobSafe(HtcJobInfo htcJobInfo) { throw new UnsupportedOperationException(); }
 		@Override public void killJobUnsafe(HtcJobID htcJobId) { throw new UnsupportedOperationException(); }
 		@Override public Map<HtcJobInfo, HtcJobStatus> getJobStatus(List<HtcJobInfo> requestedHtcJobInfos) { return Map.of(); }

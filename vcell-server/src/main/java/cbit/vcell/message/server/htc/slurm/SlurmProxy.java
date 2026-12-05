@@ -284,9 +284,11 @@ public class SlurmProxy extends HtcProxy {
 	@Override
 	public Map<HtcJobInfo, HtcJobStatus> getRunningJobs() throws ExecutableException, IOException {
 		final String JOB_CMD_SQUEUE = PropertyLoader.getProperty(PropertyLoader.slurm_cmd_squeue,"squeue");
-		// squeue -p vcell2 -O jobid:25,name:25,state:13
+		// squeue -p vcell2 -O jobid:25,name:128,state:13,batchhost
+		// name is wide on purpose: squeue cuts a name at its field width, and killJobsNamed (stop) and the
+		// ZombieKiller compare whole names V_<site>_<simKey>_<job>_<task>, which can reach 25 characters already.
 		String partition = PropertyLoader.getRequiredProperty(PropertyLoader.slurm_partition);
-		String[] cmds = {JOB_CMD_SQUEUE,"-p",partition,"-u",getHtcUser(),"-O","jobid:25,name:25,state:13,batchhost"};
+		String[] cmds = {JOB_CMD_SQUEUE,"-p",partition,"-u",getHtcUser(),"-O","jobid:25,name:128,state:13,batchhost"};
 		CommandOutput commandOutput = commandService.command(cmds);
 
 		String output = commandOutput.getStandardOutput();

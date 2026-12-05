@@ -132,7 +132,9 @@ public class V1StopVersusSchedCacheTest {
 		// ... and its next pass stops the dispatched job and kills its batch job
 		Assertions.assertEquals(1, sched.processRunRequests(), "sched carries out the stop");
 		Assertions.assertEquals(SchedulerStatus.STOPPED, latest(uncachedReader));
-		Assertions.assertEquals(List.of("_" + simKey + "_"), sched.killJobsCalls);
+		Assertions.assertEquals(List.of(), sched.killJobsCalls, "the stop succeeded: no broad kill (#2442)");
+		Assertions.assertEquals(List.of(List.of(sched.jobNameOfLatestTask(simKey, 0))), sched.killJobsNamedCalls,
+				"the dispatched task's batch job, by exact name");
 	}
 
 	/**
@@ -190,7 +192,9 @@ public class V1StopVersusSchedCacheTest {
 		Assertions.assertEquals(SchedulerStatus.RUNNING, latest(uncachedReader), "v1 writes no job row");
 		Assertions.assertEquals(1, sched.processRunRequests());
 		Assertions.assertEquals(SchedulerStatus.STOPPED, latest(uncachedReader), "precondition: sched wrote STOPPED");
-		Assertions.assertEquals(List.of("_" + simKey + "_"), sched.killJobsCalls);
+		Assertions.assertEquals(List.of(), sched.killJobsCalls, "the stop succeeded: no broad kill (#2442)");
+		Assertions.assertEquals(List.of(List.of(sched.jobNameOfLatestTask(simKey, 0))), sched.killJobsNamedCalls,
+				"the running task's batch job, by exact name");
 
 		// 4. sched: the solver reports progress again before the kill lands. Sched wrote STOPPED itself, so with
 		// or without the cache it reads STOPPED and discards the event without a write.

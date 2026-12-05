@@ -41,6 +41,7 @@ import java.io.StringWriter;
 import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
@@ -308,7 +309,7 @@ public class RunRequestProcessorTest {
 		assertEquals(RunRequestProcessor.PROBLEM_CANCELLED, table.get(id).problem());
 		assertEquals(SchedulerStatus.STOPPED, db.status(SIM, 0, 0), "the run the cancelled start created is stopped");
 		assertEquals(1, messaging.stopSimulationMessages().size());
-		assertEquals(List.of("kill _" + SIM + "_"), htc.kills);
+		assertEquals(List.of(kill(SIM, 0, 0)), htc.kills);
 		assertEquals(1, db.rows(SIM).size());
 	}
 
@@ -337,7 +338,7 @@ public class RunRequestProcessorTest {
 		assertEquals(SchedulerStatus.WAITING, db.status(SIM, 0, 16), "job 0 at run 1");
 		assertEquals(SchedulerStatus.WAITING, db.status(SIM, 1, 0), "job 1 at run 0: its first task");
 		assertEquals(SchedulerStatus.WAITING, db.status(SIM, 2, 0), "job 2 at run 0: its first task");
-		assertEquals(List.of("kill _" + SIM + "_"), htc.kills, "only the partial run was stopped");
+		assertEquals(List.of(kill(SIM, 0, 0)), htc.kills, "only the partial run was stopped");
 	}
 
 	@Test
@@ -492,7 +493,7 @@ public class RunRequestProcessorTest {
 
 		assertRequest(id, State.ACCEPTED, 0, null);
 		assertEquals(SchedulerStatus.STOPPED, db.status(SIM, 0, 0));
-		assertEquals(List.of("kill _" + SIM + "_"), htc.kills);
+		assertEquals(List.of(kill(SIM, 0, 0)), htc.kills);
 		assertEquals(1, messaging.stopSimulationMessages().size());
 	}
 
@@ -566,11 +567,26 @@ public class RunRequestProcessorTest {
 		if (withStatusRead) {
 			calls.add("read status of " + simKey);
 		}
-		calls.add("kill _" + simKey + "_");
+		calls.add(kill(simKey, 0, 0)); // the precise kill of the stopped task (#2442)
 		return calls;
 	}
 
-	/** Passes on the code before the stop body was moved into the shared method (checked against master). */
+	/**
+	 * The recorded precise kill (#2442) of the given (jobIndex, taskID) pairs of {@code simKey}: their exact batch-job
+	 * names, as {@link RecordingHtc#killJobsNamed} records them.
+	 */
+	private static String kill(KeyValue simKey, int... jobAndTask) {
+		List<String> names = new ArrayList<>();
+		for (int i = 0; i < jobAndTask.length; i += 2) {
+			names.add(HtcProxy.createHtcSimJobName(new HtcProxy.SimTaskInfo(simKey, jobAndTask[i], jobAndTask[i + 1])));
+		}
+		return "kill " + String.join(",", names);
+	}
+
+	/**
+	 * The same calls in the same order as before the stop body was moved into the shared method, except the kill: since
+	 * #2442 it names the stopped task exactly instead of the broad {@code _<simKey>_} pattern, so this fails on older code.
+	 */
 	@Test
 	public void rpcStopMakesTheSameCallsInTheSameOrderAsBeforeTheMove() throws Exception {
 		db.addSimulation(SIM, alice, 1, true);
@@ -692,7 +708,7 @@ public class RunRequestProcessorTest {
 		assertTrue(table.get(id).detail().contains("1 of 3 jobs"), table.get(id).detail());
 		assertEquals(1, db.rows(SIM).size());
 		assertEquals(SchedulerStatus.STOPPED, db.status(SIM, 0, 0), "the partial run is stopped");
-		assertEquals(List.of("kill _" + SIM + "_"), htc.kills);
+		assertEquals(List.of(kill(SIM, 0, 0)), htc.kills);
 	}
 
 	@Test
@@ -729,7 +745,7 @@ public class RunRequestProcessorTest {
 
 		assertEquals(RunRequestProcessor.PROBLEM_CANCELLED, table.get(id).problem());
 		assertEquals(SchedulerStatus.STOPPED, db.status(SIM, 0, 0), "stopped on the re-decision path too");
-		assertEquals(List.of("kill _" + SIM + "_"), htc.kills);
+		assertEquals(List.of(kill(SIM, 0, 0)), htc.kills);
 	}
 
 	@Test
@@ -817,7 +833,7 @@ public class RunRequestProcessorTest {
 
 		assertEquals(State.REJECTED, table.get(id).state(), "the other decision stands");
 		assertEquals("cancelled", table.get(id).problem());
-		assertEquals(List.of("kill _" + SIM + "_"), htc.kills, "carried out once, not again in later passes");
+		assertEquals(List.of(kill(SIM, 0, 0)), htc.kills, "carried out once, not again in later passes");
 		assertEquals(1, count(log.toString(), "could not be recorded as ACCEPTED"), log.toString());
 	}
 
@@ -874,7 +890,7 @@ public class RunRequestProcessorTest {
 		assertEquals(SchedulerStatus.STOPPED, db.status(SIM, 0, 16));
 		assertEquals(SchedulerStatus.STOPPED, db.status(SIM, 1, 16));
 		assertEquals(2, messaging.stopSimulationMessages().size(), "one StopSimulation per job of the new run");
-		assertEquals(List.of("kill _" + SIM + "_"), htc.kills, "the site-filtered kill, once");
+		assertEquals(List.of(kill(SIM, 0, 16, 1, 16)), htc.kills, "a precise kill of the new run's two jobs, once");
 		assertRequest(staleStop, State.ACCEPTED, 0, null); // the older run: a no-op
 		assertEquals(4, db.rows(SIM).size(), "no further run");
 		assertEquals(1, count(log.toString(), "was cancelled while sched carried it out"), log.toString());
@@ -1282,6 +1298,16 @@ public class RunRequestProcessorTest {
 		public void killJobs(String htcJobSubstring) {
 			kills.add("kill " + htcJobSubstring);
 			events.add("kill " + htcJobSubstring);
+		}
+
+		/** the precise kill of the tasks a stop set STOPPED (#2442), recorded as "kill name1,name2" */
+		@Override
+		public void killJobsNamed(Collection<String> jobNames) {
+			if (jobNames.isEmpty()) {
+				return; // as HtcProxy.killJobsNamed: an empty list kills nothing
+			}
+			kills.add("kill " + String.join(",", jobNames));
+			events.add("kill " + String.join(",", jobNames));
 		}
 
 		@Override

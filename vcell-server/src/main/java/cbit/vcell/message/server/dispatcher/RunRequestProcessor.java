@@ -141,8 +141,8 @@ public class RunRequestProcessor {
 
 	/**
 	 * The processor as sched builds it (SimulationDispatcher): its STOP does exactly what RPC stop does, through
-	 * {@code SimulationDispatcher.stopSimulationAndKillJobs} (the engine's onStopRequest, then the site-filtered
-	 * {@code htcProxy.killJobs}). Public so that tests elsewhere (vcell-rest) drive the real processor.
+	 * {@code SimulationDispatcher.stopSimulationAndKillJobs} (the engine's onStopRequest, then a kill of exactly the
+	 * stopped tasks' batch jobs, or the site-filtered broad {@code htcProxy.killJobs} when that is unknown). Public so that tests elsewhere (vcell-rest) drive the real processor.
 	 */
 	public static RunRequestProcessor create(RunRequestStore store, SimulationDatabase simulationDatabase,
 											 SimulationDispatcherEngine simDispatcherEngine, VCMessageSession dispatcherQueueSession,
