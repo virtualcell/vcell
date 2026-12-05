@@ -41,7 +41,7 @@ public class SimulationDataLogParseTest {
 	@Test
 	public void nfsim_absolutePathReducedToName() throws Exception {
 		SimulationData.LogFileContents c = SimulationData.parseLogFileContent(
-				"NFSimData logfile\nx /simdata/alice/SimID_12345_0_.gdat\n", LOG, false);
+				"NFSimData logfile\n/simdata/alice/SimID_12345_0_.gdat\n", LOG, false);
 		Assertions.assertEquals(SimulationData.LogFileKind.NFSIM, c.kind);
 		Assertions.assertArrayEquals(new String[] {"SimID_12345_0_.gdat"}, c.dataFilenames);
 	}

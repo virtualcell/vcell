@@ -23,7 +23,7 @@ public class LiveKeysTest {
         LiveKeys keys = LiveKeys.of(12345, 123);
         Assertions.assertEquals("12345", keys.longestLiveProperPrefix("123450003"));
         Assertions.assertEquals("123", keys.longestLiveProperPrefix("1234"));
-        Assertions.assertNull(keys.longestLiveProperPrefix("12345"), "a proper prefix leaves at least one digit");
+        Assertions.assertNull(LiveKeys.of(12345).longestLiveProperPrefix("12345"), "a proper prefix leaves at least one digit");
         Assertions.assertNull(keys.longestLiveProperPrefix("98765430000"));
     }
 
