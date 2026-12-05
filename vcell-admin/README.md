@@ -21,10 +21,13 @@ vcell-su result-set-reclaim report -o /admin/reports \
 vcell-su result-set-reclaim quarantine --list reviewed.tsv --user alice --confirm -o /admin/reports \
     --expect-db-url '<jdbc url>' --expect-db-user '<db user>'
 
-# 3a. undo it
+# 3. check that every quarantined entry is in the manifest (read-only)
+vcell-su result-set-reclaim verify --manifest /admin/reports/reclaim-manifest-<run>.tsv --user alice
+
+# 4a. undo it
 vcell-su result-set-reclaim restore --manifest /admin/reports/reclaim-manifest-<run>.tsv --user alice
 
-# 3b. or, after the waiting period, delete what the manifest lists
+# 4b. or, after the waiting period, delete what the manifest lists
 vcell-su result-set-reclaim purge --manifest /admin/reports/reclaim-manifest-<run>.tsv --older-than 30 \
     --user alice --confirm
 ```
@@ -43,8 +46,8 @@ Exit codes:
 | Code | Meaning |
 |---|---|
 | 0 | success |
-| 1 | an error, or a skipped entry |
-| 2 | a safety gate aborted the run |
+| 1 | an error, a skipped entry, or a `verify` discrepancy |
+| 2 | a safety gate or an invalid setting aborted the run |
 | 3 | report complete, but a user failed a per-user gate |
 
 ### Disabled deleters
