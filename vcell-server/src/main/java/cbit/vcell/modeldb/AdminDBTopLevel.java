@@ -1154,6 +1154,7 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
             }
             if(bEnableRetry && isBadConnection(con)){
                 conFactory.failed(con, lock);
+                insertSimulationJobStatus(simulationJobStatus, false);
             } else {
                 handle_DataAccessException_SQLException(e);
             }
@@ -1763,8 +1764,11 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
      * counted in the rate-limited {@code ERROR} log, and the job row still commits (§3.7). An event never fails a
      * status write. {@code event} null writes the row alone, exactly as {@link #insertSimulationJobStatus(SimulationJobStatusPersistent, boolean)}.
      *
-     * <p>On a bad connection this behaves exactly as the event-less insert: the connection is reported failed, the insert
-     * is not repeated, and the failure is not rethrown.
+     * <p>On a bad connection this behaves exactly as the event-less insert: the connection is reported failed and the
+     * whole unit, row and event, is tried once more on a new connection, as every sibling method does (#2442). A
+     * failure of that retry is thrown. When the first commit's outcome is unknown (the connection broke during it) and
+     * it did commit, the retry's insert is refused by the unique (simref, jobindex, taskid) constraint and that
+     * failure is thrown, although the row was written.
      */
     public void insertSimulationJobStatus(SimulationJobStatusPersistent simulationJobStatus, JobEvent event, boolean bEnableRetry) throws SQLException, DataAccessException, UpdateSynchronizationException{
 
@@ -1782,10 +1786,11 @@ public class AdminDBTopLevel extends AbstractDBTopLevel {
                 lg.error("exception during rollback, bEnableRetry = " + bEnableRetry, rbe);
             }
             if(bEnableRetry && isBadConnection(con)){
-                // Deliberately the same as insertSimulationJobStatus(status, bEnableRetry)'s existing behaviour: report the
-                // connection failed, do not retry, do not rethrow. Changing it changes sched's failure semantics, so it is
-                // tracked for the lead architect's sched review (#2334 pre-merge review), not changed here.
+                // The same as insertSimulationJobStatus(status, bEnableRetry): report the connection failed and retry
+                // once, as every sibling method does. Until #2442 both inserts returned here without retrying or
+                // rethrowing, so a failed insert was silently lost; the lead architect ruled to add the retry (#2442).
                 conFactory.failed(con, lock);
+                insertSimulationJobStatus(simulationJobStatus, event, false);
             } else {
                 handle_DataAccessException_SQLException(e);
             }
