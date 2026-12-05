@@ -143,12 +143,18 @@ Rpc{Data,Db,Sim}ServerProxy.rpc()      RpcRestlet.handle()  POST /api/v0/rpc    
 
 ### 2.4 Dead code in the transport
 
-- `vcell-api/.../rest/rpc/RpcDbServerProxy.java` has no callers. `vcell-api`'s own
-  `RpcDataServerProxy` and `RpcSimServerProxy` are used by `RestDatabaseService` for the non-RPC
+- _Removed (plan Phase 6, D-21):_ `vcell-api/.../rest/rpc/RpcDbServerProxy.java` (no callers). `vcell-api`'s own
+  `RpcDataServerProxy` and `RpcSimServerProxy` stay: `RestDatabaseService` uses them for the non-RPC
   `/simdata`, `/simstatus`, `/simtask` and start/stop resources (`RestDatabaseService.java:222,253,295,329,809,874`).
-- `RpcDbServerProxy` (vcell-core) `deleteGeometry` (`:41`), `deleteResultSetExport` (`:45`),
-  `getAllReferences` (`:58`), `saveSimulation` (`:156`), and both one-argument
-  `getSimulationStatus` overloads (`:86,90`) have no desktop caller.
+- _Removed (plan Phase 6, D-21):_ from `RpcDbServerProxy` (vcell-core) the stubs `deleteGeometry`,
+  `deleteResultSetExport`, `getAllReferences`, `saveSimulation` and the `getSimulationStatus(KeyValue[])`
+  overload; from `LocalUserMetaDbServerMessaging` the wrappers `deleteResultSetExport`, `getAllReferences`,
+  `saveSimulation` and `getSimulationStatus(KeyValue[])` (its `deleteGeometry` uses REST and stays); from
+  `UserMetaDbServer` / `LocalUserMetaDbServer` the methods `getAllReferences`, `saveSimulation` and
+  `getSimulationStatus(KeyValue[])`. The server handlers and allowlist entries stay until RPC retires, because
+  older clients still send those method names.
+- **Kept:** the one-argument `getSimulationStatus(KeyValue)` stub. It has no desktop caller, but
+  `HybridSolverTester` and vcell-admin's `TestMissingSimData` still call it.
 
 ---
 

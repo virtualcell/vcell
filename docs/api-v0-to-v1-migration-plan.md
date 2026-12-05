@@ -658,7 +658,8 @@ _Items added 2026-12-03 (lead architect)._ The first two are prerequisites of th
   client-too-old` filter. _Built (#2402); the desktop no longer calls `/swversion`._
 - **Anonymous-access steps 3–6** (decision E): the master-line release carries them, so no released master-line
   desktop uses the guest token or RPC.
-- **Drop the dead v0 client stubs** (moved here from Phase 0 item 3, decision I).
+- **Drop the dead v0 client stubs** (moved here from Phase 0 item 3, decision I). _Done, except `RpcDbServerProxy.getSimulationStatus(KeyValue)`, which `HybridSolverTester` and vcell-admin's
+  `TestMissingSimData` still call (inventory §2.4)._
 
 _Decided 2026-12-02 (D-25):_ there is no RPC fallback to remove here; the desktop has none. What remains for
 Phase 6 is the desktop's RPC paths for features whose v2 group ships last, which are their only path until then.
