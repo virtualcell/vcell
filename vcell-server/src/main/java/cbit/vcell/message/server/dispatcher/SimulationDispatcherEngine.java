@@ -132,6 +132,8 @@ public class SimulationDispatcherEngine {
             }
         }
         ArrayList<StatusMessage> stoppedSimulations = new ArrayList<>();
+        // the first failure of a re-read (or of the stop retried after it); thrown once every job has been tried (#2442)
+        Exception firstRereadFailure = null;
         for (SimulationJobStatus simJobStatus : simJobStatusArray){
             SimulationStateMachine simStateMachine = getSimulationStateMachine(simKey, simJobStatus.getJobIndex());
             try {
@@ -140,19 +142,36 @@ public class SimulationDispatcherEngine {
                 // The STOPPED write was refused: the stored row changed since getActiveJobs read it. Retrying with
                 // that stale status would be refused again, and the exception would skip the remaining jobs.
                 // Re-read the job: if it finished (or a newer task replaced it) there is nothing to stop.
-                SimulationJobStatus fresh = simulationDatabase.getLatestSimulationJobStatus(simKey, simJobStatus.getJobIndex());
-                if (fresh == null || !fresh.getSchedulerStatus().isActive() || fresh.getTaskID() != simJobStatus.getTaskID()) {
-                    lg.warn("stop of simKey={}, jobIndex={}, taskID={} skipped: the job is no longer active ({})", simKey,
-                            simJobStatus.getJobIndex(), simJobStatus.getTaskID(), fresh == null ? "no row" : fresh.getSchedulerStatus());
-                    continue;
-                }
+                // A failure of the re-read or of the retry must not skip the remaining jobs either: it is logged, the
+                // loop goes on, and the first such failure is thrown after it, so the caller knows the stop is
+                // incomplete (and SimulationDispatcher's kill falls back to every batch job of the simulation).
                 try {
-                    stoppedSimulations.add(simStateMachine.onStopRequest(user, fresh, simulationDatabase, session));
-                } catch (UpdateSynchronizationException e2) {
-                    lg.warn("stop of simKey={}, jobIndex={}, taskID={} not applied: {}", simKey,
-                            simJobStatus.getJobIndex(), simJobStatus.getTaskID(), e2.getMessage());
+                    SimulationJobStatus fresh = simulationDatabase.getLatestSimulationJobStatus(simKey, simJobStatus.getJobIndex());
+                    if (fresh == null || !fresh.getSchedulerStatus().isActive() || fresh.getTaskID() != simJobStatus.getTaskID()) {
+                        lg.warn("stop of simKey={}, jobIndex={}, taskID={} skipped: the job is no longer active ({})", simKey,
+                                simJobStatus.getJobIndex(), simJobStatus.getTaskID(), fresh == null ? "no row" : fresh.getSchedulerStatus());
+                        continue;
+                    }
+                    try {
+                        stoppedSimulations.add(simStateMachine.onStopRequest(user, fresh, simulationDatabase, session));
+                    } catch (UpdateSynchronizationException e2) {
+                        lg.warn("stop of simKey={}, jobIndex={}, taskID={} not applied: {}", simKey,
+                                simJobStatus.getJobIndex(), simJobStatus.getTaskID(), e2.getMessage());
+                    }
+                } catch (SQLException | DataAccessException rereadFailure) {
+                    lg.error("stop of simKey=" + simKey + ", jobIndex=" + simJobStatus.getJobIndex() + ", taskID=" + simJobStatus.getTaskID()
+                            + " failed after its STOPPED write was refused; going on with the remaining jobs", rereadFailure);
+                    if (firstRereadFailure == null) {
+                        firstRereadFailure = rereadFailure;
+                    }
                 }
             }
+        }
+        if (firstRereadFailure instanceof SQLException sqlException) {
+            throw sqlException;
+        }
+        if (firstRereadFailure instanceof DataAccessException dataAccessException) {
+            throw dataAccessException;
         }
         return stoppedSimulations;
     }
