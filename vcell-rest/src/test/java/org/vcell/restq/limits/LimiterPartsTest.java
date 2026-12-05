@@ -122,8 +122,8 @@ public class LimiterPartsTest {
     }
 
     @Test
-    public void theCodeDefaultPerAddressConcurrencyIsSixteen() throws Exception {
-        // amended 2026-12-04 from 4: one desktop opening a mesh has 4 in flight, and a classroom shares one address
+    public void theCodeDefaultPerAddressConcurrencyIsSixtyFour() throws Exception {
+        // amended 2026-12-05 (4, then 16) after the D-20 trial: 20 desktops opening together from one address hold ~60 in flight
         // the constructor CDI uses (its parameters carry the settings' code defaults)
         java.lang.reflect.Constructor<?> c = java.util.Arrays.stream(AnonymousLimitSettings.class.getConstructors())
                 .filter(k -> k.isAnnotationPresent(jakarta.inject.Inject.class)).findFirst().orElseThrow();
@@ -133,7 +133,7 @@ public class LimiterPartsTest {
                     p.getAnnotation(org.eclipse.microprofile.config.inject.ConfigProperty.class);
             defaults.put(cp.name(), cp.defaultValue());
         }
-        assertEquals("16", defaults.get(AnonymousLimitSettings.CONCURRENT_PER_CLIENT));
+        assertEquals("64", defaults.get(AnonymousLimitSettings.CONCURRENT_PER_CLIENT));
         // and the capacity wait's (amended 2026-12-04)
         assertEquals("10s", defaults.get(AnonymousLimitSettings.CAPACITY_WAIT));
         assertEquals("50", defaults.get(AnonymousLimitSettings.CAPACITY_QUEUE_MAX));

@@ -14,6 +14,13 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Changed
+- vcell-rest, anonymous limiter: the code default of `vcell.api.anonymous.concurrent-per-client` (requests in progress per
+  address) goes from 16 to 64. The D-20 dev trial's 20 desktops opening results together from one address held about 60
+  requests in flight, and a cap of 16 refused 15 of the 20 opens (`429 concurrency`); at 64 none was refused. Crawlers
+  stay bounded by the token buckets and the per-pod cap. Sites that set the value are unchanged. Results in
+  `docs/api-v2-anonymous-limits-design.md` §4.1.3.
+
 ## [8.3.7.15] - 2026-12-04
 
 **Highlights.** Anonymous reads of results on secondary storage now wait briefly for a permit instead of being refused at

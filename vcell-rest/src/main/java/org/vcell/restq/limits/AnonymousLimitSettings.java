@@ -103,7 +103,7 @@ public class AnonymousLimitSettings {
             @ConfigProperty(name = BURST, defaultValue = "120") double burst,
             @ConfigProperty(name = RATE, defaultValue = "3") double rate,
             @ConfigProperty(name = HOURLY, defaultValue = "3000") double hourly,
-            @ConfigProperty(name = CONCURRENT_PER_CLIENT, defaultValue = "16") int concurrentPerClient,
+            @ConfigProperty(name = CONCURRENT_PER_CLIENT, defaultValue = "64") int concurrentPerClient,
             @ConfigProperty(name = CONCURRENT, defaultValue = "10") int concurrent,
             @ConfigProperty(name = TRACKED_CLIENTS, defaultValue = "50000") int trackedClients,
             @ConfigProperty(name = BYTES_PER_TOKEN, defaultValue = "8388608") long bytesPerToken,

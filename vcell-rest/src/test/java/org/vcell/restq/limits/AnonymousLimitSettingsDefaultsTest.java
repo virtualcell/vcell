@@ -35,7 +35,7 @@ public class AnonymousLimitSettingsDefaultsTest {
         assertEquals(120, settings.numbers().burst(), 0);
         assertEquals(3, settings.numbers().ratePerSecond(), 0);
         assertEquals(3000, settings.numbers().hourly(), 0);
-        assertEquals(16, settings.numbers().concurrentPerClient());
+        assertEquals(64, settings.numbers().concurrentPerClient());
         assertEquals(10, settings.numbers().concurrent());
         assertEquals(50_000, settings.numbers().trackedClients());
         assertEquals(8_388_608, settings.numbers().bytesPerToken());
