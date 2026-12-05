@@ -114,14 +114,6 @@ TestSuiteOPResults doTestSuiteOP(TestSuiteOP tsop) throws DataAccessException, R
 org.vcell.util.document.ReferenceQueryResult findReferences(ReferenceQuerySpec rqs) throws DataAccessException, ObjectNotFoundException, RemoteProxyException;
 
 
-/**
- * This method was created in VisualAge.
- * @return cbit.vcell.modeldb.VersionableFamily
- * @param vType cbit.sql.VersionableType
- * @param key cbit.sql.KeyValue
- */
-VersionableFamily getAllReferences(VersionableType vType, KeyValue key) throws RemoteProxyException, DataAccessException, ObjectNotFoundException;
-
 
 /**
  * This method was created in VisualAge.
@@ -232,14 +224,6 @@ public String getReactionStepAsModel(KeyValue rxID) throws DataAccessException, 
 
 public ReactionStepInfo[] getReactionStepInfos(KeyValue reactionStepKeys[]) throws DataAccessException, RemoteProxyException;
 
-
-/**
- * Insert the method's description here.
- * Creation date: (2/4/01 5:19:25 PM)
- * @return cbit.vcell.solver.SolverResultSetInfo
- * @param simKey cbit.sql.KeyValue
- */
-SimulationStatusPersistent[] getSimulationStatus(KeyValue simulationKeys[]) throws DataAccessException, RemoteProxyException;
 
 
 /**
@@ -442,16 +426,6 @@ BigString saveMathModel(BigString mathModelXML, String independentSims[]) throws
  */
 BigString saveMathModelAs(BigString mathModelXML, String newName, String independentSims[]) throws DataAccessException, RemoteProxyException;
 
-
-/**
- * This method was created in VisualAge.
- * @return Versionable
- * @param versionable Versionable
- * @param bVersion boolean
- * @exception org.vcell.util.DataAccessException The exception description.
- * @exception RemoteProxyException The exception description.
- */
-BigString saveSimulation(BigString simulationXML, boolean forceIndependent) throws DataAccessException, RemoteProxyException;
 
 
 /**

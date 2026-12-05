@@ -37,14 +37,6 @@ public org.vcell.util.document.VCDocumentInfo curate(CurateSpec curateSpec) thro
 }
 
 
-	public void deleteGeometry(org.vcell.util.document.KeyValue geometryKey) throws DataAccessException, ObjectNotFoundException {
-	rpc("deleteGeometry",new Object[]{userLoginInfo.getUser(), geometryKey});
-}
-
-public void deleteResultSetExport(org.vcell.util.document.KeyValue eleKey) throws DataAccessException {
-	rpc("deleteResultSetExport",new Object[]{userLoginInfo.getUser(), eleKey});
-}
-
 public cbit.vcell.numericstest.TestSuiteOPResults doTestSuiteOP(cbit.vcell.numericstest.TestSuiteOP tsop) throws DataAccessException {
 
 	return (cbit.vcell.numericstest.TestSuiteOPResults ) rpc("doTestSuiteOP",new Object[] {userLoginInfo.getUser(),tsop});
@@ -52,10 +44,6 @@ public cbit.vcell.numericstest.TestSuiteOPResults doTestSuiteOP(cbit.vcell.numer
 
 public org.vcell.util.document.ReferenceQueryResult findReferences(org.vcell.util.document.ReferenceQuerySpec rqs) throws DataAccessException, ObjectNotFoundException {
 	return (org.vcell.util.document.ReferenceQueryResult)rpc("findReferences",new Object[]{userLoginInfo.getUser(),rqs});
-}
-
-public org.vcell.util.document.VersionableFamily getAllReferences(org.vcell.util.document.VersionableType vType, org.vcell.util.document.KeyValue key) throws DataAccessException, ObjectNotFoundException {
-	return (VersionableFamily)rpc("getAllReferences",new Object[]{userLoginInfo.getUser(), vType,key});
 }
 
 public cbit.vcell.model.DBSpecies getBoundSpecies(cbit.vcell.model.DBFormalSpecies dbfs) throws DataAccessException {
@@ -80,10 +68,6 @@ public String getReactionStepAsModel(org.vcell.util.document.KeyValue rxID) thro
 
 public cbit.vcell.model.ReactionStepInfo[] getReactionStepInfos(org.vcell.util.document.KeyValue[] reactionStepKeys) throws DataAccessException {
 	return (cbit.vcell.model.ReactionStepInfo[])rpc("getReactionStepInfos",new Object[]{userLoginInfo.getUser(), reactionStepKeys});
-}
-
-public SimulationStatusPersistent[] getSimulationStatus(org.vcell.util.document.KeyValue simulationKeys[]) throws DataAccessException, ObjectNotFoundException {
-	return (SimulationStatusPersistent[])rpc("getSimulationStatus",new Object[]{simulationKeys});
 }
 
 public SimulationStatusPersistent getSimulationStatus(org.vcell.util.document.KeyValue simulationKey) throws DataAccessException, ObjectNotFoundException {
@@ -150,10 +134,6 @@ private Object rpc(String methodName, Object[] args) throws ObjectNotFoundExcept
 			throw new RuntimeException(e.getMessage(),e);
 		}
 	}
-}
-
-public org.vcell.util.BigString saveSimulation(org.vcell.util.BigString simulationXML, boolean bForceIndependent) throws DataAccessException {
-	return (BigString)rpc("saveSimulation",new Object[]{userLoginInfo.getUser(), simulationXML, new Boolean(bForceIndependent)});
 }
 
 }

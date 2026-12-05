@@ -141,13 +141,6 @@ public ReferenceQueryResult findReferences(ReferenceQuerySpec rqs) throws DataAc
 }
 
 
-/**
- * getVersionable method comment.
- */
-public VersionableFamily getAllReferences(VersionableType vType, KeyValue key) throws DataAccessException, ObjectNotFoundException {
-	return dbServerImpl.getAllReferences(user, vType, key);
-}
-
 
 /**
  * This method was created in VisualAge.
@@ -329,16 +322,6 @@ public ReactionStepInfo[] getReactionStepInfos(KeyValue reactionStepKeys[]) thro
 	return dbServerImpl.getReactionStepInfos(user, reactionStepKeys);
 }
 
-
-/**
- * Insert the method's description here.
- * Creation date: (9/1/2004 11:17:37 AM)
- * @return cbit.vcell.solver.SolverResultSetInfo
- * @param simKey cbit.sql.KeyValue
- */
-public SimulationStatusPersistent[] getSimulationStatus(KeyValue simulationKeys[]) throws DataAccessException {
-	return dbServerImpl.getSimulationStatus(simulationKeys);
-}
 
 
 /**
@@ -549,13 +532,6 @@ public BigString saveMathModelAs(BigString mathModelXML, String newName, String 
 	return dbServerImpl.saveMathModelAs(user, mathModelXML, newName, independentSims);
 }
 
-
-/**
- * publish method comment.
- */
-public BigString saveSimulation(BigString simulationXML, boolean bForceIndependent) throws DataAccessException {
-	return dbServerImpl.saveSimulation(user, simulationXML, bForceIndependent);
-}
 
 
 /**
