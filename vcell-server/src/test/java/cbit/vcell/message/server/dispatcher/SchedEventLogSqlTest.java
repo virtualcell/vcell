@@ -321,10 +321,10 @@ public class SchedEventLogSqlTest {
 							"dispatched false null null",
 							"running false null null",          // starting
 							"running false SLURM:4242 null",    // the batch job id first named
-							"running false SLURM:4242 0.24",    // progress at 32 s
-							"running false SLURM:4242 0.48",    // 62 s
-							"running false SLURM:4242 0.72",    // 92 s
-							"running false SLURM:4242 0.96",    // 122 s
+							"running false SLURM:4242 0.04",    // the first progress after "running" is never coalesced (#2451)
+							"running false SLURM:4242 0.28",    // then at most once per 30 s: 30 s later
+							"running false SLURM:4242 0.52",    // 60 s
+							"running false SLURM:4242 0.76",    // 90 s
 							"running true SLURM:4242 0.97",     // first data, 1 s later
 							"completed true SLURM:4242 null"),  // 1 s later
 					summary, syntax + ": one event per transition, progress at most once per 30 s");
@@ -503,7 +503,10 @@ public class SchedEventLogSqlTest {
 			SimulationStateMachine sm = runningJob(db, session, simKey);
 			clock.addAndGet(5_000);
 			sm.onWorkerEvent(worker(WorkerEvent.JOB_PROGRESS, simKey, 0.1, 1.0, SimulationMessage.workerProgress(0.1)), db, session);
-			assertEquals(3, events(simKey).size(), syntax + ": coalesced, 5 s after the running event");
+			assertEquals(4, events(simKey).size(), syntax + ": the first progress after the running event is never coalesced (#2451)");
+			clock.addAndGet(5_000);
+			sm.onWorkerEvent(worker(WorkerEvent.JOB_PROGRESS, simKey, 0.15, 1.5, SimulationMessage.workerProgress(0.15)), db, session);
+			assertEquals(4, events(simKey).size(), syntax + ": coalesced, 5 s after the last progress event");
 
 			// sched restarts: a new database layer and a new state machine; 5 s later, the next progress
 			SchedDB restarted = schedDB(true);
@@ -511,8 +514,8 @@ public class SchedEventLogSqlTest {
 			clock.addAndGet(5_000);
 			sm2.onWorkerEvent(worker(WorkerEvent.JOB_PROGRESS, simKey, 0.2, 2.0, SimulationMessage.workerProgress(0.2)), restarted, session);
 			List<StoredEvent> events = events(simKey);
-			assertEquals(4, events.size(), syntax + ": the restarted process has no entry, so the progress gets an event");
-			assertEquals(0.2, events.get(3).job.progress(), syntax.toString());
+			assertEquals(5, events.size(), syntax + ": the restarted process has no entry, so the progress gets an event");
+			assertEquals(0.2, events.get(4).job.progress(), syntax.toString());
 		}
 
 		private void aLongMessageIsCutInTheEventNotInTheRow() throws Exception {
