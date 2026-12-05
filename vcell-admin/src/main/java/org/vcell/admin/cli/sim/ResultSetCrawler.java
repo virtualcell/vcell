@@ -54,9 +54,19 @@ public class ResultSetCrawler {
 		this.dbServerImpl = dbServerImpl;
 	}
 	
+	/**
+	 * Scans user directories and reports files whose key is not one of the owner's rows.
+	 * <p>
+	 * Scan only. {@code bScanOnly=false} (the old {@code --remove}) is refused: this crawler's greedy name parse
+	 * deletes live old-style data, and it has no sanity gate (docs/ops/result-set-crawler-safety-audit.md). Use
+	 * {@link org.vcell.admin.cli.sim.reclaim.ResultSetReclaim} (vcell-su result-set-reclaim) to reclaim space.
+	 */
 	public void run(File outputDir, boolean bScanOnly, String singleUsername, String startingUsername
 //			, String ampliCredName, String ampliCredPassword
 			) throws SQLException, RemoteException, DataAccessException {
+		if (!bScanOnly) {
+			throw new UnsupportedOperationException(ResultSetCrawlerCommand.REMOVE_REFUSED);
+		}
 
 		File primaryDataRootDir = new File(PropertyLoader.getRequiredProperty(PropertyLoader.primarySimDataDirInternalProperty));
 		File secondaryDataRootDir = new File(PropertyLoader.getRequiredProperty(PropertyLoader.secondarySimDataDirInternalProperty));
@@ -159,6 +169,9 @@ private static List<File> getDirectoriesToScan(HashMap<String,User> usersToScan,
  * Creation date: (2/2/01 3:40:29 PM)
  */
 private static void scanUserDirectory(File userDir, ExternalDataIdentifier[] extDataIDArr, SimulationInfo[] simulationInfos, File outputDir, final boolean bScanOnly) throws Exception {
+	if (!bScanOnly) {
+		throw new UnsupportedOperationException(ResultSetCrawlerCommand.REMOVE_REFUSED);
+	}
 	File outputFile = null;
 	java.io.PrintWriter writer = null;
 	try {
