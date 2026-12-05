@@ -10,6 +10,8 @@
 
 package cbit.vcell.client.desktop.biomodel;
 
+import org.vcell.util.gui.TrashIcon;
+import org.vcell.util.gui.SearchableToolBarArea;
 import org.vcell.documentation.HelpContext;
 import org.vcell.documentation.HelpIds;
 import cbit.vcell.client.laf.VCellColors;
@@ -52,7 +54,9 @@ import javax.swing.JList;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
+import javax.swing.BorderFactory;
 import javax.swing.JTabbedPane;
+import javax.swing.JToolBar;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
@@ -243,7 +247,9 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 //		}
 //	};
 
-	private JPanel buttonPanel;
+	private SearchableToolBarArea tableToolBarArea; // over whichever table shows: its New buttons, Delete, Pathway Links, search
+	private JButton diagramDeleteButton = null; // in the diagram's tool bar: Delete, as the row below the tables has it
+	private JButton diagramPathwayButton = null; // and Pathway Links
 	private PhysiologyRelationshipPanel relationshipPanel;
 	
 	private class InternalEventHandler implements ActionListener, PropertyChangeListener, ListSelectionListener, ChangeListener, MouseListener, DocumentListener, KeyListener {
@@ -519,6 +525,7 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 			}
 		}
 		
+		this.moveTableToolBar();
 		deleteButton.setEnabled(false);
 		pathwayButton.setEnabled(false);
 		duplicateButton.setEnabled(false);
@@ -619,6 +626,89 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 		}
 		return showPathwayMenuItem;
 	}
+	// Delete and Pathway Links in the diagram's tool bar, enabled as the row's are, and Pathway Links in its right-click menu
+	private void addDiagramTools() {
+		this.diagramDeleteButton = new JButton(new TrashIcon());
+		this.diagramDeleteButton.setName("DiagramDeleteButton");
+		this.diagramDeleteButton.setToolTipText("Delete the selected items");
+		this.diagramDeleteButton.getAccessibleContext().setAccessibleName("Delete");
+		ReactionCartoonEditorPanel.setToolBarButtonSizes(this.diagramDeleteButton);
+		this.diagramDeleteButton.addActionListener(e -> this.deleteButtonPressed());
+		this.diagramPathwayButton = new JButton("\u25BE", VCellIcons.linkIcon);
+		this.diagramPathwayButton.setName("DiagramPathwayLinksButton");
+		this.diagramPathwayButton.setToolTipText("Pathway Links of the selected item");
+		this.diagramPathwayButton.getAccessibleContext().setAccessibleName("Pathway Links");
+		this.diagramPathwayButton.setHorizontalTextPosition(SwingConstants.RIGHT);
+		this.diagramPathwayButton.setIconTextGap(1);
+		this.diagramPathwayButton.addActionListener(e -> this.getPathwayPopupMenu().show(this.diagramPathwayButton, 0, this.diagramPathwayButton.getHeight()));
+		BioModelEditorModelPanel.mirrorEnabled(this.deleteButton, this.diagramDeleteButton);
+		BioModelEditorModelPanel.mirrorEnabled(this.pathwayButton, this.diagramPathwayButton);
+		this.reactionCartoonEditorPanel.setHostTools(java.util.List.of(this.diagramDeleteButton, this.diagramPathwayButton));
+		this.reactionCartoonEditorPanel.setHostMenuItems(() -> java.util.List.of(this.createPathwayLinksMenu()));
+	}
+
+	// The tables' tool bar: the New buttons (each table shows those that apply), and at the right Delete, Pathway Links
+	// and the search, which shows the rows that match in the search's place; Cmd-F / Ctrl-F opens it
+	private void createTableToolBar() {
+		JToolBar tools = new JToolBar();
+		tools.setName("ModelTableToolBar");
+		tools.setFloatable(false);
+		tools.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 2));
+		for (JButton button : java.util.List.of(newButton, newButton2, newMemButton, duplicateButton)) {
+			button.setFocusable(true);
+			tools.add(button);
+		}
+		this.tableToolBarArea = new SearchableToolBarArea("Model", tools, "the table", "shows only the rows that match", () -> {
+			this.computeCurrentSelectedTable();
+			if (null != this.currentSelectedTable) this.currentSelectedTable.requestFocusInWindow();
+		});
+		this.tableToolBarArea.addTrailingTool(deleteButton, 0);
+		this.tableToolBarArea.addTrailingTool(pathwayButton, 1);
+		this.tableToolBarArea.bindSearchKey(this, "searchTable");
+		textFieldSearch = this.tableToolBarArea.getSearchField();
+	}
+
+	// a table, in a tab of its own, with room above it for the tables' tool bar
+	private static JComponent underToolBar(EditorScrollTable table) {
+		JPanel tab = new JPanel(new BorderLayout());
+		tab.setName(table.getName() + "Tab");
+		JComponent scrollPane = table.getEnclosingScrollPane();
+		scrollPane.setBorder(BorderFactory.createEmptyBorder());
+		tab.add(scrollPane, BorderLayout.CENTER);
+		return tab;
+	}
+
+	// the tables' tool bar, over the table showing (the diagram has a tool bar of its own)
+	private void moveTableToolBar() {
+		int selectedIndex = tabbedPane.getSelectedIndex();
+		if (selectedIndex < 0 || selectedIndex == ModelPanelTabID.reaction_diagram.ordinal()) return;
+		if (!(tabbedPane.getComponentAt(selectedIndex) instanceof JPanel tab) || this.tableToolBarArea.getParent() == tab) return;
+		tab.add(this.tableToolBarArea, BorderLayout.NORTH);
+		tab.revalidate();
+		tab.repaint();
+	}
+
+	// a button enabled whenever another is
+	private static void mirrorEnabled(JButton from, JButton to) {
+		to.setEnabled(from.isEnabled());
+		from.addPropertyChangeListener("enabled", e -> to.setEnabled(from.isEnabled()));
+	}
+
+	// Pathway Links, for the diagram's right-click menu: its two items, doing what the tool bar's menu does
+	private javax.swing.JMenu createPathwayLinksMenu() {
+		javax.swing.JMenu menu = new javax.swing.JMenu("Pathway Links");
+		menu.setEnabled(this.pathwayButton.isEnabled());
+		this.getPathwayPopupMenu(); // makes its items
+		JMenuItem show = new JMenuItem(this.getShowPathwayMenuItem().getText());
+		show.setEnabled(this.getShowPathwayMenuItem().isEnabled());
+		show.addActionListener(e -> this.getShowPathwayMenuItem().doClick());
+		JMenuItem edit = new JMenuItem(this.editPathwayMenuItem.getText());
+		edit.addActionListener(e -> this.editPathwayMenuItem.doClick());
+		menu.add(show);
+		menu.add(edit);
+		return menu;
+	}
+
 	private JPopupMenu getPathwayPopupMenu() {
 		if (pathwayPopupMenu == null) {
 			pathwayPopupMenu = new JPopupMenu();
@@ -635,18 +725,21 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 		newButton.setName("ModelNewButton");
 		newButton2 = DownArrowIcon.keepPushButtonLook(new JButton("New Rule")); // gets the menu arrow when there's more than one structure
 		newButton2.setName("ModelNewRuleButton");
-		newMemButton = new JButton("New Membrane");
+		newMemButton = DownArrowIcon.keepPushButtonLook(new JButton("New Membrane")); // as the New buttons beside it, in the tool bar
 		newMemButton.setName("ModelNewMembraneButton");
-		deleteButton = new JButton("Delete");
+		deleteButton = new JButton(new TrashIcon());
 		deleteButton.setName("ModelDeleteButton");
+		deleteButton.setToolTipText("Delete the selected items");
+		deleteButton.getAccessibleContext().setAccessibleName("Delete");
+		SearchableToolBarArea.setButtonSize(deleteButton);
 		duplicateButton = DownArrowIcon.keepPushButtonLook(new JButton("Duplicate")); // gets the menu arrow when there's more than one structure
 		duplicateButton.setName("ModelDuplicateButton");
-		pathwayButton = DownArrowIcon.keepPushButtonLook(new JButton("Pathway Links", new DownArrowIcon()));
+		pathwayButton = new JButton("\u25BE", VCellIcons.linkIcon);
 		pathwayButton.setName("ModelPathwayLinksButton");
-		pathwayButton.setHorizontalTextPosition(SwingConstants.LEFT);
-		textFieldSearch = new JTextField();
-		textFieldSearch.setName("ModelSearchTextField");
-		textFieldSearch.putClientProperty("JTextField.variant", "search");
+		pathwayButton.setToolTipText("Pathway Links of the selected item");
+		pathwayButton.getAccessibleContext().setAccessibleName("Pathway Links");
+		pathwayButton.setHorizontalTextPosition(SwingConstants.RIGHT);
+		pathwayButton.setIconTextGap(1);
 		
 		structuresTable = new EditorScrollTable();
 		reactionsTable = new EditorScrollTable();
@@ -680,20 +773,18 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 //		cartoonEditorPanel  = new CartoonEditorPanelFixed();
 //		cartoonEditorPanel.getStructureCartoon().addPropertyChangeListener(eventHandler);
 		
-		/* button panel: a row that wraps rather than insisting on its width, which would squeeze the navigation column */
-		buttonPanel = org.vcell.util.gui.ButtonRowLayout.withSearch(
-				java.util.List.of(newButton, newButton2, newMemButton, duplicateButton, deleteButton, pathwayButton), textFieldSearch);
+		this.createTableToolBar();
 		
 		tabbedPane = new JTabbedPaneEnhanced();
 		tabbedPane.setName("ModelTabbedPane");
 		tabbedPane.setTabLayoutPolicy(JTabbedPane.SCROLL_TAB_LAYOUT);
 		modelPanelTabs[ModelPanelTabID.reaction_diagram.ordinal()] = new ModelPanelTab(ModelPanelTabID.reaction_diagram, reactionCartoonEditorPanel, VCellIcons.diagramIcon);
 //		modelPanelTabs[ModelPanelTabID.structure_diagram.ordinal()] = new ModelPanelTab(ModelPanelTabID.structure_diagram, cartoonEditorPanel, VCellIcons.structureIcon);
-		modelPanelTabs[ModelPanelTabID.reaction_table.ordinal()] = new ModelPanelTab(ModelPanelTabID.reaction_table, reactionsTable.getEnclosingScrollPane(), VCellIcons.tableIcon);
-		modelPanelTabs[ModelPanelTabID.structure_table.ordinal()] = new ModelPanelTab(ModelPanelTabID.structure_table, structuresTable.getEnclosingScrollPane(), VCellIcons.tableIcon);
-		modelPanelTabs[ModelPanelTabID.species_table.ordinal()] = new ModelPanelTab(ModelPanelTabID.species_table, speciesTable.getEnclosingScrollPane(), VCellIcons.tableIcon);
-		modelPanelTabs[ModelPanelTabID.species_definitions_table.ordinal()] = new ModelPanelTab(ModelPanelTabID.species_definitions_table, molecularTypeTable.getEnclosingScrollPane(), VCellIcons.tableIcon);
-		modelPanelTabs[ModelPanelTabID.observables_table.ordinal()] = new ModelPanelTab(ModelPanelTabID.observables_table, observablesTable.getEnclosingScrollPane(), VCellIcons.tableIcon);
+		modelPanelTabs[ModelPanelTabID.reaction_table.ordinal()] = new ModelPanelTab(ModelPanelTabID.reaction_table, BioModelEditorModelPanel.underToolBar(reactionsTable), VCellIcons.tableIcon);
+		modelPanelTabs[ModelPanelTabID.structure_table.ordinal()] = new ModelPanelTab(ModelPanelTabID.structure_table, BioModelEditorModelPanel.underToolBar(structuresTable), VCellIcons.tableIcon);
+		modelPanelTabs[ModelPanelTabID.species_table.ordinal()] = new ModelPanelTab(ModelPanelTabID.species_table, BioModelEditorModelPanel.underToolBar(speciesTable), VCellIcons.tableIcon);
+		modelPanelTabs[ModelPanelTabID.species_definitions_table.ordinal()] = new ModelPanelTab(ModelPanelTabID.species_definitions_table, BioModelEditorModelPanel.underToolBar(molecularTypeTable), VCellIcons.tableIcon);
+		modelPanelTabs[ModelPanelTabID.observables_table.ordinal()] = new ModelPanelTab(ModelPanelTabID.observables_table, BioModelEditorModelPanel.underToolBar(observablesTable), VCellIcons.tableIcon);
 		tabbedPane.addChangeListener(eventHandler);
 		tabbedPane.addMouseListener(eventHandler);
 		
@@ -705,7 +796,7 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 		
 		setLayout(new BorderLayout());
 		add(tabbedPane, BorderLayout.CENTER);
-		add(buttonPanel, BorderLayout.SOUTH);
+		this.moveTableToolBar();
 						
 		newButton.addActionListener(eventHandler);
 		newButton2.addActionListener(eventHandler);
@@ -716,7 +807,7 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 		deleteButton.setEnabled(false);
 		pathwayButton.addActionListener(eventHandler);
 		pathwayButton.setEnabled(false);
-		textFieldSearch.addActionListener(eventHandler);
+		this.addDiagramTools();
 		textFieldSearch.getDocument().addDocumentListener(eventHandler);
 		structuresTable.getSelectionModel().addListSelectionListener(eventHandler);
 		reactionsTable.getSelectionModel().addListSelectionListener(eventHandler);
@@ -1118,7 +1209,7 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 			public void paintComponent(Graphics g) {
 				super.paintComponent(g);
 				if(stls != null) {
-					stls.paintSelf(g);
+					stls.paintCentered(g, this);
 				}
 			}
 		};
@@ -1153,7 +1244,7 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 			public void paintComponent(Graphics g) {
 				super.paintComponent(g);
 				if(spss != null) {
-					spss.paintSelf(g);
+					spss.paintCentered(g, this);
 				}
 			}
 		};
@@ -1264,7 +1355,7 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 					if(spss == null) {
 						continue;
 					}
-					spss.paintSelf(g);
+					spss.paintCentered(g, this);
 				}
 			}
 		};
@@ -1310,7 +1401,7 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 					if(spss == null) {
 						continue;
 					}
-					spss.paintSelf(g);
+					spss.paintCentered(g, this);
 				}
 			}
 		};
@@ -1403,60 +1494,9 @@ public class BioModelEditorModelPanel extends DocumentEditorSubPanel implements 
 	}
 	
 	Object newObject;
-	// where a New's own choices (which compartment, say) drop down: under the button, or where a "+" asked from
-	private java.awt.Component newMenuInvoker = null;
-	private java.awt.Point newMenuAt = null;
-
+	// a New's own choices (which compartment, say), under its button
 	private void showChoiceMenu(JPopupMenu menu, JButton button) {
-		if (newMenuInvoker != null && newMenuAt != null) {
-			menu.show(newMenuInvoker, newMenuAt.x, newMenuAt.y);
-		} else {
-			menu.show(button, 0, button.getHeight());
-		}
-	}
-
-	/**
-	 * The current tab's New, asked for from elsewhere (the navigation tree's "+" on its row): run at once when there's
-	 * one (a new species, say), offered as a choice when there are several (a compartment or a membrane). Any choice of
-	 * its own (which compartment) drops down at the same place.
-	 */
-	public void showNewMenu(java.awt.Component invoker, int x, int y) {
-		List<JButton> choices = new ArrayList<>();
-		for (JButton button : new JButton[] { newButton, newMemButton, newButton2 }) {
-			if (button.isVisible() && button.isEnabled()) choices.add(button);
-		}
-		if (choices.isEmpty()) { // e.g. species, before there's a compartment to put them in
-			JPopupMenu none = new JPopupMenu();
-			JMenuItem item = new JMenuItem("Add a compartment first, in Structures");
-			item.setEnabled(false);
-			none.add(item);
-			none.show(invoker, x, y);
-			return;
-		}
-		if (choices.size() == 1) {
-			runNew(choices.get(0), invoker, x, y);
-			return;
-		}
-		JPopupMenu menu = new JPopupMenu();
-		menu.setName("NewChoiceMenu");
-		for (JButton button : choices) {
-			JMenuItem item = new JMenuItem(button.getText());
-			item.setName("NewChoice_" + button.getText().replaceAll("[^A-Za-z]", ""));
-			item.addActionListener(e -> runNew(button, invoker, x, y));
-			menu.add(item);
-		}
-		menu.show(invoker, x, y);
-	}
-
-	private void runNew(JButton button, java.awt.Component invoker, int x, int y) {
-		newMenuInvoker = invoker;
-		newMenuAt = new java.awt.Point(x, y);
-		try {
-			button.doClick(0); // as the button would: its own choices drop down where asked
-		} finally {
-			newMenuInvoker = null;
-			newMenuAt = null;
-		}
+		menu.show(button, 0, button.getHeight());
 	}
 
 	private void newButtonPressed() throws ModelException, PropertyVetoException {

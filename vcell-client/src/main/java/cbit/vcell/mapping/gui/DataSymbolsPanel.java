@@ -11,6 +11,7 @@
 package cbit.vcell.mapping.gui;
 
 import cbit.image.VCImageUncompressed;
+import org.vcell.util.gui.VCFileChooser;
 import cbit.util.xml.XmlUtil;
 import cbit.vcell.VirtualMicroscopy.ImageDataset;
 import cbit.vcell.VirtualMicroscopy.ROI;
@@ -134,7 +135,7 @@ private AsynchClientTask ChooseVFrapFile() {
 		public void run(Hashtable<String, Object> hashTable) throws Exception {
 			if (fc == null) {
 				//Create a file chooser
-				fc = new JFileChooser();
+				fc = new VCFileChooser();
 				vFrapFieldDataFilter filter = new vFrapFieldDataFilter();
 				fc.setFileFilter(filter);
 			}

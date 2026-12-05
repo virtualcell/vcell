@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- VCell logo, the tiled cube, with "VCell" as editable text: it needs the Source Sans 3 font (free, SIL Open Font
-     License) to show as designed. vcellLogo.svg is the same with the text turned into shapes, needing no font. -->
+<!-- An experimental VCell logo, the tiled cube, not in use, with "VCell" as editable text: it needs the Source Sans 3
+     font (free, SIL Open Font License) to show as designed. vcellLogo-experimental.svg is the same with the text turned
+     into shapes, needing no font. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
   <title>VCell logo</title>
   <defs>

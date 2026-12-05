@@ -195,8 +195,33 @@ public class MolecularTypeSmallShape extends IssueManagerContainer implements Ab
 		return shapeManager.isEditable() ? defaultCandidate : LargeShapeCanvas.uneditableShape;
 	}
 
+	/** Paints the molecule at the text's scale (see {@link SmallShapeScale}). */
 	public void paintSelf(Graphics g) {
-		paintSpecies(g);
+		Graphics2D scaled = SmallShapeScale.scaled(g);
+		try {
+			this.paintSpecies(scaled);
+		} finally {
+			scaled.dispose();
+		}
+	}
+
+	/** As {@link #paintSelf(Graphics)}, in the middle of the cell's height: for a table, list or tree row. */
+	public void paintCentered(Graphics g, Component cell) {
+		if (null == cell) {
+			this.paintSelf(g);
+			return;
+		}
+		Graphics2D centered = SmallShapeScale.centered(g, this.yPos, this.height, cell.getHeight());
+		try {
+			this.paintSpecies(centered);
+		} finally {
+			centered.dispose();
+		}
+	}
+
+	/** Paints the molecule in its design coordinates, for a species pattern that has scaled the graphics already. */
+	void paintUnscaled(Graphics g) {
+		this.paintSpecies(g);
 	}
 	// --------------------------------------------------------------------------------------
 	// paintComponent is being overridden in the renderer
@@ -310,10 +335,10 @@ public class MolecularTypeSmallShape extends IssueManagerContainer implements Ab
 	}
 	@Override
 	public int getIconWidth() {
-		return width;
+		return SmallShapeScale.scaled(this.width);
 	}
 	@Override
 	public int getIconHeight() {
-		return height;
+		return SmallShapeScale.scaled(this.height);
 	}
 }

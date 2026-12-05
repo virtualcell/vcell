@@ -443,7 +443,7 @@ public class MolecularStructuresPanel extends DocumentEditorSubPanel implements 
 			public void paintComponent(Graphics g) {
 				super.paintComponent(g);
 				if(spss != null) {
-					spss.paintSelf(g);
+					spss.paintCentered(g, this);
 				}
 			}
 		};

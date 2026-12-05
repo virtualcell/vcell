@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import cbit.vcell.graph.SmallShapeScale;
 
 /**
  * VCell's text sizes and family. The size is set in points, as the size of ordinary text (labels, fields, tables,
@@ -360,6 +361,7 @@ public final class VCellFonts {
 		if (VCellFonts.followingThemes) return;
 		VCellFonts.followingThemes = true;
 		LayoutScaler.install();
+		SmallShapeScale.setScale(() -> LayoutScaler.scale()); // rule-based depictions grow with the text
 		UIManager.addPropertyChangeListener(event -> {
 			if ("lookAndFeel".equals(event.getPropertyName())) VCellFonts.themeChanged();
 		});

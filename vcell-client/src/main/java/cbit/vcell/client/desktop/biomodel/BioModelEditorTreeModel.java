@@ -53,6 +53,8 @@ public class BioModelEditorTreeModel extends DocumentEditorTreeModel implements 
 		};
 	private BioModelNode modelNode = new BioModelNode(bioModelChildFolderNodes[0], true);
 	private BioModelNode applicationsNode = new BioModelNode(bioModelChildFolderNodes[1], true);	
+	// after the applications, always last: the form that adds one
+	private final BioModelNode newApplicationNode = new BioModelNode(new DocumentEditorTreeFolderNode(DocumentEditorTreeFolderClass.NEW_APPLICATION_NODE, true), false);
 	private BioModelNode bioModelParametersNode = new BioModelNode(bioModelChildFolderNodes[2], false); // one panel: no children, so no chevron
 //	private BioModelNode dataNode = new BioModelNode(bioModelChildFolderNodes[4], false);
 	// the model's own node is the root; under it, Mathematics & Units (model-wide: its parameters span the Physiology and
@@ -162,8 +164,8 @@ public class BioModelEditorTreeModel extends DocumentEditorTreeModel implements 
 	}
 
 	public void selectSimulationNode() {
-		if (applicationsNode.getChildCount() > 0) {
-			selectedBioModelNode = (BioModelNode) applicationsNode.getChildAt(0).getChildAt(3);
+		if (!childApplicationsNodeList.isEmpty()) {
+			selectedBioModelNode = (BioModelNode) childApplicationsNodeList.get(0).getChildAt(3);
 			ownerTree.setSelectionPath(new TreePath(selectedBioModelNode.getPath()));
 		}
 	}
@@ -201,9 +203,7 @@ public class BioModelEditorTreeModel extends DocumentEditorTreeModel implements 
 	}
 	
 	private void populateApplicationsNode(boolean bFromRoot) {
-		if (bioModel.getNumSimulationContexts() == 0 && childApplicationsNodeList.size() == 0) {
-			return;
-		}
+		boolean newApplicationSelected = selectedBioModelNode == newApplicationNode;
 		boolean bSelected = false;
 		boolean bFoundSelected = false;
 		Map<String, Boolean> selectedInSimulationContextMap = new HashMap<String, Boolean>();
@@ -282,10 +282,13 @@ public class BioModelEditorTreeModel extends DocumentEditorTreeModel implements 
 				}
 			}
 		}
+		applicationsNode.add(newApplicationNode);
 		nodeStructureChanged(applicationsNode);
 		ownerTree.expandPath(new TreePath(applicationsNode.getPath()));
 		if (bSelected) {
-			if (!bFoundSelected) {
+			if (newApplicationSelected) {
+				selectedBioModelNode = newApplicationNode;
+			} else if (!bFoundSelected) {
 				selectedBioModelNode = applicationsNode;
 			}
 			if (!bFromRoot) {
