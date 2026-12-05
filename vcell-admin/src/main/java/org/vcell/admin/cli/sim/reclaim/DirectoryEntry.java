@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -22,6 +23,9 @@ import java.util.stream.Stream;
  * @param entries  number of filesystem objects in the unit (1 for a file or link)
  */
 public record DirectoryEntry(String name, Type type, long bytes, long mtimeMs, long entries, String linkTarget) {
+
+    /** The mtime given to a directory unit that changed while it was being measured. */
+    public static final long CHANGING_MTIME_MS = Long.MAX_VALUE;
 
     public enum Type {
         FILE, DIRECTORY, SYMLINK, OTHER;
@@ -76,6 +80,12 @@ public record DirectoryEntry(String name, Type type, long bytes, long mtimeMs, l
 
             @Override
             public FileVisitResult visitFileFailed(Path file, IOException exc) throws IOException {
+                if (exc instanceof NoSuchFileException && !file.equals(root)) {
+                    // something inside the unit vanished while it was walked: the unit is changing right now,
+                    // so it is dated "newest possible" and the age guard keeps it
+                    totals[1] = CHANGING_MTIME_MS;
+                    return FileVisitResult.CONTINUE;
+                }
                 throw exc;
             }
         });
@@ -89,7 +99,12 @@ public record DirectoryEntry(String name, Type type, long bytes, long mtimeMs, l
     public static List<DirectoryEntry> listTop(Path root) throws IOException {
         List<DirectoryEntry> entries = new ArrayList<>();
         for (Path child : sortedChildren(root)) {
-            BasicFileAttributes attrs = Files.readAttributes(child, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            BasicFileAttributes attrs;
+            try {
+                attrs = Files.readAttributes(child, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            } catch (NoSuchFileException e) {
+                continue;
+            }
             if (attrs.isDirectory()) {
                 entries.add(new DirectoryEntry(child.getFileName().toString(), Type.DIRECTORY, 0, attrs.lastModifiedTime().toMillis(), 1, null));
             } else {
@@ -113,7 +128,11 @@ public record DirectoryEntry(String name, Type type, long bytes, long mtimeMs, l
         List<Path> children = sortedChildren(dir);
         List<DirectoryEntry> entries = new ArrayList<>(children.size());
         for (Path child : children) {
-            entries.add(read(child));
+            try {
+                entries.add(read(child));
+            } catch (NoSuchFileException e) {
+                // vanished between the listing and its lstat (a libzip temp file, a run finishing): nothing to classify
+            }
         }
         return entries;
     }

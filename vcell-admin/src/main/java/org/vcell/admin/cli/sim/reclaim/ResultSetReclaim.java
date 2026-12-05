@@ -2,9 +2,11 @@ package org.vcell.admin.cli.sim.reclaim;
 
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
@@ -35,6 +37,7 @@ import java.util.TreeMap;
  *       same filesystem, after re-checking each one; writes a manifest.</li>
  *   <li>{@link #restore}: move a manifest's entries back.</li>
  *   <li>{@link #purge}: delete a manifest's quarantined entries after the waiting period.</li>
+ *   <li>{@link #verify}: reconcile a manifest with the holding directories (read-only).</li>
  * </ul>
  * Classification is {@link ResultSetClassifier}; only {@link EntryClass#ORPHAN_CANDIDATE} is ever acted on.
  */
@@ -54,7 +57,7 @@ public final class ResultSetReclaim {
     static final List<String> REPORT_COLUMNS = List.of(
             "root", "user", "name", "class", "reason", "key", "style", "type", "bytes", "mtime_ms", "mtime_utc", "entries");
     static final List<String> MANIFEST_COLUMNS = List.of(
-            "run_id", "root", "user", "name", "type", "bytes", "mtime_ms", "quarantined_at_ms", "quarantine_path");
+            "run_id", "state", "root", "user", "name", "type", "bytes", "mtime_ms", "quarantined_at_ms", "quarantine_path");
 
     private static final DateTimeFormatter UTC = DateTimeFormatter.ISO_INSTANT;
 
@@ -67,7 +70,7 @@ public final class ResultSetReclaim {
         public final Set<String> users = new LinkedHashSet<>();
         /** the operator's statement of the database expected; the run aborts unless it matches */
         public LiveKeySource.DatabaseIdentity expectedDatabase;
-        public long minSimulationRows = 500_000;
+        public long minSimulationRows = SIMULATION_ROWS_FLOOR;
         public boolean forceLowKeyCount = false;
         public final Set<String> allowEmptyKeyUsers = new LinkedHashSet<>();
         public double maxOrphanFraction = 0.5;
@@ -79,12 +82,58 @@ public final class ResultSetReclaim {
 
     /** Test-only switches; each safety rule can be disabled to prove that a test depends on it. */
     record Safety(boolean floorGate, boolean identityGate, boolean emptyUserGate, boolean fractionGate,
-                  boolean recheckAtAction, boolean purgeWaitingPeriod, boolean userScopeRequired) {
-        static final Safety ALL = new Safety(true, true, true, true, true, true, true);
+                  boolean recheckReviewedRow, boolean recheckLiveKey, boolean recheckFinalLstat,
+                  boolean purgeWaitingPeriod, boolean userScopeRequired, boolean snapshotSanity) {
+        static final Safety ALL = new Safety(true, true, true, true, true, true, true, true, true, true);
+
+        Safety withFloorGate(boolean b) {
+            return new Safety(b, identityGate, emptyUserGate, fractionGate, recheckReviewedRow, recheckLiveKey, recheckFinalLstat, purgeWaitingPeriod, userScopeRequired, snapshotSanity);
+        }
+
+        Safety withIdentityGate(boolean b) {
+            return new Safety(floorGate, b, emptyUserGate, fractionGate, recheckReviewedRow, recheckLiveKey, recheckFinalLstat, purgeWaitingPeriod, userScopeRequired, snapshotSanity);
+        }
+
+        Safety withEmptyUserGate(boolean b) {
+            return new Safety(floorGate, identityGate, b, fractionGate, recheckReviewedRow, recheckLiveKey, recheckFinalLstat, purgeWaitingPeriod, userScopeRequired, snapshotSanity);
+        }
+
+        Safety withFractionGate(boolean b) {
+            return new Safety(floorGate, identityGate, emptyUserGate, b, recheckReviewedRow, recheckLiveKey, recheckFinalLstat, purgeWaitingPeriod, userScopeRequired, snapshotSanity);
+        }
+
+        Safety withRecheckReviewedRow(boolean b) {
+            return new Safety(floorGate, identityGate, emptyUserGate, fractionGate, b, recheckLiveKey, recheckFinalLstat, purgeWaitingPeriod, userScopeRequired, snapshotSanity);
+        }
+
+        Safety withRecheckLiveKey(boolean b) {
+            return new Safety(floorGate, identityGate, emptyUserGate, fractionGate, recheckReviewedRow, b, recheckFinalLstat, purgeWaitingPeriod, userScopeRequired, snapshotSanity);
+        }
+
+        Safety withRecheckFinalLstat(boolean b) {
+            return new Safety(floorGate, identityGate, emptyUserGate, fractionGate, recheckReviewedRow, recheckLiveKey, b, purgeWaitingPeriod, userScopeRequired, snapshotSanity);
+        }
+
+        Safety withPurgeWaitingPeriod(boolean b) {
+            return new Safety(floorGate, identityGate, emptyUserGate, fractionGate, recheckReviewedRow, recheckLiveKey, recheckFinalLstat, b, userScopeRequired, snapshotSanity);
+        }
+
+        Safety withUserScopeRequired(boolean b) {
+            return new Safety(floorGate, identityGate, emptyUserGate, fractionGate, recheckReviewedRow, recheckLiveKey, recheckFinalLstat, purgeWaitingPeriod, b, snapshotSanity);
+        }
+
+        Safety withSnapshotSanity(boolean b) {
+            return new Safety(floorGate, identityGate, emptyUserGate, fractionGate, recheckReviewedRow, recheckLiveKey, recheckFinalLstat, purgeWaitingPeriod, userScopeRequired, b);
+        }
     }
 
+    /** The smallest age guard the tool accepts, in days. */
+    public static final int MIN_AGE_DAYS_FLOOR = 7;
+    /** The built-in vc_simulation floor; a smaller --min-simulation-rows needs --force-low-key-count. */
+    public static final long SIMULATION_ROWS_FLOOR = 500_000;
+
     /** A safety gate stopped the run. */
-    public static final class AbortException extends Exception {
+    public static class AbortException extends Exception {
         public AbortException(String message) {
             super(message);
         }
@@ -94,6 +143,11 @@ public final class ResultSetReclaim {
         void sleep(long ms) throws InterruptedException;
     }
 
+    /** The quarantine rename; a test seam for failures such as a lost NFS reply. */
+    interface Mover {
+        void move(Path source, Path target) throws IOException;
+    }
+
     private final LiveKeySource source;
     private final Settings settings;
     private final PrintStream out;
@@ -101,11 +155,19 @@ public final class ResultSetReclaim {
     Safety safety = Safety.ALL;
     ResultSetClassifier.Rules rules = ResultSetClassifier.Rules.ALL;
     Sleeper sleeper = Thread::sleep;
+    Mover mover = ResultSetReclaim::moveNoClobber;
 
     public ResultSetReclaim(LiveKeySource source, Settings settings, PrintStream out) {
         this.source = source;
         this.settings = settings;
         this.out = out;
+        // one spelling of every root, everywhere: reports, manifests, and the restore/purge path checks compare them
+        Map<String, Path> normalized = new LinkedHashMap<>();
+        for (Map.Entry<String, Path> r : settings.roots.entrySet()) {
+            normalized.put(r.getKey(), r.getValue().toAbsolutePath().normalize());
+        }
+        settings.roots.clear();
+        settings.roots.putAll(normalized);
         this.runId = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC).format(settings.clock.instant());
     }
 
@@ -146,15 +208,18 @@ public final class ResultSetReclaim {
     }
 
     /**
-     * Lists the directory (lstat), then takes the key snapshot, then classifies: the snapshot is newer than the
-     * listing, so a key created during the listing is never missed (catalog W3).
+     * Lists the directory (lstat), then classifies it against live keys.
+     * <p>
+     * With {@code globalKeys == null} (quarantine) a fresh snapshot is taken <b>after</b> the listing, so a key
+     * created while the directory was being listed is not missed (catalog W3). With a snapshot passed in (report),
+     * the snapshot is older than the listing; report is advisory, and quarantine re-classifies before acting.
      *
      * @param globalKeys a snapshot to reuse (report), or null to take a fresh one after listing (quarantine)
      */
     UserScan scanUser(String rootLabel, Path root, String user, LiveKeys globalKeys) throws Exception {
         Path userDir = root.resolve(user);
         List<DirectoryEntry> entries = DirectoryEntry.list(userDir);
-        LiveKeys global = globalKeys != null ? globalKeys : source.globalLiveKeys();
+        LiveKeys global = globalKeys != null ? globalKeys : takeSnapshot();
         LiveKeys owned = source.userOwnedKeys(user);
         LiveKeys live = LiveKeys.union(global, owned);
         long cutoff = ageCutoffMs();
@@ -186,6 +251,42 @@ public final class ResultSetReclaim {
                     scan.user(), 100 * scan.orphanFraction(), scan.rootLabel(), 100 * settings.maxOrphanFraction, scan.user()));
         }
         return failures;
+    }
+
+    /**
+     * A global live-key snapshot, sanity-checked: it must not be empty, and it must hold at least as many keys as
+     * {@code vc_simulation} has rows (every row's id is in it). A short snapshot means a partial answer.
+     */
+    LiveKeys takeSnapshot() throws Exception {
+        LiveKeys global = source.globalLiveKeys();
+        if (safety.snapshotSanity) {
+            long simRows = source.simulationRowCount();
+            if (global.isEmpty()) {
+                throw new AbortException("live-key snapshot is empty");
+            }
+            if (global.size() < simRows) {
+                throw new AbortException("live-key snapshot has " + global.size() + " keys, fewer than the "
+                        + simRows + " vc_simulation rows: a partial answer");
+            }
+        }
+        return global;
+    }
+
+    /** Rejects settings that would weaken a gate below its floor. */
+    void validateSettings() throws AbortException {
+        if (settings.minAgeDays < MIN_AGE_DAYS_FLOOR) {
+            throw new AbortException("--min-age-days " + settings.minAgeDays + " is below the minimum of " + MIN_AGE_DAYS_FLOOR);
+        }
+        if (!(settings.maxOrphanFraction > 0.0 && settings.maxOrphanFraction < 1.0)) {
+            throw new AbortException("--max-orphan-fraction " + settings.maxOrphanFraction + " must be above 0 and below 1");
+        }
+        if (settings.minSimulationRows < SIMULATION_ROWS_FLOOR && !settings.forceLowKeyCount) {
+            throw new AbortException("--min-simulation-rows " + settings.minSimulationRows + " is below the floor of "
+                    + SIMULATION_ROWS_FLOOR + "; add --force-low-key-count to allow it");
+        }
+        if (settings.paceMsBetweenUsers < 0) {
+            throw new AbortException("--pace-ms must not be negative");
+        }
     }
 
     /** Global gates: database identity and the live-key floor. Throws if any fails. */
@@ -248,14 +349,12 @@ public final class ResultSetReclaim {
      */
     public int report() {
         try {
+            validateSettings();
             checkGlobalGates();
             checkOutputDirOutsideRoots();
-            LiveKeys global = source.globalLiveKeys();
+            LiveKeys global = takeSnapshot();
             Set<String> knownUsers = source.knownUserids();
             out.println("live keys (all owners, parents, field data): " + global.size() + ", known users: " + knownUsers.size());
-            if (global.isEmpty() && safety.floorGate && !settings.forceLowKeyCount) {
-                throw new AbortException("global live-key list is empty");
-            }
             int errors = 0;
             for (String user : settings.users) {
                 if (!knownUsers.contains(user)) {
@@ -401,7 +500,7 @@ public final class ResultSetReclaim {
         }
     }
 
-    private String rootKey(String label, Path root) {
+    private static String rootKey(String label, Path root) {
         return label + "=" + root.toString();
     }
 
@@ -409,10 +508,22 @@ public final class ResultSetReclaim {
         return root.resolve(QUARANTINE_DIR_NAME).resolve(runId);
     }
 
+    private static boolean validName(String name) {
+        return !name.isEmpty() && !name.contains("/") && !name.equals(".") && !name.equals("..");
+    }
+
+    /** A database check failed while verifying an entry: stop the run without acting. */
+    private static final class DatabaseCheckFailed extends AbortException {
+        DatabaseCheckFailed(String message) {
+            super(message);
+        }
+    }
+
     /**
      * Renames the orphan candidates listed in a reviewed report into {@code <root>/.vcell-reclaim-quarantine/<run>/<user>/}.
-     * Acts only on rows of class {@code orphan_candidate}, for the given users, that still classify as orphan candidates
-     * with the same type, size and mtime. Writes {@code reclaim-manifest-<run>.tsv}, one row per completed rename.
+     * Acts only on rows of class {@code orphan_candidate}, for the given (known) users, that still classify as orphan
+     * candidates with the same type, size and mtime. Writes {@code reclaim-manifest-<run>.tsv}: an {@code intent} row
+     * before each rename and a {@code done} row after it, so an entry is never in quarantine without a manifest row.
      */
     public int quarantine(Path reviewedReport, boolean confirm) {
         try {
@@ -420,17 +531,25 @@ public final class ResultSetReclaim {
                 throw new AbortException("quarantine renames files: re-run with --confirm");
             }
             requireUsers("quarantine");
+            validateSettings();
             checkGlobalGates();
             checkOutputDirOutsideRoots();
+            Set<String> knownUsers = source.knownUserids();
+            for (String user : settings.users) {
+                if (!knownUsers.contains(user)) {
+                    throw new AbortException("--user " + user + " is not a known userid");
+                }
+            }
 
             // validate the whole list before acting on anything
             List<Map<String, String>> rows = Tsv.read(reviewedReport, REPORT_COLUMNS);
-            Map<String, Map<String, List<Map<String, String>>>> byRootUser = new LinkedHashMap<>();
+            Map<String, Map<String, Map<String, Map<String, String>>>> byRootUser = new LinkedHashMap<>();
             Map<String, String> rootLabels = new HashMap<>();
             for (Map.Entry<String, Path> r : settings.roots.entrySet()) {
                 rootLabels.put(rootKey(r.getKey(), r.getValue()), r.getKey());
             }
             int ignored = 0;
+            int duplicates = 0;
             for (Map<String, String> row : rows) {
                 if (!EntryClass.ORPHAN_CANDIDATE.label().equals(row.get("class"))) {
                     ignored++;
@@ -444,13 +563,18 @@ public final class ResultSetReclaim {
                     throw new AbortException("list row root '" + row.get("root") + "' is not a configured root " + rootLabels.keySet());
                 }
                 String name = row.get("name");
-                if (name.isEmpty() || name.contains("/") || name.equals(".") || name.equals("..")) {
+                if (!validName(name)) {
                     throw new AbortException("list row has an invalid name '" + name + "'");
                 }
-                byRootUser.computeIfAbsent(row.get("root"), k -> new LinkedHashMap<>())
-                        .computeIfAbsent(user, k -> new ArrayList<>()).add(row);
+                Map<String, Map<String, String>> userRows = byRootUser.computeIfAbsent(row.get("root"), k -> new LinkedHashMap<>())
+                        .computeIfAbsent(user, k -> new LinkedHashMap<>());
+                if (userRows.putIfAbsent(name, row) != null) {
+                    duplicates++;
+                    out.println("duplicate list row ignored: " + user + "/" + name);
+                }
             }
-            out.println("reviewed list: " + rows.size() + " rows, " + (rows.size() - ignored) + " orphan candidates, " + ignored + " other rows ignored");
+            out.println("reviewed list: " + rows.size() + " rows, " + (rows.size() - ignored) + " orphan candidates, "
+                    + ignored + " other rows ignored, " + duplicates + " duplicates ignored");
 
             Path manifestPath = settings.outputDir.resolve("reclaim-manifest-" + runId + ".tsv");
             int errors = 0;
@@ -461,7 +585,7 @@ public final class ResultSetReclaim {
                     for (Map.Entry<String, Path> rootEntry : settings.roots.entrySet()) {
                         String label = rootEntry.getKey();
                         Path root = rootEntry.getValue();
-                        List<Map<String, String>> userRows = byRootUser.getOrDefault(rootKey(label, root), Map.of()).getOrDefault(user, List.of());
+                        Map<String, Map<String, String>> userRows = byRootUser.getOrDefault(rootKey(label, root), Map.of()).getOrDefault(user, Map.of());
                         if (userRows.isEmpty()) {
                             continue;
                         }
@@ -472,7 +596,7 @@ public final class ResultSetReclaim {
                         }
                         pace(first);
                         first = false;
-                        // fresh scan: listing first, then a new key snapshot, then classification
+                        // fresh scan: listing first, then a new (sanity-checked) key snapshot, then classification
                         UserScan scan = scanUser(label, root, user, null);
                         List<String> failures = userGateFailures(scan);
                         if (!failures.isEmpty()) {
@@ -480,32 +604,46 @@ public final class ResultSetReclaim {
                         }
                         Path holding = quarantineRunDir(root, runId).resolve(user);
                         Map<String, ResultSetClassifier.Classified> byName = scan.byName();
-                        for (Map<String, String> row : userRows) {
+                        for (Map<String, String> row : userRows.values()) {
                             String name = row.get("name");
-                            String problem = recheck(scan, byName.get(name), row);
-                            if (problem != null) {
-                                errors++;
-                                out.println("SKIPPED " + userDir.resolve(name) + ": " + problem);
-                                continue;
-                            }
                             Path source = userDir.resolve(name);
                             Path target = holding.resolve(name);
+                            DirectoryEntry checked;
                             try {
-                                Files.createDirectories(holding);
-                                if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
-                                    throw new IOException("quarantine target already exists: " + target);
+                                String problem = recheck(scan, byName.get(name), row);
+                                if (problem != null) {
+                                    errors++;
+                                    out.println("SKIPPED " + source + ": " + problem);
+                                    continue;
                                 }
-                                // a rename on the same filesystem; ATOMIC_MOVE fails rather than copying across filesystems
-                                Files.move(source, target, StandardCopyOption.ATOMIC_MOVE);
+                                checked = byName.get(name).entry();
+                                Files.createDirectories(holding);
+                            } catch (DatabaseCheckFailed e) {
+                                throw e;
+                            } catch (NoSuchFileException e) {
+                                errors++;
+                                out.println("SKIPPED " + source + ": vanished (" + e.getMessage() + ")");
+                                continue;
                             } catch (IOException e) {
                                 errors++;
-                                out.println("FAILED to quarantine " + source + ": " + e);
+                                out.println("SKIPPED " + source + ": " + e);
                                 continue;
                             }
-                            DirectoryEntry e = byName.get(name).entry();
-                            manifest.writeRow(List.of(runId, rootKey(label, root), user, name, e.type().label(),
-                                    Long.toString(e.bytes()), Long.toString(e.mtimeMs()),
-                                    Long.toString(settings.clock.millis()), target.toString()));
+                            // the intent row is on disk before the rename; a failure to write it stops the run
+                            manifest.writeRow(manifestRow(STATE_INTENT, label, root, user, checked, target));
+                            try {
+                                mover.move(source, target);
+                            } catch (IOException e) {
+                                if (!Files.exists(source, LinkOption.NOFOLLOW_LINKS) && Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+                                    // e.g. a lost NFS rename reply: the retry reports ENOENT, but the rename happened
+                                    out.println("note: " + source + ": " + e + ", but the entry is in quarantine; recorded as done");
+                                } else {
+                                    errors++;
+                                    out.println("FAILED to quarantine " + source + ": " + e);
+                                    continue;
+                                }
+                            }
+                            manifest.writeRow(manifestRow(STATE_DONE, label, root, user, checked, target));
                             moved++;
                             out.println("quarantined " + source + " -> " + target);
                         }
@@ -523,8 +661,16 @@ public final class ResultSetReclaim {
         }
     }
 
-    /** Why a reviewed row may not be acted on now, or null if it may. */
-    private String recheck(UserScan scan, ResultSetClassifier.Classified now, Map<String, String> row) throws Exception {
+    private List<String> manifestRow(String state, String label, Path root, String user, DirectoryEntry e, Path target) {
+        return List.of(runId, state, rootKey(label, root), user, e.name(), e.type().label(),
+                Long.toString(e.bytes()), Long.toString(e.mtimeMs()), Long.toString(settings.clock.millis()), target.toString());
+    }
+
+    /**
+     * Why a reviewed row may not be acted on now, or null if it may. Throws {@link NoSuchFileException} if the entry
+     * vanished, and {@link DatabaseCheckFailed} if the per-key database check could not be made.
+     */
+    private String recheck(UserScan scan, ResultSetClassifier.Classified now, Map<String, String> row) throws IOException, DatabaseCheckFailed {
         String name = row.get("name");
         if (now == null) {
             return "no longer exists";
@@ -532,55 +678,106 @@ public final class ResultSetReclaim {
         if (now.entryClass() != EntryClass.ORPHAN_CANDIDATE) {
             return "now classifies as " + now.entryClass().label() + " (" + now.reason() + ")";
         }
-        if (!safety.recheckAtAction) {
-            return null;
-        }
         DirectoryEntry e = now.entry();
-        if (!e.type().label().equals(row.get("type"))) {
-            return "type changed: reviewed " + row.get("type") + ", now " + e.type().label();
+        if (safety.recheckReviewedRow) {
+            if (!e.type().label().equals(row.get("type"))) {
+                return "type changed: reviewed " + row.get("type") + ", now " + e.type().label();
+            }
+            if (!Long.toString(e.bytes()).equals(row.get("bytes"))) {
+                return "size changed: reviewed " + row.get("bytes") + ", now " + e.bytes();
+            }
+            if (!Long.toString(e.mtimeMs()).equals(row.get("mtime_ms"))) {
+                return "mtime changed: reviewed " + row.get("mtime_ms") + ", now " + e.mtimeMs();
+            }
         }
-        if (!Long.toString(e.bytes()).equals(row.get("bytes"))) {
-            return "size changed: reviewed " + row.get("bytes") + ", now " + e.bytes();
+        if (safety.recheckLiveKey) {
+            // a targeted, per-key database check just before acting; a failed query stops the run
+            String key = now.key();
+            if (!key.isEmpty() && key.length() <= 18) {
+                boolean live;
+                try {
+                    live = source.isLiveKey(Long.parseLong(key));
+                } catch (Exception ex) {
+                    throw new DatabaseCheckFailed("database check of key " + key + " failed (" + ex + "); stopping without acting");
+                }
+                if (live) {
+                    return "key " + key + " is live in the database now";
+                }
+            }
         }
-        if (!Long.toString(e.mtimeMs()).equals(row.get("mtime_ms"))) {
-            return "mtime changed: reviewed " + row.get("mtime_ms") + ", now " + e.mtimeMs();
-        }
-        // a targeted, per-key database check just before acting
-        String key = now.key();
-        if (!key.isEmpty() && key.length() <= 18 && source.isLiveKey(Long.parseLong(key))) {
-            return "key " + key + " is live in the database now";
-        }
-        // and a last lstat, right before the rename
-        DirectoryEntry current = DirectoryEntry.read(scan.root().resolve(scan.user()).resolve(name));
-        if (current.type() != e.type() || current.bytes() != e.bytes() || current.mtimeMs() != e.mtimeMs()) {
-            return "changed during the run";
+        if (safety.recheckFinalLstat) {
+            // a last lstat, right before the rename
+            DirectoryEntry current = DirectoryEntry.read(scan.root().resolve(scan.user()).resolve(name));
+            if (current.type() != e.type() || current.bytes() != e.bytes() || current.mtimeMs() != e.mtimeMs()) {
+                return "changed during the run";
+            }
         }
         return null;
     }
 
-    // ------------------------------------------------------------------------------------------------ restore / purge
-
-    private record ManifestRow(String root, String user, String name, String type, long bytes, long quarantinedAtMs, Path quarantinePath) {
+    /**
+     * Moves one entry without ever replacing an existing target. A file is hard-linked to the target, which fails if
+     * the target exists in any form or is on another filesystem, and the source name is then removed: the data is
+     * never copied and at every instant reachable under at least one name. A directory is renamed with
+     * {@code ATOMIC_MOVE} after checking that the target does not exist; rename(2) itself refuses a non-empty
+     * directory or a file as target, and the only residual race (an <i>empty</i> directory created at the target
+     * between the check and the rename) loses nothing but that empty directory.
+     */
+    static void moveNoClobber(Path source, Path target) throws IOException {
+        BasicFileAttributes a = Files.readAttributes(source, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        if (a.isSymbolicLink()) {
+            throw new IOException("refusing to move a symbolic link: " + source);
+        }
+        if (a.isRegularFile()) {
+            Files.createLink(target, source);
+            Files.delete(source);
+            return;
+        }
+        if (a.isDirectory()) {
+            if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+                throw new FileAlreadyExistsException(target.toString());
+            }
+            Files.move(source, target, StandardCopyOption.ATOMIC_MOVE);
+            return;
+        }
+        throw new IOException("refusing to move something that is neither a file nor a directory: " + source);
     }
 
-    private List<ManifestRow> readManifest(Path manifest) throws IOException, AbortException {
-        List<ManifestRow> out = new ArrayList<>();
+    // ------------------------------------------------------------------------------------------------ manifests
+
+    static final String STATE_INTENT = "intent";
+    static final String STATE_DONE = "done";
+
+    /** One quarantined (or attempted) entry; {@code done} is false when only the intent row was written. */
+    private record ManifestEntry(String runId, String root, String user, String name, String type, long bytes,
+                                 long quarantinedAtMs, Path quarantinePath, boolean done) {
+    }
+
+    private List<ManifestEntry> readManifest(Path manifest) throws IOException, AbortException {
+        Map<String, ManifestEntry> entries = new LinkedHashMap<>();
         for (Map<String, String> row : Tsv.read(manifest, MANIFEST_COLUMNS)) {
-            String root = row.get("root");
             String name = row.get("name");
-            if (name.isEmpty() || name.contains("/") || name.equals(".") || name.equals("..")) {
-                throw new AbortException("manifest row has an invalid name '" + name + "'");
+            if (!validName(name) || !validName(row.get("user")) || !validName(row.get("run_id"))) {
+                throw new AbortException("manifest row has an invalid run, user or name: " + row);
             }
-            Path rootPath = configuredRoot(root);
-            Path qpath = Path.of(row.get("quarantine_path")).normalize();
-            Path expected = rootPath.resolve(QUARANTINE_DIR_NAME).resolve(row.get("run_id")).resolve(row.get("user")).resolve(name).normalize();
+            String state = row.get("state");
+            if (!STATE_INTENT.equals(state) && !STATE_DONE.equals(state)) {
+                throw new AbortException("manifest row has an unknown state '" + state + "'");
+            }
+            Path rootPath = configuredRoot(row.get("root"));
+            Path qpath = Path.of(row.get("quarantine_path")).toAbsolutePath().normalize();
+            Path expected = quarantineRunDir(rootPath, row.get("run_id")).resolve(row.get("user")).resolve(name);
             if (!qpath.equals(expected) || !qpath.startsWith(rootPath.resolve(QUARANTINE_DIR_NAME))) {
                 throw new AbortException("manifest quarantine path " + qpath + " is not where this tool puts it (" + expected + ")");
             }
-            out.add(new ManifestRow(root, row.get("user"), name, row.get("type"), Long.parseLong(row.get("bytes")),
-                    Long.parseLong(row.get("quarantined_at_ms")), qpath));
+            String id = row.get("root") + "\t" + row.get("user") + "\t" + name + "\t" + qpath;
+            ManifestEntry previous = entries.get(id);
+            boolean done = STATE_DONE.equals(state) || (previous != null && previous.done());
+            long at = previous != null ? previous.quarantinedAtMs() : Long.parseLong(row.get("quarantined_at_ms"));
+            entries.put(id, new ManifestEntry(row.get("run_id"), row.get("root"), row.get("user"), name, row.get("type"),
+                    Long.parseLong(row.get("bytes")), at, qpath, done));
         }
-        return out;
+        return new ArrayList<>(entries.values());
     }
 
     private Path configuredRoot(String rootKey) throws AbortException {
@@ -589,37 +786,68 @@ public final class ResultSetReclaim {
                 return r.getValue();
             }
         }
-        throw new AbortException("manifest root '" + rootKey + "' is not a configured root");
+        throw new AbortException("manifest root '" + rootKey + "' is not a configured root " + settings.roots
+                + " (roots are compared after toAbsolutePath().normalize())");
     }
 
-    /** Moves every manifest entry of the given users back to where it was quarantined from. */
+    private static boolean sameFile(Path a, Path b) {
+        try {
+            return Files.isSameFile(a, b);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Moves every manifest entry of the given users back. Entries with only an intent row are reconciled against the
+     * holding directory: present there means the rename happened, so it is restored too.
+     */
     public int restore(Path manifest) {
         try {
             requireUsers("restore");
-            List<ManifestRow> rows = readManifest(manifest);
+            List<ManifestEntry> rows = readManifest(manifest);
             int errors = 0;
             int restored = 0;
-            for (ManifestRow row : rows) {
+            for (ManifestEntry row : rows) {
                 if (!settings.users.contains(row.user())) {
                     continue;
                 }
                 Path original = configuredRoot(row.root()).resolve(row.user()).resolve(row.name());
+                Path q = row.quarantinePath();
                 try {
-                    BasicFileAttributes attrs = Files.readAttributes(row.quarantinePath(), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                    if (!Files.exists(q, LinkOption.NOFOLLOW_LINKS)) {
+                        if (Files.exists(original, LinkOption.NOFOLLOW_LINKS)) {
+                            out.println("already in place, skipped: " + original + (row.done() ? "" : " (never moved)"));
+                        } else if (row.done()) {
+                            errors++;
+                            out.println("FAILED to restore " + q + ": not in quarantine and not at " + original);
+                        } else {
+                            out.println("never moved and absent, skipped: " + original);
+                        }
+                        continue;
+                    }
+                    BasicFileAttributes attrs = Files.readAttributes(q, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
                     if (attrs.isSymbolicLink()) {
                         throw new IOException("quarantined entry is now a symbolic link; not touched");
                     }
                     if (Files.exists(original, LinkOption.NOFOLLOW_LINKS)) {
+                        if (attrs.isRegularFile() && sameFile(q, original)) {
+                            // an interrupted hard-link move: both names are the same file; drop the quarantine name
+                            Files.delete(q);
+                            restored++;
+                            out.println("restored " + original + " (removed the second name " + q + ")");
+                            continue;
+                        }
                         throw new IOException("original path is occupied: " + original);
                     }
-                    Files.move(row.quarantinePath(), original, StandardCopyOption.ATOMIC_MOVE);
+                    moveNoClobber(q, original);
                 } catch (IOException e) {
                     errors++;
-                    out.println("FAILED to restore " + row.quarantinePath() + ": " + e);
+                    out.println("FAILED to restore " + q + ": " + e);
                     continue;
                 }
                 restored++;
-                out.println("restored " + row.quarantinePath() + " -> " + original);
+                out.println("restored " + q + " -> " + original);
             }
             out.println("restored " + restored + " entries");
             return errors > 0 ? EXIT_ERROR : EXIT_OK;
@@ -634,7 +862,8 @@ public final class ResultSetReclaim {
 
     /**
      * Deletes manifest entries of the given users that were quarantined more than {@code olderThanDays} ago.
-     * Only paths the manifest lists are touched; entries no longer in quarantine (restored) are skipped.
+     * Only paths the manifest lists are touched. An entry no longer in quarantine (restored, or never moved) is
+     * skipped, and so is one whose quarantine name is a second name of the file still in the user directory.
      */
     public int purge(Path manifest, int olderThanDays, boolean confirm) {
         try {
@@ -645,12 +874,12 @@ public final class ResultSetReclaim {
             if (olderThanDays < 1) {
                 throw new AbortException("--older-than must be at least 1 day");
             }
-            List<ManifestRow> rows = readManifest(manifest);
+            List<ManifestEntry> rows = readManifest(manifest);
             long cutoff = settings.clock.millis() - olderThanDays * 86_400_000L;
             int errors = 0;
             int purged = 0;
             int waiting = 0;
-            for (ManifestRow row : rows) {
+            for (ManifestEntry row : rows) {
                 if (!settings.users.contains(row.user())) {
                     continue;
                 }
@@ -659,8 +888,13 @@ public final class ResultSetReclaim {
                     continue;
                 }
                 Path q = row.quarantinePath();
+                Path original = configuredRoot(row.root()).resolve(row.user()).resolve(row.name());
                 if (!Files.exists(q, LinkOption.NOFOLLOW_LINKS)) {
-                    out.println("absent (restored?), skipped: " + q);
+                    out.println("absent (restored, or never moved), skipped: " + q);
+                    continue;
+                }
+                if (Files.exists(original, LinkOption.NOFOLLOW_LINKS) && sameFile(q, original)) {
+                    out.println("still in the user directory (interrupted move), skipped: " + q);
                     continue;
                 }
                 try {
@@ -682,6 +916,73 @@ public final class ResultSetReclaim {
             }
             out.println("purged " + purged + " entries; " + waiting + " still inside the waiting period");
             return errors > 0 ? EXIT_ERROR : EXIT_OK;
+        } catch (AbortException e) {
+            out.println("ABORTED: " + e.getMessage());
+            return EXIT_ABORTED;
+        } catch (Exception e) {
+            out.println("ERROR: " + e);
+            return EXIT_ERROR;
+        }
+    }
+
+    /**
+     * Read-only reconciliation of a manifest against the holding directories of its runs, for the given users.
+     * Reports entries in quarantine with no manifest row ({@code UNRECORDED}), entries renamed whose done row is
+     * missing, and done entries that are in neither place. Exit 1 if anything needs attention.
+     */
+    public int verify(Path manifest) {
+        try {
+            requireUsers("verify");
+            List<ManifestEntry> rows = readManifest(manifest);
+            Set<Path> recorded = new LinkedHashSet<>();
+            Set<Path> holdingDirs = new LinkedHashSet<>();
+            int problems = 0;
+            for (ManifestEntry row : rows) {
+                if (!settings.users.contains(row.user())) {
+                    continue;
+                }
+                recorded.add(row.quarantinePath());
+                holdingDirs.add(row.quarantinePath().getParent());
+                Path original = configuredRoot(row.root()).resolve(row.user()).resolve(row.name());
+                boolean inQuarantine = Files.exists(row.quarantinePath(), LinkOption.NOFOLLOW_LINKS);
+                boolean inPlace = Files.exists(original, LinkOption.NOFOLLOW_LINKS);
+                if (inQuarantine && !row.done()) {
+                    problems++;
+                    out.println("RENAMED, done row missing (restore and purge treat it as quarantined): " + row.quarantinePath());
+                } else if (!inQuarantine && !inPlace && row.done()) {
+                    problems++;
+                    out.println("MISSING: in neither quarantine nor " + original);
+                }
+            }
+            // every run directory of these users, also ones whose manifest rows were all lost
+            for (String user : settings.users) {
+                for (Path root : settings.roots.values()) {
+                    Path area = root.resolve(QUARANTINE_DIR_NAME);
+                    if (!Files.isDirectory(area, LinkOption.NOFOLLOW_LINKS)) {
+                        continue;
+                    }
+                    for (DirectoryEntry run : DirectoryEntry.listTop(area)) {
+                        Path dir = area.resolve(run.name()).resolve(user);
+                        if (run.type() == DirectoryEntry.Type.DIRECTORY && Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
+                            holdingDirs.add(dir);
+                        }
+                    }
+                }
+            }
+            for (Path dir : holdingDirs) {
+                if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
+                    continue;
+                }
+                for (DirectoryEntry e : DirectoryEntry.listTop(dir)) {
+                    Path p = dir.resolve(e.name());
+                    if (!recorded.contains(p)) {
+                        problems++;
+                        out.println("UNRECORDED: " + p + " is in quarantine with no row in this manifest");
+                    }
+                }
+            }
+            out.println("verify: " + problems + " problem(s)");
+            return problems > 0 ? EXIT_ERROR : EXIT_OK;
         } catch (AbortException e) {
             out.println("ABORTED: " + e.getMessage());
             return EXIT_ABORTED;

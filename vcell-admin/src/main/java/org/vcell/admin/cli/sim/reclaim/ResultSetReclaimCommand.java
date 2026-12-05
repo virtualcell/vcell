@@ -15,17 +15,17 @@ import java.util.concurrent.Callable;
 /**
  * {@code vcell-su result-set-reclaim}: see {@link ResultSetReclaim} and {@code docs/ops/result-set-reclaim.md}.
  * <p>
- * Exit codes: 0 success; 1 an error, or an entry skipped because it changed; 2 a safety gate aborted the run;
- * 3 (report only) the report is complete but a user failed a per-user gate.
+ * Exit codes: 0 success; 1 an error, an entry skipped because it changed, or (verify) a discrepancy; 2 a safety
+ * gate or an invalid setting aborted the run; 3 (report only) the report is complete but a user failed a per-user gate.
  */
 @Command(name = "result-set-reclaim",
         description = "Classify simulation-result files with the claimed-set rule and reclaim orphans safely: "
-                + "report (default), quarantine --list, restore --manifest, purge --manifest --older-than.")
+                + "report (default), quarantine --list, restore --manifest, purge --manifest --older-than, verify --manifest.")
 public class ResultSetReclaimCommand implements Callable<Integer> {
 
-    enum Mode { report, quarantine, restore, purge }
+    enum Mode { report, quarantine, restore, purge, verify }
 
-    @Parameters(index = "0", arity = "0..1", defaultValue = "report", description = "report | quarantine | restore | purge (default: report)")
+    @Parameters(index = "0", arity = "0..1", defaultValue = "report", description = "report | quarantine | restore | purge | verify (default: report)")
     Mode mode = Mode.report;
 
     @Option(names = {"-o", "--output-dir"}, description = "where reports and manifests are written; must be outside the storage roots (default: current directory)")
@@ -61,7 +61,7 @@ public class ResultSetReclaimCommand implements Callable<Integer> {
     @Option(names = "--allow-high-orphan-fraction", description = "a user allowed above --max-orphan-fraction after review (repeatable)")
     List<String> allowHighFractionUsers = new ArrayList<>();
 
-    @Option(names = "--min-age-days", description = "never act on entries modified within this many days (default: ${DEFAULT-VALUE})")
+    @Option(names = "--min-age-days", description = "never act on entries modified within this many days; at least 7 (default: ${DEFAULT-VALUE})")
     int minAgeDays = 30;
 
     @Option(names = "--pace-ms", description = "pause between users, in milliseconds (default: ${DEFAULT-VALUE})")
@@ -70,7 +70,7 @@ public class ResultSetReclaimCommand implements Callable<Integer> {
     @Option(names = "--list", description = "quarantine: the reviewed report (only its orphan_candidate rows are used)")
     File list;
 
-    @Option(names = "--manifest", description = "restore / purge: the manifest a quarantine run wrote")
+    @Option(names = "--manifest", description = "restore / purge / verify: the manifest a quarantine run wrote")
     File manifest;
 
     @Option(names = "--older-than", description = "purge: only entries quarantined more than this many days ago")
@@ -107,9 +107,21 @@ public class ResultSetReclaimCommand implements Callable<Integer> {
         settings.paceMsBetweenUsers = paceMs;
 
         try {
+            ResultSetReclaim.AbortException invalid = null;
+            try {
+                // settings that weaken a gate are refused before anything is opened
+                new ResultSetReclaim(null, settings, System.out).validateSettings();
+            } catch (ResultSetReclaim.AbortException e) {
+                invalid = e;
+            }
+            if (invalid != null) {
+                System.err.println("ABORTED: " + invalid.getMessage());
+                return ResultSetReclaim.EXIT_ABORTED;
+            }
             switch (mode) {
                 case restore:
-                case purge: {
+                case purge:
+                case verify: {
                     // no database needed: these act only on the manifest's quarantine paths
                     if (manifest == null) {
                         System.err.println(mode + " requires --manifest");
@@ -118,6 +130,9 @@ public class ResultSetReclaimCommand implements Callable<Integer> {
                     ResultSetReclaim reclaim = new ResultSetReclaim(null, settings, System.out);
                     if (mode == Mode.restore) {
                         return reclaim.restore(manifest.toPath());
+                    }
+                    if (mode == Mode.verify) {
+                        return reclaim.verify(manifest.toPath());
                     }
                     if (olderThanDays == null) {
                         System.err.println("purge requires --older-than <days>");

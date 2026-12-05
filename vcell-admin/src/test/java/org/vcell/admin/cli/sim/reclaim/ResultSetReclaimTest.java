@@ -112,6 +112,10 @@ public class ResultSetReclaimTest {
         return reviewed(report, n -> true);
     }
 
+    private static int rowsInState(Path manifest, String state) throws IOException {
+        return (int) lines(manifest).stream().filter(l -> !l.startsWith("#") && l.split("\t", -1)[1].equals(state)).count();
+    }
+
     private static int dataRows(Path tsv) throws IOException {
         return (int) lines(tsv).stream().filter(l -> !l.startsWith("#")).count() - 1;
     }
@@ -215,7 +219,7 @@ public class ResultSetReclaimTest {
         Assertions.assertTrue(Files.exists(fixture.userDir.resolve("SimID_55555_0_.mesh")));
 
         ResultSetReclaim unguarded = reclaim(settings(ReclaimFixture.CLOCK, ReclaimFixture.USER));
-        unguarded.safety = new ResultSetReclaim.Safety(false, true, true, true, true, true, true);
+        unguarded.safety = ResultSetReclaim.Safety.ALL.withFloorGate(false);
         unguarded.quarantine(reviewedList, true);
         Assertions.assertFalse(Files.exists(fixture.userDir.resolve("SimID_55555_0_.mesh")), "without the floor, live data is moved");
     }
@@ -249,7 +253,7 @@ public class ResultSetReclaimTest {
         ResultSetReclaim.Settings s = settings(ReclaimFixture.CLOCK);
         s.expectedDatabase = new LiveKeySource.DatabaseIdentity("jdbc:oracle:thin:@//prod/ORCL", "vcell");
         ResultSetReclaim r = reclaim(s);
-        r.safety = new ResultSetReclaim.Safety(true, false, true, true, true, true, true);
+        r.safety = ResultSetReclaim.Safety.ALL.withIdentityGate(false);
         Assertions.assertEquals(ResultSetReclaim.EXIT_OK, r.report(), "without the gate the wrong database is used");
     }
 
@@ -270,7 +274,7 @@ public class ResultSetReclaimTest {
         Path list = reviewedAll(report());
         keys.owned.get(ReclaimFixture.USER).clear();
         ResultSetReclaim r = reclaim(settings(ReclaimFixture.CLOCK, ReclaimFixture.USER));
-        r.safety = new ResultSetReclaim.Safety(true, true, false, true, true, true, true);
+        r.safety = ResultSetReclaim.Safety.ALL.withEmptyUserGate(false);
         Assertions.assertEquals(ResultSetReclaim.EXIT_OK, r.quarantine(list, true), console());
         Assertions.assertFalse(Files.exists(fixture.userDir.resolve("SimID_66666_0_.log")), "without the gate the user is acted on");
     }
@@ -294,7 +298,7 @@ public class ResultSetReclaimTest {
         s.allowHighOrphanFractionUsers.clear();
         s.maxOrphanFraction = 0.2;
         ResultSetReclaim r = reclaim(s);
-        r.safety = new ResultSetReclaim.Safety(true, true, true, false, true, true, true);
+        r.safety = ResultSetReclaim.Safety.ALL.withFractionGate(false);
         Assertions.assertEquals(ResultSetReclaim.EXIT_OK, r.quarantine(list, true), console());
         Assertions.assertFalse(Files.exists(fixture.userDir.resolve("SimID_66666_0_.log")));
     }
@@ -316,7 +320,7 @@ public class ResultSetReclaimTest {
         // with the --user requirement off, the list check is the second line: a row outside --user is refused
         Path list = reviewedAll(report());
         ResultSetReclaim r = reclaim(settings(ReclaimFixture.CLOCK));
-        r.safety = new ResultSetReclaim.Safety(true, true, true, true, true, true, false);
+        r.safety = ResultSetReclaim.Safety.ALL.withUserScopeRequired(false);
         Assertions.assertEquals(ResultSetReclaim.EXIT_ABORTED, r.quarantine(list, true));
         Assertions.assertFalse(console().contains("requires --user"), "the first check is disabled");
         Assertions.assertTrue(console().contains("outside --user"), console());
@@ -355,7 +359,8 @@ public class ResultSetReclaimTest {
         Assertions.assertEquals(outsideBefore, ReclaimFixture.snapshot(fixture.outside), "symlink targets untouched");
 
         Path manifest = only(out, "reclaim-manifest-");
-        Assertions.assertEquals(candidates, dataRows(manifest));
+        Assertions.assertEquals(candidates, rowsInState(manifest, "done"));
+        Assertions.assertEquals(candidates, rowsInState(manifest, "intent"), "an intent row before every rename");
         Path holding = fixture.root.resolve(ResultSetReclaim.QUARANTINE_DIR_NAME).resolve(q.runId()).resolve(ReclaimFixture.USER);
         Assertions.assertTrue(Files.isDirectory(holding.resolve("SimID_66666_0_.fenics").resolve("data")), "directory units move whole");
         Assertions.assertTrue(Files.isRegularFile(holding.resolve("SimID_98765430000.sim")));
@@ -379,13 +384,13 @@ public class ResultSetReclaimTest {
     }
 
     @Test
-    public void negativeControl_recheckAtAction() throws Exception {
+    public void negativeControl_recheckReviewedRow() throws Exception {
         Path list = reviewed(report(), n -> n.equals("SimID_66666_0_.mesh"));
         Path f = fixture.userDir.resolve("SimID_66666_0_.mesh");
         Files.writeString(f, "grew");
         Files.setLastModifiedTime(f, FileTime.fromMillis(ReclaimFixture.OLD_MS));
         ResultSetReclaim r = reclaim(settings(ReclaimFixture.CLOCK, ReclaimFixture.USER));
-        r.safety = new ResultSetReclaim.Safety(true, true, true, true, false, true, true);
+        r.safety = ResultSetReclaim.Safety.ALL.withRecheckReviewedRow(false);
         r.quarantine(list, true);
         Assertions.assertFalse(Files.exists(f), "without the re-check a changed file is moved");
     }
@@ -421,7 +426,8 @@ public class ResultSetReclaimTest {
         Assertions.assertFalse(log.contains("quarantined " + fixture.userDir.resolve("SimID_66666_0_.mesh")), log);
         Assertions.assertTrue(Files.exists(fixture.userDir.resolve("SimID_66666_0_.mesh")));
         Path manifest = only(out, "reclaim-manifest-");
-        Assertions.assertEquals(1, dataRows(manifest), "only the completed rename is in the manifest");
+        Assertions.assertEquals(1, rowsInState(manifest, "done"), "only the completed rename is done");
+        Assertions.assertEquals(2, rowsInState(manifest, "intent"));
         Assertions.assertTrue(String.join("\n", lines(manifest)).contains("SimID_66666_0_.functions"));
     }
 
@@ -440,7 +446,7 @@ public class ResultSetReclaimTest {
     @Test
     public void purge_onlyAfterTheWaitingPeriod() throws Exception {
         Path manifest = quarantineAll();
-        Path q = Path.of(lines(manifest).get(lines(manifest).size() - 1).split("\t", -1)[8]);
+        Path q = Path.of(lines(manifest).get(lines(manifest).size() - 1).split("\t", -1)[9]);
         Assertions.assertTrue(Files.exists(q, LinkOption.NOFOLLOW_LINKS));
 
         Assertions.assertEquals(ResultSetReclaim.EXIT_OK, reclaim(settings(later(Duration.ofDays(10)), ReclaimFixture.USER)).purge(manifest, 30, true), console());
@@ -463,9 +469,9 @@ public class ResultSetReclaimTest {
     @Test
     public void negativeControl_purgeWaitingPeriod() throws Exception {
         Path manifest = quarantineAll();
-        Path q = Path.of(lines(manifest).get(lines(manifest).size() - 1).split("\t", -1)[8]);
+        Path q = Path.of(lines(manifest).get(lines(manifest).size() - 1).split("\t", -1)[9]);
         ResultSetReclaim r = reclaim(settings(later(Duration.ofDays(10)), ReclaimFixture.USER));
-        r.safety = new ResultSetReclaim.Safety(true, true, true, true, true, false, true);
+        r.safety = ResultSetReclaim.Safety.ALL.withPurgeWaitingPeriod(false);
         r.purge(manifest, 30, true);
         Assertions.assertFalse(Files.exists(q, LinkOption.NOFOLLOW_LINKS), "without the waiting period it is deleted early");
     }
@@ -473,7 +479,7 @@ public class ResultSetReclaimTest {
     @Test
     public void purge_onlyFromTheManifest() throws Exception {
         Path manifest = quarantineAll();
-        Path runDir = Path.of(lines(manifest).get(lines(manifest).size() - 1).split("\t", -1)[8]).getParent();
+        Path runDir = Path.of(lines(manifest).get(lines(manifest).size() - 1).split("\t", -1)[9]).getParent();
         Path stray = Files.writeString(runDir.resolve("SimID_11111_0_.log"), "not in the manifest");
         Assertions.assertEquals(ResultSetReclaim.EXIT_OK, reclaim(settings(later(Duration.ofDays(31)), ReclaimFixture.USER)).purge(manifest, 30, true), console());
         Assertions.assertTrue(Files.exists(stray), "an entry the manifest does not list is never deleted");
@@ -481,7 +487,7 @@ public class ResultSetReclaimTest {
         // a manifest row pointing outside the quarantine area is refused before anything is deleted
         List<String> tampered = new ArrayList<>(lines(manifest));
         String[] c = tampered.get(tampered.size() - 1).split("\t", -1);
-        c[8] = fixture.userDir.resolve("SimID_55555_0_.mesh").toString();
+        c[9] = fixture.userDir.resolve("SimID_55555_0_.mesh").toString();
         tampered.add(String.join("\t", c));
         Path bad = tmp.resolve("tampered.tsv");
         Files.write(bad, tampered, StandardCharsets.UTF_8);
@@ -502,7 +508,7 @@ public class ResultSetReclaimTest {
     @Test
     public void purge_failureIsReported_neverLoggedAsDeleted() throws Exception {
         Path manifest = quarantineAll();
-        Path q = Path.of(lines(manifest).get(lines(manifest).size() - 1).split("\t", -1)[8]);
+        Path q = Path.of(lines(manifest).get(lines(manifest).size() - 1).split("\t", -1)[9]);
         Path holding = q.getParent();
         Files.setPosixFilePermissions(holding, PosixFilePermissions.fromString("r-xr-xr-x"));
         try {
