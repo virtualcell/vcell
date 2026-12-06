@@ -15,6 +15,7 @@ import java.util.Date;
 import cbit.vcell.numericstest.LoadTestInfoOpResults.LoadTestSoftwareVersionTimeStamp;
 
 public class LoadTestInfoOP extends TestSuiteOP {
+	private static final long serialVersionUID = -7173306116486812179L;
 	public enum LoadTestOpFlag {info,delete};
 	private LoadTestOpFlag opFlag;
 	private LoadTestSoftwareVersionTimeStamp[] loadTestSoftwareVersionTimeStamp;

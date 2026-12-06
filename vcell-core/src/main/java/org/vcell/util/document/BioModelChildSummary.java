@@ -24,6 +24,7 @@ import org.vcell.util.TokenMangler;
  */
 @SuppressWarnings("serial")
 public class BioModelChildSummary implements java.io.Serializable {
+	private static final long serialVersionUID = 3226307909744608786L;
 	private final static Logger lg = LogManager.getLogger(BioModelChildSummary.class);
 //	public static final boolean debug = true;
 	private String scNames[] = new String[0];

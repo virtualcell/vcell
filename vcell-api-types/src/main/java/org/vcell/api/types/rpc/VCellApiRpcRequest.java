@@ -17,6 +17,7 @@ package org.vcell.api.types.rpc;
  * @author: Fei Gao
  */
 public class VCellApiRpcRequest implements java.io.Serializable {
+	private static final long serialVersionUID = -8748336710442215983L;
 	
 	public enum RpcServiceType {
 		DATA("Data"), 

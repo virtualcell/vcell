@@ -15,6 +15,7 @@ import org.vcell.util.Relatable;
 import org.vcell.util.RelationVisitor;
 
 public abstract class DBSpecies extends DBFormalSpecies implements Cacheable, Relatable {
+	private static final long serialVersionUID = -3563909748535951733L;
 
 	private org.vcell.util.document.KeyValue dbSpeciesKey = null;
 	

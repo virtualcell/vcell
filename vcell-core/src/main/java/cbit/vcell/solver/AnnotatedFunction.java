@@ -29,6 +29,7 @@ import cbit.vcell.units.VCUnitDefinition;
  * @author: Anuradha Lakshminarayana
  */
 public class AnnotatedFunction extends Function implements Matchable, SimulationContextEntity, EditableSymbolTableEntry {
+	private static final long serialVersionUID = -7195782099334296189L;
 	private java.lang.String fieldErrorString = null;
 	private VariableType fieldFunctionType = null;
 	private final FunctionCategory functionCategory;

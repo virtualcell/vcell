@@ -24,6 +24,7 @@ import org.vcell.util.document.VersionableType;
  * 
  */
 public class SimulationInfo implements Serializable,VersionInfo {
+	private static final long serialVersionUID = -667432682143266319L;
 	private KeyValue mathRef = null;
 	private SimulationVersion simulationVersion = null;
 	private String simulationID = null;

@@ -17,6 +17,7 @@ import java.math.BigDecimal;
  * @author: Frank Morgan
  */
 public abstract class AddTestCasesOP extends TestSuiteOP {
+	private static final long serialVersionUID = -5984761371157386954L;
 
 	private String testCaseType;
 	private String annotation;

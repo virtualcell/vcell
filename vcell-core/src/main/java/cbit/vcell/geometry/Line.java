@@ -15,6 +15,7 @@ import org.vcell.util.Coordinate;
  * This type was created in VisualAge.
  */
 public class Line extends SampledCurve{
+	private static final long serialVersionUID = 1592857038749790887L;
 	private static final int LINE_DEFAULT_NUM_SAMPLES = 2;
 /**
  * Insert the method's description here.

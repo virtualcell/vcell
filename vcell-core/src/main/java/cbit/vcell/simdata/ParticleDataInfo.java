@@ -15,6 +15,7 @@ package cbit.vcell.simdata;
  */
 @SuppressWarnings("serial")
 public class ParticleDataInfo extends DataInfo {
+	private static final long serialVersionUID = -939826736416702476L;
 /**
  * ParticleDataInfo constructor comment.
  * @param user cbit.vcell.server.User

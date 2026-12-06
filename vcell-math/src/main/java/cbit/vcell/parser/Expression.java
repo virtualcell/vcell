@@ -29,6 +29,7 @@ import net.sourceforge.interval.ia_math.RealInterval;
 @SuppressWarnings("serial")
 @Schema(type = SchemaType.STRING)
 public class Expression implements java.io.Serializable, org.vcell.util.Matchable, IssueSource {
+	private static final long serialVersionUID = 3591742834659281812L;
 
 	private final static Logger logger = LogManager.getLogger(Expression.class);
 

@@ -20,6 +20,7 @@ import net.sourceforge.interval.ia_math.IANarrow;
 import net.sourceforge.interval.ia_math.RealInterval;
 
 public class ASTInvertTermNode extends SimpleNode {
+  private static final long serialVersionUID = -5909193146995067900L;
   ASTInvertTermNode() {
     super(ExpressionParserTreeConstants.JJTINVERTTERMNODE);
   }

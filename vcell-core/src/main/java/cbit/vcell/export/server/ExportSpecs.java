@@ -26,6 +26,7 @@ import cbit.image.DisplayPreferences;
  */
 @SuppressWarnings("serial")
 public class ExportSpecs implements Serializable {
+	private static final long serialVersionUID = -1609579552341408347L;
 	private org.vcell.util.document.VCDataIdentifier vcDataIdentifier = null;
 	private ExportFormat format;
 	private TimeSpecs timeSpecs;

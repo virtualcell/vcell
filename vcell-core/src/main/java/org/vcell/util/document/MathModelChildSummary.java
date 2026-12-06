@@ -25,6 +25,7 @@ import org.vcell.util.document.BioModelChildSummary.MathType;
  */
 @SuppressWarnings("serial")
 public class MathModelChildSummary implements java.io.Serializable {
+	private static final long serialVersionUID = -4835873555537491768L;
 	private final static Logger lg = LogManager.getLogger(MathModelChildSummary.class);
 	@JsonIgnore
 	private String geoName = null;

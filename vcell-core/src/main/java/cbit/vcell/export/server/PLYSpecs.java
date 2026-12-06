@@ -7,6 +7,7 @@ import cbit.image.DisplayPreferences;
 
 @Schema(allOf = FormatSpecificSpecs.class, requiredProperties = {"specClass"})
 public class PLYSpecs extends FormatSpecificSpecs {
+	private static final long serialVersionUID = 3028912792160340398L;
 	private boolean bIncludeTextures = false;
 	private DisplayPreferences[] displayPreferences;
 	public PLYSpecs(boolean bIncludeTextures,DisplayPreferences[] displayPreferences){

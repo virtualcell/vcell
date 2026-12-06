@@ -30,6 +30,7 @@ public class VCSimulationDataIdentifier
 	implements
 		java.io.Serializable,
 		SimResampleInfoProvider{
+	private static final long serialVersionUID = 6194572172060041992L;
 
 
 	private VCSimulationIdentifier vcSimID = null;

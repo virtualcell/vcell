@@ -21,6 +21,7 @@ import cbit.vcell.solver.test.VariableComparisonSummary;
  */
 @SuppressWarnings("serial")
 public class TestCriteriaNewBioModel extends TestCriteriaNew {
+	private static final long serialVersionUID = 7530037394829272242L;
 
 	private BioModelInfo regrBioModelInfo;
 	private String regressionApplicationName;

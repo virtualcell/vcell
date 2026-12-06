@@ -56,6 +56,7 @@ Status:
 | `tools/float64-nullable-fix.py` | contract | authoritative | post-generation fix to the Python client: each `Float64OrNull` field becomes `Optional[float]` (style guide §2.5; field values step 6) |
 | `tools/release/` | rules | authoritative | the release scripts behind `RELEASING.md`: cut and deploy, verify the rollout, publish the installers, check the site's version |
 | `tools/api-spikes/` | evidence | authoritative | Java client on shared DTOs, Python/TS client handling, Arrow round trip |
+| `docs/rpc-wire-compatibility.md` | rules | authoritative | what a server release may change in the classes the remaining RPC carries without forcing a desktop update, and how `RpcWireCompatibilityTest` gates it (approved 2026-12-06; interim until Phase 6 moves those paths to v2) |
 | `docs/MESSAGING.md` | context | authoritative | brokers and RPC transport; Artemis is the destination |
 | `docs/geometry-memory.md` | context | authoritative | geometry and image memory plan (the 62 MP OOM, `vc_image` duplicates and their cleanup); cited by the documents design for save memory and #2212 |
 | `docs/chombo-solver-notes.md` | context | authoritative | Chombo's file formats and retired status; cited by the field values and mesh design (FM-8) |

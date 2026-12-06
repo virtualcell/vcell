@@ -9,6 +9,7 @@ import org.vcell.util.document.VCDataIdentifier;
 import java.io.Serializable;
 
 public class SimNameSimDataID implements Matchable, Serializable {
+    private static final long serialVersionUID = 2315749413568065706L;
     private String simulationName;
     private VCSimulationIdentifier vcSimulationIdentifier;
     private ExportParamScanInfo exportParamScanInfo;

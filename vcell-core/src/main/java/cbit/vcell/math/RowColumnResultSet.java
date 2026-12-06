@@ -38,6 +38,7 @@ import cbit.vcell.util.ColumnDescription;
  */
 @SuppressWarnings("serial")
 public class RowColumnResultSet implements java.io.Serializable {
+    private static final long serialVersionUID = -729717784999912543L;
     private Vector<ColumnDescription> dataColumnDescriptions = new Vector<>();
     private Vector<FunctionColumnDescription> functionColumnDescriptions = new Vector<>();
     private ArrayList<double[]> values = new ArrayList<>();  // vector of rows (each row is a double[])

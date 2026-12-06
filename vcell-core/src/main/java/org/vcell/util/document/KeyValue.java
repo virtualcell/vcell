@@ -21,6 +21,7 @@ import org.vcell.util.Matchable;
 @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
 @Schema(type = SchemaType.STRING)
 public class KeyValue implements java.io.Serializable, Matchable {
+	private static final long serialVersionUID = 6191382837446922973L;
 	private java.math.BigDecimal value = null;
 
 

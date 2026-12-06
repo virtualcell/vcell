@@ -13,6 +13,7 @@ package org.vcell.util;
  * Contains public double variables min and max. 
  */
 public class Range implements java.io.Serializable, Cloneable, org.vcell.util.Matchable{
+	private static final long serialVersionUID = 939484120228360365L;
 	private double min = 0;
 	private double max = 0;
 

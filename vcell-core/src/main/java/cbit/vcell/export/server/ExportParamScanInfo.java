@@ -9,6 +9,7 @@ import java.io.Serializable;
 import java.util.Arrays;
 
 public class ExportParamScanInfo implements Matchable, Serializable {
+    private static final long serialVersionUID = -896876831654338416L;
     private int[] paramScanJobIndexes;//these are the param scan job indexes we are possibly interested in
     private int defaultParamScanJobIndex;//this is the "selected" param scan simdata job index at the time this object was created, 0 if no param scan
     private String[] paramScanConstantNames;

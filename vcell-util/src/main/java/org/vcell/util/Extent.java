@@ -17,6 +17,7 @@ import javax.xml.bind.annotation.XmlElement;
  * This type was created in VisualAge.
  */
 public class Extent implements java.io.Serializable, Matchable {
+	private static final long serialVersionUID = 2010340113776486768L;
 	@XmlAttribute
 	private double x;
 	@XmlAttribute

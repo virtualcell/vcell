@@ -26,6 +26,7 @@ import org.vcell.util.document.VersionableType;
  * 
  */
 public class GeometryInfo implements VCDocumentInfo {
+	private static final long serialVersionUID = 4679004257386452253L;
 	private  int dimension;
 	private  Origin origin = null;
 	private  Extent extent = null;

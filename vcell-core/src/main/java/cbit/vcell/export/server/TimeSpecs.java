@@ -19,6 +19,7 @@ import java.io.Serializable;
  * This type was created in VisualAge.
  */
 public class TimeSpecs implements Serializable {
+	private static final long serialVersionUID = -4024446223535937188L;
 	private int beginTimeIndex;
 	private int endTimeIndex;
 	private double[] allTimes;

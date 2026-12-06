@@ -16,6 +16,7 @@ package cbit.vcell.math;
  * @author: John Wagner
  */
 public class ODESolverResultSetColumnDescription implements cbit.vcell.util.ColumnDescription, java.io.Serializable {
+	private static final long serialVersionUID = -3846332370715431695L;
 	private java.lang.String fieldDisplayName = new String();
 	private java.lang.String fieldVariableName = new String();
 	private java.lang.String fieldParameterName = null;

@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 public class HumanReadableExportData implements Serializable {
+    private static final long serialVersionUID = 4010905826218239307L;
     public final String simulationName;
     public final String biomodelName;
     public final String applicationName;

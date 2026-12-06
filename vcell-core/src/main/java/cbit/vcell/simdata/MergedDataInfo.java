@@ -18,6 +18,7 @@ import org.vcell.util.document.User;
  * @author: Anuradha Lakshminarayana
  */
 public class MergedDataInfo implements org.vcell.util.document.VCDataIdentifier, java.io.Serializable, org.vcell.util.Matchable {
+	private static final long serialVersionUID = 7440341730868827309L;
 	private java.lang.String datasetName = null;
 	private User datasetUser = null;
 	private org.vcell.util.document.VCDataIdentifier[] dataIDs = null;

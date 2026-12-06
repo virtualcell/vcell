@@ -16,6 +16,7 @@ import net.sourceforge.interval.ia_math.IANarrow;
 import net.sourceforge.interval.ia_math.RealInterval;
 
 public class ASTMinusTermNode extends SimpleNode {
+  private static final long serialVersionUID = 8507841841334984042L;
   ASTMinusTermNode() {
     super(ExpressionParserTreeConstants.JJTMINUSTERMNODE);
   }

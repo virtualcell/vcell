@@ -16,6 +16,7 @@ package cbit.vcell.numericstest;
  * @author: Frank Morgan
  */
 public class EditTestCriteriaOPReportStatus extends EditTestCriteriaOP {
+	private static final long serialVersionUID = 6521372597530331241L;
 /**
  * EditTestCriteriaReportStatus constructor comment.
  * @param editThisTCrit java.math.BigDecimal

@@ -418,6 +418,18 @@ first, each with the lead architect's permission for prod (§5.1 rule 1):
 - **Stage B (lead architect, 2026-12-03):** `/api/v2/data/` goes to a separate `rest-data` deployment so data load cannot take down the main API (D20-16; dev in vcell-fluxcd #76, prod in #75). Before the cutover, confirm prod's Oracle session limit has room: vcell-rest's ceiling rises from 60 to 80 connections (2×20 `rest`, 2×10 `rest-data`, 20 `export`).
 - **vcell-fluxcd #75's content is approved**; it merges only at the cutover, with the image bump. It also carries
   vcell-fluxcd #52 (`/api/v0/` on its own Ingress, with the crawler refusal), folded in on 2026-12-03.
+- **Prod installers ship with the browser 3D field viewer and FEniCSx turned off** (lead architect, 2026-12-05); both
+  are rolled out on prod later. The gates are baked into each installer's vmoptions (`-Dvcell.fieldViewer.enabled`,
+  `-Dvcell.fenics.enabled`) when it is built, from `VCELL_FIELDVIEWER_ENABLED` / `VCELL_FENICS_ENABLED` in the site
+  config, which `docker/swarm/serverconfig-uch.sh` writes: `false` in its `REL` case, `true` for every other site. So
+  turning either on for prod is not a server setting: change the `REL` line in `serverconfig-uch.sh` (merge it, cut a
+  release), then run CD-sites for `rel` with that release to build the installers and publish them to `webstart/Rel`
+  (the usual two runs: build, then `publish_installers_only`). Only installers built after the change carry it; that an
+  in-place update rewrites an existing install's `vmoptions` file is install4j's behaviour and has not been checked
+  here. A user can turn one on for themselves by editing their installed `vmoptions` file. Turning them on adds
+  capabilities only, so it needs no advance notice to users (lead architect, 2026-12-05), only the usual permission for
+  a prod change (plan §5.1 rule 1). See
+  [`docker/build/installers/README.md`](../docker/build/installers/README.md).
 
 ## Moving prod to the master line: retiring 8.1 desktops
 

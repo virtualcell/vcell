@@ -20,6 +20,7 @@ import org.vcell.util.document.Version;
  * @author: Frank Morgan
  */
 public abstract class TestCaseNew implements java.io.Serializable {
+	private static final long serialVersionUID = -2064394603959621586L;
 
 	private BigDecimal tcKey;
 	private Version version;

@@ -17,6 +17,7 @@ import cbit.vcell.parser.Expression.FunctionFilter;
 import net.sourceforge.interval.ia_math.RealInterval;
 
 public abstract class SimpleNode implements Node, java.io.Serializable {
+  private static final long serialVersionUID = 7704889910069886109L;
   protected Node parent;
   protected Node[] children;
   protected int id;

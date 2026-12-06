@@ -31,6 +31,7 @@ import org.vcell.util.document.VersionableType;
  * @author: Anuradha Lakshminarayana
  */
 public class ExternalDocInfo implements org.vcell.util.document.VCDocumentInfo{
+	private static final long serialVersionUID = 3915015791583249824L;
 	private String textContents = null;
 	private File file = null;
 	private transient Boolean bXML = null;

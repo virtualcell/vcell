@@ -19,6 +19,7 @@ import org.vcell.util.document.KeyValue;
  * @author: Frank Morgan
  */
 public class AddTestCriteriaOPMathModel extends AddTestCriteriaOP {
+	private static final long serialVersionUID = -3358830098679256094L;
 
 	private KeyValue mathModelSimKey;
 	private KeyValue regressionMathModelKey;

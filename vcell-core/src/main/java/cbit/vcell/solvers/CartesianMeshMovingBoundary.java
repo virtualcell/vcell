@@ -19,6 +19,7 @@ import io.jhdf.api.Node;
 
 
 public class CartesianMeshMovingBoundary extends CartesianMesh {
+    private static final long serialVersionUID = -3321103198039579702L;
     private static Logger logger = LogManager.getLogger(CartesianMeshMovingBoundary.class);
     private static final String Group_Mesh = "Mesh";
     private int dimension;

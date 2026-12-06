@@ -17,6 +17,7 @@ package cbit.vcell.model;
  * @author: Frank Morgan
  */
 public abstract class FormalSpeciesInfo implements org.vcell.util.Cacheable{
+	private static final long serialVersionUID = 6741736945089635558L;
 
 	private String formalID = null;
 	private String[] names = null;

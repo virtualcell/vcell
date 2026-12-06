@@ -21,6 +21,7 @@ import cbit.vcell.resource.PropertyLoader;
 @SuppressWarnings("serial")
 @NoLogging
 public class VCellSoftwareVersion implements Serializable {
+	private static final long serialVersionUID = -1135876308523703235L;
 	
 	public static enum VCellSite {
 		alpha,

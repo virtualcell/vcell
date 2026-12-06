@@ -36,6 +36,7 @@ import org.vcell.util.document.User;
  */
 @SuppressWarnings("serial")
 public class ParticleDataBlock implements java.io.Serializable {
+	private static final long serialVersionUID = 8905861850632712277L;
 
 	private ParticleDataInfo particleDataInfo = null;
 	/**

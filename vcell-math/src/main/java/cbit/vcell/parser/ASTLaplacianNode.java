@@ -14,6 +14,7 @@ package cbit.vcell.parser;
 import net.sourceforge.interval.ia_math.RealInterval;
 
 public class ASTLaplacianNode extends SimpleNode {
+	private static final long serialVersionUID = 8677199189313748562L;
 ASTLaplacianNode() {
 	super(-1);
 }  

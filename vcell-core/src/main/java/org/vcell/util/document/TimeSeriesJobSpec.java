@@ -19,6 +19,7 @@ import java.util.BitSet;
  */
 @SuppressWarnings("serial")
 public class TimeSeriesJobSpec implements java.io.Serializable{
+	private static final long serialVersionUID = 7010866555179289140L;
 	
 	private String[] variableNames;
 	private int[][] indices;// int[varNameIndex][varValIndex]

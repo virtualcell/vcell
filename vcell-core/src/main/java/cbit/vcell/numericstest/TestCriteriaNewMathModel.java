@@ -19,6 +19,7 @@ import cbit.vcell.solver.test.VariableComparisonSummary;
  * @author: Frank Morgan
  */
 public class TestCriteriaNewMathModel extends TestCriteriaNew {
+	private static final long serialVersionUID = -4464266100450717955L;
 
 	private MathModelInfo regrMathModelInfo;
 

@@ -14,12 +14,67 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 
 ## [Unreleased]
 
+### Added
+- RPC wire compatibility, core tier (docs/rpc-wire-compatibility.md): server releases must stay wire-compatible with
+  desktops from the 2027-01-05 master-line release on, as long as the desktop still uses RPC. The 186 unpinned classes
+  that the live RPC calls can carry now declare `serialVersionUID`, each pinned to the value it already computed, so
+  the wire is unchanged. A new Fast test, `RpcWireCompatibilityTest` (vcell-server), walks that closure and fails on a
+  missing pin, a changed UID, a changed serialized field list or custom-serialization hook, a class entering or leaving
+  the wire, a changed enum constant list, or a new implementor of an interface or abstract class on the wire. Accept a
+  deliberate change with `-Drpc.wire.update=true` and review it against the policy.
+
 ### Changed
+- `DerivativeNode.symbolTableEntryVariable` is `transient`, like `ASTIdNode`'s binding, so a derivative expression no
+  longer serializes its symbol table. Compatible both ways with desktops that still send the field.
+
+## [8.3.7.16] - 2026-12-06
+
+**Highlights.** Stopping a simulation now kills only the batch jobs that the stop actually ended, so a run started right
+after a stop is no longer killed with it (#2468). The scheduler also keeps stopping a simulation's remaining jobs when
+one job's status cannot be re-read, and a job-status insert that hits a broken database connection is retried once
+instead of being silently lost. Desktop installers get per-site switches for the 3D field viewer and FEniCSx, off for
+prod (#2471).
+
+### Fixed
+- sched, stop (#2468, issue #2442): a stop kills the exact batch jobs (`V_<site>_<simKey>_<job>_<task>`) of the tasks
+  it set to STOPPED (new `HtcProxy.killJobsNamed`, which compares whole names, so `..._1_1` never matches `..._1_16`).
+  When recording the stop failed, or the simulation had no active job, it still kills by the old `_<simKey>_` pattern,
+  so a stop never leaves a solver running. A stop refused because the caller does not own the simulation now kills
+  nothing (before, it killed the batch jobs while the rows stayed active).
+- sched, `onStopRequest` (#2468): a database error while re-reading one job no longer ends the loop over the
+  simulation's jobs; the rest are still stopped and the first error is reported afterwards.
+- `AdminDBTopLevel.insertSimulationJobStatus` (both variants, #2468): on a broken connection it now retries once, like
+  every other method there, instead of returning as if the row had been written. If the first insert did commit, the
+  retry fails on the `(simref, jobindex, taskid)` unique key and the error is reported.
+- Slurm job listing (#2468): `squeue` lists job names up to 128 characters (was 25), so long names are no longer cut,
+  which the exact-name kill and the ZombieKiller both rely on.
+
+### Changed
+- Desktop installers: the browser 3D field viewer and FEniCSx gates (`-Dvcell.fieldViewer.enabled`,
+  `-Dvcell.fenics.enabled`) are now set per site instead of hard-coded on. Prod (`rel`) installers are built with both
+  off; dev (`alpha`) and stage (`test`) keep both on. The rule is in `docker/swarm/serverconfig-uch.sh` (config keys
+  `VCELL_FIELDVIEWER_ENABLED` / `VCELL_FENICS_ENABLED`, install4j compiler variables `fieldViewerEnabled` /
+  `fenicsEnabled`, default `true`). Turning them on for prod is a one-line change there plus a new `rel` installer
+  build and publish; see `docker/build/installers/README.md`.
 - vcell-rest, anonymous limiter: the code default of `vcell.api.anonymous.concurrent-per-client` (requests in progress per
   address) goes from 16 to 64. The D-20 dev trial's 20 desktops opening results together from one address held about 60
   requests in flight, and a cap of 16 refused 15 of the 20 opens (`429 concurrency`); at 64 none was refused. Crawlers
   stay bounded by the token buckets and the per-pod cap. Sites that set the value are unchanged. Results in
   `docs/api-v2-anonymous-limits-design.md` §4.1.3.
+
+### Removed
+- Dead v0 client stubs (#2467, plan Phase 6 / D-21): vcell-api's unused `RpcDbServerProxy`, and the uncalled client
+  methods `deleteGeometry`, `deleteResultSetExport`, `getAllReferences`, `saveSimulation` and the array
+  `getSimulationStatus` (proxy, `LocalUserMetaDbServerMessaging`, and where unused `UserMetaDbServer` /
+  `LocalUserMetaDbServer`). Server handlers and the RPC allowlist are unchanged, so older desktops keep working.
+
+### Changed (docs)
+- Lead-architect rulings of 2026-12-05 recorded (#2466): Phase 6b accepted, three v1 drops decided (D-18 fully decided),
+  the stage-rehearsal exception for urgent security fixes, the step 2c defaults confirmed.
+
+### Notes for API consumers
+- No endpoint, schema, database or message changes. Desktop installers built for prod hide the 3D field viewer and
+  FEniCSx; dev and stage installers are unchanged.
 
 ## [8.3.7.15] - 2026-12-04
 

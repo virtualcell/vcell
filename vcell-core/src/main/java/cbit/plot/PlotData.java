@@ -15,6 +15,7 @@ import java.awt.geom.Point2D;
  * 
  */
 public class PlotData implements java.io.Serializable {
+	private static final long serialVersionUID = 4661237420627292536L;
 	private double[] independent = null;
 	private double[] dependent = null;
 	private double independentMin;

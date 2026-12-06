@@ -27,6 +27,7 @@ import java.util.StringTokenizer;
  */
 @SuppressWarnings("serial")
 public abstract class Variable extends CommentedObject implements SymbolTableEntry, Serializable, Matchable, VCMLProvider, IssueSource {
+	private static final long serialVersionUID = -7893374933502077747L;
 	private String name;
 	private transient int symbolTableIndex = -1;
 	private Domain domain = null;  // global if null
@@ -44,6 +45,7 @@ public abstract class Variable extends CommentedObject implements SymbolTableEnt
     }
 
     public static class Domain implements Matchable, Serializable {
+		private static final long serialVersionUID = -1701214872109258772L;
 		private final String name;
 		
 		public Domain(String name){

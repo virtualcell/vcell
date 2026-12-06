@@ -31,6 +31,7 @@ import cbit.vcell.math.VariableType;
  */
 @Schema(allOf = {SpatialSelection.class}, requiredProperties = "type", properties = {@SchemaProperty(name = "type", defaultValue = "Volume", type = SchemaType.STRING)})
 public class SpatialSelectionVolume extends SpatialSelection {
+	private static final long serialVersionUID = 323093835486712043L;
 
 public SpatialSelectionVolume(cbit.vcell.geometry.CurveSelectionInfo argCurveSelectionInfo, cbit.vcell.math.VariableType argVarType, cbit.vcell.solvers.CartesianMesh argMesh) {
 	super(argCurveSelectionInfo, argVarType, argMesh, "Volume");

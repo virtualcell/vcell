@@ -17,6 +17,7 @@ import net.sourceforge.interval.ia_math.IANarrow;
 import net.sourceforge.interval.ia_math.RealInterval;
 
 public class ASTOrNode extends SimpleNode {
+	private static final long serialVersionUID = 2672178255628867883L;
 
 
 ASTOrNode() {

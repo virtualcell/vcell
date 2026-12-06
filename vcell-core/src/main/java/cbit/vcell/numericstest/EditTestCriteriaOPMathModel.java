@@ -17,6 +17,7 @@ import org.vcell.util.document.KeyValue;
  * @author: Frank Morgan
  */
 public class EditTestCriteriaOPMathModel extends EditTestCriteriaOP {
+	private static final long serialVersionUID = 8998485811607931238L;
 
 	private KeyValue mathModelRegrSimRef;
 	private KeyValue mathModelRegrRef;

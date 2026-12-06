@@ -17,6 +17,7 @@ import java.math.BigDecimal;
  * @author: Frank Morgan
  */
 public abstract class AddTestCriteriaOP extends TestSuiteOP {
+	private static final long serialVersionUID = -3051305999890301642L;
 
 	private BigDecimal testCaseKey;
 	private Double maxAbsoluteError;

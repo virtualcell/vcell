@@ -21,6 +21,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 @SuppressWarnings("serial")
 @Schema(allOf = FormatSpecificSpecs.class, requiredProperties = {"specClass"})
 public class MovieSpecs extends FormatSpecificSpecs implements Serializable {
+	private static final long serialVersionUID = -6355946825189921013L;
 	private double duration;
 	private boolean overlayMode;
 	private DisplayPreferences[] displayPreferences;

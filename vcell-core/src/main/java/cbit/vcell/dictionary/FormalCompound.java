@@ -18,6 +18,7 @@ import cbit.vcell.model.DBFormalSpecies;
  * @author: Frank Morgan
  */
 public class FormalCompound extends DBFormalSpecies {
+	private static final long serialVersionUID = 7340014012233135524L;
 
 	private CompoundInfo compoundInfo = null;
 

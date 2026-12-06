@@ -17,6 +17,7 @@ import org.vcell.util.document.MathModelInfo;
  * @author: Frank Morgan
  */
 public class TestCaseNewMathModel extends TestCaseNew {
+	private static final long serialVersionUID = 6967603533723675420L;
 
 	private MathModelInfo mathModelInfo;
 

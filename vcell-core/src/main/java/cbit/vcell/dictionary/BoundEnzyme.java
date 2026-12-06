@@ -18,6 +18,7 @@ import cbit.vcell.model.DBSpecies;
  * @author: Frank Morgan
  */
 public class BoundEnzyme extends DBSpecies implements org.vcell.util.Cacheable{
+	private static final long serialVersionUID = 7470109182240219491L;
 
 	private FormalEnzyme formalEnzyme = null;
 

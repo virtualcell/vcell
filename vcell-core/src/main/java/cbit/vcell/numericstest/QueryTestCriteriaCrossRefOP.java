@@ -13,6 +13,7 @@ package cbit.vcell.numericstest;
 import java.math.BigDecimal;
 
 public class QueryTestCriteriaCrossRefOP extends TestSuiteOP {
+	private static final long serialVersionUID = -4169411051405916087L;
 
 	private BigDecimal testCriterium;
 	private String varName;
