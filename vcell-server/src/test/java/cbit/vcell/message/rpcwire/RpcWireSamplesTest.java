@@ -181,8 +181,9 @@ public class RpcWireSamplesTest {
 
 	/**
 	 * Under {@code -Drpc.wire.update=true}: writes the fixture of each case that has none and drops departed ones.
-	 * Under {@code -Drpc.wire.rebaseline=true}: rewrites every fixture whose description changed (moving the baseline).
-	 * A fixture whose description is unchanged keeps its bytes, so regenerating is idempotent.
+	 * Under {@code -Drpc.wire.rebaseline=true}: rewrites every fixture with the bytes of this checkout, which must be the new
+	 * baseline (moving the baseline). Otherwise an existing fixture is never rewritten, so regenerating is idempotent.
+
 	 */
 	private static synchronized void maybeUpdate() throws IOException {
 		boolean rebaseline = Boolean.getBoolean(REBASELINE_PROPERTY);
@@ -213,17 +214,13 @@ public class RpcWireSamplesTest {
 				byte[] again = serialize(c.builder().build());
 				List<String> desc = RpcWireDescriber.describe(deserialize(bytes));
 				boolean exists = prev != null && Files.exists(ser) && Files.exists(txt);
-				boolean same = exists && Files.readAllLines(txt, StandardCharsets.UTF_8).equals(desc);
-				if (!exists || (rebaseline && !same)) {
+				if (!exists || rebaseline) {
 					Files.write(ser, bytes);
 					Files.write(txt, RpcWireDescriber.utf8(desc));
 					writtenBy = commit;
+					stable = Arrays.equals(bytes, again) ? "yes" : "no (compared by description)";
 					System.out.println("RPC wire sample written: " + c.name() + " (" + bytes.length + " bytes)");
-				} else if (!same) {
-					System.out.println("RPC wire sample " + c.name() + " now reads differently; NOT rewritten (use -D" + REBASELINE_PROPERTY
-							+ "=true only when moving the baseline)");
 				}
-				if (!exists || rebaseline) stable = Arrays.equals(bytes, again) ? "yes" : "no (compared by description)";
 				// accepted drift: record what the current writer's bytes read as, when it is not what the baseline's read as
 				Path current = dir.resolve(c.name() + CURRENT_SUFFIX);
 				List<String> baselineView = Files.readAllLines(txt, StandardCharsets.UTF_8);
