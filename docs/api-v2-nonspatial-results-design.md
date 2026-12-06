@@ -1,6 +1,6 @@
 # API v2 Phase 3: non-spatial results, thin v2 (design)
 
-Status: **PROPOSED (2026-12-06)**. Design only; nothing here is built. It designs the non-spatial part of the plan's
+Status: **proposed 2026-12-06, decided 2026-12-06** (lead architect, NS-1 to NS-6 all accepted as recommended; §9). Design only; nothing here is built. It designs the non-spatial part of the plan's
 **Bulk results** group ([`api-v0-to-v1-migration-plan.md`](api-v0-to-v1-migration-plan.md) §4, Phase 3): RPC D6
 `getODEData`, D7 `getLangevinBatchResultSet`, D8 `getLangevinTrajectory` and D25 `getNFSimMolecularConfigurations`
 ([`api-v0-rpc-inventory.md`](api-v0-rpc-inventory.md) §3). The rest of that group is not here: D9 and D12 (FEniCSx
@@ -19,7 +19,7 @@ It reuses, and does not restate, the decided designs: the dataset-metadata desig
 `canReadResults`, `no-results`, `ETag` with `Cache-Control: private, no-cache`, anonymous reads) and the field-values
 design ([`api-v2-field-values-mesh-design.md`](api-v2-field-values-mesh-design.md), FM-n: Arrow IPC, the JSON cap,
 `413 too-large`, byte reservations, the `vcell.rowCount` check, the desktop facade). Anonymous limits are D-20's
-([`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md)). §9 lists the open decisions.
+([`api-v2-anonymous-limits-design.md`](api-v2-anonymous-limits-design.md)). §9 records the decisions.
 
 Line numbers are from `master` at `a642696ab7`. DSI = `vcell-core/.../cbit/vcell/simdata/DataSetControllerImpl.java`,
 SD = `.../simdata/SimulationData.java`, ODM = `.../simdata/ODEDataManager.java`, LDSCM =
@@ -87,7 +87,7 @@ api pod, each a pass-through in LDSCM (273-287, 289-300, 303-314, 608-620) and `
 - **`hdf5FileBytes`** (the multi-trial statistics file: mean, min, max, std per time) is carried whole on every D6, but
   its only reader, `ODEDataInterfaceImpl.extractColumn(name, SummaryStatisticType)` (:104-111), is called only from
   commented-out code (`ODESolverPlotSpecificationPanel.java:1031-1033`). The wire-compatibility gate does not cover it
-  either ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md), "Not covered"). NS-4 decides it.
+  either ([`rpc-wire-compatibility.md`](rpc-wire-compatibility.md), "Not covered"). NS-4 decided it: `hdf5FileBytes` is dropped.
 
 ### 1.5 Sizes
 
@@ -110,7 +110,7 @@ All under `{job}` = `/api/v2/data/simulations/{simulationId}/jobs/{jobIndex}`, b
 `particles`. DTOs in `org.vcell.api.dto.data`, mappers in `org.vcell.api.mapping.data`. Tag **Simulation data**.
 Feature group `data.nonspatial` (for pyvcell and other clients; the desktop reads none, D-25).
 
-| RPC method | Proposed endpoint | operationId | Representations |
+| RPC method | Endpoint | operationId | Representations |
 |---|---|---|---|
 | D6 `getODEData` | `GET {job}/tables/values` | `getNonSpatialTable` | Arrow; JSON under the cap |
 | D7 `getLangevinBatchResultSet` | `GET {job}/tables/{table}`, `table` ∈ `mean`, `min`, `max`, `std-dev`, `cluster-counts`, `cluster-mean`, `cluster-overall` (one request per table present, NS-2) | `getNonSpatialTable` | Arrow; JSON under the cap |
@@ -291,7 +291,7 @@ identifiers are untouched.
 | Method | Facade |
 |---|---|
 | D7 | if `info.outputs.tables` lists no batch table, answer **`null` without a request**; else GET each listed table (in parallel, inside the facade) and build the `LangevinBatchResultSet` with `ODEDataInfo(owner, id, modified)` |
-| D6 | `tables/values` (Arrow) → `ODESimData`: data columns as `ODESolverResultSetColumnDescription(name, parameterName, displayName)`, the rows, then function columns through `addFunctionColumn`; `hdf5FileBytes` per NS-4 |
+| D6 | `tables/values` (Arrow) → `ODESimData`: data columns as `ODESolverResultSetColumnDescription(name, parameterName, displayName)`, the rows, then function columns through `addFunctionColumn`; `hdf5FileBytes` dropped (NS-4), left `null` |
 | D25 | `null` without a request unless `info.outputs.nfsimMolecularConfigurations`; else `nfsim-species` → the ordered map |
 | D8 | `null` without a request unless `info.outputs.langevinTrajectory`; else both files → the parsed trajectory |
 
@@ -300,7 +300,7 @@ identifiers are untouched.
 - **Gains, without changing the interfaces**: an ODE open makes 2 requests instead of 4 RPCs; a scan job change no
   longer reads the trajectory of a run that has none.
 - **Arrow** as FM §6.1 (`--add-opens`, `ArrowStream.read` checks `vcell.rowCount`).
-- **Gate**: the switch ships only after §7.3's measurement meets the budget, after a dev soak (§8).
+- **Gate and release (NS-6, decided)**: the switch ships only after §7.3's measurement meets the budget, after a dev soak (§8). The Jan 5, 2027 release is aimed at but not held: if the desktop switch meets its dev budget before the release-candidate cut (about Dec 29) it ships in that release; otherwise Jan 5 ships with "Sign in to view results" (AA-4) for non-spatial results, and a patch follows.
 
 ---
 
@@ -352,7 +352,7 @@ Each is one PR; server first, desktop after a dev soak.
 
 1. **Characterize.** Extend `DataServerAnswers` to D6, D7, D8, D25 with the new fixtures (§7.2); the payload harness;
    gated dev counts: rows × data columns of non-spatial tables, batch table sizes, trajectory and `.species` file
-   sizes, how many results have `_hdf5` files. Recorded in §1.5 before step 3; they settle NS-5's numbers.
+   sizes, how many results have `_hdf5` files. Recorded in §1.5 before step 3; they confirm or adjust NS-5's numbers (2²⁴ values per table, 256 MB per file).
 2. **DTOs and mappers.** §3's records in vcell-api-dto; `NonSpatialTableMapper` (`ODESimData` ↔ table, Arrow and JSON),
    `NfsimSpeciesMapper`, the trajectory reader on the desktop side; `info.outputs` additions (§3.4); round-trip tests.
 3. **Tables.** `GET {job}/tables/{table}` in `rest-data` over `DataSetControllerImpl`'s readers on the storage workers,
@@ -361,7 +361,7 @@ Each is one PR; server first, desktop after a dev soak.
 4. **Trajectory files and NFSim species.** The three remaining endpoints, `text/csv` compression, `file-max-bytes`;
    their tests.
 5. **Dev deploy and soak**; §7.3's live measurement recorded here.
-6. **Desktop facade** (§6) and `ODEDataManager`-level equivalence; ships only within budget. Desktop help: a
+6. **Desktop facade** (§6) and `ODEDataManager`-level equivalence; ships only within budget, and in the Jan 5, 2027 release only if it is ready before the release-candidate cut (about Dec 29), else in a patch (NS-6). Desktop help: a
    signed-out user can now open non-spatial public results.
 7. **pyvcell** (its repository), if wanted: `get_nonspatial_table` with pyarrow.
 
@@ -369,9 +369,9 @@ The RPC handlers stay, wire-compatible, until telemetry shows no use (D-24, Phas
 
 ---
 
-## 9. Decisions needed
+## 9. Decisions (all decided 2026-12-06)
 
-| # | Question | Options | Recommendation |
+| # | Question | Options | Recommendation (accepted) |
 |---|---|---|---|
 | NS-1 | Function columns on the wire | (a) expressions only, the client evaluates, as RPC; (b) expressions plus server-evaluated values as Arrow columns; (c) values only | **(a)**: same semantics and code path, bit-identical results, and the bytes stay within the 1.1 × RPC budget (RPC sends no values; function-heavy models could double the payload under (b)). (b) is additive later if pyvcell or a web client needs values without an evaluator |
 | NS-2 | Shape of D7 | (a) one table endpoint, the facade GETs each table present (in parallel); (b) one aggregate batch response (multipart, or JSON under the cap) | **(a)**: one response type per endpoint (style §1.3), each table cacheable and capped on its own, the same reader and DTO as D6. Cost: up to 7 requests per batch open instead of 1 RPC, measured in §7.3 against the budget |
@@ -379,6 +379,18 @@ The RPC handlers stay, wire-compatible, until telemetry shows no use (D-24, Phas
 | NS-4 | `hdf5FileBytes` (multi-trial statistics) | (a) drop: the desktop's `ODESimData` has it `null`; (b) carry as a file endpoint `GET {job}/multi-trial-statistics` (`application/x-hdf5`) | **(a)**: its only reader is reached from commented-out code (§1.4), and RPC ships the whole file on every D6. Step 1 counts how many results have one; if a live use turns up, (b) is additive |
 | NS-5 | Hard caps where RPC has none | (a) caps: tables at `field-max-values` (2²⁴ values), files at 256 MB, `413` pointing to the export; (b) no cap (parity) | **(a)**, with the numbers confirmed from step 1's counts before step 3: an uncapped read can exhaust `rest-data`'s memory, which D-20 and stage B exist to prevent. Signed-in users above a cap use the ASCII export; the anonymous gap above the 96 MB share is D20-6's, already accepted for fields |
 | NS-6 | Release | (a) target the master-line release (server and desktop), without gating it; (b) the next release after it | **(a)**: it closes the one remaining gap against 8.1 guests (item 13) and removes the desktop's last RPC on every non-spatial open. If step 6 has not met the budget by the release cut, the release ships with AA-4's "Sign in to view results" for non-spatial results and this follows as a patch |
+
+_Decided 2026-12-06 (lead architect): NS-1: function columns go out as expressions only, and the client evaluates them, as RPC does (option a)._
+
+_Decided 2026-12-06 (lead architect): NS-2: one table endpoint `.../tables/{name}`; the facade fetches the tables present in parallel (option a)._
+
+_Decided 2026-12-06 (lead architect): NS-3: the trajectory viewer file and `SiteIDs.csv` are streamed as stored files, and the desktop parses them with today's parser (option a)._
+
+_Decided 2026-12-06 (lead architect): NS-4: `hdf5FileBytes` is dropped (option a)._
+
+_Decided 2026-12-06 (lead architect): NS-5: caps of 2^24 values per table and 256 MB per file, answering 413 with an export pointer. The numbers are confirmed or adjusted by the step 1 dev counts._
+
+_Decided 2026-12-06 (lead architect): NS-6: aim for the Jan 5, 2027 release without holding it. If the desktop switch meets its dev budget before the release-candidate cut (about Dec 29), it ships; otherwise Jan 5 ships with "sign in to view" for non-spatial results, and a patch follows._
 
 Defaults taken without a decision (overturnable): the `tables/{table}` URL and table ids, `not-nonspatial` / `no-output`
 codes, no units, the facade answering `null` without a request from `info.outputs`, and the `500` for unparsable files.
