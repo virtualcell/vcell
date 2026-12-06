@@ -18,6 +18,7 @@ import cbit.vcell.model.DBFormalSpecies;
  * @author: Frank Morgan
  */
 public class FormalEnzyme extends DBFormalSpecies implements org.vcell.util.Cacheable{
+	private static final long serialVersionUID = 924812205577809992L;
 
 	private EnzymeInfo enzymeInfo = null;
 

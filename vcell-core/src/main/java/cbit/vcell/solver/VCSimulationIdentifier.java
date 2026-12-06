@@ -19,6 +19,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * @author: Jim Schaff
  */
 public final class VCSimulationIdentifier implements java.io.Serializable {
+	private static final long serialVersionUID = -3202169099017698093L;
 	private final org.vcell.util.document.KeyValue simulationKey;
 	private final org.vcell.util.document.User owner;
 

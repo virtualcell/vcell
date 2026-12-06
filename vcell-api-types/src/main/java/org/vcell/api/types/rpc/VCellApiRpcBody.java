@@ -3,6 +3,7 @@ package org.vcell.api.types.rpc;
 import java.io.Serializable;
 
 public class VCellApiRpcBody implements Serializable {
+    private static final long serialVersionUID = -1115371453014141807L;
     public final RpcDestination rpcDestination;
     public final VCellApiRpcRequest rpcRequest;
     public final boolean returnedRequired;

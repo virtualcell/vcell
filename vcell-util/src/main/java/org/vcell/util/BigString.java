@@ -35,6 +35,7 @@ import java.nio.charset.StandardCharsets;
  * there is only one compression and one decompression.
  */
 public class BigString implements Serializable {
+    private static final long serialVersionUID = -6914036379995534074L;
     private byte[] compressedStrBytes = null;
     private transient String str = null;
 

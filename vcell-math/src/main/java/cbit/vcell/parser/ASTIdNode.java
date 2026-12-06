@@ -17,6 +17,7 @@ import java.util.Set;
 import net.sourceforge.interval.ia_math.RealInterval;
 
 public class ASTIdNode extends SimpleNode {
+	private static final long serialVersionUID = -8696352853173952276L;
 
 	private static enum BindState {
 		CLEARED,

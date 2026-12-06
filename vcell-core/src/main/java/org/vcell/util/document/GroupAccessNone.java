@@ -23,6 +23,7 @@ import org.eclipse.microprofile.openapi.annotations.media.SchemaProperty;
 @SuppressWarnings("serial")
 @Schema(allOf = GroupAccess.class, requiredProperties = {"type"}, properties = {@SchemaProperty(name = "type", defaultValue = "GroupAccessNone", type = SchemaType.STRING)})
 public class GroupAccessNone extends GroupAccess {
+	private static final long serialVersionUID = -6621898378749916270L;
 
 	public final String type = "GroupAccessNone";
 /**

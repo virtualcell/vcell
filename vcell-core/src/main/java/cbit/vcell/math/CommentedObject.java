@@ -14,6 +14,7 @@ import org.vcell.util.Matchable;
  */
 @SuppressWarnings("serial")
 public abstract class CommentedObject implements Serializable, Commented, Matchable {
+	private static final long serialVersionUID = 5436472342785473002L;
 	
 	private String beforeComment;
 	private String afterComment;

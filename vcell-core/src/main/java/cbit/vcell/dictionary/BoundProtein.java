@@ -18,6 +18,7 @@ import cbit.vcell.model.DBSpecies;
  * @author: Frank Morgan
  */
 public class BoundProtein extends DBSpecies {
+	private static final long serialVersionUID = -184329566101943992L;
 
 	private FormalProtein formalProtein = null;
 

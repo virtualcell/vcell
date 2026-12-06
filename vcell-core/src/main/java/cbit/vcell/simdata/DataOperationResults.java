@@ -19,6 +19,7 @@ public class DataOperationResults implements Serializable{
 	private static final long serialVersionUID = -656370653400895175L;
 
 	public static class DataProcessingOutputTimeSeriesValues extends DataOperationResults{
+		private static final long serialVersionUID = 2668738263965414229L;
 		private TimeSeriesJobResults timeSeriesJobResults;
 		public DataProcessingOutputTimeSeriesValues(VCDataIdentifier vcDataIdentifier,TimeSeriesJobResults timeSeriesJobResults){
 			super(vcDataIdentifier);
@@ -30,6 +31,7 @@ public class DataOperationResults implements Serializable{
 	}
 	
 	public static class DataProcessingOutputDataValues extends DataOperationResults{
+		private static final long serialVersionUID = -5402587536775447936L;
 		private String variableName;
 		private TimePointHelper timePointHelper;
 		private DataIndexHelper dataIndexHelper;
@@ -73,6 +75,7 @@ public class DataOperationResults implements Serializable{
 		}
 	}
 	public static class DataProcessingOutputInfo extends DataOperationResults{
+		private static final long serialVersionUID = 523724622148195283L;
 		public static enum PostProcessDataType {image,statistic}
 		private String[] variableNames;
 		private ISize[] variableISize;

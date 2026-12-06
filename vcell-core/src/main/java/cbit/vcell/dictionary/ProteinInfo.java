@@ -20,6 +20,7 @@ import cbit.vcell.model.FormalSpeciesType;
  */
  
 public class ProteinInfo extends FormalSpeciesInfo {
+	private static final long serialVersionUID = 7168956385083237539L;
 
 	public static final double UNKNOWN_MW = -1;
 	

@@ -5,6 +5,7 @@ package org.vcell.util;
  */
 @SuppressWarnings("serial")
 public class DimensionalIndex extends ISize {
+	private static final long serialVersionUID = -3187879021433361165L;
 	/**
 	 * product of x and y dimensions
 	 */

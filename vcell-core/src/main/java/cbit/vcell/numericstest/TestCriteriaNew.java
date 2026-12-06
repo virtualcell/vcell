@@ -19,6 +19,7 @@ import cbit.vcell.solver.test.VariableComparisonSummary;
  * @author: Frank Morgan
  */
 public abstract class TestCriteriaNew implements java.io.Serializable {
+	private static final long serialVersionUID = -517948702174906913L;
 
 	private SimulationInfo simInfo;
 	private SimulationInfo regressionSimInfo;

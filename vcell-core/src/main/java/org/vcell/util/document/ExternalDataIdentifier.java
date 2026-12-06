@@ -22,6 +22,7 @@ import org.vcell.util.Matchable;
  */
 @SuppressWarnings("serial")
 public class ExternalDataIdentifier implements SimResampleInfoProvider,java.io.Serializable,Matchable{
+	private static final long serialVersionUID = -4521351951096106983L;
 	private org.vcell.util.document.KeyValue key;
 	private org.vcell.util.document.User owner;
 	private String name;

@@ -6,6 +6,7 @@ import cbit.vcell.solver.ode.ODESimData;
 import java.io.Serializable;
 
 public class LangevinBatchResultSet implements Serializable {
+    private static final long serialVersionUID = 544886221452795352L;
 
     private ODEDataInfo odeDataInfo = null;
     private ODESimData odeSimDataAvg = null;

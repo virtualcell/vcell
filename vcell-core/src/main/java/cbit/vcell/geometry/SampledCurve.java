@@ -20,6 +20,7 @@ import org.vcell.util.Coordinate;
  */
 @Schema(allOf = {ControlPointCurve.class}, requiredProperties = {"type"}, properties = {@SchemaProperty(name = "type", type = SchemaType.STRING, defaultValue = "SampledCurve")})
 public class SampledCurve extends ControlPointCurve {
+	private static final long serialVersionUID = 8373783196584998050L;
 /**
  * SampledCurve constructor comment.
  */

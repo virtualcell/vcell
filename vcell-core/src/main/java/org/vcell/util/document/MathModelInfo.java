@@ -29,6 +29,7 @@ import cbit.vcell.solver.MathOverrides.Element;
  */
 @SuppressWarnings("serial")
 public class MathModelInfo implements VCDocumentInfo {
+	private static final long serialVersionUID = 8398124025600298683L;
 	private Version version = null;
 	private KeyValue mathKey = null;
 	private MathModelChildSummary mathModelChildSummary = null;

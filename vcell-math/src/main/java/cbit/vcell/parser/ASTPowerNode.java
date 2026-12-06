@@ -21,6 +21,7 @@ import org.apache.commons.math4.core.jdkmath.AccurateMath;
 import java.util.ArrayList;
 
 public class ASTPowerNode extends SimpleNode {
+	private static final long serialVersionUID = -8908353943794957535L;
 
 ASTPowerNode() {
 	super(ExpressionParserTreeConstants.JJTPOWERNODE);

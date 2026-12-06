@@ -14,6 +14,7 @@ package cbit.vcell.parser;
 import net.sourceforge.interval.ia_math.RealInterval;
 
 class ASTExpression extends SimpleNode {
+	private static final long serialVersionUID = 1531998220707728510L;
 	private ASTExpression() {
 		super(ExpressionParserTreeConstants.JJTEXPRESSION);
 	}

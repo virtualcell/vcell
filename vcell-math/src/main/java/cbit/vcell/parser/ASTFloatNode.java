@@ -14,6 +14,7 @@ package cbit.vcell.parser;
 import net.sourceforge.interval.ia_math.RealInterval;
 
 public class ASTFloatNode extends SimpleNode {
+  private static final long serialVersionUID = 7852849466628349673L;
 
   Double value;
 

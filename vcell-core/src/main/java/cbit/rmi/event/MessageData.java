@@ -16,6 +16,7 @@ package cbit.rmi.event;
  * @author: IIM
  */
 public class MessageData implements java.io.Serializable {
+	private static final long serialVersionUID = 6968853375992791981L;
 	private java.io.Serializable data = null;
 /**
  * Insert the method's description here.

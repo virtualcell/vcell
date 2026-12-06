@@ -17,6 +17,7 @@ import java.math.BigDecimal;
  * @author: Frank Morgan
  */
 public class RemoveTestCasesOP extends TestSuiteOP {
+	private static final long serialVersionUID = 4158959535362356745L;
 
 	private BigDecimal[] testCasesKeys;
 /**

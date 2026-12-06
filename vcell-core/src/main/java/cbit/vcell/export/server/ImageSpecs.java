@@ -21,6 +21,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 @SuppressWarnings("serial")
 @Schema(allOf = FormatSpecificSpecs.class, requiredProperties = {"specClass"})
 public class ImageSpecs extends FormatSpecificSpecs implements Serializable {
+	private static final long serialVersionUID = 9189714336149876638L;
 	private DisplayPreferences[] displayPreferences;
 	private ExportFormat format;
 	private ExportEnums.CompressionFormats compression;

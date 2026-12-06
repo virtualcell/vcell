@@ -28,6 +28,7 @@ import org.vcell.util.Pair;
 
 public class NFSimMolecularConfigurations implements Serializable
 {
+	private static final long serialVersionUID = -1796986720593906188L;
 	private final static Logger lg = LogManager.getLogger(NFSimMolecularConfigurations.class);
 
 	// database representation:

@@ -62,6 +62,7 @@ import cbit.vcell.solvers.CartesianMesh;
 		@JsonSubTypes.Type(value = PLYSpecs.class, name = "PLYSpecs"), @JsonSubTypes.Type(value = MovieSpecs.class, name = "MovieSpecs")})
 
 public abstract class FormatSpecificSpecs implements Serializable {
+	private static final long serialVersionUID = -4953074092385653165L;
 	@JsonIgnore
 	public static final Dimension SMOLDYN_DEFAULT_FRAME_SIZE = new Dimension(800,800);
 	public static final int PARTICLE_NONE = 0;

@@ -16,6 +16,7 @@ import org.vcell.util.document.KeyValue;
  * @author: Frank Morgan
  */
 public class ReactionDescription implements java.io.Serializable, org.vcell.util.Cacheable{
+	private static final long serialVersionUID = 5079631251106832711L;
 	
 	public enum ReactionType {
 		REACTTYPE_FLUX_REVERSIBLE("flux"),

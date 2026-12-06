@@ -18,6 +18,7 @@ import java.io.Serializable;
  * @author: Frank Morgan
  */
 public class FormalSpeciesType implements Serializable{
+	private static final long serialVersionUID = -6979323084711054091L;
 	
 	private int type;
 	    
@@ -36,6 +37,7 @@ public class FormalSpeciesType implements Serializable{
     public static final MatchSearchFormalSpeciesType speciesMatchSearch = new MatchSearchFormalSpeciesType();
     
     public static class MatchSearchFormalSpeciesType extends FormalSpeciesType{
+    	private static final long serialVersionUID = 8892520362118888990L;
     	private String[] matchCriterias;
     	public MatchSearchFormalSpeciesType(){
     		super(SPECIES_TYPE_MATCHSEARCH);

@@ -22,6 +22,7 @@ import org.vcell.util.Range;
  * @author: Ion Moraru
  */
 public class DisplayPreferences implements java.io.Serializable,Matchable {
+	private static final long serialVersionUID = 2022666683422948087L;
 	private String colorMode;
 	private org.vcell.util.Range scaleSettings;
 	private int[] specialColors;

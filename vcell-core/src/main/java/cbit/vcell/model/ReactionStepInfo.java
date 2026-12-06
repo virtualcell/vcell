@@ -15,6 +15,7 @@ package cbit.vcell.model;
  * @author: Jim Schaff
  */
 public class ReactionStepInfo implements java.io.Serializable {
+	private static final long serialVersionUID = 8548345710765430917L;
 	private org.vcell.util.document.KeyValue reactionKey = null;
 	private org.vcell.util.document.User owner = null;
 	private String bioModelName = null;

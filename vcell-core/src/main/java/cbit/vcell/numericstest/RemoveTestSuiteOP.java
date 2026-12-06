@@ -17,6 +17,7 @@ import java.math.BigDecimal;
  * @author: Frank Morgan
  */
 public class RemoveTestSuiteOP extends TestSuiteOP {
+	private static final long serialVersionUID = 672856237427235252L;
 
 /**
  * Insert the method's description here.

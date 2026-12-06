@@ -35,6 +35,7 @@ import org.vcell.util.Coordinate;
 		properties = {@SchemaProperty(name = "type", type = SchemaType.STRING, defaultValue = "ControlPointCurve")}
 )
 public abstract class ControlPointCurve extends Curve {
+	private static final long serialVersionUID = 8070860779199427099L;
 	private Vector<Coordinate> controlPoints = new Vector<Coordinate>(); 
 	public static final int INFINITE = 0;
 	public final String type;

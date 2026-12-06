@@ -27,6 +27,7 @@ import org.vcell.util.CompressionUtils;
  * This type was created in VisualAge.
  */
 public class GeometrySpecs implements Serializable {
+    private static final long serialVersionUID = -297290226686379675L;
     private final static Logger lg = LogManager.getLogger(GeometrySpecs.class);
 
     @JsonIgnore

@@ -20,6 +20,7 @@ import org.vcell.util.Compare;
 @SuppressWarnings("serial")
 @Schema(allOf = FormatSpecificSpecs.class, requiredProperties = {"specClass"})
 public class ASCIISpecs extends FormatSpecificSpecs implements Serializable {
+	private static final long serialVersionUID = 3919369550036855892L;
 	public static enum CsvRoiLayout {var_time_val,time_sim_var}
 	private boolean switchRowsColumns;
 	private ExportFormat format;

@@ -23,6 +23,7 @@ import org.eclipse.microprofile.openapi.annotations.media.SchemaProperty;
  */
 @Schema(allOf = {SpatialSelection.class}, requiredProperties = "type", properties = {@SchemaProperty(name = "type", defaultValue = "Contour", type = SchemaType.STRING)})
 public class SpatialSelectionContour extends SpatialSelection {
+	private static final long serialVersionUID = -1905911186779844658L;
 	private int[] fieldSampledDataIndexes = null;
 /**
  * SpatialSelectionGeometry constructor comment.

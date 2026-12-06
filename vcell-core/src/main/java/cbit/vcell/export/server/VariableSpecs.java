@@ -20,6 +20,7 @@ import java.util.List;
  * This type was created in VisualAge.
  */
 public class VariableSpecs implements Serializable {
+	private static final long serialVersionUID = -5792712662514023645L;
 	private final String[] variableNames;
 	@JsonIgnore
 	private final ExportEnums.VariableMode modeID;

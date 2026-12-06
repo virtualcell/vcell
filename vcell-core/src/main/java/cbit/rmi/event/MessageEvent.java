@@ -18,6 +18,7 @@ import org.vcell.util.document.User;
  * @author: IIM
  */
 public abstract class MessageEvent extends java.util.EventObject {
+	private static final long serialVersionUID = 2769099369771945357L;
 	@JsonIgnore
 	private MessageSource messageSource = null;
 	@JsonIgnore

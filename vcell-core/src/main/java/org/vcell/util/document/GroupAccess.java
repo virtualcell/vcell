@@ -41,6 +41,7 @@ import java.math.BigDecimal;
 		discriminatorProperty = "type",
 		requiredProperties = {"groupid"})
 public abstract class GroupAccess implements Serializable, Matchable {
+	private static final long serialVersionUID = 4785974243682981839L;
 
 	private java.math.BigDecimal    groupid		= null;
 	

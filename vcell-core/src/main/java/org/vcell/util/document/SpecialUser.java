@@ -14,6 +14,7 @@ import java.util.Arrays;
 
 @Schema(implementation = User.class)
 public class SpecialUser extends User implements Serializable, Matchable, Immutable {
+    private static final long serialVersionUID = 9144755953083702588L;
     private final static String PREVIOUS_DATABASE_VALUE_ADMIN = "special0";
     private final static String PREVIOUS_DATABASE_VALUE_POWERUSER = "special1";
     private final static String PREVIOUS_DATABASE_VALUE_PUBLICATION = "publication";

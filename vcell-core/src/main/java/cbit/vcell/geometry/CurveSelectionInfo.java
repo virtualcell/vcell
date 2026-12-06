@@ -18,6 +18,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
  * @author: 
  */
 public class CurveSelectionInfo implements java.io.Serializable, org.vcell.util.Matchable {
+	private static final long serialVersionUID = -4049194252695328975L;
 	//
 	public static final int NONE_SELECTED = -1;
 	//

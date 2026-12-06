@@ -15,6 +15,7 @@ import java.io.Serializable;
 import cbit.vcell.solver.AnnotatedFunction;
 
 public class OutputContext implements Serializable {
+	private static final long serialVersionUID = -798006198327754579L;
 private AnnotatedFunction[] outputFunctions = null;
 
 public OutputContext(AnnotatedFunction[] outputFunctions) {

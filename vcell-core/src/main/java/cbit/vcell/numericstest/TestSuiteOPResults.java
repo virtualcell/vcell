@@ -17,6 +17,7 @@ import java.math.BigDecimal;
  * @author: Frank Morgan
  */
 public class TestSuiteOPResults extends TestSuiteOP {
+	private static final long serialVersionUID = -3315124718556950504L;
 /**
  * TestSuiteOPResults constructor comment.
  * @param argTSKey java.math.BigDecimal

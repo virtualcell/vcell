@@ -17,6 +17,7 @@ import java.math.BigDecimal;
  * @author: Frank Morgan
  */
 public class TestSuiteOP implements java.io.Serializable {
+	private static final long serialVersionUID = -9152292501670031021L;
 
 	private BigDecimal tsKey;
 

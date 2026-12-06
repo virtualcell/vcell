@@ -8,6 +8,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import org.vcell.util.document.VCDocument.VCDocumentType;
 
 public class PublicationInfo implements Serializable{
+	private static final long serialVersionUID = -8409949860930047038L;
 	private KeyValue publicationKey;
 	private KeyValue versionKey;
 	private String title;

@@ -14,6 +14,7 @@ package cbit.vcell.geometry;
  * This type was created in VisualAge.
  */
 public class CompositeSpline extends CompositeCurve {
+	private static final long serialVersionUID = -5230781538928868469L;
 /**
  * CompositeSpline constructor comment.
  */

@@ -16,6 +16,7 @@ package cbit.vcell.dictionary;
  * @author: Steven Woolley
  */
 public class EnzymeRef implements org.vcell.util.Cacheable{
+    private static final long serialVersionUID = -1197195855573239376L;
     //type indicates how the compound is related to the enzyme. 
     //The type includes R for a reactant, I for an inhibitor, C for a cofactor, and E for an effector.
 

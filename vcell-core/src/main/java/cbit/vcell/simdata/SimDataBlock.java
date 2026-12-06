@@ -23,6 +23,7 @@ import org.vcell.util.CompressionUtils;
  * This type was created in VisualAge.
  */
 public class SimDataBlock implements java.io.Serializable, SimDataHolder {
+    private static final long serialVersionUID = 125209547495291772L;
     private final static Logger lg = LogManager.getLogger(SimDataBlock.class);
 
     private transient PDEDataInfo info = null;

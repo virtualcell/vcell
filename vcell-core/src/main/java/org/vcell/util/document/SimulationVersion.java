@@ -21,6 +21,7 @@ import java.util.Random;
  */
 @SuppressWarnings("serial")
 public class SimulationVersion extends Version {
+	private static final long serialVersionUID = 2163221559425994655L;
 	private KeyValue parentSimulationReference = null;
 
 /**

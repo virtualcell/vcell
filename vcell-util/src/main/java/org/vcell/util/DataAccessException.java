@@ -19,6 +19,7 @@ import java.util.Set;
  */
 @SuppressWarnings("serial")
 public class DataAccessException extends Exception {
+	private static final long serialVersionUID = 7427321700587355011L;
 /**
  * DataAccessException constructor comment.
  */

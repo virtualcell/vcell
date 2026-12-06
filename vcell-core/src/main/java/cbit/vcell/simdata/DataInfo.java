@@ -15,6 +15,7 @@ import org.vcell.util.document.User;
  * This type was created in VisualAge.
  */
 public abstract class DataInfo implements java.io.Serializable, SimDataConstants {
+	private static final long serialVersionUID = 4545819858651766814L;
 
 	private User user = null;
 	private String simID = null;

@@ -19,6 +19,7 @@ import cbit.vcell.solver.test.VariableComparisonSummary;
  * @author: Frank Morgan
  */
 public class AddTestResultsOP extends TestSuiteOP {
+	private static final long serialVersionUID = 8415219020498753295L;
 
 	private BigDecimal testCriteriaKey;
 	private VariableComparisonSummary[] variableComparisonSummaries;

@@ -17,6 +17,7 @@ import org.vcell.util.Matchable;
  */
 @SuppressWarnings("serial")
 public class VersionFlag implements java.io.Serializable, Matchable {
+	private static final long serialVersionUID = -718656832201254501L;
 	
 	private Integer versionFlag = null;
 

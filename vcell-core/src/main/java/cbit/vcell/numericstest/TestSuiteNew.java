@@ -15,6 +15,7 @@ package cbit.vcell.numericstest;
  * @author: Frank Morgan
  */
 public class TestSuiteNew implements java.io.Serializable {
+	private static final long serialVersionUID = 6904707571980268604L;
 
 	private TestSuiteInfoNew tsInfoNew;
 	private TestCaseNew[] testCases;
