@@ -424,7 +424,7 @@ rate-limited `event log: N event(s) lost since the last report` ERROR line, `Eve
 | Slow inserts | not logged | | | | | | |
 
 There is no "slow insert" line to count: the code logs only a loss (ERROR, at most once a minute per process, so one
-line can stand for many events) and, at DEBUG, each lost event. Sched logged 0 WARN lines and 36 ERROR lines in the 14 days (see the count below), none about events: `ssh`
+line can stand for many events) and, at DEBUG, each lost event. Sched logged 0 WARN lines and 29 ERROR lines in the 14 days, none about events: `ssh`
 to the Slurm head node timing out (`CommandService`, `Executable`) on 11-30, 12-01, 12-03 and 12-04, and one
 `NullPointerException` in `SimulationDispatcher` on 11-30 from a null line in a `squeue` answer. They are unrelated to the event
 log.
