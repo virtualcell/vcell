@@ -35,6 +35,16 @@ $INSTALL4JC -L $Install4J_product_key
 #
 BUILD_IDS="${BUILD_IDS:-349 652 105}"
 
+#
+# Per-site client feature gates (vmoptions -Dvcell.fieldViewer.enabled / -Dvcell.fenics.enabled).
+# generate_installers.sh passes the site's values; the Dockerfile and this fallback default them to
+# true, so a run that does not set them builds the same installer as before the gates were per-site.
+# Never let one reach install4jc empty: an empty -D value would ship "-Dvcell.fenics.enabled=".
+#
+compiler_fieldViewerEnabled="${compiler_fieldViewerEnabled:-true}"
+compiler_fenicsEnabled="${compiler_fenicsEnabled:-true}"
+echo "client feature gates: fieldViewerEnabled=$compiler_fieldViewerEnabled fenicsEnabled=$compiler_fenicsEnabled"
+
 # map install4j build id -> platform suffix used in the updates_<suffix>.xml fragment name
 media_suffix() {
 	case "$1" in
@@ -74,6 +84,8 @@ serverPrefixV0=$compiler_serverPrefixV0,\
 serverPrefixV1=$compiler_serverPrefixV1,\
 bioformatsJarFile=$compiler_bioformatsJarFile,\
 bioformatsJarDownloadURL=$compiler_bioformatsJarDownloadURL,\
+fieldViewerEnabled=$compiler_fieldViewerEnabled,\
+fenicsEnabled=$compiler_fenicsEnabled,\
 vcellClasspathColonSep=$compiler_vcellClasspathColonSep\
 		VCell.install4j
 

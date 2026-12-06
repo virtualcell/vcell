@@ -15,6 +15,12 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
 ## [Unreleased]
 
 ### Changed
+- Desktop installers: the browser 3D field viewer and FEniCSx gates (`-Dvcell.fieldViewer.enabled`,
+  `-Dvcell.fenics.enabled`) are now set per site instead of hard-coded on. Prod (`rel`) installers are built with both
+  off; dev (`alpha`) and stage (`test`) keep both on. The rule is in `docker/swarm/serverconfig-uch.sh` (config keys
+  `VCELL_FIELDVIEWER_ENABLED` / `VCELL_FENICS_ENABLED`, install4j compiler variables `fieldViewerEnabled` /
+  `fenicsEnabled`, default `true`). Turning them on for prod is a one-line change there plus a new `rel` installer
+  build and publish; see `docker/build/installers/README.md`.
 - vcell-rest, anonymous limiter: the code default of `vcell.api.anonymous.concurrent-per-client` (requests in progress per
   address) goes from 16 to 64. The D-20 dev trial's 20 desktops opening results together from one address held about 60
   requests in flight, and a cap of 16 refused 15 of the 20 opens (`429 concurrency`); at 64 none was refused. Crawlers

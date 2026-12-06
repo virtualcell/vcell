@@ -34,10 +34,22 @@ vcell_slurm_partition_pu=vcellpu
 vcell_slurm_reservation_pu=vcellpu
 vcell_slurm_qos_pu=vcellpu
 
+#
+# Desktop client feature gates, baked into the installers' vmoptions (generate_installers.sh ->
+# install4j compiler variables fieldViewerEnabled / fenicsEnabled):
+#   VCELL_FIELDVIEWER_ENABLED -> -Dvcell.fieldViewer.enabled  (browser 3D field viewer, "View in 3D")
+#   VCELL_FENICS_ENABLED      -> -Dvcell.fenics.enabled       (FEniCSx solver in the solver list)
+# On for every site except REL (prod), set below in the REL case. To turn them on for prod, delete
+# (or set to true) the _client_*_enabled line in the REL case, then build and publish rel installers.
+#
+_client_fieldviewer_enabled=true
+_client_fenics_enabled=true
 
 case $VCELL_SITE in
 	REL)
 		_site_port_offset=0
+		# prod installers ship with the 3D field viewer and FEniCSx off until they are rolled out on prod
+		_client_fieldviewer_enabled=false; _client_fenics_enabled=false
 		VCELL_API_HOST_EXTERNAL=vcell.cam.uchc.edu
 		VCELL_S3_EXPORT_BASEURL=https://vcell.cam.uchc.edu
 		VCELL_API_PORT_EXTERNAL=443
@@ -145,6 +157,8 @@ VCELL_DEPLOY_SECRETS_DIR=/usr/local/deploy
 VCELL_EXPORT_BASEURL=$VCELL_EXPORT_BASEURL
 VCELL_S3_EXPORT_BASEURL=$VCELL_S3_EXPORT_BASEURL
 VCELL_EXPORTDIR_HOST=$VCELL_EXPORTDIR_HOST
+VCELL_FENICS_ENABLED=${_client_fenics_enabled}
+VCELL_FIELDVIEWER_ENABLED=${_client_fieldviewer_enabled}
 VCELL_HTC_NODELIST=$VCELL_HTC_NODELIST
 VCELL_HTCLOGS_EXTERNAL=/share/apps/vcell3/htclogs
 VCELL_HTCLOGS_HOST=/opt/vcelldata/htclogs
