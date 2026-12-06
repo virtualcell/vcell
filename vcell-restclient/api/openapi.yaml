@@ -6037,6 +6037,367 @@ paths:
       tags:
       - Simulation data
       x-accepts: application/json
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/langevin-trajectory:
+    get:
+      description: "Returns the trajectory of the first run of a job's SpringSaLaD\
+        \ (Langevin) results as the solver wrote it (the viewer file: per saved frame,\
+        \ every site's id, radius, color and position, and the links between sites;\
+        \ docs/salad-3d-renderer-design.md §5 describes the format). The dataset's\
+        \ info.outputs.langevinTrajectory says whether it has one. Readable by whoever\
+        \ can read the dataset's info. A file longer than one response may carry is\
+        \ 413. The ETag depends on the file; send it back in If-None-Match to get\
+        \ 304 while it has not changed."
+      operationId: getLangevinTrajectory
+      parameters:
+      - description: The simulation.
+        explode: false
+        in: path
+        name: simulationId
+        required: true
+        schema:
+          example: "301234567"
+          type: string
+        style: simple
+      - description: "The job's index, from 0: its parameter scan point."
+        explode: false
+        in: path
+        name: jobIndex
+        required: true
+        schema:
+          example: "0"
+          type: string
+        style: simple
+      - description: The ETag of a copy the caller already has; 304 if the file has
+          not changed since.
+        example: '"51be0f9a2c7d4e18"'
+        explode: false
+        in: header
+        name: If-None-Match
+        required: false
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            text/plain; charset=utf-8:
+              schema:
+                type: string
+          description: The trajectory file.
+          headers:
+            ETag:
+              description: "The file's version, quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "304":
+          description: "Not modified: If-None-Match names the file's current version."
+          headers:
+            ETag:
+              description: "The file's version, quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: an id in the path is not valid\
+            \ (code invalid-id); the results saved no trajectory (code no-output)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, or no such job index. Problem no-results: the simulation has\
+            \ no results for this job."
+        "406":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: text/plain is not acceptable."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-large: the file is longer than one response may\
+            \ carry (export the results instead). Also when a caller who is not signed\
+            \ in (no token, or a login with no linked VCell account) asks for more\
+            \ than this server reads for such callers at once: sign in."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      - {}
+      summary: Get a SpringSaLaD run's trajectory file
+      tags:
+      - Simulation data
+      x-accepts: "application/problem+json,text/plain; charset=utf-8"
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/langevin-trajectory/site-ids:
+    get:
+      description: "Returns the SiteIDs.csv the solver wrote beside the trajectory\
+        \ of the first run: one line per site, '<siteId>,<Molecule> Site <n> SiteType\
+        \ <Type>'. The dataset's info.outputs.langevinSiteIds says whether it has\
+        \ one; runs from before the solver saved it have none (404), and a client\
+        \ then shows the sites unnamed. Readable by whoever can read the dataset's\
+        \ info. The ETag depends on the file; send it back in If-None-Match to get\
+        \ 304 while it has not changed."
+      operationId: getLangevinSiteIds
+      parameters:
+      - description: The simulation.
+        explode: false
+        in: path
+        name: simulationId
+        required: true
+        schema:
+          example: "301234567"
+          type: string
+        style: simple
+      - description: "The job's index, from 0: its parameter scan point."
+        explode: false
+        in: path
+        name: jobIndex
+        required: true
+        schema:
+          example: "0"
+          type: string
+        style: simple
+      - description: The ETag of a copy the caller already has; 304 if the file has
+          not changed since.
+        example: '"51be0f9a2c7d4e18"'
+        explode: false
+        in: header
+        name: If-None-Match
+        required: false
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            text/csv; charset=utf-8:
+              schema:
+                type: string
+          description: The site names.
+          headers:
+            ETag:
+              description: "The file's version, quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "304":
+          description: "Not modified: If-None-Match names the file's current version."
+          headers:
+            ETag:
+              description: "The file's version, quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: an id in the path is not valid\
+            \ (code invalid-id); the results saved no trajectory (code no-output)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, no such job index, or the run saved no site names. Problem\
+            \ no-results: the simulation has no results for this job."
+        "406":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: text/csv is not acceptable."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-large: the file is longer than one response may\
+            \ carry. Also when a caller who is not signed in (no token, or a login\
+            \ with no linked VCell account) asks for more than this server reads for\
+            \ such callers at once: sign in."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      - {}
+      summary: Get the names of a SpringSaLaD trajectory's sites
+      tags:
+      - Simulation data
+      x-accepts: "application/problem+json,text/csv; charset=utf-8"
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/meshes/{meshId}:
     get:
       description: "Returns one mesh of a job's results, as the dataset's info lists\
@@ -6618,6 +6979,186 @@ paths:
       tags:
       - Simulation data
       x-accepts: application/json
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/nfsim-species:
+    get:
+      description: "Returns the species an NFSim (rule-based) run listed at its end,\
+        \ each with its count, in the order the run listed them. The dataset's info.outputs.nfsimMolecularConfigurations\
+        \ says whether it has them. Readable by whoever can read the dataset's info.\
+        \ A list whose file is longer than one response may carry is 413. The ETag\
+        \ depends on the file; send it back in If-None-Match to get 304 while it has\
+        \ not changed."
+      operationId: getNfsimSpecies
+      parameters:
+      - description: The simulation.
+        explode: false
+        in: path
+        name: simulationId
+        required: true
+        schema:
+          example: "301234567"
+          type: string
+        style: simple
+      - description: "The job's index, from 0: its parameter scan point."
+        explode: false
+        in: path
+        name: jobIndex
+        required: true
+        schema:
+          example: "0"
+          type: string
+        style: simple
+      - description: The ETag of a copy the caller already has; 304 if the list has
+          not changed since.
+        example: '"51be0f9a2c7d4e18"'
+        explode: false
+        in: header
+        name: If-None-Match
+        required: false
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NfsimSpecies'
+          description: The species.
+          headers:
+            ETag:
+              description: "The list's version, quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "304":
+          description: "Not modified: If-None-Match names the list's current version."
+          headers:
+            ETag:
+              description: "The list's version, quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: an id in the path is not valid\
+            \ (code invalid-id); the results saved no NFSim species (code no-output)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, or no such job index. Problem no-results: the simulation has\
+            \ no results for this job."
+        "406":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: JSON is not acceptable."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-large: the species file is longer than one response\
+            \ may carry. Also when a caller who is not signed in (no token, or a login\
+            \ with no linked VCell account) asks for more than this server reads for\
+            \ such callers at once: sign in."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error, such as a\
+            \ species file that cannot be parsed."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      - {}
+      summary: Get an NFSim run's species at its end
+      tags:
+      - Simulation data
+      x-accepts: application/json
   /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/particles:
     get:
       description: "Returns the positions of the particles at one saved time of a\
@@ -6836,6 +7377,216 @@ paths:
       - openId: []
       - {}
       summary: Get the particle positions at one saved time
+      tags:
+      - Simulation data
+      x-accepts: application/json
+  /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/tables/{table}:
+    get:
+      description: "Returns one table of a job's non-spatial results (ODE, stochastic,\
+        \ rule-based and Langevin results: the dataset's info.format is 'nonspatial'):\
+        \ 'values', the results table, or a table of a Langevin batch run ('mean',\
+        \ 'min', 'max', 'std-dev', 'cluster-counts', 'cluster-mean', 'cluster-overall').\
+        \ The dataset's info.outputs.tables lists the tables it has. Data columns\
+        \ carry their stored values; function columns carry only their expression\
+        \ (of the data columns), which the client evaluates row by row. As an Arrow\
+        \ IPC stream (Accept: application/vnd.apache.arrow.stream; one non-nullable\
+        \ float64 column per data column, in order, with the field metadata vcell.displayName\
+        \ and, for sensitivity columns, vcell.parameterName; the schema metadata carries\
+        \ vcell.table, vcell.tableVersion, vcell.modified, vcell.columns (the JSON\
+        \ list of every column without values) and vcell.rowCount, which a reader\
+        \ must check) or as JSON, up to the JSON limit of values (413 above it). A\
+        \ table with more values than one response may carry is 413: export it instead.\
+        \ Readable by whoever can read the dataset's info. The ETag depends on the\
+        \ table's files and the representation; send it back in If-None-Match to get\
+        \ 304 while they have not changed."
+      operationId: getNonSpatialTable
+      parameters:
+      - description: The simulation.
+        explode: false
+        in: path
+        name: simulationId
+        required: true
+        schema:
+          example: "301234567"
+          type: string
+        style: simple
+      - description: "The job's index, from 0: its parameter scan point."
+        explode: false
+        in: path
+        name: jobIndex
+        required: true
+        schema:
+          example: "0"
+          type: string
+        style: simple
+      - description: "The table: 'values', or a Langevin batch table, 'mean', 'min',\
+          \ 'max', 'std-dev', 'cluster-counts', 'cluster-mean', 'cluster-overall'."
+        explode: false
+        in: path
+        name: table
+        required: true
+        schema:
+          example: values
+          type: string
+        style: simple
+      - description: The ETag of a copy the caller already has; 304 if the table has
+          not changed since.
+        example: '"51be0f9a2c7d4e18"'
+        explode: false
+        in: header
+        name: If-None-Match
+        required: false
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NonSpatialTable'
+            application/vnd.apache.arrow.stream:
+              schema:
+                format: binary
+                type: string
+          description: The table.
+          headers:
+            ETag:
+              description: "The table's version, quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "304":
+          description: "Not modified: If-None-Match names the table's current version."
+          headers:
+            ETag:
+              description: "The table's version, quoted."
+              explode: false
+              schema:
+                type: string
+              style: simple
+            Cache-Control:
+              description: "private, no-cache: revalidate before reuse."
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem validation-failed: an id in the path is not valid\
+            \ (code invalid-id); the table is not one of the tables named above (code\
+            \ invalid-value); the results are not non-spatial (code not-nonspatial)."
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-authenticated: a token was sent but is invalid\
+            \ or expired, or this server does not allow anonymous data reads and the\
+            \ caller is anonymous or its login has no linked VCell account."
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              explode: false
+              schema:
+                type: string
+              style: simple
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem forbidden: a token was sent for a login linked to\
+            \ more than one VCell account."
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem not-found: no such simulation, not one the caller\
+            \ can read, no such job index, or a table the dataset does not have (info.outputs.tables\
+            \ lists those it has). Problem no-results: the simulation has no results\
+            \ for this job."
+        "406":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem about:blank: neither JSON nor the Arrow stream is\
+            \ acceptable."
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-large: the JSON form would have more values than\
+            \ its limit (ask for application/vnd.apache.arrow.stream), or the table\
+            \ has more values than one response may carry (export the results instead).\
+            \ Also when a caller who is not signed in (no token, or a login with no\
+            \ linked VCell account) asks for more than this server reads for such\
+            \ callers at once: sign in."
+        "426":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem client-too-old: a VCell desktop below this site's\
+            \ minimum client version (GET /api/v2/version) must be updated."
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem too-many-requests: an anonymous caller (no token,\
+            \ or a login with no linked VCell account) is over its share of this server,\
+            \ per client address: about 120 requests in a burst, 3 a second and 3,000\
+            \ an hour, 4 at once (per server instance; heavier requests cost more).\
+            \ The member 'reason' says which: rate, hourly or concurrency. Wait Retry-After\
+            \ seconds and retry, or sign in."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem internal-error: unexpected server error, such as a\
+            \ results file that cannot be read or parsed."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: "Problem service-unavailable: simulation storage did not answer\
+            \ in time or is busy, or the server is reading too much data now. Retry\
+            \ after the Retry-After header's seconds. Also when this server's capacity\
+            \ for anonymous callers is full (sign in, or retry after Retry-After seconds)."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              explode: false
+              schema:
+                type: integer
+              style: simple
+      security:
+      - openId: []
+      - {}
+      summary: Get a table of a job's non-spatial results
       tags:
       - Simulation data
       x-accepts: application/json
@@ -10212,11 +10963,30 @@ components:
             results).
           type: boolean
         nfsimMolecularConfigurations:
-          description: True when NFSim molecular configurations were saved.
+          description: True when NFSim molecular configurations were saved (read them
+            at …/nfsim-species).
+          type: boolean
+        tables:
+          description: "The non-spatial tables the dataset has (read each at …/tables/{table}):\
+            \ 'values' for every non-spatial result, and the Langevin batch tables\
+            \ whose files exist. Empty for spatial results."
+          items:
+            $ref: '#/components/schemas/NonSpatialTableId'
+          type: array
+        langevinTrajectory:
+          description: True when a SpringSaLaD (Langevin) trajectory of the first
+            run was saved (read it at …/langevin-trajectory).
+          type: boolean
+        langevinSiteIds:
+          description: True when the names of the trajectory's sites were saved (read
+            them at …/langevin-trajectory/site-ids).
           type: boolean
       required:
+      - langevinSiteIds
+      - langevinTrajectory
       - nfsimMolecularConfigurations
       - particles
+      - tables
       type: object
     DatasetVariable:
       description: One variable or function of a dataset. The functions are those
@@ -12209,6 +12979,186 @@ components:
         datasetName:
           type: string
       type: object
+    NfsimSpecies:
+      description: "The species of an NFSim run at its end, in the order the run listed\
+        \ them."
+      example:
+        speciesVersion: 51be0f9a2c7d4e18
+        species:
+        - pattern: "Cargo(AAA~cyt,AAB~0,carrier!1).Carrier(AAA~cyt,AAB~0,cargo!1)"
+          count: 306
+        - pattern: "Cargo(AAA~cyt,AAB~0,carrier!1).Carrier(AAA~cyt,AAB~0,cargo!1)"
+          count: 306
+      properties:
+        speciesVersion:
+          description: Opaque version of this list; changes whenever it does. Also
+            sent as the response's ETag.
+          example: 51be0f9a2c7d4e18
+          type: string
+        species:
+          description: The species with their counts.
+          items:
+            $ref: '#/components/schemas/NfsimSpeciesCount'
+          type: array
+      required:
+      - species
+      - speciesVersion
+      type: object
+    NfsimSpeciesCount:
+      description: "One species at the end of an NFSim run: its pattern and how many\
+        \ molecules have it."
+      example:
+        pattern: "Cargo(AAA~cyt,AAB~0,carrier!1).Carrier(AAA~cyt,AAB~0,cargo!1)"
+        count: 306
+      properties:
+        pattern:
+          description: "The species, as a BioNetGen pattern."
+          example: "Cargo(AAA~cyt,AAB~0,carrier!1).Carrier(AAA~cyt,AAB~0,cargo!1)"
+          type: string
+        count:
+          description: The number of molecules of the species.
+          example: 306
+          format: int32
+          type: integer
+      required:
+      - count
+      - pattern
+      type: object
+    NonSpatialColumn:
+      description: "One column of a non-spatial table: a data column with one value\
+        \ per row, or a function column with its expression (of the data columns only)\
+        \ and no values."
+      example:
+        expression: (2.0 * Ca_cyt)
+        displayName: Ca_cyt
+        kind: kind
+        values:
+        - null
+        - null
+        name: Ca_cyt
+        parameterName: Kf
+      properties:
+        name:
+          description: "The column's name: 't' (or 'TrialNo' for the histogram form\
+            \ of multi-trial stochastic results) first, then the variables and functions."
+          example: Ca_cyt
+          type: string
+        displayName:
+          description: The name to show for the column.
+          example: Ca_cyt
+          type: string
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/NonSpatialColumnKind'
+          description: Whether the column carries values or is a function.
+          type: string
+        parameterName:
+          description: The parameter a sensitivity column is the sensitivity to; null
+            otherwise.
+          example: Kf
+          type: string
+        expression:
+          description: "A function column's expression, in VCell infix syntax, of\
+            \ the data columns only (functions of functions are already substituted);\
+            \ null for a data column. A row where the expression divides by zero or\
+            \ leaves its domain evaluates to NaN."
+          example: (2.0 * Ca_cyt)
+          type: string
+        values:
+          description: "A data column's values, one per row (Float64: a number, or\
+            \ \"NaN\", \"Infinity\", \"-Infinity\"); null for a function column."
+          items:
+            $ref: '#/components/schemas/Float64'
+          type: array
+      required:
+      - displayName
+      - kind
+      - name
+      type: object
+    NonSpatialColumnKind:
+      description: "'data': a column of stored values; 'function': a function of the\
+        \ data columns, sent as its expression only, which the client evaluates row\
+        \ by row. A client must accept values it does not know."
+      enum:
+      - data
+      - function
+      type: string
+    NonSpatialTable:
+      description: "One table of a job's non-spatial results: its columns in order\
+        \ (data columns, then function columns), each data column with one value per\
+        \ row."
+      example:
+        columns:
+        - expression: (2.0 * Ca_cyt)
+          displayName: Ca_cyt
+          kind: kind
+          values:
+          - null
+          - null
+          name: Ca_cyt
+          parameterName: Kf
+        - expression: (2.0 * Ca_cyt)
+          displayName: Ca_cyt
+          kind: kind
+          values:
+          - null
+          - null
+          name: Ca_cyt
+          parameterName: Kf
+        modified: 1733500000000
+        rowCount: 101
+        tableVersion: 51be0f9a2c7d4e18
+        table: table
+      properties:
+        table:
+          allOf:
+          - $ref: '#/components/schemas/NonSpatialTableId'
+          description: Which table this is.
+          type: string
+        tableVersion:
+          description: Opaque version of this table; changes whenever it does. Also
+            sent as the response's ETag.
+          example: 51be0f9a2c7d4e18
+          type: string
+        modified:
+          description: "When the results' data file was last modified, in milliseconds\
+            \ since 1970-01-01T00:00:00Z."
+          example: 1733500000000
+          format: int64
+          type: integer
+        rowCount:
+          description: "The number of rows: the length of every data column's values."
+          example: 101
+          format: int32
+          type: integer
+        columns:
+          description: "The columns, data columns first, in the results' order."
+          items:
+            $ref: '#/components/schemas/NonSpatialColumn'
+          type: array
+      required:
+      - columns
+      - modified
+      - rowCount
+      - table
+      - tableVersion
+      type: object
+    NonSpatialTableId:
+      description: "A table of a job's non-spatial results: 'values' (the results\
+        \ table), or a table of a Langevin batch run: 'mean', 'min', 'max', 'std-dev'\
+        \ (statistics over the runs, per time), 'cluster-counts', 'cluster-mean',\
+        \ 'cluster-overall' (cluster statistics). A client must accept values it does\
+        \ not know."
+      enum:
+      - values
+      - mean
+      - min
+      - max
+      - std-dev
+      - cluster-counts
+      - cluster-mean
+      - cluster-overall
+      type: string
     OffsetDateTime:
       example: 2022-03-10T12:15:50-04:00
       format: date-time

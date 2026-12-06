@@ -30,6 +30,21 @@ followed by flat Keep-a-Changelog categories. API consumers should scan
   them with the current code and checks the current writer; a new workflow, `rpc-wire-reverse`
   (`tools/rpc-wire-reverse-check.sh`), checks that the baseline release's jars read what the current code writes. The
   baseline is one value, `rpc-wire/baseline-ref`: `master` until the 2027-01-05 release tag exists.
+- `/api/v2` non-spatial results, server side (docs/api-v2-nonspatial-results-design.md, thin v2; NS-1 to NS-6 decided
+  2026-12-06): `GET /api/v2/data/simulations/{simulationId}/jobs/{jobIndex}/tables/{table}` (`getNonSpatialTable`;
+  `values`, the results table of ODE, stochastic, NFSim and Langevin results, replacing RPC `getODEData`, and the seven
+  Langevin batch tables `mean`, `min`, `max`, `std-dev`, `cluster-counts`, `cluster-mean`, `cluster-overall`, replacing
+  `getLangevinBatchResultSet`), as Arrow or JSON, function columns as expressions only (the client evaluates them, as
+  today); `…/langevin-trajectory` and `…/langevin-trajectory/site-ids` (`getLangevinTrajectory`, `getLangevinSiteIds`:
+  the SpringSaLaD viewer file and `SiteIDs.csv`, streamed as stored, replacing `getLangevinTrajectory`);
+  `…/nfsim-species` (`getNfsimSpecies`, replacing `getNFSimMolecularConfigurations`). `info.outputs` gains `tables`,
+  `langevinTrajectory` and `langevinSiteIds` (its `resultsVersion` representation is now `dataset-info/4`, and covers
+  the batch files). Public results are readable signed out, as every data endpoint. Limits: tables at
+  `vcell.api.data.field-max-values` (2^24 values) and the JSON cap, files at the new `vcell.api.data.file-max-bytes`
+  (256 MB), `413` pointing to the export; reads take the data area's byte reservations and D-20 size debits (a file its
+  length). Table reads never enter the shared `Cachetable`; the multi-trial statistics file (`hdf5FileBytes`) is not
+  served (NS-4). Feature group `data.nonspatial`. The desktop keeps RPC for these until a later PR switches it after a
+  dev soak; the RPC handlers are unchanged on the wire.
 
 
 ### Changed

@@ -22,6 +22,7 @@ import json
 from typing import Any, ClassVar, Dict, List
 from pydantic import BaseModel, StrictBool
 from pydantic import Field
+from vcell_client.models.non_spatial_table_id import NonSpatialTableId
 try:
     from typing import Self
 except ImportError:
@@ -32,8 +33,11 @@ class DatasetOutputs(BaseModel):
     Which outputs of the dataset exist besides its variables. Their content is read elsewhere.
     """ # noqa: E501
     particles: StrictBool = Field(description="True when particle positions were saved (spatial stochastic results).")
-    nfsim_molecular_configurations: StrictBool = Field(description="True when NFSim molecular configurations were saved.", alias="nfsimMolecularConfigurations")
-    __properties: ClassVar[List[str]] = ["particles", "nfsimMolecularConfigurations"]
+    nfsim_molecular_configurations: StrictBool = Field(description="True when NFSim molecular configurations were saved (read them at …/nfsim-species).", alias="nfsimMolecularConfigurations")
+    tables: List[NonSpatialTableId] = Field(description="The non-spatial tables the dataset has (read each at …/tables/{table}): 'values' for every non-spatial result, and the Langevin batch tables whose files exist. Empty for spatial results.")
+    langevin_trajectory: StrictBool = Field(description="True when a SpringSaLaD (Langevin) trajectory of the first run was saved (read it at …/langevin-trajectory).", alias="langevinTrajectory")
+    langevin_site_ids: StrictBool = Field(description="True when the names of the trajectory's sites were saved (read them at …/langevin-trajectory/site-ids).", alias="langevinSiteIds")
+    __properties: ClassVar[List[str]] = ["particles", "nfsimMolecularConfigurations", "tables", "langevinTrajectory", "langevinSiteIds"]
 
     model_config = {
         "populate_by_name": True,
@@ -89,7 +93,10 @@ class DatasetOutputs(BaseModel):
 
         _obj = cls.model_validate({
             "particles": obj.get("particles"),
-            "nfsimMolecularConfigurations": obj.get("nfsimMolecularConfigurations")
+            "nfsimMolecularConfigurations": obj.get("nfsimMolecularConfigurations"),
+            "tables": obj.get("tables"),
+            "langevinTrajectory": obj.get("langevinTrajectory"),
+            "langevinSiteIds": obj.get("langevinSiteIds")
         })
         return _obj
 

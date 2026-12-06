@@ -19,6 +19,8 @@ import { FieldValuesQuery } from '../model/models';
 import { Mesh } from '../model/models';
 import { MeshMembraneElements } from '../model/models';
 import { MeshVolumeElements } from '../model/models';
+import { NfsimSpecies } from '../model/models';
+import { NonSpatialTable } from '../model/models';
 import { Particles } from '../model/models';
 import { Problem } from '../model/models';
 
@@ -100,6 +102,24 @@ export interface SimulationDataServiceInterface {
     getFieldValues(simulationId: string, jobIndex: string, timeIndex: number, variable: string, subdomain?: string, ifNoneMatch?: string, extraHttpRequestParams?: any): Observable<FieldValues>;
 
     /**
+     * Get the names of a SpringSaLaD trajectory\&#39;s sites
+     * Returns the SiteIDs.csv the solver wrote beside the trajectory of the first run: one line per site, \&#39;&lt;siteId&gt;,&lt;Molecule&gt; Site &lt;n&gt; SiteType &lt;Type&gt;\&#39;. The dataset\&#39;s info.outputs.langevinSiteIds says whether it has one; runs from before the solver saved it have none (404), and a client then shows the sites unnamed. Readable by whoever can read the dataset\&#39;s info. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the file has not changed since.
+     */
+    getLangevinSiteIds(simulationId: string, jobIndex: string, ifNoneMatch?: string, extraHttpRequestParams?: any): Observable<string>;
+
+    /**
+     * Get a SpringSaLaD run\&#39;s trajectory file
+     * Returns the trajectory of the first run of a job\&#39;s SpringSaLaD (Langevin) results as the solver wrote it (the viewer file: per saved frame, every site\&#39;s id, radius, color and position, and the links between sites; docs/salad-3d-renderer-design.md §5 describes the format). The dataset\&#39;s info.outputs.langevinTrajectory says whether it has one. Readable by whoever can read the dataset\&#39;s info. A file longer than one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the file has not changed since.
+     */
+    getLangevinTrajectory(simulationId: string, jobIndex: string, ifNoneMatch?: string, extraHttpRequestParams?: any): Observable<string>;
+
+    /**
      * Get the structure of one mesh of a job\&#39;s results
      * Returns one mesh of a job\&#39;s results, as the dataset\&#39;s info lists them (meshes): its grid (size, origin, extent, how an element index maps to a position), its volume and membrane regions, and the compartments and membranes they belong to. The per-element tables are separate resources (volume-elements, membrane-elements). Finite volume and moving boundary meshes are served; a Chombo mesh is not (400 unsupported-mesh). Readable by whoever can read the dataset\&#39;s info. The ETag is the meshVersion; send it back in If-None-Match to get 304 while the mesh has not changed.
      * @param simulationId The simulation.
@@ -129,6 +149,25 @@ export interface SimulationDataServiceInterface {
      * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the table has not changed since.
      */
     getMeshVolumeElements(simulationId: string, jobIndex: string, meshId: string, ifNoneMatch?: string, extraHttpRequestParams?: any): Observable<MeshVolumeElements>;
+
+    /**
+     * Get an NFSim run\&#39;s species at its end
+     * Returns the species an NFSim (rule-based) run listed at its end, each with its count, in the order the run listed them. The dataset\&#39;s info.outputs.nfsimMolecularConfigurations says whether it has them. Readable by whoever can read the dataset\&#39;s info. A list whose file is longer than one response may carry is 413. The ETag depends on the file; send it back in If-None-Match to get 304 while it has not changed.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the list has not changed since.
+     */
+    getNfsimSpecies(simulationId: string, jobIndex: string, ifNoneMatch?: string, extraHttpRequestParams?: any): Observable<NfsimSpecies>;
+
+    /**
+     * Get a table of a job\&#39;s non-spatial results
+     * Returns one table of a job\&#39;s non-spatial results (ODE, stochastic, rule-based and Langevin results: the dataset\&#39;s info.format is \&#39;nonspatial\&#39;): \&#39;values\&#39;, the results table, or a table of a Langevin batch run (\&#39;mean\&#39;, \&#39;min\&#39;, \&#39;max\&#39;, \&#39;std-dev\&#39;, \&#39;cluster-counts\&#39;, \&#39;cluster-mean\&#39;, \&#39;cluster-overall\&#39;). The dataset\&#39;s info.outputs.tables lists the tables it has. Data columns carry their stored values; function columns carry only their expression (of the data columns), which the client evaluates row by row. As an Arrow IPC stream (Accept: application/vnd.apache.arrow.stream; one non-nullable float64 column per data column, in order, with the field metadata vcell.displayName and, for sensitivity columns, vcell.parameterName; the schema metadata carries vcell.table, vcell.tableVersion, vcell.modified, vcell.columns (the JSON list of every column without values) and vcell.rowCount, which a reader must check) or as JSON, up to the JSON limit of values (413 above it). A table with more values than one response may carry is 413: export it instead. Readable by whoever can read the dataset\&#39;s info. The ETag depends on the table\&#39;s files and the representation; send it back in If-None-Match to get 304 while they have not changed.
+     * @param simulationId The simulation.
+     * @param jobIndex The job\&#39;s index, from 0: its parameter scan point.
+     * @param table The table: \&#39;values\&#39;, or a Langevin batch table, \&#39;mean\&#39;, \&#39;min\&#39;, \&#39;max\&#39;, \&#39;std-dev\&#39;, \&#39;cluster-counts\&#39;, \&#39;cluster-mean\&#39;, \&#39;cluster-overall\&#39;.
+     * @param ifNoneMatch The ETag of a copy the caller already has; 304 if the table has not changed since.
+     */
+    getNonSpatialTable(simulationId: string, jobIndex: string, table: string, ifNoneMatch?: string, extraHttpRequestParams?: any): Observable<NonSpatialTable>;
 
     /**
      * Get the particle positions at one saved time

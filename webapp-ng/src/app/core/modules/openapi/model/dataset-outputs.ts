@@ -9,6 +9,7 @@
  * https://openapi-generator.tech
  * Do not edit the class manually.
  */
+import { NonSpatialTableId } from './non-spatial-table-id';
 
 
 /**
@@ -20,8 +21,20 @@ export interface DatasetOutputs {
      */
     particles: boolean;
     /**
-     * True when NFSim molecular configurations were saved.
+     * True when NFSim molecular configurations were saved (read them at …/nfsim-species).
      */
     nfsimMolecularConfigurations: boolean;
+    /**
+     * The non-spatial tables the dataset has (read each at …/tables/{table}): \'values\' for every non-spatial result, and the Langevin batch tables whose files exist. Empty for spatial results.
+     */
+    tables: Array<NonSpatialTableId>;
+    /**
+     * True when a SpringSaLaD (Langevin) trajectory of the first run was saved (read it at …/langevin-trajectory).
+     */
+    langevinTrajectory: boolean;
+    /**
+     * True when the names of the trajectory\'s sites were saved (read them at …/langevin-trajectory/site-ids).
+     */
+    langevinSiteIds: boolean;
 }
 
