@@ -557,6 +557,45 @@ _Recorded 2026-12-05. The D20-12 gate is **closed (lead architect, 2026-12-05)**
 - Dev and prod share storage, so the trial's load hit prod's storage; keep such tests modest.
 - The `observe` mode's capacity refusals are a lower bound.
 
+#### 4.1.4 nginx guard trial (2026-12-06)
+
+_Recorded 2026-12-06._ Layer 1 (§3.1, §4.3) was added to dev's `vcell-api-v2-data-ingress` by vcell-fluxcd #82
+(merged; Flux applied it, and the controller's rendered `nginx.conf` carries `limit_req … burst=200 nodelay`,
+`limit_conn … 96` and `limit_req_status`/`limit_conn_status 429` on the data location). The same annotations were
+pushed to the prod cutover draft, vcell-fluxcd #75. The trial then re-ran `tools/d20-trial` on dev (8.3.7.16, one
+`rest` and one `rest-data` replica, limiter in `enforce`) from one VPN address.
+
+**The numbers, revised from D20-10 (20 rps, burst ×5, 32 connections):**
+
+| Annotation | Value | Why |
+|---|---|---|
+| `limit-connections` | `96` | nginx counts each in-flight request (each HTTP/2 stream) per address. A class of 30 desktops holds up to 90 in flight (3 each); B1 peaked at 84 and A7 below at 87. Above the 90 a class can reach, so nginx never refuses before the app's per-address cap (64 per pod, 128 over prod's 2 pods) |
+| `limit-rps` / `limit-burst-multiplier` | `40` / `5` (burst 200) | a class opening one result together sends about 5 requests per desktop at once. Replaying the trials' arrival times through nginx's leaky bucket: A7's 30 desktops reached an excess of 94, so 20 ×5 (burst 100) would have refused 7 requests; 40 ×5 has twice that margin. A fast-server model (every answer in 0.1 to 1 s) gives the same picture: 20 ×5 refuses 9 to 45 requests of a 30-desktop open and 59 to 95 of a 40-desktop open; 40 ×5 refuses none up to 40 desktops. 40/s sustained is about 7× the app's anonymous rate over 2 pods (6/s): layer 1 is for floods and loops, the token bucket (§4.1) for crawlers |
+| `configuration-snippet` | `limit_req_status 429; limit_conn_status 429;`, `X-Robots-Tag: noindex, nofollow`, the v0 Ingress's crawler user-agent list → `403` | per location; the controller-wide `limit-req-status-code` stays at its default `503`, so no cluster-wide change |
+
+**The client address reaches nginx.** A request tagged with a unique user agent was logged by the controller on
+`k8s-in-01` (Loki, `namespace="kube-system"`) with the client's own VPN address (`10.90.3.69`) and upstream
+`[dev-rest-data-80]`; `rest-data` logged the same `client.ip`. There is no SNAT, so per-address keys are per client
+(§3.1's open check, closed). The controller is the rke2 ingress-nginx DaemonSet (`v1.12.6-hardened1`); its
+ConfigMap allows snippet annotations (`annotations-risk-level: Critical`). Its limit zones are per controller pod,
+and all external traffic enters through `k8s-in-01`, so they act as one global limit.
+
+**Results.** Refusals were attributed from the controller's access log: a response with an upstream address came from
+`rest-data`; one without (`-`, with a `limiting requests` error line) was nginx's.
+
+| Run | Scenario | Result | nginx refusals |
+|---|---|---|---|
+| A6 | 20 desktops open together (`--desktops 20 --scrub 0`) | **100/100 ok, no 429/503**; opens p50 3.3 s, p95 3.9 s; 74 capacity waits, mean 0.6 s, up to 44 waiting; 60 in flight; leaky-bucket excess 36 of 200 | 0 |
+| A7 | 30 desktops open together | 119 ok, **31 × `429 rate` from the app** (problem details, `Retry-After: 1`): 150+ tokens against dev's single-pod burst of 120 (prod: 240 over 2 pods); opens p50 2.0 s, p95 3.4 s; 87 in flight; excess 94 of 200 | 0 |
+| C3 | crawl, 750 simulations at ≤10/s | **bounded by the app**: 390 ok, 597 × `429 rate`, 1 × `503` (anonymous data share), first refusal at +26 s; gauges back to 0 | 0 (10/s is under layer 1 by design) |
+| flood probe | 600 requests to a 404 path under `/api/v2/data/`, concurrency 50, 188/s | 308 reached the app; **292 × `429` from nginx** (HTML, no `Retry-After`), logged `limiting requests, excess: 200.x` | 292 |
+
+**Conclusions.** Pass: the classroom is never refused by nginx, the crawl is bounded (by the app's token bucket, as
+designed), and the guard refuses a flood with `429` at the configured burst. `limit-connections` was not reached by any
+run (peak 87 of 96). A7's app refusals are dev's single replica, as A4/A5 noted (§4.1.3): on prod's 2 pods a
+30-desktop open is within the burst. nginx's refusals carry no `Retry-After`, so the desktop waits its default 1 s
+before its single `429` retry.
+
 ### 4.2 Layer 3: data-area shares (step 2)
 
 | Property | Environment variable | Default (per pod) |
